@@ -24,22 +24,27 @@ const DefinitionsSchema = Schema.Array(
   Schema.Struct({ id: Schema.Number, name: Schema.String, path: Schema.String }),
 );
 
+/** What `az pipelines runs list -o json` says about one run, as both halves of the extension read
+ * it: the change card, and the deploy side that additionally asks for the parameters the run was
+ * given (`templateParameters`, which only deploy pipelines carry). Stated once because it is one
+ * CLI answer, and a field read differently by the two would be a bug neither could see. */
+export const runFields = {
+  id: Schema.Number,
+  buildNumber: Schema.String,
+  status: Schema.String,
+  result: Schema.optional(Schema.NullOr(Schema.String)),
+  // Always present from az, but absence is tolerated with an empty default: the value stays a
+  // plain string, which is what every reader here assumes.
+  sourceBranch: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  startTime: Schema.optional(Schema.NullOr(Schema.String)),
+  finishTime: Schema.optional(Schema.NullOr(Schema.String)),
+  definition: Schema.optional(
+    Schema.Struct({ id: Schema.optional(Schema.Number), name: Schema.optional(Schema.String) }),
+  ),
+};
+
 /** `az pipelines runs list -o json` output, as far as this file reads it. */
-const RunsSchema = Schema.Array(
-  Schema.Struct({
-    id: Schema.Number,
-    buildNumber: Schema.String,
-    status: Schema.String,
-    result: Schema.optional(Schema.NullOr(Schema.String)),
-    // Always present from az, but absence is tolerated with an empty default.
-    sourceBranch: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-    startTime: Schema.optional(Schema.NullOr(Schema.String)),
-    finishTime: Schema.optional(Schema.NullOr(Schema.String)),
-    definition: Schema.optional(
-      Schema.Struct({ id: Schema.optional(Schema.Number), name: Schema.optional(Schema.String) }),
-    ),
-  }),
-);
+const RunsSchema = Schema.Array(Schema.Struct(runFields));
 
 /** How many finished runs the duration estimate takes its window from. Branches differ, but the
  * same pipeline on the same agents is the best predictor available. */

@@ -4,7 +4,7 @@ import { Cache, Settings, Shell, Workspace, invalidate, swr } from "@corvi/contr
 import { cliJson, shSoft } from "@corvi/shell/cli";
 import { azFor, type Az } from "./azure.ts";
 import { deploySettings, type DeploySettings } from "./deploySettings.ts";
-import { buildUrl, expectedDuration, versionOf, type Definition } from "./pipelines.ts";
+import { buildUrl, expectedDuration, runFields, versionOf, type Definition } from "./pipelines.ts";
 import { autoDeployedApp } from "@corvi/contracts/integrations/azure-devops";
 import { ago } from "@corvi/contracts/display";
 import { BadRequestError } from "@corvi/contracts/errors";
@@ -41,23 +41,13 @@ export type Run = {
   definition?: { id?: number; name?: string };
 };
 
-/** `az pipelines runs list -o json` output for deploy pipelines, which carry the parameters the
- * run was given. */
+/** `az pipelines runs list -o json` for deploy pipelines, which carry the parameters the run was
+ * given. The rest of a run is the shared statement in `./pipelines.ts` — one CLI answer, read by
+ * both halves. */
 const RunsSchema = Schema.Array(
   Schema.Struct({
-    id: Schema.Number,
-    buildNumber: Schema.String,
-    status: Schema.String,
-    result: Schema.optional(Schema.NullOr(Schema.String)),
-    // Always present from az, but tolerated as absent: the default keeps the field a plain
-    // string without weakening the type.
-    sourceBranch: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-    startTime: Schema.optional(Schema.NullOr(Schema.String)),
-    finishTime: Schema.optional(Schema.NullOr(Schema.String)),
+    ...runFields,
     templateParameters: Schema.optional(Schema.NullOr(Schema.Record(Schema.String, Schema.String))),
-    definition: Schema.optional(
-      Schema.Struct({ id: Schema.optional(Schema.Number), name: Schema.optional(Schema.String) }),
-    ),
   }),
 );
 
@@ -150,22 +140,34 @@ const buildPipelineName = (service: string, settings: DeploySettings): string =>
   `${settings.pipeline[0]}${service}`;
 
 /**
- * The version a deploy run was given.
+ * Which parameter of a deploy run is the version.
  *
  * The parameter is not called the same thing everywhere — these pipelines use `dockerTag`, the
  * one that deploys the app uses `imageTag` — so the configured name is tried first and, failing
- * that, the only other parameter there is. A deploy run takes the environment and the thing to
- * deploy; when those are the only two, which is which is not a guess.
+ * that, the only parameter that is not the environment. A deploy run takes the environment and
+ * the thing to deploy; when those are the only two, which is which is not a guess. `undefined`
+ * means the run does not say: no version parameter, and not exactly one other either.
  */
-export function versionIn(
+function versionKeyIn(
   parameters: Record<string, string> | null | undefined,
   settings: DeploySettings,
 ): string | undefined {
   const { versionParameter, environmentParameter } = settings;
   const params = parameters ?? {};
-  if (params[versionParameter]) return params[versionParameter];
-  const others = Object.entries(params).filter(([key]) => key !== environmentParameter);
-  return others.length === 1 ? others[0]![1] : undefined;
+  if (params[versionParameter]) return versionParameter;
+  const others = Object.keys(params).filter((key) => key !== environmentParameter);
+  return others.length === 1 ? others[0] : undefined;
+}
+
+/**
+ * The version a deploy run was given: {@link versionKeyIn}'s answer, read out of the parameters.
+ */
+export function versionIn(
+  parameters: Record<string, string> | null | undefined,
+  settings: DeploySettings,
+): string | undefined {
+  const key = versionKeyIn(parameters, settings);
+  return key === undefined ? undefined : parameters?.[key];
 }
 
 /**
@@ -229,11 +231,8 @@ export const deployments = (
     if (pipelines.length === 0) return { services: [], error: "no pipelines found — is `az` logged in?" };
 
     const settings = yield* deploySettings();
-    const [, deployPrefix] = settings.pipeline;
     const byName = new Map(pipelines.map((p) => [p.name, p]));
-    const deployPipelines = pipelines
-      .filter((p) => p.name.startsWith(deployPrefix))
-      .sort((a, b) => a.name.localeCompare(b.name));
+    const deployPipelines = deployPipelinesIn(pipelines, settings);
 
     /** One row, built from one pipeline's runs. `latestFor` stays the only judge of what an
      * environment holds. */
@@ -310,7 +309,7 @@ export const versionsFor = (
     const project = az.project;
     const pipelines = yield* allPipelines(az);
     const settings = yield* deploySettings();
-    const deploy = pipelines.find((p) => p.name === deployPipelineName(service, settings));
+    const deploy = deployPipelineIn(pipelines, settings, service);
 
     if (autoDeployedApp(service)) {
       if (!deploy) return [];
@@ -438,16 +437,30 @@ export const branchOf = (ref: string | undefined): string => {
 export const deployPipelineName = (service: string, settings: DeploySettings): string =>
   `${settings.pipeline[1]}${service}`;
 
+/** The project's deploy pipelines, in name order: the rows of the deployments page. */
+export function deployPipelinesIn(pipelines: Definition[], settings: DeploySettings): Definition[] {
+  const [, deployPrefix] = settings.pipeline;
+  return pipelines
+    .filter((p) => p.name.startsWith(deployPrefix))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** One service's deploy pipeline, when the project has one by the expected name. */
+export function deployPipelineIn(
+  pipelines: Definition[],
+  settings: DeploySettings,
+  service: string,
+): Definition | undefined {
+  return pipelines.find((p) => p.name === deployPipelineName(service, settings));
+}
+
 /** The parameter this pipeline calls the version, learnt from what it was given last time. */
 function versionParameterOf(runs: Run[], settings: DeploySettings): string {
-  const { versionParameter, environmentParameter } = settings;
   for (const run of runs) {
-    const params = run.templateParameters ?? {};
-    if (params[versionParameter]) return versionParameter;
-    const others = Object.keys(params).filter((k) => k !== environmentParameter);
-    if (others.length === 1) return others[0]!;
+    const key = versionKeyIn(run.templateParameters, settings);
+    if (key !== undefined) return key;
   }
-  return versionParameter;
+  return settings.versionParameter;
 }
 
 // Pure and synchronous: nothing for an Effect to wrap.
@@ -478,7 +491,7 @@ export const deploy = (
       });
     }
     const pipelines = yield* allPipelines(az);
-    const pipeline = pipelines.find((p) => p.name === deployPipelineName(service, settings));
+    const pipeline = deployPipelineIn(pipelines, settings, service);
     if (!pipeline) {
       return yield* new BadRequestError({ message: `no deploy pipeline for ${service}` });
     }
