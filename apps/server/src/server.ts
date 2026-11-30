@@ -1,11 +1,18 @@
-import { Effect } from "effect";
+import { Effect, Exit, Scope } from "effect";
 import { randomUUID } from "node:crypto";
 import { envNumber } from "./capabilities/effect/support.ts";
 import { resolve } from "node:path";
 import { createCache } from "./capabilities/cache.ts";
-import { runtimeRemoteAccessStatus, setRuntime, setTailscalePublishedPort } from "./capabilities/runtime.ts";
+import {
+  runtimeConfig,
+  runtimeRemoteAccessStatus,
+  setRuntime,
+  setTailscalePublishedPort,
+} from "./capabilities/runtime.ts";
+import { disposeRouteRuntime } from "./capabilities/effect/run.ts";
 import { eventsRoutes } from "./capabilities/bus.ts";
 import { serve, type ServerWebSocket } from "./capabilities/serve.ts";
+import { warnUnknownIntegrations } from "./integrations/index.ts";
 import { integrationRoutes } from "./integrations/routes.ts";
 import { appRootRoutes } from "./app-root/routes.ts";
 import { identityRoutes } from "./app-root/identity.ts";
@@ -61,6 +68,36 @@ putCliOnPath(resolve(import.meta.dirname, "../../.."), commandAvailable("corvi")
 const cache = createCache();
 const restored = await Effect.runPromise(cache.load());
 setRuntime({ cache });
+warnUnknownIntegrations(runtimeConfig());
+
+// One process scope owns every long-lived server resource; SIGINT/SIGTERM closes it once in
+// reverse acquisition order (instance record, remote events/access, listeners, attachments,
+// route runtime, cache flush).
+const appScope = Scope.makeUnsafe();
+let shuttingDown = false;
+const shutdown = (): void => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  void Effect.runPromise(Scope.close(appScope, Exit.void))
+    .catch(() => {})
+    .finally(() => process.exit(0));
+};
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.on(signal, shutdown);
+}
+await Effect.runPromise(
+  Scope.addFinalizer(
+    appScope,
+    Effect.gen(function* () {
+      yield* Effect.sync(() => {
+        flushScreens();
+        closeAttachments();
+      });
+      yield* Effect.promise(() => disposeRouteRuntime()).pipe(Effect.ignore);
+      yield* cache.save().pipe(Effect.ignore);
+    }),
+  ),
+);
 
 /** A bounded wait from the environment, in milliseconds. Read once, here and only here: the
  * availability owner and the gateway take these as construction values and never read the
@@ -96,29 +133,14 @@ startUpdateChecks(appUpdate);
 
 // Written now and then rather than on every entry: this is a cache, and losing the last minute
 // of it costs one refresh.
-setInterval(() => void Effect.runPromise(cache.save()).catch(() => {}), 30_000).unref();
-// The port this server is listening on, once it is: the signal handler removes the discovery
-// record by it (see `./app-root/instance.ts`).
-let instancePort: number | undefined;
-// The optional external (remote-access) listener, stopped with the local one. Constructed after
-// the route table exists, below.
-let remoteAccess: RemoteAccess | undefined;
-// The remote-event subscriptions, stopped with everything else.
-let remoteEvents: RemoteEvents | undefined;
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.on(signal, () => {
-    // Flush the screens to the store before the server takes its pty attachments with it; the host
-    // sessions (and the shells in them) stay for the next server.
-    flushScreens();
-    closeAttachments();
-    remoteAccess?.stop();
-    remoteEvents?.stop();
-    if (instancePort !== undefined) removeInstanceRecord(instancePort);
-    void Effect.runPromise(cache.save())
-      .catch(() => {})
-      .finally(() => process.exit(0));
-  });
-}
+const cacheSaveTimer = setInterval(() => void Effect.runPromise(cache.save()).catch(() => {}), 30_000);
+cacheSaveTimer.unref();
+await Effect.runPromise(
+  Scope.addFinalizer(
+    appScope,
+    Effect.sync(() => clearInterval(cacheSaveTimer)),
+  ),
+);
 
 // One table per domain, each guarded as it is defined; composed here, where the server is. The
 // external listener serves the same table, so a route is never implemented twice.
@@ -181,14 +203,20 @@ const server = await serve<ServerSocketData>({
 //
 // The controller owns start/stop/reconcile so a settings save can toggle remote access without a
 // restart; a bind that fails is not fatal, and its reason is visible through the settings status.
-remoteAccess = makeRemoteAccess({ routes, websocket });
+const remoteAccess: RemoteAccess = makeRemoteAccess({ routes, websocket });
+await Effect.runPromise(
+  Scope.addFinalizer(
+    appScope,
+    Effect.sync(() => remoteAccess.stop()),
+  ),
+);
 setRuntime({ reconcileRemoteAccess: remoteAccess.reconcile });
 await Effect.runPromise(remoteAccess.reconcile());
 
 // The remote-event fan-in and availability owner: one SSE subscription per configured remote
 // workspace, re-emitted on the local bus and published as availability. The settings write
 // reconciles it too, so adding or retargeting a workspace needs no restart.
-remoteEvents = makeRemoteEvents({
+const remoteEvents: RemoteEvents = makeRemoteEvents({
   instance: randomUUID(),
   deadlines: {
     connectMs: envMs("REMOTE_CONNECT_MS", DEFAULT_AVAILABILITY_DEADLINES.connectMs),
@@ -196,6 +224,12 @@ remoteEvents = makeRemoteEvents({
     stallMs: envMs("REMOTE_STALL_MS", DEFAULT_AVAILABILITY_DEADLINES.stallMs),
   } satisfies RemoteAvailabilityDeadlines,
 });
+await Effect.runPromise(
+  Scope.addFinalizer(
+    appScope,
+    Effect.sync(() => remoteEvents.stop()),
+  ),
+);
 setRuntime({
   reconcileRemoteEvents: remoteEvents.reconcile,
   remoteAvailabilitySnapshot: remoteEvents.snapshot,
@@ -214,13 +248,18 @@ const remoteStatus = runtimeRemoteAccessStatus();
 // makes it do work.
 startPowerMonitor();
 
-instancePort = server.port;
 // Sweep records a hard kill or a reboot left behind, then write this one: a client that reads the
 // readiness line and immediately looks for the record sees only live servers to probe.
 await pruneInstanceRecords();
 // Before the readiness line, so a client that reads the line and immediately looks for the
 // record cannot lose the race.
 await writeInstanceRecord(server.url.toString(), server.port, remoteStatus.url);
+await Effect.runPromise(
+  Scope.addFinalizer(
+    appScope,
+    Effect.sync(() => removeInstanceRecord(server.port)),
+  ),
+);
 console.log(
   `${ID} on ${server.url}${remoteStatus.url ? ` (remote on ${remoteStatus.url})` : ""}${
     restored ? ` (${restored} cached answers restored)` : ""

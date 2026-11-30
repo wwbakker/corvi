@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Context, Effect, Layer } from "effect";
 
 import { defaultCache, type CacheStore } from "./cache.ts";
 import type { Config } from "@corvi/configuration/config";
@@ -7,36 +7,29 @@ import type { RemoteAvailabilitySnapshotDto } from "@corvi/contracts/availabilit
 import { NotFoundError } from "@corvi/contracts/errors";
 import { DEFAULT_GATEWAY_TIMEOUTS, type GatewayTimeouts } from "../gateway/server/timeouts.ts";
 import type { RemoteObservation } from "../remote-events/model.ts";
-import { readConfig, reloadInto } from "../workspace/server/config.ts";
+import { readConfig } from "../workspace/server/config.ts";
 import { createRedeemLimiter, type RedeemLimiter } from "../devices/server/rate-limit.ts";
 
 /**
- * The process's runtime: the instances the entrypoint constructs once and every request reads.
- *
- * A holder rather than a value threaded through every route: the server installs the cache it
- * built, and the config snapshot is created on first use (or installed, as tests do) and refilled
- * in place by the settings write. Routes reach for the runtime through its accessors instead of
- * receiving it as a parameter.
+ * The process's runtime services: constructed once by the server entrypoint (or overridden in
+ * tests) and exposed both as an Effect `Context.Service` (`ServerRuntime`) and through narrow
+ * read accessors. Configuration updates swap an immutable `Config` snapshot rather than mutating
+ * a shared object in place.
  */
 export type Runtime = {
   readonly cache: CacheStore;
   readonly config: Config;
   /** The pairing-redeem rate limiter this process owns. */
   readonly redeemLimiter: RedeemLimiter;
-  /** Whether the external listener is actually running; the settings page reads it. Set by the
-   * entrypoint after it binds (or fails to). */
+  /** Whether the external listener is actually running; the settings page reads it. */
   readonly remoteAccessStatus: RemoteAccessStatusDto;
-  /** The loopback port Corvi actually published through `tailscale serve`, when it did. Runtime
-   * state, not config: it lets unpublish remove the mapping it made even after the configured
-   * port changed. */
+  /** The loopback port Corvi actually published through `tailscale serve`, when it did. */
   readonly tailscalePublishedPort: number | undefined;
-  /** Bring the external listener in line with the current config. The entrypoint installs the
-   * real one; the default does nothing, so a test or script that never starts a server is safe. */
+  /** Bring the external listener in line with the current config. */
   readonly reconcileRemoteAccess: () => Effect.Effect<void>;
-  /** Bring the remote-event subscriptions in line with the current config. The entrypoint
-   * installs the real one; the default does nothing. */
+  /** Bring the remote-event subscriptions in line with the current config. */
   readonly reconcileRemoteEvents: () => Effect.Effect<void>;
-  /** The availability owner's current map. The unstarted default is empty, not a claim. */
+  /** The availability owner's current map. */
   readonly remoteAvailabilitySnapshot: () => RemoteAvailabilitySnapshotDto;
   /** Ask the availability owner for an immediate coordinated health check of one source. */
   readonly remoteAvailabilityRetry: (
@@ -44,32 +37,41 @@ export type Runtime = {
   ) => Effect.Effect<RemoteAvailabilitySnapshotDto, NotFoundError>;
   /** A transport-level observation from the gateway: at most a request for a recheck. */
   readonly remoteAvailabilityObserve: (source: string, observation: RemoteObservation) => void;
-  /** The gateway's bounded waits. The entrypoint builds them; the defaults are the shared ones. */
+  /** The gateway's bounded waits. */
   readonly gatewayTimeouts: GatewayTimeouts;
 };
 
+/** Effect service tag for the server runtime snapshot. */
+export class ServerRuntime extends Context.Service<ServerRuntime, Runtime>()("corvi/ServerRuntime") {}
+
+/** Build a fresh default runtime snapshot (reading config lazily on call, never on import). */
+export const createRuntime = (overrides: Partial<Runtime> = {}): Runtime => ({
+  cache: defaultCache,
+  config: readConfig(),
+  redeemLimiter: createRedeemLimiter(),
+  remoteAccessStatus: { enabled: false, listening: false },
+  tailscalePublishedPort: undefined,
+  reconcileRemoteAccess: () => Effect.void,
+  reconcileRemoteEvents: () => Effect.void,
+  remoteAvailabilitySnapshot: () => ({ instance: "unstarted", revision: 0, availability: [] }),
+  remoteAvailabilityRetry: (source) =>
+    Effect.fail(new NotFoundError({ message: `no such remote workspace: ${source}` })),
+  remoteAvailabilityObserve: () => undefined,
+  gatewayTimeouts: DEFAULT_GATEWAY_TIMEOUTS,
+  ...overrides,
+});
+
 let current: Runtime | undefined;
 
-/** The runtime, constructed on first use when the entrypoint has not installed one: a test or a
- * script gets the process default cache and the config file as written. */
-const runtime = (): Runtime =>
-  (current ??= {
-    cache: defaultCache,
-    config: readConfig(),
-    redeemLimiter: createRedeemLimiter(),
-    remoteAccessStatus: { enabled: false, listening: false },
-    tailscalePublishedPort: undefined,
-    reconcileRemoteAccess: () => Effect.void,
-    reconcileRemoteEvents: () => Effect.void,
-    remoteAvailabilitySnapshot: () => ({ instance: "unstarted", revision: 0, availability: [] }),
-    remoteAvailabilityRetry: (source) =>
-      Effect.fail(new NotFoundError({ message: `no such remote workspace: ${source}` })),
-    remoteAvailabilityObserve: () => undefined,
-    gatewayTimeouts: DEFAULT_GATEWAY_TIMEOUTS,
-  });
+const runtime = (): Runtime => (current ??= createRuntime());
 
-/** Install (or replace parts of) the runtime. The entrypoint calls this before serving; tests
- * set and reset it around a case. */
+/** Layer providing the active `ServerRuntime` snapshot lazily per construction. */
+export const ServerRuntimeLive: Layer.Layer<ServerRuntime> = Layer.effect(
+  ServerRuntime,
+  Effect.sync(runtime),
+);
+
+/** Install (or replace parts of) the active runtime snapshot. */
 export const setRuntime = (next: Partial<Runtime>): void => {
   current = { ...runtime(), ...next };
 };
@@ -82,8 +84,7 @@ export const resetRuntime = (): void => {
 /** The runtime's cache. */
 export const runtimeCache = (): CacheStore => runtime().cache;
 
-/** The runtime's config snapshot: the one object every module reads, refilled in place by the
- * settings write so references stay valid. */
+/** The runtime's current immutable config snapshot. */
 export const runtimeConfig = (): Config => runtime().config;
 
 /** The runtime's pairing-redeem limiter. */
@@ -92,8 +93,7 @@ export const runtimeRedeemLimiter = (): RedeemLimiter => runtime().redeemLimiter
 /** Whether the external listener is running, for the settings page. */
 export const runtimeRemoteAccessStatus = (): RemoteAccessStatusDto => runtime().remoteAccessStatus;
 
-/** Record the result of the external listener's bind attempt. The entrypoint calls this once at
- * startup; a failed bind leaves the process serving locally with the failure visible here. */
+/** Record the result of the external listener's bind attempt. */
 export const setRemoteAccessStatus = (status: RemoteAccessStatusDto): void => {
   current = { ...runtime(), remoteAccessStatus: status };
 };
@@ -106,12 +106,10 @@ export const setTailscalePublishedPort = (port: number | undefined): void => {
   current = { ...runtime(), tailscalePublishedPort: port };
 };
 
-/** Bring the external listener in line with the config. The settings write calls this after a
- * save, so toggling remote access takes effect without a restart. */
+/** Bring the external listener in line with the config. */
 export const runtimeReconcileRemoteAccess = (): Effect.Effect<void> => runtime().reconcileRemoteAccess();
 
-/** Bring the remote-event subscriptions in line with the config. The settings write calls this
- * after a save, so adding or removing a remote workspace takes effect at once. */
+/** Bring the remote-event subscriptions in line with the config. */
 export const runtimeReconcileRemoteEvents = (): Effect.Effect<void> => runtime().reconcileRemoteEvents();
 
 /** The availability owner's current map, for the snapshot route. */
@@ -130,9 +128,12 @@ export const runtimeRemoteAvailabilityObserve = (source: string, observation: Re
 /** The gateway's bounded waits, built by the entrypoint. */
 export const runtimeGatewayTimeouts = (): GatewayTimeouts => runtime().gatewayTimeouts;
 
-/** Refill the snapshot from the file. Sync, because the settings write path is synchronous and
- * the object identity must not change. */
-export const reloadConfigSync = (): Config => reloadInto(runtimeConfig());
+/** Reload configuration from disk into a fresh immutable snapshot. */
+export const reloadConfigSync = (): Config => {
+  const next = readConfig();
+  setRuntime({ config: next });
+  return next;
+};
 
-/** The same refill as an Effect, for the settings page's Effect write path. */
+/** The same snapshot reload as an Effect, for the settings write path. */
 export const reloadConfig: Effect.Effect<Config> = Effect.sync(reloadConfigSync);

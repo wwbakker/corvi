@@ -10,6 +10,7 @@ import { budget } from "../scripts/timing.ts";
 import { Effect, Layer, Result, Schema } from "effect";
 import { TestClock, TestConsole } from "effect/testing";
 import type { Workspace } from "../apps/server/src/workspace/server/index.ts";
+import { setRuntime } from "../apps/server/src/capabilities/runtime.ts";
 import {
   configPath,
   reloadConfigSync,
@@ -212,27 +213,18 @@ export const stopRunHost = async (tmp: string): Promise<void> => {
   client?.close();
 };
 
-/** Run `body` with `patch` applied to the one config object every module holds by reference,
- * then put each patched key back exactly as it was — own property restored if the object had
- * one, absent key removed if it did not — even when the body throws, so a failed expectation
- * cannot leak a workspace into the next test. One body at a time: a file's tests run in order,
- * so a test that patches wraps its own body rather than a hook. */
+/** Run `body` with `patch` applied to a fresh runtime config snapshot, then restore the previous
+ * snapshot even when the body throws. */
 export const withRuntimeConfig = async <T>(
   patch: RuntimeConfigPatch,
   body: () => Promise<T> | T,
 ): Promise<T> => {
-  const config = runtimeConfig();
-  const saved = (Object.keys(patch) as (keyof RuntimeConfigPatch)[]).map(
-    (key) => [key, Object.getOwnPropertyDescriptor(config, key)] as const,
-  );
-  Object.assign(config, patch);
+  const previous = runtimeConfig();
+  setRuntime({ config: { ...previous, ...patch } });
   try {
     return await body();
   } finally {
-    for (const [key, descriptor] of saved) {
-      if (descriptor === undefined) delete (config as Record<string, unknown>)[key];
-      else Object.defineProperty(config, key, descriptor);
-    }
+    setRuntime({ config: previous });
   }
 };
 

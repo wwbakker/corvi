@@ -239,23 +239,4 @@ export function readConfig(): Config {
   };
 }
 
-/**
- * The settings snapshot: the file and the environment resolved into what the rest of the code
- * reads. Read by the runtime (apps/server/src/capabilities/runtime.ts), which owns the one snapshot every
- * module sees; `reloadInto` refills it in place when the settings page writes.
- */
-
-/** Refill `target` in place. Sync, because every caller of the settings write is synchronous
- * today and the object identity must not change.
- *
- * Keys the new file no longer has are removed first: the refill is Object.assign onto the one
- * object, and assign alone would leave whatever the previous file carried — a legacy field the
- * settings page emptied, say — readable for ever. */
-export function reloadInto(target: Config): Config {
-  const next = readConfig();
-  for (const key of Object.keys(target)) {
-    if (!(key in next)) delete (target as Record<string, unknown>)[key];
-  }
-  const reloaded = Object.assign(target, next);
-  return reloaded;
-}
+/** Remove in-place config mutation: callers swap the immutable `Config` snapshot in `runtime.ts`. */
