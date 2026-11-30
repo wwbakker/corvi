@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Effect, Layer } from "effect";
 import { soft } from "@corvi/shell/cli";
 import { CliError } from "@corvi/contracts/errors";
-import { currentBranch } from "../apps/server/src/vendors/git.ts";
+import { currentBranch } from "../apps/server/src/change/checkouts.ts";
 import { sh } from "../apps/server/src/capabilities/shell.ts";
 import { Workspace as WorkspaceTag } from "@corvi/contracts/workspace";
 import { workspaceById } from "../apps/server/src/workspace/server/index.ts";

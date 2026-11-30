@@ -2,7 +2,7 @@ import { test, expect, beforeAll, afterAll } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { createChange } from "../apps/server/src/change/server/index.ts";
-import { checkoutFor } from "../apps/server/src/vendors/git.ts";
+import { checkoutFor } from "../apps/server/src/change/checkouts.ts";
 import { changeTabsFor, dispatchIntegrationRoute } from "../apps/server/src/integrations/index.ts";
 import { provisionRepositories } from "../apps/server/src/change/provisioning.ts";
 import { resolveChangePage } from "../apps/web/src/change-page/client/changeTabs.ts";

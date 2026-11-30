@@ -912,7 +912,7 @@ export const runSwr = <T>(key: string, ttl: number, work: () => Promise<T>): Pro
   );
 
 /** Editing a change's repositories, in the duck the tests read: the Effect API answers in a
- * tagged union (apps/server/src/vendors/git.ts), and the tests read `{ change }` / `{ needsForce }`. */
+ * tagged union (`apps/server/src/change/provisioning.ts`), and the tests read `{ change }` / `{ needsForce }`. */
 export const runSetRepos = async (
   ...args: Parameters<typeof setRepos>
 ): Promise<{ change: import("@corvi/changes/record").Change } | { needsForce: string[] }> => {

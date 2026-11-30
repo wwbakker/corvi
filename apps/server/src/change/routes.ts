@@ -46,7 +46,7 @@ import { isFinished } from "@corvi/changes/record";
 import type { Change } from "@corvi/changes/record";
 import type { Changes } from "../integrations/api/capabilities.ts";
 import { announce } from "../capabilities/bus.ts";
-import { repoStates } from "../vendors/git.ts";
+import { repoStates } from "./checkouts.ts";
 import { guard } from "../capabilities/web.ts";
 import { workspaceOf } from "../workspace/server/index.ts";
 import { bodyAs, json, withChange } from "../capabilities/web.ts";

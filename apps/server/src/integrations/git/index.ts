@@ -3,9 +3,9 @@ import { type Change, specFor } from "@corvi/changes/record";
 import { ChangeId } from "@corvi/contracts/changes";
 import { Shell, Workspace } from "@corvi/contracts/capabilities";
 import { withCheckoutLock } from "@corvi/workflows";
-import { existingBranch } from "../../capabilities/repositories.ts";
+import { existingBranch } from "../../change/repositories-layer.ts";
 import { envNumber, shSoft } from "../../capabilities/effect/support.ts";
-import { repoItem } from "../../vendors/git.ts";
+import { repoItem } from "./card.ts";
 import { gitRun } from "../../change/provisioning.ts";
 import type { IncludedIntegration } from "../types.ts";
 
@@ -79,9 +79,9 @@ const refreshInBackground = (change: Change, repo: string): Effect.Effect<void, 
 /**
  * Local changes: the worktree card, and the change provisioning hooks.
  *
- * The implementation lives in apps/server/src/vendors/git.ts, because half the core — completing,
- * cancelling, committing, browsing — shares its helpers. This extension describes the card and
- * its actions; their effects require nothing beyond the capabilities, so the host provides
+ * Card presentation lives in `./card.ts`, over the shared checkout facts in
+ * `apps/server/src/change/checkouts.ts` and `@corvi/repositories`. This module describes the card
+ * and its actions; their effects require nothing beyond the capabilities, so the host provides
  * everything they need.
  *
  * Creating an idea cuts its checkouts straight away: the worktree and the change's branch are

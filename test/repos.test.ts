@@ -8,7 +8,7 @@ import {
   unsafeToRemove,
   repoStates,
   isInPlace,
-} from "../apps/server/src/vendors/git.ts";
+} from "../apps/server/src/change/checkouts.ts";
 import { setRepos, provisionRepositories } from "../apps/server/src/change/provisioning.ts";
 import {
   checkoutsOf,

@@ -11,8 +11,8 @@ import {
 } from "./api/capabilities.ts";
 import type { Capabilities, ExtensionStoreShape } from "./api/capabilities.ts";
 import { envOf, shWithEnv } from "../capabilities/shell.ts";
-import { contentInMain, remoteDefaultBranch } from "../vendors/git.ts";
-import { existingBranch } from "../capabilities/repositories.ts";
+import { baseFor, checkoutFor, contentInMain, remoteDefaultBranch, targetFor } from "../change/checkouts.ts";
+import { existingBranch } from "../change/repositories-layer.ts";
 import { defaultCache, type CacheStore } from "../capabilities/cache.ts";
 import { runtimeCache, runtimeConfig } from "../capabilities/runtime.ts";
 import { announce } from "../capabilities/bus.ts";
@@ -27,7 +27,6 @@ import {
   setExtensionData,
   writeExtensionFile,
 } from "../change/server/store.ts";
-import { baseFor, checkoutFor, targetFor } from "../vendors/git.ts";
 import type { Change } from "@corvi/changes/record";
 import type { Workspace as WorkspaceShape } from "@corvi/configuration/config";
 
@@ -76,7 +75,7 @@ export const BusLive = Layer.succeed(Bus, {
  * base-branch lookups, and the legacy sidecar read a migration uses. Provided statically like
  * the other services. It is a leaf delegation — nothing here needs a workspace at the type
  * level, and the git lookups reach the request's `Shell` at run time — and
- * `../vendors/git.ts` is imported by value rather than its barrel so the host's module
+ * `../change/checkouts.ts` is imported directly so the host's module
  * graph stays acyclic. */
 export const ChangesLive = Layer.succeed(Changes, {
   read: readChange,

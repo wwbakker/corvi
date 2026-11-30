@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { expandTilde } from "./config.ts";
 import { runtimeConfig } from "../../capabilities/runtime.ts";
 import type { DirectoryEntryDto as Entry } from "@corvi/contracts/api";
-import { remoteDefaultBranch } from "../../vendors/git.ts";
+import { remoteDefaultBranch } from "../../change/checkouts.ts";
 import { BadRequestError } from "@corvi/contracts/errors";
 import { fs, shSoft } from "../../capabilities/effect/support.ts";
 

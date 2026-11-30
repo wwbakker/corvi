@@ -15,13 +15,8 @@ import {
 import { ChangeStore } from "@corvi/changes/store";
 import { storeLayer } from "@corvi/changes/node";
 import { ChangeId } from "@corvi/contracts/changes";
-import {
-  repoItem,
-  checkoutFor,
-  currentBranch,
-  entryFor,
-  unsafeToRemove,
-} from "../apps/server/src/vendors/git.ts";
+import { checkoutFor, currentBranch, entryFor, unsafeToRemove } from "../apps/server/src/change/checkouts.ts";
+import { repoItem } from "../apps/server/src/integrations/git/card.ts";
 import { gitRun, provisionRepositories, setRepos } from "../apps/server/src/change/provisioning.ts";
 import { Effect, Layer, Result, Schema } from "effect";
 import { ProvisionedChangeSchema, type ProvisionedChangeDto } from "@corvi/contracts/api";
@@ -263,7 +258,7 @@ test("a change starts in progress and completing it is what sets Completed", asy
   expect((await runEffect(readChange(change.id)))?.state).toBe("Verification");
 });
 test("a repository used in place is linked and switched, dirty ones are left alone", async () => {
-  const { isInPlace } = await import("../apps/server/src/vendors/git.ts");
+  const { isInPlace } = await import("../apps/server/src/change/checkouts.ts");
   const clean = await gitRepo(tmp, "clean");
   const dirty = await gitRepo(tmp, "dirty");
   await Bun.write(join(dirty, "scratch.txt"), "half-finished work\n");

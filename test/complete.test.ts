@@ -24,7 +24,7 @@ import {
 import { prItem, REPOSITORY_CONCURRENCY } from "@corvi/github/client";
 import { checkItems } from "@corvi/github/checks";
 import { githubSummaryContributor } from "@corvi/github";
-import { contentInMain, integrated } from "../apps/server/src/vendors/git.ts";
+import { contentInMain, integrated } from "../apps/server/src/change/checkouts.ts";
 import { changeActions } from "../apps/web/src/change-page/client/changeActions.ts";
 /**
  * Completing a change is a sequence of irreversible steps across repositories, extensions and

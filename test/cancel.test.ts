@@ -2,7 +2,7 @@ import { test, expect, beforeAll, afterAll } from "bun:test";
 import { readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { createChange, readChange, changeDir } from "../apps/server/src/change/server/index.ts";
-import { checkoutFor } from "../apps/server/src/vendors/git.ts";
+import { checkoutFor } from "../apps/server/src/change/checkouts.ts";
 import { provisionRepositories } from "../apps/server/src/change/provisioning.ts";
 import { Effect } from "effect";
 import {

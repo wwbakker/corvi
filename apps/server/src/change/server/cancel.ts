@@ -20,7 +20,7 @@ import { asCorviError } from "../../capabilities/effect/http.ts";
 import type { Change } from "@corvi/changes/record";
 import type { Workspace as WorkspaceShape } from "@corvi/configuration/config";
 import { workspaceOf } from "../../workspace/server/index.ts";
-import { unlinkRepo } from "../../vendors/git.ts";
+import { unlinkRepo } from "../checkouts.ts";
 import type { ForceReason } from "../provisioning.ts";
 import { lifecycleLayer } from "../lifecycle-layer.ts";
 import { changePairs, readChange, type ChangeRoots } from "./store.ts";

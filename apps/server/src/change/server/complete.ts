@@ -10,7 +10,7 @@ import type { MergeReadiness } from "@corvi/github/client";
 import { cachedReadiness, refreshReadiness, forgetPrs, REPOSITORY_CONCURRENCY } from "@corvi/github/client";
 import type { Cache, GitFacts } from "@corvi/contracts/capabilities";
 import type { Changes } from "../../integrations/api/capabilities.ts";
-import { unsafeToRemove, type Unsafe } from "../../vendors/git.ts";
+import { unsafeToRemove, type Unsafe } from "../checkouts.ts";
 import { changePairs, readChange, readSidecar, writeSidecar } from "./store.ts";
 import { removeEnvironmentState } from "../../harnesses/server/cleanup.ts";
 import { workspaceOf } from "../../workspace/server/index.ts";

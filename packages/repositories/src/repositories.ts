@@ -15,6 +15,7 @@ export type CheckoutInspection =
 
 /** Branch-resolution, incoming-commit and changed-path facts owned by the Git adapter. */
 export type { IncomingCommit, ExistingBranch, ChangedPath, PathChange, StatusEntry } from "./git.ts";
+export { parseWorktrees, parseStatus, type ParsedWorktree, type ParsedStatus } from "./porcelain.ts";
 
 /** A checkout's uncommitted work, path by path in git's own vocabulary, and how it stands
  * against its upstream: `ahead` is absent when there is none, which is not "0 ahead". */

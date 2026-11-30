@@ -17,7 +17,7 @@ import {
 } from "../apps/server/src/change/server/index.ts";
 import { applyPatch } from "../apps/server/src/change/model.ts";
 import { gitRun, provisionRepositories, setRepos } from "../apps/server/src/change/provisioning.ts";
-import { checkoutFor } from "../apps/server/src/vendors/git.ts";
+import { checkoutFor } from "../apps/server/src/change/checkouts.ts";
 import { isIdeation, slugFor } from "@corvi/changes/record";
 import type { Change } from "@corvi/changes/record";
 import {

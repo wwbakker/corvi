@@ -3,7 +3,7 @@ import { rm, realpath } from "node:fs/promises";
 import { join, basename } from "node:path";
 import { Effect } from "effect";
 import { createChange, changeDir, readChange } from "../apps/server/src/change/server/index.ts";
-import { checkoutFor } from "../apps/server/src/vendors/git.ts";
+import { checkoutFor } from "../apps/server/src/change/checkouts.ts";
 import { provisionRepositories } from "../apps/server/src/change/provisioning.ts";
 import { dispatchIntegrationRoute } from "../apps/server/src/integrations/index.ts";
 import type { Leftover } from "@corvi/contracts/integrations/leftovers";
