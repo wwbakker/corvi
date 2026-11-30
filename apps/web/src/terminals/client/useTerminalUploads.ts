@@ -135,7 +135,10 @@ export function useTerminalUploads(options: {
 
   const pasteClipboard = useCallback(async (): Promise<void> => {
     if (!receivingRef.current) return;
-    deliver(await clipboardPayload(navigator.clipboard, () => new Date()), shownTargetRef.current);
+    // Capture the target before awaiting the clipboard read so a window switch mid-read never
+    // pastes into the new window.
+    const target = shownTargetRef.current;
+    deliver(await clipboardPayload(navigator.clipboard, () => new Date()), target);
   }, [deliver]);
 
   const answerPending = useCallback(
