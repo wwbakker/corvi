@@ -9,105 +9,52 @@
  * Reads rebuild the registry from the live set, so a server restart loses nothing and duplicates
  * nothing.
  */
-import { randomBytes } from "node:crypto";
-import { basename, isAbsolute, join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
+import { basename } from "node:path";
 import { Effect } from "effect";
 
 import type { CommandFailure, NewWindowOptions } from "@corvi/terminals/model";
 import type { RawWindow } from "../../integrations/types.ts";
 import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
-import { env, stateDir } from "@corvi/configuration/node";
 import { announce } from "../../capabilities/bus.ts";
-import { childEnv } from "../../capabilities/env.ts";
-import { changeDir, listChanges, readChange } from "../../change/server/index.ts";
+import { listChanges } from "../../change/server/index.ts";
 import { hostClient, hostRunning, type SessionInfo } from "./host.ts";
 import { ensureScreen } from "./session.ts";
 import { clearStatus, presentStatus, pruneStatuses, statusOf, type AgentStatus } from "./status.ts";
 import { pruneSnapshots, snapshotKey } from "./snapshots.ts";
 import { presentWindow, type PresentedWindow } from "./presenter.ts";
 import {
-  closedIds,
   prune as pruneRegistry,
   rebuild,
   records as registryRecords,
   remove as removeRecords,
   save,
-  saveClosed,
   withRegistryLock,
   type LiveWindow,
   type WindowRecord,
 } from "./registry.ts";
+import {
+  agentOptions,
+  changeEnv,
+  commandOptions,
+  dirOf,
+  freshId,
+  isClosedSession,
+  loadClosed,
+  markClosed,
+  placeOf,
+  pruneClosedSessions,
+  shell,
+  terminalSocketPath,
+  whereOf,
+} from "./window-env.ts";
+
+export { placeOf, terminalSocketPath, whereOf };
 
 const asFailure = (error: unknown): CommandFailure => ({
   message: error instanceof Error ? error.message : String(error),
   stderr: "",
   exitCode: 1,
 });
-
-/** The shell a new window runs: the user's own, or `/bin/sh` when the server has none. */
-const shell = (): string => process.env.SHELL ?? "/bin/sh";
-
-const freshId = (): string => `w-${randomBytes(5).toString("hex")}`;
-
-/** Session ids the user explicitly closed. `pty.kill()` signals SIGHUP, which a process can
- * ignore, so the pty (and the host session) can outlive the close; without this tombstone a later
- * rebuild would re-adopt it and recreate the window. Ids are random, so a tombstone never blocks a
- * new session, and `hostLive` drops each one once its pty is gone. */
-const closedSessions = new Set<string>();
-let closedLoaded = false;
-
-/** Load the persisted tombstones once. They are written with the registry, so a server restart
- * does not re-adopt a closed pane whose pty still lingers. */
-const loadClosed = (): void => {
-  if (closedLoaded) return;
-  closedLoaded = true;
-  for (const id of closedIds()) closedSessions.add(id);
-};
-
-/** Tombstone a pane's session id as explicitly closed, and persist it for the next server. */
-const markClosed = (sessionId: string): void => {
-  loadClosed();
-  closedSessions.add(sessionId);
-  saveClosed([...closedSessions]);
-};
-
-/** The URL path the page opens the terminal socket on. The route and the client share this one
- * spelling, so it lives beside the route that serves it. */
-export const terminalSocketPath = (id: string): string =>
-  `/api/changes/${encodeURIComponent(id)}/terminal/socket`;
-
-/** The checkout's own CLI entry, put in front of a host session's PATH. An installed `corvi` from
- * another checkout may not have this channel's commands, and the server's `putCliOnPath`
- * deliberately lets an installed one win for `start`/`stop` — so a host session seeds the
- * matching entry explicitly. */
-const cliBinDir = (): string =>
-  join(fileURLToPath(new URL("../../../../../", import.meta.url)), "apps", "cli", "bin");
-
-/** The change's context for a host window. The host replaces its own environment with this one
- * (`session.open` env is the whole environment), so the scrub here actually wins. `TMUX` and
- * `TMUX_PANE` are dropped: a host session is not a tmux pane, and a reporter that inherited them
- * would write to a tmux server Corvi does not own. */
-const changeEnv = (changeId: string, dir: string): Record<string, string> => {
-  const child = childEnv(process.env, {
-    [env("CHANGE_ID")]: changeId,
-    [env("CHANGE_DIR")]: dir,
-    // The app's log file, so an extension's own errors are filed instead of drawn into the pane:
-    // the pty parses and persists whatever a Corvi command writes to stderr. Same file the
-    // desktop pipes the server's output into.
-    [env("LOG")]: join(stateDir(), "log"),
-  });
-  delete child.TMUX;
-  delete child.TMUX_PANE;
-  const cli = cliBinDir();
-  child.PATH = child.PATH === undefined ? cli : `${cli}:${child.PATH}`;
-  return child;
-};
-
-const dirOf = async (changeId: string): Promise<string> => {
-  const change = await Effect.runPromise(Effect.catch(readChange(changeId), () => Effect.succeed(null)));
-  return change === null ? process.cwd() : changeDir(change);
-};
 
 /** The host sessions for a change, grouped into windows. A live session is a pane; a dead one is
  * only included when its window asked to keep it (`keep`) *and* the persisted record still lists
@@ -122,17 +69,8 @@ const hostLive = async (
   if (!hostRunning()) return { live: [], sessions: new Map() };
   const client = await hostClient();
   const sessions = await client.list();
-  // Drop tombstones whose pty is gone: once the host no longer reports the session alive it cannot
-  // be re-adopted, so the set stays bounded by the lingering-kill window. The pruned set is written
-  // back, so the file does not grow with every session ever closed.
   const aliveIds = new Set(sessions.filter((session) => session.alive).map((session) => session.id));
-  let pruned = false;
-  for (const id of closedSessions) {
-    if (aliveIds.has(id)) continue;
-    closedSessions.delete(id);
-    pruned = true;
-  }
-  if (pruned) saveClosed([...closedSessions]);
+  pruneClosedSessions(aliveIds);
   const grouped = new Map<string, string[]>();
   const byId = new Map<string, SessionInfo>();
   for (const session of sessions) {
@@ -140,7 +78,7 @@ const hostLive = async (
     const window = session.metadata?.window ?? session.id;
     if (!session.alive) clearStatus(session.id, session.incarnation);
     // An explicitly closed pane is never re-adopted, even while its pty lingers.
-    if (closedSessions.has(session.id)) continue;
+    if (isClosedSession(session.id)) continue;
     if (!session.alive && !(keep.has(window) && known.has(session.id))) continue;
     const panes = grouped.get(window) ?? [];
     panes.push(session.id);
@@ -161,58 +99,6 @@ const liveFor = async (changeId: string): Promise<{ live: LiveWindow[]; host: Ma
   const host = await hostLive(changeId, keep, known);
   return { live: host.live, host: host.sessions };
 };
-
-/** The option facts a host window adds for the agent presenter: the status its reporter set,
- * through the CLI/HTTP store or the OSC parse, in the same vocabulary the presenters read. */
-const agentOptions = (status: AgentStatus | undefined): Record<string, string> =>
-  status === undefined
-    ? {}
-    : {
-        "@agent_status": status.state,
-        ...(status.name ? { "@agent_name": status.name } : {}),
-        ...(status.sessionName ? { "@agent_session_name": status.sessionName } : {}),
-        ...(status.message ? { "@agent_last_message": status.message } : {}),
-      };
-
-/** The pane options a host window adds for the presenter: an action window's announced label and
- * its exit state, so `commandWindowPresenter` names it and marks a finished run as wanting the
- * user. */
-const commandOptions = (record: WindowRecord, session: SessionInfo | undefined): Record<string, string> => {
-  if (record.label === undefined) return {};
-  return {
-    "@corvi_action": record.label,
-    "@corvi_notify": record.notify ? "1" : "0",
-    ...(session !== undefined && !session.alive ? { "@corvi_exit": String(session.exitCode ?? 0) } : {}),
-  };
-};
-
-/** How a directory outside the change is said: the last segment where a name has to stay short
- * (`placeOf`), the whole path where two places have to be told apart (`whereOf`). */
-type Outside = "segment" | "path";
-
-/** One rule for where a session is, relative to its change: the directory's own name at the root,
- * the path inside the change, and — outside it — whatever `outside` asks for. Both forms named
- * below are this function, so the path rule cannot drift between a window's name and its place. */
-const locationOf = (changeDir: string, cwd: string | undefined, outside: Outside): string | undefined => {
-  if (cwd === undefined || cwd === "") return undefined;
-  const rel = relative(changeDir, cwd);
-  if (rel === "") return basename(changeDir);
-  if (rel.startsWith("..") || isAbsolute(rel)) return outside === "path" ? cwd : basename(cwd);
-  return rel;
-};
-
-/** Where a session is now, as a window may be named by it: its announced cwd relative to the
- * change (`corvi`, `corvi/packages/terminals`). The change's own root is its directory name, and a
- * cwd outside the change (or reached through another path to the same place) is its last segment —
- * a window never carries a path that says nothing, and the relative form is what makes it short. */
-export const placeOf = (changeDir: string, cwd: string | undefined): string | undefined =>
-  locationOf(changeDir, cwd, "segment");
-
-/** Where a window is, in the form the page shows it: the change-relative path inside the change,
- * the absolute path outside it. Where a name can give the path up to stay short, this one says as
- * much as it was given: two windows in different places have to be told apart. */
-export const whereOf = (changeDir: string, cwd: string | undefined): string | undefined =>
-  locationOf(changeDir, cwd, "path");
 
 /** The raw window a host session presents as. A labelled one (an action run) uses the label as
  * its name and lets the presenter speak; a plain shell uses its directory. `title` is the name the
@@ -668,7 +554,7 @@ const liveSubagentsAsync = async (changeId: string): Promise<Map<string, LiveSub
     if (!session.alive || session.metadata?.change !== changeId) continue;
     // A pane the user closed whose pty still lingers is not a live subagent: the window strip has
     // already dropped it (hostLive tombstones it), and this must agree with the strip.
-    if (closedSessions.has(session.id)) continue;
+    if (isClosedSession(session.id)) continue;
     const subagentId = session.metadata?.subagentId?.trim();
     if (!subagentId) continue;
     const stored = statusOf(session.id, session.incarnation);

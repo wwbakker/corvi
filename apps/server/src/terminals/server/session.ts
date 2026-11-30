@@ -34,10 +34,20 @@
  *     page must stop streaming until it takes the terminal back).
  */
 import type { HostClient } from "../host/client.ts";
-import { envNumber } from "../../capabilities/effect/support.ts";
-import { appendFileSync } from "node:fs";
 import { hostClient } from "./host.ts";
 import { makeScreen, type Screen, type ScreenSnapshot } from "./screen.ts";
+import {
+  MAX_BATCH_BYTES,
+  SWEEP_TICK_MS,
+  cadenceMs,
+  envMs,
+  logFailure,
+  logLine,
+  terminalUnavailable,
+  trace,
+  traceEnabled,
+  tracePeriodMs,
+} from "./session-log.ts";
 import {
   SNAPSHOT_MAX_BYTES,
   forgetSnapshot,
@@ -47,63 +57,7 @@ import {
 } from "./snapshots.ts";
 import { activeHostPane, isKeptOpen } from "./windows.ts";
 
-/** How often a dirty screen is written to the store. Serializing a 5,000-row screen is ~17 ms and
- * only dirty screens are serialized, so a busy session costs at most one such write per cadence
- * and a quiet one costs nothing. The shutdown flush makes the last moments exact regardless. A
- * test can shorten it with `CORVI_SCREEN_CADENCE_MS`. */
-const SNAPSHOT_CADENCE_MS = 5000;
-/** The largest batch of host bytes fed to the screen in one turn. A turn that reaches it flushes
- * at once, so a flood cannot grow a batch without bound. */
-const MAX_BATCH_BYTES = 256 * 1024;
-/** The persistence sweep's tick: it decides whether each screen is due to persist. Cheap (it
- * iterates hubs), so the cadence can be read per tick. */
-const SWEEP_TICK_MS = 250;
-
-const cadenceMs = (): number => envMs("CORVI_SCREEN_CADENCE_MS", SNAPSHOT_CADENCE_MS);
-/** How often the trace writes one line per hub, so an unattended warm screen is observable even
- * when it never serves. A test can shorten it with `CORVI_TERMINAL_TRACE_MS`. */
-const TRACE_PERIOD_MS = 5000;
-const tracePeriodMs = (): number => envMs("CORVI_TERMINAL_TRACE_MS", TRACE_PERIOD_MS);
-
-/** Append a terminal line to the app log (or stderr). */
-const logLine = (text: string): void => {
-  const log = process.env.CORVI_LOG;
-  try {
-    if (log !== undefined && log !== "") appendFileSync(log, `[${new Date().toISOString()}] ${text}\n`);
-    else console.error(text);
-  } catch {
-    // a failure to log a failure is still not a crash
-  }
-};
-
-/** Append a terminal failure to the app log (or stderr), so a page reporting "the session is gone"
- * can be traced to the serve that failed. */
-const logFailure = (message: string, error: unknown): void => {
-  logLine(`[terminals] ${message}: ${error instanceof Error ? error.message : String(error)}`);
-};
-
-const traceEnabled = (): boolean => process.env.CORVI_TERMINAL_TRACE === "1";
-
-/** Trace one terminal operation with the wall time it took. Off unless `CORVI_TERMINAL_TRACE=1`;
- * no HTTP surface, just the app log. */
-const trace = (message: string, startedAt: number): void => {
-  if (!traceEnabled()) return;
-  logLine(`[terminals] ${message} (${Date.now() - startedAt} ms)`);
-};
-
-/** A millisecond override from the environment, or the fallback. `Number(x) || fallback` cannot
- * express `0`, which a test may want. */
-const envMs = (name: string, fallback: number): number => envNumber(name, fallback, 0);
-
-const onBun = (process.versions as Record<string, string | undefined>).bun !== undefined;
-
-/** Why a terminal cannot start here, if it cannot. The route asks first, so the pane shows the
- * reason instead of opening a socket that never speaks. A server on Bun with a Node host runtime
- * (`CORVI_HOST_RUNTIME`, the tests' seam) is fine: the pty is delivered by the Node host. */
-export const terminalUnavailable = (): string | undefined =>
-  onBun && process.env.CORVI_HOST_RUNTIME === undefined
-    ? "the terminal needs Node — Bun never delivers pty output; run the server with Node (`bun run dev` does)"
-    : undefined;
+export { terminalUnavailable };
 
 type Subscriber = {
   /** One output chunk, as the bytes the host delivered. */
