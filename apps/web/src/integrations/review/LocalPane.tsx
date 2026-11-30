@@ -15,7 +15,6 @@ import {
 import {
   CommitResultSchema,
   LocalStatusSchema,
-  type CommitResult,
   type FileChange,
   type LocalStatus,
   type Selection,

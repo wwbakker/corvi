@@ -6,11 +6,9 @@ import {
   closePages,
   openBrowser,
   runSh,
-  serverEnv,
   testTempDir,
   startTestServer,
   stopTestServer,
-  VIEWPORT,
   withPage,
 } from "./helpers.ts";
 import { editorText, fillEditor } from "./editor.ts";

@@ -1359,7 +1359,7 @@ const runLinkEither = <A, E>(effect: Effect.Effect<A, E, Capabilities>): Promise
   );
 
 test("the link route repoints a change", async () => {
-  const created = await runEffect(
+  await runEffect(
     createChange({
       id: "PROJ-LINK",
       state: "Ideation",
@@ -1798,7 +1798,7 @@ test("a start move that lands after a completion leaves the ticket in its done s
     return text(`unexpected ${method} ${url.pathname}`, 404);
   });
   const { patchChange } = await import("../apps/server/src/change/routes.ts");
-  const idea = await runEffect(
+  await runEffect(
     createChange({
       id: "PROJ-MOVERACE",
       state: "Ideation",

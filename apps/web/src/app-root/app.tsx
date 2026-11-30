@@ -43,7 +43,6 @@ import { TITLE_BAR_HEIGHT, TRAFFIC_LIGHTS } from "../domain/chrome.ts";
 import { coloursOf, CORVI_COLOURS } from "../domain/theme.ts";
 import { applyChangeColours, applyStoredTheme } from "./theme.ts";
 import { applyStoredMonoFont, loadSymbolsFont } from "./monoFont.ts";
-import type { SettingsView } from "../settings/model.ts";
 import { ActionsPage } from "../actions/ActionsPage.tsx";
 import { SubagentsPage } from "../subagents/SubagentsPage.tsx";
 import { HarnessProfilesPage } from "../harnesses/HarnessProfilesPage.tsx";

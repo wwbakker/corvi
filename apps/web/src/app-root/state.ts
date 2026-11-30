@@ -1,17 +1,8 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type Dispatch,
-  type SetStateAction,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ChangeId } from "@corvi/contracts/changes";
 import type { CorviClient } from "@corvi/client";
 import type { RemoteAvailabilityReasonDto, RemoteAvailabilityStatusDto } from "@corvi/contracts/availability";
-import { apiClient, type Change } from "./api.ts";
+import type { Change } from "./api.ts";
 import {
   changeKey,
   sourceOf,
@@ -24,7 +15,7 @@ import {
 import { gateFailureOf, statusOf, type OwnerAvailability } from "./sourceOwner.ts";
 import { useServerEvent } from "./events.ts";
 import type { TerminalWindow } from "../domain/terminal.ts";
-import { makeWindowsStore, type SourceWindows, type WindowsStore } from "./windowState.ts";
+import { makeWindowsStore, type SourceWindows } from "./windowState.ts";
 
 /** The flat map the navigation column, the tab strip and the change page read: every source's
  * windows keyed by `changeKey(source, id)`, because two servers can mint the same change id. */

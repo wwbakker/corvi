@@ -13,7 +13,7 @@ import {
 import { listActionsFor } from "../apps/server/src/actions/server/run.ts";
 import type { Change } from "@corvi/changes/record";
 import { configPath, reloadConfig } from "../apps/server/src/workspace/server/index.ts";
-import { checkoutsOf, runEffect, runSh, testTempDir, gitRepo } from "./helpers.ts";
+import { checkoutsOf, runEffect, testTempDir, gitRepo } from "./helpers.ts";
 
 /** The change the listing is asked about: its phase is what the filter reads. */
 const changeWith = (over: Partial<Change> = {}): Change => ({

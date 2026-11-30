@@ -194,7 +194,7 @@ const readFontSize = (): number => {
  * behind the dashboard's CLI calls for one of the browser's six connections.
  */
 export function TerminalPane({
-  changeId,
+  changeId: _changeId,
   url,
   sessionId,
   error,
@@ -937,11 +937,6 @@ export function TerminalPane({
       window.removeEventListener("blur", close);
     };
   }, [menu]);
-
-  const closeMenu = useCallback((): void => {
-    setMenu(null);
-    terminal.current?.focus();
-  }, []);
 
   const runFromMenu = useCallback((action: () => void): void => {
     setMenu(null);

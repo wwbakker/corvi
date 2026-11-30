@@ -141,7 +141,11 @@ const readTextStrict = (path: string): Effect.Effect<string | undefined, Subagen
   Effect.tryPromise({
     try: () => readFile(path, "utf8"),
     catch: (cause) => new SubagentStoreError({ operation: "read", message: path, cause }),
-  }).pipe(Effect.catch((error) => (isMissing(error.cause) ? Effect.succeed(undefined) : Effect.fail(error))));
+  }).pipe(
+    Effect.catch((error) =>
+      isMissing(error.cause) ? Effect.succeed<string | undefined>(undefined) : Effect.fail(error),
+    ),
+  );
 
 /** One instance read strictly: an unreadable or damaged `session.json` fails rather than
  * reading as absent, so an agent it hides cannot be mistaken for no agent. A missing record is
@@ -156,12 +160,10 @@ export const readInstanceStrict = (
     if (text === undefined) return null;
     const parsed = parseRecord(text);
     if (parsed._tag === "Failure") {
-      return yield* Effect.fail(
-        new SubagentStoreError({
-          operation: "read",
-          message: `${path}: ${parsed.failure.join("; ")}`,
-        }),
-      );
+      return yield* new SubagentStoreError({
+        operation: "read",
+        message: `${path}: ${parsed.failure.join("; ")}`,
+      });
     }
     const messages = yield* readMessages(changeDir, id);
     return { ...parsed.success, messages };

@@ -1,4 +1,4 @@
-import { Effect, Result, Layer, Ref } from "effect";
+import { Effect, Layer, Ref } from "effect";
 import type {
   Change,
   Completion,

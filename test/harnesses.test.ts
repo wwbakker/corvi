@@ -12,7 +12,7 @@ import {
   parseSubagentProfileFile,
   type SubagentProfile,
 } from "@corvi/agents/subagent-profile";
-import { Effect, Result } from "effect";
+import { Result } from "effect";
 import { stateDir } from "@corvi/configuration/node";
 import { applyPatch } from "../apps/server/src/change/model.ts";
 import { removeEnvironmentState } from "../apps/server/src/harnesses/server/cleanup.ts";

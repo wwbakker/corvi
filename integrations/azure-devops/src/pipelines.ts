@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import type { WidgetItemDto as WidgetItem, WidgetStateDto as WidgetState } from "@corvi/contracts/api";
-import { Cache, Changes, Settings, Shell, Workspace, swr } from "@corvi/contracts/capabilities";
+import { Cache, Settings, Shell, Workspace, swr } from "@corvi/contracts/capabilities";
 import { cliJson, shSoft } from "@corvi/shell/cli";
 import { nameWithOwner } from "@corvi/github/issues";
 import { env } from "@corvi/configuration/node";
@@ -46,17 +46,15 @@ export const runFields = {
 /** `az pipelines runs list -o json` output, as far as this file reads it. */
 const RunsSchema = Schema.Array(Schema.Struct(runFields));
 
-/** How many finished runs the duration estimate takes its window from. Branches differ, but the
- * same pipeline on the same agents is the best predictor available. */
-const historySize = (): string => process.env[env("AZURE_HISTORY")] ?? "10";
-
-/** Runs shown per pipeline. The newest is what you look at; the rest are history. */
-const runsPerPipeline = (): number => Number(process.env[env("AZURE_RUNS")] ?? 3);
-
-/** The environment variables the extension's declared settings name, so the settings page's
- * lock and the settings read cannot drift apart. */
 const AZURE_HISTORY_ENV = env("AZURE_HISTORY");
 const AZURE_RUNS_ENV = env("AZURE_RUNS");
+
+/** How many finished runs the duration estimate takes its window from. Branches differ, but the
+ * same pipeline on the same agents is the best predictor available. */
+const historySize = (): string => process.env[AZURE_HISTORY_ENV] ?? "10";
+
+/** Runs shown per pipeline. The newest is what you look at; the rest are history. */
+const runsPerPipeline = (): number => Number(process.env[AZURE_RUNS_ENV] ?? 3);
 
 /** A queued or running build is pending; anything but success is a problem worth a red dot. */
 // Pure and synchronous: nothing for an Effect to wrap.
@@ -167,7 +165,7 @@ const listDefinitions = (
   repo: string,
 ): Effect.Effect<Definition[], never, Shell | Workspace | Cache> =>
   Effect.gen(function* () {
-    const repository = yield* nameWithOwner(repo).pipe(Effect.catch(() => Effect.succeed(undefined)));
+    const repository = yield* nameWithOwner(repo).pipe(Effect.catch(() => Effect.void));
     const { project, organization } = az;
     if (!repository || !project) return [];
     return yield* swr(

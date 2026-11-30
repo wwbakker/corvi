@@ -1,7 +1,6 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { mkdir, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { Effect } from "effect";
 import { parseWorktrees, parseStatus } from "@corvi/repositories";
 import { entryFor, findWorktree, type WorktreeEntry } from "../apps/server/src/change/checkouts.ts";
 import { describe, openers, repoItem } from "../apps/server/src/integrations/git/card.ts";

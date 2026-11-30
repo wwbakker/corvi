@@ -33,7 +33,6 @@ import {
 import githubIssues from "@corvi/github/issues";
 import { refOf } from "@corvi/contracts/integrations/github-issues";
 import { clearCache, defaultCache } from "../apps/server/src/capabilities/cache.ts";
-import { runtimeConfig } from "../apps/server/src/workspace/server/index.ts";
 import { Shell } from "@corvi/shell";
 import { Workspace as WorkspaceTag } from "@corvi/contracts/workspace";
 import type { Capabilities } from "../apps/server/src/integrations/api/capabilities.ts";
@@ -1640,7 +1639,7 @@ const runLinkEither = <A, E>(effect: Effect.Effect<A, E, Capabilities>): Promise
   );
 
 test("the link route repoints a change, and refOf reads the new ref", async () => {
-  const created = await runLink(
+  await runLink(
     createChange({
       id: "PROJ-GH-LINK",
       checkouts: checkoutsOf(["/r/x"]),

@@ -77,7 +77,7 @@ export const harnessProfileChoices = (
         Effect.map(
           (query.trackedRepositories ?? []).includes(repository.path)
             ? trackedIds(repository.path)
-            : Effect.succeed(undefined),
+            : Effect.void,
           (include) => ({
             name: repository.name,
             dir: join(repository.path, ".corvi", "harnesses"),

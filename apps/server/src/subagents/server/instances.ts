@@ -42,7 +42,6 @@ import {
   mutateRecord,
   removeInstance,
   SubagentStoreError,
-  writeRecord,
   withCreateLock,
 } from "@corvi/agents/node";
 import type {

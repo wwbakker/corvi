@@ -16,7 +16,6 @@ import {
   runRouteWithShell,
   runWithShell,
   runWithShellWithTestClock,
-  TestError,
   type FakeShell,
   type ShellCall,
   useOwnChangeRoot,

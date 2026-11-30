@@ -6,7 +6,6 @@ import {
   closePages,
   openBrowser,
   runSh,
-  serverEnv,
   testTempDir,
   startTestServer,
   stopTestServer,

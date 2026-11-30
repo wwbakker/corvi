@@ -46,7 +46,7 @@ export function Wizard({
   /** Throw the draft away: nothing is written until "Create idea". */
   onDiscard: () => void;
 }): JSX.Element {
-  const { id, branch, plan, repos, picks, idTouched, branchTouched } = draft;
+  const { id, branch, plan, repos, picks, branchTouched } = draft;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [harnesses, setHarnesses] = useState<readonly { key: string; label: string; problem?: string }[]>([]);

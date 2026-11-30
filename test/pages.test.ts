@@ -8,7 +8,6 @@ import {
   closePages,
   openBrowser,
   runSh,
-  serverEnv,
   settleLayout,
   stopRunHost,
   testTempDir,

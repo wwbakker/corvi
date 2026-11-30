@@ -27,7 +27,7 @@ import {
   shell,
   type MenuItemConstructorOptions,
 } from "electron";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
@@ -187,7 +187,6 @@ const answers = async (url: string): Promise<boolean> => {
 
 // --- The server this window started -----------------------------------------
 
-let server: ChildProcess | null = null;
 let serverPid: number | null = null;
 let stopping = false;
 
@@ -252,7 +251,6 @@ const startServer = (port: number, checkout: string): void => {
     stdio: ["ignore", log, log],
     detached: true,
   });
-  server = child;
   serverPid = child.pid ?? null;
   if (isLinux && serverPid !== null) writeFileSync(pidFile(port), String(serverPid));
   logLine(log, `starting the server on port ${port} (pid ${serverPid ?? "unknown"})`);
@@ -284,7 +282,6 @@ const stopServer = async (): Promise<void> => {
   const pid = serverPid;
   if (pid === null) return;
   serverPid = null;
-  server = null;
   if (isLinux) {
     try {
       unlinkSync(pidFile(port));

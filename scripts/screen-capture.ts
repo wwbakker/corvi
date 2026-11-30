@@ -27,7 +27,6 @@
  * failure means beyond its own pass — the caller reads `fatal` and decides.
  */
 import { join } from "node:path";
-import { env } from "@corvi/configuration/node";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { budget, settleLayout } from "./timing.ts";
 import { clippingOf, describeClipping, type ClippingBox } from "./screen-clipping.ts";

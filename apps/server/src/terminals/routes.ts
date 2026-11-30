@@ -4,7 +4,7 @@ import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
 import { changeDir, currentDirOf, readChange } from "../change/server/index.ts";
 import type { Change } from "@corvi/changes/record";
 import type { EnvironmentPaneProvider } from "./server/windows.ts";
-import { inertWarningLine, NoTerminalWindowError, writeToPane } from "./server/windows.ts";
+import { NoTerminalWindowError, writeToPane } from "./server/windows.ts";
 import { userHarnessProfileLaunch } from "../harnesses/server/index.ts";
 import { BadRequestError, InternalError } from "@corvi/contracts/errors";
 import { runRoute } from "../capabilities/effect/run.ts";

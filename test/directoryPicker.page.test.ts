@@ -8,7 +8,6 @@ import {
   testTempDir,
   startTestServer,
   stopTestServer,
-  VIEWPORT,
   withPage,
 } from "./helpers.ts";
 import type { Listing } from "../apps/web/src/app-root/api.ts";

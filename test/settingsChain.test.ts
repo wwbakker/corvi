@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { settingsFor } from "@corvi/configuration/settings";
 import { extensionEnabled, extensionsFor } from "@corvi/configuration/workspaces";
 import type { Config, SettingsOverrides, Workspace } from "@corvi/configuration/config";

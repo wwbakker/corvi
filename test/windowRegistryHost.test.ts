@@ -261,7 +261,7 @@ test("the current pane's directory is what the harness window's current choice r
   const changeId = "REG-CURRENT";
   const checkout = join(dir, "checkout-current");
   await mkdir(checkout, { recursive: true });
-  const window = await newWindowAsync(changeId, checkout, { cols: 80, rows: 24 }, undefined, dir);
+  await newWindowAsync(changeId, checkout, { cols: 80, rows: 24 }, undefined, dir);
   await waitFor("the pane cwd", async () => (await currentPaneDirectory(changeId, dir)) === checkout);
   expect(await currentPaneDirectory(changeId, dir)).toBe(checkout);
   await stopHostTerminals(changeId);

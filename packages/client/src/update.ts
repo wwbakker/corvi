@@ -1,7 +1,7 @@
 /** The app's update: what is new, checking for it, and taking it. */
 import { AppUpdateStatusSchema, type AppUpdateStatusDto } from "@corvi/contracts/api";
 
-import { decode, type RequestOptions, type Send, request } from "./transport.ts";
+import { type RequestOptions, type Send, request } from "./transport.ts";
 
 export interface UpdateApi {
   /** What the app knows about updating itself: eligible, what is new, and the update journal.

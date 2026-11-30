@@ -1,7 +1,7 @@
 /** Wire schemas shared by the server routes and the browser client. */
 import { Schema } from "effect";
 
-import { BranchPlan, Change, ChangePhase, CheckoutLocation, DirectoryName, RepositoryId } from "./changes.ts";
+import { BranchPlan, ChangePhase, CheckoutLocation, DirectoryName, RepositoryId } from "./changes.ts";
 import { ConfigFile, Resolved, Workspace } from "./config.ts";
 import { DeviceViewSchema, PairingCodeSchema } from "./devices.ts";
 import { WINDOW_TITLE_MAX } from "./terminal.ts";

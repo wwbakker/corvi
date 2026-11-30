@@ -9,7 +9,6 @@ import type {
 } from "@corvi/contracts/harness-profiles";
 import { harnessProfileFieldDocs } from "@corvi/agents/fields";
 
-import { type Change } from "../app-root/api.ts";
 import { useChanges } from "../app-root/state.ts";
 import { useSourceOwner } from "../app-root/sources.ts";
 import { FieldDocs } from "../app-root/FieldDocs.tsx";

@@ -2,7 +2,6 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-import { ensureHost } from "../apps/server/src/terminals/host/client.ts";
 import { checkoutsOf, runSh, testTempDir, startTestServer, stopTestServer } from "./helpers.ts";
 
 /**

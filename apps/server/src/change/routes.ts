@@ -18,7 +18,6 @@ import {
   writeChangeAt,
   writeSidecar,
 } from "../change/server/index.ts";
-import { ChangeId } from "@corvi/contracts/changes";
 import {
   ChangeStateSchema,
   CreateChangeBodySchema,
@@ -48,7 +47,6 @@ import type { Changes } from "../integrations/api/capabilities.ts";
 import { announce } from "../capabilities/bus.ts";
 import { repoStates } from "./checkouts.ts";
 import { guard } from "../capabilities/web.ts";
-import { workspaceOf } from "../workspace/server/index.ts";
 import { bodyAs, json, withChange } from "../capabilities/web.ts";
 import { provisionRepositories, setRepos } from "./provisioning.ts";
 import { assignTicketOnCreate, finishTicket, startTicket } from "./tickets.ts";

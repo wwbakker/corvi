@@ -1,6 +1,5 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
-import { join } from "node:path";
 
 import { hostClient, closeHostClient } from "../apps/server/src/terminals/server/host.ts";
 import { closeAttachments, hubStats, openSession } from "../apps/server/src/terminals/server/session.ts";

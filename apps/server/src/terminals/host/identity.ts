@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { PROTOCOL, type Owner } from "./protocol.ts";
+import type { Owner } from "./protocol.ts";
 
 /** The three facts that say which host this is. */
 export type HostIdentity = {

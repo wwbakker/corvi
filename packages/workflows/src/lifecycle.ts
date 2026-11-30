@@ -665,8 +665,6 @@ export const layer = Layer.effect(
             state: "running",
           });
           for (const link of worktreeLinks(sourceLinks)) {
-            const id = `worktrees:${link.directoryName}`;
-            const label = `remove ${link.directoryName}`;
             const safety = yield* removalSafety(change, link);
             if (safety._tag === "Gone") continue;
             if (safety._tag !== "Safe") {
