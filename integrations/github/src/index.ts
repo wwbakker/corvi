@@ -1,8 +1,8 @@
 import { baseName } from "@corvi/contracts/paths";
 import { Effect } from "effect";
-import { worst } from "@corvi/contracts/display";
+import { worst, worstItem } from "@corvi/contracts/display";
 import type { ChangeWireDto as Change } from "@corvi/contracts/api";
-import type { WidgetItemDto as WidgetItem, WidgetStateDto as WidgetState } from "@corvi/contracts/api";
+import type { WidgetItemDto as WidgetItem } from "@corvi/contracts/api";
 import { Cache, Changes, GitFacts, Shell, Workspace } from "@corvi/contracts/capabilities";
 import { prItem, prSummary, createPr, REPOSITORY_CONCURRENCY } from "./client.ts";
 import { checkItems } from "./checks.ts";
@@ -37,19 +37,6 @@ const repoItem = (
     };
     return item;
   });
-
-/** The item-level variant of `@corvi/contracts/display`'s `worst`: it reduces `WidgetItem[]` by their state, so a
- * card can pick a verdict from its own rows as well as from a list of states. */
-const worstItem = (items: WidgetItem[]): WidgetState =>
-  items.some((i) => i.state === "error")
-    ? "error"
-    : items.some((i) => i.state === "pending")
-      ? "pending"
-      : items.some((i) => i.state === "warn")
-        ? "warn"
-        : items.some((i) => i.state === "ok")
-          ? "ok"
-          : "none";
 
 /** The GitHub card's action runner. */
 const runEffect = (

@@ -66,7 +66,7 @@ const refreshInBackground = (change: Change, repo: string): Effect.Effect<void, 
     const shell = yield* Shell;
     fetchedAt.set(repo, now);
     fetching.add(repo);
-    Effect.runFork(
+    yield* Effect.forkDetach(
       withCheckoutLock(ChangeId.make(change.id), fetchRemote(repo, remote)).pipe(
         Effect.timeoutOption(CARD_FETCH_TIMEOUT),
         Effect.provideService(Shell, shell),

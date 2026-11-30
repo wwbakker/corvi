@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 import { baseName } from "@corvi/contracts/paths";
+import { worstItem } from "@corvi/contracts/display";
 import type { ChangeWireDto as Change } from "@corvi/contracts/api";
 import type { WidgetItemDto as WidgetItem, WidgetStateDto as WidgetState } from "@corvi/contracts/api";
 import { Cache, Changes, GitFacts, Settings, Shell, Workspace } from "@corvi/contracts/capabilities";
@@ -54,19 +55,6 @@ const repoItem = (
       },
     ];
   });
-
-/** The item-level variant of `@corvi/contracts/display`'s `worst`: it reduces `WidgetItem[]` by their state, so a
- * card can pick a verdict from its own rows as well as from a list of states. */
-const worstItem = (items: WidgetItem[]): WidgetState =>
-  items.some((i) => i.state === "error")
-    ? "error"
-    : items.some((i) => i.state === "pending")
-      ? "pending"
-      : items.some((i) => i.state === "warn")
-        ? "warn"
-        : items.some((i) => i.state === "ok")
-          ? "ok"
-          : "none";
 
 /**
  * The facts the change's overview card shows beyond its terminals: how many pipelines are in
