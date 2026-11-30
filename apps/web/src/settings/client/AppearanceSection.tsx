@@ -2,7 +2,7 @@ import { type JSX, useEffect, useState } from "react";
 import { DEFAULT_THEME, THEMES, type ThemeId } from "../../domain/theme.ts";
 import { chooseTheme, themeInUse } from "../../app-root/theme.ts";
 import { chooseMonoFont, monoFontInUse, loadSymbolsFont } from "../../app-root/monoFont.ts";
-import { InfoIcon } from "../../app-root/icons.tsx";
+import { InfoIcon } from "../../app-root/ui/icons.tsx";
 
 /**
  * The theme picker and the monospace font.

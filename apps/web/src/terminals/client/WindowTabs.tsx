@@ -6,7 +6,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type RefObject,
 } from "react";
-import { AgentIcon, PlusIcon, TerminalIcon } from "../../app-root/icons.tsx";
+import { AgentIcon, PlusIcon, TerminalIcon } from "../../app-root/ui/icons.tsx";
 import { WINDOW_TITLE_MAX, type TerminalWindow } from "../../domain/terminal.ts";
 import type { NewTerminalOpener } from "./NewTerminalDialog.tsx";
 

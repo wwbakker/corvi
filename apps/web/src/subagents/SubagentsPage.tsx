@@ -4,7 +4,7 @@
 import { type JSX } from "react";
 
 import { apiClient } from "../app-root/api.ts";
-import { FileListPage } from "../app-root/FileListPage.tsx";
+import { FileListPage } from "../app-root/ui/FileListPage.tsx";
 import type { LeaveGuard } from "../app-root/navigation.ts";
 import { ProfileEditor } from "./ProfileEditor.tsx";
 

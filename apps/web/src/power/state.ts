@@ -13,8 +13,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { PowerTargetResultDto } from "@corvi/contracts/power";
 
 import { useServerEvent } from "../app-root/events.ts";
-import { gateFailureOf, statusOf } from "../app-root/sourceOwner.ts";
-import { useAvailability, useSourceOwner } from "../app-root/sources.ts";
+import { gateFailureOf, statusOf } from "../app-root/sources/sourceOwner.ts";
+import { useAvailability, useSourceOwner } from "../app-root/sources/sources.ts";
 import type { Workspace } from "../workspace/client/workspaces.ts";
 import {
   armable as armableSelection,

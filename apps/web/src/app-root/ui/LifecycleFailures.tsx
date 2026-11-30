@@ -1,5 +1,5 @@
 import type { JSX } from "react";
-import type { ProvisionResult } from "./api.ts";
+import type { ProvisionResult } from "../api.ts";
 
 /**
  * The failed provisioning results, as the page shows them: one error banner per integration,

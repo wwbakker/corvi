@@ -11,11 +11,11 @@ import {
   useSourceOwner,
   useSources,
   type Source,
-} from "./sources.ts";
-import { gateFailureOf, statusOf, type OwnerAvailability } from "./sourceOwner.ts";
+} from "./sources/sources.ts";
+import { gateFailureOf, statusOf, type OwnerAvailability } from "./sources/sourceOwner.ts";
 import { useServerEvent } from "./events.ts";
 import type { TerminalWindow } from "../domain/terminal.ts";
-import { makeWindowsStore, type SourceWindows } from "./windowState.ts";
+import { makeWindowsStore, type SourceWindows } from "./sources/windowState.ts";
 
 /** The flat map the navigation column, the tab strip and the change page read: every source's
  * windows keyed by `changeKey(source, id)`, because two servers can mint the same change id. */

@@ -67,7 +67,7 @@ test("a change's pair is its id's place in a fixed palette", () => {
 });
 
 test("the pairs a change can wear are written in the stylesheet, not in the theme module", async () => {
-  const sheet = await source("apps/web/src/app-root/styles.css");
+  const sheet = await source("apps/web/src/app-root/styles/tokens.css");
   expect(sheet).toMatch(/--corvi-a:\s*#[0-9a-f]{6}/);
   expect(sheet).toMatch(/--corvi-b:\s*#[0-9a-f]{6}/);
   for (let index = 1; index <= 8; index++) {

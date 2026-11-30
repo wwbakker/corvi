@@ -6,7 +6,7 @@ import { stateClass } from "./stateClass.ts";
 import { ChangeCard } from "./ChangeCard.tsx";
 import { moment } from "./moment.ts";
 import { Sidebar } from "./Sidebar.tsx";
-import { RemoteAvailabilityBanner, StaleMarker } from "./RemoteAvailability.tsx";
+import { RemoteAvailabilityBanner, StaleMarker } from "./sources/RemoteAvailability.tsx";
 import { forgetChange, lastViewOf } from "./remember.ts";
 import { useChanges, useTerminal, useWindows } from "./state.ts";
 import {
@@ -18,14 +18,14 @@ import {
   useSourceAvailability,
   useSourceOwner,
   WorkspaceSourceContext,
-} from "./sources.ts";
+} from "./sources/sources.ts";
 import { inWorkspace, usePages, useWorkspaces } from "../workspace/client/workspaces.ts";
 import { Wizard } from "../wizard/index.ts";
 import { applyPatch, EMPTY_DRAFT, type Draft, type DraftPatch } from "../wizard/draft.ts";
 import { ChangeView } from "../change-page/client/ChangeView.tsx";
 import { PageHost } from "../integrations/client.tsx";
 import { SettingsPage } from "../settings/client/SettingsPage.tsx";
-import { UnsavedChangesDialog } from "./UnsavedChangesDialog.tsx";
+import { UnsavedChangesDialog } from "./ui/UnsavedChangesDialog.tsx";
 import { pathOf, viewOf, type LeaveGuard, type View } from "./navigation.ts";
 import { Notifier } from "./notify.tsx";
 import { UpdateNotice } from "../app-update/UpdateNotice.tsx";
@@ -34,7 +34,7 @@ import { useAppUpdate } from "../app-update/state.ts";
 import { HostRestartDialog } from "../terminals/client/HostRestartDialog.tsx";
 import { hostMismatchTitle, useHostRestart } from "../terminals/client/hostRestart.ts";
 import { hostOf } from "./host.ts";
-import { MenuIcon } from "./icons.tsx";
+import { MenuIcon } from "./ui/icons.tsx";
 import { useContextMenu } from "./contextMenu.ts";
 import { guardFileDrops } from "./dropGuard.ts";
 import { KittyImageShelf, KittyImageShelfContext } from "../terminals/client/kittyImages.ts";

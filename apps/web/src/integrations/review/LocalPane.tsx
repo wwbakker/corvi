@@ -1,5 +1,5 @@
 import { type JSX, useEffect, useState } from "react";
-import { useChangeWireClient } from "../../app-root/sources.ts";
+import { useChangeWireClient } from "../../app-root/sources/sources.ts";
 import { Schema } from "effect";
 import { TextSchema } from "@corvi/contracts/api";
 import type { Change } from "../../domain/change.ts";

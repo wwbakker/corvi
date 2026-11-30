@@ -1,8 +1,8 @@
 import { type JSX, type RefObject, useEffect, useRef, useState } from "react";
 import type { CorviClient } from "@corvi/client";
 import type { Change, Created, Selection } from "../app-root/api.ts";
-import { SourceContext, useSourceAvailability, useSourceClient } from "../app-root/sources.ts";
-import { gateFailureOf } from "../app-root/sourceOwner.ts";
+import { SourceContext, useSourceAvailability, useSourceClient } from "../app-root/sources/sources.ts";
+import { gateFailureOf } from "../app-root/sources/sourceOwner.ts";
 import { RepoBrowser } from "../workspace/client/RepoBrowser.tsx";
 import { StepHost, type StepContext, type StepInfo, type StepPick } from "../integrations/client.tsx";
 import type { Workspace } from "../workspace/client/workspaces.ts";

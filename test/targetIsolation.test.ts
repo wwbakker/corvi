@@ -3,8 +3,8 @@ import { expect, test } from "bun:test";
 import type { FetchLike } from "@corvi/client";
 import { ChangeId } from "@corvi/contracts/changes";
 import type { RemoteAvailabilitySnapshotDto } from "@corvi/contracts/availability";
-import { makeSourceOwner } from "../apps/web/src/app-root/sourceOwner.ts";
-import { makeWindowsStore } from "../apps/web/src/app-root/windowState.ts";
+import { makeSourceOwner } from "../apps/web/src/app-root/sources/sourceOwner.ts";
+import { makeWindowsStore } from "../apps/web/src/app-root/sources/windowState.ts";
 
 /**
  * The seam between the availability owner and the window store. The store's `reconfigure` runs

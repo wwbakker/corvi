@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { changeKey, sourcesFrom } from "../apps/web/src/app-root/sources.ts";
+import { changeKey, sourcesFrom } from "../apps/web/src/app-root/sources/sources.ts";
 
 /**
  * The source registry: the local server plus one per remote workspace, and a change identity that

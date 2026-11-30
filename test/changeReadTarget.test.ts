@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 
 import type { RemoteAvailabilityStatusDto } from "@corvi/contracts/availability";
 import { changeReadStillCurrent, type ChangeReadTarget } from "../apps/web/src/app-root/state.ts";
-import type { OwnerAvailabilityEntry } from "../apps/web/src/app-root/sourceOwner.ts";
+import type { OwnerAvailabilityEntry } from "../apps/web/src/app-root/sources/sourceOwner.ts";
 
 /**
  * The change list is published per target, and a read is answered against the target it asked

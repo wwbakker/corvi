@@ -1,7 +1,7 @@
 import { type JSX, useEffect, useRef, useState } from "react";
 import { ChangeId } from "@corvi/contracts/changes";
 import { type Change, type ProvisionResult, type RepoState, type Selection } from "../../app-root/api.ts";
-import { useChangeClient } from "../../app-root/sources.ts";
+import { useChangeClient } from "../../app-root/sources/sources.ts";
 import { RepoBrowser } from "../../workspace/client/RepoBrowser.tsx";
 import { forceQuestion } from "../../change-page/client/refusals.ts";
 import { useConfirmShortcut } from "../../app-root/confirmShortcut.ts";

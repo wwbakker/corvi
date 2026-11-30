@@ -12,8 +12,8 @@ import type { TerminalWindow } from "../../domain/terminal.ts";
 import { useCached } from "../../app-root/cache.ts";
 import { FORMAT_VERSION, isFinished } from "../../domain/change.ts";
 import type { RemoteAvailabilityReasonDto } from "@corvi/contracts/availability";
-import { changeKey, useChangeClient, useSourceAvailability } from "../../app-root/sources.ts";
-import { LifecycleFailures } from "../../app-root/LifecycleFailures.tsx";
+import { changeKey, useChangeClient, useSourceAvailability } from "../../app-root/sources/sources.ts";
+import { LifecycleFailures } from "../../app-root/ui/LifecycleFailures.tsx";
 import { TerminalPane } from "../../terminals/client/TerminalPane.tsx";
 import { CheatSheet } from "../../terminals/client/CheatSheet.tsx";
 import type { Platform } from "@corvi/terminals/model";
@@ -34,7 +34,7 @@ import { PlanPage } from "./PlanPage.tsx";
 import { TranscriptsPage } from "./TranscriptsPage.tsx";
 import { useTerminalActions } from "../../actions/terminalActions.ts";
 import { TabHost, type WidgetInfo } from "../../integrations/client.tsx";
-import { DashboardIcon, PageIcon, PlanIcon, ReviewIcon } from "../../app-root/icons.tsx";
+import { DashboardIcon, PageIcon, PlanIcon, ReviewIcon } from "../../app-root/ui/icons.tsx";
 import { useLeaderGroup } from "../../app-root/leader.tsx";
 
 /** The message to show for whatever a request threw: typed client errors and plain errors both

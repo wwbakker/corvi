@@ -4,10 +4,10 @@
  * open/closed state is furniture and lives in a cookie pref (`prefs.ts`). */
 import { type ComponentType, type JSX, useState } from "react";
 
-import { MarkdownEditor } from "../editor/client/MarkdownEditor.tsx";
-import { getPref, setPref } from "./prefs.ts";
-import { fieldAtLine } from "./caretField.ts";
-import { documentKey } from "./remember.ts";
+import { MarkdownEditor } from "../../editor/client/MarkdownEditor.tsx";
+import { getPref, setPref } from "../prefs.ts";
+import { fieldAtLine } from "../caretField.ts";
+import { documentKey } from "../remember.ts";
 
 export type EditorFile = {
   readonly id: string;

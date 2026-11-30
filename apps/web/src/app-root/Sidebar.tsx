@@ -17,17 +17,17 @@ import {
   RefreshIcon,
   SubagentsIcon,
   UpdateIcon,
-} from "./icons.tsx";
+} from "./ui/icons.tsx";
 import { byWorkOrder, IDEATION, isFinished, isIdeation, type ChangeSummary } from "../domain/change.ts";
 import { TRAFFIC_LIGHTS } from "../domain/chrome.ts";
 import type { TerminalWindow } from "../domain/terminal.ts";
-import { changeKey, useAvailability, useSourceOwner } from "./sources.ts";
-import { availabilitySuffix, statusOf } from "./sourceOwner.ts";
+import { changeKey, useAvailability, useSourceOwner } from "./sources/sources.ts";
+import { availabilitySuffix, statusOf } from "./sources/sourceOwner.ts";
 import { draftLabel, type Draft } from "../wizard/draft.ts";
 import { getPref, setPref } from "./prefs.ts";
 import { ALL, type Workspace } from "../workspace/client/workspaces.ts";
-import { ActionsMenu } from "./ActionsMenu.tsx";
-import { RavenMark } from "./RavenMark.tsx";
+import { ActionsMenu } from "./ui/ActionsMenu.tsx";
+import { RavenMark } from "./ui/RavenMark.tsx";
 import { hostOf } from "./host.ts";
 import type { AppUpdateStatus } from "../app-update/model.ts";
 import { coloursOf } from "../domain/theme.ts";

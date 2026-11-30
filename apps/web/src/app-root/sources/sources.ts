@@ -24,8 +24,8 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { apiClient } from "./api.ts";
-import { useServerEvent } from "./events.ts";
+import { apiClient } from "../api.ts";
+import { useServerEvent } from "../events.ts";
 import { makeSourceOwner, statusOf, type OwnerAvailability, type SourceOwner } from "./sourceOwner.ts";
 
 /** One server the page can reach. `id` is `""` for the local server and the local workspace id

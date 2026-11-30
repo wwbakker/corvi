@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { LifecycleFailures } from "../apps/web/src/app-root/LifecycleFailures.tsx";
+import { LifecycleFailures } from "../apps/web/src/app-root/ui/LifecycleFailures.tsx";
 import type { ProvisionResult } from "../apps/web/src/app-root/api.ts";
 
 /**

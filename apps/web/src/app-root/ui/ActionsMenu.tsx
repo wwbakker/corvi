@@ -1,7 +1,7 @@
 import { type JSX, useEffect, useRef, useState, type RefObject } from "react";
 
 import { ChevronDownIcon } from "./icons.tsx";
-import { useLeaderMenu } from "./leader.tsx";
+import { useLeaderMenu } from "../leader.tsx";
 
 export type Action = {
   label: string;

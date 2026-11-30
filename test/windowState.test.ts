@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import type { TerminalWindow } from "@corvi/contracts/terminal";
-import { makeWindowsStore, type WindowsTransport } from "../apps/web/src/app-root/windowState.ts";
+import { makeWindowsStore, type WindowsTransport } from "../apps/web/src/app-root/sources/windowState.ts";
 
 /**
  * The page's window store: the ordering rules that keep a slow source, a slow mutation or an

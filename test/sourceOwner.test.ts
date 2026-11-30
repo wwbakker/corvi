@@ -7,7 +7,11 @@ import type {
   RemoteAvailabilitySnapshotDto,
   RemoteAvailabilityStatusDto,
 } from "@corvi/contracts/availability";
-import { gateFailureOf, makeSourceOwner, type SourceOwner } from "../apps/web/src/app-root/sourceOwner.ts";
+import {
+  gateFailureOf,
+  makeSourceOwner,
+  type SourceOwner,
+} from "../apps/web/src/app-root/sources/sourceOwner.ts";
 
 /**
  * The page's availability owner and its client gate, with an injected transport and an injected

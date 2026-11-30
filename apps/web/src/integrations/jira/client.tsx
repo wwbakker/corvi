@@ -1,5 +1,5 @@
 import { type JSX, useEffect, useMemo, useRef, useState } from "react";
-import { useChangeWireClient } from "../../app-root/sources.ts";
+import { useChangeWireClient } from "../../app-root/sources/sources.ts";
 import { ChangeWireSchema } from "@corvi/contracts/api";
 import { branchFor } from "../../domain/change.ts";
 import type { EditComponent, StepComponent } from "../client.tsx";

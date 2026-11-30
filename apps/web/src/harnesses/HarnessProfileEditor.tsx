@@ -3,7 +3,7 @@
 import { type JSX } from "react";
 import type { HarnessProfileFileDto } from "@corvi/contracts/harness-profiles";
 
-import { FileEditor } from "../app-root/FileEditor.tsx";
+import { FileEditor } from "../app-root/ui/FileEditor.tsx";
 import { HarnessProfileDocs } from "./HarnessProfileDocs.tsx";
 
 export function HarnessProfileEditor({

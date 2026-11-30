@@ -4,10 +4,10 @@
 import { type ComponentType, type JSX, type ReactNode, useCallback, useEffect, useState } from "react";
 
 import { ChangeId } from "@corvi/contracts/changes";
-import { apiClient, type Change } from "./api.ts";
-import { isFinished } from "../domain/change.ts";
-import type { LeaveGuard } from "./navigation.ts";
-import { TemplatePicker } from "../actions/TemplatePicker.tsx";
+import { apiClient, type Change } from "../api.ts";
+import { isFinished } from "../../domain/change.ts";
+import type { LeaveGuard } from "../navigation.ts";
+import { TemplatePicker } from "../../actions/TemplatePicker.tsx";
 
 /** The fields a row reads; both file DTOs have them. */
 type FileShape = {
