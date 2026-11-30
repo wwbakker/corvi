@@ -5,12 +5,11 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type DragEvent as ReactDragEvent,
   type JSX,
   type MouseEvent as ReactMouseEvent,
 } from "react";
-import { Terminal, type ITheme } from "@xterm/xterm";
-import { BrowserClipboardProvider, ClipboardAddon } from "@xterm/addon-clipboard";
+import { Terminal } from "@xterm/xterm";
+import { ClipboardAddon } from "@xterm/addon-clipboard";
 import { ImageAddon } from "@xterm/addon-image";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -19,166 +18,25 @@ import { csiuFor, type Platform } from "@corvi/terminals/model";
 import type { RemoteAvailabilityReasonDto } from "@corvi/contracts/availability";
 import { shouldKeepSocket } from "./socketTarget.ts";
 import { monoFontStack, loadSymbolsFont } from "../../app-root/monoFont.ts";
-import { getPref, setPref } from "../../app-root/prefs.ts";
-import {
-  clipboardPayload,
-  droppedPayload,
-  largeUpload,
-  pastedPaths,
-  type LargeUpload,
-  type TerminalPayload,
-  type TerminalUpload,
-} from "./payload.ts";
-import { LargeUploadDialog } from "./LargeUploadDialog.tsx";
+import type { TerminalUpload } from "./payload.ts";
 import { KittyImageShelf, KittyImageShelfContext } from "./kittyImages.ts";
-
-/** How much scrollback the page keeps: as much as the server serializes, so a resume is whole. */
-const SCROLLBACK = 5000;
-
-/** Copy the terminal's selection to the system clipboard; the paste back is the pane's own
- * (`pasteClipboard`), since an image on the clipboard is uploaded first. The page owns these
- * chords because a terminal cannot: Ctrl+C is the interrupt, so copying keeps the Shift
- * (Ctrl+Shift+C/V) or uses the platform's command key (Cmd on macOS, Super on Linux), and a
- * browser fires no paste shortcut for Ctrl+Shift+V. Failures — a denied permission, a clipboard
- * that will not answer — are silent: the selection is still on screen. */
-const copySelection = async (term: Terminal): Promise<void> => {
-  const selection = term.getSelection();
-  if (!selection) return;
-  await navigator.clipboard.writeText(selection).catch(() => undefined);
-};
-
-/** What became of an upload that did not end in a paste — it failed, or the pane shows another
- * terminal (or a closed one) by the time it finished. Each stays until it is dismissed, so a later
- * upload never hides an earlier one's path. */
-type UploadOutcome =
-  | { readonly kind: "failed"; readonly message: string }
-  | { readonly kind: "unpasted"; readonly text: string; readonly count: number };
-type UploadNotice = UploadOutcome & { readonly id: number };
-
-/** A large upload waiting for its answer: the files, and the terminal they were dropped on. */
-type PendingUpload = {
-  readonly files: readonly TerminalUpload[];
-  readonly target: string;
-  readonly upload: LargeUpload;
-};
-
-/** The end (exclusive) of a selection clamped to its last non-empty cell, or undefined when the
- * selection covers only blank cells. xterm's range can run into empty rows when the drag goes past
- * the content; trimming there keeps both the highlight and the copied text honest. */
-const clampSelectionEnd = (
-  term: Terminal,
-  start: { readonly x: number; readonly y: number },
-  end: { readonly x: number; readonly y: number },
-): { readonly x: number; readonly y: number } | undefined => {
-  const buffer = term.buffer.active;
-  for (let y = end.y; y >= start.y; y--) {
-    const line = buffer.getLine(y);
-    if (line === undefined) continue;
-    // `end` is exclusive: on the end row the selection stops before `end.x`; on an inner row it runs
-    // to the line's end.
-    const lastX = y === end.y ? end.x - 1 : line.length - 1;
-    for (let x = lastX; x >= (y === start.y ? start.x : 0); x--) {
-      const cell = line.getCell(x);
-      if (cell !== undefined && cell.getChars().trim() !== "") return { x: x + 1, y };
-    }
-  }
-  return undefined;
-};
-
-/** A colour from the sheet's tokens (apps/web/src/app-root/styles.css): the terminal's surface
- * must read as the app's, and a second copy of the palette here is a copy that drifts. */
-const themeColor = (name: string): string =>
-  getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-
-/** xterm holds the colours it is given rather than reading the tokens itself, so it is the reader
- * that has to be told when the theme changes: it watches `data-theme` (`followTheme`), the
- * attribute every switch sets. The background is the sheet's well, which is opaque in every theme:
- * no backdrop blur sits behind a terminal. */
-const terminalTheme = (): ITheme => ({
-  background: themeColor("--well"),
-  foreground: themeColor("--text"),
-  cursor: themeColor("--text"),
-  cursorAccent: themeColor("--well"),
-});
-
-/** Show the cursor after an empty reset: `term.reset()` does not clear DECTCEM, so a cursor a
- * full-screen program hid would otherwise stick. The server's snapshots carry it themselves. */
-const SHOW_CURSOR = "\x1b[?25h";
-
-/** How long a redraw nudge keeps the pty one column narrower: long enough for the program to see
- * two resizes rather than one coalesced into nothing. */
-const REDRAW_NUDGE_MS = 150;
-
-/** The renderer's cell size and its `clear`, from the same private core the bundled FitAddon
- * reads. There is no public API; the narrow cast follows `screen.ts`'s `activeEncoding` precedent. */
-type CellSize = { readonly width: number; readonly height: number };
-type RenderService = {
-  readonly dimensions: { readonly css: { readonly cell: CellSize } };
-  readonly clear: () => void;
-};
-const renderService = (term: Terminal): RenderService | undefined =>
-  (term as unknown as { readonly _core?: { readonly _renderService?: RenderService } })._core?._renderService;
-
-/** Fit the grid to the host's full width. The bundled `FitAddon` subtracts a scrollbar strip
- * (`scrollback === 0 ? 0 : overviewRuler?.width || 14`) from the parent width, but xterm v6's
- * scrollbar is an absolute overlay that takes no layout space, so the strip is a dead gutter (a
- * whole one in a program like pi, which keeps no scrollback). This mirrors the addon's fit — parent
- * width and height minus the terminal's padding, floored by the renderer's cell size — without the
- * subtraction, so the scrollbar overlays the last columns. */
-const fitTerminal = (term: Terminal): void => {
-  const element = term.element;
-  const parent = element?.parentElement;
-  if (!element || !parent) return;
-  const renderer = renderService(term);
-  const cell = renderer?.dimensions.css.cell;
-  if (renderer === undefined || cell === undefined || cell.width === 0 || cell.height === 0) return;
-  const parentStyle = window.getComputedStyle(parent);
-  const parentWidth = Math.max(0, parseInt(parentStyle.getPropertyValue("width"), 10));
-  const parentHeight = parseInt(parentStyle.getPropertyValue("height"), 10);
-  const style = window.getComputedStyle(element);
-  const paddingWidth =
-    parseInt(style.getPropertyValue("padding-left"), 10) +
-    parseInt(style.getPropertyValue("padding-right"), 10);
-  const paddingHeight =
-    parseInt(style.getPropertyValue("padding-top"), 10) +
-    parseInt(style.getPropertyValue("padding-bottom"), 10);
-  const cols = Math.max(2, Math.floor((parentWidth - paddingWidth) / cell.width));
-  const rows = Math.max(1, Math.floor((parentHeight - paddingHeight) / cell.height));
-  if (!Number.isFinite(cols) || !Number.isFinite(rows)) return;
-  if (term.cols === cols && term.rows === rows) return;
-  // The addon clears the renderer before resizing to force a full render; keep that parity.
-  renderer.clear();
-  term.resize(cols, rows);
-};
-
-/** The provider the clipboard addon writes through. A program can send its copy as an OSC 52
- * sequence with the selection field empty (`ESC ] 52 ; ; <base64>`), which the protocol reads as
- * the clipboard; the addon passes that through and the base provider would ignore it. A failure —
- * a denied permission, a clipboard that will not answer — is swallowed the way `copySelection`
- * swallows its own: the selection is still on screen, and the addon's promise goes back into
- * xterm's parser, so the input pipeline must not break. */
-class QuietClipboardProvider extends BrowserClipboardProvider {
-  override writeText(selection: string, text: string): Promise<void> {
-    // Only the system clipboard exists here; an empty selection and `c` both mean it. (`p`, the
-    // primary selection, has no web API and is left alone.)
-    if (selection !== "" && selection !== "c") return Promise.resolve();
-    return navigator.clipboard.writeText(text).catch(() => undefined);
-  }
-}
-
-/** The font size is a page preference, kept across reloads and restarts; a terminal that remembers
- * the size you set is the least a native-feeling one does. A cookie (`prefs.ts`), since the app
- * serves itself from a new port every launch and localStorage is forgotten with the port. */
-const FONT_SIZE_KEY = "corvi:terminal-font-size";
-const FONT_SIZE_DEFAULT = 13;
-const FONT_SIZE_MIN = 8;
-const FONT_SIZE_MAX = 32;
-const readFontSize = (): number => {
-  const value = Number(getPref(FONT_SIZE_KEY));
-  return Number.isInteger(value) && value >= FONT_SIZE_MIN && value <= FONT_SIZE_MAX
-    ? value
-    : FONT_SIZE_DEFAULT;
-};
+import {
+  FONT_SIZE_DEFAULT,
+  FONT_SIZE_MAX,
+  FONT_SIZE_MIN,
+  QuietClipboardProvider,
+  REDRAW_NUDGE_MS,
+  SCROLLBACK,
+  SHOW_CURSOR,
+  clampSelectionEnd,
+  copySelection,
+  fitTerminal,
+  readFontSize,
+  saveFontSize,
+  terminalTheme,
+} from "./xtermHelpers.ts";
+import { useTerminalUploads } from "./useTerminalUploads.ts";
+import { TerminalPostScreenOverlays, TerminalPreScreenOverlays } from "./TerminalOverlays.tsx";
 
 /**
  * The change's terminal: a pty owned by the terminal host, rendered by xterm.js in the page
@@ -287,8 +145,6 @@ export function TerminalPane({
   /** The link under the pointer: the URL and the point its tooltip is anchored at. */
   const [linkTooltip, setLinkTooltip] = useState<{ url: string; x: number; y: number } | null>(null);
   const linkTooltipRef = useRef<HTMLDivElement>(null);
-  /** Whether something droppable is being dragged over the pane: the overlay says what a drop does. */
-  const [dragging, setDragging] = useState(false);
   /** Ask the program in the pane to redraw everything: a one-column resize and back, which a
    * full-screen program answers with a full repaint. pi's fullscreen mode then places its kitty
    * images again, by the ids the page kept for it. The way back is sent as long as the socket is
@@ -306,23 +162,20 @@ export function TerminalPane({
     }, REDRAW_NUDGE_MS);
   }, []);
 
-  /** How many dropped or pasted files are uploading now, across overlapping drops. */
-  const [uploading, setUploading] = useState(0);
-  const [notices, setNotices] = useState<readonly UploadNotice[]>([]);
-  const noticeId = useRef(0);
-  const [pending, setPending] = useState<PendingUpload | null>(null);
-  /** The terminal the pane shows now, as the socket names it. A drop or a paste is for the
-   * terminal it was made on: text or a path that arrives after a switch is not typed into another. */
   const shownTarget = `${url ?? ""}#${sessionId ?? ""}`;
-  const shownTargetRef = useRef(shownTarget);
-  shownTargetRef.current = shownTarget;
-  /** Whether the pane has a live terminal to paste into: what a drop and a paste both require. */
   const receiving = url !== null && !unavailable && !ended && !detached;
-  const receivingRef = useRef(receiving);
-  receivingRef.current = receiving;
-  /** The latest `attach`: the paste handlers are installed once and read it when they run. */
-  const attachRef = useRef(attach);
-  attachRef.current = attach;
+  const {
+    dragging,
+    uploading,
+    notices,
+    pending,
+    dismiss,
+    answerPending,
+    pasteClipboard,
+    onDragOver,
+    onDragLeave,
+    onDrop,
+  } = useTerminalUploads({ terminal, socket, shownTarget, receiving, attach });
 
   // The xterm instance, once: it owns the screen for as long as the pane is mounted. The session
   // behind it is the socket's (below), so hiding the pane keeps the shells running.
@@ -499,84 +352,6 @@ export function TerminalPane({
     setReconnect((n) => n + 1);
   }, []);
 
-  const notify = useCallback((outcome: UploadOutcome): void => {
-    noticeId.current += 1;
-    const notice: UploadNotice = { ...outcome, id: noticeId.current };
-    setNotices((shown) => [...shown, notice]);
-  }, []);
-  const dismiss = useCallback((id: number): void => {
-    setNotices((shown) => shown.filter((notice) => notice.id !== id));
-    terminal.current?.focus();
-  }, []);
-
-  /** Whether text for `target` may be typed now: that terminal is still the one shown, and its
-   * socket is open to carry it. */
-  const pastesInto = useCallback(
-    (target: string): boolean =>
-      shownTargetRef.current === target &&
-      receivingRef.current &&
-      socket.current?.readyState === WebSocket.OPEN,
-    [],
-  );
-
-  /** Upload files dropped or pasted on `target` and paste their stored paths there. Nothing is
-   * pasted unless every file arrived, so a failed upload never leaves half a command line; paths
-   * whose terminal is no longer the one shown are offered instead of typed into another. */
-  const upload = useCallback(
-    async (files: readonly TerminalUpload[], target: string): Promise<void> => {
-      setUploading((count) => count + files.length);
-      try {
-        const paths: string[] = [];
-        for (const file of files) paths.push(await attachRef.current(file));
-        if (pastesInto(target)) terminal.current?.paste(pastedPaths(paths));
-        else notify({ kind: "unpasted", text: pastedPaths(paths).trimEnd(), count: paths.length });
-      } catch (error) {
-        notify({
-          kind: "failed",
-          message: `Could not upload: ${error instanceof Error ? error.message : String(error)}`,
-        });
-      } finally {
-        setUploading((count) => count - files.length);
-      }
-      terminal.current?.focus();
-    },
-    [notify, pastesInto],
-  );
-
-  /** Put a drop's or the clipboard's payload into the terminal it was made on: text as it is, files
-   * uploaded — after asking, when they are large. */
-  const deliver = useCallback(
-    (payload: TerminalPayload, target: string): void => {
-      if (payload.kind === "empty") return;
-      if (payload.kind === "text") {
-        if (pastesInto(target)) terminal.current?.paste(payload.text);
-        return;
-      }
-      if (payload.kind === "folder") {
-        notify({
-          kind: "failed",
-          message: `${payload.name} is a folder: only files can be dropped into the terminal.`,
-        });
-        return;
-      }
-      const large = largeUpload(payload.files);
-      if (large === undefined) void upload(payload.files, target);
-      else setPending({ files: payload.files, target, upload: large });
-    },
-    [notify, pastesInto, upload],
-  );
-
-  // The question belongs to the terminal the drop was made on: another one in front closes it.
-  useEffect(() => setPending(null), [shownTarget]);
-
-  /** Paste the system clipboard into the terminal shown when the paste was asked for: its text,
-   * or the image on it, uploaded. */
-  const pasteClipboard = useCallback(async (): Promise<void> => {
-    if (!receivingRef.current) return;
-    const target = shownTargetRef.current;
-    deliver(await clipboardPayload(navigator.clipboard, () => new Date()), target);
-  }, [deliver]);
-
   // The font size can change without rebuilding the terminal, which would lose the screen.
   useEffect(() => {
     const term = terminal.current;
@@ -588,7 +363,7 @@ export function TerminalPane({
       // the pty directly or the shell keeps wrapping at the old width.
       if (term.cols !== before.cols || term.rows !== before.rows) sendSize(term);
     }
-    setPref(FONT_SIZE_KEY, String(fontSize));
+    saveFontSize(fontSize);
   }, [fontSize, sendSize]);
 
   // One socket, when the terminal is first shown and the URL is known. The fit happens before
@@ -899,32 +674,6 @@ export function TerminalPane({
     setMenu({ x: e.clientX, y: e.clientY });
   }, []);
 
-  // A drop pastes into the terminal: text as it is, files by their uploaded paths. Only a pane
-  // with a live terminal takes one; elsewhere the page's own guard keeps the window from opening
-  // the file (apps/web/src/app-root/dropGuard.ts).
-  const droppable = (data: DataTransfer): boolean =>
-    receiving && (data.types.includes("Files") || data.types.includes("text/plain"));
-  const onDragOver = (e: ReactDragEvent): void => {
-    if (!droppable(e.dataTransfer)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "copy";
-    setDragging(true);
-  };
-  const onDragLeave = (e: ReactDragEvent): void => {
-    // Moving between the pane's own layers is not leaving it.
-    if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
-    setDragging(false);
-  };
-  const onDrop = (e: ReactDragEvent): void => {
-    setDragging(false);
-    if (!droppable(e.dataTransfer)) return;
-    e.preventDefault();
-    // Read now: a drop's data is gone once its event returns.
-    const payload = droppedPayload(e.dataTransfer);
-    terminal.current?.focus();
-    deliver(payload, shownTargetRef.current);
-  };
-
   // Anywhere else dismisses the menu. The menu stops propagation on its own pointerdown, so a
   // click on an item runs before this sees it.
   useEffect(() => {
@@ -956,116 +705,38 @@ export function TerminalPane({
 
   return (
     <div className="terminal" onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
-      {dragging && (
-        <div className="terminal-drop" aria-hidden="true">
-          Drop to paste into the terminal
-        </div>
-      )}
-      {(uploading > 0 || notices.length > 0) && (
-        <div className="terminal-transfers">
-          {notices.map((notice) => (
-            <div key={notice.id} className="terminal-transfer failed" role="alert">
-              <span>
-                {notice.kind === "failed"
-                  ? notice.message
-                  : "The terminal changed before the upload finished, so nothing was pasted."}
-              </span>
-              {notice.kind === "unpasted" && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(notice.text).catch(() => undefined);
-                    dismiss(notice.id);
-                  }}
-                >
-                  Copy {notice.count === 1 ? "path" : "paths"}
-                </button>
-              )}
-              <button type="button" onClick={() => dismiss(notice.id)}>
-                Dismiss
-              </button>
-            </div>
-          ))}
-          {uploading > 0 && (
-            <p className="terminal-transfer" role="status">
-              uploading {uploading === 1 ? "1 file" : `${uploading} files`}…
-            </p>
-          )}
-        </div>
-      )}
-      {pending !== null && (
-        <LargeUploadDialog
-          upload={pending.upload}
-          onAnswer={(proceed) => {
-            setPending(null);
-            if (proceed) void upload(pending.files, pending.target);
-            terminal.current?.focus();
-          }}
-        />
-      )}
-      {ended && (
-        <div className="terminal-gone">
-          The shell in this terminal has ended. Other terminals in this change are unaffected.
-        </div>
-      )}
-      {detached && (
-        <div className="terminal-detached">
-          <p>This terminal is open in another window. Taking it over will detach that window.</p>
-          <button onClick={takeOver}>Take over</button>
-        </div>
-      )}
-      {error && <div className="error-banner">{error}</div>}
-      {unavailable && (
-        <div className="terminal-gone" role="status">
-          This workspace is unavailable: {unavailable.message} The terminal is not connected; cached windows
-          stay listed until it recovers.
-        </div>
-      )}
-      {/* These follow the socket, not the screen: an overlay keeps a hint from taking a row and
-          changing the grid between the connect and its snapshot. */}
-      {!url && !error && !unavailable && <p className="hint terminal-status">starting terminal…</p>}
-      {url && !error && !ended && !detached && attached === null && socketState !== "closed" && (
-        <p className="hint terminal-status">connecting…</p>
-      )}
-      {url && !error && !ended && !detached && socketState === "closed" && (
-        <p className="hint terminal-status">reconnecting…</p>
-      )}
-      {findOpen && (
-        <div className="terminal-find">
-          <input
-            autoFocus
-            value={findText}
-            placeholder="Find"
-            aria-label="Find in terminal"
-            onChange={(e) => {
-              setFindText(e.target.value);
-              searchAddon.current?.findNext(e.target.value, { incremental: true });
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                if (e.shiftKey) searchAddon.current?.findPrevious(findText);
-                else searchAddon.current?.findNext(findText);
-              } else if (e.key === "Escape") {
-                e.preventDefault();
-                closeFind();
-              }
-            }}
-          />
-        </div>
-      )}
-      {/* No tooltip: the window's own row already says which change's terminal this is, and a
-          floating "terminal for …" over the grid is in the way of reading it. */}
+      <TerminalPreScreenOverlays
+        dragging={dragging}
+        uploading={uploading}
+        notices={notices}
+        pending={pending}
+        ended={ended}
+        detached={detached}
+        error={error}
+        unavailable={unavailable}
+        url={url}
+        attached={attached}
+        socketState={socketState}
+        findOpen={findOpen}
+        findText={findText}
+        onDismissNotice={dismiss}
+        onAnswerPending={answerPending}
+        onTakeOver={takeOver}
+        onFindChange={(value) => {
+          setFindText(value);
+          searchAddon.current?.findNext(value, { incremental: true });
+        }}
+        onFindStep={(reverse) => {
+          if (reverse) searchAddon.current?.findPrevious(findText);
+          else searchAddon.current?.findNext(findText);
+        }}
+        onFindClose={closeFind}
+      />
       <div
         ref={host}
         className="terminal-screen"
         hidden={!url}
-        // The pane this xterm is rendering, by identity: a test can assert the intended target
-        // without reading a positional index out of another list.
         data-session={sessionId ?? ""}
-        // The pane is attached only while the open socket is for the window the page currently
-        // names (or the page names none and the server resolved one): the tests' readiness gate
-        // must not pass on the socket a window switch is about to replace.
         data-attached={
           attached !== null && (sessionId === undefined || sessionId === null || attached === sessionId)
             ? "1"
@@ -1073,59 +744,24 @@ export function TerminalPane({
         }
         onContextMenu={onContextMenu}
       />
-      {linkTooltip && (
-        <div
-          ref={linkTooltipRef}
-          className="terminal-link-tooltip"
-          role="tooltip"
-          style={{ left: linkTooltip.x, top: linkTooltip.y }}
-        >
-          <span className="terminal-link-tooltip-url">{linkTooltip.url}</span>
-          <span className="terminal-link-tooltip-hint">
-            {platform === "mac" ? "Cmd-click to open" : "Ctrl-click to open"}
-          </span>
-        </div>
-      )}
-      {menu && (
-        <div
-          className="terminal-menu"
-          role="menu"
-          style={{ left: menu.x, top: menu.y }}
-          onContextMenu={(e) => e.preventDefault()}
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          <button role="menuitem" onClick={() => runFromMenu(() => void copySelection(terminal.current!))}>
-            Copy
-          </button>
-          <button role="menuitem" onClick={() => runFromMenu(() => void pasteClipboard())}>
-            Paste
-          </button>
-          <button role="menuitem" onClick={() => runFromMenu(() => terminal.current?.selectAll())}>
-            Select all
-          </button>
-          <button role="menuitem" onClick={() => runFromMenu(() => terminal.current?.clear())}>
-            Clear
-          </button>
-          <button
-            role="menuitem"
-            onClick={() =>
-              runFromMenu(() => {
-                setFindOpen(true);
-                setFindText("");
-              })
-            }
-          >
-            Find
-          </button>
-          <button
-            role="menuitem"
-            disabled={!selectionIsUrl}
-            onClick={() => runFromMenu(() => void window.open(selection, "_blank", "noopener"))}
-          >
-            Open link
-          </button>
-        </div>
-      )}
+      <TerminalPostScreenOverlays
+        platform={platform}
+        linkTooltip={linkTooltip}
+        linkTooltipRef={linkTooltipRef}
+        menu={menu}
+        selectionIsUrl={selectionIsUrl}
+        onCopy={() => runFromMenu(() => void copySelection(terminal.current!))}
+        onPaste={() => runFromMenu(() => void pasteClipboard())}
+        onSelectAll={() => runFromMenu(() => terminal.current?.selectAll())}
+        onClear={() => runFromMenu(() => terminal.current?.clear())}
+        onFind={() =>
+          runFromMenu(() => {
+            setFindOpen(true);
+            setFindText("");
+          })
+        }
+        onOpenLink={() => runFromMenu(() => void window.open(selection, "_blank", "noopener"))}
+      />
     </div>
   );
 }
