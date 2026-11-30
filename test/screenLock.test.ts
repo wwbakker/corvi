@@ -9,7 +9,7 @@ import {
   readLock,
   releaseLock,
   takeLock,
-} from "../scripts/screen-lock.ts";
+} from "../scripts/screens/screen-lock.ts";
 
 /**
  * The lock's pure half: what a file's contents mean, and whether the run it names is in the way.

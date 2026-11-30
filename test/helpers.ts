@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import { claimRunPidFile, isRunToken } from "../scripts/clean-test.ts";
-import { testTempBase } from "../scripts/test-temp.ts";
+import { testTempBase } from "@corvi/test-support/temp";
 import { budget } from "../scripts/timing.ts";
 import { Effect, Layer, Result, Schema } from "effect";
 import { TestClock, TestConsole } from "effect/testing";

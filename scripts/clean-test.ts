@@ -58,7 +58,7 @@ import { readdir, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sh } from "./sh.ts";
-import { testTempBase } from "./test-temp.ts";
+import { testTempBase } from "@corvi/test-support/temp";
 
 /** The roots a test directory can hide under: the test temp base (`/tmp` on macOS, `tmpdir()`
  * elsewhere — scripts/test-temp.ts, so a host's unix socket fits a `sun_path`) and `tmpdir()`

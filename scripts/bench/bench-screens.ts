@@ -22,7 +22,7 @@ import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { RawData } from "ws";
-import { testTempBase } from "./test-temp.ts";
+import { testTempBase } from "@corvi/test-support/temp";
 
 const require = createRequire(import.meta.url);
 // `ws` is the server's own dependency; the benchmark speaks the same WebSocket to it and to the

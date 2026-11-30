@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { clippingOf, describeClipping, type ClippingBox } from "../scripts/screen-clipping.ts";
+import { clippingOf, describeClipping, type ClippingBox } from "../scripts/screens/screen-clipping.ts";
 
 /**
  * The clipping rule: whether an element that hides its own content is hiding some of it.

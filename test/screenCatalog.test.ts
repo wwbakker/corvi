@@ -2,7 +2,12 @@ import { expect, test } from "bun:test";
 import { includedIntegrations } from "../apps/server/src/integrations/included.ts";
 import { changeNav } from "../apps/web/src/change-page/client/changeTabs.ts";
 import { viewOf, type View } from "../apps/web/src/app-root/navigation.ts";
-import { SURFACES, changeRoute, fileNameOf, isLoadingPlaceholder } from "../scripts/screen-catalog.ts";
+import {
+  SURFACES,
+  changeRoute,
+  fileNameOf,
+  isLoadingPlaceholder,
+} from "../scripts/screens/screen-catalog.ts";
 
 /**
  * The catalog's cheap half: no browser, no server, no fixture.

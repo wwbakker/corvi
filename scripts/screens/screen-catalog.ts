@@ -17,8 +17,8 @@
  */
 import type { Page } from "playwright";
 import { isFinished, type Change } from "@corvi/changes/record";
-import { budget } from "./timing.ts";
-import type { ThemeId } from "../apps/web/src/domain/theme.ts";
+import { budget } from "../timing.ts";
+import type { ThemeId } from "../../apps/web/src/domain/theme.ts";
 
 /** Where the capture is running, and which change it is showing: the fixture's own in
  * `scripts/screens.ts`, the first change the instance lists for `scripts/shot.ts`. */

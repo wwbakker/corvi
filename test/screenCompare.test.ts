@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { compareImages, type RgbaImage } from "../scripts/screen-compare.ts";
+import { compareImages, type RgbaImage } from "../scripts/screens/screen-compare.ts";
 
 /**
  * The comparison's pure half: no browser, no files.

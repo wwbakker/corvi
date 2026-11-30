@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { Effect, Schema } from "effect";
-import { bodyAs, decodePreserving, formatIssues } from "../packages/contracts/src/body.ts";
-import { ChangeWireSchema } from "../packages/contracts/src/api.ts";
+import { bodyAs, decodePreserving, formatIssues } from "../src/body.ts";
+import { ChangeWireSchema } from "../src/api.ts";
 
 /**
  * `decodePreserving` is the v4 replacement for the removed `onExcessProperty: "preserve"`. Its

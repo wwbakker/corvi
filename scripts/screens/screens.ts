@@ -67,11 +67,11 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PNG } from "pngjs";
 import type { BrowserContext, Route } from "playwright";
-import { testTempBase } from "./test-temp.ts";
+import { testTempBase } from "@corvi/test-support/temp";
 import { compareImages, type Comparison } from "./screen-compare.ts";
 import { captureSurface, takeActiveBrowser, type Finding } from "./screen-capture.ts";
 import { releaseLock, takeLock } from "./screen-lock.ts";
-import { cleanupOnce, installSignalCleanup } from "./run-lifecycle.ts";
+import { cleanupOnce, installSignalCleanup } from "../run-lifecycle.ts";
 import { CHANGE, IDEA, SURFACES, changeRoute, fileNameOf, type Surface } from "./screen-catalog.ts";
 
 /** The instant every relative time on the page is measured from: a settled Friday afternoon, so
@@ -179,7 +179,7 @@ const liveOnly = SURFACES.map((surface, index) => ({ surface, index })).filter(
 /** The shared spawn-and-wait helpers (`test/helpers.ts`). Imported here rather than at the top of
  * the file, because the module makes its own root from the run token as it loads. */
 const { checkoutsOf, startTestServer, stopTestServer, testRun, testTempDir } =
-  await import("../test/helpers.ts");
+  await import("../../test/helpers.ts");
 
 /** The services the Azure DevOps page draws, in the shape its own route answers with: one
  * settled environment and one deploy in flight, so the picture has a table with rows and a

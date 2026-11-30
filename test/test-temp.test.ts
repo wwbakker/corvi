@@ -4,7 +4,7 @@ import { realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testRoots } from "../scripts/clean-test.ts";
-import { testTempBase, testTempBaseFor } from "../scripts/test-temp.ts";
+import { testTempBase, testTempBaseFor } from "@corvi/test-support/temp";
 
 /**
  * The test temp base. A run's tree puts the terminal host's unix socket at

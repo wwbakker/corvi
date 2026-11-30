@@ -28,7 +28,7 @@
  */
 import { join } from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
-import { budget, settleLayout } from "./timing.ts";
+import { budget, settleLayout } from "../timing.ts";
 import { clippingOf, describeClipping, type ClippingBox } from "./screen-clipping.ts";
 import {
   LOADING_PLACEHOLDERS,

@@ -20,9 +20,9 @@ import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { ensureHost, type HostClient } from "../apps/server/src/terminals/host/client.ts";
-import { makeScreen, type Screen } from "../apps/server/src/terminals/server/screen.ts";
-import { testTempBase } from "./test-temp.ts";
+import { ensureHost, type HostClient } from "../../apps/server/src/terminals/host/client.ts";
+import { makeScreen, type Screen } from "../../apps/server/src/terminals/server/screen.ts";
+import { testTempBase } from "@corvi/test-support/temp";
 
 const COLS = 120;
 const ROWS = 40;

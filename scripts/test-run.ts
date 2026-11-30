@@ -33,7 +33,7 @@
 import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { claimRunPidFile } from "./clean-test.ts";
-import { testTempBase } from "./test-temp.ts";
+import { testTempBase } from "@corvi/test-support/temp";
 
 export type Mode = "all" | "unit" | "e2e" | "e2e-terminal" | "e2e-rest";
 export type Group = "unit" | "e2e-terminal" | "e2e-rest";

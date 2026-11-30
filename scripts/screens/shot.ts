@@ -40,7 +40,7 @@ import { env } from "@corvi/configuration/node";
 import { captureSurface, takeActiveBrowser, type Finding } from "./screen-capture.ts";
 import { SURFACES, changeRoute, fileNameOf, isChangeSurface } from "./screen-catalog.ts";
 import { releaseLock, takeLock } from "./screen-lock.ts";
-import { cleanupOnce, installSignalCleanup } from "./run-lifecycle.ts";
+import { cleanupOnce, installSignalCleanup } from "../run-lifecycle.ts";
 
 /** The instance to walk, from `CORVI_URL`: the dev server the app starts by default. */
 const url = (process.env[env("URL")] ?? "http://127.0.0.1:4000").replace(/\/+$/, "");
