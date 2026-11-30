@@ -6,7 +6,7 @@ import type { WidgetItemDto as WidgetItem, WidgetStateDto as WidgetState } from 
 import { stackOnBase, describeStack, mergeStacked, type Stack } from "./stacks.ts";
 import { shOrThrow, shSoft, type ShellResult } from "./shell.ts";
 import { ghOrThrow, ghSoft, refusalNow, type GitHubRateLimited } from "./rate-limit.ts";
-import { Cache, Changes, GitFacts, invalidate, swr } from "@corvi/contracts/capabilities";
+import { Cache, Changes, GitFacts, Shell, invalidate, swr } from "@corvi/contracts/capabilities";
 import { BadRequestError, type CliError } from "@corvi/contracts/errors";
 import { cliJson } from "@corvi/shell/cli";
 
@@ -226,6 +226,46 @@ const DETAILS_TTL = 120_000;
  * secondary limit — which would gate the very reads being asked for. Four keeps a ten-repository
  * change to three rounds. */
 export const REPOSITORY_CONCURRENCY = 4;
+
+/** How long a repository's branch names are worth reusing. Branches change when somebody pushes
+ * one, and the only reader picks one by hand: two minutes keeps repeated clicks off the API
+ * without hiding a branch that was made a moment ago for exactly this. */
+const BRANCHES_TTL = 120_000;
+
+/**
+ * The branches of a repository, by name, for choosing which revision of something to run.
+ *
+ * `--jq` prints one name per line on purpose: `--paginate` streams a page of JSON at a time, which
+ * is not one document any schema could decode. A failure is the vendor's sentence, handed up
+ * rather than softened, because the caller's list is a choice it can still offer by hand.
+ */
+export const repositoryBranches = (
+  repository: string,
+): Effect.Effect<string[], BadRequestError | GitHubRateLimited, Shell | Cache> =>
+  swr(
+    `gh:branches:${repository}`,
+    BRANCHES_TTL,
+    Effect.gen(function* () {
+      const r = yield* ghSoft([
+        "gh",
+        "api",
+        `repos/${repository}/branches?per_page=100`,
+        "--paginate",
+        "--jq",
+        ".[].name",
+      ]);
+      if (r.code !== 0) {
+        const reason = r.stderr.split("\n")[0]?.trim() || r.stdout.split("\n")[0]?.trim();
+        return yield* new BadRequestError({
+          message: reason || `gh api repos/${repository}/branches exited with code ${r.code}`,
+        });
+      }
+      return r.stdout
+        .split("\n")
+        .map((name) => name.trim())
+        .filter(Boolean);
+    }),
+  );
 
 const shownPr = (
   change: Change,

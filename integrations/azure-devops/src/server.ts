@@ -4,13 +4,26 @@ import { Cache, Settings, Shell, Workspace, invalidate, swr } from "@corvi/contr
 import { cliJson, shSoft } from "@corvi/shell/cli";
 import { azFor, type Az } from "./azure.ts";
 import { deploySettings, type DeploySettings } from "./deploySettings.ts";
-import { buildUrl, expectedDuration, runFields, versionOf, type Definition } from "./pipelines.ts";
+import {
+  buildUrl,
+  expectedDuration,
+  pipelineSource,
+  runFields,
+  versionOf,
+  type Definition,
+} from "./pipelines.ts";
 import { autoDeployedApp } from "@corvi/contracts/integrations/azure-devops";
 import { ago } from "@corvi/contracts/display";
 import { BadRequestError } from "@corvi/contracts/errors";
+import { repositoryBranches } from "@corvi/github/client";
 // The wire vocabulary is shared with the browser half; the types derive from the schemas there.
-import type { Buildable, Deployed, Service } from "@corvi/contracts/integrations/azure-devops";
-export type { Buildable, Deployed, Service };
+import type {
+  BranchesResponse,
+  Buildable,
+  Deployed,
+  Service,
+} from "@corvi/contracts/integrations/azure-devops";
+export type { BranchesResponse, Buildable, Deployed, Service };
 
 /**
  * What is deployed where.
@@ -466,16 +479,58 @@ function versionParameterOf(runs: Run[], settings: DeploySettings): string {
 // Pure and synchronous: nothing for an Effect to wrap.
 
 /**
+ * The branches a service's deploy pipeline can be run from, and the one it runs on by default.
+ *
+ * A deploy pipeline defines itself in a repository of its own — a project's deploy YAML often all
+ * lives in one — so the list is that repository's, read from GitHub: `az repos ref list` only knows
+ * Azure Repos. Nothing here throws: the dialog asking for the list is still usable without it, so
+ * every failure answers `error` and the dialog takes a typed branch instead of a choice.
+ */
+export const pipelineBranches = (service: string): Effect.Effect<BranchesResponse, never, Capabilities> =>
+  Effect.gen(function* () {
+    const workspace = yield* Workspace;
+    const az = yield* azFor(workspace);
+    const pipelines = yield* allPipelines(az);
+    const settings = yield* deploySettings();
+    const pipeline = deployPipelineIn(pipelines, settings, service);
+    if (!pipeline) return { branches: [] };
+
+    const source = yield* pipelineSource(az, pipeline.id);
+    const { defaultBranch } = source;
+    const withDefault = (branches: string[], error?: string): BranchesResponse => ({
+      branches,
+      ...(defaultBranch === undefined ? {} : { default: defaultBranch }),
+      ...(error === undefined ? {} : { error }),
+    });
+
+    if (!source.repository) {
+      return withDefault([], source.error ?? `${pipeline.name} has no repository to read branches from`);
+    }
+    return yield* repositoryBranches(source.repository).pipe(
+      Effect.map((branches) => withDefault(branches)),
+      // The vendor's own sentence — a rate limit, no access to this repository — is what makes the
+      // typed alternative make sense to whoever reads it.
+      Effect.catch((failed: { message: string }) => Effect.succeed(withDefault([], failed.message))),
+    );
+  });
+
+/**
  * Trigger a deploy. The one irreversible thing on this page.
  *
  * A later environment is only deployed to when the one before it already holds that exact
  * version and its run succeeded. That is why it is a step at all: production gets what
  * acceptance proved, not what somebody hoped.
+ *
+ * `pipelineBranch` runs the pipeline's definition from that ref instead of its default one, for a
+ * pipeline update or a temporary parameter change that is not on the default branch. It changes
+ * nothing about the gate above: what is deployed where is about the version, not about which YAML
+ * deployed it. Empty and whitespace mean the default, which is the same thing as not passing it.
  */
 export const deploy = (
   service: string,
   version: string,
   environment: string,
+  pipelineBranch: string | undefined,
 ): Effect.Effect<{ runId: number; url?: string }, BadRequestError, Capabilities> =>
   Effect.gen(function* () {
     const settings = yield* deploySettings();
@@ -497,6 +552,7 @@ export const deploy = (
     }
 
     const runs = yield* runsOf(az, pipeline.id);
+    const branch = pipelineBranch?.trim() || undefined;
     const index = environments.indexOf(environment);
     if (index > 0) {
       const previous = environments[index - 1]!;
@@ -514,6 +570,9 @@ export const deploy = (
       "run",
       "--id",
       String(pipeline.id),
+      // A bare `main`, a `refs/heads/main` and a `refs/tags/x` are all what the CLI takes; the
+      // dialog's own list is branches only, and a typed one is passed exactly as typed.
+      ...(branch === undefined ? [] : ["--branch", branch]),
       "--parameters",
       `${versionParameterOf(runs, settings)}=${version}`,
       `${environmentParameter}=${environment}`,

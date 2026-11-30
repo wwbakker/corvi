@@ -4001,6 +4001,52 @@ dialog .hint.warn {
   color: var(--warn);
 }
 
+/* The pipeline's own version: a readout and a Change button while nobody has asked, then the same
+   field as a choice or a typed name. It sits between the versions and the actions because it is
+   about the pipeline, not about the version being deployed. */
+dialog .pipeline-version {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 12px;
+  color: var(--muted);
+}
+
+dialog .pipeline-version .row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+dialog .pipeline-version .current {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+}
+
+dialog .pipeline-version select,
+dialog .pipeline-version input {
+  color: var(--text);
+}
+
+/* What the click is about to do, in the dialog's own words: the button keeps its shape, and a
+   branch name would push it past the window. */
+dialog .dialog-actions .from {
+  margin-right: auto;
+  align-self: center;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
 /* The environment you cannot take it back from. */
 button.danger {
   border-color: var(--error);

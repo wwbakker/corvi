@@ -469,10 +469,10 @@ test("a later environment only gets what the one before it already has", async (
   const { branchOf } = await import("@corvi/azure-devops/server");
   // The gate, which is the manual step of the shell script it replaces: production gets what
   // acceptance proved, not what somebody hoped. The refusal names what is actually on accept.
-  expect(runDeploy("no-such-service", "v9", "production")).rejects.toThrow(
+  expect(runDeploy("no-such-service", "v9", "production", undefined)).rejects.toThrow(
     /no deploy pipeline|not on accept|no Azure/,
   );
-  expect(runDeploy("anything", "v1", "staging")).rejects.toThrow(/unknown environment: staging/);
+  expect(runDeploy("anything", "v1", "staging", undefined)).rejects.toThrow(/unknown environment: staging/);
   // What a build was built from, said the way you would say it.
   expect(branchOf("refs/heads/main")).toBe("main");
   expect(branchOf("refs/pull/169/merge")).toBe("PR #169");
