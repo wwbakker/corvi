@@ -1,4 +1,12 @@
 import { expect, test, mock } from "bun:test";
+import { rm } from "node:fs/promises";
+import {
+  DEFAULT_BACKGROUND,
+  readThemeBackground,
+  validHexColor,
+  writeThemeBackground,
+} from "../apps/desktop/src/electron/theme-bg.ts";
+import { testTempDir } from "./helpers.ts";
 
 /**
  * The Electron host's click-back: the page's registered handler must receive the source the
@@ -53,4 +61,20 @@ test("a click-back carries the source the notice came from", () => {
   // A local notice has no source, and still opens.
   listener!(null, "NOTIF-1", "w-2");
   expect(seen[1]).toEqual(["NOTIF-1", "w-2", undefined]);
+});
+
+test("cold-launch theme background persists valid hex and falls back to Dusk otherwise", async () => {
+  const dir = await testTempDir("theme-bg");
+  try {
+    expect(readThemeBackground(dir)).toBe(DEFAULT_BACKGROUND);
+    expect(validHexColor("#112233")).toBe("#112233");
+    expect(validHexColor("not-a-color")).toBeUndefined();
+    expect(writeThemeBackground("javascript:alert(1)", dir)).toBe(false);
+    expect(readThemeBackground(dir)).toBe(DEFAULT_BACKGROUND);
+
+    expect(writeThemeBackground("#000000", dir)).toBe(true);
+    expect(readThemeBackground(dir)).toBe("#000000");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

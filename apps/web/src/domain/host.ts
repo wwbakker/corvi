@@ -58,4 +58,7 @@ export type CorviHost = {
    * The window's own process relaunches it (apps/desktop/src/electron/main.ts); a real browser has
    * no host and the page says to quit and reopen instead. */
   restart: () => void;
+  /** Report the active theme's base background colour (`#rrggbb`) so the native window's next
+   * cold launch starts in the user's chosen theme without flashing Dusk. */
+  setThemeColor?: (hex: string) => void;
 };
