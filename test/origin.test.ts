@@ -24,6 +24,9 @@ test("who is allowed to ask", () => {
   expect(asked({ origin: "https://example.com" })).toBe(false);
   // Same scheme and port, different host: localhost and 127.0.0.1 are not the same origin.
   expect(asked({ origin: "http://localhost:4000" })).toBe(false);
+  // Sandboxed iframe / data: / file: origins send "null"; malformed origins are refused too.
+  expect(asked({ origin: "null" })).toBe(false);
+  expect(asked({ origin: "not a url" })).toBe(false);
 });
 
 test("every route is wrapped, and what is not a route is left alone", async () => {

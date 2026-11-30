@@ -1,5 +1,4 @@
-import type { Serve } from "bun";
-import type { TerminalSocket } from "../terminals/server/session.ts";
+import type { RouteTable } from "./serve.ts";
 import { Effect, Layer, Schema } from "effect";
 import { readChange } from "../change/server/index.ts";
 import { BadRequestError, isCorviError, NotFoundError, type CorviError } from "@corvi/contracts/errors";
@@ -30,31 +29,27 @@ export function sameSite(req: Request): boolean {
   const site = req.headers.get("sec-fetch-site");
   if (site && site !== "same-origin" && site !== "none") return false;
   const origin = req.headers.get("origin");
-  // curl and the tests send neither header, and neither is a browser: nothing can be tricked
-  // into making that request on your behalf.
-  return !origin || new URL(origin).host === new URL(req.url).host;
+  if (!origin) return true;
+  // `Origin: null` (sandboxed iframes, data:/file: origins) or malformed headers are never same-site.
+  try {
+    return new URL(origin).host === new URL(req.url).host;
+  } catch {
+    return false;
+  }
 }
 
 /**
  * The same routes, refusing anything another site asked for. Wrapped in one place rather than
  * checked in each handler: a check you have to remember in forty places is a check that is
  * missing from one of them.
- *
- * Typed with Bun's own route shape, so every handler still knows its own path parameters —
- * passing the routes through a plainer type would take `req.params` with it.
  */
-export function guard<R extends string>(
-  routes: Serve.RoutesWithUpgrade<TerminalSocket, R>,
-): Serve.RoutesWithUpgrade<TerminalSocket, R> {
+export function guard<R extends string>(routes: RouteTable<R>): RouteTable<R> {
   const forbidden = (): Response => new Response("not for another site", { status: 403 });
   const wrap =
     (handler: (req: never, srv: never) => unknown) =>
     (req: never, srv: never): unknown =>
       sameSite(req as Request) ? handler(req, srv) : forbidden();
 
-  // Named rather than inferred: the bundled page is an object with no enumerable properties of
-  // its own, and "every property is a function" is vacuously true of it. Wrapping it turned the
-  // whole app into an empty object, which Bun rejected at startup — the good case.
   const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
   const isMethodMap = (value: object): boolean =>
     Object.keys(value).length > 0 && Object.keys(value).every((key) => METHODS.includes(key));
@@ -72,11 +67,11 @@ export function guard<R extends string>(
         ]),
       );
     } else {
-      // The bundled page itself, which is not a handler at all.
+      // Static non-handler entries pass through untouched.
       guarded[path] = value;
     }
   }
-  return guarded as Serve.RoutesWithUpgrade<TerminalSocket, R>;
+  return guarded as RouteTable<R>;
 }
 
 // --- Request helpers ----------------------------------------------------------

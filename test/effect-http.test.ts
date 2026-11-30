@@ -51,15 +51,15 @@ test("a DecodeError is the caller's 400 only for a request body; file and CLI JS
   }
 });
 
-test("a non-tagged Error becomes a 400 with its message, not a taxonomy status", async () => {
+test("a non-tagged Error becomes a 500 with its message, not a client 400", async () => {
   const response = toResponse(new Error("boom"));
-  expect(response.status).toBe(400);
+  expect(response.status).toBe(500);
   expect(await response.json()).toEqual({ error: "boom" });
 });
 
-test("a thrown non-Error becomes a 400 with its String() form", async () => {
+test("a thrown non-Error becomes a 500 with its String() form", async () => {
   const response = toResponse("plain failure");
-  expect(response.status).toBe(400);
+  expect(response.status).toBe(500);
   expect(await response.json()).toEqual({ error: "plain failure" });
 });
 
@@ -104,15 +104,15 @@ test("runRoute maps a typed failure through the same status table", async () => 
   }
 });
 
-test("runRoute turns an escaped defect into a 400 instead of rejecting", async () => {
+test("runRoute turns an escaped defect into a 500 instead of rejecting", async () => {
   const response = await runRoute(Effect.die(new Error("kaboom")));
-  expect(response.status).toBe(400);
+  expect(response.status).toBe(500);
   expect(await response.json()).toEqual({ error: "kaboom" });
 });
 
-test("runRoute handles a defect that is not an Error", async () => {
+test("runRoute handles a defect that is not an Error as 500", async () => {
   const response = await runRoute(Effect.die("plain defect"));
-  expect(response.status).toBe(400);
+  expect(response.status).toBe(500);
   expect(await response.json()).toEqual({ error: "plain defect" });
 });
 

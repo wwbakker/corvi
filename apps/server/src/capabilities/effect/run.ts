@@ -20,7 +20,12 @@ export const runRoute = (effect: Effect.Effect<Response, unknown, Shell>): Promi
   runtime().runPromise(
     effect.pipe(
       Effect.catch((error) => Effect.succeed(toResponse(error))),
-      Effect.catchDefect((defect) => Effect.succeed(toResponse(defect))),
+      Effect.catchDefect((defect) =>
+        Effect.sync(() => {
+          console.error("unhandled route defect:", defect);
+          return toResponse(defect);
+        }),
+      ),
     ),
   );
 

@@ -40,8 +40,8 @@ const statusFor = (e: CorviError): number => {
   }
 };
 
-/** Anything a route effect fails with becomes a Response — ours by taxonomy, anything else
- * (a defect that escaped, an untyped Error) as 400 with its message. A rate-limit refusal also
+/** Anything a route effect fails with becomes a Response — ours by taxonomy, and anything else
+ * (an escaped defect or untyped Error) as 500 Internal Server Error. A rate-limit refusal also
  * carries the `Retry-After` advice the error named. */
 export const toResponse = (e: unknown): Response => {
   if (isCorviError(e)) {
@@ -52,7 +52,7 @@ export const toResponse = (e: unknown): Response => {
       retryAfter ? { "retry-after": String(e.retryAfterSeconds) } : undefined,
     );
   }
-  return json({ error: e instanceof Error ? e.message : String(e) }, 400);
+  return json({ error: e instanceof Error ? e.message : String(e) }, 500);
 };
 
 /** A tagged error that is not ours, mapped to the taxonomy: the tags a route knows are a 404 or
