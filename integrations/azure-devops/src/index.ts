@@ -7,7 +7,7 @@ import type { IncludedIntegration } from "@corvi/contracts/integration";
 import type { SummaryContribution, SummaryContributor } from "@corvi/contracts/integration";
 import { BadRequestError } from "@corvi/contracts/errors";
 import { bodyAs } from "@corvi/contracts/body";
-import { deployments, versionsFor, deploy } from "./server.ts";
+import { deployments, versionsFor, deploy, pipelineBranches } from "./server.ts";
 import { prNumberOf } from "@corvi/github/client";
 import { activeRuns, pipelineItems } from "./pipelines.ts";
 import { AZURE_ENV } from "./env.ts";
@@ -24,12 +24,14 @@ import { DEPLOY_ENVIRONMENTS_ENV } from "./deploySettings.ts";
  * this module only describes it.
  */
 
-/** The deploy the page asks for: a version and an environment, both required by the handler. */
+/** The deploy the page asks for: a version and an environment, both required by the handler, and
+ * the pipeline version to run — a branch of the definition — optional. */
 const DeployBody = Schema.Union([
   Schema.Null,
   Schema.Struct({
     version: Schema.optional(Schema.String),
     environment: Schema.optional(Schema.String),
+    branch: Schema.optional(Schema.String),
   }),
 ]);
 
@@ -180,6 +182,13 @@ export default {
         Effect.map(versionsFor(params.service!, new URL(req.url).searchParams.has("refresh")), Response.json),
     },
     {
+      // The branches a service's deploy pipeline can be run from, and its default one. Asked when
+      // the dialog's Change is pressed, not when it opens: the fields it fills are optional.
+      method: "GET",
+      path: "/services/:service/pipeline-branches",
+      handler: (_req, params) => Effect.map(pipelineBranches(params.service!), Response.json),
+    },
+    {
       // The one irreversible thing on that page: start a deploy. The promotion guard — a later
       // environment gets a version only when the one before it holds it and succeeded — is the
       // implementation's own, and stays there.
@@ -193,7 +202,9 @@ export default {
           if (!body?.version || !body.environment) {
             return yield* new BadRequestError({ message: "version and environment required" });
           }
-          return Response.json(yield* deploy(params.service!, body.version, body.environment));
+          return Response.json(
+            yield* deploy(params.service!, body.version, body.environment, body.branch?.trim() || undefined),
+          );
         }),
     },
   ],

@@ -368,23 +368,25 @@ async function openDeployDialog(options: { building: boolean }): Promise<{
   await page.route("**/api/ext/azure-devops/**", async (route) => {
     const requested = new URL(route.request().url());
     const versions = requested.pathname.endsWith("/versions");
+    const branches = requested.pathname.endsWith("/pipeline-branches");
     if (versions) reads.push(requested.search);
     if (held) await held.promise;
+    const failed = versions && failing;
+    const answer = failed
+      ? { error: "azure is down" }
+      : branches
+        ? // The repository's branches, as the dialog asks for them on its Change click.
+          { default: "main", branches: ["main", "release/1"] }
+        : versions
+          ? offeredBuilds({ building })
+          : settledService;
     // Fulfilling a request the dialog has already cancelled is not an error worth failing on.
     await route
-      .fulfill(
-        versions && failing
-          ? {
-              status: 500,
-              contentType: "application/json",
-              body: JSON.stringify({ error: "azure is down" }),
-            }
-          : {
-              status: 200,
-              contentType: "application/json",
-              body: JSON.stringify(versions ? offeredBuilds({ building }) : settledService),
-            },
-      )
+      .fulfill({
+        status: failed ? 500 : 200,
+        contentType: "application/json",
+        body: JSON.stringify(answer),
+      })
       .catch(() => undefined);
   });
   await page.goto(`${url}/azure-devops`, { waitUntil: "domcontentloaded" });
@@ -560,6 +562,41 @@ test.skipIf(!usable)(
       await page.clock.fastForward(10_000);
       await page.clock.fastForward(10_000);
       await noMoreReads(asked, 1);
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the deploy dialog offers a pipeline version only once Change is pressed",
+  async () => {
+    const { page } = await openDeployDialog({ building: false });
+    try {
+      // Opening asks nothing about branches: the default is what you want almost always, and the
+      // list is two CLI calls.
+      const field = page.locator("dialog[open] .pipeline-version");
+      await field.waitFor();
+      expect(await field.locator(".current").innerText()).toBe("default branch");
+      expect(await field.locator("select").count()).toBe(0);
+
+      await field.getByRole("button", { name: "Change" }).click();
+      const select = field.locator("select");
+      await select.waitFor();
+      // The default stays a choice of its own — empty value, no `--branch` — and it now carries the
+      // pipeline's own name for it.
+      expect(await select.locator("option").allInnerTexts()).toEqual([
+        "default branch (main)",
+        "main",
+        "release/1",
+      ]);
+      expect(await select.inputValue()).toBe("");
+
+      await select.selectOption("release/1");
+      // What the click is about to do, said beside the button rather than on it: the button is
+      // already the longest control in the dialog.
+      expect(await page.locator("dialog[open] .dialog-actions .from").innerText()).toBe("from release/1");
     } finally {
       await page.close();
     }

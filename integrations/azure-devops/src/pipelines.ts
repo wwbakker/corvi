@@ -24,22 +24,27 @@ const DefinitionsSchema = Schema.Array(
   Schema.Struct({ id: Schema.Number, name: Schema.String, path: Schema.String }),
 );
 
+/** What `az pipelines runs list -o json` says about one run, as both halves of the extension read
+ * it: the change card, and the deploy side that additionally asks for the parameters the run was
+ * given (`templateParameters`, which only deploy pipelines carry). Stated once because it is one
+ * CLI answer, and a field read differently by the two would be a bug neither could see. */
+export const runFields = {
+  id: Schema.Number,
+  buildNumber: Schema.String,
+  status: Schema.String,
+  result: Schema.optional(Schema.NullOr(Schema.String)),
+  // Always present from az, but absence is tolerated with an empty default: the value stays a
+  // plain string, which is what every reader here assumes.
+  sourceBranch: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  startTime: Schema.optional(Schema.NullOr(Schema.String)),
+  finishTime: Schema.optional(Schema.NullOr(Schema.String)),
+  definition: Schema.optional(
+    Schema.Struct({ id: Schema.optional(Schema.Number), name: Schema.optional(Schema.String) }),
+  ),
+};
+
 /** `az pipelines runs list -o json` output, as far as this file reads it. */
-const RunsSchema = Schema.Array(
-  Schema.Struct({
-    id: Schema.Number,
-    buildNumber: Schema.String,
-    status: Schema.String,
-    result: Schema.optional(Schema.NullOr(Schema.String)),
-    // Always present from az, but absence is tolerated with an empty default.
-    sourceBranch: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-    startTime: Schema.optional(Schema.NullOr(Schema.String)),
-    finishTime: Schema.optional(Schema.NullOr(Schema.String)),
-    definition: Schema.optional(
-      Schema.Struct({ id: Schema.optional(Schema.Number), name: Schema.optional(Schema.String) }),
-    ),
-  }),
-);
+const RunsSchema = Schema.Array(Schema.Struct(runFields));
 
 /** How many finished runs the duration estimate takes its window from. Branches differ, but the
  * same pipeline on the same agents is the best predictor available. */
@@ -85,6 +90,68 @@ export const refsFor = (branch: string, pr?: number): string[] =>
  * served from the cache while the refresh runs, so neither number is ever waited for twice. */
 const DEFINITIONS_TTL = 5 * 60_000;
 const RUNS_TTL = 10_000;
+
+/** Where a pipeline's definition lives, as `az pipelines show` says it. */
+export type PipelineSource = {
+  /** `owner/repo`, when the definition names one. */
+  repository?: string;
+  /** The branch a run uses when no other is chosen: `main`, already stripped of `refs/heads/`. */
+  defaultBranch?: string;
+  /** Why there is no repository, when there is none for a reason worth saying. */
+  error?: string;
+};
+
+/** `az pipelines show -o json`, as far as this file reads it. */
+const ShowSchema = Schema.Struct({
+  repository: Schema.optional(
+    Schema.Struct({
+      name: Schema.optional(Schema.NullOr(Schema.String)),
+      defaultBranch: Schema.optional(Schema.NullOr(Schema.String)),
+    }),
+  ),
+});
+
+/**
+ * The repository a pipeline's YAML lives in, and the branch it runs on when nobody chooses.
+ *
+ * Neither is on a run — `runs list` reports `repository.type` and a `repository.name` of null — so
+ * the definition itself is the join, which is why the change card's pipeline lookup asks by
+ * repository and this asks the other way round. Cached with the definitions: a pipeline changes
+ * repository about never, and this is one process to ask.
+ */
+export const pipelineSource = (
+  az: Az,
+  pipelineId: number,
+): Effect.Effect<PipelineSource, never, Shell | Workspace | Cache> =>
+  swr(
+    `az:${az.key}:definition:${pipelineId}`,
+    DEFINITIONS_TTL,
+    Effect.gen(function* () {
+      const r = yield* shSoft([
+        "az",
+        "pipelines",
+        "show",
+        "--id",
+        String(pipelineId),
+        ...az.args,
+        "-o",
+        "json",
+      ]);
+      if (r.code !== 0) {
+        return { error: r.stderr.split("\n")[0]?.trim() || r.stdout.split("\n")[0]?.trim() };
+      }
+      const show = yield* cliJson(
+        ShowSchema,
+        {} as { repository?: { name?: string | null; defaultBranch?: string | null } },
+      )(r.stdout);
+      const repository = show.repository?.name ?? undefined;
+      const defaultBranch = show.repository?.defaultBranch?.replace(/^refs\/heads\//, "");
+      return {
+        ...(repository === undefined ? {} : { repository }),
+        ...(defaultBranch === undefined || defaultBranch === "" ? {} : { defaultBranch }),
+      };
+    }),
+  );
 
 /** `az devops invoke --area build --resource definitions` output, as far as this file reads it. */
 const DefinitionListSchema = Schema.Struct({ value: DefinitionsSchema });

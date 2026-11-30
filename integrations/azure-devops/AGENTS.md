@@ -15,15 +15,17 @@ pipeline naming conventions and the wire schemas live in
 ## Does not own
 
 The application's config file (settings arrive through the `Settings` capability as bags and
-declared environment variables) or the git/GitHub side: pull-request numbers come from
-`@corvi/github/client` over the recorded integration-to-integration edge.
+declared environment variables) or the git/GitHub side: pull-request numbers and repository
+branches come from `@corvi/github/client` over the recorded integration-to-integration edge.
 
 ## Public entrypoints
 
 - `@corvi/azure-devops`: the integration (`IncludedIntegration`) and its contributors
   (`azureDevopsSummaryContributor`, …)
-- `@corvi/azure-devops/server`: `deploy`, `deployments`, `versionsFor`, build helpers
-- `@corvi/azure-devops/pipelines`: `activeRuns`, `pipelineItems`, `versionInLines`, …
+- `@corvi/azure-devops/server`: `deploy`, `deployments`, `versionsFor`, `pipelineBranches`, build
+  helpers
+- `@corvi/azure-devops/pipelines`: `activeRuns`, `pipelineItems`, `versionInLines`, `pipelineSource`,
+  …
 - `@corvi/azure-devops/azure`, `@corvi/azure-devops/deploySettings`
 
 ## Dependencies
