@@ -1864,6 +1864,17 @@ test("profile write reads a piped file's text from stdin", async () => {
   ).toBe(0);
 });
 
+test("workspace list prints configured workspaces in human and JSON modes", async () => {
+  const jsonOut = capture();
+  expect(await run(["--server", baseUrl, "--json", "workspace", "list"], jsonOut.io)).toBe(0);
+  const parsed = JSON.parse(jsonOut.out.join("")) as { id: string; name: string }[];
+  expect(parsed.length).toBeGreaterThan(0);
+
+  const humanOut = capture();
+  expect(await run(["--server", baseUrl, "workspace", "list"], humanOut.io)).toBe(0);
+  expect(humanOut.out.join("")).toContain(parsed[0]!.id);
+});
+
 test("the shim is `corvi` end to end: dispatch, usage, and the exit contract", async () => {
   const shim = join(import.meta.dir, "..", "apps", "cli", "bin", "corvi");
 
