@@ -27,8 +27,21 @@ import {
   writeRepositorySubagentFile,
 } from "./server/files.ts";
 import { profilesFor } from "./server/run.ts";
-import { closeSubagent, createSubagent, listSubagents, openSubagent, showSubagent } from "./server/instances.ts";
-import { nextForSubagent, recordTurn, resultOfSubagent, sendToSubagent, awaitReady, type AwaitInput } from "./server/turns.ts";
+import {
+  closeSubagent,
+  createSubagent,
+  listSubagents,
+  openSubagent,
+  showSubagent,
+} from "./server/instances.ts";
+import {
+  nextForSubagent,
+  recordTurn,
+  resultOfSubagent,
+  sendToSubagent,
+  awaitReady,
+  type AwaitInput,
+} from "./server/turns.ts";
 
 /** The long-poll query: which subagents (`id`, repeated — empty means every subagent of the
  * change), whether to await any or all of them, and an explicit `turn` target. Pure: the turn is a

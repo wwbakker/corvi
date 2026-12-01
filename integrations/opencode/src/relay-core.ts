@@ -4,7 +4,7 @@
  *
  * Each agent integration is loaded outside Corvi's module graph and carries its own copy of this
  * module (`integrations/pi/src/relay-core.ts` and `integrations/opencode/src/relay-core.ts`).
- * `test/relayParity.test.ts` pins the two copies byte-for-byte identical so they cannot drift.
+ * `test/server/relayParity.test.ts` pins the two copies byte-for-byte identical so they cannot drift.
  */
 
 /** What one CLI call produced. */

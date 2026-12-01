@@ -77,7 +77,7 @@ export const testRoots = async (): Promise<string[]> => {
 const normalize = (path: string): string => path.replace(/\/{2,}/g, "/");
 
 /** Whether a command line belongs to a test run: only the marker every test server carries.
- * Pure and exported, so test/clean.test.ts can pin the shapes this must never confuse: a test's
+ * Pure and exported, so test/server/clean.test.ts can pin the shapes this must never confuse: a test's
  * server, the app's (`electron apps/server/src/server.ts`), and a dev server (`node apps/server/src/server.ts`). */
 export const isTestCommand = (command: string): boolean => command.includes("--corvi-test-run");
 
@@ -106,7 +106,7 @@ export const tokenFromPath = (path: string): string | undefined =>
   new RegExp(`(?:^|[\\\\/])corvi-(${TOKEN})(?=[-/]|$)`).exec(normalize(path))?.[1];
 
 /** The token a pid-file name carries (`corvi-<token>.pid`), for pruning. Pure and exported, so
- * test/clean.test.ts can pin that only this parser reads a pid-file's token (tokenFromPath
+ * test/server/clean.test.ts can pin that only this parser reads a pid-file's token (tokenFromPath
  * requires the token be followed by `-` or `/`, which a `.pid` name is not). */
 export const tokenFromPidFile = (name: string): string | undefined =>
   new RegExp(`^corvi-(${TOKEN})\\.pid$`).exec(name)?.[1];

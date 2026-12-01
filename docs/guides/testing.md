@@ -25,13 +25,19 @@ For a focused run, the wrapper's modes are available as scripts:
 bun run test:unit         # the non-browser files, across workers
 bun run test:e2e          # every browser end-to-end file, one at a time
 bun run test:e2e:headed   # the same, with a browser window you can watch
-bun run test:e2e:terminal # the browser end-to-end files named test/terminal*.test.ts
+bun run test:e2e:terminal # the browser end-to-end files under test/e2e/terminal/
 bun run test:e2e:rest     # every other browser end-to-end file
 ```
 
 `test:e2e:terminal` and `test:e2e:rest` partition `test:e2e`, so together they cover exactly the
-same files. The terminal group is a naming convention, not a semantic one: browser files that
-merely drive terminal UI (pages, the subagent change page) stay in the rest group. A named group
+same files. The terminal group is a directory convention, not a semantic one: browser files that
+merely drive terminal UI (pages, the subagent change page) stay in the rest group.
+
+Where a test lives: a package's or integration's own unit tests sit in its `test/` directory
+(`packages/*/test`, `integrations/*/test`); the application's non-browser tests in `test/server/`;
+the browser end-to-end files in `test/e2e/`, the terminal group in `test/e2e/terminal/`. The shared
+fixtures (`test/helpers.ts`, `test/fakeRemote.ts`, `test/fixtures/`) stay at the top of `test/`.
+Whether a file runs as a browser file is still decided by what it imports, not where it sits. A named group
 whose files are all missing fails with exit 3 rather than falling through to the whole suite.
 
 Add `--repeat=N` to the runner to run the same mode N times without rebuilding, stopping at the
@@ -39,12 +45,12 @@ first failure. A single green run says little about a flake; use it with `-t` to
 instead of re-running by hand:
 
 ```sh
-bun scripts/test-run.ts e2e-terminal test/terminal.test.ts -t "the tab menu closes" --repeat=10
+bun scripts/test-run.ts e2e-terminal test/e2e/terminal/terminal.test.ts -t "the tab menu closes" --repeat=10
 ```
 
 `bun run boundaries` checks the workspace dependency graph declared in `architecture.json`:
 decoded imports, declared dependencies, deep imports, relative escapes, and cycles for extracted
-packages. Negative fixtures for it live in `test/architecture.test.ts`.
+packages. Negative fixtures for it live in `test/server/architecture.test.ts`.
 
 Use the **complete suite** through `bun run test`. The wrapper isolates the changes root,
 archive, configuration, and state directory and runs owned-resource cleanup on exit. A focused
@@ -61,7 +67,7 @@ there. `CORVI_HEADED=1` opens the window instead — `bun run test:e2e:headed` f
 or any mode through the runner for the files you mean:
 
 ```sh
-bun run test:e2e:headed test/pages.test.ts -t "the notes card"
+bun run test:e2e:headed test/e2e/pages.test.ts -t "the notes card"
 CORVI_HEADED=1 bun scripts/test-run.ts e2e-rest --repeat=3
 ```
 
@@ -87,7 +93,7 @@ measurement, and a gate (the new session exists, the tooltip is visible) beats a
 
 `bun run flakes [--limit=N]` reads the last N CI runs through `gh` and reports which
 tests failed and which passed only on a later attempt. It is how the flake rate is checked after
-a change; the parser is pinned in `test/ciFlakes.test.ts`.
+a change; the parser is pinned in `test/server/ciFlakes.test.ts`.
 
 A failed browser test writes a screenshot, the page's DOM, and a JSON record of the viewport,
 document and layout boxes to `CORVI_TEST_ARTIFACTS`; the pages still open at the end of a file
@@ -101,7 +107,7 @@ configuration and state directory — and the agents' session stores archiving r
 (`PI_CODING_AGENT_DIR`, `OPENCODE_DB`) — with a per-run temp root whenever the wrapper has not
 already: the same names the wrapper exports, and no more (sockets and caches stay the fixtures'
 job). So a lone `bun test test/foo.test.ts` cannot write `~/.config/corvi/config.json` or read
-someone's agent sessions (`test/isolation.test.ts` is the tripwire). What a bare run still lacks is the wrapper's shared
+someone's agent sessions (`test/server/isolation.test.ts` is the tripwire). What a bare run still lacks is the wrapper's shared
 per-run root and its cleanup trap.
 
 The runner refuses a Bun older than `engines.bun` in `package.json` (exit 4): older Bun ships
@@ -202,7 +208,7 @@ Current fixtures live in `test/helpers.ts`:
 - `testTempDir(label)` allocates paths the cleaner can attribute to that run.
 - `serverEnv(...)` isolates data/cache/config for a spawned server.
 - `requireFreshWebBundle()` refuses a page run whose built bundle is older than the sources it
-  is built from — the silent trap above, made loud; `test/webBundle.test.ts` pins both directions.
+  is built from — the silent trap above, made loud; `test/server/webBundle.test.ts` pins both directions.
 - Spawn a test server as Node plus `apps/server/src/server.ts` and `--corvi-test-run=${testRun()}`; preserve
   the ownership marker when the entrypoint moves. Normal app/dev servers have no test marker.
 

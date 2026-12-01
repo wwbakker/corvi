@@ -1233,7 +1233,7 @@ const main = async (): Promise<void> => {
     // Coverage: what the server says it offers, against what the catalog captures. Asked of the
     // server this run started — for both changes, so a tab only an idea offers is seen too — so an
     // extension added without an entry is a failed run, not a silently missing picture. A core
-    // view is not in `/api/pages` at all; `test/screenCatalog.test.ts` pins those.
+    // view is not in `/api/pages` at all; `test/server/screenCatalog.test.ts` pins those.
     const routes = new Set(SURFACES.map((surface) => surface.route));
     for (const page of pages) {
       if (routes.has(`/${page.id}`)) continue;

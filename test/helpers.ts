@@ -260,7 +260,7 @@ export const serverEnv = (
 /** Read a spawned server's stdout until it says where it is listening (`corvi on <url>`,
  * apps/server/src/server.ts), and hand back the URL without its trailing slash. Readiness is the server's
  * own line rather than a poll: a random port picked here once landed on a busy one, and then
- * the test said only "connection refused" (test/node-runtime.test.ts). Rejects if the
+ * the test said only "connection refused" (test/server/node-runtime.test.ts). Rejects if the
  * server exits first, or says nothing within a minute. */
 export const waitForUrl = async (proc: ReturnType<typeof Bun.spawn>, timeoutMs = 60_000): Promise<string> => {
   const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader();
@@ -546,7 +546,7 @@ const newestFile = (dir: string): number => {
  * (docs/guides/testing.md). This is the tripwire: before a page is driven, a bundle older than
  * the newest source is refused, and the message names the build that fixes it. `bun run test`
  * builds first and cannot trip it. The web directory is a parameter so a fixture can pin the
- * rule (test/webBundle.test.ts). */
+ * rule (test/server/webBundle.test.ts). */
 export const requireFreshWebBundle = (webDir: string = join(import.meta.dir, "..", "apps", "web")): void => {
   const sources = newestFile(join(webDir, "src"));
   const built = newestFile(join(webDir, "dist"));

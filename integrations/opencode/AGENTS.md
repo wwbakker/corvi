@@ -13,11 +13,11 @@ mechanics). The plugin is the current `{ id, server }` module form; opencode's c
 - `./cli-guide`: the CLI guide — the compact `corvi` pointer the system prompt gets behind the
   pane gate (`CORVI_CHANGE_ID`), so nothing appears outside Corvi. Its text is deliberately
   duplicated in `integrations/pi/src/cli-guide.ts` (the two extensions share no code) and pinned
-  equal by `test/cliGuide.test.ts`.
+  equal by `test/server/cliGuide.test.ts`.
 - `./node/log`: the extension log sink — Corvi's own errors (a failed command, a failed publish)
   are appended to the app log (`CORVI_LOG`) rather than written to the pane's screen, which Corvi
   parses and persists. Duplicated in `integrations/pi/src/node/log.ts` and pinned equal by
-  `test/integrationLog.test.ts`.
+  `test/server/integrationLog.test.ts`.
 
 ## Does not own
 
