@@ -223,6 +223,7 @@ const waitForData = async (page: Page): Promise<void> => {
       pending.length === 0
         ? `the page was still loading ${LOADING_PLACEHOLDERS} after ${timeout}ms`
         : `the page was still loading ${pending.join(", ")} after ${timeout}ms`,
+      { cause: error },
     );
   }
 };

@@ -280,8 +280,11 @@ export const changeRoutes = guard({
     // Whether it could be completed, for the menu item. A readiness check that cannot be made
     // — no GitHub remote, `gh` not logged in — is a reason it is not ready rather than a failed
     // request: swallowing the error would leave the tooltip with nothing to say, the least
-    // useful of the three possible outcomes. The client polls this and the click path makes the
-    // same live check; that one forgets the cached reads and fetches first, this one does not.
+    // useful of the three possible outcomes. The client polls this; the click path checks again,
+    // fresh, through the lifecycle workflow (`ChangeLifecycle.assessCompletion`). The two are
+    // still separate implementations of the same rules and can disagree — the workflow, for one,
+    // assesses removal safety only for new worktrees, this read for every checkout — so the
+    // dialog's answer, not this one, is what decides.
     GET: (req) =>
       withChange(req.params.id, (c) =>
         Effect.catch(Effect.map(completionOf(c), json), (e) =>

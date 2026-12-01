@@ -4,9 +4,9 @@
  * Serves route tables with `:param` and `*` patterns, streaming Request/Response handlers,
  * and WebSocket upgrades with per-connection data using `node:http` and `ws`.
  *
- * The route tables are still typed with Bun's route types (`apps/server/src/capabilities/web.ts`): those are
- * erased at run time and are the only thing that keeps `req.params` typed through twenty route
- * files. This module is the runtime half.
+ * The route tables are typed here too (`RouteTable`): each path's `:params` are inferred into
+ * `req.params`, with no dependency on Bun's types. The upgrade's per-connection data is `unknown`
+ * at this layer; the server's socket handlers tell a terminal socket from a gateway bridge.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { Socket } from "node:net";

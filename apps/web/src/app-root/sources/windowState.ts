@@ -198,13 +198,14 @@ export const makeWindowsStore = (transport: WindowsTransport): WindowsStore => {
       facts.reading = false;
       // Only the facts object that still owns the source may start another read: an old finally
       // must not schedule a ghost read for a source that was removed or replaced.
-      if (!isCurrent(sourceId, facts)) return;
-      if (facts.reread) {
-        facts.reread = false;
-        void readSource(sourceId);
-      } else if (facts.pending === 0 && facts.reconcile) {
-        facts.reconcile = false;
-        void readSource(sourceId);
+      if (isCurrent(sourceId, facts)) {
+        if (facts.reread) {
+          facts.reread = false;
+          void readSource(sourceId);
+        } else if (facts.pending === 0 && facts.reconcile) {
+          facts.reconcile = false;
+          void readSource(sourceId);
+        }
       }
     }
   };

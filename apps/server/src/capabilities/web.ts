@@ -1,7 +1,13 @@
 import type { RouteTable } from "./serve.ts";
 import { Effect, Layer, Schema } from "effect";
 import { readChange } from "../change/server/index.ts";
-import { BadRequestError, isCorviError, NotFoundError, type CorviError } from "@corvi/contracts/errors";
+import {
+  BadRequestError,
+  InternalError,
+  isCorviError,
+  NotFoundError,
+  type CorviError,
+} from "@corvi/contracts/errors";
 import { messageOf } from "./effect/support.ts";
 import { runRoute } from "./effect/run.ts";
 import { Workspace } from "../integrations/api/capabilities.ts";
@@ -100,12 +106,12 @@ export const queryAs = <S extends Schema.Constraint>(
   );
 
 /** A sync call that throws typed errors (resolveDirectory) lifted into the error channel at the
- * route boundary. Anything that is not one of ours is reported like one, which is the same
- * message-and-400 `runRoute` would give an escaped throw. */
+ * route boundary. Anything that is not one of ours is our failure, not the caller's: a 500, as
+ * `runRoute` answers an escaped throw. */
 export const attempt = <A>(work: () => A): Effect.Effect<A, CorviError> =>
   Effect.try({
     try: work,
-    catch: (e) => (isCorviError(e) ? e : new BadRequestError({ message: messageOf(e) })),
+    catch: (e) => (isCorviError(e) ? e : new InternalError({ message: messageOf(e) })),
   });
 
 /** Everything this request runs — every `gh`, `az`, `git` and Jira call, however deep — runs as

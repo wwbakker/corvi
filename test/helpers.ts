@@ -384,7 +384,7 @@ export const watchPage = (page: Page): Page => {
 
 /** One artifact's file-system stem: the page's path, made safe and recognisable. */
 const artifactStem = (label: string, page: Page): string => {
-  let path = "";
+  let path: string;
   try {
     const url = new URL(page.url());
     path = url.protocol === "http:" || url.protocol === "https:" ? url.pathname : "";

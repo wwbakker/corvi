@@ -78,7 +78,7 @@ beforeAll(async () => {
     url = `${await waitForUrl(server)}/`;
   } catch (e) {
     const errors = await new Response(server.stderr as ReadableStream).text().catch(() => "");
-    throw new Error(`${e instanceof Error ? e.message : String(e)}\n${errors}`);
+    throw new Error(`${e instanceof Error ? e.message : String(e)}\n${errors}`, { cause: e });
   }
 });
 

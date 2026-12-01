@@ -86,7 +86,7 @@ interface Located {
 export const layer = (options: { readonly roots: readonly RootPair[] }): Layer.Layer<ChangeStore> =>
   Layer.effect(
     ChangeStore,
-    Effect.gen(function* () {
+    Effect.sync(() => {
       const lock = changeRecordLock;
 
       const writeAt = (dir: string, record: StoredRecord): Effect.Effect<void, ChangeStoreError> => {

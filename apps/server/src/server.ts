@@ -10,7 +10,7 @@ import {
   runtimeRemoteAccessStatus,
 } from "./capabilities/runtime.ts";
 import { installRouteRuntime } from "./capabilities/effect/run.ts";
-import { eventsRoutes } from "./capabilities/bus.ts";
+import { closeEvents, eventsRoutes } from "./capabilities/bus.ts";
 import { serve, type ServerWebSocket } from "./capabilities/serve.ts";
 import { warnUnknownIntegrations } from "./integrations/index.ts";
 import { integrationRoutes } from "./integrations/routes.ts";
@@ -66,9 +66,15 @@ let shuttingDown = false;
 const shutdown = (): void => {
   if (shuttingDown) return;
   shuttingDown = true;
-  void Effect.runPromise(Scope.close(appScope, Exit.void))
-    .catch(() => {})
-    .finally(() => process.exit(0));
+  void Effect.runPromise(Scope.close(appScope, Exit.void)).then(
+    () => process.exit(0),
+    (error: unknown) => {
+      // A finalizer that failed is a shutdown that did not finish cleanly: say so, and say it in
+      // the exit code too.
+      console.error("shutdown did not complete cleanly:", error);
+      process.exit(1);
+    },
+  );
 };
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, shutdown);
@@ -202,6 +208,7 @@ await inAppScope(
     yield* installRouteRuntime;
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
+        closeEvents();
         flushScreens();
         closeAttachments();
       }),
@@ -230,6 +237,9 @@ const server = await serve<ServerSocketData>({
 
 await inAppScope(
   Effect.gen(function* () {
+    // Registered after the runtime, the route runtime and the attachments, so it closes before
+    // them: no request is accepted while the services behind it are being torn down.
+    yield* Effect.addFinalizer(() => Effect.sync(() => server.stop()));
     yield* Effect.addFinalizer(() => Effect.sync(() => remoteAccess.stop()));
     yield* remoteAccess.reconcile();
     yield* Effect.addFinalizer(() => Effect.sync(() => remoteEvents.stop()));
@@ -274,7 +284,10 @@ console.log(
     console.error(
       "build it with `bun run build:web` (or `bun run app:install`, which does), then start the server again.",
     );
+    // Through the application scope, like any other stop: the cache is still saved and every
+    // listener and fiber closed. The instance record goes with it.
     removeInstanceRecord(server.port);
+    await Effect.runPromise(Scope.close(appScope, Exit.void)).catch(() => {});
     process.exit(1);
   }
 }

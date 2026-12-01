@@ -1,7 +1,9 @@
+import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
 /**
- * Explicit function types, unused-symbol hygiene, and pure-module boundaries.
+ * ESLint's recommended rules, explicit function types, unused-symbol hygiene, and pure-module
+ * boundaries.
  *
  * The workspace dependency graph in docs/guides/architecture.md is enforced by `bun run boundaries`
  * (scripts/architecture.ts), and the web bundle test keeps Node out of the browser build.
@@ -26,6 +28,20 @@ const pureBoundary = (extra = []) => [
 export default tseslint.config(
   {
     ignores: ["node_modules/**", "assets/**", "shots/**", "apps/web/dist/**"],
+  },
+  {
+    files: ["**/*.{ts,tsx}"],
+    extends: [js.configs.recommended, tseslint.configs.eslintRecommended],
+    // The TypeScript-aware rule below does this job; the base rule misreads types and overloads.
+    rules: {
+      "no-unused-vars": "off",
+      // Terminal and shell code strips control characters on purpose; a regex naming them is
+      // the point, not a typo.
+      "no-control-regex": "off",
+      // A `let` assigned once but read earlier by a closure (a timer its own callback clears) is
+      // not a const in waiting.
+      "prefer-const": ["error", { ignoreReadBeforeAssign: true }],
+    },
   },
   {
     files: [

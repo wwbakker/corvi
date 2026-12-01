@@ -471,7 +471,7 @@ describe("the tailscale operations", () => {
       setTailscalePublishedPort(undefined);
       events.push("save:cleared");
     });
-    const click = Effect.gen(function* () {
+    const click = Effect.sync(() => {
       events.push(`click:saw=${runtimeTailscalePublishedPort()}`);
       setTailscalePublishedPort(5000);
       events.push("click:published");

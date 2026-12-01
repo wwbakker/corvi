@@ -318,12 +318,25 @@ const runCompletion = (
           Effect.gen(function* () {
             yield* finalizeProgress(change.id, ref, errorDetail(error, "the operation failed")).pipe(
               Effect.mapError((error) =>
-                asCorviError(error, { notFound: ["ChangeNotFound"], conflict: ["ChangeFormatTooNew"] }),
+                asCorviError(error, {
+                  notFound: ["ChangeNotFound"],
+                  conflict: [
+                    "InvalidTransition",
+                    "ChangeConflict",
+                    "ChangeFormatTooNew",
+                    "ChangeOperationInProgress",
+                  ],
+                }),
               ),
             );
             return yield* asCorviError(error, {
               notFound: ["ChangeNotFound"],
-              conflict: ["ChangeFormatTooNew"],
+              conflict: [
+                "InvalidTransition",
+                "ChangeConflict",
+                "ChangeFormatTooNew",
+                "ChangeOperationInProgress",
+              ],
             });
           }),
         ),
@@ -361,6 +374,9 @@ const runCompletion = (
     });
   }).pipe(
     Effect.mapError((error) =>
-      asCorviError(error, { notFound: ["ChangeNotFound"], conflict: ["ChangeFormatTooNew"] }),
+      asCorviError(error, {
+        notFound: ["ChangeNotFound"],
+        conflict: ["InvalidTransition", "ChangeConflict", "ChangeFormatTooNew", "ChangeOperationInProgress"],
+      }),
     ),
   );

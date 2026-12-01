@@ -16,8 +16,6 @@ import { fs, messageOf, shSoft } from "../capabilities/effect/support.ts";
 import { changeDir } from "./server/store.ts";
 import { existingBranch, removalSafety } from "./repositories-layer.ts";
 
-export { parseStatus, parseWorktrees } from "@corvi/repositories";
-
 /** One worktree, as dashboard and checkout readers inspect it. */
 export type WorktreeEntry = {
   branch: string;

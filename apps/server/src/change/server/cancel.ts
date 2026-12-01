@@ -135,7 +135,12 @@ export const cancelChange = (
     if (outcome._tag === "NeedsAcknowledgement") return needsForce(links, outcome.reasons);
     return yield* refusal(links, outcome.reasons);
   }).pipe(
-    Effect.mapError((error) => asCorviError(error, { notFound: ["ChangeNotFound"] })),
+    Effect.mapError((error) =>
+      asCorviError(error, {
+        notFound: ["ChangeNotFound"],
+        conflict: ["InvalidTransition", "ChangeConflict", "ChangeFormatTooNew", "ChangeOperationInProgress"],
+      }),
+    ),
     Effect.provide(services(workspace, roots)),
   );
 };

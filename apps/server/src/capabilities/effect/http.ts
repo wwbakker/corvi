@@ -1,6 +1,7 @@
 import {
   BadRequestError,
   ConflictError,
+  InternalError,
   NotFoundError,
   formatError,
   isCorviError,
@@ -55,12 +56,14 @@ export const toResponse = (e: unknown): Response => {
   return json({ error: e instanceof Error ? e.message : String(e) }, 500);
 };
 
-/** A tagged error that is not ours, mapped to the taxonomy: the tags a route knows are a 404 or
- * a 409, and anything else is the caller's 400. A foreign tagged error's `message` wins over its
- * tag, so the page never shows a type name where a sentence exists. */
+/** A tagged error that is not ours, mapped to the taxonomy: the tags a route names are a 404, a
+ * 409 or the caller's 400, and anything else — a store, provider or checkout failure, or an
+ * untyped throw — is our 500, never blamed on the request. A foreign tagged error's `message`
+ * wins over its tag, so the page never shows a type name where a sentence exists. */
 export type CorviErrorTags = {
   readonly notFound?: readonly string[];
   readonly conflict?: readonly string[];
+  readonly badRequest?: readonly string[];
 };
 
 export const asCorviError = (error: unknown, tags: CorviErrorTags = {}): CorviError => {
@@ -71,7 +74,8 @@ export const asCorviError = (error: unknown, tags: CorviErrorTags = {}): CorviEr
     const message = raw ? String(raw) : tag;
     if (tags.notFound?.includes(tag)) return new NotFoundError({ message });
     if (tags.conflict?.includes(tag)) return new ConflictError({ message });
-    return new BadRequestError({ message });
+    if (tags.badRequest?.includes(tag)) return new BadRequestError({ message });
+    return new InternalError({ message });
   }
-  return new BadRequestError({ message: messageOf(error) });
+  return new InternalError({ message: messageOf(error) });
 };

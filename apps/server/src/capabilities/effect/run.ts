@@ -1,6 +1,7 @@
 import { Effect, ManagedRuntime, type Scope } from "effect";
 import type { Shell } from "@corvi/contracts/capabilities";
 import { toResponse } from "./http.ts";
+import { isCorviError } from "@corvi/contracts/errors";
 import { ShellLive } from "../../integrations/services.ts";
 
 type RouteRuntime = ManagedRuntime.ManagedRuntime<Shell, never>;
@@ -38,7 +39,13 @@ export const runRoute = (effect: Effect.Effect<Response, unknown, Shell>): Promi
   if (installed === undefined) throw new Error("the route runtime has not been installed");
   return installed.runPromise(
     effect.pipe(
-      Effect.catch((error) => Effect.succeed(toResponse(error))),
+      Effect.catch((error) =>
+        Effect.sync(() => {
+          // A failure outside the taxonomy is ours, answered as a 500: leave a trace of it here.
+          if (!isCorviError(error)) console.error("unhandled route failure:", error);
+          return toResponse(error);
+        }),
+      ),
       Effect.catchDefect((defect) =>
         Effect.sync(() => {
           console.error("unhandled route defect:", defect);
