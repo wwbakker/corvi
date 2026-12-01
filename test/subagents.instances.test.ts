@@ -8,19 +8,8 @@ import { dirname } from "node:path";
 import { join } from "node:path";
 import { Effect } from "effect";
 
-import {
-  closeSubagent,
-  createSubagent,
-  listSubagents,
-  nextForSubagent,
-  openSubagent,
-  recordTurn,
-  resultOfSubagent,
-  sendToSubagent,
-  awaitReady,
-  subagentLaunch,
-  type SubagentLauncher,
-} from "../apps/server/src/subagents/server/instances.ts";
+import { closeSubagent, createSubagent, listSubagents, openSubagent, subagentLaunch, type SubagentLauncher } from "../apps/server/src/subagents/server/instances.ts";
+import { nextForSubagent, recordTurn, resultOfSubagent, sendToSubagent, awaitReady } from "../apps/server/src/subagents/server/turns.ts";
 import { closeHostClient, hostClient } from "../apps/server/src/terminals/server/host.ts";
 import { liveSubagents, newSubagentWindow } from "../apps/server/src/terminals/server/index.ts";
 import { setStatus } from "../apps/server/src/terminals/server/status.ts";
