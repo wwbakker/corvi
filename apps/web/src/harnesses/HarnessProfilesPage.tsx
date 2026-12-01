@@ -25,11 +25,11 @@ export function HarnessProfilesPage({
       title="Harness profiles"
       hint={
         <>
-          A harness is the program a pane runs: pi or opencode. A harness profile is a named environment for
-          one — model, effort, instructions, and which extensions, skills, packages and MCP servers a pane
-          starts with; <code>basedOnHarnessProfile</code> names the profile it is layered on. Every Corvi pane
-          gets a generated agent directory, and the resolved view beside the editor shows exactly what it will
-          contain. <a href="/settings#harness-defaults">Harness profile defaults →</a>
+          A harness is the program a pane runs: pi, opencode or claude (Claude Code). A harness profile is a
+          named environment for one — model, effort, instructions, and which extensions, skills, packages and
+          MCP servers a pane starts with; <code>basedOnHarnessProfile</code> names the profile it is layered
+          on. Every Corvi pane gets a generated agent directory, and the resolved view beside the editor shows
+          exactly what it will contain. <a href="/settings#harness-defaults">Harness profile defaults →</a>
         </>
       }
       empty="no harness profiles yet"

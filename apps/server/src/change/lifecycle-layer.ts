@@ -11,7 +11,7 @@ import { Effect, Layer, Option } from "effect";
 
 import { layer as changesNodeLayer, progressLayer, shelvesLayer, storeLayer } from "@corvi/changes/node";
 import type { AgentTranscripts } from "@corvi/agents/transcripts";
-import { opencodeIfUsed, piSessionRoots, transcriptsLayer } from "@corvi/agents/node";
+import { claudeProjectsRoot, opencodeIfUsed, piSessionRoots, transcriptsLayer } from "@corvi/agents/node";
 import type { RootPair } from "@corvi/changes/node";
 import type { OperationProgress } from "@corvi/changes/progress";
 import { ChangeRepositories } from "@corvi/changes/repositories";
@@ -313,14 +313,19 @@ export const changeShelvesLayer = (roots: readonly RootPair[]): Layer.Layer<Chan
   );
 
 /** The agents' own session stores, where their own environment puts them: pi's session roots
- * (`PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, its `sessionDir` setting), and opencode
+ * (`PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, its `sessionDir` setting), Claude Code's
+ * `projects/` (`CLAUDE_CONFIG_DIR`, default `~/.claude`), and opencode
  * only when it has a database (`OPENCODE_DB`) to ask. Resolved when the layer is built, so a
  * settings change of the agent's applies to the next archive. */
 export const agentTranscriptsLayer: Layer.Layer<AgentTranscripts> = Layer.unwrap(
   Effect.gen(function* () {
     const roots = yield* piSessionRoots();
     const opencode = yield* opencodeIfUsed();
-    return transcriptsLayer({ piSessionRoots: roots, ...(opencode ? { opencode } : {}) });
+    return transcriptsLayer({
+      piSessionRoots: roots,
+      ...(opencode ? { opencode } : {}),
+      claudeProjectsRoot: claudeProjectsRoot(),
+    });
   }),
 );
 

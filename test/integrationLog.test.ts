@@ -10,7 +10,7 @@ import { testTempDir } from "./helpers.ts";
  * The extension log sink. It exists so a Corvi command's own error lands in the app log rather
  * than the subagent's terminal (which Corvi parses, persists and shows as screen output). The two
  * extensions cannot share an import (each is loaded outside Corvi's module graph), so the sink is
- * stated twice; this is what keeps the two statements one.
+ * stated three times; this is what keeps the statements one.
  */
 const dir = await testTempDir("agent-log");
 
@@ -69,8 +69,10 @@ test("with CORVI_LOG set but unwritable, the line is dropped, not written to the
   expect(seen).toEqual([]);
 });
 
-test("the two extensions state the sink once", async () => {
+test("the three extensions state the sink once", async () => {
   const pi = await Bun.file("integrations/pi/src/node/log.ts").text();
   const opencode = await Bun.file("integrations/opencode/src/node/log.ts").text();
+  const claude = await Bun.file("integrations/claude/src/node/log.ts").text();
   expect(opencode).toBe(pi);
+  expect(claude).toBe(pi);
 });

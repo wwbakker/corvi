@@ -14,6 +14,7 @@ import { basename, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Effect } from "effect";
 
+import { CLAUDE_PLUGIN_DIRS_ENV, claudePluginDirs } from "@corvi/agents/node";
 import type { CommandFailure, NewWindowOptions } from "@corvi/terminals/model";
 import type { RawWindow } from "../../integrations/types.ts";
 import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
@@ -99,6 +100,8 @@ const changeEnv = (changeId: string, dir: string): Record<string, string> => {
   });
   delete child.TMUX;
   delete child.TMUX_PANE;
+  // Corvi's Claude Code plugin, for any `claude` started in this pane (its reporter and CLI guide).
+  child[CLAUDE_PLUGIN_DIRS_ENV] = claudePluginDirs(child[CLAUDE_PLUGIN_DIRS_ENV]);
   const cli = cliBinDir();
   child.PATH = child.PATH === undefined ? cli : `${cli}:${child.PATH}`;
   return child;

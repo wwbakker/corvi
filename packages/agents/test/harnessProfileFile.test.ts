@@ -23,7 +23,7 @@ test("every shipped harness is a valid harness profile file, and every chain end
   const names = readdirSync(builtinHarnessProfilesDir())
     .filter((name) => name.endsWith(".md"))
     .sort();
-  expect(names).toEqual(["opencode.md", "pi-bare.md", "pi.md"]);
+  expect(names).toEqual(["claude.md", "opencode.md", "pi-bare.md", "pi.md"]);
   const ids = names.map((name) => name.slice(0, -3));
   expect([...ids].sort()).toEqual([...BUILTIN_HARNESS_PROFILE_IDS].sort());
   for (const name of names) {
@@ -44,6 +44,11 @@ test("every shipped harness is a valid harness profile file, and every chain end
   );
   expect(Result.isSuccess(opencode)).toBe(true);
   if (Result.isSuccess(opencode)) expect(opencode.success.harness).toBe("opencode");
+  const claude = parseHarnessProfileFile(
+    readFileSync(join(builtinHarnessProfilesDir(), "claude.md"), "utf8"),
+  );
+  expect(Result.isSuccess(claude)).toBe(true);
+  if (Result.isSuccess(claude)) expect(claude.success.harness).toBe("claude");
 });
 
 test("a harness profile file parses the whole vocabulary, and the body is notes", () => {

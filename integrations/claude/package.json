@@ -1,0 +1,11 @@
+{
+  "name": "@corvi/claude",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./agent-state": "./src/agent-state.ts",
+    "./cli-guide": "./src/cli-guide.ts",
+    "./node/state": "./src/node/state.ts"
+  }
+}

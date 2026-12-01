@@ -110,8 +110,9 @@ waits for its orchestrator), who it is, what the session is called, and the firs
 last answer. Corvi uses that instead of the process name — `node` says nothing, and an idle agent
 is not counted as active work just because its process still exists.
 
-The facts are the reporter protocol. A reporter is a small plugin inside the agent; the two
-included ones are `integrations/pi` and `integrations/opencode`. The reporter publishes through
+The facts are the reporter protocol. A reporter is a small plugin inside the agent; the three
+included ones are `integrations/pi`, `integrations/opencode` and `integrations/claude` (Claude
+Code). The reporter publishes through
 the Corvi CLI (`corvi status working --name pi --session-name … --message …`), which posts to the
 server; identity is the pty environment the terminal host seeds (`CORVI_SESSION_ID`), so any
 Corvi session — an interactive shell, an action run, a subagent — reports the same way. A program
@@ -122,7 +123,7 @@ not a pane; a crashed agent's status is cleared when its host session ends.
 | Fact | Values | Meaning |
 | --- | --- | --- |
 | status | `working` \| `waiting` | working: a run is in flight or retrying. waiting: settled and idle — it wants you, unless it is a subagent, which wants its orchestrator (see [Attention notifications](#attention-notifications)). |
-| name | `pi` \| `opencode` | which agent reports from this session. |
+| name | `pi` \| `opencode` \| `claude` | which agent reports from this session. |
 | session name | free text | the session's own name, once the agent has one. |
 | message | free text | the first sentence (at most 180 characters) of the last answer. |
 
@@ -138,10 +139,35 @@ protocol is stated here for the included reporters, not as an extension mechanis
 What marks each state, per reporter: pi's `agent_start` is working and `agent_settled` is waiting
 (a retry or a compaction is not settled). For opencode, message activity and busy/retry are
 working, and idle is waiting; a subagent's own child session says nothing about the window. For
-both, an error that wants the user reads as `waiting`, and every option is cleared when the
-agent's session ends.
+Claude Code, a submitted prompt is working; a stopped turn is waiting with its answer's first
+sentence; and a permission prompt or a question is waiting with its own text — the turn is blocked
+on you and nothing is happening, so **Power down when done** may go ahead. Once you answer, the
+turn is working again: a finished (or failed) tool call or an answered question says so, and an
+approved command says so as soon as it starts — no hook fires on approval, so Corvi notices the
+command as a new process under `claude`. For all three, an error that wants the user reads as
+`waiting`, and every option is cleared when the agent's session ends. Claude Code's session name
+is its title — the one you gave it with `/rename`, else the one it generates — read from its
+transcript when a turn settles.
 
-The included reporters are installed into pi and opencode with:
+Claude Code has hooks rather than an in-process extension: short-lived commands, one per event.
+Its hooks therefore only write the state an event implies to a small file under Corvi's state
+directory (`~/.local/state/corvi/claude-reporter/`), one at a time under a lock, and one reporter
+process per running `claude` publishes those states in order, plus the heartbeat while working.
+The reporter lives exactly as long as its `claude` process and removes its files when that ends;
+nothing stops it from outside, and a reporter's start sweeps what one that died left behind. One
+gap is known: Claude Code runs no hook when you interrupt a turn with Esc, so the window keeps
+saying working until the next turn settles. That errs on the side of **Power down when done**
+waiting longer, never on powering off mid-run.
+
+Claude Code needs nothing installed: every Corvi pane names this checkout's plugin
+(`integrations/claude`) in `CLAUDE_CODE_PLUGIN_DIRS`, which Claude Code loads like a
+`--plugin-dir`, so any `claude` started in a pane — a harness window, an action, one you type —
+carries it, and a `claude` outside Corvi does not. A folder of your own already named in that
+variable is kept after Corvi's. The plugin's hooks need Node (22.6 or later, with type stripping)
+or Bun on `PATH`, the same runtime the `corvi` CLI uses. `claude plugin list` in a pane shows it as
+`corvi@inline`.
+
+The reporters for pi and opencode are installed into those agents with:
 
 ```sh
 bun run extension:install:pi         # retires an older global pi install (no longer needed)

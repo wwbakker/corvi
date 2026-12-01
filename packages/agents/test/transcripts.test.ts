@@ -6,7 +6,9 @@ import { Effect } from "effect";
 import { AbsolutePath } from "@corvi/contracts/paths";
 import {
   AgentTranscripts,
+  claudeProjectDirectoryName,
   isWithin,
+  parseClaudeSession,
   parseOpencodeExport,
   parsePiSession,
   piSessionDirectoryName,
@@ -77,6 +79,102 @@ const piSession = (cwd: string, id: string, said: string): string =>
   ]
     .map((entry) => JSON.stringify(entry))
     .join("\n") + "\n";
+/** A Claude Code session file: bookkeeping lines first (no working directory), then the
+ * conversation — split one content block per entry, as Claude Code writes it. */
+const claudeSession = (cwd: string, id: string, said: string): string =>
+  [
+    { type: "last-prompt", lastPrompt: said, sessionId: id },
+    { type: "permission-mode", permissionMode: "default", sessionId: id },
+    {
+      type: "user",
+      sessionId: id,
+      cwd,
+      isMeta: true,
+      timestamp: "2026-11-01T09:59:59.000Z",
+      message: { role: "user", content: "<local-command-caveat>…</local-command-caveat>" },
+    },
+    {
+      type: "user",
+      sessionId: id,
+      cwd,
+      timestamp: "2026-11-01T10:00:02.000Z",
+      message: { role: "user", content: said },
+    },
+    {
+      type: "assistant",
+      sessionId: id,
+      cwd,
+      timestamp: "2026-11-01T10:00:03.000Z",
+      message: { role: "assistant", content: [{ type: "thinking", thinking: "Let me look." }] },
+    },
+    {
+      type: "assistant",
+      sessionId: id,
+      cwd,
+      timestamp: "2026-11-01T10:00:03.500Z",
+      message: {
+        role: "assistant",
+        content: [{ type: "tool_use", id: "toolu_1", name: "Read", input: { file_path: "PLAN.md" } }],
+      },
+    },
+    {
+      type: "user",
+      sessionId: id,
+      cwd,
+      timestamp: "2026-11-01T10:00:04.000Z",
+      message: {
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "# Plan", is_error: false }],
+      },
+    },
+    {
+      type: "assistant",
+      sessionId: id,
+      cwd,
+      isSidechain: true,
+      timestamp: "2026-11-01T10:00:04.500Z",
+      message: { role: "assistant", content: [{ type: "text", text: "a side chain" }] },
+    },
+    {
+      type: "assistant",
+      sessionId: id,
+      cwd,
+      timestamp: "2026-11-01T10:00:05.000Z",
+      message: { role: "assistant", content: [{ type: "text", text: "Read the plan." }] },
+    },
+    { type: "ai-title", aiTitle: `Titled: ${said}`, sessionId: id },
+    "{ not json",
+  ]
+    .map((entry) => (typeof entry === "string" ? entry : JSON.stringify(entry)))
+    .join("\n") + "\n";
+
+test("a Claude Code session reads as a conversation, without its bookkeeping, meta or side chains", () => {
+  const read = parseClaudeSession(claudeSession("/work/change", "c-1", "Read the plan"), {
+    id: "claude/c-1.jsonl",
+    where: "",
+  });
+  expect(read.summary).toEqual({
+    id: "claude/c-1.jsonl",
+    harness: "claude",
+    sessionId: "c-1",
+    cwd: "/work/change",
+    where: "",
+    title: "Titled: Read the plan",
+    startedAt: "2026-11-01T09:59:59.000Z",
+    entries: 5,
+  });
+  expect(read.entries.map((entry) => entry._tag)).toEqual([
+    "Message",
+    "Thinking",
+    "ToolCall",
+    "ToolResult",
+    "Message",
+  ]);
+  const result = read.entries[3];
+  expect(result?._tag === "ToolResult" && result.name).toBe("Read");
+  expect(claudeProjectDirectoryName("/home/me/corvi/changes/fix_1.x")).toBe("-home-me-corvi-changes-fix-1-x");
+});
+
 test("pi's session directory is the path with its separators turned into dashes", () => {
   expect(piSessionDirectoryName("/home/me/corvi/changes/fix-it")).toBe("--home-me-corvi-changes-fix-it--");
   expect(isWithin("/a/b", "/a/b")).toBe(true);
@@ -194,6 +292,60 @@ test("collecting copies the sessions that ran in the change and below it — and
     // The harness's own file is only read.
     expect(await readFile(own, "utf8")).toContain("the change's own");
   }));
+test("collecting copies Claude Code's sessions that ran in the change, confirmed by their working directory", () =>
+  inTemp(async (root) => {
+    const projects = join(root, "claude", "projects");
+    const change = join(root, "changes", "fix");
+    const write = async (cwd: string, file: string, said: string): Promise<void> => {
+      const dir = join(projects, claudeProjectDirectoryName(cwd));
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, file), claudeSession(cwd, file.replace(".jsonl", ""), said));
+    };
+    await write(change, "own.jsonl", "the change's own");
+    await write(join(change, "corvi"), "worktree.jsonl", "in the worktree");
+    // `fix-more` shares the directory prefix; its entries say it is somebody else's.
+    await write(`${change}-more`, "other.jsonl", "another change");
+    // A path long enough that Claude Code cuts its directory name and adds a hash.
+    const deep = join(change, "corvi", "a".repeat(120), "b".repeat(120));
+    const cut = join(projects, `${claudeProjectDirectoryName(deep).slice(0, 200)}-1a2b3c`);
+    await mkdir(cut, { recursive: true });
+    await writeFile(join(cut, "deep.jsonl"), claudeSession(deep, "deep", "deep inside"));
+    // A subagent's side chain lives in a folder beside the session, and is not a session.
+    await mkdir(join(projects, claudeProjectDirectoryName(change), "own", "subagents"), { recursive: true });
+    await writeFile(
+      join(projects, claudeProjectDirectoryName(change), "own", "subagents", "agent-1.jsonl"),
+      claudeSession(change, "agent-1", "a side chain"),
+    );
+    await mkdir(change, { recursive: true });
+    const to = join(change, "transcripts");
+    const listed = await Effect.runPromise(
+      Effect.gen(function* () {
+        const transcripts = yield* AgentTranscripts;
+        const collected = yield* transcripts.collect({
+          from: AbsolutePath.make(change),
+          to: AbsolutePath.make(to),
+        });
+        expect(collected).toEqual({ copied: 3, notes: [] });
+        return yield* transcripts.list(AbsolutePath.make(to));
+      }).pipe(Effect.provide(transcriptsLayer({ piSessionRoots: [], claudeProjectsRoot: projects }))),
+    );
+    expect(listed.map((summary) => [summary.id, summary.where, summary.harness]).sort()).toEqual([
+      [
+        `claude/corvi/${"a".repeat(120)}/${"b".repeat(120)}/deep.jsonl`,
+        `corvi/${"a".repeat(120)}/${"b".repeat(120)}`,
+        "claude",
+      ],
+      ["claude/corvi/worktree.jsonl", "corvi", "claude"],
+      ["claude/own.jsonl", "", "claude"],
+    ]);
+    const one = await Effect.runPromise(
+      Effect.flatMap(AgentTranscripts, (transcripts) =>
+        transcripts.read(AbsolutePath.make(to), "claude/corvi/worktree.jsonl"),
+      ).pipe(Effect.provide(transcriptsLayer({ piSessionRoots: [] }))),
+    );
+    expect(one.summary.title).toBe("Titled: in the worktree");
+  }));
+
 test("collecting for a change directory that is gone still finds pi's sessions by their header", () =>
   inTemp(async (root) => {
     const sessions = join(root, "pi-sessions");

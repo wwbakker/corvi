@@ -20,7 +20,9 @@ the generator writes the files, the server decides when.
   vocabulary, discovery, chains and warnings
 - `./environment-generation`: the pure plan (settings, mcp, AGENTS.md, symlinks, resolved view)
 - `./harness`, `./instance`, `./presenter`, `./transcripts`: the program launcher and derived state
-- `./node`: profile readers, the instance store, transcripts and the generator's I/O
+- `./node`: profile readers, the instance store, transcripts and the generator's I/O, and where
+  Corvi's Claude Code plugin is (`corviClaudePluginDir`, `claudePluginDirs` for the pane's
+  `CLAUDE_CODE_PLUGIN_DIRS`)
 
 ## Invariants
 

@@ -5,7 +5,15 @@
  * `--thinking`; `opencode` uses `--session` and `--model`, and has no thinking-level flag, so
  * `effort` is ignored there. The window's working directory is the subagent's directory, which is
  * what keys a harness's own session storage. */
-import type { Harness } from "@corvi/contracts/subagents";
+import type { SubagentHarness } from "@corvi/contracts/subagents";
+
+/** The effort levels `claude --effort` accepts. Corvi's own vocabulary also has `off` and
+ * `minimal`, which Claude Code ignores with a warning of its own, so they are reported on the
+ * profile and the flag is left out. */
+export const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+
+export const isClaudeEffort = (effort: string): boolean =>
+  (CLAUDE_EFFORTS as readonly string[]).includes(effort);
 
 export type HarnessLaunch = {
   readonly command: string;
@@ -13,7 +21,7 @@ export type HarnessLaunch = {
 };
 
 export type HarnessInput = {
-  readonly harness: Harness;
+  readonly harness: SubagentHarness;
   readonly sessionId: string;
   readonly label: string;
   readonly model?: string;

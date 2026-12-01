@@ -1,0 +1,166 @@
+import { test, expect } from "bun:test";
+
+import {
+  firstSentence,
+  heartbeatMs,
+  lastAssistantText,
+  numbered,
+  resumedAfterPrompt,
+  sessionTitle,
+  shouldPublish,
+  stateAfter,
+  statusArgs,
+  type ReportedState,
+} from "../src/agent-state.ts";
+
+const working: ReportedState = { seq: 10, status: "working" };
+const waiting: ReportedState = { seq: 11, status: "waiting", message: "Done." };
+
+test("a session starts waiting, a prompt is working, and a stop is waiting with its answer", () => {
+  expect(stateAfter("SessionStart", { source: "startup" }, undefined)).toEqual({ status: "waiting" });
+  expect(stateAfter("UserPromptSubmit", { prompt: "go" }, waiting)).toEqual({ status: "working" });
+  expect(
+    stateAfter("Stop", { last_assistant_message: "All done. The tests pass.\n\nMore detail." }, working),
+  ).toEqual({ status: "waiting", message: "All done." });
+  // A stop without the field says nothing here; the hook falls back to the transcript.
+  expect(stateAfter("Stop", {}, working)).toEqual({ status: "waiting" });
+  expect(stateAfter("StopFailure", { error: "rate_limit" }, working)).toEqual({ status: "waiting" });
+  expect(stateAfter("SessionEnd", { reason: "exit" }, waiting)).toEqual({ status: "clear" });
+});
+
+test("a permission prompt blocks on you, and a tool call that finishes is working again", () => {
+  const asked = stateAfter(
+    "Notification",
+    { notification_type: "permission_prompt", message: "Claude needs your permission to use Bash" },
+    working,
+  );
+  expect(asked).toEqual({
+    status: "waiting",
+    message: "Claude needs your permission to use Bash",
+    blocked: true,
+  });
+  const blocked = { seq: 12, status: "waiting" as const, blocked: true };
+  expect(stateAfter("PostToolUse", {}, blocked)).toEqual({ status: "working" });
+  expect(stateAfter("PostToolUseFailure", {}, blocked)).toEqual({ status: "working" });
+  expect(stateAfter("ElicitationResult", {}, blocked)).toEqual({ status: "working" });
+  // Mid-turn, a finished tool call changes nothing: no rewrite, no publish.
+  expect(stateAfter("PostToolUse", {}, working)).toBeUndefined();
+});
+
+test("an approved prompt is seen as a new child of Claude, not its long-lived ones", () => {
+  const atPrompt = new Set([100, 200]);
+  expect(resumedAfterPrompt(atPrompt, [100, 200])).toBe(false);
+  expect(resumedAfterPrompt(atPrompt, [100])).toBe(false);
+  expect(resumedAfterPrompt(atPrompt, [100, 200, 300])).toBe(true);
+});
+
+test("an idle reminder or an unknown notification changes nothing", () => {
+  expect(stateAfter("Notification", { notification_type: "idle_prompt", message: "waiting" }, waiting)).toBe(
+    undefined,
+  );
+  expect(stateAfter("Notification", { notification_type: "auth_success" }, waiting)).toBeUndefined();
+  expect(stateAfter("Notification", "not an object", waiting)).toBeUndefined();
+});
+
+test("each write is numbered after the last, and keeps the session's name unless the session is new", () => {
+  expect(numbered({ status: "working" }, undefined, { keepName: true })).toEqual({
+    seq: 1,
+    status: "working",
+  });
+  const named = { seq: 7, status: "waiting" as const, sessionName: "Fix the build" };
+  expect(numbered({ status: "working" }, named, { keepName: true })).toEqual({
+    seq: 8,
+    status: "working",
+    sessionName: "Fix the build",
+  });
+  expect(numbered({ status: "waiting" }, named, { keepName: false })).toEqual({ seq: 8, status: "waiting" });
+  expect(numbered({ status: "waiting", sessionName: "New" }, named, { keepName: true }).sessionName).toBe(
+    "New",
+  );
+});
+
+test("the session's title is the name you gave it, else the latest generated one", () => {
+  const line = (entry: unknown): string => JSON.stringify(entry);
+  const generated = [
+    line({ type: "ai-title", aiTitle: "First guess" }),
+    line({ type: "ai-title", aiTitle: "Fix  the\nbuild" }),
+  ].join("\n");
+  expect(sessionTitle(generated)).toBe("Fix the build");
+  expect(
+    sessionTitle(
+      `${generated}\n${line({ type: "custom-title", customTitle: "Mine" })}\n${line({ type: "ai-title", aiTitle: "Later" })}`,
+    ),
+  ).toBe("Mine");
+  expect(sessionTitle(line({ type: "user", message: {} }))).toBeUndefined();
+});
+
+test("the reporter publishes a new state once, and repeats only a working one as the heartbeat", () => {
+  const memory = { publishedSeq: 0, publishedAt: 0 };
+  expect(shouldPublish(undefined, memory, 0, 20_000)).toBe(false);
+  expect(shouldPublish(working, memory, 0, 20_000)).toBe(true);
+  const published = { publishedSeq: working.seq, publishedAt: 1_000 };
+  expect(shouldPublish(working, published, 20_999, 20_000)).toBe(false);
+  expect(shouldPublish(working, published, 21_000, 20_000)).toBe(true);
+  // Disabled heartbeat, or a waiting state: nothing to repeat.
+  expect(shouldPublish(working, published, 99_000, 0)).toBe(false);
+  const settled = { publishedSeq: waiting.seq, publishedAt: 1_000 };
+  expect(shouldPublish(waiting, settled, 99_000, 20_000)).toBe(false);
+});
+
+test("the heartbeat interval defaults to 20 s and takes the shared override", () => {
+  expect(heartbeatMs({})).toBe(20_000);
+  expect(heartbeatMs({ CORVI_STATUS_HEARTBEAT_MS: "0" })).toBe(0);
+  expect(heartbeatMs({ CORVI_STATUS_HEARTBEAT_MS: "500" })).toBe(500);
+  expect(heartbeatMs({ CORVI_STATUS_HEARTBEAT_MS: "soon" })).toBe(20_000);
+});
+
+test("corvi status is called as the protocol names it", () => {
+  expect(statusArgs({ status: "working" })).toEqual(["status", "working", "--name", "claude"]);
+  expect(statusArgs({ status: "waiting", message: "Done." })).toEqual([
+    "status",
+    "waiting",
+    "--name",
+    "claude",
+    "--message",
+    "Done.",
+  ]);
+  expect(statusArgs({ status: "working", sessionName: "Fix the build" })).toEqual([
+    "status",
+    "working",
+    "--name",
+    "claude",
+    "--session-name",
+    "Fix the build",
+  ]);
+  expect(statusArgs({ status: "clear", message: "ignored" })).toEqual(["status", "clear"]);
+});
+
+test("the last answer is found in a transcript, skipping tool calls and unreadable lines", () => {
+  const transcript = [
+    JSON.stringify({ type: "user", message: { role: "user", content: "hi" } }),
+    JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "First answer." }] } }),
+    "{ not json",
+    JSON.stringify({
+      type: "assistant",
+      message: {
+        content: [
+          { type: "thinking", thinking: "hm" },
+          { type: "text", text: "Second answer." },
+        ],
+      },
+    }),
+    JSON.stringify({
+      type: "assistant",
+      message: { content: [{ type: "tool_use", name: "Bash", input: {} }] },
+    }),
+    "",
+  ].join("\n");
+  expect(lastAssistantText(transcript)).toBe("Second answer.");
+  expect(lastAssistantText("")).toBe("");
+});
+
+test("the first sentence is one line, and a long one is cut and marked", () => {
+  expect(firstSentence("  Hello\n there. Rest.")).toBe("Hello there.");
+  expect(firstSentence("x".repeat(300))).toHaveLength(180);
+  expect(firstSentence("x".repeat(300)).endsWith("…")).toBe(true);
+});

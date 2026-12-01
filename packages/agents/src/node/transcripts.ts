@@ -1,9 +1,10 @@
-/** The file-system half of agent transcripts: where pi and opencode keep sessions on this machine,
- * copying the ones that ran in a change, and reading the copies back.
+/** The file-system half of agent transcripts: where pi, opencode and Claude Code keep sessions on
+ * this machine, copying the ones that ran in a change, and reading the copies back.
  *
  * pi is read straight from its session files (`~/.pi/agent/sessions/--<path>--/*.jsonl`, or
- * wherever its settings moved them); opencode only through its own CLI, never its database. Both
- * stores are only read: a copy is a copy, and the harness keeps resuming its own sessions. */
+ * wherever its settings moved them); Claude Code from its own (`~/.claude/projects/<path>/*.jsonl`,
+ * or under `CLAUDE_CONFIG_DIR`); opencode only through its own CLI, never its database. Every
+ * store is only read: a copy is a copy, and the harness keeps resuming its own sessions. */
 import { spawn } from "node:child_process";
 import { copyFile, mkdir, open, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -15,8 +16,11 @@ import {
   AgentTranscripts,
   TranscriptError,
   TranscriptNotFound,
+  claudeProjectDirectoryPrefix,
+  claudeSessionCwd,
   harnessOfCopy,
   isWithin,
+  parseClaudeSession,
   parseOpencodeExport,
   parsePiHeader,
   parsePiSession,
@@ -145,6 +149,25 @@ const firstLineOf = (path: string): Effect.Effect<string, TranscriptError> =>
     }
   });
 
+/** How much of a Claude Code session is read to find where it ran. */
+const CLAUDE_HEAD_BYTES = 256 * 1024;
+
+/** The start of a file, and whether that is all of it. */
+const headOf = (
+  path: string,
+  bytes: number,
+): Effect.Effect<{ readonly text: string; readonly whole: boolean }, TranscriptError> =>
+  attempt(`could not read ${path}`, async () => {
+    const handle = await open(path, "r");
+    try {
+      const buffer = Buffer.alloc(bytes);
+      const { bytesRead } = await handle.read(buffer, 0, bytes, 0);
+      return { text: buffer.subarray(0, bytesRead).toString("utf8"), whole: bytesRead < bytes };
+    } finally {
+      await handle.close();
+    }
+  });
+
 /** Where pi keeps sessions on this machine, every place its configuration can name — in pi's own
  * order of precedence, all of them, since sessions written under an earlier configuration are still
  * there: `PI_CODING_AGENT_SESSION_DIR`, the `sessionDir` setting, then the agent directory's
@@ -200,9 +223,18 @@ export const opencodeIfUsed = (
     Effect.orElseSucceed(() => undefined),
   );
 
+/** Where Claude Code keeps its sessions: `projects/` under its configuration directory
+ * (`CLAUDE_CONFIG_DIR`, default `~/.claude`). */
+export const claudeProjectsRoot = (
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  home: string = homedir(),
+): string => join(env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "projects");
+
 export const transcriptsLayer = (options: {
   readonly piSessionRoots: readonly string[];
   readonly opencode?: OpencodeCli;
+  /** Claude Code's `projects/` directory; a directory that is not there holds no sessions. */
+  readonly claudeProjectsRoot?: string;
 }): Layer.Layer<AgentTranscripts> =>
   Layer.succeed(AgentTranscripts, {
     collect: ({ from, to }) =>
@@ -251,6 +283,35 @@ export const transcriptsLayer = (options: {
             for (const file of yield* entriesOf(join(root, entry.name))) {
               if (!file.directory && file.name.endsWith(".jsonl"))
                 yield* piCopy(join(root, entry.name, file.name));
+            }
+          }
+        }
+
+        // Claude Code: the project directories named after `from` or something below it, each
+        // session confirmed by the working directory its entries record. Only a project's own
+        // sessions are copied; a subagent's side chains live in folders beside them.
+        const claudeRoot = options.claudeProjectsRoot;
+        if (claudeRoot !== undefined) {
+          const claudePrefixes = bases.map(claudeProjectDirectoryPrefix);
+          for (const project of yield* entriesOf(claudeRoot)) {
+            if (!project.directory || !claudePrefixes.some((prefix) => project.name.startsWith(prefix)))
+              continue;
+            for (const file of yield* entriesOf(join(claudeRoot, project.name))) {
+              if (file.directory || !file.name.endsWith(".jsonl")) continue;
+              const path = join(claudeRoot, project.name, file.name);
+              // The working directory is recorded near the top; the whole file is read only when the
+              // head of a large one does not have it.
+              const head = yield* headOf(path, CLAUDE_HEAD_BYTES);
+              const cwd =
+                claudeSessionCwd(head.text) ??
+                (head.whole
+                  ? undefined
+                  : claudeSessionCwd(yield* attempt(`could not read ${path}`, () => readFile(path, "utf8"))));
+              if (cwd === undefined) continue;
+              const base = baseOf(cwd);
+              if (base === undefined || inCopies(cwd)) continue;
+              yield* copyInto(path, "claude", relativeWithin(base, cwd), file.name);
+              copied += 1;
             }
           }
         }
@@ -338,6 +399,11 @@ export const transcriptsLayer = (options: {
                   readFile(join(path, entry.name), "utf8"),
                 );
                 summaries.push(parsePiSession(text, { id, where: whereOfCopy(id) }).summary);
+              } else if (harness === "claude" && entry.name.endsWith(".jsonl")) {
+                const text = yield* attempt(`could not read ${id}`, () =>
+                  readFile(join(path, entry.name), "utf8"),
+                );
+                summaries.push(parseClaudeSession(text, { id, where: whereOfCopy(id) }).summary);
               } else if (harness === "opencode" && entry.name.endsWith(".json")) {
                 const text = yield* attempt(`could not read ${id}`, () =>
                   readFile(join(path, entry.name), "utf8"),
@@ -367,6 +433,10 @@ export const transcriptsLayer = (options: {
         });
         if (text === undefined) return yield* missing;
         const meta = { id, where: whereOfCopy(id) };
-        return harness === "pi" ? parsePiSession(text, meta) : parseOpencodeExport(text, meta);
+        return harness === "pi"
+          ? parsePiSession(text, meta)
+          : harness === "claude"
+            ? parseClaudeSession(text, meta)
+            : parseOpencodeExport(text, meta);
       }),
   });

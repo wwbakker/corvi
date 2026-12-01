@@ -127,7 +127,7 @@ export const parseHarnessProfileFields = (
 
   const rawHarness = fields["harness"];
   const harness = rawHarness === undefined ? undefined : isHarness(rawHarness) ? rawHarness : null;
-  if (harness === null) reasons.push("harness: pi or opencode");
+  if (harness === null) reasons.push("harness: pi, opencode or claude");
 
   const basedOnHarnessProfile = optionalString(fields["basedOnHarnessProfile"]);
   if (basedOnHarnessProfile === null) {
