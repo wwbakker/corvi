@@ -55,7 +55,7 @@ let announced = false;
  * `bun test test/foo.test.ts` gets one from its pid and the clock. It is written into every temp
  * dir's name and into `<test temp base>/corvi-<token>.pid`, which is what lets
  * scripts/clean-test.ts tell one run's resources from another's, and a live run from a crashed
- * one. The base is `/tmp` on macOS, `tmpdir()` elsewhere (`scripts/test-temp.ts`: the host's unix
+ * one. The base is `/tmp` on macOS, `tmpdir()` elsewhere (`@corvi/test-support/temp`: the host's unix
  * socket must fit a `sun_path`). */
 export const testRun = (): string => {
   const fromEnv = process.env.CORVI_TEST_RUN;

@@ -17,7 +17,7 @@
  * a dev server (`node apps/server/src/server.ts`) carry no marker.
  *
  * The prefix is the whole rule: an entry under the test temp base (`/tmp` on macOS, `tmpdir()`
- * elsewhere — scripts/test-temp.ts) or under `tmpdir()` named `corvi-*` belongs to whoever it
+ * elsewhere — @corvi/test-support/temp) or under `tmpdir()` named `corvi-*` belongs to whoever it
  * names; both bases are swept (testRoots), so leftovers from either are found. Only explicit
  * intent removes paths: `--run=<token>` removes exactly that run's entries, `--all` removes every
  * entry including unnamed ones, and the default leaks rather than guess whose anything is. Do not
@@ -61,7 +61,7 @@ import { sh } from "./sh.ts";
 import { testTempBase } from "@corvi/test-support/temp";
 
 /** The roots a test directory can hide under: the test temp base (`/tmp` on macOS, `tmpdir()`
- * elsewhere — scripts/test-temp.ts, so a host's unix socket fits a `sun_path`) and `tmpdir()`
+ * elsewhere — @corvi/test-support/temp, so a host's unix socket fits a `sun_path`) and `tmpdir()`
  * itself, each as written and as resolved. Both are scanned, so leftovers from before the base
  * changed are still found. On macOS `/var/folders/…` and `/tmp` are symlinks into `/private/…`,
  * and both spellings turn up in command lines depending on who built the path. */

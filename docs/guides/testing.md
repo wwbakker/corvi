@@ -216,7 +216,7 @@ Do not invent unrelated paths under the reserved `corvi-` prefix in the test tem
 macOS, `tmpdir()` elsewhere) or under `tmpdir()`: `scripts/clean-test.ts` sweeps both, so only
 `bun run test:clean --prune --all` treats unowned entries there as leftovers and the default leaks
 them rather than guess whose they are. New harness paths — anything that becomes a run directory,
-pid-file or lock — take `testTempBase()` from `scripts/test-temp.ts` rather than `tmpdir()`; the
+pid-file or lock — take `testTempBase()` from `@corvi/test-support/temp` rather than `tmpdir()`; the
 shorter base keeps the terminal host's unix socket inside `sun_path`.
 
 Inspect first, then clean only the known run:

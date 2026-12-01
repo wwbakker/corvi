@@ -31,7 +31,7 @@ const WebSocket = require("../apps/server/node_modules/ws/index.js") as typeof i
 
 /** A temp dir whose name says it is this benchmark's, so `clean-test` can sweep what it leaves.
  * Under the test temp base: its state holds the terminal host's unix socket, which must fit a
- * `sun_path` (scripts/test-temp.ts). */
+ * `sun_path` (@corvi/test-support/temp). */
 const benchTempDir = (token: string, label: string): Promise<string> =>
   mkdtemp(join(testTempBase(), `corvi-${token}-${label}-`));
 

@@ -182,7 +182,7 @@ const main = async (): Promise<void> => {
   }
 
   // Under the test temp base: the probe starts host sessions, whose unix socket must fit a
-  // `sun_path` (scripts/test-temp.ts). The run token names the directory, so a killed probe is
+  // `sun_path` (@corvi/test-support/temp). The run token names the directory, so a killed probe is
   // attributable to the cleaner.
   const token = process.env.CORVI_TEST_RUN ?? `${Date.now().toString(36)}.${process.pid.toString(36)}`;
   process.env.CORVI_TEST_RUN = token;
