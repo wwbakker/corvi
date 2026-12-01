@@ -13,7 +13,7 @@ import type { Capabilities, ExtensionStoreShape } from "./api/capabilities.ts";
 import { envOf, shWithEnv } from "../capabilities/shell.ts";
 import { baseFor, checkoutFor, contentInMain, remoteDefaultBranch, targetFor } from "../change/checkouts.ts";
 import { existingBranch } from "../change/repositories-layer.ts";
-import { defaultCache, type CacheStore } from "../capabilities/cache.ts";
+import type { CacheStore } from "../capabilities/cache.ts";
 import { runtimeCache, runtimeConfig } from "../capabilities/runtime.ts";
 import { announce } from "../capabilities/bus.ts";
 import { BadRequestError, ConflictError, type CorviError } from "@corvi/contracts/errors";
@@ -48,16 +48,15 @@ export const ShellLive = Layer.effect(
   }),
 );
 
-/** One cache instance, through the capability: the transport's behavior is the cache's, and
- * the instance is what the server owns (the runtime-ownership work moves this construction to
- * the entrypoint; `cacheLive(cache)` is the seam). */
-export const cacheLive = (cache: CacheStore = defaultCache): Layer.Layer<Cache> =>
+/** One cache instance, through the capability: the transport's behavior is the cache's. */
+export const cacheLive = (cache: CacheStore): Layer.Layer<Cache> =>
   Layer.succeed(Cache, {
     swr: <A, E, R>(key: string, ttlMs: number, work: Effect.Effect<A, E, R>) => cache.swr(key, ttlMs, work),
     invalidate: (prefix) => Effect.sync(() => cache.invalidate(prefix)),
   });
 
-export const CacheLive = cacheLive();
+/** The installed runtime's cache, read when the layer is built (never on import). */
+export const CacheLive: Layer.Layer<Cache> = Layer.suspend(() => cacheLive(runtimeCache()));
 
 // The same refilled object every module holds by reference: a settings-page save is visible
 // through the service without restart. The layer defers the read to construction, so importing
@@ -151,7 +150,7 @@ export const capabilitiesLayer = (workspace: WorkspaceShape, extension?: string)
   Layer.mergeAll(
     ShellLive,
     GitFactsLive,
-    cacheLive(runtimeCache()),
+    CacheLive,
     SettingsLive,
     BusLive,
     ChangesLive,

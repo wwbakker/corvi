@@ -1,23 +1,42 @@
-import { Effect, ManagedRuntime } from "effect";
+import { Effect, ManagedRuntime, type Scope } from "effect";
 import type { Shell } from "@corvi/contracts/capabilities";
 import { toResponse } from "./http.ts";
 import { ShellLive } from "../../integrations/services.ts";
 
-let routeRuntime: ManagedRuntime.ManagedRuntime<Shell, never> | undefined;
+type RouteRuntime = ManagedRuntime.ManagedRuntime<Shell, never>;
+
+let installed: RouteRuntime | undefined;
 
 /**
- * The shared Effect `ManagedRuntime` that route handlers execute on, constructed lazily on first
- * use so importing this module allocates nothing and never races module initialization.
+ * Construct the `ManagedRuntime` route handlers execute on and install it for the lifetime of the
+ * surrounding scope. Closing the scope disposes the runtime and restores the previous one. The
+ * server entrypoint installs it in its application scope; the test preload installs one for the
+ * test process. Nothing is constructed on import or on first use.
  */
-const runtime = (): ManagedRuntime.ManagedRuntime<Shell, never> =>
-  (routeRuntime ??= ManagedRuntime.make(ShellLive));
+export const installRouteRuntime: Effect.Effect<void, never, Scope.Scope> = Effect.acquireRelease(
+  Effect.sync(() => {
+    const previous = installed;
+    const runtime: RouteRuntime = ManagedRuntime.make(ShellLive);
+    installed = runtime;
+    return { previous, runtime };
+  }),
+  ({ previous, runtime }) =>
+    Effect.promise(() => runtime.dispose()).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          installed = previous;
+        }),
+      ),
+    ),
+).pipe(Effect.asVoid);
 
 /**
- * Execute a route effect against the shared server `ManagedRuntime`, mapping both expected errors
- * and escaped defects through `http.ts`.
+ * Execute a route effect against the installed route runtime, mapping both expected errors and
+ * escaped defects through `http.ts`.
  */
-export const runRoute = (effect: Effect.Effect<Response, unknown, Shell>): Promise<Response> =>
-  runtime().runPromise(
+export const runRoute = (effect: Effect.Effect<Response, unknown, Shell>): Promise<Response> => {
+  if (installed === undefined) throw new Error("the route runtime has not been installed");
+  return installed.runPromise(
     effect.pipe(
       Effect.catch((error) => Effect.succeed(toResponse(error))),
       Effect.catchDefect((defect) =>
@@ -28,10 +47,4 @@ export const runRoute = (effect: Effect.Effect<Response, unknown, Shell>): Promi
       ),
     ),
   );
-
-/** Dispose the shared route runtime on server shutdown. */
-export const disposeRouteRuntime = async (): Promise<void> => {
-  const current = routeRuntime;
-  routeRuntime = undefined;
-  if (current) await current.dispose();
 };

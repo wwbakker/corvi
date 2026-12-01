@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { clearCache } from "../apps/server/src/capabilities/cache.ts";
+import { runtimeCache } from "../apps/server/src/capabilities/runtime.ts";
 import { runtimeConfig, reloadConfigSync } from "../apps/server/src/workspace/server/index.ts";
 import azureDevops from "@corvi/azure-devops";
 import { acceptedVersions, deploy, pipelineBranches, type Run } from "@corvi/azure-devops/server";
@@ -20,11 +20,11 @@ import type { Az } from "@corvi/azure-devops/azure";
 // runs on plain arrays, no CLI in reach and nothing to mock.
 // The last test answers through the live config, so the file and the cache are restored after
 // every test: one file's answers must never leak into another's.
-beforeEach(() => clearCache());
+beforeEach(() => runtimeCache().clear());
 afterEach(() => {
   runtimeConfig().extensionSettings = undefined;
   reloadConfigSync();
-  clearCache();
+  runtimeCache().clear();
 });
 const az: Az = { key: "test", args: [], organization: "org", project: "proj" };
 

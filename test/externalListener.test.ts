@@ -7,7 +7,6 @@ import { WebSocket } from "ws";
 import { instanceRecords } from "../apps/cli/src/discovery.ts";
 import { removeInstanceRecord, writeInstanceRecord } from "../apps/server/src/app-root/instance.ts";
 import { serve, type Serving } from "../apps/server/src/capabilities/serve.ts";
-import { runtimeRedeemLimiter, setRuntime } from "../apps/server/src/capabilities/runtime.ts";
 import { devicesRoutes } from "../apps/server/src/devices/routes.ts";
 import {
   authorizeExternalRequest,
@@ -20,7 +19,14 @@ import {
 } from "../apps/server/src/devices/server/index.ts";
 import { problems } from "../apps/server/src/settings/server/index.ts";
 import { runtimeConfig } from "../apps/server/src/workspace/server/index.ts";
-import { runEffect, testTempDir, writeTestConfig, startTestServer, stopTestServer } from "./helpers.ts";
+import {
+  runEffect,
+  testTempDir,
+  writeTestConfig,
+  startTestServer,
+  stopTestServer,
+  withRuntime,
+} from "./helpers.ts";
 
 /**
  * The external listener and its token enforcement.
@@ -76,15 +82,8 @@ const redeemAttempt = (code: string): Promise<Response> =>
   });
 
 /** Run a body with a test limiter installed, then put the process default back. */
-const withLimiter = async (limiter: RedeemLimiter, body: () => Promise<void>): Promise<void> => {
-  const saved = runtimeRedeemLimiter();
-  setRuntime({ redeemLimiter: limiter });
-  try {
-    await body();
-  } finally {
-    setRuntime({ redeemLimiter: saved });
-  }
-};
+const withLimiter = (limiter: RedeemLimiter, body: () => Promise<void>): Promise<void> =>
+  withRuntime({ redeemLimiter: limiter }, body);
 
 /** Attempt a WebSocket upgrade and report whether it opened, or the HTTP status that refused it. */
 const upgrade = (

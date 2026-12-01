@@ -2,11 +2,11 @@ import { beforeEach, expect, test } from "bun:test";
 import { checkItems, groupChecks, type Check } from "@corvi/github/checks";
 import type { Change } from "@corvi/changes/record";
 import type { WidgetItemDto } from "@corvi/contracts/api";
-import { clearCache } from "../apps/server/src/capabilities/cache.ts";
+import { runtimeCache } from "../apps/server/src/capabilities/runtime.ts";
 import { checkoutsOf, fakeShell, forgetRateLimit, runWithShell } from "./helpers.ts";
 
 beforeEach(() => {
-  clearCache();
+  runtimeCache().clear();
   forgetRateLimit();
 });
 

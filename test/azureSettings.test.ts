@@ -1,5 +1,5 @@
 import { test, expect, afterEach, beforeEach } from "bun:test";
-import { clearCache } from "../apps/server/src/capabilities/cache.ts";
+import { runtimeCache } from "../apps/server/src/capabilities/runtime.ts";
 import { azureOf } from "@corvi/azure-devops/azure";
 import { deploySettings, deploySettingsOf } from "@corvi/azure-devops/deploySettings";
 import {
@@ -22,7 +22,7 @@ const originalProject = process.env.CORVI_AZURE_PROJECT;
 const originalEnvironments = process.env.CORVI_AZURE_ENVIRONMENTS;
 
 beforeEach(() => {
-  clearCache();
+  runtimeCache().clear();
   runtimeConfig().extensionSettings = undefined;
 });
 

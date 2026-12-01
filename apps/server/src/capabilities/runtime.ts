@@ -1,6 +1,6 @@
-import { Context, Effect, Layer } from "effect";
+import { Effect, type Scope } from "effect";
 
-import { defaultCache, type CacheStore } from "./cache.ts";
+import { createCache, type CacheStore } from "./cache.ts";
 import type { Config } from "@corvi/configuration/config";
 import type { RemoteAccessStatusDto } from "@corvi/contracts/api";
 import type { RemoteAvailabilitySnapshotDto } from "@corvi/contracts/availability";
@@ -11,10 +11,11 @@ import { readConfig } from "../workspace/server/config.ts";
 import { createRedeemLimiter, type RedeemLimiter } from "../devices/server/rate-limit.ts";
 
 /**
- * The process's runtime services: constructed once by the server entrypoint (or overridden in
- * tests) and exposed both as an Effect `Context.Service` (`ServerRuntime`) and through narrow
- * read accessors. Configuration updates swap an immutable `Config` snapshot rather than mutating
- * a shared object in place.
+ * The process's runtime services: constructed once by the server entrypoint and installed for the
+ * lifetime of its application scope (`installRuntime`), then read through narrow accessors.
+ * Configuration updates swap an immutable `Config` snapshot rather than mutating a shared object
+ * in place; the installed value has exactly one owner, this module, and one lifetime, the scope
+ * that installed it.
  */
 export type Runtime = {
   readonly cache: CacheStore;
@@ -41,12 +42,9 @@ export type Runtime = {
   readonly gatewayTimeouts: GatewayTimeouts;
 };
 
-/** Effect service tag for the server runtime snapshot. */
-export class ServerRuntime extends Context.Service<ServerRuntime, Runtime>()("corvi/ServerRuntime") {}
-
-/** Build a fresh default runtime snapshot (reading config lazily on call, never on import). */
+/** Build a runtime from the config file as written, with `overrides` (reads config on call, never on import). */
 export const createRuntime = (overrides: Partial<Runtime> = {}): Runtime => ({
-  cache: defaultCache,
+  cache: createCache(),
   config: readConfig(),
   redeemLimiter: createRedeemLimiter(),
   remoteAccessStatus: { enabled: false, listening: false },
@@ -61,25 +59,38 @@ export const createRuntime = (overrides: Partial<Runtime> = {}): Runtime => ({
   ...overrides,
 });
 
-let current: Runtime | undefined;
+let installed: Runtime | undefined;
 
-const runtime = (): Runtime => (current ??= createRuntime());
-
-/** Layer providing the active `ServerRuntime` snapshot lazily per construction. */
-export const ServerRuntimeLive: Layer.Layer<ServerRuntime> = Layer.effect(
-  ServerRuntime,
-  Effect.sync(runtime),
-);
-
-/** Install (or replace parts of) the active runtime snapshot. */
-export const setRuntime = (next: Partial<Runtime>): void => {
-  current = { ...runtime(), ...next };
+/**
+ * The installed runtime. There is no implicit default: the server entrypoint installs the one it
+ * built (and the test preload installs one for the test process), so a missing install is a
+ * programming error, never a silent read of the real config file.
+ */
+const runtime = (): Runtime => {
+  if (installed === undefined) throw new Error("the server runtime has not been installed");
+  return installed;
 };
 
-/** Drop the installed runtime; the next read constructs a fresh one. */
-export const resetRuntime = (): void => {
-  current = undefined;
-};
+/**
+ * Install `next` for the lifetime of the surrounding scope; closing the scope restores whatever
+ * was installed before. The entrypoint installs once in its application scope; a test installs a
+ * variant for one body with `Effect.scoped`.
+ */
+export const installRuntime = (next: Runtime): Effect.Effect<void, never, Scope.Scope> =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const previous = installed;
+      installed = next;
+      return previous;
+    }),
+    (previous) =>
+      Effect.sync(() => {
+        installed = previous;
+      }),
+  ).pipe(Effect.asVoid);
+
+/** The installed runtime with `overrides` applied: what a scoped variant starts from. */
+export const currentRuntimeWith = (overrides: Partial<Runtime>): Runtime => ({ ...runtime(), ...overrides });
 
 /** The runtime's cache. */
 export const runtimeCache = (): CacheStore => runtime().cache;
@@ -95,7 +106,7 @@ export const runtimeRemoteAccessStatus = (): RemoteAccessStatusDto => runtime().
 
 /** Record the result of the external listener's bind attempt. */
 export const setRemoteAccessStatus = (status: RemoteAccessStatusDto): void => {
-  current = { ...runtime(), remoteAccessStatus: status };
+  installed = { ...runtime(), remoteAccessStatus: status };
 };
 
 /** The port Corvi last published through `tailscale serve`, or undefined. */
@@ -103,7 +114,7 @@ export const runtimeTailscalePublishedPort = (): number | undefined => runtime()
 
 /** Record (or clear, with `undefined`) the port Corvi published. */
 export const setTailscalePublishedPort = (port: number | undefined): void => {
-  current = { ...runtime(), tailscalePublishedPort: port };
+  installed = { ...runtime(), tailscalePublishedPort: port };
 };
 
 /** Bring the external listener in line with the config. */
@@ -131,7 +142,7 @@ export const runtimeGatewayTimeouts = (): GatewayTimeouts => runtime().gatewayTi
 /** Reload configuration from disk into a fresh immutable snapshot. */
 export const reloadConfigSync = (): Config => {
   const next = readConfig();
-  setRuntime({ config: next });
+  installed = { ...runtime(), config: next };
   return next;
 };
 

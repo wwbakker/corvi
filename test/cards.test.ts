@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect, Result, Layer } from "effect";
-import { clearCache } from "../apps/server/src/capabilities/cache.ts";
+import { runtimeCache } from "../apps/server/src/capabilities/runtime.ts";
 import type { Workspace } from "../apps/server/src/workspace/server/index.ts";
 import type { Change } from "@corvi/changes/record";
 import type { WidgetDto, WidgetItemDto } from "@corvi/contracts/api";
@@ -50,7 +50,7 @@ import {
  */
 
 beforeEach(() => {
-  clearCache();
+  runtimeCache().clear();
   // The gh gate belongs to the tokens and outlives a test: one that scripts a limit clears it
   // first, so it cannot refuse the next test's commands.
   forgetRateLimit();
@@ -395,7 +395,6 @@ test("the github summary names open comments and takes the checks' verdict", asy
 });
 
 test("the azure-devops summary counts active pipelines, in the singular and plural", async () => {
-  const { clearCache } = await import("../apps/server/src/capabilities/cache.ts");
   const one = await runWithShell(
     summaryShell(1, 0),
     azureDevopsSummaryContributor.facts(change({ checkouts: checkoutsOf([orderRepo]) })),
@@ -406,7 +405,7 @@ test("the azure-devops summary counts active pipelines, in the singular and plur
 
   // The `az devops configure` answer and the branch answers are shared per workspace: a
   // second summary in the same process asks again rather than reading the first one's.
-  clearCache();
+  runtimeCache().clear();
   const two = await runWithShell(
     summaryShell(2, 0),
     azureDevopsSummaryContributor.facts(change({ checkouts: checkoutsOf([orderRepo]) })),

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Effect, Result } from "effect";
 import { Cache, Settings } from "@corvi/contracts/capabilities";
 import type { Capabilities } from "../apps/server/src/integrations/api/capabilities.ts";
-import { clearCache } from "../apps/server/src/capabilities/cache.ts";
+import { runtimeCache } from "../apps/server/src/capabilities/runtime.ts";
 import { CacheLive, capabilitiesLayer } from "../apps/server/src/integrations/services.ts";
 import {
   createChange,
@@ -139,7 +139,7 @@ const originalWorkspaces = runtimeConfig().workspaces;
 const originalExtensionSettings = runtimeConfig().extensionSettings;
 
 beforeEach(() => {
-  clearCache();
+  runtimeCache().clear();
   // Every test starts from a clean default site: what the machine's own config file happens to
   // hold is not what these tests are about, and a default leaking in would make one pass for the
   // wrong reason.
@@ -152,7 +152,7 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
   for (const [key, value] of originalEnv) setEnv(key, value);
   fetchCalls.length = 0;
-  clearCache();
+  runtimeCache().clear();
 });
 
 // The link route writes the change record, so its tests own a change root of their own — a

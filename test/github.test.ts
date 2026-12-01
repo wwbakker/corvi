@@ -32,7 +32,7 @@ import {
 } from "@corvi/github/issues";
 import githubIssues from "@corvi/github/issues";
 import { refOf } from "@corvi/contracts/integrations/github-issues";
-import { clearCache, defaultCache } from "../apps/server/src/capabilities/cache.ts";
+import { runtimeCache } from "../apps/server/src/capabilities/runtime.ts";
 import { Shell } from "@corvi/shell";
 import { Workspace as WorkspaceTag } from "@corvi/contracts/workspace";
 import type { Capabilities } from "../apps/server/src/integrations/api/capabilities.ts";
@@ -69,7 +69,7 @@ import {
  */
 
 beforeEach(() => {
-  clearCache();
+  runtimeCache().clear();
   // The gh gate outlives a file in a worker: a rate limit another file scripted must not refuse
   // this one's commands.
   forgetRateLimit();
@@ -1143,21 +1143,21 @@ test("createPr forgets the change's cached pull-request reads", async () => {
   // that forgot the colon would drop this change's reads too.
   const prefixSibling = "gh:pr:PROJ-10:";
   const unrelated = "gh:pr:OTHER:";
-  // Populate every prefix the capability reads through (`CacheLive` wraps `defaultCache`).
+  // Populate every prefix the capability reads through (`CacheLive` wraps the installed runtime's cache).
   await runSwr(own, 60_000, async () => "cached");
   await runSwr(prefixSibling, 60_000, async () => "sibling");
   await runSwr(unrelated, 60_000, async () => "other");
-  expect(defaultCache.ageOf(own)).not.toBeUndefined();
-  expect(defaultCache.ageOf(prefixSibling)).not.toBeUndefined();
-  expect(defaultCache.ageOf(unrelated)).not.toBeUndefined();
+  expect(runtimeCache().ageOf(own)).not.toBeUndefined();
+  expect(runtimeCache().ageOf(prefixSibling)).not.toBeUndefined();
+  expect(runtimeCache().ageOf(unrelated)).not.toBeUndefined();
 
   await runWithShell(ghShell({ repo }), createPr(change(), repo));
 
   // Opening the pull request made the cached answer wrong: it is forgotten. A change whose id
   // merely starts the same and an unrelated change both keep their cached reads.
-  expect(defaultCache.ageOf(own)).toBeUndefined();
-  expect(defaultCache.ageOf(prefixSibling)).not.toBeUndefined();
-  expect(defaultCache.ageOf(unrelated)).not.toBeUndefined();
+  expect(runtimeCache().ageOf(own)).toBeUndefined();
+  expect(runtimeCache().ageOf(prefixSibling)).not.toBeUndefined();
+  expect(runtimeCache().ageOf(unrelated)).not.toBeUndefined();
 });
 
 // --- github-issues: pure parsing --------------------------------------------------------------

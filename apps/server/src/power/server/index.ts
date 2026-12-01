@@ -38,14 +38,11 @@ export const powerState = monitor.state;
 export const armLocal = monitor.arm;
 export const disarmLocal = monitor.disarm;
 
-/** Fork the ticker: one decision a second, forever. A tick while disarmed does not read agents,
- * so this is the always-on fiber the plan calls for. A defect in one tick is swallowed so the
- * next still runs. */
-export const startPowerMonitor = (): void => {
-  Effect.runFork(
-    monitor.tick().pipe(
-      Effect.catchDefect(() => Effect.void),
-      Effect.repeat(Schedule.spaced("1 second")),
-    ),
-  );
-};
+/** The ticker: one decision a second, for as long as the fiber that runs it lives. The server
+ * forks it into its application scope. A tick while disarmed does not read agents. A defect in
+ * one tick is swallowed so the next still runs. */
+export const powerMonitorLoop: Effect.Effect<void> = monitor.tick().pipe(
+  Effect.catchDefect(() => Effect.void),
+  Effect.repeat(Schedule.spaced("1 second")),
+  Effect.asVoid,
+);

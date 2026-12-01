@@ -1,3 +1,4 @@
+import { runtimeCache } from "../apps/server/src/capabilities/runtime.ts";
 import { runtimeConfig } from "../apps/server/src/workspace/server/index.ts";
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { lstat, rm, realpath } from "node:fs/promises";
@@ -697,7 +698,6 @@ test("a write persists the checkout specs as they stand", async () => {
 });
 test("a change is named by its ticket, until you name it yourself", async () => {
   const { refreshTitles } = await import("../apps/server/src/change/server/index.ts");
-  const { clearCache } = await import("../apps/server/src/capabilities/cache.ts");
   const originalFetch = globalThis.fetch;
   const originalWorkspaces = runtimeConfig().workspaces;
   const originalToken = process.env.JIRA_API_TOKEN;
@@ -753,7 +753,7 @@ test("a change is named by its ticket, until you name it yourself", async () => 
     expect((await runEffect(readChange(change.id)))?.title).toBe("Split the invoice export");
     expect(asked).toContain("/rest/api/3/search/jql");
     // A vendor that cannot answer leaves the stored name standing, not blanked.
-    clearCache();
+    runtimeCache().clear();
     failing = true;
     await runEffect(refreshTitles());
     expect((await runEffect(readChange(change.id)))?.title).toBe("Split the invoice export");
@@ -774,7 +774,6 @@ test("a change is named by its ticket, until you name it yourself", async () => 
 });
 test("a title refresh that loses the write keeps the winner and reports nothing", async () => {
   const { refreshTitles } = await import("../apps/server/src/change/server/index.ts");
-  const { clearCache } = await import("../apps/server/src/capabilities/cache.ts");
   const originalFetch = globalThis.fetch;
   const originalWorkspaces = runtimeConfig().workspaces;
   const originalToken = process.env.JIRA_API_TOKEN;
@@ -815,7 +814,7 @@ test("a title refresh that loses the write keeps the winner and reports nothing"
     return Promise.resolve(new Response("unexpected", { status: 404 }));
   }) as typeof fetch;
   try {
-    clearCache();
+    runtimeCache().clear();
     const change = await runEffect(
       createChange({
         id: "PROJ-LOSTTITLE",

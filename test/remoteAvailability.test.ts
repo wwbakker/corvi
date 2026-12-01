@@ -8,12 +8,11 @@ import {
 } from "@corvi/contracts/availability";
 import { makeCorviClient } from "@corvi/client";
 import { eventsRoutes } from "../apps/server/src/capabilities/bus.ts";
-import { resetRuntime, setRuntime } from "../apps/server/src/capabilities/runtime.ts";
 import { serve, type Serving } from "../apps/server/src/capabilities/serve.ts";
 import type { RemoteFetch } from "../apps/server/src/remote-events/model.ts";
 import { availabilityRoutes } from "../apps/server/src/remote-events/routes.ts";
 import { makeRemoteEvents, type RemoteEvents } from "../apps/server/src/remote-events/server.ts";
-import { runEffect, until, writeTestWorkspaces } from "./helpers.ts";
+import { runEffect, until, withRuntime, writeTestWorkspaces } from "./helpers.ts";
 
 /**
  * The availability owner: a scripted transport drives the bounded checks, so state transitions,
@@ -219,7 +218,6 @@ const openBus = async (): Promise<BusReader> => {
 afterEach(() => {
   for (const owner of owners) owner.stop();
   owners.length = 0;
-  resetRuntime();
 });
 
 afterAll(() => {
@@ -587,23 +585,24 @@ test("the route and client decode the canonical snapshot and 404 an unknown sour
   const script = scriptedTransport(always({ kind: "stream" }));
   writeTestWorkspaces([remoteWorkspace("remote-client", "http://remote.test")]);
   const owner = newOwner({ transport: script.transport });
-  setRuntime({
-    remoteAvailabilitySnapshot: owner.snapshot,
-    remoteAvailabilityRetry: owner.retry,
-  });
-  await runEffect(owner.reconcile());
-  script.remotes[0]!.push(": open\n\n");
-  await until(async () => statusOf(owner.snapshot()), "available", 2000);
+  await withRuntime(
+    { remoteAvailabilitySnapshot: owner.snapshot, remoteAvailabilityRetry: owner.retry },
+    async () => {
+      await runEffect(owner.reconcile());
+      script.remotes[0]!.push(": open\n\n");
+      await until(async () => statusOf(owner.snapshot()), "available", 2000);
 
-  const client = makeCorviClient({ baseUrl: local.url.toString() });
-  const snapshot = await client.remotes.availability();
-  expect(snapshot.instance).toBe(INSTANCE);
-  expect(snapshot.availability[0]!.source).toBe("remote-client");
+      const client = makeCorviClient({ baseUrl: local.url.toString() });
+      const snapshot = await client.remotes.availability();
+      expect(snapshot.instance).toBe(INSTANCE);
+      expect(snapshot.availability[0]!.source).toBe("remote-client");
 
-  const retried = await client.remotes.retry("remote-client");
-  expect(retried.availability[0]!.generation).toBe(snapshot.availability[0]!.generation);
+      const retried = await client.remotes.retry("remote-client");
+      expect(retried.availability[0]!.generation).toBe(snapshot.availability[0]!.generation);
 
-  await expect(client.remotes.retry("not-a-remote")).rejects.toThrow(/no such remote workspace/);
+      await expect(client.remotes.retry("not-a-remote")).rejects.toThrow(/no such remote workspace/);
+    },
+  );
 });
 
 test("the availability snapshot is announced on the local event stream", async () => {

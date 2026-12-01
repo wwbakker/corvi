@@ -7,11 +7,10 @@ import {
   runtimeConfig,
   runtimeRemoteAccessStatus,
   setRemoteAccessStatus,
-  setRuntime,
 } from "../apps/server/src/capabilities/runtime.ts";
 import { makeRemoteAccess } from "../apps/server/src/remote-access/server.ts";
 import { writeSettings } from "../apps/server/src/settings/server/index.ts";
-import { runEffect } from "./helpers.ts";
+import { runEffect, withRuntime } from "./helpers.ts";
 
 /**
  * The external listener's lifecycle: it is not built once at process start any more, so a
@@ -68,21 +67,17 @@ test("the external listener starts, stops and restarts with the config", async (
 
 test("a settings save reconciles the listener without a restart", async () => {
   const controller = makeRemoteAccess({ routes, websocket });
-  const savedConfig = runtimeConfig().remoteAccess;
-  const savedStatus = runtimeRemoteAccessStatus();
-  setRuntime({ reconcileRemoteAccess: controller.reconcile });
   try {
-    const port = await freePort();
-    await runEffect(writeSettings({ remoteAccess: { enabled: true, port } }));
-    expect(runtimeRemoteAccessStatus().listening).toBe(true);
-    expect(runtimeRemoteAccessStatus().url).toContain(`:${port}/`);
+    await withRuntime({ reconcileRemoteAccess: controller.reconcile }, async () => {
+      const port = await freePort();
+      await runEffect(writeSettings({ remoteAccess: { enabled: true, port } }));
+      expect(runtimeRemoteAccessStatus().listening).toBe(true);
+      expect(runtimeRemoteAccessStatus().url).toContain(`:${port}/`);
 
-    await runEffect(writeSettings({ remoteAccess: { enabled: false, port } }));
-    expect(runtimeRemoteAccessStatus().listening).toBe(false);
+      await runEffect(writeSettings({ remoteAccess: { enabled: false, port } }));
+      expect(runtimeRemoteAccessStatus().listening).toBe(false);
+    });
   } finally {
     controller.stop();
-    setRuntime({ reconcileRemoteAccess: () => Effect.void });
-    runtimeConfig().remoteAccess = savedConfig;
-    setRemoteAccessStatus(savedStatus);
   }
 });

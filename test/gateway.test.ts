@@ -5,10 +5,9 @@ import { WebSocket, WebSocketServer } from "ws";
 
 import { gatewayRoutes } from "../apps/server/src/gateway/routes.ts";
 import { gatewaySockets, isGatewaySocket, proxyRequest } from "../apps/server/src/gateway/server/index.ts";
-import { resetRuntime, setRuntime } from "../apps/server/src/capabilities/runtime.ts";
 import { serve, type ServerWebSocket, type Serving } from "../apps/server/src/capabilities/serve.ts";
 import { guard } from "../apps/server/src/capabilities/web.ts";
-import { until, writeTestConfig } from "./helpers.ts";
+import { until, withRuntime, writeTestConfig } from "./helpers.ts";
 
 /**
  * The gateway's transport, against a fake upstream rather than a real Corvi: the prefix is
@@ -194,7 +193,6 @@ beforeAll(async () => {
 });
 
 afterEach(() => {
-  resetRuntime();
   observations = [];
 });
 
@@ -278,111 +276,135 @@ test("an event stream streams in order, not buffered", async () => {
 });
 
 test("a transport failure asks the availability owner for a recheck, never a verdict", async () => {
-  setRuntime({
-    gatewayTimeouts: shortTimeouts,
-    remoteAvailabilityObserve: (source, observation) => observations.push([source, observation]),
-  });
-  const response = await fetch(localUrl("remote/hang/api/changes"));
-  expect(response.status).toBe(504);
-  expect(observations).toContainEqual(["hang", "unreachable"]);
+  await withRuntime(
+    {
+      gatewayTimeouts: shortTimeouts,
+      remoteAvailabilityObserve: (source, observation) => observations.push([source, observation]),
+    },
+    async () => {
+      const response = await fetch(localUrl("remote/hang/api/changes"));
+      expect(response.status).toBe(504);
+      expect(observations).toContainEqual(["hang", "unreachable"]);
+    },
+  );
 });
 
 test("an operation-level error from the remote is not workspace health", async () => {
-  setRuntime({
-    gatewayTimeouts: shortTimeouts,
-    remoteAvailabilityObserve: (source, observation) => observations.push([source, observation]),
-  });
-  const teapot = await fetch(localUrl("remote/remote-client/api/boom"));
-  expect(teapot.status).toBe(418);
-  const unauthorized = await fetch(localUrl("remote/remote-client/api/unauthorized"));
-  expect(unauthorized.status).toBe(401);
-  // The 4xx pass-through is the remote talking; only the refused token is a transport-level fact.
-  expect(observations).toEqual([["remote-client", "authentication"]]);
+  await withRuntime(
+    {
+      gatewayTimeouts: shortTimeouts,
+      remoteAvailabilityObserve: (source, observation) => observations.push([source, observation]),
+    },
+    async () => {
+      const teapot = await fetch(localUrl("remote/remote-client/api/boom"));
+      expect(teapot.status).toBe(418);
+      const unauthorized = await fetch(localUrl("remote/remote-client/api/unauthorized"));
+      expect(unauthorized.status).toBe(401);
+      // The 4xx pass-through is the remote talking; only the refused token is a transport-level fact.
+      expect(observations).toEqual([["remote-client", "authentication"]]);
+    },
+  );
 });
 
 test("an already-aborted request is not sent upstream and is never observed", async () => {
-  setRuntime({
-    gatewayTimeouts: shortTimeouts,
-    remoteAvailabilityObserve: (source, observation) => observations.push([source, observation]),
-  });
-  const controller = new AbortController();
-  controller.abort();
-  const request = new Request("http://127.0.0.1/remote/remote-client/api/slow-headers", {
-    method: "POST",
-    body: "{}",
-    signal: controller.signal,
-  });
-  const before = seen.length;
-  await expect(
-    proxyRequest(
-      request,
-      { baseUrl: `http://127.0.0.1:${upstreamPort}`, token: "remote-token" },
-      "api/slow-headers",
-      shortTimeouts,
-    ),
-  ).rejects.toThrow();
-  // Nothing left for the remote, and no transport observation for the availability owner.
-  expect(seen.length).toBe(before);
-  expect(observations).toEqual([]);
+  await withRuntime(
+    {
+      gatewayTimeouts: shortTimeouts,
+      remoteAvailabilityObserve: (source, observation) => observations.push([source, observation]),
+    },
+    async () => {
+      const controller = new AbortController();
+      controller.abort();
+      const request = new Request("http://127.0.0.1/remote/remote-client/api/slow-headers", {
+        method: "POST",
+        body: "{}",
+        signal: controller.signal,
+      });
+      const before = seen.length;
+      await expect(
+        proxyRequest(
+          request,
+          { baseUrl: `http://127.0.0.1:${upstreamPort}`, token: "remote-token" },
+          "api/slow-headers",
+          shortTimeouts,
+        ),
+      ).rejects.toThrow();
+      // Nothing left for the remote, and no transport observation for the availability owner.
+      expect(seen.length).toBe(before);
+      expect(observations).toEqual([]);
+    },
+  );
 });
 
 test("a parked subagent long poll is not cut by the read header bound", async () => {
-  setRuntime({
-    gatewayTimeouts: shortTimeouts,
-    remoteAvailabilityObserve: (source, observation) => observations.push([source, observation]),
-  });
-  // The canonical `next`: an encoded subagent id and a query, exactly as the client builds it.
-  const next = await fetch(
-    localUrl("remote/remote-client/api/changes/X/subagents/reviewer%20one/next?after=7"),
+  await withRuntime(
+    {
+      gatewayTimeouts: shortTimeouts,
+      remoteAvailabilityObserve: (source, observation) => observations.push([source, observation]),
+    },
+    async () => {
+      // The canonical `next`: an encoded subagent id and a query, exactly as the client builds it.
+      const next = await fetch(
+        localUrl("remote/remote-client/api/changes/X/subagents/reviewer%20one/next?after=7"),
+      );
+      expect(next.status).toBe(200);
+      expect((await next.json()) as { status: string; url: string }).toEqual({
+        status: "timeout",
+        url: "/api/changes/X/subagents/reviewer%20one/next?after=7",
+      });
+
+      // The `await` fan-in path with its own query.
+      const awaited = await fetch(localUrl("remote/remote-client/api/changes/X/subagents/await?id=a&all=1"));
+      expect(awaited.status).toBe(200);
+
+      // A normal read with the same delay is still bounded.
+      const bounded = await fetch(localUrl("remote/remote-client/api/slow-headers"));
+      expect(bounded.status).toBe(504);
+    },
   );
-  expect(next.status).toBe(200);
-  expect((await next.json()) as { status: string; url: string }).toEqual({
-    status: "timeout",
-    url: "/api/changes/X/subagents/reviewer%20one/next?after=7",
-  });
-
-  // The `await` fan-in path with its own query.
-  const awaited = await fetch(localUrl("remote/remote-client/api/changes/X/subagents/await?id=a&all=1"));
-  expect(awaited.status).toBe(200);
-
-  // A normal read with the same delay is still bounded.
-  const bounded = await fetch(localUrl("remote/remote-client/api/slow-headers"));
-  expect(bounded.status).toBe(504);
 });
 
 test("a read's header bound is bounded, and a mutation of the same remote is not cut", async () => {
-  setRuntime({
-    gatewayTimeouts: shortTimeouts,
-    remoteAvailabilityObserve: (source, observation) => observations.push([source, observation]),
-  });
-  const read = await fetch(localUrl("remote/remote-client/api/slow-headers"));
-  expect(read.status).toBe(504);
+  await withRuntime(
+    {
+      gatewayTimeouts: shortTimeouts,
+      remoteAvailabilityObserve: (source, observation) => observations.push([source, observation]),
+    },
+    async () => {
+      const read = await fetch(localUrl("remote/remote-client/api/slow-headers"));
+      expect(read.status).toBe(504);
 
-  // The same slow answer as a write: no total-duration bound, so it completes.
-  const write = await fetch(localUrl("remote/remote-client/api/slow-headers"), {
-    method: "POST",
-    body: "{}",
-  });
-  expect(write.status).toBe(200);
+      // The same slow answer as a write: no total-duration bound, so it completes.
+      const write = await fetch(localUrl("remote/remote-client/api/slow-headers"), {
+        method: "POST",
+        body: "{}",
+      });
+      expect(write.status).toBe(200);
+    },
+  );
 });
 
 test("a websocket handshake that never answers is bounded", async () => {
-  setRuntime({
-    gatewayTimeouts: shortTimeouts,
-    remoteAvailabilityObserve: (source, observation) => observations.push([source, observation]),
-  });
-  const socket = new WebSocket(`ws://127.0.0.1:${local.port}/remote/hang/api/chat`);
-  // A refused handshake errors the client; that is the expected end, not an unhandled failure.
-  socket.on("error", () => undefined);
-  const failed = await new Promise<boolean>((resolve) => {
-    socket.once("open", () => resolve(false));
-    socket.once("error", () => resolve(true));
-    setTimeout(() => resolve(false), 3000);
-  });
-  expect(failed).toBe(true);
-  await until(async () => observations.length >= 1, true, 2000);
-  expect(observations).toContainEqual(["hang", "unreachable"]);
-  socket.terminate();
+  await withRuntime(
+    {
+      gatewayTimeouts: shortTimeouts,
+      remoteAvailabilityObserve: (source, observation) => observations.push([source, observation]),
+    },
+    async () => {
+      const socket = new WebSocket(`ws://127.0.0.1:${local.port}/remote/hang/api/chat`);
+      // A refused handshake errors the client; that is the expected end, not an unhandled failure.
+      socket.on("error", () => undefined);
+      const failed = await new Promise<boolean>((resolve) => {
+        socket.once("open", () => resolve(false));
+        socket.once("error", () => resolve(true));
+        setTimeout(() => resolve(false), 3000);
+      });
+      expect(failed).toBe(true);
+      await until(async () => observations.length >= 1, true, 2000);
+      expect(observations).toContainEqual(["hang", "unreachable"]);
+      socket.terminate();
+    },
+  );
 });
 
 test("a client that gives up during the handshake cancels the upstream and answers nothing", async () => {

@@ -4,15 +4,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Effect, Deferred, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
-import {
-  clearCache,
-  createCache,
-  defaultCache,
-  invalidate,
-  swr,
-  type CacheStore,
-} from "../apps/server/src/capabilities/cache.ts";
-import { resetRuntime, setRuntime } from "../apps/server/src/capabilities/runtime.ts";
+import { createCache, type CacheStore } from "../apps/server/src/capabilities/cache.ts";
+import { runtimeCache } from "../apps/server/src/capabilities/runtime.ts";
 import type { ChangeWireDto } from "@corvi/contracts/api";
 import { forgetPrs } from "@corvi/github/client";
 import { Cache } from "../apps/server/src/integrations/api/capabilities.ts";
@@ -26,12 +19,13 @@ import {
   runSh,
   runSwr,
   TestError,
+  withRuntime,
 } from "./helpers.ts";
 
 const file = join(tmpdir(), "corvi-cache-test.json");
 process.env.CORVI_CACHE = file;
 
-beforeEach(() => clearCache());
+beforeEach(() => runtimeCache().clear());
 afterAll(() => rm(file, { force: true }));
 
 /** Lets a test decide when the work finishes, which is the only way to see "stale served while
@@ -55,13 +49,13 @@ test("the first caller waits, everyone after that is instant", async () => {
 
   await runEffectWithTestClock(
     Effect.gen(function* () {
-      expect(yield* swr("k", 1000, work())).toBe("answer 1");
-      expect(yield* swr("k", 1000, work())).toBe("answer 1");
+      expect(yield* runtimeCache().swr("k", 1000, work())).toBe("answer 1");
+      expect(yield* runtimeCache().swr("k", 1000, work())).toBe("answer 1");
       // Almost a ttl later it is still a hit, so the work runs once.
       yield* TestClock.adjust(999);
-      expect(yield* swr("k", 1000, work())).toBe("answer 1");
+      expect(yield* runtimeCache().swr("k", 1000, work())).toBe("answer 1");
       expect(calls).toBe(1);
-      expect(defaultCache.ageOf("k")).toBeLessThan(1000);
+      expect(runtimeCache().ageOf("k")).toBeLessThan(1000);
     }),
   );
 });
@@ -87,14 +81,14 @@ test("a stale answer is handed over at once, and replaced when the refresh lands
 
   await runEffectWithTestClock(
     Effect.gen(function* () {
-      yield* swr(
+      yield* runtimeCache().swr(
         "k",
         1000,
         Effect.sync(() => `answer ${++calls}`),
       );
       // Walk past the ttl: this returns what we had rather than waiting for what is true now.
       yield* TestClock.adjust(1000);
-      const stale = yield* swr(
+      const stale = yield* runtimeCache().swr(
         "k",
         1000,
         Effect.promise(async () => {
@@ -113,7 +107,7 @@ test("a stale answer is handed over at once, and replaced when the refresh lands
       // suspended, which replaces the old real `Bun.sleep(10)` deterministically.
       slow.release();
       yield* TestClock.adjust(0);
-      expect(yield* swr("k", 60_000, Effect.succeed("never asked"))).toBe("answer 2");
+      expect(yield* runtimeCache().swr("k", 60_000, Effect.succeed("never asked"))).toBe("answer 2");
     }),
   );
 });
@@ -125,11 +119,11 @@ test("an invalidate during a refresh leaves the newer answer, not the one it rep
     Effect.gen(function* () {
       const started = yield* Deferred.make<void>();
 
-      yield* swr("k", 1000, Effect.succeed("first"));
+      yield* runtimeCache().swr("k", 1000, Effect.succeed("first"));
       // Past the ttl: the old answer is served now, and the refresh runs behind it.
       yield* TestClock.adjust(1001);
       expect(
-        yield* swr(
+        yield* runtimeCache().swr(
           "k",
           1000,
           staged(
@@ -142,9 +136,9 @@ test("an invalidate during a refresh leaves the newer answer, not the one it rep
 
       // An action makes the key wrong while that refresh is still blocked, and the read that
       // follows it produces a newer answer — the one every later read must see.
-      invalidate("k");
-      expect(yield* swr("k", 120_000, Effect.succeed("newer"))).toBe("newer");
-      const newerAge = defaultCache.ageOf("k")!;
+      runtimeCache().invalidate("k");
+      expect(yield* runtimeCache().swr("k", 120_000, Effect.succeed("newer"))).toBe("newer");
+      const newerAge = runtimeCache().ageOf("k")!;
 
       // The old refresh lands a minute of test time later, long after it stopped being the
       // entry's own.
@@ -154,10 +148,10 @@ test("an invalidate during a refresh leaves the newer answer, not the one it rep
 
       // It writes nothing back: the newer answer stays, and is not restamped with the moment the
       // stale refresh happened to finish either.
-      expect(yield* swr("k", 120_000, Effect.succeed("never asked"))).toBe("newer");
+      expect(yield* runtimeCache().swr("k", 120_000, Effect.succeed("never asked"))).toBe("newer");
       // The helper seeds the TestClock at `Date.now()`, so an entry left alone can only get older;
       // a restamp a minute of test time later would make it look younger than it was.
-      expect(defaultCache.ageOf("k")!).toBeGreaterThanOrEqual(newerAge);
+      expect(runtimeCache().ageOf("k")!).toBeGreaterThanOrEqual(newerAge);
     }),
   );
 });
@@ -178,19 +172,19 @@ test("a refresh that fails after an invalidate leaves the newer answer alone too
         ),
       );
 
-      yield* swr("k", 1000, Effect.succeed("first"));
+      yield* runtimeCache().swr("k", 1000, Effect.succeed("first"));
       yield* TestClock.adjust(1001);
-      expect(yield* swr("k", 1000, failing)).toBe("first");
+      expect(yield* runtimeCache().swr("k", 1000, failing)).toBe("first");
       yield* Deferred.await(started);
 
-      invalidate("k");
-      expect(yield* swr("k", 120_000, Effect.succeed("newer"))).toBe("newer");
+      runtimeCache().invalidate("k");
+      expect(yield* runtimeCache().swr("k", 120_000, Effect.succeed("newer"))).toBe("newer");
 
       // "Keep the last good value" is about the entry the refresh started against: this one no
       // longer exists, so there is nothing here to put back.
       slow.release("unused");
       yield* TestClock.adjust(0);
-      expect(yield* swr("k", 120_000, Effect.succeed("never asked"))).toBe("newer");
+      expect(yield* runtimeCache().swr("k", 120_000, Effect.succeed("never asked"))).toBe("newer");
     }),
   );
 });
@@ -213,21 +207,21 @@ test("an invalidate with no read behind it drops the in-flight outcome", async (
           );
         });
 
-      yield* swr("k", 1000, Effect.succeed("first"));
+      yield* runtimeCache().swr("k", 1000, Effect.succeed("first"));
       yield* TestClock.adjust(1001);
-      expect(yield* swr("k", 1000, work())).toBe("first");
+      expect(yield* runtimeCache().swr("k", 1000, work())).toBe("first");
       yield* Deferred.await(started);
       expect(calls).toBe(1);
 
       // Nothing takes the key while that refresh is in flight, so when it lands there is nowhere
       // for its superseded outcome to go.
-      invalidate("k");
+      runtimeCache().invalidate("k");
       slow.release("superseded");
       yield* TestClock.adjust(0);
 
       // The next reader pays for a run of its own rather than being handed the dropped answer.
       expect(
-        yield* swr(
+        yield* runtimeCache().swr(
           "k",
           120_000,
           Effect.sync(() => `answer ${++calls}`),
@@ -273,16 +267,16 @@ test("an old refresh landing during a newer in-flight read does not drop that re
         });
 
       // A stale read forks an old refresh, and the gate holds it in flight.
-      yield* swr("k", 1000, Effect.succeed("first"));
+      yield* runtimeCache().swr("k", 1000, Effect.succeed("first"));
       yield* TestClock.adjust(1000);
-      expect(yield* swr("k", 1000, oldWork())).toBe("first");
+      expect(yield* runtimeCache().swr("k", 1000, oldWork())).toBe("first");
       yield* Deferred.await(oldStarted);
       expect(oldCalls).toBe(1);
 
       // An action invalidates while it runs, and the next read starts a refresh of its own. That
       // one is still in flight when the old refresh lands.
-      invalidate("k");
-      const second = yield* Effect.forkChild(swr("k", 120_000, newerWork()));
+      runtimeCache().invalidate("k");
+      const second = yield* Effect.forkChild(runtimeCache().swr("k", 120_000, newerWork()));
       yield* Deferred.await(newStarted);
       expect(newCalls).toBe(1);
 
@@ -293,7 +287,7 @@ test("an old refresh landing during a newer in-flight read does not drop that re
 
       // A third reader arrives while the newer refresh is still running: it joins that one
       // rather than starting a third run.
-      const third = yield* Effect.forkChild(swr("k", 120_000, thirdWork()));
+      const third = yield* Effect.forkChild(runtimeCache().swr("k", 120_000, thirdWork()));
       yield* TestClock.adjust(0);
       expect(thirdCalls).toBe(0);
       expect(newCalls).toBe(1);
@@ -342,13 +336,13 @@ test("a failing refresh whose entry is gone deletes nothing", async () => {
 
       // A cold key: this refresh started with nothing to fall back on, so its failure path is the
       // one that deletes rather than the one that restores.
-      const first = yield* Effect.forkChild(Effect.exit(swr("k", 1000, failing)));
+      const first = yield* Effect.forkChild(Effect.exit(runtimeCache().swr("k", 1000, failing)));
       yield* Deferred.await(firstStarted);
 
       // Nothing of that refresh's own is in the store any more, and the next read has put a
       // placeholder of its own there.
-      invalidate("k");
-      const second = yield* Effect.forkChild(swr("k", 120_000, newerWork()));
+      runtimeCache().invalidate("k");
+      const second = yield* Effect.forkChild(runtimeCache().swr("k", 120_000, newerWork()));
       yield* Deferred.await(newStarted);
       expect(secondCalls).toBe(1);
 
@@ -360,7 +354,7 @@ test("a failing refresh whose entry is gone deletes nothing", async () => {
 
       // A third reader arrives while the newer refresh is still running: it joins that one
       // rather than paying for a run of its own.
-      const third = yield* Effect.forkChild(swr("k", 120_000, thirdWork()));
+      const third = yield* Effect.forkChild(runtimeCache().swr("k", 120_000, thirdWork()));
       yield* TestClock.adjust(0);
       expect(thirdCalls).toBe(0);
       expect(secondCalls).toBe(1);
@@ -381,18 +375,18 @@ test("a failed refresh keeps the last good answer", async () => {
 
   await runEffectWithTestClock(
     Effect.gen(function* () {
-      yield* swr("k", 1000, Effect.succeed("good"));
+      yield* runtimeCache().swr("k", 1000, Effect.succeed("good"));
 
       // A CLI that fails is news about the CLI, not about the work: a Jira that is down means
       // "no news", not "no data". Past the ttl, the failure runs behind the old answer.
       yield* TestClock.adjust(1000);
-      const served = yield* swr("k", 1000, failing("gh: not logged in"));
+      const served = yield* runtimeCache().swr("k", 1000, failing("gh: not logged in"));
       expect(served).toBe("good");
       yield* TestClock.adjust(0);
-      expect(yield* swr("k", 60_000, Effect.succeed("never asked"))).toBe("good");
+      expect(yield* runtimeCache().swr("k", 60_000, Effect.succeed("never asked"))).toBe("good");
 
       // With nothing to fall back on, the failure is the answer.
-      const boom: Error = yield* Effect.flip(swr("empty", 1000, failing("boom")));
+      const boom: Error = yield* Effect.flip(runtimeCache().swr("empty", 1000, failing("boom")));
       expect(boom.message).toBe("boom");
     }),
   );
@@ -402,9 +396,9 @@ test("an action forgets what it just made wrong", async () => {
   await runSwr("gh:pr:PROJ-1:/a", 60_000, async () => "no pull request");
   await runSwr("gh:pr:PROJ-2:/a", 60_000, async () => "other change");
 
-  invalidate("gh:pr:PROJ-1");
-  expect(defaultCache.ageOf("gh:pr:PROJ-1:/a")).toBeUndefined();
-  expect(defaultCache.ageOf("gh:pr:PROJ-2:/a")).toBeDefined();
+  runtimeCache().invalidate("gh:pr:PROJ-1");
+  expect(runtimeCache().ageOf("gh:pr:PROJ-1:/a")).toBeUndefined();
+  expect(runtimeCache().ageOf("gh:pr:PROJ-2:/a")).toBeDefined();
 });
 
 test("forgetPrs forgets a change's cached pull-request reads", async () => {
@@ -421,8 +415,8 @@ test("forgetPrs forgets a change's cached pull-request reads", async () => {
   // assembled and dropped.
   await runEffect(forgetPrs(change));
 
-  expect(defaultCache.ageOf("gh:pr:PROJ-3:/a")).toBeUndefined();
-  expect(defaultCache.ageOf("gh:pr:PROJ-4:/a")).toBeDefined();
+  expect(runtimeCache().ageOf("gh:pr:PROJ-3:/a")).toBeUndefined();
+  expect(runtimeCache().ageOf("gh:pr:PROJ-4:/a")).toBeDefined();
 });
 
 test("the cache survives a restart, minus what is too old to trust", async () => {
@@ -430,17 +424,17 @@ test("the cache survives a restart, minus what is too old to trust", async () =>
     Effect.gen(function* () {
       // Produce "ancient" first, then walk the clock past the restore window before "fresh" —
       // the way a machine left overnight would look.
-      yield* swr("ancient", 60_000, Effect.succeed("yesterday"));
+      yield* runtimeCache().swr("ancient", 60_000, Effect.succeed("yesterday"));
       yield* TestClock.adjust(7 * 60 * 60_000);
-      yield* swr("fresh", 60_000, Effect.succeed({ runs: 2 }));
-      yield* defaultCache.save();
+      yield* runtimeCache().swr("fresh", 60_000, Effect.succeed({ runs: 2 }));
+      yield* runtimeCache().save();
 
-      clearCache();
+      runtimeCache().clear();
       // Only the entry inside the restore window comes back.
-      expect(yield* defaultCache.load()).toBe(1);
+      expect(yield* runtimeCache().load()).toBe(1);
       // Restored, so the page paints from it; stale, so the first request refreshes it anyway.
-      expect(yield* swr("fresh", 60_000, Effect.succeed({ runs: 99 }))).toEqual({ runs: 2 });
-      expect(defaultCache.ageOf("ancient")).toBeUndefined();
+      expect(yield* runtimeCache().swr("fresh", 60_000, Effect.succeed({ runs: 99 }))).toEqual({ runs: 2 });
+      expect(runtimeCache().ageOf("ancient")).toBeUndefined();
     }),
   );
 });
@@ -523,19 +517,17 @@ test("two cache instances share nothing", async () => {
 
 test("the capabilities layer reads the cache the runtime installed", async () => {
   const instance = createCache();
-  setRuntime({ cache: instance });
-  try {
+  const outer = runtimeCache();
+  await withRuntime({ cache: instance }, async () => {
     await Effect.runPromise(
       Effect.gen(function* () {
         const cache = yield* Cache;
         return yield* cache.swr("wired", 60_000, Effect.succeed(1));
       }).pipe(Effect.provide(capabilitiesLayer(workspaceById(undefined), "test"))),
     );
-    // The request's cache was the installed instance, not the process default.
+    // The request's cache was the installed instance, not the one it replaced.
     expect(instance.ageOf("wired")).toBeDefined();
-    expect(defaultCache.ageOf("wired")).toBeUndefined();
-  } finally {
-    instance.clear();
-    resetRuntime();
-  }
+    expect(outer.ageOf("wired")).toBeUndefined();
+  });
+  instance.clear();
 });

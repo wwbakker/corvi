@@ -7,10 +7,15 @@ import { chromium, type Browser, type Page } from "playwright";
 import { claimRunPidFile, isRunToken } from "../scripts/clean-test.ts";
 import { testTempBase } from "@corvi/test-support/temp";
 import { budget } from "../scripts/timing.ts";
-import { Effect, Layer, Result, Schema } from "effect";
+import { Effect, Exit, Layer, Result, Schema, Scope } from "effect";
 import { TestClock, TestConsole } from "effect/testing";
 import type { Workspace } from "../apps/server/src/workspace/server/index.ts";
-import { setRuntime } from "../apps/server/src/capabilities/runtime.ts";
+import {
+  currentRuntimeWith,
+  installRuntime,
+  runtimeCache,
+  type Runtime,
+} from "../apps/server/src/capabilities/runtime.ts";
 import {
   configPath,
   reloadConfigSync,
@@ -33,7 +38,6 @@ import {
 } from "../apps/server/src/integrations/services.ts";
 import type { CliError } from "@corvi/contracts/errors";
 import { toResponse } from "../apps/server/src/capabilities/effect/http.ts";
-import { swr } from "../apps/server/src/capabilities/cache.ts";
 import { workspaceById } from "../apps/server/src/workspace/server/index.ts";
 import type { Change } from "@corvi/changes/record";
 import { cancelChange, changePairs } from "../apps/server/src/change/server/index.ts";
@@ -213,20 +217,23 @@ export const stopRunHost = async (tmp: string): Promise<void> => {
   client?.close();
 };
 
-/** Run `body` with `patch` applied to a fresh runtime config snapshot, then restore the previous
- * snapshot even when the body throws. */
-export const withRuntimeConfig = async <T>(
-  patch: RuntimeConfigPatch,
-  body: () => Promise<T> | T,
-): Promise<T> => {
-  const previous = runtimeConfig();
-  setRuntime({ config: { ...previous, ...patch } });
+/** Run `body` with a variant of the installed runtime: `overrides` applied, installed in a scope
+ * that closes when the body settles (even when it throws), restoring the runtime that was installed
+ * before — and discarding anything the body set on the variant. */
+export const withRuntime = async <T>(overrides: Partial<Runtime>, body: () => Promise<T> | T): Promise<T> => {
+  const scope = Effect.runSync(Scope.make());
+  Effect.runSync(installRuntime(currentRuntimeWith(overrides)).pipe(Scope.provide(scope)));
   try {
     return await body();
   } finally {
-    setRuntime({ config: previous });
+    Effect.runSync(Scope.close(scope, Exit.void));
   }
 };
+
+/** Run `body` with `patch` applied to a fresh runtime config snapshot, then restore the previous
+ * snapshot even when the body throws. */
+export const withRuntimeConfig = <T>(patch: RuntimeConfigPatch, body: () => Promise<T> | T): Promise<T> =>
+  withRuntime({ config: { ...runtimeConfig(), ...patch } }, body);
 
 /** Environment for a spawned test server: the OS picks the port (`CORVI_PORT=0`), and every
  * path is the file's own tmp dir, so parallel workers share nothing — not the changes, the
@@ -893,7 +900,7 @@ export const runSh = (cmd: readonly string[], cwd?: string): Promise<ShellResult
 /** The stale-while-revalidate cache, around a test's Promise-shaped work. */
 export const runSwr = <T>(key: string, ttl: number, work: () => Promise<T>): Promise<T> =>
   runEffect(
-    swr(
+    runtimeCache().swr(
       key,
       ttl,
       Effect.tryPromise<T, TestError>({
