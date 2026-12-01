@@ -5,7 +5,6 @@ import {
   DEFAULT_REMOTE_ACCESS_PORT,
   DEFAULT_WORKSPACE,
   type ResolvedDto as Config,
-  type WorkspaceDto,
 } from "@corvi/contracts/config";
 // The settings vocabulary lives in the module's model.ts, so the browser bundle gets none of
 // the server's file handling with it.
@@ -26,7 +25,7 @@ import {
   WorktreesSection,
 } from "./CoreSections.tsx";
 import { SettingsTree, type SettingsTreeNode } from "./SettingsTree.tsx";
-import type { Overrides, SettingsScope } from "./settingsScope.ts";
+import { scopeDraft } from "./settingsScope.ts";
 
 /**
  * Everything that lives in the config file, edited here rather than in an editor.
@@ -149,91 +148,20 @@ export function SettingsPage({
     setSaved(false);
   };
 
-  // The scope on screen. A workspace that is not configured yet — the default one, when no
-  // workspace exists — reads as DEFAULT_WORKSPACE and materializes into the draft on first edit.
-  const list: WorkspaceDto[] = draft.workspaces ?? [];
-  // A workspace can disappear under the view — removed here, or by a hand edit to the file. An
-  // index outside the list would quietly read as the Default workspace, so an out-of-range scope
-  // is the global level. Index 0 is kept on an empty list: that is the synthetic Default
-  // workspace the page offers before any is configured.
-  const scope: "global" | number =
-    typeof selectedScope === "number" && selectedScope >= Math.max(list.length, 1) ? "global" : selectedScope;
-  const workspace = scope === "global" ? undefined : (list[scope] ?? DEFAULT_WORKSPACE);
-  const own: Overrides = workspace?.settings ?? {};
-  // A remote workspace's settings live on the server that hosts it: it has no settings fields
-  // here, only its Context (where the target and token are edited).
-  const remoteWorkspace = workspace?.remote !== undefined;
-
-  const setWorkspaces = (index: number, next: WorkspaceDto): void => {
-    const workspaces = [...list];
-    workspaces[index] = next;
-    set({ workspaces });
-  };
-  const setOwn = (patch: Overrides): void => {
-    if (!workspace || scope === "global") return;
-    setWorkspaces(scope, { ...workspace, settings: { ...own, ...patch } });
-  };
-  /** This scope's own value for a setting; `undefined` means "not set here". */
-  const value = <K extends keyof Overrides>(key: K): Overrides[K] =>
-    scope === "global" ? (draft[key] as Overrides[K]) : own[key];
-  /** What applies when this scope sets nothing: the global value (draft edits included) over
-   * the effective one — which is what the placeholder shows. */
-  const inherited = <K extends keyof Overrides>(key: K): Overrides[K] =>
-    scope === "global"
-      ? ((effective as unknown as Overrides)[key] as Overrides[K])
-      : ((draft[key] ?? (effective as unknown as Overrides)[key]) as Overrides[K]);
-  const setSetting = <K extends keyof Overrides>(key: K, next: Overrides[K]): void => {
-    if (scope === "global") set({ [key]: next } as Partial<Draft>);
-    else setOwn({ [key]: next } as Overrides);
-  };
-  /** Drop this scope's decision and inherit the global one again — a workspace's alone. */
-  const dropSetting = (key: keyof Overrides): void => {
-    if (scope === "global" || !workspace) return;
-    const settings = { ...own };
-    delete settings[key];
-    setWorkspaces(scope, { ...workspace, settings });
-  };
-
-  // The one view of the scope a section form gets: what it sets, what it inherits and the writes
-  // that change it. The page resolves the chain; a form never does.
-  const sectionScope: SettingsScope = {
-    at: scope,
-    value,
+  const {
+    scope,
+    list,
+    workspace,
+    remoteWorkspace,
+    setWorkspaces,
     inherited,
-    set: setSetting,
-    drop: dropSetting,
-    lock,
-  };
-
-  // The extensions' settings live in the bag, under the extension's own name, at both scopes. A
-  // value is one string or a list of them; the save prunes the empties — empty means unset.
-  const bag = scope === "global" ? draft.extensionSettings : own.extensionSettings;
-  const inheritedBag =
-    scope === "global"
-      ? effective.extensionSettings
-      : (draft.extensionSettings ?? effective.extensionSettings);
-  const bagValue = (name: string, key: string): string | string[] | undefined => bag?.[name]?.[key];
-  const inheritedBagValue = (name: string, key: string): string | string[] | undefined =>
-    inheritedBag?.[name]?.[key];
-  const setBagValue = (name: string, key: string, next: string | string[]): void => {
-    const patch = {
-      extensionSettings: {
-        ...bag,
-        [name]: { ...(bag?.[name] ?? {}), [key]: next },
-      },
-    } as Overrides;
-    if (scope === "global") set(patch as Partial<Draft>);
-    else setOwn(patch);
-  };
-  const dropBagValue = (name: string, key: string): void => {
-    if (scope === "global" || !workspace) return;
-    const fields = { ...(bag?.[name] ?? {}) };
-    delete fields[key];
-    const extensionSettings = { ...bag, [name]: fields };
-    if (!Object.keys(fields).length) delete extensionSettings[name];
-    const settings = { ...own, extensionSettings };
-    setWorkspaces(scope, { ...workspace, settings });
-  };
+    setSetting,
+    sectionScope,
+    bagValue,
+    inheritedBagValue,
+    setBagValue,
+    dropBagValue,
+  } = scopeDraft({ draft, effective, selectedScope, lock, set });
 
   // The extensions with a page of their own, in the order they loaded. They sit in the tree at
   // every scope: whether one is enabled in a workspace decides what its page says, not whether
@@ -510,8 +438,8 @@ export function SettingsPage({
                       view.extensions.some((extension) => extension.name === name),
                     )}
                     onInherit={
-                      scope !== "global" && value("extensions") !== undefined
-                        ? () => dropSetting("extensions")
+                      scope !== "global" && sectionScope.value("extensions") !== undefined
+                        ? () => sectionScope.drop("extensions")
                         : undefined
                     }
                     onChange={toggleExtensions}
