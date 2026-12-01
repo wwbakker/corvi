@@ -1,7 +1,7 @@
 import { type JSX, useEffect, useRef, useState, type RefObject } from "react";
 
 import { ChevronDownIcon } from "./icons.tsx";
-import { useLeaderMenu } from "../leader.tsx";
+import { useLeaderMenu } from "../keyboard/leader.tsx";
 
 export type Action = {
   label: string;
@@ -35,7 +35,7 @@ export function ActionsMenu({
   const itemsRef = useRef<HTMLDivElement>(null);
 
   // An open menu is the leader's list: its items are numbered, the arrows walk them and Enter
-  // presses one (app-root/leader.tsx). The mode stays on when this opens, so the numbers are what
+  // presses one (app-root/keyboard/leader.tsx). The mode stays on when this opens, so the numbers are what
   // comes next.
   useLeaderMenu(open, () => ({
     items: () =>

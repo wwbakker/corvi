@@ -9,8 +9,13 @@ import type { Workspace } from "../workspace/client/workspaces.ts";
 import { planPatch, seedPatch, stepContext, toChangeDraft, type Draft, type DraftPatch } from "./draft.ts";
 import { firstHeading, firstHeadingRange } from "./plan.ts";
 import { MarkdownEditor, type MarkdownEditorKeyboard } from "../editor/client/MarkdownEditor.tsx";
-import { useLeaderActive, useLeaderConfirm, useLeaderGroup, type LeaderEntry } from "../app-root/leader.tsx";
-import { isConfirmChord, modalOpen, useConfirmShortcut } from "../app-root/confirmShortcut.ts";
+import {
+  useLeaderActive,
+  useLeaderConfirm,
+  useLeaderGroup,
+  type LeaderEntry,
+} from "../app-root/keyboard/leader.tsx";
+import { isConfirmChord, modalOpen, useConfirmShortcut } from "../app-root/keyboard/confirmShortcut.ts";
 
 /**
  * The "Create change" wizard: one screen, the plan on the left and everything else on the right.
@@ -125,7 +130,7 @@ export function Wizard({
         : { from: heading.to };
 
   // The wizard's own controls, in the order they read: create, discard, the plan, then each
-  // section's Edit… (app-root/leader.tsx). The plan is a target that puts the caret in it rather
+  // section's Edit… (app-root/keyboard/leader.tsx). The plan is a target that puts the caret in it rather
   // than one that clicks the frame around it.
   const createRef = useRef<HTMLButtonElement>(null);
   const discardRef = useRef<HTMLButtonElement>(null);

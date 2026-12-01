@@ -6,7 +6,7 @@ import { type ComponentType, type JSX, useState } from "react";
 
 import { MarkdownEditor } from "../../editor/client/MarkdownEditor.tsx";
 import { getPref, setPref } from "../prefs.ts";
-import { fieldAtLine } from "../caretField.ts";
+import { fieldAtLine } from "./caretField.ts";
 import { documentKey } from "../remember.ts";
 
 export type EditorFile = {

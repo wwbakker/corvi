@@ -35,7 +35,7 @@ import { TranscriptsPage } from "./TranscriptsPage.tsx";
 import { useTerminalActions } from "../../actions/terminalActions.ts";
 import { TabHost, type WidgetInfo } from "../../integrations/client.tsx";
 import { DashboardIcon, PageIcon, PlanIcon, ReviewIcon } from "../../app-root/ui/icons.tsx";
-import { useLeaderGroup } from "../../app-root/leader.tsx";
+import { useLeaderGroup } from "../../app-root/keyboard/leader.tsx";
 
 /** The message to show for whatever a request threw: typed client errors and plain errors both
  * carry one. */
@@ -427,7 +427,7 @@ export function ChangeView({
 
   // The row's controls, in the order the leader reads them: the views, then the terminals and
   // their "+", then the title row's two menus — which sit above the row but come last, so the
-  // views keep the keys nearest the row's start (app-root/leader.tsx).
+  // views keep the keys nearest the row's start (app-root/keyboard/leader.tsx).
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
   const tabRowRef = useRef<HTMLDivElement>(null);
   const newWindowRef = useRef<HTMLButtonElement>(null);

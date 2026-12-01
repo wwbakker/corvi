@@ -46,7 +46,7 @@ export function WindowTabs({
   onRenameWindow: (windowId: string, title: string) => void;
   /** The rename dialog has closed (committed or not): the keyboard belongs to the page again. */
   onRenameClosed: () => void;
-  /** The new-terminal tab, where the leader's keycap for it sits (app-root/leader.tsx). */
+  /** The new-terminal tab, where the leader's keycap for it sits (app-root/keyboard/leader.tsx). */
   leaderNewRef?: RefObject<HTMLButtonElement | null>;
 }): JSX.Element {
   // Which window tab a drag is carrying, and which one it is over: "new" is not a window and takes

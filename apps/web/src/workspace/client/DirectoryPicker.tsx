@@ -2,7 +2,7 @@ import { type JSX, useEffect, useRef, useState } from "react";
 import type { Listing } from "../../app-root/api.ts";
 import { DirectoryListing } from "./DirectoryListing.tsx";
 import { fetchListing } from "./repoListing.ts";
-import { useConfirmShortcut } from "../../app-root/confirmShortcut.ts";
+import { useConfirmShortcut } from "../../app-root/keyboard/confirmShortcut.ts";
 
 /**
  * Modal directory chooser for the settings page: the same listing the repository browser shows,

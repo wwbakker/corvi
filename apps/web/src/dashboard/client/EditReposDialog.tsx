@@ -4,7 +4,7 @@ import { type Change, type ProvisionResult, type RepoState, type Selection } fro
 import { useChangeClient } from "../../app-root/sources/sources.ts";
 import { RepoBrowser } from "../../workspace/client/RepoBrowser.tsx";
 import { forceQuestion } from "../../change-page/client/refusals.ts";
-import { useConfirmShortcut } from "../../app-root/confirmShortcut.ts";
+import { useConfirmShortcut } from "../../app-root/keyboard/confirmShortcut.ts";
 
 /**
  * Edits the repository list of a change as a draft: nothing is created or removed until OK.

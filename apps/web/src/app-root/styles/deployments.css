@@ -207,7 +207,7 @@ button.danger:disabled {
 /* Which client's world this is, beside the Workspace heading: the entries under it are what that
    context contains. The heading and the pill share one line, and the pill is a compact control at
    the column's right edge rather than the full-width heading it used to be — so the column reads
-   top to bottom and the leader's keys follow it (app-root/leader.tsx). */
+   top to bottom and the leader's keys follow it (app-root/keyboard/leader.tsx). */
 .sidebar .workspace-row {
   position: relative;
   display: flex;

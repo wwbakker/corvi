@@ -50,7 +50,7 @@ export function ChangeControls({
   reopening?: boolean;
   /** Undo a cancellation; only a cancelled change offers it. */
   onReopen?: () => void;
-  /** Where the leader's keycaps sit on the two menus (app-root/leader.tsx). */
+  /** Where the leader's keycaps sit on the two menus (app-root/keyboard/leader.tsx). */
   statusRef?: RefObject<HTMLButtonElement | null>;
   actionsRef?: RefObject<HTMLButtonElement | null>;
 }): JSX.Element {

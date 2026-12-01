@@ -33,7 +33,7 @@ import type { AppUpdateStatus } from "../app-update/model.ts";
 import { coloursOf } from "../domain/theme.ts";
 import { PowerDialog } from "../power/PowerDialog.tsx";
 import { usePower } from "../power/state.ts";
-import { useLeaderGroup, type LeaderTarget } from "./leader.tsx";
+import { useLeaderGroup, type LeaderTarget } from "./keyboard/leader.tsx";
 
 /** Which page of a change is open. The dashboard is what selecting a change opens; terminals is
  * the core's own, and any other id is a tab an extension contributed — the id is the last
@@ -192,7 +192,7 @@ export function Sidebar({
   const statusOfWorkspace = (workspace: Workspace): ReturnType<typeof statusOf> =>
     statusOf(availability, workspace.remote !== undefined ? workspace.id : "");
   const chosenWorkspace = workspaces.find((w) => w.id === chosen);
-  // Where the leader mode's keycaps sit (app-root/leader.tsx). The column's keys are positional:
+  // Where the leader mode's keycaps sit (app-root/keyboard/leader.tsx). The column's keys are positional:
   // the entries below register in the order they are read down the column, and a slot for a
   // heading that is not there is kept so the keys under it do not move. Every cap sits on the
   // column's lane, so the keys read as one rail however far each control reaches.
@@ -396,7 +396,7 @@ export function Sidebar({
           (apps/web/src/domain/chrome.ts) — so it clears them and lines up with the page's title
           row beside it. The workspace switcher is not here: it belongs with the other entries of
           the workspace section, below the changes, so the column reads top-to-bottom and the
-          leader's keys follow it (app-root/leader.tsx). */}
+          leader's keys follow it (app-root/keyboard/leader.tsx). */}
       <div className="band">
         <RavenMark />
         <span className="brand-name">Corvi</span>
@@ -594,7 +594,7 @@ export function Sidebar({
       />
 
       {/* Where the column's keycaps line up: a hairline on the column's content edge, which only
-          the leader mode ever reads (app-root/leader.tsx — `Group.rail`). */}
+          the leader mode ever reads (app-root/keyboard/leader.tsx — `Group.rail`). */}
       <span className="leader-rail" ref={railRef} aria-hidden="true" />
 
       {power.open && <PowerDialog view={power} onClose={power.closeDialog} />}

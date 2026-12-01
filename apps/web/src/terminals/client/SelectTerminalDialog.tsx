@@ -4,7 +4,7 @@
  * The tab row above it stays a row of tabs you can click; this is the same choice without having
  * to find the tab, and it is the only place a window's place is said in full. */
 import { type JSX, useEffect, useRef, useState } from "react";
-import { digitOf } from "../../app-root/leader.tsx";
+import { digitOf } from "../../app-root/keyboard/leader.tsx";
 import { AgentIcon, TerminalIcon } from "../../app-root/ui/icons.tsx";
 import type { TerminalWindow } from "../../domain/terminal.ts";
 

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { isConfirmChord } from "../apps/web/src/app-root/confirmShortcut.ts";
+import { isConfirmChord } from "../apps/web/src/app-root/keyboard/confirmShortcut.ts";
 
 type Chord = Parameters<typeof isConfirmChord>[0];
 

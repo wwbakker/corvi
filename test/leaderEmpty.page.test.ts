@@ -13,7 +13,7 @@ import {
 
 /**
  * The column's groups when they are empty, through the page: a key that picks from a list is only
- * shown when the list has something to pick (apps/web/src/app-root/leader.tsx). Its slot stays, so
+ * shown when the list has something to pick (apps/web/src/app-root/keyboard/leader.tsx). Its slot stays, so
  * the keys below it do not move — but neither the cap nor the box is drawn, because a cap over
  * nothing is the same lie as a cap on a disabled control.
  *

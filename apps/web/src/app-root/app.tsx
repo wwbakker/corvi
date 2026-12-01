@@ -46,7 +46,7 @@ import { applyStoredMonoFont, loadSymbolsFont } from "./monoFont.ts";
 import { ActionsPage } from "../actions/ActionsPage.tsx";
 import { SubagentsPage } from "../subagents/SubagentsPage.tsx";
 import { HarnessProfilesPage } from "../harnesses/HarnessProfilesPage.tsx";
-import { LeaderProvider, useLeaderActive } from "./leader.tsx";
+import { LeaderProvider, useLeaderActive } from "./keyboard/leader.tsx";
 
 function Home({
   changes,
@@ -502,14 +502,14 @@ function App(): JSX.Element {
   // Leader mode's keys sit on the column, so on a window narrow enough to have it as a drawer,
   // the mode opens it and closes it again — unless you had opened it yourself. Read on the
   // transition only: closing the drawer during the mode is yours to do, not something the mode
-  // undoes (app-root/leader.tsx).
+  // undoes (app-root/keyboard/leader.tsx).
   const leaderActive = useLeaderActive();
   const drawerOpenRef = useRef(drawerOpen);
   drawerOpenRef.current = drawerOpen;
   const leaderOpenedDrawer = useRef(false);
   // Where the last press landed. A press inside the drawer ends the mode on mousedown, and closing
   // the drawer then would take the control out from under the click: the gesture finishes first
-  // (app-root/leader.tsx).
+  // (app-root/keyboard/leader.tsx).
   const pressedInDrawer = useRef(false);
   const leaderActiveRef = useRef(leaderActive);
   leaderActiveRef.current = leaderActive;

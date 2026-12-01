@@ -255,7 +255,7 @@ select,
 }
 
 /* The column's lane: a hairline on its content edge, which only the leader mode reads, so every
-   keycap in the column shares an x (app-root/leader.tsx — `Group.rail`). */
+   keycap in the column shares an x (app-root/keyboard/leader.tsx — `Group.rail`). */
 .sidebar .leader-rail {
   position: absolute;
   top: 0;
@@ -266,7 +266,7 @@ select,
   pointer-events: none;
 }
 
-/* Leader mode (app-root/leader.tsx): the keycaps over the controls, the box around the group a
+/* Leader mode (app-root/keyboard/leader.tsx): the keycaps over the controls, the box around the group a
    selector is numbering, and the one the arrows are on. The layer floats over the page and takes
    no pointer events — the control under a cap is still the control. */
 .leader-layer {
