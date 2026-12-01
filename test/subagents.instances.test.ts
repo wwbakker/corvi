@@ -24,7 +24,8 @@ import {
 import { closeHostClient, hostClient } from "../apps/server/src/terminals/server/host.ts";
 import { liveSubagents, newSubagentWindow } from "../apps/server/src/terminals/server/index.ts";
 import { setStatus } from "../apps/server/src/terminals/server/status.ts";
-import { listWindowsAsync, newWindowAsync } from "../apps/server/src/terminals/server/windows.ts";
+import { listWindowsAsync } from "../apps/server/src/terminals/server/window-reads.ts";
+import { newWindowAsync } from "../apps/server/src/terminals/server/windows.ts";
 import {
   createInstance,
   readInstance,

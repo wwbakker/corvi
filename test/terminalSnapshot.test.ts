@@ -5,22 +5,15 @@ import { join } from "node:path";
 import { stateDir } from "@corvi/configuration/node";
 
 import { hostClient, closeHostClient } from "../apps/server/src/terminals/server/host.ts";
+import { closeAttachments, flushScreens, openSession } from "../apps/server/src/terminals/server/session.ts";
+import { hubStats, screenForTest } from "../apps/server/src/terminals/server/hub-stats.ts";
 import {
-  closeAttachments,
-  flushScreens,
-  hubStats,
-  openSession,
-  screenForTest,
   terminalSockets,
   type TerminalSession,
-} from "../apps/server/src/terminals/server/session.ts";
+} from "../apps/server/src/terminals/server/terminal-socket.ts";
 import { makeScreen, SCREEN_SCROLLBACK } from "../apps/server/src/terminals/server/screen.ts";
-import {
-  keptOpenPanes,
-  liveSnapshotKeys,
-  newWindowAsync,
-  newWindowRunningAsync,
-} from "../apps/server/src/terminals/server/windows.ts";
+import { keptOpenPanes, liveSnapshotKeys } from "../apps/server/src/terminals/server/window-reads.ts";
+import { newWindowAsync, newWindowRunningAsync } from "../apps/server/src/terminals/server/windows.ts";
 import {
   SNAPSHOT_MAX_BYTES,
   clearSnapshots,

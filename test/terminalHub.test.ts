@@ -2,7 +2,8 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 
 import { hostClient, closeHostClient } from "../apps/server/src/terminals/server/host.ts";
-import { closeAttachments, hubStats, openSession } from "../apps/server/src/terminals/server/session.ts";
+import { closeAttachments, openSession } from "../apps/server/src/terminals/server/session.ts";
+import { hubStats } from "../apps/server/src/terminals/server/hub-stats.ts";
 import { newWindowAsync } from "../apps/server/src/terminals/server/windows.ts";
 import { testTempDir, waitFor } from "./helpers.ts";
 

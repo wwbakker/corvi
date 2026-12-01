@@ -9,9 +9,7 @@ import * as registry from "../apps/server/src/terminals/server/registry.ts";
 import {
   closePaneAsync,
   focusPaneAsync,
-  isKeptOpen,
   currentPaneDirectory,
-  listWindowsAsync,
   moveWindowAsync,
   newWindowAsync,
   newWindowHereAsync,
@@ -24,6 +22,7 @@ import {
   stopHostTerminals,
   whereOf,
 } from "../apps/server/src/terminals/server/windows.ts";
+import { isKeptOpen, listWindowsAsync } from "../apps/server/src/terminals/server/window-reads.ts";
 import { stateDir } from "@corvi/configuration/node";
 import { watch } from "../apps/server/src/capabilities/watch.ts";
 import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";

@@ -5,15 +5,16 @@ import { fileURLToPath } from "node:url";
 import { closeHostClient, hostClient } from "../apps/server/src/terminals/server/host.ts";
 import {
   applyCutoffForTest,
-  closeAttachments,
   holdChunkForTest,
   hubGrid,
   hubStats,
-  openSession,
   setReceivedForTest,
+} from "../apps/server/src/terminals/server/hub-stats.ts";
+import { closeAttachments, openSession } from "../apps/server/src/terminals/server/session.ts";
+import {
   terminalSockets,
   type TerminalSession,
-} from "../apps/server/src/terminals/server/session.ts";
+} from "../apps/server/src/terminals/server/terminal-socket.ts";
 import { clearSnapshots, setSnapshot, snapshotOf } from "../apps/server/src/terminals/server/snapshots.ts";
 import { newSubagentWindowAsync, newWindowAsync } from "../apps/server/src/terminals/server/windows.ts";
 import * as registry from "../apps/server/src/terminals/server/registry.ts";

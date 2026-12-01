@@ -9,7 +9,8 @@ import type { Change } from "@corvi/changes/record";
 import { closeHostClient, hostClient } from "../apps/server/src/terminals/server/host.ts";
 import * as registry from "../apps/server/src/terminals/server/registry.ts";
 import { setStatus } from "../apps/server/src/terminals/server/status.ts";
-import { listWindowsAsync, newWindowAsync } from "../apps/server/src/terminals/server/windows.ts";
+import { listWindowsAsync } from "../apps/server/src/terminals/server/window-reads.ts";
+import { newWindowAsync } from "../apps/server/src/terminals/server/windows.ts";
 import { configPath } from "../apps/server/src/workspace/server/index.ts";
 import { testTempDir, waitFor, rememberEnv } from "./helpers.ts";
 

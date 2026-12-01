@@ -45,12 +45,8 @@ import { terminalsRoutes } from "./terminals/routes.ts";
 import { workspaceRoutes } from "./workspace/routes.ts";
 import { appUpdateRoutes } from "./app-update/routes.ts";
 import { closeInterruptedUpdate, updateChecksLoop, type AppUpdateOptions } from "./app-update/update.ts";
-import {
-  terminalSockets,
-  closeAttachments,
-  flushScreens,
-  type TerminalSocket,
-} from "./terminals/server/session.ts";
+import { terminalSockets, type TerminalSocket } from "./terminals/server/terminal-socket.ts";
+import { closeAttachments, flushScreens } from "./terminals/server/session.ts";
 import { loadSnapshots } from "./terminals/server/snapshots.ts";
 import { putCliOnPath } from "./capabilities/env.ts";
 import { commandAvailable } from "./capabilities/os.ts";

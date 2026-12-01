@@ -52,6 +52,10 @@ export const mismatches = (ours: HostIdentity, theirs: HostIdentity): readonly H
  * not ask for a host restart. */
 const HOST_MODULES = ["main.ts", "host.ts", "protocol.ts"] as const;
 
+/** The wire protocol's source. `protocol.ts` beside the host only re-exports it, so hashing that
+ * file alone would miss a protocol change: the canonical module is hashed as well. */
+const PROTOCOL_SOURCE = fileURLToPath(import.meta.resolve("@corvi/terminals/protocol"));
+
 /** The directory those modules are in. */
 export const HOST_DIR = fileURLToPath(new URL(".", import.meta.url));
 
@@ -68,5 +72,7 @@ export const hostBuildId = (directory: string): string => {
     hash.update(module);
     hash.update(readFileSync(join(directory, module)));
   }
+  hash.update("@corvi/terminals/protocol");
+  hash.update(readFileSync(PROTOCOL_SOURCE));
   return hash.digest("hex").slice(0, 12);
 };

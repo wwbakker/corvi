@@ -24,12 +24,8 @@ import {
   storeAttachment,
   terminalSocketPath,
 } from "./server/index.ts";
-import {
-  openSession,
-  terminalUnavailable,
-  type TerminalSocket,
-  type TerminalSession,
-} from "./server/session.ts";
+import { openSession, terminalUnavailable } from "./server/session.ts";
+import { type TerminalSocket, type TerminalSession } from "./server/terminal-socket.ts";
 import { applyStatus } from "./server/status.ts";
 import { hostStatus } from "./server/hostStatus.ts";
 import { restartHostClient } from "./server/host.ts";
