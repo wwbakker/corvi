@@ -12,13 +12,13 @@ import {
   headRef,
   mergePr,
   mergeReadiness,
-  prItem,
   prSummary,
   readiness,
   repoFromUrl,
   waitingOnYou,
   type MergeReadiness,
 } from "@corvi/github/client";
+import { prItem } from "@corvi/github/widget";
 import {
   closeIssueOnComplete,
   createIssue,

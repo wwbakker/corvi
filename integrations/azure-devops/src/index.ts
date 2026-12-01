@@ -10,7 +10,8 @@ import { BadRequestError } from "@corvi/contracts/errors";
 import { bodyAs } from "@corvi/contracts/body";
 import { deployments, versionsFor, deploy, pipelineBranches } from "./server.ts";
 import { prNumberOf } from "@corvi/github/client";
-import { activeRuns, pipelineItems } from "./pipelines.ts";
+import { activeRuns } from "./pipelines.ts";
+import { pipelineItems } from "./widget.ts";
 import { AZURE_ENV } from "./env.ts";
 import { DEPLOY_ENVIRONMENTS_ENV } from "./deploySettings.ts";
 

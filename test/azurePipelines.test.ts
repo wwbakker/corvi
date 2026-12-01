@@ -3,18 +3,17 @@ import {
   activeRuns,
   buildUrl,
   expectedDuration,
-  pipelineItems,
   refsFor,
-  runState,
   typicalDuration,
   versionInLines,
   versionOf,
   type Run,
 } from "@corvi/azure-devops/pipelines";
+import { pipelineItems, runState } from "@corvi/azure-devops/widget";
 import { azDefaults, azFor, type Az } from "@corvi/azure-devops/azure";
 import type { Change } from "@corvi/changes/record";
 import type { WidgetItemDto, WidgetStateDto } from "@corvi/contracts/api";
-import { clearCache } from "../apps/server/src/capabilities/cache.ts";
+import { runtimeCache } from "../apps/server/src/capabilities/runtime.ts";
 import { runtimeConfig } from "../apps/server/src/workspace/server/index.ts";
 import type { ShellResult } from "@corvi/contracts/capabilities";
 import {
@@ -30,7 +29,7 @@ import {
 /** Every effect below goes through the shared cache and the contract's capabilities, and every
  * test starts from a cold one so a key one test warmed cannot answer for another. */
 beforeEach(() => {
-  clearCache();
+  runtimeCache().clear();
 });
 const az = (key = "test"): Az => ({
   key,

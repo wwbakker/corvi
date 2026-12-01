@@ -20,7 +20,8 @@ import {
   type ShellCall,
   useOwnChangeRoot,
 } from "./helpers.ts";
-import { prItem, REPOSITORY_CONCURRENCY } from "@corvi/github/client";
+import { REPOSITORY_CONCURRENCY } from "@corvi/github/client";
+import { prItem } from "@corvi/github/widget";
 import { checkItems } from "@corvi/github/checks";
 import { githubSummaryContributor } from "@corvi/github";
 import { contentInMain, integrated } from "../apps/server/src/change/checkouts.ts";

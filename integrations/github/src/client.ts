@@ -2,8 +2,8 @@ import { baseName } from "@corvi/contracts/paths";
 import { effectiveBranchOf } from "@corvi/contracts/changes";
 import { Effect, Option, Result, Schema } from "effect";
 import type { ChangeWireDto as Change } from "@corvi/contracts/api";
-import type { WidgetItemDto as WidgetItem, WidgetStateDto as WidgetState } from "@corvi/contracts/api";
-import { stackOnBase, describeStack, mergeStacked, type Stack } from "./stacks.ts";
+import type { WidgetStateDto as WidgetState } from "@corvi/contracts/api";
+import { stackOnBase, mergeStacked, type Stack } from "./stacks.ts";
 import { shOrThrow, shSoft, type ShellResult } from "./shell.ts";
 import { ghOrThrow, ghSoft, refusalNow, type GitHubRateLimited } from "./rate-limit.ts";
 import { Cache, Changes, GitFacts, Shell, invalidate, swr } from "@corvi/contracts/capabilities";
@@ -31,7 +31,7 @@ const PrSchema = Schema.Struct({
   ),
 });
 
-type Pr = {
+export type Pr = {
   number: number;
   title: string;
   url: string;
@@ -92,7 +92,7 @@ export function readiness(
 }
 
 /** SUCCESS/FAILURE come from checks, SUCCESS/PENDING from commit statuses; treat both. */
-function checksState(pr: Pr): { state: WidgetState; text: string } {
+export function checksState(pr: Pr): { state: WidgetState; text: string } {
   const checks = pr.statusCheckRollup ?? [];
   if (checks.length === 0) return { state: pr.isDraft ? "pending" : "ok", text: "no checks" };
   const results = checks.map((c) => c.conclusion || c.state || "");
@@ -486,78 +486,50 @@ export const prSummary = (
       : summary;
   });
 
-/** The pull request for this change in `repo`, plus a row describing it. */
-export const prItem = (
+/** Everything the card says about this change's pull request in `repo`, as provider facts with
+ * no presentation (the row is rendered by `prItem` in `./widget.ts`). */
+export type PrFacts =
+  | { readonly kind: "unavailable"; readonly message: string }
+  | { readonly kind: "no-worktree" }
+  | { readonly kind: "no-pull-request" }
+  /** The token is out: the pull request is known, its details are not. */
+  | { readonly kind: "rate-limited"; readonly pr: Pr; readonly message: string }
+  | {
+      readonly kind: "found";
+      readonly pr: Pr;
+      /** The remote branch it was pushed as, when that differs from the change's own branch. */
+      readonly pushedAs: string | undefined;
+      /** Open review threads; zero for a merged or closed pull request. */
+      readonly unresolved: number;
+      readonly stack: Stack | undefined;
+    };
+
+/** The pull request for this change in `repo`, as facts. */
+export const prFacts = (
   change: Change,
   repo: string,
-): Effect.Effect<{ number?: number; item: WidgetItem }, BadRequestError, Changes | GitFacts | Cache> =>
+): Effect.Effect<PrFacts, BadRequestError, Changes | GitFacts | Cache> =>
   Effect.gen(function* () {
-    // The repository is the parent row in the tree, so these labels do not repeat it.
-    const label = "pull request";
     const found = yield* Effect.result(shownPr(change, repo));
-    if (Result.isFailure(found)) {
-      return { item: { label, detail: found.failure.message, state: "error" } };
-    }
+    if (Result.isFailure(found)) return { kind: "unavailable", message: found.failure.message };
     const hit = found.success;
-    if (!hit) return { item: { label, detail: "no worktree", state: "none" } };
+    if (!hit) return { kind: "no-worktree" };
     const pr = hit.prs[0];
-    if (!pr) {
-      return {
-        item: {
-          label: "no pull request",
-          detail: "not pushed yet",
-          state: "none",
-          actions: [{ id: "create", label: "Push & create PR", arg: repo }],
-        },
-      };
-    }
-    // The gate is asked before the row is described: a warm display entry would otherwise paint
+    if (!pr) return { kind: "no-pull-request" };
+    // The gate is asked before the details are read: a warm display entry would otherwise report
     // the state from before the limit while the checks row and the summary say the token is out —
-    // and the details read swallows its own limit, so the row would quietly lose its comment
-    // count. The number stays: the repository row uses it to ask for the checks, whose warn row
-    // says the same thing.
+    // and the details read swallows its own limit, so the row would quietly lose its comment count.
     const refused = yield* refusalNow("graphql");
-    if (Option.isSome(refused)) {
-      return {
-        number: pr.number,
-        item: {
-          label: `#${pr.number} ${pr.title}`,
-          detail: refused.value.message,
-          url: pr.url,
-          state: "warn",
-        },
-      };
-    }
-    const checks = checksState(pr);
-    // No check text: the dot carries the check state and the runs are listed underneath. Draft,
-    // merged and closed are the exceptions, since nothing else on the row says so. Comment counts
-    // are the one thing you cannot see anywhere else on this page.
-    const notable = pr.isDraft
-      ? "draft"
-      : ["MERGED", "CLOSED"].includes(pr.state)
-        ? pr.state.toLowerCase()
-        : undefined;
-    // Surprising enough to say: the work goes to a branch with another name.
+    if (Option.isSome(refused)) return { kind: "rate-limited", pr, message: refused.value.message };
     const branch = yield* effectiveBranchName(change, repo, hit.worktree);
-    const elsewhere = hit.head !== branch ? `pushed as ${hit.head}` : undefined;
-    // A merged or closed pull request is not waiting for anything, so it only says so.
     const settled = ["MERGED", "CLOSED"].includes(pr.state);
     const details = yield* prDetails(hit.worktree, pr.url, pr.number);
-    const unresolved = settled ? 0 : (details.unresolved ?? 0);
-    const status = settled ? { text: "", tone: undefined } : readiness(pr, unresolved);
     return {
-      number: pr.number,
-      item: {
-        label: `#${pr.number} ${pr.title}`,
-        // The stack goes last: it describes the work around this pull request, not its state.
-        detail:
-          [notable, elsewhere, status.text, details.stack && describeStack(details.stack)]
-            .filter(Boolean)
-            .join(" · ") || undefined,
-        detailTone: status.tone,
-        url: pr.url,
-        state: pr.state === "MERGED" ? "ok" : checks.state,
-      },
+      kind: "found",
+      pr,
+      pushedAs: hit.head !== branch ? hit.head : undefined,
+      unresolved: settled ? 0 : (details.unresolved ?? 0),
+      stack: details.stack,
     };
   });
 
