@@ -407,7 +407,7 @@ describe("terminal host identity", () => {
   test("is a content hash of the host's own modules", async () => {
     const dir = await testTempDir("host-identity");
     try {
-      for (const module of ["main.ts", "host.ts", "protocol.ts"])
+      for (const module of ["main.ts", "host.ts", "protocol.ts", "osc.ts", "jobs.ts"])
         writeFileSync(join(dir, module), `// ${module}\n`);
       const first = hostBuildId(dir);
       expect(first).toMatch(/^[0-9a-f]{12}$/);

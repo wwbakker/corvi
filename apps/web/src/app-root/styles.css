@@ -1,3 +1,7 @@
+/* The app's stylesheet, in cascade order. The sheets are the old single file cut into consecutive
+   pieces, so this order is load-bearing: rules of equal specificity resolve by source order, and
+   reordering these lines changes which one wins. Add a sheet where its rules belong in that order,
+   never by sorting. */
 @import "./styles/tokens.css";
 @import "./styles/layout.css";
 @import "./styles/tables-wizard.css";
