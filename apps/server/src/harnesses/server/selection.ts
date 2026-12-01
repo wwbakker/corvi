@@ -29,6 +29,7 @@ import { harnessProfileScopeRoot, type HarnessProfileScopeRoots } from "@corvi/a
 import { discoverHarnessProfiles } from "@corvi/agents/node";
 import { harnessProfileFieldsOf, type SubagentProfile } from "@corvi/agents/subagent-profile";
 import type { Harness, HarnessProfileSelectionDto } from "@corvi/contracts/harness-profiles";
+import { isSubagentHarness, type SubagentHarness } from "@corvi/contracts/subagents";
 import type { SubagentRecord } from "@corvi/agents/instance";
 import type { Change } from "@corvi/changes/record";
 import { fileRootsFor, type FileRoots } from "../../capabilities/fileRoots.ts";
@@ -228,6 +229,18 @@ export const resolveSubagentHarnessProfile = (input: {
   const pi = resolveHarnessProfileByKey(discovery, DEFAULT_HARNESS_PROFILE_KEY, overlay);
   return Result.map(pi, (resolved) => ({ resolved, source: "default" as const }));
 };
+
+/** The program a resolved harness profile runs as a subagent, or why it cannot. Claude Code has no
+ * relay yet, so its window could never answer a turn: the subagent is refused at creation and at
+ * every start, instead of opened as a window that looks alive and never replies. */
+export const subagentHarnessOf = (
+  resolved: Pick<ResolvedHarnessProfile, "harness" | "label">,
+): Result.Result<SubagentHarness, string> =>
+  isSubagentHarness(resolved.harness)
+    ? Result.succeed(resolved.harness)
+    : Result.fail(
+        `harness profile "${resolved.label}" runs ${resolved.harness}, which cannot run as a subagent yet: choose a pi or opencode harness profile`,
+      );
 
 export const harnessProfileErrorText = (error: HarnessProfileResolutionError): string =>
   describeHarnessProfileError(error);

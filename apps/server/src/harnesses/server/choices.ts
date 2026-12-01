@@ -96,9 +96,11 @@ export const harnessProfileChoices = (
         label: found.harnessProfile.label,
         ...(found.harnessProfile.harness === undefined ? {} : { harness: found.harnessProfile.harness }),
       };
+      // The program a selector cares about is the chain's: a file based on another inherits it.
       return Result.isSuccess(resolved)
         ? {
             ...base,
+            harness: resolved.success.harness,
             ...(resolved.success.fields.model === undefined ? {} : { model: resolved.success.fields.model }),
             ...(resolved.success.fields.effort === undefined
               ? {}

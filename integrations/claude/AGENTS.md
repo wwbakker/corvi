@@ -1,0 +1,75 @@
+# @corvi/claude
+
+## Owns
+
+Claude Code's agent-state reporter and CLI guide, as a Claude Code plugin: `.claude-plugin/
+plugin.json`, `hooks/hooks.json`, the hook shim `bin/hook`, and the TypeScript behind it. It runs
+inside Claude Code, not inside Corvi. Nothing is installed: every Corvi pane names this folder in
+`CLAUDE_CODE_PLUGIN_DIRS` (the server's pane environment, `apps/server/src/terminals/server/
+windows.ts`, through `@corvi/agents/node`'s `claudePluginDirs`), which Claude Code loads like a
+`--plugin-dir`.
+
+Claude Code has hooks, not an in-process API, so the reporter is two halves:
+
+- `src/node/hook.ts` (run by `bin/hook <HookEvent>` for every subscribed event): turns the event
+  into the state it implies (`src/agent-state.ts`'s `stateAfter`), writes it to the session's state
+  file under its lock, starts the reporter when none is running, and on `SessionStart` prints the
+  CLI guide as `additionalContext`. On `Stop` and `SessionStart` it reads the transcript's tail
+  for the session's title (and for the answer when the input has none). It never publishes and
+  never fails Claude: errors go to the Corvi log.
+- `src/node/reporter.ts`: one detached process per Claude process — the only publisher, so states
+  go out in the order they were written — publishing each new state and the heartbeat while
+  working through `corvi status … --name claude`. While a turn is blocked on a prompt it watches
+  Claude's children: a new one is the approved command, and turns the state back to working (no
+  hook fires on approval). It lives exactly as long as its Claude process, then publishes `clear`
+  if the session did not, removes its files and exits; on start it sweeps leftovers of reporters
+  that died. Nothing stops it from outside.
+
+- `src/node/state.ts`: the shared files (`$XDG_STATE_HOME/corvi/claude-reporter/<session>-<pid>.
+  {json,lock,pid}`): locked, numbered state writes; the pid-file claim (hard link, so exactly one
+  reporter wins and nobody reads an empty file); a holder is trusted only while it is alive *and*
+  still a reporter.
+- `src/node/processes.ts`: `ps` lookups — the hook's owner (its nearest ancestor that is not a
+  shell or wrapper), Claude's children, a pid's command line.
+- `./cli-guide`: the CLI guide text, deliberately duplicated in `integrations/pi` and
+  `integrations/opencode` and pinned equal by `test/server/cliGuide.test.ts` (as is `firstSentence`).
+- `./node/log`: the extension log sink, duplicated likewise and pinned by
+  `test/server/integrationLog.test.ts`.
+
+## Invariants
+
+- The Claude process is the hook's nearest non-shell ancestor. Verified against `claude` 2.1.333
+  (it runs a hook through a shell that replaces itself); `test/server/claudeHook.test.ts` runs hooks
+  through a wrapper shell that stays alive, so a change in that shape is caught.
+- Blocked on a prompt reads `waiting` (nothing is happening, so a power-off may proceed); anything
+  that shows the turn going on reads `working`. A false `working` (an Esc interrupt) is accepted; a
+  false `waiting` while work runs is not.
+
+## Does not own
+
+Corvi's reader for the protocol (`@corvi/agents/presenter`), the vocabulary (docs/manual/
+terminals.md), the pane environment that loads the plugin (apps/server), or a subagent relay:
+Claude Code cannot be a subagent yet, and the server refuses one.
+
+## Public entrypoints
+
+- `@corvi/claude/agent-state`: the pure event semantics and publish decisions (`stateAfter`,
+  `numbered`, `shouldPublish`, `resumedAfterPrompt`, `statusArgs`, `firstSentence`,
+  `lastAssistantText`, `sessionTitle`).
+- `@corvi/claude/cli-guide`: `guideText`, `sessionStartOutput`.
+- `@corvi/claude/node/state`: the reporter's files.
+- `bin/hook`: what `hooks/hooks.json` runs; it exits at once outside a Corvi terminal and otherwise
+  runs `src/node/hook.ts` with Node (type stripping) or Bun, like the `corvi` CLI's shim.
+
+## Dependencies
+
+None: no `@corvi/*` package and no Claude Code SDK. Node built-ins only (`node:child_process`,
+`node:fs`, `node:os`, `node:path`, `node:url`). The code must run under Node's type stripping: no
+enums, namespaces or parameter properties, and `.ts` import extensions.
+
+## Verification
+
+`bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test` (`test/server/claudeHook.test.ts`
+runs the real hook and reporter under a stand-in Claude — order, title, an approved prompt, hooks
+at once; `test/server/claudePlugin.test.ts` pins the
+plugin's files to the events the reporter knows).

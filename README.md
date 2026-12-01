@@ -50,11 +50,12 @@ client reach this server; and a workspace can be *remote*, so one Corvi shows it
 another machine's side by side. See [remote access](docs/manual/install.md#remote-access) and
 [workspaces](docs/manual/configuration.md#workspaces).
 
-### Agent extensions for pi and opencode
+### Agent extensions for pi, opencode and Claude Code
 
 The terminals show what an agent is doing — working or waiting, its session name, its last
-answer — when pi or opencode runs a small bundled reporter inside it. Install them into the
-agents (one symlink per agent; they install nothing into Corvi) from the checkout:
+answer — when pi, opencode or Claude Code runs a small bundled reporter inside it. Install pi's
+and opencode's into the agents (one symlink per agent; they install nothing into Corvi) from the
+checkout:
 
 ```bash
 bun run extension:install:pi         # into pi's extensions directory
@@ -62,8 +63,10 @@ bun run extension:install:opencode   # into opencode's plugin directory
 ```
 
 Each has a matching `bun run extension:uninstall:<agent>`. pi picks a changed reporter up with
-`/reload` or a new session; opencode takes a restart. [The terminals manual](docs/manual/terminals.md)
-documents the protocol the reporters speak.
+`/reload` or a new session; opencode takes a restart. Claude Code needs no install: every Corvi
+pane names the bundled plugin (`integrations/claude`) in `CLAUDE_CODE_PLUGIN_DIRS`, so any `claude`
+started in a Corvi terminal reports, and one started elsewhere is untouched.
+[The terminals manual](docs/manual/terminals.md) documents the protocol the reporters speak.
 
 ## Documentation
 

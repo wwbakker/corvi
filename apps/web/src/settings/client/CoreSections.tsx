@@ -1,4 +1,6 @@
 import { type JSX, useEffect, useState } from "react";
+import type { Harness } from "@corvi/contracts/harness-profiles";
+import { isSubagentHarness } from "@corvi/contracts/subagents";
 import { apiClient } from "../../app-root/api.ts";
 import { CheckField, DirectoryField, EnvEditor, ListEditor, MarkdownField } from "./SettingsFields.tsx";
 import type { SettingsScope } from "./settingsScope.ts";
@@ -182,7 +184,9 @@ export function HarnessProfileDefaultsSection({
   /** The workspace this scope is editing; a global default sees no workspace's own files. */
   workspaceId?: string;
 }): JSX.Element {
-  const [files, setFiles] = useState<readonly { key: string; label: string; problem?: string }[]>([]);
+  const [files, setFiles] = useState<
+    readonly { key: string; label: string; problem?: string; harness?: Harness }[]
+  >([]);
   const [available, setAvailable] = useState(false);
   useEffect(() => {
     apiClient.harnessProfiles
@@ -197,6 +201,7 @@ export function HarnessProfileDefaultsSection({
               key: harness.key,
               label: `${harness.label} (${harness.source === "workspace" ? "workspace" : harness.source})`,
               ...(harness.problem === undefined ? {} : { problem: harness.problem }),
+              ...(harness.harness === undefined ? {} : { harness: harness.harness }),
             }))
             .sort((left, right) => left.label.localeCompare(right.label)),
         );
@@ -228,12 +233,20 @@ export function HarnessProfileDefaultsSection({
           {value !== undefined && !files.some((file) => file.key === value) && (
             <option value={value}>{value} (not available in this scope)</option>
           )}
-          {files.map((file) => (
-            <option key={file.key} value={file.key} disabled={file.problem !== undefined}>
-              {file.label}
-              {file.problem === undefined ? "" : ` — ${file.problem}`}
-            </option>
-          ))}
+          {files.map((file) => {
+            // A subagent needs a harness with a relay: Claude Code has none yet.
+            const problem =
+              file.problem ??
+              (kind === "subagents" && file.harness !== undefined && !isSubagentHarness(file.harness)
+                ? `${file.harness} cannot run a subagent yet`
+                : undefined);
+            return (
+              <option key={file.key} value={file.key} disabled={problem !== undefined}>
+                {file.label}
+                {problem === undefined ? "" : ` — ${problem}`}
+              </option>
+            );
+          })}
         </select>
         <span className="hint">
           {hint}

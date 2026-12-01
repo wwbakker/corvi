@@ -53,6 +53,7 @@ import {
   harnessProfileDiscoveryFor,
   resolveSubagentHarnessProfile,
   subagentHarnessProfileLaunch,
+  subagentHarnessOf,
   withWarningsLine,
 } from "../../harnesses/server/index.ts";
 import { renderSubagentBody } from "./prompt.ts";
@@ -273,6 +274,11 @@ export const createSubagent = (
       return yield* new BadRequestError({ message: describeHarnessProfileError(decision.failure) });
     }
     const resolvedHarnessProfile = decision.success.resolved;
+    const subagentHarness = subagentHarnessOf(resolvedHarnessProfile);
+    if (Result.isFailure(subagentHarness)) {
+      return yield* new BadRequestError({ message: subagentHarness.failure });
+    }
+    const harness = subagentHarness.success;
     const from = input.from ?? "orchestrator";
     const dir = changeDir(change);
     return yield* withCreateLock(
@@ -293,7 +299,7 @@ export const createSubagent = (
                 harnessProfileKey: resolvedHarnessProfile.key,
                 harnessProfileFrom: decision.success.source,
               }),
-          harness: resolvedHarnessProfile.harness,
+          harness,
           // The model the harness profile resolves to is pinned too: opencode takes only a model
           // from its profile, and a later edit must not silently change an existing subagent.
           ...((profile.profile.model ?? resolvedHarnessProfile.fields.model) === undefined

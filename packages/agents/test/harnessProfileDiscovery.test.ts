@@ -48,6 +48,7 @@ const BUILTINS: readonly HarnessProfileFileInput[] = [
     skills: { mode: "none" },
   }),
   fileOf("opencode", "builtin", { label: "opencode", harness: "opencode" }),
+  fileOf("claude", "builtin", { label: "Claude Code", harness: "claude" }),
 ];
 
 const discoveryOf = (files: readonly HarnessProfileFileInput[]): HarnessProfileDiscovery =>
@@ -77,6 +78,7 @@ test("the real built-ins resolve to a chain that ends at pi", async () => {
       discoverHarnessProfiles({ global: join(dir, "none"), workspaces: [], repositories: [] }),
     );
     expect(discovery.profiles.map((found) => found.key).sort()).toEqual([
+      "builtin:claude",
       "builtin:opencode",
       "builtin:pi",
       "builtin:pi-bare",
@@ -87,6 +89,11 @@ test("the real built-ins resolve to a chain that ends at pi", async () => {
     expect(bare.fields.extensions.mode).toBe("none");
     expect(bare.fields.skills.mode).toBe("none");
     expect(bare.fields.packages).toEqual({ include: [], exclude: [] });
+    // Claude Code is its own chain end, and its built-in sets nothing it would warn about.
+    const claude = resolved(discovery, "claude");
+    expect(claude.harness).toBe("claude");
+    expect(claude.chain.map((link) => link.id)).toEqual(["claude"]);
+    expect(claude.warnings).toEqual([]);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -127,6 +134,36 @@ test("an opencode harness warns about the fields only pi acts on", () => {
   const fields = found.warnings.map((warning) => (warning.kind === "unsupported-field" ? warning.field : ""));
   expect(fields.sort()).toEqual(["effort", "skills"]);
   expect(found.warnings.every((warning) => warning.kind === "unsupported-field")).toBe(true);
+});
+
+test("a claude harness applies model and effort, and warns about the rest", () => {
+  const discovery = discoveryOf([
+    fileOf("claude-env", "global", {
+      label: "Claude environment",
+      basedOnHarnessProfile: "claude",
+      effort: "high",
+      instructions: "Be brief.",
+      mcp: { mode: "none" },
+    }),
+  ]);
+  const found = resolved(discovery, "claude-env", overlayOf({ model: "opus" }));
+  expect(found.harness).toBe("claude");
+  expect(found.fields.effort).toBe("high");
+  const fields = found.warnings.map((warning) => (warning.kind === "unsupported-field" ? warning.field : ""));
+  expect(fields.sort()).toEqual(["instructions", "mcp"]);
+  expect(found.warnings.map((warning) => warning.message)).toContain(
+    "instructions are not supported for claude yet",
+  );
+});
+
+test("a claude harness reports an effort level claude does not accept", () => {
+  const discovery = discoveryOf([
+    fileOf("claude-off", "global", { label: "Claude off", basedOnHarnessProfile: "claude", effort: "off" }),
+  ]);
+  const found = resolved(discovery, "claude-off");
+  expect(found.warnings.map((warning) => warning.message)).toEqual([
+    'effort "off" is not one claude accepts (low, medium, high, xhigh, max): it is not passed',
+  ]);
 });
 
 test("a chain that cannot run is an error naming it", () => {
@@ -199,6 +236,7 @@ test("a repository file shadows a general one; two repositories keep their own",
     fileOf("reviewer", "repository", { label: "Billing", basedOnHarnessProfile: "pi" }, "billing"),
   ]);
   expect(discovery.profiles.map((found) => found.key).sort()).toEqual([
+    "builtin:claude",
     "builtin:opencode",
     "builtin:pi",
     "builtin:pi-bare",

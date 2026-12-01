@@ -59,7 +59,7 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
                                        extension-facing: relay a settled reply, naming the
                                        inbound message it answers
 
-  harness list                        the programs (pi, opencode) and their built-in profiles
+  harness list                        the programs (pi, opencode, claude) and their built-in profiles
   harness profile list                the harness profiles this change can use (their keys)
   harness profile show <key>          one profile's resolved view
   harness profile write|delete <id> --scope global|workspace|repository
@@ -123,7 +123,7 @@ CORVI_SESSION_INCARNATION); outside a Corvi host session there is nothing to rep
 
 usage: corvi harness <command> [args]
 
-  list                          the programs (pi, opencode) and their built-in profiles
+  list                          the programs (pi, opencode, claude) and their built-in profiles
   profile list                  the harness profiles this change can use (their keys)
   profile show <key>            one profile's resolved view: chain, sections, warnings
   profile write <id> --scope <global|workspace|repository> [--workspace <id>] [--repository <name>] [--from <file>]
@@ -131,11 +131,12 @@ usage: corvi harness <command> [args]
   profile delete <id> --scope <global|workspace|repository> [--workspace <id>] [--repository <name>]
                                 remove one
 
-A harness is the program a pane runs: pi or opencode. A harness profile is one Markdown file
-describing an environment: frontmatter for it (harness, basedOnHarnessProfile, model, effort,
-enabledModels, instructions, extensions/skills/packages/mcp), the body for notes. A repository
-profile is <checkout>/.corvi/harnesses/<id>.md. Every Corvi pane starts Pi with a generated agent
-directory for its profile; 'profile show' prints what that directory will contain.
+A harness is the program a pane runs: pi, opencode or claude (Claude Code). A harness profile is
+one Markdown file describing an environment: frontmatter for it (harness, basedOnHarnessProfile,
+model, effort, enabledModels, instructions, extensions/skills/packages/mcp), the body for notes. A
+repository profile is <checkout>/.corvi/harnesses/<id>.md. Every Corvi pane starts Pi with a
+generated agent directory for its profile; 'profile show' prints what that directory will contain.
+opencode takes only the model, and claude the model and effort; claude cannot run a subagent yet.
 `,
   subagent: `corvi subagent — persistent subagents for this change
 

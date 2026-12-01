@@ -63,8 +63,18 @@ const asBadRequest = (error: GitHubRateLimited): Effect.Effect<never, BadRequest
  * or without the `.git` suffix. Pure, so the shapes stay testable without a repository. */
 // Pure and synchronous: nothing for an Effect to wrap.
 export function repoFromRemote(url: string): { owner: string; name: string } | undefined {
-  const m = /github\.com[/:]([^/]+)\/([^/]+?)$/.exec(url.trim().replace(/\.git$/, ""));
-  return m ? { owner: m[1]!, name: m[2]! } : undefined;
+  const remote = url.trim().replace(/\.git$/, "");
+  // The last two path segments are owner and name, and what precedes them must end in the host:
+  // read by splitting rather than by one unanchored pattern, which backtracks on hostile input.
+  const host = "github.com";
+  const nameAt = remote.lastIndexOf("/");
+  if (nameAt <= 0) return undefined;
+  const name = remote.slice(nameAt + 1);
+  const ownerAt = Math.max(remote.lastIndexOf("/", nameAt - 1), remote.lastIndexOf(":", nameAt - 1));
+  if (ownerAt < host.length) return undefined;
+  const owner = remote.slice(ownerAt + 1, nameAt);
+  if (!remote.slice(0, ownerAt).endsWith(host) || owner === "" || name === "") return undefined;
+  return { owner, name };
 }
 
 /**

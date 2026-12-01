@@ -3,11 +3,12 @@ import type { TerminalPresenter } from "@corvi/contracts/terminal";
 /**
  * What a coding agent in a terminal window is doing, as it says itself.
  *
- * A window running pi or opencode looks like any other `node` process, so nothing here can tell
+ * A window running pi, opencode or Claude Code looks like any other `node` process, so nothing here can tell
  * "thinking" from "waiting for you to answer" — which is the one thing worth knowing about it.
  * The agent's reporter publishes its status through the Corvi CLI (`corvi status`), which the
  * server turns into the `@agent_*` window facts: pi's extension (`integrations/pi`), opencode's
- * plugin (`integrations/opencode`), or any other writer of the protocol.
+ * plugin (`integrations/opencode`), Claude Code's plugin (`integrations/claude`), or any other
+ * writer of the protocol.
  *
  * The facts are option-shaped because the presenter's input is, and the host path synthesizes
  * the same option names. The
@@ -33,7 +34,7 @@ export const agentsWindowPresenter: TerminalPresenter = {
   present: (window) => {
     const agent = agentOf(window.options["@agent_status"]);
     if (!agent) return undefined;
-    // Who is speaking: "pi", "opencode". A reporter that predates `@agent_name` still reads.
+    // Who is speaking: "pi", "opencode", "claude". A reporter that predates `@agent_name` still reads.
     const who = window.options["@agent_name"]?.trim() || "agent";
     const name = window.options["@agent_session_name"]?.trim();
     const note = window.options["@agent_last_message"]?.trim();

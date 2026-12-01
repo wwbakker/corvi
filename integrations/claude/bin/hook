@@ -1,0 +1,25 @@
+#!/bin/sh
+# The command every Corvi hook runs inside Claude Code (hooks/hooks.json): `hook <HookEvent>`, with
+# Claude's hook input on stdin.
+#
+# Outside a Corvi terminal (no CORVI_SESSION_ID) it exits at once, before any runtime starts, so a
+# Claude session elsewhere pays nothing for the plugin. Inside one it replaces itself with the
+# runtime that runs src/node/hook.ts — Node with type stripping where it exists, Bun otherwise,
+# resolved exactly like the `corvi` CLI's shim (apps/cli/bin/corvi). Replacing itself keeps Claude
+# the parent of the hook, which is how the hook finds the Claude process it reports for.
+set -eu
+
+[ -n "${CORVI_SESSION_ID:-}" ] || exit 0
+
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+MAIN="$DIR/../src/node/hook.ts"
+
+if command -v node >/dev/null 2>&1 && node --experimental-strip-types -e "process.exit(0)" >/dev/null 2>&1; then
+    exec node --experimental-strip-types --no-warnings "$MAIN" "$@"
+fi
+if command -v bun >/dev/null 2>&1; then
+    exec bun "$MAIN" "$@"
+fi
+# No runtime: say so in the Corvi log rather than in Claude's pane.
+[ -n "${CORVI_LOG:-}" ] && printf '%s\n' "[claude hook] needs node (22.6+, with type stripping) or bun on PATH" >> "$CORVI_LOG"
+exit 0

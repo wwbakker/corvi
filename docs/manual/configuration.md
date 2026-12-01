@@ -144,14 +144,14 @@ dropping the draft.
 
 ## Harnesses and harness profiles
 
-A **harness** is the program a pane runs: `pi` or `opencode`. A **harness profile** is a named
+A **harness** is the program a pane runs: `pi`, `opencode` or `claude` (Claude Code). A **harness profile** is a named
 environment for one of them: the model and thinking effort, the extra models, the instructions,
 and which extensions, skills, packages and MCP servers a pane starts with. One Markdown file per
 harness profile, with the same scopes and precedence as actions:
 
 | Scope | Where | On the Harness profiles page |
 | --- | --- | --- |
-| Built-in | shipped with Corvi (`pi`, `pi-bare`, `opencode`) | templates in the create flow |
+| Built-in | shipped with Corvi (`pi`, `pi-bare`, `opencode`, `claude`) | templates in the create flow |
 | Global | `~/.config/corvi/harnesses/` | created, edited, deleted |
 | Workspace | `~/.config/corvi/workspaces/<id>/harnesses/` | created, edited, deleted |
 | Repository | `<checkout>/.corvi/harnesses/` | in the Repositories block |
@@ -174,6 +174,15 @@ Every Corvi pane gets a generated agent directory (`PI_CODING_AGENT_DIR`), regen
 and when a profile file is saved. The resolved view beside the editor shows the chain, every
 item's effective state and origin, and any warnings; the same plan writes the directory the pane
 starts with.
+
+Only pi generates an environment from a profile. opencode takes only `model` (`--model`), and
+`claude` takes `model` and `effort` (`--model`, `--effort`, for the levels Claude Code accepts:
+`low`, `medium`, `high`, `xhigh`, `max`); every other field or level set on one of those profiles
+is shown as a warning and not passed. Claude Code keeps everything from `~/.claude` — your login,
+settings, `CLAUDE.md`, skills, plugins and MCP servers — and every Corvi pane adds Corvi's own
+plugin through `CLAUDE_CODE_PLUGIN_DIRS` ([terminals](terminals.md#agent-status-and-the-reporter-protocol)).
+A `claude` profile cannot run a subagent yet: the subagent selectors show it disabled, and a
+subagent that would resolve to one is refused ([subagents](subagents.md)).
 
 **Settings → Workspace → Harness profile defaults** chooses the shell-pane and subagent defaults
 globally and per workspace; a change overrides both from **Actions → Harness profiles…**, and a

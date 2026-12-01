@@ -8,6 +8,7 @@ import { emit, profileFileCommand, requireChange, type Io } from "./shared.ts";
 const HARNESS_PROGRAMS: readonly { readonly harness: string; readonly profile: string }[] = [
   { harness: "pi", profile: "builtin:pi" },
   { harness: "opencode", profile: "builtin:opencode" },
+  { harness: "claude", profile: "builtin:claude" },
 ];
 
 const harnessProfileViewLines = (view: {

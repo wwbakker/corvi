@@ -19,6 +19,7 @@ import { Result, Schema } from "effect";
 
 import { ChangePhase } from "@corvi/contracts/changes";
 import { splitFrontmatter } from "@corvi/markdown/frontmatter";
+import { isSubagentHarness } from "@corvi/contracts/subagents";
 import { parseHarnessProfileFields, type HarnessProfileFields } from "./harnessProfileFields.ts";
 
 export { splitFrontmatter };
@@ -86,6 +87,14 @@ export const parseSubagentProfileFile = (
 
   const parsed = parseHarnessProfileFields(fields);
   if (Result.isFailure(parsed)) reasons.push(...parsed.failure.reasons);
+  // A subagent needs a harness with a relay; Claude Code has none yet.
+  if (
+    Result.isSuccess(parsed) &&
+    parsed.success.harness !== undefined &&
+    !isSubagentHarness(parsed.success.harness)
+  ) {
+    reasons.push(`harness: pi or opencode (${parsed.success.harness} cannot run a subagent yet)`);
+  }
 
   // An absent reference is allowed: the change's subagent selector, then the settings default,
   // then answers. A present but empty value is a reason, so an author who wrote

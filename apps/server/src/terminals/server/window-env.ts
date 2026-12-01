@@ -2,6 +2,7 @@
  * Pure and lightweight helpers for host windows: shell/id/path formatting, host-session
  * environment construction, presenter option maps, and closed-pane tombstones.
  */
+import { CLAUDE_PLUGIN_DIRS_ENV, claudePluginDirs } from "@corvi/agents/node";
 import { randomBytes } from "node:crypto";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,6 +36,8 @@ export const changeEnv = (changeId: string, dir: string): Record<string, string>
   });
   delete child.TMUX;
   delete child.TMUX_PANE;
+  // Corvi's Claude Code plugin, for any `claude` started in this pane (its reporter and CLI guide).
+  child[CLAUDE_PLUGIN_DIRS_ENV] = claudePluginDirs(child[CLAUDE_PLUGIN_DIRS_ENV]);
   const cli = cliBinDir();
   child.PATH = child.PATH === undefined ? cli : `${cli}:${child.PATH}`;
   return child;
