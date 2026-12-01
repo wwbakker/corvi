@@ -166,6 +166,22 @@ test("create pins the harness profile the change selects, and records where it c
   expect(created.harness).toBe("pi");
 });
 
+test("create refuses a subagent that would run Claude Code, which has no relay yet", async () => {
+  // A profile that names no program takes the change's selection, here Claude Code.
+  await mkdir(join(dirname(configPath()), "subagents"), { recursive: true });
+  await writeFile(
+    join(dirname(configPath()), "subagents", "any-harness.md"),
+    "---\nlabel: Any harness\n---\nDo it.\n",
+  );
+  const selected = { ...change, subagentHarnessProfile: "builtin:claude" } as Change;
+  await expect(
+    run(createSubagent(selected, { profile: "global:any-harness" }, fakeLauncher)),
+  ).rejects.toThrow(/runs claude, which cannot run as a subagent yet/);
+  // Nothing was made: no record is left behind for the refused create.
+  const listed = await run(listSubagents(selected));
+  expect(listed.some((instance) => instance.profile === "global:any-harness")).toBe(false);
+});
+
 test("create refuses a profile that is not offered in the change's phase", async () => {
   await mkdir(join(dirname(configPath()), "subagents"), { recursive: true });
   await writeFile(

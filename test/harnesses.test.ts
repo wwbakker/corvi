@@ -133,7 +133,7 @@ test("the file API lists the built-ins and round-trips a harness profile file", 
       .filter((file) => file.scope === "builtin")
       .map((file) => file.id)
       .sort(),
-  ).toEqual(["opencode", "pi", "pi-bare"]);
+  ).toEqual(["claude", "opencode", "pi", "pi-bare"]);
 
   const written = await runEffect(
     writeHarnessProfileFile({
@@ -561,7 +561,7 @@ test("the harness window route translates sentinels and runs the harness's own a
   expect(opened[0]?.command).toBe("exec pi");
 });
 
-test("a harness window runs its agent, with opencode's model", () => {
+test("a harness window runs its agent, with opencode's model and claude's model and effort", () => {
   expect(harnessWindowCommand({ harness: "pi", fields: {} as never }, undefined)).toBe("exec pi");
   const command = harnessWindowCommand(
     { harness: "opencode", fields: { model: "zai/glm-5.3" } as never },
@@ -570,6 +570,17 @@ test("a harness window runs its agent, with opencode's model", () => {
   expect(command).toContain("exec opencode");
   expect(command).toContain("--model 'zai/glm-5.3'");
   expect(command).toContain("a warning");
+  expect(harnessWindowCommand({ harness: "claude", fields: {} as never }, undefined)).toBe("exec claude");
+  expect(
+    harnessWindowCommand(
+      { harness: "claude", fields: { model: "opus", effort: "high" } as never },
+      undefined,
+    ),
+  ).toBe("exec claude --model 'opus' --effort 'high'");
+  // A level claude does not accept is reported on the profile, not passed.
+  expect(harnessWindowCommand({ harness: "claude", fields: { effort: "minimal" } as never }, undefined)).toBe(
+    "exec claude",
+  );
 });
 
 test("save regeneration gates a subagent on its pinned harness's chain", async () => {

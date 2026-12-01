@@ -12,6 +12,15 @@ import { Harness, HarnessProfileSource } from "./harnessProfiles.ts";
  * based on decides the environment, and the record pins both. */
 export { Harness };
 
+/** The harnesses that can run as a subagent: the ones with a relay that submits an inbound
+ * message as a user turn. Claude Code has none yet, so a subagent that would run it is refused
+ * at creation rather than opened as a window that can never reply. */
+export const SubagentHarness = Schema.Literals(["pi", "opencode"]);
+export type SubagentHarness = typeof SubagentHarness.Type;
+
+/** Whether a harness can run as a subagent. */
+export const isSubagentHarness: (harness: Harness) => harness is SubagentHarness = Schema.is(SubagentHarness);
+
 /** Where the profile's file was discovered. Built-in files are shipped with Corvi; repository
  * files live in one of the change's checkouts. */
 export const SubagentSource = HarnessProfileSource;
@@ -164,7 +173,7 @@ export const SubagentRecordSchema = Schema.Struct({
   /** Where the pin came from, so the card and the CLI can say why this profile runs. */
   harnessProfileFrom: Schema.optional(Schema.Literals(["profile", "change"])),
   /** The program (`pi` | `opencode`), pinned always: it decides the launch command. */
-  harness: Harness,
+  harness: SubagentHarness,
   model: Schema.optional(Schema.String),
   effort: Schema.optional(Schema.String),
   createdBy: Schema.Literals(["orchestrator", "user"]),
@@ -207,7 +216,7 @@ export const SubagentInstanceSchema = Schema.Struct({
   harnessProfileKey: Schema.optional(Schema.String),
   /** Where the pin came from: the profile's own base, or the change's selector. */
   harnessProfileFrom: Schema.optional(Schema.Literals(["profile", "change"])),
-  harness: Harness,
+  harness: SubagentHarness,
   model: Schema.optional(Schema.String),
   effort: Schema.optional(Schema.String),
   createdBy: Schema.Literals(["orchestrator", "user"]),

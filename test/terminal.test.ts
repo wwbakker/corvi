@@ -1550,6 +1550,8 @@ test.skipIf(!usable)(
     expect(env).toContain(`CORVI_CHANGE_DIR=${dir}`);
     // The app log an extension's own errors are filed into, beside the pane's identity.
     expect(env).toContain(`CORVI_LOG=${join(tmp, "state", "corvi", "log")}`);
+    // Corvi's Claude Code plugin, so any `claude` started in the pane reports to Corvi.
+    expect(env).toContain(`CLAUDE_CODE_PLUGIN_DIRS=${join(import.meta.dir, "..", "integrations", "claude")}`);
     await page.close();
   },
   budget(90_000),

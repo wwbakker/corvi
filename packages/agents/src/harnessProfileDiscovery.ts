@@ -21,6 +21,7 @@ import { Result } from "effect";
 
 import type { Harness, HarnessProfileSource } from "@corvi/contracts/harness-profiles";
 import { keyOf, mergeScopedFiles } from "@corvi/markdown/scoped";
+import { CLAUDE_EFFORTS, isClaudeEffort } from "./harness.ts";
 import {
   emptyHarnessProfileFields,
   mergeHarnessProfileFields,
@@ -140,11 +141,14 @@ export type HarnessProfileWarning =
       readonly message: string;
     }
   | {
-      /** A field only `pi` acts on, set on an opencode profile. */
+      /** A field only `pi` acts on, set on an opencode or claude profile. */
       readonly kind: "unsupported-field";
-      readonly field: "effort" | "enabledModels" | "instructions" | HarnessProfileSectionName;
+      readonly field: UnsupportedHarnessProfileField;
       readonly message: string;
     };
+
+/** The fields a non-pi harness may not act on. */
+type UnsupportedHarnessProfileField = "effort" | "enabledModels" | "instructions" | HarnessProfileSectionName;
 
 /** Why a chain cannot be resolved. Every variant names the chain, so a log line is useful. */
 export type HarnessProfileResolutionError =
@@ -225,39 +229,32 @@ const lookupHarnessProfile = (
 
 const SECTION_NAMES: readonly HarnessProfileSectionName[] = ["extensions", "skills", "packages", "mcp"];
 
-/** What an opencode profile cannot act on. `model` is the one field it does apply. */
+/** What a non-pi profile cannot act on: pi generates a whole environment from the profile, while
+ * opencode takes only `model`, and claude `model` and `effort` (its `--model` and `--effort`, for
+ * the levels claude accepts). */
 const warningsFor = (harness: Harness, fields: HarnessProfileFields): readonly HarnessProfileWarning[] => {
-  if (harness !== "opencode") return [];
+  if (harness === "pi") return [];
+  const unsupported = (field: UnsupportedHarnessProfileField, what: string): HarnessProfileWarning => ({
+    kind: "unsupported-field",
+    field,
+    message: `${what} not supported for ${harness} yet`,
+  });
   const warnings: HarnessProfileWarning[] = [];
-  if (fields.effort !== undefined) {
+  if (harness === "opencode" && fields.effort !== undefined)
+    warnings.push(unsupported("effort", "effort is"));
+  if (harness === "claude" && fields.effort !== undefined && !isClaudeEffort(fields.effort)) {
     warnings.push({
       kind: "unsupported-field",
       field: "effort",
-      message: "effort is not supported for opencode yet",
+      message: `effort "${fields.effort}" is not one claude accepts (${CLAUDE_EFFORTS.join(", ")}): it is not passed`,
     });
   }
-  if (fields.enabledModels !== undefined) {
-    warnings.push({
-      kind: "unsupported-field",
-      field: "enabledModels",
-      message: "enabledModels is not supported for opencode yet",
-    });
-  }
-  if (fields.instructions !== undefined) {
-    warnings.push({
-      kind: "unsupported-field",
-      field: "instructions",
-      message: "instructions are not supported for opencode yet",
-    });
-  }
+  if (fields.enabledModels !== undefined) warnings.push(unsupported("enabledModels", "enabledModels is"));
+  if (fields.instructions !== undefined) warnings.push(unsupported("instructions", "instructions are"));
   for (const section of SECTION_NAMES) {
     const value = fields[section];
     if (value.mode !== undefined || value.include.length > 0 || value.exclude.length > 0) {
-      warnings.push({
-        kind: "unsupported-field",
-        field: section,
-        message: `${section} are not supported for opencode yet`,
-      });
+      warnings.push(unsupported(section, `${section} are`));
     }
   }
   return warnings;
@@ -365,7 +362,7 @@ export const describeHarnessProfileError = (error: HarnessProfileResolutionError
     case "cycle":
       return `harness profile chain loops: ${chain}`;
     case "missing-harness":
-      return `the built-in end of ${chain} does not name a harness (pi or opencode)`;
+      return `the built-in end of ${chain} does not name a harness (pi, opencode or claude)`;
     case "harness-switch":
       // The usual way to see this is a file that declares a program instead of basing itself on
       // the built-in that runs it, so the sentence says what to write instead.

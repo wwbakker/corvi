@@ -139,6 +139,10 @@
         "effect": "catalog:",
       },
     },
+    "integrations/claude": {
+      "name": "@corvi/claude",
+      "version": "0.0.0",
+    },
     "integrations/github": {
       "name": "@corvi/github",
       "version": "0.0.0",
@@ -381,6 +385,8 @@
     "@corvi/azure-devops": ["@corvi/azure-devops@workspace:integrations/azure-devops"],
 
     "@corvi/changes": ["@corvi/changes@workspace:packages/changes"],
+
+    "@corvi/claude": ["@corvi/claude@workspace:integrations/claude"],
 
     "@corvi/cli": ["@corvi/cli@workspace:apps/cli"],
 

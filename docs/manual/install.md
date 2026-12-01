@@ -159,7 +159,7 @@ discoverable (`corvi subagent profile list` answers with what `create` accepts),
 and action files are writable from the command line: `corvi … profile write <id> --scope
 global|workspace|repository` (the scope is explicit; a repository file names its checkout with
 `--repository <name>`). An agent running in a Corvi terminal is pointed at all of this by the pi and opencode
-extensions — a sentence in its prompt, nothing outside Corvi.
+extensions and the Claude Code plugin — a sentence in its prompt, nothing outside Corvi.
 
 The CLI talks to the running server, so with the app closed a control command fails loudly rather
 than editing files behind the server's back. It finds the server through `CORVI_URL`, then the

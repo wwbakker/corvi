@@ -8,7 +8,7 @@ import { Schema } from "effect";
 import { TerminalWindowSchema } from "./api.ts";
 
 /** A harness: the program a pane runs. Pi is first: it is the one Corvi generates an environment for. */
-export const Harness = Schema.Literals(["pi", "opencode"]);
+export const Harness = Schema.Literals(["pi", "opencode", "claude"]);
 export type Harness = typeof Harness.Type;
 
 /** Where a harness profile file was discovered. Built-in files ship with Corvi; a repository file lives

@@ -20,6 +20,7 @@ import {
   harnessProfileScopeRoot,
   resolveOverlayPaths,
 } from "@corvi/agents/environment-generation";
+import { isClaudeEffort } from "@corvi/agents/harness";
 import { discoverSubagentProfiles, generateEnvironment } from "@corvi/agents/node";
 import { harnessProfileFieldsOf } from "@corvi/agents/subagent-profile";
 import type { SubagentRecord } from "@corvi/agents/instance";
@@ -36,10 +37,11 @@ import {
   harnessProfileScopeRootsFor,
   resolvePaneHarnessProfile,
   resolveSubagentHarnessProfile,
+  subagentHarnessOf,
 } from "./selection.ts";
 
 /** One pane's generated environment. A non-Pi harness has no generated directory and an empty
- * environment: opencode keeps today's behavior. */
+ * environment: opencode and claude run as they are, with only their flags applied. */
 export type EnvironmentLaunch = {
   readonly dir?: string;
   readonly env: Record<string, string>;
@@ -75,8 +77,8 @@ const generated = (
   options: { readonly dir?: string },
 ): Effect.Effect<EnvironmentLaunch, BadRequestError> =>
   Effect.gen(function* () {
-    // opencode has no generated Pi environment: only its model applies, and its launch keeps the
-    // old behavior. Warnings still reach the log and the pane.
+    // opencode and claude have no generated environment: only their flags apply (opencode's model,
+    // claude's model and effort). Warnings still reach the log and the pane.
     if (resolved.harness !== "pi") {
       yield* logWarnings(resolved.label, resolved.warnings);
       const noEnvironment: Record<string, string> = {};
@@ -172,6 +174,10 @@ export const subagentHarnessProfileLaunch = (
         `harness profile "${pinned}": ${describeHarnessProfileError(decision.failure)}`,
       );
     }
+    // An unpinned subagent re-resolves the settings default at every start, and that default may
+    // since have become a harness that cannot run a subagent.
+    const subagentHarness = subagentHarnessOf(decision.success.resolved);
+    if (Result.isFailure(subagentHarness)) return yield* badHarness(subagentHarness.failure);
     if (decision.success.note !== undefined)
       console.error(`subagent "${record.label}": ${decision.success.note}`);
     // A subagent's environment is its harness profile plus the profile's overlay, so it has its
@@ -199,21 +205,31 @@ export const withWarningsLine = (command: readonly string[], warningsLine?: stri
     ? command
     : [shell(), "-c", `printf '%s\\n' ${shellWord(warningsLine)}; exec ${command.map(shellWord).join(" ")}`];
 
-/** The command a harness window runs: the profile's program, with the model opencode applies,
- * and the warning line before it. */
+/** The command a harness window runs: the profile's program, with the flags it applies — opencode
+ * its model, claude its model and effort — and the warning line before it. Claude's Corvi plugin
+ * comes from the pane's environment (`CLAUDE_CODE_PLUGIN_DIRS`), not from a flag here. */
 export const harnessWindowCommand = (
   harnessProfile: Pick<ResolvedHarnessProfile, "harness" | "fields">,
   warningsLine: string | undefined,
-): string =>
-  harnessProfile.harness === "pi"
-    ? piCommand(warningsLine)
-    : [
-        warningsLine === undefined ? "" : `printf '%s\\n' ${shellWord(warningsLine)};`,
-        "exec opencode",
-        harnessProfile.fields.model === undefined ? "" : `--model ${shellWord(harnessProfile.fields.model)}`,
-      ]
-        .filter((part) => part !== "")
-        .join(" ");
+): string => {
+  if (harnessProfile.harness === "pi") return piCommand(warningsLine);
+  const { model, effort } = harnessProfile.fields;
+  const flags =
+    harnessProfile.harness === "claude"
+      ? [
+          ...(model === undefined ? [] : [`--model ${shellWord(model)}`]),
+          // A level claude does not accept is a warning on the profile, and is not passed.
+          ...(effort === undefined || !isClaudeEffort(effort) ? [] : [`--effort ${shellWord(effort)}`]),
+        ]
+      : model === undefined
+        ? []
+        : [`--model ${shellWord(model)}`];
+  return [
+    ...(warningsLine === undefined ? [] : [`printf '%s\\n' ${shellWord(warningsLine)};`]),
+    `exec ${harnessProfile.harness}`,
+    ...flags,
+  ].join(" ");
+};
 
 /** What opens a window: the real host, or a test's capture. */
 export type OpenHarnessWindow = (
