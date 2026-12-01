@@ -73,7 +73,12 @@ export function repoFromRemote(url: string): { owner: string; name: string } | u
   const ownerAt = Math.max(remote.lastIndexOf("/", nameAt - 1), remote.lastIndexOf(":", nameAt - 1));
   if (ownerAt < host.length) return undefined;
   const owner = remote.slice(ownerAt + 1, nameAt);
-  if (!remote.slice(0, ownerAt).endsWith(host) || owner === "" || name === "") return undefined;
+  // The host must be exactly GitHub's: at the start, or after the scheme's `//` or a `user@`, so
+  // `evilgithub.com` or `github.com.example.org` never pass for it.
+  const before = remote.slice(0, ownerAt);
+  const hostAt = before.length - host.length;
+  const exactHost = before.endsWith(host) && (hostAt === 0 || "/@".includes(before.charAt(hostAt - 1)));
+  if (!exactHost || owner === "" || name === "") return undefined;
   return { owner, name };
 }
 

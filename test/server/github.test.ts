@@ -1168,6 +1168,10 @@ test("repoFromRemote reads the shapes a git remote comes in", () => {
   expect(repoFromRemote("ssh://git@github.com/owner/name.git")).toEqual({ owner: "owner", name: "name" });
   // Not GitHub, or nothing at all: no repository to name.
   expect(repoFromRemote("https://gitlab.com/owner/name.git")).toBeUndefined();
+  // Only GitHub's own host: a look-alike that merely ends in it is not GitHub.
+  expect(repoFromRemote("https://evilgithub.com/owner/name.git")).toBeUndefined();
+  expect(repoFromRemote("git@evilgithub.com:owner/name.git")).toBeUndefined();
+  expect(repoFromRemote("github.com/owner/name")).toEqual({ owner: "owner", name: "name" });
   expect(repoFromRemote("")).toBeUndefined();
 });
 
