@@ -1,5 +1,5 @@
 {
-  "description": "Corvi's agent-state reporter and CLI guide (no-ops outside a Corvi terminal).",
+  "description": "Corvi's agent-state reporter (a no-op outside a Corvi terminal).",
   "hooks": {
     "SessionStart": [
       {

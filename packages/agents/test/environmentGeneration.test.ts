@@ -143,19 +143,19 @@ test("base settings resource entries are inherited, and builtin entries survive 
     ...BASE,
     settings: {
       ...BASE.settings,
-      extensions: ["-builtin:mcp", "./extra.ts"],
+      extensions: ["-builtin:llama.cpp", "./extra.ts"],
       skills: ["./shared-skill"],
     },
   };
   const all = plan(harnessProfileOf({}), { base });
   expect(settingsOf(all)["extensions"]).toEqual([
     "/home/u/.pi/agent/extra.ts",
-    "-builtin:mcp",
+    "-builtin:llama.cpp",
     "/home/u/.pi/agent/extensions",
     "/repo/integrations/pi/src",
   ]);
   expect(settingsOf(all)["skills"]).toEqual(["/home/u/.pi/agent/shared-skill", "/home/u/.pi/agent/skills"]);
-  expect(all.view.sections.extensions.items.find((item) => item.name === "builtin:mcp")).toMatchObject({
+  expect(all.view.sections.extensions.items.find((item) => item.name === "builtin:llama.cpp")).toMatchObject({
     state: "excluded",
     location: "builtin",
   });
@@ -167,7 +167,7 @@ test("base settings resource entries are inherited, and builtin entries survive 
     { base },
   );
   // Mode none drops the base paths but never a base builtin: entry.
-  expect(settingsOf(none)["extensions"]).toEqual(["-builtin:mcp", "/repo/integrations/pi/src"]);
+  expect(settingsOf(none)["extensions"]).toEqual(["-builtin:llama.cpp", "/repo/integrations/pi/src"]);
   expect(settingsOf(none)["skills"]).toEqual(["!/home/u/.agents/skills/*"]);
 });
 
@@ -227,8 +227,8 @@ test("built-in extensions pass through as builtin: names, and an exclusion alway
       fields: {
         extensions: section({
           mode: "none",
-          include: ["builtin:llama.cpp", "builtin:mcp"],
-          exclude: ["builtin:mcp"],
+          include: ["builtin:llama.cpp", "builtin:todo"],
+          exclude: ["builtin:todo"],
         }),
       },
     }),
@@ -236,7 +236,7 @@ test("built-in extensions pass through as builtin: names, and an exclusion alway
   expect(settingsOf(planned)["extensions"]).toEqual([
     "/repo/integrations/pi/src",
     "+builtin:llama.cpp",
-    "-builtin:mcp",
+    "-builtin:todo",
   ]);
   expect(planned.view.warnings).toEqual([]);
   expect(
@@ -245,8 +245,63 @@ test("built-in extensions pass through as builtin: names, and an exclusion alway
       .map((item) => [item.name, item.state]),
   ).toEqual([
     ["builtin:llama.cpp", "included"],
-    ["builtin:mcp", "excluded"],
+    ["builtin:todo", "excluded"],
   ]);
+});
+
+test("builtin:mcp stays on in Corvi whoever turns it off, and the profile is told", () => {
+  // It serves Corvi's own tools (corvi mcp): excluded by the profile, or by the base settings.
+  const byProfile = plan(harnessProfileOf({ fields: { extensions: section({ exclude: ["builtin:mcp"] }) } }));
+  const base: EnvironmentBase = {
+    ...BASE,
+    settings: { ...BASE.settings, extensions: ["-builtin:mcp"] },
+  };
+  const byBase = plan(harnessProfileOf({}), { base });
+  for (const planned of [byProfile, byBase]) {
+    const entries = settingsOf(planned)["extensions"] as string[];
+    expect(entries).toContain("+builtin:mcp");
+    expect(entries).not.toContain("-builtin:mcp");
+    expect(planned.view.sections.extensions.items.find((item) => item.name === "builtin:mcp")).toMatchObject({
+      state: "included",
+      origin: "added-by-corvi",
+    });
+    expect(planned.view.warnings).toEqual([
+      expect.objectContaining({ kind: "kept-by-corvi", section: "extensions", name: "builtin:mcp" }),
+    ]);
+  }
+});
+
+test("builtin:mcp turned back on by the base or the profile is no override and no warning", () => {
+  const offThenOn: EnvironmentBase = {
+    ...BASE,
+    settings: { ...BASE.settings, extensions: ["-builtin:mcp", "+builtin:mcp"] },
+  };
+  const offInBase: EnvironmentBase = {
+    ...BASE,
+    settings: { ...BASE.settings, extensions: ["-builtin:mcp"] },
+  };
+  for (const planned of [
+    plan(harnessProfileOf({}), { base: offThenOn }),
+    plan(harnessProfileOf({ fields: { extensions: section({ include: ["builtin:mcp"] }) } }), {
+      base: offInBase,
+    }),
+  ]) {
+    expect(planned.view.warnings).toEqual([]);
+    expect(planned.view.sections.extensions.items.find((item) => item.name === "builtin:mcp")).toMatchObject({
+      state: "included",
+      origin: "included",
+    });
+  }
+});
+
+test("without Corvi's extension, an exclusion of builtin:mcp simply applies", () => {
+  const planned = plan(
+    harnessProfileOf({ fields: { extensions: section({ exclude: ["corvi", "builtin:mcp"] }) } }),
+  );
+  const entries = settingsOf(planned)["extensions"] as string[];
+  expect(entries).toContain("-builtin:mcp");
+  expect(entries).not.toContain("+builtin:mcp");
+  expect(planned.view.warnings).toEqual([]);
 });
 
 test("a harness can exclude Corvi's extension, and the view says it did", () => {

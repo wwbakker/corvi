@@ -8,10 +8,12 @@ working/waiting, the agent's name, the session's name, and the first sentence of
 It runs inside pi, not inside Corvi: `bun run extension:install:pi` symlinks the entry file into
 pi's extensions directory (`scripts/extension.ts` owns the mechanics).
 
-- `./cli-guide`: the CLI guide — the compact `corvi` pointer pi's system prompt gets behind the
-  pane gate (`CORVI_CHANGE_ID`), so nothing appears outside Corvi. Its text is deliberately
-  duplicated in `integrations/opencode/src/cli-guide.ts` (the two extensions import nothing from each other) and
-  pinned equal by `test/server/cliGuide.test.ts`.
+- `src/mcp.ts`: Corvi's tools — registers the `corvi mcp` server with `registerMcpServer` behind
+  the pane gate (`CORVI_CHANGE_ID`), exposure `direct`, with a timeout past a five-minute
+  `subagent await`. Registered here rather than in the generated `mcp.json`, so a harness profile
+  cannot drop it; `@corvi/agents` keeps `builtin:mcp`, which runs it, on in every pane.
+- `./cli-guide`: the fallback for a pi without `registerMcpServer` — the compact `corvi` CLI
+  pointer pi's system prompt gets behind the pane gate instead of the tools.
 - `src/relay-core.ts`: the relay loop the turn relay runs (`src/turns.ts` keeps only the harness
   wiring) — the CLI protocol parsing, reconnect with exponential backoff and jitter, the log gate and
   the abortable waits. Byte-for-byte the same file as `integrations/opencode/src/relay-core.ts`, pinned
@@ -26,7 +28,7 @@ pi's extensions directory (`scripts/extension.ts` owns the mechanics).
 Corvi's reader for the protocol (`@corvi/agents/presenter`), the vocabulary itself (stated in
 docs/manual/terminals.md), or opencode's reporter (`integrations/opencode`). The two reporters
 import nothing from each other: each is loaded by its agent outside Corvi's module graph, so
-what they have in common (`relay-core.ts`, `cli-guide.ts`, `node/log.ts`) is copied and pinned
+what they have in common (`relay-core.ts`, `node/log.ts`, `firstSentence`) is copied and pinned
 equal rather than shared.
 
 ## Public entrypoints

@@ -1,0 +1,164 @@
+/**
+ * The Corvi CLI entrypoint: argv -> the operation it names (`./command.ts`) -> its parameters,
+ * decoded and checked before discovery -> server resolution -> the operation (`./operations`)
+ * -> stdout + exit code.
+ */
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+import { ClientError, makeCorviClient } from "@corvi/client";
+import { ChangeId } from "@corvi/contracts/changes";
+import { boolFlag, isKnownFlag, parseArgs, stringFlag } from "./args.ts";
+import { resolveChangeId } from "./change-context.ts";
+import { CLI_SURFACE, commandFor, textCheck, TEXT_FLAG, withText } from "./command.ts";
+import { clientProbe, resolveServer, serverCandidates } from "./discovery.ts";
+import { CliFailure, EXIT } from "./errors.ts";
+import { COMMANDS, GROUP_HELP, USAGE, needsChange } from "./help.ts";
+import { runMcpServer } from "./mcp/server.ts";
+import { perform, prepare } from "./operations/index.ts";
+import { forceRefusal } from "./operations/shared.ts";
+
+export type Io = {
+  readonly out: (line: string) => void;
+  readonly err: (line: string) => void;
+};
+
+export { COMMANDS, GROUP_HELP, needsChange, forceRefusal };
+
+const fail = (
+  io: Io,
+  json: boolean,
+  message: string,
+  exitCode: number,
+  status?: number,
+  body?: unknown,
+): number => {
+  io.err(
+    json
+      ? JSON.stringify({
+          error: message,
+          exitCode,
+          ...(status === undefined ? {} : { status }),
+          ...(body === undefined ? {} : { body }),
+        })
+      : message,
+  );
+  return exitCode;
+};
+
+const report = (error: unknown, io: Io, json: boolean): number => {
+  if (error instanceof CliFailure) return fail(io, json, error.message, error.exitCode);
+  if (error instanceof ClientError) {
+    const refused = error.status === 400 || error.status === 404 || error.status === 409;
+    return fail(io, json, error.message, refused ? EXIT.refused : EXIT.failure, error.status, error.body);
+  }
+  return fail(io, json, error instanceof Error ? error.message : String(error), EXIT.failure);
+};
+
+/** The value flags every command takes, with what each needs. */
+const GLOBAL_FLAG_VALUES: ReadonlyMap<string, string> = new Map([
+  ["change", "the change's id"],
+  ["server", "the server's URL"],
+  [TEXT_FLAG, "the path of the file to read"],
+]);
+
+export const run = async (
+  argv: readonly string[],
+  io: Io,
+  options: { readonly cwd?: string; readonly env?: Record<string, string | undefined> } = {},
+): Promise<number> => {
+  let json = false;
+  try {
+    const env = options.env ?? process.env;
+    // `corvi mcp` serves the same operations to a harness over stdio, until stdin closes.
+    if (argv.length === 1 && argv[0] === "mcp") {
+      return await runMcpServer({ env, cwd: options.cwd ?? process.cwd() });
+    }
+    const args = parseArgs(argv);
+    json = boolFlag(args, "json");
+    if (boolFlag(args, "help") || args.positionals.length === 0) {
+      const [asked] = args.positionals;
+      io.out(asked !== undefined && Object.hasOwn(GROUP_HELP, asked) ? GROUP_HELP[asked]! : USAGE);
+      return EXIT.ok;
+    }
+    for (const name of args.flags.keys()) {
+      if (!isKnownFlag(name)) throw new CliFailure(`unknown flag: --${name}`, EXIT.usage);
+    }
+    // The flags every command reads before its operation: one given without its value would
+    // otherwise fall back to the default (the pane's change, discovery, stdin) unseen.
+    for (const [name, needs] of GLOBAL_FLAG_VALUES) {
+      if (args.flags.get(name) === true) throw new CliFailure(`--${name} needs ${needs}`, EXIT.usage);
+    }
+    if (args.positionals[0] === "mcp") {
+      throw new CliFailure("mcp takes no arguments or flags: a harness starts it as `corvi mcp`", EXIT.usage);
+    }
+    const [bare, bareCommand] = args.positionals;
+    const bareFamily = bare === "action" || bare === "subagent" || bare === "harness" ? bare : undefined;
+    // A bare group prints its usage; with flags it is a command missing its words, which the
+    // grammar below refuses (exit 2) rather than answering with help.
+    const onlyOutputFlags = [...args.flags.keys()].every((name) => name === "json");
+    if (
+      bare !== undefined &&
+      onlyOutputFlags &&
+      ((args.positionals.length === 1 && Object.hasOwn(GROUP_HELP, bare)) ||
+        (args.positionals.length === 2 && bareCommand === "profile" && bareFamily !== undefined))
+    ) {
+      io.out(GROUP_HELP[bare] ?? "");
+      return EXIT.ok;
+    }
+    const parsed = commandFor(args);
+    // A text parameter (a profile file) is read last: every other mistake is said first, and a
+    // bare terminal is refused rather than waited on.
+    const from = stringFlag(args, TEXT_FLAG);
+    textCheck(parsed, from);
+    const textKey = parsed.operation.cli?.text;
+    if (textKey !== undefined)
+      prepare(parsed.operation, { ...parsed.raw, [textKey]: "(not read yet)" }, CLI_SURFACE);
+    const command = await withText(parsed, from);
+    const params = prepare(command.operation, command.raw, CLI_SURFACE);
+    const changeId = await resolveChangeId({
+      flag: stringFlag(args, "change"),
+      env: env.CORVI_CHANGE_ID,
+      cwd: options.cwd ?? process.cwd(),
+    });
+    const candidates = await serverCandidates({
+      url: stringFlag(args, "server"),
+      envUrl: env.CORVI_URL,
+      env,
+    });
+    const server = await resolveServer({
+      candidates,
+      changeId: needsChange(args.positionals) ? changeId : undefined,
+      probe: clientProbe(),
+    });
+    const outcome = await perform(
+      command.operation,
+      {
+        client: makeCorviClient({ baseUrl: server.url }),
+        changeId: changeId === undefined ? undefined : ChangeId.make(changeId),
+        env,
+        cwd: options.cwd ?? process.cwd(),
+        surface: CLI_SURFACE,
+      },
+      params,
+    );
+    io.out(json ? JSON.stringify(outcome.value) : outcome.human);
+    return outcome.exitCode;
+  } catch (error) {
+    return report(error, io, json);
+  }
+};
+
+const isEntry = (): boolean => {
+  const entry = process.argv[1];
+  return entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href;
+};
+
+if (isEntry()) {
+  process.exit(
+    await run(process.argv.slice(2), {
+      out: (line) => console.log(line),
+      err: (line) => console.error(line),
+    }),
+  );
+}

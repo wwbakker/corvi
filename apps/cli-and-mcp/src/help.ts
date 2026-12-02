@@ -1,0 +1,144 @@
+/**
+ * The CLI's usage text, generated from the operation table: one line per operation (its words,
+ * positionals and flags, then its summary), grouped, with each group's own notes. Nothing here
+ * restates a command, so the help cannot drift from what the CLI accepts.
+ */
+import { commandsUnder, operationAt, TEXT_FLAG } from "./command.ts";
+import { OPERATIONS, parameterSpecs, type AnyOperation } from "./operations/index.ts";
+
+const kebab = (key: string): string => key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+
+/** One operation's synopsis after its words: `<id> [--force]`, `--title <title> [--branch <branch>]`. */
+const synopsis = (op: AnyOperation): string => {
+  const specs = parameterSpecs(op);
+  const parts: string[] = [];
+  for (const key of op.cli?.positionals ?? []) {
+    const spec = specs.find((one) => one.key === key)!;
+    const name = `<${kebab(key)}>`;
+    parts.push(spec.type === "array" ? `[${name}…]` : spec.required ? name : `[${name}]`);
+  }
+  for (const spec of specs) {
+    if (op.cli?.positionals?.includes(spec.key)) continue;
+    if (spec.key === op.cli?.text) {
+      parts.push(`[--${TEXT_FLAG} <file>]`);
+      continue;
+    }
+    const flag = `--${kebab(spec.key)}`;
+    const value =
+      spec.type === "boolean"
+        ? ""
+        : ` ${spec.values === undefined ? `<${kebab(spec.key)}>` : spec.values.join("|")}`;
+    parts.push(spec.required ? `${flag}${value}` : `[${flag}${value}]`);
+  }
+  return parts.join(" ");
+};
+
+const COLUMN = 38;
+
+/** A usage line: the command, then its summary in a column (or on the next line when long). */
+const usageLine = (words: readonly string[], op: AnyOperation, indent: string): string => {
+  const command = `${indent}${[...words, synopsis(op)].filter((part) => part !== "").join(" ")}`;
+  const summary = op.audience === "integration" ? `${op.summary} (integrations)` : op.summary;
+  return command.length < COLUMN - 1
+    ? `${command.padEnd(COLUMN)}${summary}`
+    : `${command}\n${" ".repeat(COLUMN)}${summary}`;
+};
+
+type Group = { readonly name: string; readonly title: string; readonly notes?: string };
+
+const GROUPS: readonly Group[] = [
+  { name: "change", title: "this change's record and lifecycle" },
+  {
+    name: "action",
+    title: "the actions this change may run, and the files behind them",
+    notes: `A repository action is a file in the change's checkout — <checkout>/.corvi/actions/<id>.md —
+written with --scope repository --repository <name> (or directly with your own tools); it shows
+up in 'action list'. A profile file's text comes from --from <file>, or stdin.`,
+  },
+  {
+    name: "subagent",
+    title: "persistent subagents for this change",
+    notes: `A subagent can be named by --subagent <id> wherever it is a positional. await answers
+timeout (exit 6) after five minutes, so you can check in on them and await again.
+
+To delegate work:
+
+  corvi subagent profile list
+  corvi subagent create global:reviewer --prompt "Review the plan and the diff"  # prints (message n)
+  corvi subagent send <id> "…"          # prints (message n): the turn to await
+  corvi subagent await <id> --turn <n>  # until turn n is settled (or its window is lost)
+  corvi subagent result <id> --turn <n> # the reply that answers turn n
+
+  Await the turn you sent; do not poll show/result with sleeps.
+
+A profile is one Markdown file (frontmatter: label, harness; body: the initial prompt).
+A repository profile is a file in the change's checkout — <checkout>/.corvi/subagents/<id>.md —
+written with --scope repository --repository <name> (or directly with your own tools).`,
+  },
+  {
+    name: "harness",
+    title: "the programs a pane can run, and the profiles that configure them",
+    notes: `A harness is the program a pane runs: pi, opencode or claude (Claude Code). A harness profile is
+one Markdown file describing an environment: frontmatter for it (harness, basedOnHarnessProfile,
+model, effort, enabledModels, instructions, extensions/skills/packages/mcp), the body for notes. A
+repository profile is <checkout>/.corvi/harnesses/<id>.md. Every Corvi pane starts Pi with a
+generated agent directory for its profile; 'profile show' prints what that directory will contain.
+opencode takes only the model, and claude the model and effort; claude cannot run a subagent yet.`,
+  },
+  { name: "workspace", title: "configured local and remote workspaces" },
+  {
+    name: "status",
+    title: "report this host session's agent status",
+    notes: `The session id and incarnation come from the environment (CORVI_SESSION_ID,
+CORVI_SESSION_INCARNATION); outside a Corvi host session there is nothing to report to.`,
+  },
+];
+
+const operationsIn = (group: string): readonly AnyOperation[] =>
+  OPERATIONS.filter((op) => op.cliPath[0] === group);
+
+/** The command shapes: each group's command words, as the table defines them. */
+export const COMMANDS: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
+  GROUPS.map((group) => [group.name, commandsUnder([group.name])]),
+);
+
+const groupHelp = (group: Group): string =>
+  [
+    `corvi ${group.name} — ${group.title}`,
+    "",
+    `usage: corvi ${group.name} ${operationsIn(group.name).length === 1 && operationsIn(group.name)[0]!.cliPath.length === 1 ? "[args]" : "<command> [args]"}`,
+    "",
+    ...operationsIn(group.name).map((op) => usageLine(op.cliPath.slice(1), op, "  ")),
+    ...(group.notes === undefined ? [] : ["", group.notes]),
+    "",
+  ].join("\n");
+
+export const GROUP_HELP: Readonly<Record<string, string>> = Object.fromEntries(
+  GROUPS.map((group) => [group.name, groupHelp(group)]),
+);
+
+export const USAGE = [
+  "corvi — control a change from the command line",
+  "",
+  "usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]",
+  "",
+  ...GROUPS.flatMap((group) => [
+    ...operationsIn(group.name).map((op) => usageLine(op.cliPath, op, "  ")),
+    "",
+  ]),
+  "  mcp                                 serve the agent operations as an MCP server over stdio",
+  "                                      (Corvi's harness integrations start it in every pane)",
+  "",
+  `Each group prints its own usage: ${GROUPS.map((group) => `corvi ${group.name}`).join(", ")}.`,
+  "",
+  "  --json            machine-readable output (one JSON value)",
+  "  --change <id>     the change; defaults to CORVI_CHANGE_ID, then the nearest change.json",
+  "  --server <url>    the server; defaults to CORVI_URL, the app's record, then 127.0.0.1:4000",
+  "",
+  "exit codes: 0 ok · 1 failure · 2 usage · 3 no server · 4 refused · 5 lost · 6 timeout",
+  "",
+].join("\n");
+
+/** Whether a command operates on a change, so discovery prefers the server owning that change. */
+export const needsChange = (positionals: readonly string[]): boolean =>
+  operationAt(positionals)?.operation.scope === "change";

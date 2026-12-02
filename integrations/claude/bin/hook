@@ -5,7 +5,7 @@
 # Outside a Corvi terminal (no CORVI_SESSION_ID) it exits at once, before any runtime starts, so a
 # Claude session elsewhere pays nothing for the plugin. Inside one it replaces itself with the
 # runtime that runs src/node/hook.ts — Node with type stripping where it exists, Bun otherwise,
-# resolved exactly like the `corvi` CLI's shim (apps/cli/bin/corvi). Replacing itself keeps Claude
+# resolved exactly like the `corvi` CLI's shim (apps/cli-and-mcp/bin/corvi). Replacing itself keeps Claude
 # the parent of the hook, which is how the hook finds the Claude process it reports for.
 set -eu
 

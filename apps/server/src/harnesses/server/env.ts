@@ -21,7 +21,7 @@ import {
   harnessProfileScopeRoot,
   resolveOverlayPaths,
 } from "@corvi/agents/environment-generation";
-import { isClaudeEffort } from "@corvi/agents/harness";
+import { isClaudeEffort, OPENCODE_PANE_FLAGS } from "@corvi/agents/harness";
 import { discoverSubagentProfiles, generateEnvironment } from "@corvi/agents/node";
 import { harnessProfileFieldsOf } from "@corvi/agents/subagent-profile";
 import type { SubagentRecord } from "@corvi/agents/instance";
@@ -241,7 +241,8 @@ export const withWarningsLine = (command: readonly string[], warningsLine?: stri
     : [shell(), "-c", `printf '%s\\n' ${shellWord(warningsLine)}; exec ${command.map(shellWord).join(" ")}`];
 
 /** The command a harness window runs: the profile's program, with the flags it applies — opencode
- * its model, claude its model and effort — and the warning line before it. Claude's Corvi plugin
+ * its own private server and its model, claude its model and effort — and the warning line before
+ * it. Claude's Corvi plugin
  * comes from the pane's environment (`CLAUDE_CODE_PLUGIN_DIRS`), not from a flag here. */
 export const harnessWindowCommand = (
   harnessProfile: Pick<ResolvedHarnessProfile, "harness" | "fields">,
@@ -256,9 +257,7 @@ export const harnessWindowCommand = (
           // A level claude does not accept is a warning on the profile, and is not passed.
           ...(effort === undefined || !isClaudeEffort(effort) ? [] : [`--effort ${shellWord(effort)}`]),
         ]
-      : model === undefined
-        ? []
-        : [`--model ${shellWord(model)}`];
+      : [...OPENCODE_PANE_FLAGS, ...(model === undefined ? [] : [`--model ${shellWord(model)}`])];
   return [
     ...(warningsLine === undefined ? [] : [`printf '%s\\n' ${shellWord(warningsLine)};`]),
     `exec ${harnessProfile.harness}`,

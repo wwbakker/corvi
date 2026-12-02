@@ -130,7 +130,7 @@ test("a dead session's status is not presented, and a reused id starts clean", a
 test("the corvi status CLI reports from the pty environment and fails without it", async () => {
   const { sessionId, incarnation } = await openWindow();
   const cli = Bun.spawn(
-    ["bun", "apps/cli/src/main.ts", "--json", "status", "working", "--name", "pi", "--server", url],
+    ["bun", "apps/cli-and-mcp/src/main.ts", "--json", "status", "working", "--name", "pi", "--server", url],
     {
       env: { ...process.env, CORVI_SESSION_ID: sessionId, CORVI_SESSION_INCARNATION: String(incarnation) },
       stdout: "pipe",
@@ -145,7 +145,7 @@ test("the corvi status CLI reports from the pty environment and fails without it
   expect(window?.busy).toBe(true);
 
   // No session id: a clear failure, not a silent no-op.
-  const bare = Bun.spawn(["bun", "apps/cli/src/main.ts", "status", "working", "--server", url], {
+  const bare = Bun.spawn(["bun", "apps/cli-and-mcp/src/main.ts", "status", "working", "--server", url], {
     env: { ...process.env, CORVI_SESSION_ID: "", CORVI_SESSION_INCARNATION: "" },
     stdout: "pipe",
     stderr: "pipe",

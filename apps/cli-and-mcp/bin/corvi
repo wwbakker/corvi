@@ -8,7 +8,7 @@
 # keeps winning, `start`/`stop` and all. Self-locating, through symlinks: the checkout this file
 # really lives in is the checkout whose CLI runs, so nothing is baked in at install time.
 #
-# Everything after the command name is the CLI's own (apps/cli/src/main.ts): bare `corvi`
+# Everything after the command name is the CLI's own (apps/cli-and-mcp/src/main.ts): bare `corvi`
 # prints its usage, and `corvi change`, `corvi action`, `corvi subagent` print theirs.
 set -eu
 

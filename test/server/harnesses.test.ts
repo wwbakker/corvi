@@ -625,8 +625,7 @@ test("a harness window runs its agent, with opencode's model and claude's model 
     { harness: "opencode", fields: { model: "zai/glm-5.3" } as never },
     'harness "oc": a warning',
   );
-  expect(command).toContain("exec opencode");
-  expect(command).toContain("--model 'zai/glm-5.3'");
+  expect(command).toContain("exec opencode --standalone --model 'zai/glm-5.3'");
   expect(command).toContain("a warning");
   expect(harnessWindowCommand({ harness: "claude", fields: {} as never }, undefined)).toBe("exec claude");
   expect(

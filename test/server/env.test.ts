@@ -51,8 +51,10 @@ test("the CLI shim is put in front of PATH only when no corvi already resolves",
   // A launcher-installed corvi keeps winning: the shim never shadows it.
   expect(cliAwarePath({ root: "/repo", path: "/usr/bin", corviAvailable: true })).toBeUndefined();
   expect(cliAwarePath({ root: "/repo", path: "/usr/bin", corviAvailable: false })).toBe(
-    "/repo/apps/cli/bin:/usr/bin",
+    "/repo/apps/cli-and-mcp/bin:/usr/bin",
   );
   // No PATH at all is the shim alone, with no trailing separator.
-  expect(cliAwarePath({ root: "/repo", path: undefined, corviAvailable: false })).toBe("/repo/apps/cli/bin");
+  expect(cliAwarePath({ root: "/repo", path: undefined, corviAvailable: false })).toBe(
+    "/repo/apps/cli-and-mcp/bin",
+  );
 });

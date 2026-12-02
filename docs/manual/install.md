@@ -7,6 +7,8 @@
 - Git for repositories.
 - `gh` and `az` for the GitHub and Azure DevOps integrations you use.
 - Jira needs no CLI; configure its site, account, and token in Corvi.
+- For agents in Corvi's terminals: pi 1.5 or later (its MCP support carries Corvi's tools; an older
+  pi gets a pointer to the command line instead), opencode, or Claude Code.
 
 ```sh
 bun install --frozen-lockfile
@@ -162,8 +164,8 @@ the subagent one carries the delegation recipe an orchestrating agent follows. S
 discoverable (`corvi subagent profile list` answers with what `create` accepts), and the profile
 and action files are writable from the command line: `corvi … profile write <id> --scope
 global|workspace|repository` (the scope is explicit; a repository file names its checkout with
-`--repository <name>`). An agent running in a Corvi terminal is pointed at all of this by the pi and opencode
-extensions and the Claude Code plugin — a sentence in its prompt, nothing outside Corvi.
+`--repository <name>`). An agent running in a Corvi terminal gets the same operations as tools
+(see [agent tools](#agent-tools)).
 
 The CLI talks to the running server, so with the app closed a control command fails loudly rather
 than editing files behind the server's back. It finds the server through `CORVI_URL`, then the
@@ -174,16 +176,53 @@ ambiguous (`CORVI_URL` names one) only when several servers answer and none or m
 it.
 
 This dispatch is Linux's: no `corvi` is installed on macOS at all. Inside Corvi's own terminals
-the CLI is available on both platforms — the server puts its checkout's `apps/cli/bin/corvi` shim
+the CLI is available on both platforms — the server puts its checkout's `apps/cli-and-mcp/bin/corvi` shim
 in front of every shell it starts, and it never shadows anything: where a `corvi` already resolves
 — the Linux launcher, or another checkout's shim on PATH — that one keeps winning (of several
 checkouts' shims, the one already on PATH is the one Corvi terminals use). Anywhere else it is
 `bun run cli` in the checkout. A
 pane's shell keeps the entry while its startup only prepends to PATH; a shell that replaces PATH
 outright loses it, and `corvi` then needs the checkout. `corvi start` and `corvi stop` remain the
-Linux launcher's commands. `corvi stop` stops the servers the desktop window recorded in its
+Linux launcher's commands; every other command the launcher hands to the checkout's shim. A
+launcher installed before the CLI moved to `apps/cli-and-mcp` still names the old path: run
+`bun run app:install` once to write the current one. `corvi stop` stops the servers the desktop window recorded in its
 pid-files; a dev server (`bun run dev`) records itself for discovery but has no pid-file, so stop
 it where it was started.
+
+## Agent tools
+
+An agent running in a Corvi terminal — pi, opencode or Claude Code — has the change's operations
+as tools, served by `corvi mcp`: an MCP server over stdio that the harness starts as a child
+process and that ends with it. Four tools, each with an `operation` field:
+
+- `change`: the change's record, phase and repositories.
+- `subagent`: create, send, await, read the result, open and close; its description carries the
+  delegation recipe — await the turn you sent rather than polling.
+- `action`: list the change's actions and run one.
+- `setup`: the action, subagent and harness profile files, the harnesses and the workspaces.
+
+They are the command line's operations, generated from the same table, with the same checks: a
+mistake or a refusal comes back as an error result saying what went wrong, in the tools' own
+names (`branchName`, `force: true`). An operation acts on the pane's change unless the call names
+another as `change` — the next steps `change create` answers do, since the creating session
+usually belongs to a different change.
+The extensions' own protocol (`corvi status`, `subagent next` and `turn`) stays on the command
+line and is not offered as a tool. Each call finds the server the way the CLI does, so a pane
+outlives a restarted app; with the app closed, the tools still list and a call answers that no
+server answered. A call that takes long (an `await` parks up to five minutes) sends progress to
+harnesses that ask for it.
+
+Every pane registers the server, and nothing outside Corvi sees it. Claude Code gets it from
+Corvi's plugin (`integrations/claude/.mcp.json`); opencode from the pane's
+`OPENCODE_CONFIG_CONTENT`, merged into a value you set yourself, offered directly rather than in
+opencode's code mode and with a six-minute timeout (opencode does not extend a call on progress).
+opencode 2 otherwise attaches to its shared background service, which never sees a pane's
+environment, so the opencode Corvi starts runs with `--standalone` (a private server per window);
+an `opencode` you type into a pane yourself needs that flag too to get Corvi's tools. pi gets it
+from Corvi's extension, which
+registers it with its tools declared directly to the model. pi runs MCP servers through its
+`builtin:mcp` extension, so a Corvi pane keeps that on even when the base settings or a harness
+profile exclude it, and the profile view warns that it did.
 
 ## Updates
 

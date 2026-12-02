@@ -145,7 +145,7 @@ export type EnvironmentSectionDto = typeof EnvironmentSectionSchema.Type;
 /** A value that resolves but will not do what the file says. The message is the sentence the log
  * and the pane print. */
 export const HarnessProfileWarningSchema = Schema.Struct({
-  kind: Schema.Literals(["unknown-name", "unresolved-path", "unsupported-field"]),
+  kind: Schema.Literals(["unknown-name", "unresolved-path", "kept-by-corvi", "unsupported-field"]),
   section: Schema.optional(HarnessProfileSectionName),
   name: Schema.optional(Schema.String),
   entry: Schema.optional(Schema.String),

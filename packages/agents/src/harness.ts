@@ -15,6 +15,13 @@ export const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const
 export const isClaudeEffort = (effort: string): boolean =>
   (CLAUDE_EFFORTS as readonly string[]).includes(effort);
 
+/** What every opencode Corvi starts runs with: its own private server. opencode (2.x) otherwise
+ * attaches to the user's shared background service, which was started elsewhere and so has none
+ * of the pane's environment — no `OPENCODE_CONFIG_CONTENT` (Corvi's MCP server) and no `CORVI_*`
+ * variables (the reporter and the relay) — or, with the pane's own state directory, fails to
+ * start a second service on the same port. */
+export const OPENCODE_PANE_FLAGS: readonly string[] = ["--standalone"];
+
 export type HarnessLaunch = {
   readonly command: string;
   readonly args: readonly string[];
@@ -46,6 +53,7 @@ export const launchOf = (input: HarnessInput): HarnessLaunch => {
   return {
     command: "opencode",
     args: [
+      ...OPENCODE_PANE_FLAGS,
       "--session",
       input.sessionId,
       ...(input.model === undefined ? [] : ["--model", input.model]),

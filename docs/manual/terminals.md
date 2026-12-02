@@ -184,10 +184,9 @@ bun run extension:install:opencode   # or: bun run extension:uninstall:opencode
 
 These commands install Corvi's adapters into the agents; they do not install third-party code into
 Corvi. Each install points at `integrations/<agent>/src` — its entry `index.ts` composing the
-reporter (`agent-state.ts`), the subagent relay (`turns.ts`), and the CLI guide (`cli-guide.ts`, a
-sentence about `corvi` in the agent's prompt inside a Corvi session and nowhere else) — in the shape
-that agent's loader
-resolves. pi's extension is no longer installed globally: every Corvi pane gets a generated agent
+reporter (`agent-state.ts`) and the subagent relay (`turns.ts`), and for pi the registration of
+Corvi's tools (`mcp.ts`, the `corvi mcp` server; see [agent tools](install.md#agent-tools)) — in the
+shape that agent's loader resolves. pi's extension is no longer installed globally: every Corvi pane gets a generated agent
 directory (see [harness profiles](configuration.md#harnesses-and-harness-profiles)) that adds Corvi's own extension, so
 `extension:install:pi` only removes an older `~/.pi/agent/extensions/corvi/` link. opencode
 follows the link to the entry and finds its modules at the real file, so its install is the one

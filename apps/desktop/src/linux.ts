@@ -183,16 +183,6 @@ stop() {
     [ "$FOUND" -eq 1 ] || echo "not stopping: no pid-files in $LOG_DIR — nothing was left running"
 }
 
-# The runner the CLI and the browser-mode server both use: Node with type stripping where it
-# exists, Bun otherwise. Resolved before the command dispatch, because the CLI needs it too.
-if command -v node >/dev/null 2>&1 && node --experimental-strip-types -e "process.exit(0)" >/dev/null 2>&1; then
-    RUNNER="node --experimental-strip-types"
-elif command -v bun >/dev/null 2>&1; then
-    RUNNER="bun"
-else
-    RUNNER=""
-fi
-
 case "\${1:-}" in
     stop)
         stop
@@ -202,12 +192,10 @@ case "\${1:-}" in
         ;;
     *)
         # Everything else is the CLI: change and action control over the running server. With no
-        # arguments it prints its usage, which is what bare corvi now means.
-        if [ -z "$RUNNER" ]; then
-            echo "corvi needs node (24+, with type stripping) or bun on PATH" >&2
-            exit 1
-        fi
-        exec $RUNNER "$ROOT/apps/cli/src/main.ts" "$@"
+        # arguments it prints its usage, which is what bare corvi now means. Through the
+        # checkout's own shim, which resolves its runner and its entry, so this installed file
+        # names one path in the checkout and the CLI can move inside it.
+        exec sh "$ROOT/apps/cli-and-mcp/bin/corvi" "$@"
         ;;
 esac
 
@@ -222,7 +210,16 @@ if [ -x "$ELECTRON" ] && [ -f "$APP/main.cjs" ]; then
 fi
 
 # No Electron: the browser's app mode is the fallback, and a browser window
-# cannot start or stop a server — so this launcher does both.
+# cannot start or stop a server — so this launcher does both, with Node (type stripping)
+# where it has it and Bun otherwise. Resolved only here: every other command is the CLI's
+# shim, which resolves its own runner.
+if command -v node >/dev/null 2>&1 && node --experimental-strip-types -e "process.exit(0)" >/dev/null 2>&1; then
+    RUNNER="node --experimental-strip-types"
+elif command -v bun >/dev/null 2>&1; then
+    RUNNER="bun"
+else
+    RUNNER=""
+fi
 if [ -z "$RUNNER" ]; then
     echo "the server needs node (22.6+, with type stripping) or bun on PATH — or run 'bun install' in $ROOT for the native Electron window" >&2
     exit 1

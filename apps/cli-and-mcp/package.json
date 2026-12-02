@@ -1,5 +1,5 @@
 {
-  "name": "@corvi/cli",
+  "name": "@corvi/cli-and-mcp",
   "version": "0.0.0",
   "private": true,
   "type": "module",

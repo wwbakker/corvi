@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { access, readFile, stat } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 
-import { claudePluginDirs, corviClaudePluginDir } from "@corvi/agents/node";
+import { CORVI_MCP_SERVER, claudePluginDirs, corviClaudePluginDir } from "@corvi/agents/node";
 import { HOOK_EVENTS } from "../../integrations/claude/src/agent-state.ts";
 
 /**
@@ -37,4 +37,11 @@ test("a pane names Corvi's plugin first, keeps the user's own folders, and never
   expect(claudePluginDirs(undefined, plugin)).toBe(plugin);
   expect(claudePluginDirs("", plugin)).toBe(plugin);
   expect(claudePluginDirs(`/mine${delimiter}${plugin}`, plugin)).toBe(`${plugin}${delimiter}/mine`);
+});
+
+test("the plugin carries Corvi's MCP server: corvi mcp, from the pane's own PATH", async () => {
+  const config = JSON.parse(await readFile(join(corviClaudePluginDir(), ".mcp.json"), "utf8")) as {
+    mcpServers: Record<string, { command: string; args: string[] }>;
+  };
+  expect(config.mcpServers).toEqual({ [CORVI_MCP_SERVER]: { command: "corvi", args: ["mcp"] } });
 });
