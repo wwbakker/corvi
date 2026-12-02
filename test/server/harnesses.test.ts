@@ -49,6 +49,7 @@ import {
 import { changeDir } from "../../apps/server/src/change/server/index.ts";
 import { readChange, writeChange } from "../../apps/server/src/change/server/store.ts";
 import { createInstance, readInstance, type SubagentRecord } from "@corvi/agents/node";
+import { listSubagents, showSubagent } from "../../apps/server/src/subagents/server/instances.ts";
 import { runEffect, runSh, testTempDir } from "../helpers.ts";
 
 /** These tests set the process's config and agent directories: the file that runs after this one
@@ -350,6 +351,63 @@ test("a harness key written before the vocabulary split is not a pin", async () 
   const launched = await runEffect(subagentHarnessProfileLaunch(change, read));
   if (launched.dir === undefined) throw new Error("expected an environment");
   expect((await readSettings(launched.dir))["extensions"]).toEqual([corviExtensionDir()]);
+  // The views name the profile that start ran in, not only the program, and pin nothing.
+  expect(launched.key).toBe("global:review-env");
+  const shown = await runEffect(showSubagent(change, "legacy-pin-sub"));
+  expect(shown.harnessProfileKey).toBeUndefined();
+  expect(shown.currentHarnessProfileKey).toBe("global:review-env");
+  expect(shown.currentHarnessProfileFrom).toBe("default");
+  const listed = await runEffect(listSubagents(change));
+  expect(listed.find((one) => one.id === "legacy-pin-sub")?.currentHarnessProfileKey).toBe(
+    "global:review-env",
+  );
+});
+
+test("a subagent's view names what its next start runs in and what decided it, or why it would be refused", async () => {
+  await writeChangeRecord();
+  await runEffect(writeHarnessProfileFile({ scope: "global", id: "review-env", text: reviewHarness("") }));
+  await mkdir(join(ownerDir(), "subagents"), { recursive: true });
+  await writeFile(join(ownerDir(), "subagents", "plain.md"), "---\nlabel: Plain\nharness: pi\n---\nDo it.\n");
+  const write = async (id: string, pin?: string): Promise<void> => {
+    const dir = join(changeDir(change), "subagents", id);
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, "session.json"),
+      JSON.stringify({
+        id,
+        changeId: change.id,
+        profile: "global:plain",
+        label: "Plain",
+        ...(pin === undefined ? {} : { harnessProfileKey: pin, harnessProfileFrom: "change" }),
+        harness: "pi",
+        createdBy: "user",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        log: [],
+      }),
+    );
+  };
+  await write("view-pinned", "builtin:pi-bare");
+  await write("view-unpinned");
+
+  // A pin is shown as the pin; nothing is re-decided for it.
+  const pinned = await runEffect(showSubagent(change, "view-pinned"));
+  expect(pinned.harnessProfileKey).toBe("builtin:pi-bare");
+  expect(pinned.currentHarnessProfileKey).toBeUndefined();
+  expect(pinned.currentHarnessProfileProblem).toBeUndefined();
+
+  // A selector set after creation decides the unpinned one, and the view says so.
+  const selected = await runEffect(
+    showSubagent({ ...change, subagentHarnessProfile: "global:review-env" }, "view-unpinned"),
+  );
+  expect(selected.currentHarnessProfileKey).toBe("global:review-env");
+  expect(selected.currentHarnessProfileFrom).toBe("change");
+
+  // A selector that no longer resolves: the view says why the next start will be refused.
+  const refused = await runEffect(
+    showSubagent({ ...change, subagentHarnessProfile: "global:gone" }, "view-unpinned"),
+  );
+  expect(refused.currentHarnessProfileKey).toBeUndefined();
+  expect(refused.currentHarnessProfileProblem).toContain("global:gone");
 });
 
 test("a subagent's pinned harness wins, and a pin that disappeared names itself", async () => {

@@ -170,6 +170,12 @@ linked only when the base has them. `AGENTS.override.md` is linked only while th
 instructions: it replaces the base `AGENTS.md`, so inheriting it would otherwise defeat an explicit
 `instructions:`. Corvi adds its own Pi extension unless a profile excludes `corvi`.
 
+A section covers only its own kind. `skills: { mode: none }` drops skills, but the base `AGENTS.md`
+and the base MCP servers still come along: a tool whose install wrote a section into
+`~/.pi/agent/AGENTS.md` or a server into `~/.pi/agent/mcp.json` reaches the profile through those.
+A profile that should leave them out says so with `instructions:` (an empty string clears them)
+and `mcp: { mode: none }`.
+
 Every Corvi pane gets a generated agent directory (`PI_CODING_AGENT_DIR`), regenerated on launch
 and when a profile file is saved. The resolved view beside the editor shows the chain, every
 item's effective state and origin, and any warnings; the same plan writes the directory the pane
@@ -231,7 +237,8 @@ A created subagent pins the harness profile only when someone chose one — the 
 or the change's selector. A default resolved from Settings is not pinned, so a later change there
 reaches the subagent on its next start; the program is always pinned, because it decides the
 command. **Continue** and the card's other actions reuse that choice, and the card says which
-profile runs and why.
+profile runs and why: an unpinned subagent names the profile its next start runs in, as
+`corvi subagent show` does.
 
 ## Locations and worktrees
 

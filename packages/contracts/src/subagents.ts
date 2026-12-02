@@ -216,6 +216,14 @@ export const SubagentInstanceSchema = Schema.Struct({
   harnessProfileKey: Schema.optional(Schema.String),
   /** Where the pin came from: the profile's own base, or the change's selector. */
   harnessProfileFrom: Schema.optional(Schema.Literals(["profile", "change"])),
+  /** For an instance without a pin, on the page's and the CLI's reads (the power monitor's strict
+   * read leaves these out): the harness profile its next start runs in, as the current files
+   * decide it, and what decided it — the profile's own base, the change's selector, or the
+   * settings default. */
+  currentHarnessProfileKey: Schema.optional(Schema.String),
+  currentHarnessProfileFrom: Schema.optional(Schema.Literals(["profile", "change", "default"])),
+  /** For an instance without a pin whose next start would be refused: why. */
+  currentHarnessProfileProblem: Schema.optional(Schema.String),
   harness: SubagentHarness,
   model: Schema.optional(Schema.String),
   effort: Schema.optional(Schema.String),

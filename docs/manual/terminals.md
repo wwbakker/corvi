@@ -140,7 +140,15 @@ What marks each state, per reporter: pi's `agent_start` is working and `agent_se
 (a retry or a compaction is not settled). For opencode, message activity and busy/retry are
 working, and idle is waiting; a subagent's own child session says nothing about the window. For
 Claude Code, a submitted prompt is working; a stopped turn is waiting with its answer's first
-sentence; and a permission prompt or a question is waiting with its own text — the turn is blocked
+sentence, unless it left work running in the background (a shell, a subagent, a monitor) — that
+work wakes the session again when it finishes, so the turn still reads working, with what it is
+waiting on, until a stop leaves nothing in flight. That includes an armed monitor, which may stay
+in flight for a long time. A scheduled wake-up (`/loop`, a cron) does not count: until it fires,
+the session is idle. A turn that fails (an API error) reads waiting even with work in flight,
+because Claude Code does not list that work for a failed turn; the session reads working again as
+soon as that work wakes it. A session woken without a prompt of yours fires no
+hook, so after every stop Corvi watches its transcript for the next turn, and reads working as soon
+as one starts. A permission prompt or a question is waiting with its own text — the turn is blocked
 on you and nothing is happening, so **Power down when done** may go ahead. Once you answer, the
 turn is working again: a finished (or failed) tool call or an answered question says so, and an
 approved command says so as soon as it starts — no hook fires on approval, so Corvi notices the

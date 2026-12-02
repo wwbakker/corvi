@@ -1,6 +1,8 @@
 import { test, expect } from "bun:test";
 
 import {
+  afterLastAssistant,
+  backgroundTasks,
   firstSentence,
   heartbeatMs,
   lastAssistantText,
@@ -8,9 +10,11 @@ import {
   resumedAfterPrompt,
   sessionTitle,
   shouldPublish,
+  startsTurn,
   stateAfter,
   statusArgs,
   type ReportedState,
+  type StateChange,
 } from "../src/agent-state.ts";
 
 const working: ReportedState = { seq: 10, status: "working" };
@@ -26,6 +30,62 @@ test("a session starts waiting, a prompt is working, and a stop is waiting with 
   expect(stateAfter("Stop", {}, working)).toEqual({ status: "waiting" });
   expect(stateAfter("StopFailure", { error: "rate_limit" }, working)).toEqual({ status: "waiting" });
   expect(stateAfter("SessionEnd", { reason: "exit" }, waiting)).toEqual({ status: "clear" });
+});
+
+test("a stop that left background work running is still working, and says on what", () => {
+  const shell = { id: "b1", type: "shell", status: "running", description: "Run the test suite. Then more." };
+  const agent = { id: "a2", type: "subagent", status: "pending", description: "Review the diff" };
+  expect(
+    stateAfter("Stop", { last_assistant_message: "Started the tests.", background_tasks: [shell] }, working),
+  ).toEqual({ status: "working", message: "Waiting on 1 background task: Run the test suite." });
+  expect(stateAfter("Stop", { background_tasks: [shell, agent] }, working)).toEqual({
+    status: "working",
+    message: "Waiting on 2 background tasks: Run the test suite.",
+  });
+  // Nothing in flight, or only scheduled wake-ups: the turn is done.
+  const done: StateChange = { status: "waiting", message: "All done." };
+  const input = { last_assistant_message: "All done." };
+  expect(stateAfter("Stop", { ...input, background_tasks: [] }, working)).toEqual(done);
+  expect(
+    stateAfter(
+      "Stop",
+      { ...input, background_tasks: [], session_crons: [{ id: "c1", schedule: "*/5 * * * *" }] },
+      working,
+    ),
+  ).toEqual(done);
+  // An entry of an unknown shape still counts: in flight is what the field means.
+  expect(backgroundTasks({ background_tasks: [{}] })).toEqual([{ type: "task", description: "" }]);
+  expect(backgroundTasks({ background_tasks: "none" })).toEqual([]);
+});
+
+test("a new turn in the transcript is a user entry that opens a turn, not a local command's output", () => {
+  const line = (entry: unknown): string => `${JSON.stringify(entry)}\n`;
+  const notification = line({
+    type: "user",
+    message: { role: "user", content: "<task-notification>…</task-notification>" },
+    turnOrigin: "task_notification",
+    turnPosition: { promptIndex: 2, turnIndex: 3 },
+  });
+  const command = line({
+    type: "user",
+    message: { role: "user", content: "<command-name>/config</command-name>" },
+  });
+  const housekeeping = line({ type: "attachment", attachment: { type: "hook_success" } });
+  expect(startsTurn(notification)).toBe(true);
+  expect(startsTurn(housekeeping + command)).toBe(false);
+  expect(startsTurn(`${housekeeping}{ half a li`)).toBe(false);
+  expect(startsTurn("")).toBe(false);
+
+  const answer = line({ type: "assistant", message: { content: [{ type: "text", text: "Done." }] } });
+  const text = answer + housekeeping + answer + housekeeping;
+  expect(afterLastAssistant(text)).toBe(answer.length * 2 + housekeeping.length);
+  expect(afterLastAssistant(housekeeping)).toBeUndefined();
+  // A byte offset, not a character one: the reporter seeks the file with it.
+  const accented = line({
+    type: "assistant",
+    message: { content: [{ type: "text", text: "Klaar — één." }] },
+  });
+  expect(afterLastAssistant(accented + housekeeping)).toBe(Buffer.byteLength(accented));
 });
 
 test("a permission prompt blocks on you, and a tool call that finishes is working again", () => {
