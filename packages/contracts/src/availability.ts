@@ -10,8 +10,23 @@
 import { Schema } from "effect";
 
 /** Why a remote workspace is not reachable. Fixed, server-authored kinds — never a raw remote
- * error body, a credential, or a URL that carries one. */
+ * error body, a credential, or a URL that carries one.
+ *
+ * The transport kinds are separate because each names a different fix: a name that does not
+ * resolve is DNS, an address that refuses is nothing published there, and one that never answers
+ * is a machine that is off or asleep. A reader that showed all three the same way would send the
+ * user looking in the wrong place. */
 export const RemoteAvailabilityReasonSchema = Schema.Union([
+  /** The remote's name did not resolve: a wrong `remote.url`, or the tailnet's DNS is not answering. */
+  Schema.TaggedStruct("notFound", { message: Schema.String }),
+  /** The address answered "nothing is listening here": the remote is not serving that port, e.g.
+   * its `tailscale serve` mapping is gone. */
+  Schema.TaggedStruct("refused", { message: Schema.String }),
+  /** The connection was not answered within the health check's bound: the machine is off, asleep,
+   * or off the tailnet. */
+  Schema.TaggedStruct("unanswered", { message: Schema.String }),
+  /** The remote answered (with a status that is not a healthy stream), or failed in a way none of
+   * the kinds above names. */
   Schema.TaggedStruct("unreachable", { message: Schema.String }),
   Schema.TaggedStruct("authentication", { message: Schema.String }),
   Schema.TaggedStruct("configuration", { message: Schema.String }),

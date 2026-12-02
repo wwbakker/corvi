@@ -328,6 +328,30 @@ are retired, and a request or a save still holding the old capability is refused
 changed target rather than reaching the new one. Each target has its own cache, so the same change
 id on two targets is two different changes.
 
+#### What the reason means
+
+The banner's sentence is the diagnosis, and which sentence it is tells you where to look. The health
+check opens `<remote.url>/api/events` with the workspace's token, so the reachability it tests is
+available from any machine on the tailnet — without a token, which is why `401` here is the good
+answer:
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' https://other-machine.tailnet.ts.net/api/events
+```
+
+| What it says, or what `curl` answers | What happened | Where to look |
+| --- | --- | --- |
+| `the remote's address did not resolve` | The tailnet has never heard of that name: a wrong `remote.url`, or this machine is not using MagicDNS. | The url, and `tailscale status` on both machines. |
+| `the remote refused the connection; nothing is serving at its address` (curl: refuses, `000`) | The machine is on the tailnet and answered, but nothing is published on 443 there — its `tailscale serve` mapping is gone. | On the remote: **Settings → Remote → Publish to Tailscale**, or `tailscale serve status` and `tailscale serve --bg <port>`; see [remote access](install.md#remote-access). |
+| `the remote did not answer within the health check bound` (curl: hangs) | Silence: the machine is off, asleep, or off the tailnet. | The machine itself; `tailscale status` says whether it is online. |
+| `the remote event stream answered 502` (curl: `502`) | 443 is published and serving, but the Corvi server behind it is not listening — the app is not running there, or remote access is off. | Start Corvi on the remote; its Settings → Remote shows whether the listener bound. |
+| `the remote refused this device token` (curl: `401`) | Something is serving. With a token, the remote does not accept it: it was revoked, or the remote was re-paired. | The remote's **Settings → Remote → Devices**, then re-pair this workspace. |
+| `the remote stopped sending events` | The stream opened and then went quiet past the stall bound. | The remote's network, then the remote itself. |
+
+Two of these are the same publication seen from both sides, and are worth reading together: a
+published server whose app is closed answers 502, while a server nobody published refuses the
+connection. Neither is Corvi guessing — each is what the socket or the proxy said.
+
 The workspace switcher filters changes and available features. **All work** is a filter, not a
 workspace. With no configured workspace, Corvi supplies a default. Changes without a recorded
 workspace belong to the first workspace. A direct link can still open a change outside the

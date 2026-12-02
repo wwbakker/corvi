@@ -7,11 +7,12 @@
  */
 import { type RawData, WebSocket } from "ws";
 
+import { connectFailure } from "../../capabilities/network.ts";
 import { runtimeConfig } from "../../capabilities/runtime.ts";
 import { frameOf, type Server, type ServerWebSocket } from "../../capabilities/serve.ts";
+import { REDIRECT_STATUSES, parseHttpUrl } from "../../capabilities/url.ts";
 import type { RemoteObservation } from "../../remote-events/model.ts";
 import type { GatewayTimeouts } from "./timeouts.ts";
-import { REDIRECT_STATUSES, parseHttpUrl } from "../../capabilities/url.ts";
 
 /** A remote workspace's target: where it lives and the token this client presents there. */
 export type RemoteTarget = { readonly baseUrl: string; readonly token?: string };
@@ -133,6 +134,20 @@ export type ProxyResult = {
 const isParkedRead = (rest: string): boolean =>
   /^api\/changes\/[^/]+\/subagents\/(?:await|[^/]+\/next)$/.test(rest);
 
+/** What the page reads when a proxied call never reached the remote: the gateway is the page's
+ * only door to it, so this sentence is the whole diagnosis. The socket names the remedy, and a
+ * failure it does not name stays generic rather than guessing. */
+const failureText = (error: unknown): string => {
+  switch (connectFailure(error)) {
+    case "refused":
+      return "the remote refused the connection; nothing is serving at its address";
+    case "notFound":
+      return "the remote's address did not resolve";
+    case "other":
+      return "the remote server could not be reached";
+  }
+};
+
 export const proxyRequest = async (
   req: Request,
   target: RemoteTarget,
@@ -172,10 +187,11 @@ export const proxyRequest = async (
     // A client that hung up is not a gateway failure: let the abort travel out.
     if (req.signal.aborted) throw error;
     return {
-      response: new Response(
-        timedOut ? "the remote read did not answer in time" : "the remote server could not be reached",
-        { status: timedOut ? 504 : 502 },
-      ),
+      // The body is what the page shows for this call, so it says what the socket said: a read
+      // that ran out of time, an address with nothing serving at it, or an unexplained failure.
+      response: new Response(timedOut ? "the remote read did not answer in time" : failureText(error), {
+        status: timedOut ? 504 : 502,
+      }),
       transportFailure: true,
       authentication: false,
     };

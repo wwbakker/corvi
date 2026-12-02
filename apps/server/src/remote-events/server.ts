@@ -25,6 +25,7 @@ import type {
 } from "@corvi/contracts/availability";
 import { NotFoundError } from "@corvi/contracts/errors";
 import { announceAvailability, announceFromSource } from "../capabilities/bus.ts";
+import { connectFailure } from "../capabilities/network.ts";
 import { runtimeConfig } from "../capabilities/runtime.ts";
 import { REDIRECT_STATUSES, parseHttpUrl } from "../capabilities/url.ts";
 import {
@@ -82,6 +83,9 @@ const backoffMs = (attempt: number): number => Math.min(30_000, 500 * 2 ** attem
 
 /** Fixed, sanitized explanations. Never a raw remote error body, a token, or a credential-bearing
  * URL: the kind and this sentence are all a page needs. */
+const notFound = (message: string): RemoteAvailabilityReasonDto => ({ _tag: "notFound", message });
+const refused = (message: string): RemoteAvailabilityReasonDto => ({ _tag: "refused", message });
+const unanswered = (message: string): RemoteAvailabilityReasonDto => ({ _tag: "unanswered", message });
 const unreachable = (message: string): RemoteAvailabilityReasonDto => ({ _tag: "unreachable", message });
 const authentication = (message: string): RemoteAvailabilityReasonDto => ({
   _tag: "authentication",
@@ -91,13 +95,15 @@ const configuration = (message: string): RemoteAvailabilityReasonDto => ({ _tag:
 const stalled = (message: string): RemoteAvailabilityReasonDto => ({ _tag: "stalled", message });
 
 const MESSAGES = {
-  unreachable: "the remote server could not be reached",
+  notFound: "the remote's address did not resolve",
+  connectionRefused: "the remote refused the connection; nothing is serving at its address",
   timedOut: "the remote did not answer within the health check bound",
+  unreachable: "the remote server could not be reached",
   authentication: "the remote refused this device token",
   configuration: "the remote workspace's url is not http or https",
   notAnEventStream: "the remote did not answer with an event stream",
   redirected: "the remote event stream redirected; configure the final address",
-  refused: (status: number): string => `the remote event stream answered ${status}`,
+  answered: (status: number): string => `the remote event stream answered ${status}`,
   noFirstSignal: "the remote sent nothing after answering",
   stalled: "the remote stopped sending events",
   closed: "the remote closed the event stream",
@@ -290,10 +296,19 @@ const attemptOnce = async (owner: Owner, entry: Entry): Promise<Outcome> => {
         // Never let a configured remote point the fan-in at another origin.
         redirect: "manual",
       });
-    } catch {
+    } catch (error) {
       if (outer.aborted) return { kind: "aborted" };
-      if (timedOut) return { kind: "failure", reason: unreachable(MESSAGES.timedOut), healthy: false };
-      return { kind: "failure", reason: unreachable(MESSAGES.unreachable), healthy: false };
+      if (timedOut) return { kind: "failure", reason: unanswered(MESSAGES.timedOut), healthy: false };
+      // The socket names the remedy: a name that does not resolve, an address with nothing behind
+      // it, or anything else we will not guess at.
+      switch (connectFailure(error)) {
+        case "refused":
+          return { kind: "failure", reason: refused(MESSAGES.connectionRefused), healthy: false };
+        case "notFound":
+          return { kind: "failure", reason: notFound(MESSAGES.notFound), healthy: false };
+        case "other":
+          return { kind: "failure", reason: unreachable(MESSAGES.unreachable), healthy: false };
+      }
     } finally {
       clearTimeout(connectTimer);
     }
@@ -305,7 +320,7 @@ const attemptOnce = async (owner: Owner, entry: Entry): Promise<Outcome> => {
     // classify the timeout rather than falling through to a generic unreachable.
     if (timedOut) {
       void response.body?.cancel().catch(() => undefined);
-      return { kind: "failure", reason: unreachable(MESSAGES.timedOut), healthy: false };
+      return { kind: "failure", reason: unanswered(MESSAGES.timedOut), healthy: false };
     }
     if (REDIRECT_STATUSES.has(response.status)) {
       void response.body?.cancel().catch(() => undefined);
@@ -317,7 +332,7 @@ const attemptOnce = async (owner: Owner, entry: Entry): Promise<Outcome> => {
     }
     if (!response.ok || response.body === null) {
       void response.body?.cancel().catch(() => undefined);
-      return { kind: "failure", reason: unreachable(MESSAGES.refused(response.status)), healthy: false };
+      return { kind: "failure", reason: unreachable(MESSAGES.answered(response.status)), healthy: false };
     }
     if (!(response.headers.get("content-type") ?? "").toLowerCase().includes("text/event-stream")) {
       void response.body?.cancel().catch(() => undefined);
