@@ -30,6 +30,8 @@ let upstreamSockets: number;
 /** A TCP server that accepts and never completes an HTTP/WebSocket handshake, for the bound. */
 let hangServer: ReturnType<typeof createRawServer>;
 let hangPort: number;
+/** A port nothing is listening on, for the refusal. */
+let gonePort: number;
 /** What the gateway observed about a source's transport, in order. */
 let observations: [string, string][];
 
@@ -61,6 +63,13 @@ beforeAll(async () => {
   hangServer = createRawServer(() => undefined);
   await new Promise<void>((resolve) => hangServer.listen(0, "127.0.0.1", () => resolve()));
   hangPort = (hangServer.address() as AddressInfo).port;
+
+  // A port that was open and now is not: what a remote whose `tailscale serve` mapping is gone
+  // looks like from here — the address answers "nothing is listening".
+  const closed = createRawServer(() => undefined);
+  await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", () => resolve()));
+  gonePort = (closed.address() as AddressInfo).port;
+  await new Promise<void>((resolve) => closed.close(() => resolve()));
 
   // A server that records being fetched: a redirect the gateway refused must never reach it.
   redirectTarget = createServer((_req, res) => {
@@ -180,6 +189,11 @@ beforeAll(async () => {
         name: "Hang",
         remote: { url: `http://127.0.0.1:${hangPort}`, workspace: "w", token: "hang-token" },
       },
+      {
+        id: "gone",
+        name: "Gone",
+        remote: { url: `http://127.0.0.1:${gonePort}`, workspace: "w", token: "gone-token" },
+      },
       { id: "local", name: "Local" },
       { id: "bad", name: "Bad", remote: { url: "ftp://host", workspace: "w", token: "t" } },
     ],
@@ -285,6 +299,24 @@ test("a transport failure asks the availability owner for a recheck, never a ver
       const response = await fetch(localUrl("remote/hang/api/changes"));
       expect(response.status).toBe(504);
       expect(observations).toContainEqual(["hang", "unreachable"]);
+    },
+  );
+});
+
+test("a refused connection says so, rather than only 'could not be reached'", async () => {
+  await withRuntime(
+    {
+      gatewayTimeouts: shortTimeouts,
+      remoteAvailabilityObserve: (source, observation) => observations.push([source, observation]),
+    },
+    async () => {
+      const response = await fetch(localUrl("remote/gone/api/changes"));
+      expect(response.status).toBe(502);
+      // The page shows this body for the call: it must name the socket's answer, not just the mood.
+      expect(await response.text()).toBe(
+        "the remote refused the connection; nothing is serving at its address",
+      );
+      expect(observations).toContainEqual(["gone", "unreachable"]);
     },
   );
 });

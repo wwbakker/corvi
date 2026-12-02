@@ -158,7 +158,11 @@ the workspace is reachable; silence past a bound means it is not. The bounded ch
 to the response headers, a time to the stream's first byte, and a maximum silence between bytes —
 never a total-duration timeout on a healthy stream. The owner publishes one snapshot per change
 (`@corvi/contracts/availability`): `checking`, `available`, or `unavailable` with a fixed reason
-(`unreachable`, `authentication`, `configuration`, `stalled`). A random per-target `generation`
+(`notFound`, `refused`, `unanswered`, `unreachable`, `authentication`, `configuration`,
+`stalled`). The three transport reasons are separate because each names a different remedy — a
+name that does not resolve is DNS, an address that refuses is nothing published there, one that
+never answers is a machine that is off — and `capabilities/network.ts` reads the socket code out
+of the failure `fetch` wraps it in. A random per-target `generation`
 changes whenever `url`, `workspace` or `token` changes (never derived from the credential), and a
 per-target `revision` plus a random per-process `instance` order snapshots. A consumer establishes
 the instance from an authoritative read (a fresh page, or the snapshot it fetches after

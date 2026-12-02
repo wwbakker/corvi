@@ -40,6 +40,8 @@ type Step =
   | { readonly kind: "stream" }
   | { readonly kind: "status"; readonly status: number; readonly contentType?: string }
   | { readonly kind: "hang" }
+  /** The connect rejects as `fetch` does for a socket failure. */
+  | { readonly kind: "throw"; readonly error: Error }
   /** The connect promise settles only when the test resolves it; the signal is ignored. */
   | { readonly kind: "deferred" };
 
@@ -86,6 +88,7 @@ const scriptedTransport = (steps: () => Step, options: { cooperative?: boolean }
   const transport: RemoteFetch = (_url, init) => {
     calls += 1;
     const step = steps();
+    if (step.kind === "throw") return Promise.reject(step.error);
     if (step.kind === "status") {
       return Promise.resolve(
         new Response("no", {
@@ -362,7 +365,7 @@ test("a late result for a replaced target neither publishes nor announces", asyn
   }
 });
 
-test("a connect that never answers is bounded and classified unreachable", async () => {
+test("a connect that never answers is bounded and classified unanswered", async () => {
   const script = scriptedTransport(always({ kind: "hang" }));
   writeTestWorkspaces([remoteWorkspace("remote-client", "http://remote.test")]);
   const owner = newOwner({ transport: script.transport });
@@ -370,9 +373,51 @@ test("a connect that never answers is bounded and classified unreachable", async
   await until(async () => statusOf(owner.snapshot()), "unavailable", 2000);
   expect(entryOf(owner.snapshot())!.status).toEqual({
     _tag: "unavailable",
-    reason: { _tag: "unreachable", message: "the remote did not answer within the health check bound" },
+    reason: { _tag: "unanswered", message: "the remote did not answer within the health check bound" },
   });
   expect(script.gaveUp()).toBe(1);
+});
+
+/** What `fetch` rejects with when the address answered "nothing is listening": the message is
+ * opaque, and the socket code is one cause down. */
+const fetchFailed = (cause: { readonly message: string; readonly code?: string }): Error =>
+  Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error(cause.message), cause) });
+
+test("a refused connection is classified refused, not as a generic unreachable", async () => {
+  const script = scriptedTransport(
+    always({ kind: "throw", error: fetchFailed({ message: "connect ECONNREFUSED", code: "ECONNREFUSED" }) }),
+  );
+  writeTestWorkspaces([remoteWorkspace("remote-client", "https://remote.test")]);
+  const owner = newOwner({ transport: script.transport });
+  await runEffect(owner.reconcile());
+  await until(async () => statusOf(owner.snapshot()), "unavailable", 2000);
+  expect(entryOf(owner.snapshot())!.status).toEqual({
+    _tag: "unavailable",
+    reason: {
+      _tag: "refused",
+      message: "the remote refused the connection; nothing is serving at its address",
+    },
+  });
+});
+
+test("a name that does not resolve is classified notFound", async () => {
+  // Happy eyeballs: several addresses tried, the codes only on the members of the aggregate.
+  const aggregate = Object.assign(
+    new AggregateError([
+      Object.assign(new Error("getaddrinfo ENOTFOUND remote.test"), { code: "ENOTFOUND" }),
+    ]),
+  );
+  const script = scriptedTransport(
+    always({ kind: "throw", error: new TypeError("fetch failed", { cause: aggregate }) }),
+  );
+  writeTestWorkspaces([remoteWorkspace("remote-client", "https://remote.test")]);
+  const owner = newOwner({ transport: script.transport });
+  await runEffect(owner.reconcile());
+  await until(async () => statusOf(owner.snapshot()), "unavailable", 2000);
+  expect(entryOf(owner.snapshot())!.status).toEqual({
+    _tag: "unavailable",
+    reason: { _tag: "notFound", message: "the remote's address did not resolve" },
+  });
 });
 
 test("a connect that answers just after its deadline is still classified as a timeout", async () => {
@@ -387,7 +432,7 @@ test("a connect that answers just after its deadline is still classified as a ti
   await until(async () => statusOf(owner.snapshot()), "unavailable", 2000, STEP);
   expect(entryOf(owner.snapshot())!.status).toEqual({
     _tag: "unavailable",
-    reason: { _tag: "unreachable", message: "the remote did not answer within the health check bound" },
+    reason: { _tag: "unanswered", message: "the remote did not answer within the health check bound" },
   });
 });
 

@@ -115,6 +115,10 @@ it paired and last authenticated, and **Revoke**. Revoking ends that device's ac
 request and invalidates any outstanding pairing code. A device token grants full access as you, so
 revoke a lost device promptly.
 
+If another Corvi shows this machine's workspace as **Unavailable**, the reason it prints names the
+step that went wrong — nothing published, nothing listening behind it, asleep, or a token refused.
+[What the reason means](configuration.md#what-the-reason-means) is the checklist.
+
 ## The command line
 
 The launcher is also the CLI. `corvi start` opens the app window (what bare `corvi` used to do);
