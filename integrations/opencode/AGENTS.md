@@ -10,10 +10,11 @@ symlinks the entry file into opencode's plugin directory (`scripts/extension.ts`
 mechanics). The plugin is the current `{ id, server }` module form; opencode's core-v2
 `{ id, setup }` surface cannot be a reporter (no event subscription).
 
-- `./cli-guide`: the CLI guide — the compact `corvi` pointer the system prompt gets behind the
-  pane gate (`CORVI_CHANGE_ID`), so nothing appears outside Corvi. Its text is deliberately
-  duplicated in `integrations/pi/src/cli-guide.ts` (the two extensions import nothing from each other) and pinned
-  equal by `test/server/cliGuide.test.ts`.
+Corvi's tools are not this plugin's: opencode gets them from the `corvi mcp` server that every
+pane's `OPENCODE_CONFIG_CONTENT` names (`@corvi/agents/node`'s `opencodeConfigContent`). The
+reporter's `firstSentence` is pinned equal to pi's and Claude's by
+`test/server/reporterProtocol.test.ts`.
+
 - `src/relay-core.ts`: the relay loop the turn relay runs (`src/turns.ts` keeps only the harness
   wiring) — the CLI protocol parsing, reconnect with exponential backoff and jitter, the log gate and
   the abortable waits. Byte-for-byte the same file as `integrations/pi/src/relay-core.ts`, pinned
@@ -28,14 +29,13 @@ mechanics). The plugin is the current `{ id, server }` module form; opencode's c
 Corvi's reader for the protocol (`@corvi/agents/presenter`), the vocabulary itself (stated in
 docs/manual/terminals.md), or pi's reporter (`integrations/pi`). The two reporters import
 nothing from each other: each is loaded by its agent outside Corvi's module graph, so what they
-have in common (`relay-core.ts`, `cli-guide.ts`, `node/log.ts`) is copied and pinned equal rather
+have in common (`relay-core.ts`, `node/log.ts`, `firstSentence`) is copied and pinned equal rather
 than shared.
 
 ## Public entrypoints
 
 - `@corvi/opencode/agent-state`: the plugin module opencode loads (default export) and its pure
   helpers (`firstSentence`, `trackAnswer`).
-- `@corvi/opencode/cli-guide`: the guide module and its pure half (`guideText`, `applyGuide`).
 
 ## Dependencies
 

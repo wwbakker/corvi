@@ -2,8 +2,9 @@
 
 ## Owns
 
-Claude Code's agent-state reporter and CLI guide, as a Claude Code plugin: `.claude-plugin/
-plugin.json`, `hooks/hooks.json`, the hook shim `bin/hook`, and the TypeScript behind it. It runs
+Claude Code's agent-state reporter and Corvi's MCP server registration, as a Claude Code plugin:
+`.claude-plugin/plugin.json`, `hooks/hooks.json`, `.mcp.json` (Corvi's tools: `corvi mcp`, from the
+pane's `PATH`), the hook shim `bin/hook`, and the TypeScript behind it. It runs
 inside Claude Code, not inside Corvi. Nothing is installed: every Corvi pane names this folder in
 `CLAUDE_CODE_PLUGIN_DIRS` (the server's pane environment, `apps/server/src/terminals/server/
 windows.ts`, through `@corvi/agents/node`'s `claudePluginDirs`), which Claude Code loads like a
@@ -13,8 +14,7 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
 
 - `src/node/hook.ts` (run by `bin/hook <HookEvent>` for every subscribed event): turns the event
   into the state it implies (`src/agent-state.ts`'s `stateAfter`), writes it to the session's state
-  file under its lock, starts the reporter when none is running, and on `SessionStart` prints the
-  CLI guide as `additionalContext`. On `Stop` and `SessionStart` it reads the transcript's tail
+  file under its lock, and starts the reporter when none is running. On `Stop` and `SessionStart` it reads the transcript's tail
   for the session's title (and for the answer when the input has none). It never publishes and
   never fails Claude: errors go to the Corvi log.
 - `src/node/reporter.ts`: one detached process per Claude process — the only publisher, so states
@@ -34,8 +34,8 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
   still a reporter.
 - `src/node/processes.ts`: `ps` lookups — the hook's owner (its nearest ancestor that is not a
   shell or wrapper), Claude's children, a pid's command line.
-- `./cli-guide`: the CLI guide text, deliberately duplicated in `integrations/pi` and
-  `integrations/opencode` and pinned equal by `test/server/cliGuide.test.ts` (as is `firstSentence`).
+- `firstSentence` is deliberately duplicated in `integrations/pi` and `integrations/opencode` and
+  pinned equal by `test/server/reporterProtocol.test.ts`.
 - `./node/log`: the extension log sink, duplicated likewise and pinned by
   `test/server/integrationLog.test.ts`.
 
@@ -66,7 +66,6 @@ Claude Code cannot be a subagent yet, and the server refuses one.
 - `@corvi/claude/agent-state`: the pure event semantics and publish decisions (`stateAfter`,
   `numbered`, `shouldPublish`, `resumedAfterPrompt`, `statusArgs`, `firstSentence`,
   `lastAssistantText`, `sessionTitle`).
-- `@corvi/claude/cli-guide`: `guideText`, `sessionStartOutput`.
 - `@corvi/claude/node/state`: the reporter's files.
 - `bin/hook`: what `hooks/hooks.json` runs; it exits at once outside a Corvi terminal and otherwise
   runs `src/node/hook.ts` with Node (type stripping) or Bun, like the `corvi` CLI's shim.
@@ -82,4 +81,4 @@ enums, namespaces or parameter properties, and `.ts` import extensions.
 `bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test` (`test/server/claudeHook.test.ts`
 runs the real hook and reporter under a stand-in Claude — order, title, an approved prompt, hooks
 at once; `test/server/claudePlugin.test.ts` pins the
-plugin's files to the events the reporter knows).
+plugin's files to the events the reporter knows, and its MCP server to `corvi mcp`).

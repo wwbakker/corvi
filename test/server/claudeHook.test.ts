@@ -2,7 +2,6 @@ import { afterAll, expect, test } from "bun:test";
 import { appendFile, chmod, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { guideText } from "../../integrations/claude/src/cli-guide.ts";
 import { testTempDir, until, waitFor } from "../helpers.ts";
 
 /**
@@ -132,9 +131,8 @@ test("a session's states are published in order, with its answer and title, then
     await run.step(index);
     expect(await publishedAfter(run.published, index + 1)).toEqual(expected.slice(0, index + 1));
   }
-  expect(JSON.parse((await readFile(join(run.dir, "stdout"), "utf8")).trim())).toEqual({
-    hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: guideText("PROJ-9") },
-  });
+  // The hook prints nothing: Corvi's guidance comes with its MCP tools, not as session context.
+  expect((await readFile(join(run.dir, "stdout"), "utf8")).trim()).toBe("");
 
   // Claude ends without a SessionEnd (a crash): the reporter clears the status and its files.
   await run.exit();

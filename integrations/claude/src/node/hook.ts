@@ -1,8 +1,8 @@
 /**
  * The one command every hook in `hooks/hooks.json` runs (through `bin/hook`): it turns a Claude
  * Code hook event into the state the event implies, writes it for the session's reporter, makes
- * sure that reporter is running, and — on `SessionStart` — prints the CLI guide as additional
- * context.
+ * sure that reporter is running. (Corvi's tools and their guidance come from the plugin's MCP
+ * server, `.mcp.json`, not from a hook.)
  *
  * It must never get in Claude's way: it only reads and writes small files, starts the reporter
  * detached, and exits 0 whatever happens. Its own failures go to the Corvi log, not the pane.
@@ -27,7 +27,6 @@ import {
   type HookEvent,
   type StateChange,
 } from "../agent-state.ts";
-import { sessionStartOutput } from "../cli-guide.ts";
 import { logLine } from "./log.ts";
 import { hookOwner } from "./processes.ts";
 import { reporterDir, reporterFiles, reporterRunning, updateState } from "./state.ts";
@@ -141,11 +140,6 @@ const main = async (): Promise<void> => {
     { keepName: event !== "SessionStart" && event !== "SessionEnd" },
   );
   if (!reporterRunning(files.pid)) startReporter(sessionId, claudePid);
-
-  if (event === "SessionStart") {
-    const output = sessionStartOutput(process.env);
-    if (output !== undefined) process.stdout.write(`${output}\n`);
-  }
 };
 
 main().catch((error: unknown) => {
