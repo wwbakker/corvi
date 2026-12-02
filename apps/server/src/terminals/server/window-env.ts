@@ -2,7 +2,13 @@
  * Pure and lightweight helpers for host windows: shell/id/path formatting, host-session
  * environment construction, presenter option maps, and closed-pane tombstones.
  */
-import { CLAUDE_PLUGIN_DIRS_ENV, claudePluginDirs } from "@corvi/agents/node";
+import {
+  CLAUDE_PLUGIN_DIRS_ENV,
+  OPENCODE_CONFIG_CONTENT_ENV,
+  claudePluginDirs,
+  corviMcpEnvironment,
+  opencodeConfigContent,
+} from "@corvi/agents/node";
 import { randomBytes } from "node:crypto";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,6 +46,9 @@ export const changeEnv = (changeId: string, dir: string): Record<string, string>
   child[CLAUDE_PLUGIN_DIRS_ENV] = claudePluginDirs(child[CLAUDE_PLUGIN_DIRS_ENV]);
   const cli = cliBinDir();
   child.PATH = child.PATH === undefined ? cli : `${cli}:${child.PATH}`;
+  // Corvi's MCP server (`corvi mcp`), for any `opencode` started in this pane.
+  const opencode = opencodeConfigContent(child[OPENCODE_CONFIG_CONTENT_ENV], corviMcpEnvironment(child));
+  if (opencode !== undefined) child[OPENCODE_CONFIG_CONTENT_ENV] = opencode;
   return child;
 };
 

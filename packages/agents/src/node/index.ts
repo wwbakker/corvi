@@ -153,6 +153,12 @@ export const discoverHarnessProfiles = (roots: HarnessProfileRoots): Effect.Effe
 export * from "./instance.ts";
 export { CLAUDE_PLUGIN_DIRS_ENV, claudePluginDirs, corviClaudePluginDir } from "./claudePlugin.ts";
 export {
+  CORVI_MCP_SERVER,
+  OPENCODE_CONFIG_CONTENT_ENV,
+  corviMcpEnvironment,
+  opencodeConfigContent,
+} from "./opencodeConfig.ts";
+export {
   baseAgentDir,
   corviExtensionDir,
   generateEnvironment,

@@ -35,7 +35,9 @@ import {
 const warningDto = (warning: HarnessProfileWarning): HarnessProfileWarningDto => ({
   kind: warning.kind,
   message: warning.message,
-  ...(warning.kind === "unknown-name" ? { section: warning.section, name: warning.name } : {}),
+  ...(warning.kind === "unknown-name" || warning.kind === "kept-by-corvi"
+    ? { section: warning.section, name: warning.name }
+    : {}),
   ...(warning.kind === "unresolved-path" ? { section: warning.section, entry: warning.entry } : {}),
   ...(warning.kind === "unsupported-field" ? { field: warning.field } : {}),
 });

@@ -160,6 +160,17 @@ export const builtinEntryOf = (
   return name.startsWith("builtin:") ? { name, excluded: prefix === "-" || prefix === "!" } : undefined;
 };
 
+/** pi's built-in MCP extension: it runs Corvi's own tools (`corvi mcp`, registered by Corvi's
+ * extension), so a Corvi pane keeps it on whatever the base or the profile says. */
+export const CORVI_REQUIRED_BUILTIN = "builtin:mcp";
+
+const keptByCorvi = (): HarnessProfileWarning => ({
+  kind: "kept-by-corvi",
+  section: "extensions",
+  name: CORVI_REQUIRED_BUILTIN,
+  message: `${CORVI_REQUIRED_BUILTIN} stays on in Corvi: it serves Corvi's own tools (corvi mcp)`,
+});
+
 export const planExtensions = (
   profile: ResolvedHarnessProfile,
   base: EnvironmentBase,
@@ -180,7 +191,7 @@ export const planExtensions = (
   const includeBuiltins = builtinOf(section.include).filter(
     (entry) => !builtinOf(section.exclude).includes(entry),
   );
-  const excludeBuiltins = builtinOf(section.exclude);
+  const excludeBuiltins = builtinOf(section.exclude).filter((entry) => entry !== CORVI_REQUIRED_BUILTIN);
   const includes = classifyEntries(
     "extensions",
     baseEntries(section.include),
@@ -205,9 +216,14 @@ export const planExtensions = (
   const inherited = baseResourceEntries(base.settings, "extensions").map((entry) =>
     absoluteResourcePath(entry, base.paths),
   );
-  const inheritedBuiltins = inherited
+  const inheritedBuiltinEntries = inherited
     .map((entry) => builtinEntryOf(entry))
     .filter((entry): entry is { readonly name: string; readonly excluded: boolean } => entry !== undefined);
+  const inheritedBuiltins = inheritedBuiltinEntries.filter((entry) => entry.name !== CORVI_REQUIRED_BUILTIN);
+  // Turned off by the base settings or the profile: kept on, said so, and re-enabled explicitly.
+  const requiredExcluded =
+    builtinOf(section.exclude).includes(CORVI_REQUIRED_BUILTIN) ||
+    inheritedBuiltinEntries.some((entry) => entry.name === CORVI_REQUIRED_BUILTIN && entry.excluded);
   const inheritedOthers = inherited.filter((entry) => builtinEntryOf(entry) === undefined);
 
   const includedItems = new Set(
@@ -250,6 +266,7 @@ export const planExtensions = (
   // entry. A profile include after a base exclusion re-enables it.
   for (const builtin of includeBuiltins) entries.push(`+${builtin}`);
   for (const builtin of excludeBuiltins) entries.push(`-${builtin}`);
+  if (requiredExcluded) entries.push(`+${CORVI_REQUIRED_BUILTIN}`);
   if (mode === "all") {
     for (const item of excludedItems) entries.push(`-${normalizePath(item.path)}`);
     for (const path of excludePaths) if (path !== corviPath) entries.push(`-${path}`);
@@ -291,6 +308,14 @@ export const planExtensions = (
   for (const entry of inheritedBuiltins) rememberBuiltin(entry.name, entry.excluded);
   for (const builtin of includeBuiltins) rememberBuiltin(builtin, false);
   for (const builtin of excludeBuiltins) rememberBuiltin(builtin, true);
+  if (requiredExcluded) {
+    builtinStates.set(CORVI_REQUIRED_BUILTIN, {
+      name: CORVI_REQUIRED_BUILTIN,
+      state: "included",
+      origin: "added-by-corvi",
+      location: "builtin",
+    });
+  }
   items.push(...[...builtinStates.values()].sort((left, right) => left.name.localeCompare(right.name)));
   items.push({
     name: CORVI_EXTENSION_NAME,
@@ -304,7 +329,11 @@ export const planExtensions = (
   return {
     entries: dedupe(entries),
     items,
-    warnings: dedupeWarnings([...includes.warnings, ...excludes.warnings]),
+    warnings: dedupeWarnings([
+      ...includes.warnings,
+      ...excludes.warnings,
+      ...(requiredExcluded ? [keptByCorvi()] : []),
+    ]),
   };
 };
 

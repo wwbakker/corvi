@@ -119,6 +119,8 @@ export const warningKey = (warning: HarnessProfileWarning): string => {
       return `unknown:${warning.section}:${warning.name}`;
     case "unresolved-path":
       return `path:${warning.section}:${warning.entry}`;
+    case "kept-by-corvi":
+      return `kept:${warning.section}:${warning.name}`;
     case "unsupported-field":
       return `unsupported:${warning.field}`;
   }

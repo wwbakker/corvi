@@ -141,6 +141,14 @@ export type HarnessProfileWarning =
       readonly message: string;
     }
   | {
+      /** An entry that would turn off something working in Corvi needs (pi's `builtin:mcp`, which
+       * serves Corvi's own tools): it is kept on, and the profile is told. */
+      readonly kind: "kept-by-corvi";
+      readonly section: HarnessProfileSectionName;
+      readonly name: string;
+      readonly message: string;
+    }
+  | {
       /** A field only `pi` acts on, set on an opencode or claude profile. */
       readonly kind: "unsupported-field";
       readonly field: UnsupportedHarnessProfileField;

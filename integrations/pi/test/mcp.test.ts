@@ -1,0 +1,45 @@
+import { expect, test } from "bun:test";
+
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+import { MCP_SERVER, MCP_TIMEOUT_SECONDS, mcpRegistration, registerMcp } from "../src/mcp.ts";
+
+/**
+ * Corvi's MCP server in pi: registered by the extension inside a Corvi pane (so a profile's MCP
+ * section cannot drop it), declared directly to the model, started with the pane's Corvi
+ * variables, and absent outside Corvi.
+ */
+test("inside a Corvi pane the extension registers corvi mcp, direct, with the pane's variables", () => {
+  const registered: [string, unknown][] = [];
+  const pi = { registerMcpServer: (name: string, config: unknown) => registered.push([name, config]) };
+  const env = { CORVI_CHANGE_ID: "PROJ-1", CORVI_LOG: "/state/log", XDG_STATE_HOME: "/state", HOME: "/h" };
+  expect(registerMcp(pi as unknown as ExtensionAPI, env)).toBe(true);
+  expect(registered).toEqual([
+    [
+      MCP_SERVER,
+      {
+        command: "corvi",
+        args: ["mcp"],
+        env: { CORVI_CHANGE_ID: "PROJ-1", CORVI_LOG: "/state/log", XDG_STATE_HOME: "/state" },
+        exposure: "direct",
+        timeout: MCP_TIMEOUT_SECONDS,
+        description: "Corvi change PROJ-1: its record, subagents, actions and configuration",
+      },
+    ],
+  ]);
+  // Past the five minutes an await may park.
+  expect(MCP_TIMEOUT_SECONDS).toBeGreaterThan(300);
+});
+
+test("outside a Corvi pane nothing is registered", () => {
+  const registered: unknown[] = [];
+  const pi = { registerMcpServer: (...args: unknown[]) => registered.push(args) };
+  expect(registerMcp(pi as unknown as ExtensionAPI, {})).toBe(true);
+  expect(registerMcp(pi as unknown as ExtensionAPI, { CORVI_CHANGE_ID: "" })).toBe(true);
+  expect(registered).toEqual([]);
+  expect(mcpRegistration({})).toBeUndefined();
+});
+
+test("a pi without registerMcpServer says so, so the extension can fall back", () => {
+  expect(registerMcp({} as ExtensionAPI, { CORVI_CHANGE_ID: "PROJ-1" })).toBe(false);
+});
