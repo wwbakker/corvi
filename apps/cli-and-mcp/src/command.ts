@@ -17,6 +17,7 @@ import {
   type AnyOperation,
   type ParameterName,
   type ParameterSpec,
+  type Surface,
 } from "./operations/index.ts";
 
 /** Flags every command takes, read by the entrypoint rather than by an operation. */
@@ -42,6 +43,21 @@ export const cliNames =
   (op: AnyOperation): ParameterName =>
   (key) =>
     isPositional(op, key) ? `<${kebab(key)}>` : `--${kebab(key)}`;
+
+/** The CLI as a surface: how its messages and next steps name operations and parameters. */
+export const CLI_SURFACE: Surface = {
+  command: (op) => op.cliPath.join(" "),
+  names: cliNames,
+  change: "--change <id>",
+  enabled: (key) => `--${kebab(key)}`,
+  invocation: (op, params) => {
+    const positionals = (op.cli?.positionals ?? []).filter((key) => key in params).map((key) => params[key]!);
+    const flags = Object.entries(params)
+      .filter(([key]) => !isPositional(op, key))
+      .map(([key, value]) => `--${kebab(key)} ${value}`);
+    return ["corvi", ...op.cliPath, ...positionals, ...flags].join(" ");
+  },
+};
 
 // --- The command tree --------------------------------------------------------------------------
 
@@ -176,7 +192,9 @@ export const commandFor = (args: ParsedArgs): Command => {
     if (key in raw) continue;
     const spec = specs.get(key)!;
     if (spec.type === "array") {
-      raw[key] = remaining.splice(0).filter((word) => word !== "");
+      // Every word, an empty one included: the schema refuses an empty id rather than an
+      // `await ""` quietly becoming an await on every subagent.
+      raw[key] = remaining.splice(0);
       break;
     }
     const word = remaining.shift();

@@ -193,10 +193,14 @@ export const subagentAwait = operation({
     }),
   }),
   cli: { positionals: ["ids"], aliases: { subagent: "ids" } },
-  check: (params, name) =>
-    params.turn !== undefined && ((params.ids ?? []).length !== 1 || params.all === true)
+  check: (params, name) => {
+    if (params.all === true && params.any === true) {
+      return `subagent await takes ${name("all")} or ${name("any")}, not both`;
+    }
+    return params.turn !== undefined && ((params.ids ?? []).length !== 1 || params.all === true)
       ? `subagent await ${name("turn")} waits for one named subagent`
-      : undefined,
+      : undefined;
+  },
   run: async (context, params) => {
     const result = await context.client.subagents.await(inChange(context), {
       ids: params.ids ?? [],

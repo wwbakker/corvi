@@ -30,6 +30,8 @@ export type OperationContext = {
   readonly env: Readonly<Record<string, string | undefined>>;
   /** The caller's working directory: relative paths resolve against it. */
   readonly cwd: string;
+  /** How the caller's surface spells things, for what an operation tells the caller. */
+  readonly surface: Surface;
 };
 
 /** How an operation reads on a command line, beyond `--flag value` for each parameter. */
@@ -45,6 +47,23 @@ export type CliShape = {
 
 /** How a surface spells a parameter in a message, from its schema key (`branchName`). */
 export type ParameterName = (key: string) => string;
+
+/** How a surface — the CLI, or the MCP tools — spells what an operation's messages refer to, so
+ * a message names what the caller can type: `--branch-name` on the CLI, `branchName` in a tool
+ * call. Each surface defines its one value beside its grammar. */
+export type Surface = {
+  /** An operation, as the caller names it: `change repository add`, `change repository.add`. */
+  readonly command: (op: AnyOperation) => string;
+  /** An operation's parameters. */
+  readonly names: (op: AnyOperation) => ParameterName;
+  /** The way to name the change an operation acts on: `--change <id>`, `change`. */
+  readonly change: string;
+  /** A boolean parameter turned on: `--force`, `force: true`. */
+  readonly enabled: (key: string) => string;
+  /** A call of an operation, for a next step to take: string parameters by key, `change` for
+   * the change to act on. */
+  readonly invocation: (op: AnyOperation, params: Readonly<Record<string, string>>) => string;
+};
 
 /** A finished operation: the machine value (`--json`, an MCP tool's structured content), the
  * human summary, and the exit code it ends with. A refusal or failure is not an outcome: it is

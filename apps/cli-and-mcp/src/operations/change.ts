@@ -49,7 +49,7 @@ export const changeCreate = operation({
     }),
   }),
   cli: { positionals: ["id"] },
-  run: async ({ client }, params) => {
+  run: async ({ client, surface }, params) => {
     const created = await client.changes.create({
       id: params.id,
       title: params.title,
@@ -61,8 +61,9 @@ export const changeCreate = operation({
     const id = created.change.id;
     const next = [
       `write ${dir}/PLAN.md — the change's plan document`,
-      `corvi change repository add <path> --change ${id}`,
-      `corvi change phase Implementation --change ${id}`,
+      // Named with the new change: the creating caller usually belongs to another one.
+      surface.invocation(changeRepositoryAdd, { path: "<path>", change: id }),
+      surface.invocation(changePhase, { phase: "Implementation", change: id }),
     ];
     return done(
       { ...created, next },
@@ -119,7 +120,7 @@ export const changeCancel = operation({
     const cancelled = await context.client.changes
       .cancel(id, params.force ? { force: true } : undefined)
       .catch((error: unknown) => {
-        throw forceRefusal(error) ?? error;
+        throw forceRefusal(error, context.surface) ?? error;
       });
     return done(cancelled, `cancelled ${id}`);
   },
@@ -182,7 +183,7 @@ const setRepositories = async (
   const result = await context.client.changes
     .setRepositories(id, { checkouts: [...specs], force })
     .catch((error: unknown) => {
-      throw forceRefusal(error) ?? error;
+      throw forceRefusal(error, context.surface) ?? error;
     });
   const failures = result.provision.filter((entry) => !entry.ok);
   return done(

@@ -62,7 +62,8 @@ export const harnessList = operation({
   cliPath: ["harness", "list"],
   audience: { agent: "setup" },
   summary: "the programs (pi, opencode, claude) and their built-in profiles",
-  scope: "change",
+  // The same for every change: it reads neither the change nor the server's configuration.
+  scope: "global",
   parameters: NoParameters,
   run: async () =>
     done(

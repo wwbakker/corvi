@@ -24,6 +24,7 @@ import {
   type Io,
 } from "../../apps/cli-and-mcp/src/main.ts";
 import { parseArgs } from "../../apps/cli-and-mcp/src/args.ts";
+import { CLI_SURFACE } from "../../apps/cli-and-mcp/src/command.ts";
 import { EXIT } from "../../apps/cli-and-mcp/src/errors.ts";
 import {
   changeIdFromDirectory,
@@ -450,21 +451,26 @@ test("a 409 is rewritten only when it carries a force question", () => {
         status: 409,
         message: "written by a newer version of Corvi — upgrade to edit it",
       }),
+      CLI_SURFACE,
     ),
   ).toBeUndefined();
   expect(
-    forceRefusal(new ClientError({ status: 409, message: "Conflict", body: { needsForce: [] } })),
+    forceRefusal(
+      new ClientError({ status: 409, message: "Conflict", body: { needsForce: [] } }),
+      CLI_SURFACE,
+    ),
   ).toBeUndefined();
 
   // A genuine force question names the checkouts and says `--force`; add can ask too.
   const refusal = forceRefusal(
     new ClientError({ status: 409, message: "Conflict", body: { needsForce: ["repo-two", "repo-three"] } }),
+    CLI_SURFACE,
   );
   expect(refusal?.exitCode).toBe(EXIT.refused);
   expect(refusal?.message).toContain("repo-two, repo-three");
   expect(refusal?.message).toContain("--force");
   // A non-409 is not a force question either.
-  expect(forceRefusal(new ClientError({ status: 500, message: "boom" }))).toBeUndefined();
+  expect(forceRefusal(new ClientError({ status: 500, message: "boom" }), CLI_SURFACE)).toBeUndefined();
 });
 
 test("a force question says what would be discarded and how to go ahead", () => {
@@ -477,12 +483,15 @@ test("a force question says what would be discarded and how to go ahead", () => 
         reasons: [{ repository: "easy-bill-misc", text: "untracked files: tests/__pycache__/" }],
       },
     }),
+    CLI_SURFACE,
   );
   expect(refusal?.exitCode).toBe(EXIT.refused);
   expect(refusal?.message).toBe(
     "easy-bill-misc: untracked files: tests/__pycache__/ — rerun with --force to discard it",
   );
-  expect(forceRefusal(new ClientError({ status: 400, message: "already cancelled" }))).toBeUndefined();
+  expect(
+    forceRefusal(new ClientError({ status: 400, message: "already cancelled" }), CLI_SURFACE),
+  ).toBeUndefined();
 });
 
 test("change create validates before discovery: usage 2 beats an unreachable server, 3 is no server", async () => {
@@ -1903,4 +1912,48 @@ test("the shim is `corvi` end to end: dispatch, usage, and the exit contract", a
   const typo = Bun.spawnSync([shim, "subagent", "profile", "wat"], { stdout: "pipe", stderr: "pipe" });
   expect(typo.exitCode).toBe(2);
   expect(typo.stderr.toString()).toContain("unknown command: subagent profile");
+});
+
+test("a global flag without its value, flags on a bare group, and corvi mcp with arguments are usage", async () => {
+  const cases: readonly [readonly string[], string][] = [
+    // Without the check these fell back to the pane's change, discovery, or stdin unseen.
+    [["change", "show", "--change"], "--change needs the change's id"],
+    [["change", "show", "--server"], "--server needs the server's URL"],
+    [
+      ["action", "profile", "write", "x", "--scope", "global", "--from"],
+      "--from needs the path of the file to read",
+    ],
+    // A bare group with flags is a command missing its words, not a request for help.
+    [["change", "--force"], "change needs a command"],
+    [["subagent", "profile", "--scope", "global"], "subagent profile needs a command"],
+    [["status", "--name", "claude"], "status needs <status>"],
+    [["mcp", "extra"], "mcp takes no arguments or flags"],
+    [["--json", "mcp"], "mcp takes no arguments or flags"],
+  ];
+  for (const [argv, message] of cases) {
+    const result = capture();
+    const code = await run(argv, result.io, { env: { CORVI_CHANGE_ID: CHANGE_ID } });
+    expect({ argv, code, err: result.err.join("") }).toEqual({
+      argv,
+      code: EXIT.usage,
+      err: expect.stringContaining(message),
+    });
+  }
+  // A bare group alone, or with --json, is still its usage.
+  const help = capture();
+  expect(await run(["change", "--json"], help.io, { env: {} })).toBe(EXIT.ok);
+  expect(help.out.join("")).toContain("corvi change");
+});
+
+test("subagent await refuses all with any, and an empty id, before any server is asked", async () => {
+  const both = capture();
+  expect(
+    await run(["subagent", "await", "a", "--all", "--any"], both.io, { env: { CORVI_CHANGE_ID: CHANGE_ID } }),
+  ).toBe(EXIT.usage);
+  expect(both.err.join("")).toContain("subagent await takes --all or --any, not both");
+  const empty = capture();
+  expect(await run(["subagent", "await", ""], empty.io, { env: { CORVI_CHANGE_ID: CHANGE_ID } })).toBe(
+    EXIT.usage,
+  );
+  expect(empty.err.join("")).toContain("subagent await needs <ids>");
 });

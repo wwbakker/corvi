@@ -36,13 +36,15 @@ type Harness = {
   readonly initialize: () => Promise<Message>;
   readonly call: (name: string, args: Record<string, unknown>) => Promise<ToolAnswer>;
   readonly nextId: () => number;
+  /** Everything received so far. */
+  readonly received: () => readonly Message[];
 };
 
 /** A harness's side of the conversation: send requests, collect what comes back. */
-const connect = (env: Record<string, string | undefined>): Harness => {
+const connect = (env: Record<string, string | undefined>, cwd: string = resolve(".")): Harness => {
   // Through the shim, as a harness starts it: Node with type stripping where it has it.
-  const proc = Bun.spawn(["sh", "apps/cli-and-mcp/bin/corvi", "mcp"], {
-    cwd: resolve("."),
+  const proc = Bun.spawn(["sh", resolve("apps/cli-and-mcp/bin/corvi"), "mcp"], {
+    cwd,
     env,
     stdin: "pipe",
     stdout: "pipe",
@@ -96,23 +98,38 @@ const connect = (env: Record<string, string | undefined>): Harness => {
     send({ method: "notifications/initialized" });
     return answer;
   };
-  type ToolAnswer = {
-    isError?: boolean;
-    content: { text: string }[];
-    structuredContent?: { value: unknown };
-  };
   const call = async (name: string, args: Record<string, unknown>): Promise<ToolAnswer> =>
     (await request("tools/call", { name, arguments: args })).result as ToolAnswer;
-  return { proc, send, until, request, initialize, call, nextId: () => nextId++ };
+  return {
+    proc,
+    send,
+    until,
+    request,
+    initialize,
+    call,
+    nextId: () => nextId++,
+    received: () => [...received],
+  };
 };
 
 /** The pane's environment: the change and the isolated state root, and no server URL, so each
- * call finds the server through its instance record. */
+ * call finds the server through its instance record. The development port is one nothing
+ * listens on, so a developer's own server is never found instead. */
 const paneEnv = (extra: Record<string, string> = {}): Record<string, string | undefined> => {
-  const env = serverEnv(tmp, { CORVI_CHANGE_ID: CHANGE_ID, ...extra });
+  const env = serverEnv(tmp, { CORVI_CHANGE_ID: CHANGE_ID, CORVI_PORT: "1", ...extra });
   delete env.CORVI_URL;
-  delete env.CORVI_PORT;
   return env;
+};
+
+/** The isolated server, started by whichever test first needs it, so each test runs alone. */
+const ensureServer = async (): Promise<void> => {
+  if (server === undefined) ({ server } = await startTestServer(tmp, { cwd: resolve("."), stderr: "pipe" }));
+};
+
+/** End a harness's session: stdin closes, and the process must exit. */
+const disconnect = async (client: Harness): Promise<number> => {
+  void client.proc.stdin.end();
+  return client.proc.exited;
 };
 
 beforeAll(async () => {
@@ -180,11 +197,15 @@ afterAll(async () => {
 });
 
 test("initialize and tools/list answer with no server running: four tools, the change named", async () => {
-  const client = connect(paneEnv());
+  // A state root no server has written to: nothing to find, whatever the other tests started.
+  const client = connect(paneEnv({ XDG_STATE_HOME: join(tmp, "no-server-state") }));
   try {
-    const init = await client.initialize();
-    expect(String(init.result?.instructions)).toContain(`Corvi change ${CHANGE_ID}`);
-    const listed = await client.request("tools/list");
+    // Sent at once, as a harness does on spawn: the tools are registered before the first read.
+    const listId = client.nextId();
+    const init = client.initialize();
+    client.send({ id: listId, method: "tools/list", params: {} });
+    expect(String((await init).result?.instructions)).toContain(`Corvi change ${CHANGE_ID}`);
+    const listed = await client.until((message) => message.id === listId);
     const tools = (listed.result?.tools ?? []) as {
       name: string;
       description: string;
@@ -212,13 +233,12 @@ test("initialize and tools/list answer with no server running: four tools, the c
     expect(answer.isError).toBe(true);
     expect(answer.content[0]!.text).toContain("no Corvi server answered");
   } finally {
-    client.proc.stdin.end();
-    await client.proc.exited;
+    await disconnect(client);
   }
 });
 
 test("a call round-trips through the server, and a restarted server is found again", async () => {
-  ({ server } = await startTestServer(tmp, { cwd: resolve("."), stderr: "pipe" }));
+  await ensureServer();
   const client = connect(paneEnv());
   try {
     await client.initialize();
@@ -234,12 +254,46 @@ test("a call round-trips through the server, and a restarted server is found aga
     expect(listed.isError).toBe(false);
     expect(listed.content[0]!.text).toContain(SUBAGENT_ID);
   } finally {
-    client.proc.stdin.end();
-    await client.proc.exited;
+    await disconnect(client);
+  }
+});
+
+test("a call can name another change, and messages use the tools' own names", async () => {
+  await ensureServer();
+  // A pane of some other change, as the session that created this one would be.
+  const client = connect(paneEnv({ CORVI_CHANGE_ID: "ELSEWHERE-1" }));
+  try {
+    await client.initialize();
+    const shown = await client.call("change", { operation: "show", change: CHANGE_ID });
+    expect(shown.isError).toBe(false);
+    expect((shown.structuredContent?.value as { id: string }).id).toBe(CHANGE_ID);
+    const listed = await client.call("subagent", { operation: "list", change: CHANGE_ID });
+    expect(listed.content[0]!.text).toContain(SUBAGENT_ID);
+
+    const global = await client.call("setup", { operation: "workspace.list", change: CHANGE_ID });
+    expect(global.isError).toBe(true);
+    expect(global.content[0]!.text).toContain("setup workspace.list does not take change");
+
+    const missing = await client.call("setup", { operation: "action.profile.write", scope: "global" });
+    expect(missing.content[0]!.text).toContain("setup action.profile.write needs id:");
+  } finally {
+    await disconnect(client);
+  }
+
+  // No change at all: no pane's, and a directory inside none.
+  const unplaced = connect(paneEnv({ CORVI_CHANGE_ID: "" }), tmp);
+  try {
+    await unplaced.initialize();
+    const answer = await unplaced.call("action", { operation: "list" });
+    expect(answer.isError).toBe(true);
+    expect(answer.content[0]!.text).toContain("no change given — pass change (the change's id)");
+  } finally {
+    await disconnect(unplaced);
   }
 });
 
 test("mistakes and refusals are error results naming what went wrong", async () => {
+  await ensureServer();
   const client = connect(paneEnv());
   try {
     await client.initialize();
@@ -263,35 +317,44 @@ test("mistakes and refusals are error results naming what went wrong", async () 
     const result = await client.call("subagent", { operation: "result", id: SUBAGENT_ID, turn: null });
     expect(result.isError).toBe(false);
   } finally {
-    client.proc.stdin.end();
-    await client.proc.exited;
+    await disconnect(client);
   }
 });
 
 test("a long call sends progress, a cancelled one stops, and stdin closing ends the process", async () => {
+  await ensureServer();
   // The parked subagent is never ready, so the await runs until it is cancelled.
   const client = connect(paneEnv({ CORVI_MCP_PROGRESS_MS: "200" }));
-  await client.initialize();
-  const id = client.nextId();
-  client.send({
-    id,
-    method: "tools/call",
-    params: {
-      name: "subagent",
-      arguments: { operation: "await", ids: ["parked-1"] },
-      _meta: { progressToken: "await-1" },
-    },
-  });
-  const progress = await client.until(
-    (message) => message.method === "notifications/progress" && message.params?.progressToken === "await-1",
-  );
-  expect(progress.params?.progress).toBeGreaterThan(0);
+  let exited = false;
+  try {
+    await client.initialize();
+    const id = client.nextId();
+    client.send({
+      id,
+      method: "tools/call",
+      params: {
+        name: "subagent",
+        arguments: { operation: "await", ids: ["parked-1"] },
+        _meta: { progressToken: "await-1" },
+      },
+    });
+    const isProgress = (message: Message): boolean =>
+      message.method === "notifications/progress" && message.params?.progressToken === "await-1";
+    const progress = await client.until(isProgress);
+    expect(progress.params?.progress).toBeGreaterThan(0);
 
-  client.send({ method: "notifications/cancelled", params: { requestId: id, reason: "test" } });
-  // The server keeps serving after the cancel.
-  const after = await client.call("change", { operation: "show" });
-  expect(after.isError).toBe(false);
+    client.send({ method: "notifications/cancelled", params: { requestId: id, reason: "test" } });
+    // The server keeps serving after the cancel...
+    const after = await client.call("change", { operation: "show" });
+    expect(after.isError).toBe(false);
+    // ...and the cancelled call is over: no progress for it after several intervals.
+    const before = client.received().filter(isProgress).length;
+    await Bun.sleep(1_000);
+    expect(client.received().filter(isProgress).length).toBe(before);
 
-  client.proc.stdin.end();
-  expect(await client.proc.exited).toBe(0);
+    exited = true;
+    expect(await disconnect(client)).toBe(0);
+  } finally {
+    if (!exited) await disconnect(client);
+  }
 });

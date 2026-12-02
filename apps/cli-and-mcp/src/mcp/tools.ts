@@ -22,6 +22,7 @@ import {
   prepare,
   type AnyOperation,
   type ParameterSpec,
+  type Surface,
   type ToolGroup,
 } from "../operations/index.ts";
 
@@ -55,7 +56,7 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (changeId: string | undefined) 
       changeId === undefined
         ? "The Corvi change this pane works on: its record, phase and repositories."
         : `The Corvi change this pane works on (${changeId}): its record, phase and repositories.`,
-      "Operations act on this change unless they say otherwise.",
+      "Operations act on this change unless given another's id as change.",
     ].join(" "),
   subagent: () =>
     [
@@ -79,6 +80,31 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (changeId: string | undefined) 
 const operationKey = (group: ToolGroup, op: AnyOperation): string =>
   op.name.startsWith(`${group}.`) ? op.name.slice(group.length + 1) : op.name;
 
+/** The tool an operation is offered in; none for the integrations' own operations. */
+const toolOf = (op: AnyOperation): ToolGroup | undefined =>
+  op.audience === "integration" ? undefined : op.audience.agent;
+
+/** The MCP tools as a surface: an operation is its tool and the `operation` value, a parameter
+ * its property, and a next step a tool call with its arguments. */
+export const MCP_SURFACE: Surface = {
+  command: (op) => {
+    const tool = toolOf(op);
+    return tool === undefined ? op.name : `${tool} ${operationKey(tool, op)}`;
+  },
+  names: () => (key) => key,
+  change: "change (the change's id)",
+  enabled: (key) => `${key}: true`,
+  invocation: (op, params) => {
+    const tool = toolOf(op);
+    return tool === undefined
+      ? `corvi ${op.cliPath.join(" ")}`
+      : `${tool} ${JSON.stringify({ operation: operationKey(tool, op), ...params })}`;
+  },
+};
+
+/** The property every tool with a change-scoped operation takes: the change to act on. */
+const CHANGE_PROPERTY = "change";
+
 /** One property of a group's schema: the parameter's own schema, described with every
  * operation that takes it. */
 const mergeProperty = (
@@ -99,10 +125,14 @@ const mergeProperty = (
     descriptions.size === 1
       ? `${first.spec.description} (${names})`
       : uses.map((use) => `${operationKey(group, use.op)}: ${use.spec.description}`).join("; ");
-  // Values that differ between operations (a closed set in one, open in another) are left open.
-  const { description: _description, enum: values, ...schema } = first.spec.jsonSchema;
-  const sameValues = uses.every((use) => use.spec.values?.join("|") === first.spec.values?.join("|"));
-  return { ...schema, ...(sameValues && values !== undefined ? { enum: values } : {}), description };
+  // A constraint the operations do not all share (a closed set of values in one, a minimum
+  // length in another) is left out: the chosen operation's own schema applies it on the call.
+  const shared = Object.entries(first.spec.jsonSchema).filter(
+    ([keyword, value]) =>
+      keyword !== "description" &&
+      uses.every((use) => JSON.stringify(use.spec.jsonSchema[keyword]) === JSON.stringify(value)),
+  );
+  return { ...Object.fromEntries(shared), description };
 };
 
 /** One operation's line in its tool's description: its name, the parameters it requires, and
@@ -127,6 +157,20 @@ export const toolDefinitions = (changeId: string | undefined): readonly ToolDefi
       }
     }
     const operations = new Map(ops.map((op) => [operationKey(group, op), op]));
+    if (byKey.has(CHANGE_PROPERTY)) throw new Error(`tool ${group}: a parameter is named ${CHANGE_PROPERTY}`);
+    const changeProperty: Readonly<Record<string, Readonly<Record<string, unknown>>>> = ops.some(
+      (op) => op.scope === "change",
+    )
+      ? {
+          [CHANGE_PROPERTY]: {
+            type: "string",
+            description:
+              changeId === undefined
+                ? "the change to act on, by id (default: the change of the working directory)"
+                : `the change to act on, by id (default: this pane's change, ${changeId})`,
+          },
+        }
+      : {};
     return {
       name: group,
       description: [
@@ -144,6 +188,7 @@ export const toolDefinitions = (changeId: string | undefined): readonly ToolDefi
             description: "which operation to run; the description lists each one",
           },
           ...Object.fromEntries([...byKey].map(([key, uses]) => [key, mergeProperty(group, uses)])),
+          ...changeProperty,
         },
         required: ["operation"],
       },
@@ -169,28 +214,40 @@ export const callTool = async (
   context: CallContext,
 ): Promise<ToolResult> => {
   const fields = (typeof payload === "object" && payload !== null ? payload : {}) as Record<string, unknown>;
-  const { operation: name, ...raw } = fields;
+  const { operation: name, [CHANGE_PROPERTY]: change, ...raw } = fields;
   const op = typeof name === "string" ? definition.operations.get(name) : undefined;
   if (op === undefined) {
     return failure(
       `${definition.name} needs operation: one of ${[...definition.operations.keys()].join(", ")}`,
     );
   }
-  const command = `${definition.name} ${String(name)}`;
-  const taken = new Set(parameterSpecs(op).map((spec) => spec.key));
-  const foreign = Object.keys(raw).filter(
-    (key) => !taken.has(key) && raw[key] !== undefined && raw[key] !== null,
+  const command = MCP_SURFACE.command(op);
+  const given = Object.fromEntries(
+    // An absent optional field may arrive as null from a client that fills every property.
+    Object.entries(raw).filter(([, value]) => value !== null && value !== undefined),
   );
+  const taken = new Set(parameterSpecs(op).map((spec) => spec.key));
+  const changeGiven = change !== null && change !== undefined;
+  if (changeGiven && (op.scope !== "change" || typeof change !== "string" || change === "")) {
+    return failure(
+      op.scope !== "change"
+        ? `${command} does not take ${CHANGE_PROPERTY}: it acts on no one change`
+        : `${command} needs ${MCP_SURFACE.change}`,
+    );
+  }
+  const foreign = Object.keys(given).filter((key) => !taken.has(key));
   if (foreign.length > 0) {
     return failure(
       `${command} does not take ${foreign.join(", ")}${taken.size === 0 ? "" : ` (it takes ${[...taken].join(", ")})`}`,
     );
   }
-  // An absent optional field may arrive as null from a client that fills every property.
-  const given = Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== null));
   try {
-    const params = prepare(op, given, (key) => key);
-    const changeId = await resolveChangeId({ env: context.env.CORVI_CHANGE_ID, cwd: context.cwd });
+    const params = prepare(op, given, MCP_SURFACE);
+    const changeId = await resolveChangeId({
+      flag: changeGiven ? (change as string) : undefined,
+      env: context.env.CORVI_CHANGE_ID,
+      cwd: context.cwd,
+    });
     const candidates = await serverCandidates({ envUrl: context.env.CORVI_URL, env: context.env });
     const server = await resolveServer({
       candidates,
@@ -200,7 +257,16 @@ export const callTool = async (
     const signal = context.signal;
     const client = makeCorviClient({
       baseUrl: server.url,
-      ...(signal === undefined ? {} : { fetch: (input, init) => fetch(input, { ...init, signal }) }),
+      ...(signal === undefined
+        ? {}
+        : {
+            // Cancelled by the harness, or by the client's own signal: whichever comes first.
+            fetch: (input, init) =>
+              fetch(input, {
+                ...init,
+                signal: init?.signal == null ? signal : AbortSignal.any([init.signal, signal]),
+              }),
+          }),
     });
     const outcome = await perform(
       op,
@@ -209,6 +275,7 @@ export const callTool = async (
         changeId: changeId === undefined ? undefined : ChangeId.make(changeId),
         env: context.env,
         cwd: context.cwd,
+        surface: MCP_SURFACE,
       },
       params,
     );

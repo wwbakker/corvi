@@ -7,10 +7,11 @@
  * server, so a harness starts even while Corvi is restarting; each call then finds the server the
  * way the CLI does (`./tools.ts`), so a server restarted on another port is found again.
  */
-import { Context, Effect, Layer, PlatformError, Schedule, Sink, Stdio, Stream } from "effect";
+import { Cause, Context, Effect, Exit, Layer, PlatformError, Schedule, Sink, Stdio, Stream } from "effect";
 import { McpProtocol, McpSchema, McpServer } from "effect/ai";
 
 import { resolveChangeId } from "../change-context.ts";
+import { EXIT } from "../errors.ts";
 import {
   callTool,
   serverInstructions,
@@ -23,7 +24,10 @@ import {
  * timeout (60 s), which a progress notification resets, so `subagent await` can run its five
  * minutes. `CORVI_MCP_PROGRESS_MS` overrides it, as `CORVI_SUBAGENT_POLL_MS` does the await's
  * horizon. */
-const progressEveryMs = (env: CallContext["env"]): number => Number(env.CORVI_MCP_PROGRESS_MS) || 20_000;
+const progressEveryMs = (env: CallContext["env"]): number => {
+  const configured = Number(env.CORVI_MCP_PROGRESS_MS);
+  return Number.isFinite(configured) && configured > 0 ? configured : 20_000;
+};
 
 /** The MCP protocol versions served: every one the harnesses may negotiate. */
 const PROTOCOLS = [
@@ -112,7 +116,8 @@ const registerTool = (
     });
   });
 
-/** Serve until stdin closes. */
+/** Serve until stdin closes: exit 0 then. A server that fails to start or stops on an error
+ * says why on stderr, which the harness logs, and exits 1. */
 export const runMcpServer = async (options: {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly cwd: string;
@@ -124,19 +129,18 @@ export const runMcpServer = async (options: {
       discard: true,
     }),
   );
-  const serverLayer = registrations.pipe(
-    Layer.provideMerge(
-      McpServer.layerStdio({
-        name: "corvi",
-        version: "1.0.0",
-        instructions: serverInstructions(changeId),
-        protocols: PROTOCOLS,
-      }),
-    ),
-    Layer.provide(nodeStdio()),
-  );
-  await Effect.runPromise(Layer.launch(serverLayer) as Effect.Effect<never, unknown, never>).catch(
-    () => undefined,
-  );
-  return 0;
+  // The tools are registered before the server reads its first request (`registrations`), so a
+  // harness that sends `tools/list` at once sees all four.
+  const serverLayer = McpServer.layerStdio({
+    name: "corvi",
+    version: "1.0.0",
+    instructions: serverInstructions(changeId),
+    protocols: PROTOCOLS,
+    registrations,
+  }).pipe(Layer.provide(nodeStdio()));
+  const exit = await Effect.runPromiseExit(Layer.launch(serverLayer) as Effect.Effect<never, unknown, never>);
+  // stdin closing ends the server by interrupting it: the normal way out.
+  if (Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause)) return EXIT.ok;
+  process.stderr.write(`corvi mcp stopped: ${Cause.pretty(exit.cause)}\n`);
+  return EXIT.failure;
 };

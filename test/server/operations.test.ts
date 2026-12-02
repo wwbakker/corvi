@@ -5,8 +5,9 @@
  */
 import { expect, test } from "bun:test";
 
-import { cliNames } from "../../apps/cli-and-mcp/src/command.ts";
+import { CLI_SURFACE } from "../../apps/cli-and-mcp/src/command.ts";
 import { EXIT } from "../../apps/cli-and-mcp/src/errors.ts";
+import { MCP_SURFACE } from "../../apps/cli-and-mcp/src/mcp/tools.ts";
 import { COMMANDS } from "../../apps/cli-and-mcp/src/help.ts";
 import { OPERATIONS, operationNamed, prepare } from "../../apps/cli-and-mcp/src/operations/index.ts";
 
@@ -38,12 +39,11 @@ test("the integrations' protocol is integration-only: status, subagent next and 
 
 test("a rule is worded with the surface's parameter names, and is usage", () => {
   const add = operationNamed("change.repository.add");
-  const cliName = cliNames(add);
   const raw = { path: "/repo", branch: "existing" };
-  expect(() => prepare(add, raw, cliName)).toThrow("--branch existing needs --branch-name <name>");
-  expect(() => prepare(add, raw, (key) => key)).toThrow("branch existing needs branchName <name>");
+  expect(() => prepare(add, raw, CLI_SURFACE)).toThrow("--branch existing needs --branch-name <name>");
+  expect(() => prepare(add, raw, MCP_SURFACE)).toThrow("branch existing needs branchName <name>");
   try {
-    prepare(add, raw, cliName);
+    prepare(add, raw, CLI_SURFACE);
   } catch (error) {
     expect((error as { exitCode?: number }).exitCode).toBe(EXIT.usage);
   }
@@ -51,9 +51,24 @@ test("a rule is worded with the surface's parameter names, and is usage", () => 
 
 test("parameters the schema refuses are usage, naming the operation", () => {
   const phase = operationNamed("change.phase");
-  const cliName = cliNames(phase);
-  expect(() => prepare(phase, { phase: "Completed" }, cliName)).toThrow(
+  expect(() => prepare(phase, { phase: "Completed" }, CLI_SURFACE)).toThrow(
     "change phase needs <phase>: the phase to move to: Ideation",
   );
-  expect(prepare(phase, { phase: "Blocked" }, cliName)).toEqual({ phase: "Blocked" });
+  expect(prepare(phase, { phase: "Blocked" }, CLI_SURFACE)).toEqual({ phase: "Blocked" });
+  // A tool call names the operation as the tool does.
+  expect(() => prepare(operationNamed("action.profile.write"), {}, MCP_SURFACE)).toThrow(
+    "setup action.profile.write needs id:",
+  );
+});
+
+test("each surface spells messages and next steps its own way", () => {
+  const add = operationNamed("change.repository.add");
+  expect(CLI_SURFACE.invocation(add, { path: "<path>", change: "P-1" })).toBe(
+    "corvi change repository add <path> --change P-1",
+  );
+  expect(MCP_SURFACE.invocation(add, { path: "<path>", change: "P-1" })).toBe(
+    'change {"operation":"repository.add","path":"<path>","change":"P-1"}',
+  );
+  expect(CLI_SURFACE.enabled("force")).toBe("--force");
+  expect(MCP_SURFACE.enabled("force")).toBe("force: true");
 });

@@ -11,6 +11,7 @@ import {
   type AnyOperation,
   type OperationContext,
   type Outcome,
+  type Surface,
   type ToolGroup,
 } from "./types.ts";
 
@@ -23,10 +24,10 @@ export const done = (value: unknown, human: string, exitCode: number = EXIT.ok):
 
 /** The change an operation acts on. The surfaces resolve it before running a change-scoped
  * operation, so a missing one is the caller's usage mistake, stated the same everywhere. */
-export const inChange = (context: Pick<OperationContext, "changeId">): ChangeId => {
+export const inChange = (context: Pick<OperationContext, "changeId" | "surface">): ChangeId => {
   if (context.changeId === undefined) {
     throw new CliFailure(
-      "no change given — pass --change <id>, or run inside a change directory",
+      `no change given — pass ${context.surface.change}, or run inside a change directory`,
       EXIT.usage,
     );
   }
@@ -34,8 +35,8 @@ export const inChange = (context: Pick<OperationContext, "changeId">): ChangeId 
 };
 
 /** A 409 that asks for `force` becomes a refusal saying what would be discarded and how to go
- * ahead; any other error is left alone (undefined). */
-export const forceRefusal = (error: unknown): CliFailure | undefined => {
+ * ahead, as the caller's surface spells it; any other error is left alone (undefined). */
+export const forceRefusal = (error: unknown, surface: Surface): CliFailure | undefined => {
   if (!(error instanceof ClientError) || error.status !== 409) return undefined;
   const body = error.body as { needsForce?: unknown; reasons?: unknown } | undefined;
   if (!Array.isArray(body?.needsForce) || body.needsForce.length === 0) return undefined;
@@ -49,7 +50,7 @@ export const forceRefusal = (error: unknown): CliFailure | undefined => {
   const what = reasons.length
     ? reasons.join("; ")
     : `${body.needsForce.join(", ")} would discard work nobody else has`;
-  return new CliFailure(`${what} — rerun with --force to discard it`, EXIT.refused);
+  return new CliFailure(`${what} — rerun with ${surface.enabled("force")} to discard it`, EXIT.refused);
 };
 
 /** A profile file's key as the listings print it: `scope:[origin:]id`. */

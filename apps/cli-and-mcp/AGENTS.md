@@ -30,8 +30,11 @@ lacks:
 ## Invariants
 
 - An operation's parameters, rules and wording live in the table; the CLI and the tools only
-  spell parameter names (`--branch-name` / `branchName`). Every parameter has a description: the
-  tools' schemas and the usage are built from them, and `parameterSpecs` throws without one.
+  spell what a message refers to, each through its `Surface` (`CLI_SURFACE` in `command.ts`,
+  `MCP_SURFACE` in `mcp/tools.ts`): an operation, a parameter (`--branch-name` / `branchName`),
+  the change (`--change` / `change`), a switch turned on, a next step to take. Every parameter has
+  a description: the tools' schemas and the usage are built from them, and `parameterSpecs`
+  throws without one.
 - Integration operations are never tools: the extensions call them through the CLI, whose argv
   and exit codes are pinned by `test/server/cliContract.test.ts`.
 - `corvi mcp` answers `initialize` and `tools/list` without a server and discovers the server on

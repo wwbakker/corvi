@@ -13,7 +13,7 @@ import { CHANGE_OPERATIONS } from "./change.ts";
 import { SETUP_OPERATIONS } from "./setup.ts";
 import { STATUS_OPERATIONS } from "./status.ts";
 import { SUBAGENT_OPERATIONS } from "./subagent.ts";
-import type { AnyOperation, Operation, OperationContext, Outcome, ParameterName } from "./types.ts";
+import type { AnyOperation, Operation, OperationContext, Outcome, Surface } from "./types.ts";
 
 export type {
   AnyOperation,
@@ -23,6 +23,7 @@ export type {
   Outcome,
   CliShape,
   ParameterName,
+  Surface,
   ToolGroup,
 } from "./types.ts";
 export { parameterSpecs, type ParameterSpec, type ParameterType } from "./parameters.ts";
@@ -62,9 +63,11 @@ const failingKey = (error: unknown): string | undefined => {
 };
 
 /** Decode raw parameters and apply the operation's own rules, before any server is asked. A
- * problem is a usage failure (exit 2), worded with the surface's parameter names: a missing or
- * malformed parameter says what it needs, from the parameter's description. */
-export const prepare = <P>(op: Operation<P>, raw: unknown, name: ParameterName): P => {
+ * problem is a usage failure (exit 2), worded as the caller's surface names the operation and its
+ * parameters: a missing or malformed parameter says what it needs, from its description. */
+export const prepare = <P>(op: Operation<P>, raw: unknown, surface: Surface): P => {
+  const name = surface.names(op);
+  const command = surface.command(op);
   let params: P;
   try {
     params = Schema.decodeUnknownSync(op.parameters)(raw) as P;
@@ -73,8 +76,8 @@ export const prepare = <P>(op: Operation<P>, raw: unknown, name: ParameterName):
     const spec = key === undefined ? undefined : parameterSpecs(op).find((one) => one.key === key);
     throw new CliFailure(
       spec === undefined
-        ? `${op.cliPath.join(" ")}: ${error instanceof Error ? error.message : String(error)}`
-        : `${op.cliPath.join(" ")} needs ${name(spec.key)}: ${spec.description}`,
+        ? `${command}: ${error instanceof Error ? error.message : String(error)}`
+        : `${command} needs ${name(spec.key)}: ${spec.description}`,
       EXIT.usage,
     );
   }
