@@ -38,5 +38,8 @@ test("opencode is launched with --session and --model, and no thinking flag", ()
     model: "zai/glm-5.3-flash",
     effort: "high",
   });
-  expect(launch).toEqual({ command: "opencode", args: ["--session", "s", "--model", "zai/glm-5.3-flash"] });
+  expect(launch).toEqual({
+    command: "opencode",
+    args: ["--standalone", "--session", "s", "--model", "zai/glm-5.3-flash"],
+  });
 });

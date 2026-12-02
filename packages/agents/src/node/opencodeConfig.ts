@@ -12,6 +12,11 @@ export const OPENCODE_CONFIG_CONTENT_ENV = "OPENCODE_CONFIG_CONTENT";
 /** The MCP server's name in opencode's config, and so the prefix of its tools. */
 export const CORVI_MCP_SERVER = "corvi";
 
+/** Milliseconds: past the five minutes a `subagent await` may park. opencode (2.4.3) applies
+ * one server `timeout` to starting the server, listing its tools and each call, and a progress
+ * notification does not extend a call, so the limit itself has to cover the longest call. */
+export const CORVI_MCP_TIMEOUT_MS = 360_000;
+
 /** The config layer a pane gets: Corvi's MCP server added to whatever the environment already
  * carried. `environment` is what the server is started with: opencode may start a local server
  * with less than its own environment, and `corvi mcp` needs the change and the state root. An
@@ -30,7 +35,10 @@ export const opencodeConfigContent = (
       return existing;
     }
   }
-  const mcp = typeof base.mcp === "object" && base.mcp !== null ? (base.mcp as Record<string, unknown>) : {};
+  const mcp =
+    typeof base.mcp === "object" && base.mcp !== null && !Array.isArray(base.mcp)
+      ? (base.mcp as Record<string, unknown>)
+      : {};
   return JSON.stringify({
     ...base,
     mcp: {
@@ -40,6 +48,10 @@ export const opencodeConfigContent = (
         command: ["corvi", "mcp"],
         environment: { ...environment },
         enabled: true,
+        timeout: CORVI_MCP_TIMEOUT_MS,
+        // Offered to the model directly, as tools, rather than inside opencode's code mode: four
+        // small tools used often, and the same in every harness.
+        codemode: false,
       },
     },
   });

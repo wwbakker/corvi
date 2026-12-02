@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
 
+import {
+  CORVI_MCP_SERVER,
+  CORVI_MCP_TIMEOUT_MS,
+  corviMcpEnvironment,
+  opencodeConfigContent,
+} from "@corvi/agents/node";
+
 import { changeEnv } from "../../apps/server/src/terminals/server/window-env.ts";
 
 /**
@@ -15,4 +22,46 @@ test("a pane's environment registers corvi mcp for opencode, with the pane's cha
   expect(config.mcp.corvi!.environment.CORVI_CHANGE_ID).toBe("PROJ-1");
   // The CLI the server runs is the checkout's, first on the pane's PATH.
   expect(env.PATH!.split(":")[0]!.endsWith("apps/cli-and-mcp/bin")).toBe(true);
+});
+
+test("a pane's opencode config layer adds Corvi's MCP server and keeps the user's own", () => {
+  const environment = { CORVI_CHANGE_ID: "PROJ-1" };
+  const fresh = JSON.parse(opencodeConfigContent(undefined, environment)!) as {
+    mcp: Record<string, unknown>;
+  };
+  expect(fresh.mcp[CORVI_MCP_SERVER]).toEqual({
+    type: "local",
+    command: ["corvi", "mcp"],
+    environment,
+    enabled: true,
+    timeout: CORVI_MCP_TIMEOUT_MS,
+    codemode: false,
+  });
+  // Past the five minutes an await may park: opencode does not extend a call on progress.
+  expect(CORVI_MCP_TIMEOUT_MS).toBeGreaterThan(300_000);
+  const merged = JSON.parse(
+    opencodeConfigContent(JSON.stringify({ model: "x/y", mcp: { mine: { type: "remote" } } }), environment)!,
+  ) as { model: string; mcp: Record<string, unknown> };
+  expect(merged.model).toBe("x/y");
+  expect(Object.keys(merged.mcp).sort()).toEqual([CORVI_MCP_SERVER, "mine"]);
+  // A value that is not a JSON object is the user's, untouched.
+  expect(opencodeConfigContent("not json", environment)).toBe("not json");
+  expect(opencodeConfigContent("[1]", environment)).toBe("[1]");
+  // An mcp section that is not an object is replaced, not spread.
+  const fromArray = JSON.parse(opencodeConfigContent(JSON.stringify({ mcp: [] }), environment)!) as {
+    mcp: Record<string, unknown>;
+  };
+  expect(Object.keys(fromArray.mcp)).toEqual([CORVI_MCP_SERVER]);
+});
+
+test("corvi mcp is started with Corvi's variables and the state root, only those that are set", () => {
+  expect(
+    corviMcpEnvironment({
+      CORVI_CHANGE_ID: "PROJ-1",
+      CORVI_URL: "",
+      XDG_STATE_HOME: "/state",
+      HOME: "/home/me",
+      PATH: "/bin",
+    }),
+  ).toEqual({ CORVI_CHANGE_ID: "PROJ-1", XDG_STATE_HOME: "/state" });
 });

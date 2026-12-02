@@ -154,6 +154,7 @@ export * from "./instance.ts";
 export { CLAUDE_PLUGIN_DIRS_ENV, claudePluginDirs, corviClaudePluginDir } from "./claudePlugin.ts";
 export {
   CORVI_MCP_SERVER,
+  CORVI_MCP_TIMEOUT_MS,
   OPENCODE_CONFIG_CONTENT_ENV,
   corviMcpEnvironment,
   opencodeConfigContent,
