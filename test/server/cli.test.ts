@@ -15,10 +15,21 @@ import { InstanceRecordSchema } from "@corvi/contracts/instance";
 import { ClientError } from "@corvi/client";
 import { Schema } from "effect";
 
-import { run, COMMANDS, GROUP_HELP, needsChange, forceRefusal, type Io } from "../../apps/cli/src/main.ts";
-import { parseArgs } from "../../apps/cli/src/args.ts";
-import { EXIT } from "../../apps/cli/src/errors.ts";
-import { changeIdFromDirectory, changeIdIn, resolveChangeId } from "../../apps/cli/src/change-context.ts";
+import {
+  run,
+  COMMANDS,
+  GROUP_HELP,
+  needsChange,
+  forceRefusal,
+  type Io,
+} from "../../apps/cli-and-mcp/src/main.ts";
+import { parseArgs } from "../../apps/cli-and-mcp/src/args.ts";
+import { EXIT } from "../../apps/cli-and-mcp/src/errors.ts";
+import {
+  changeIdFromDirectory,
+  changeIdIn,
+  resolveChangeId,
+} from "../../apps/cli-and-mcp/src/change-context.ts";
 import {
   PROBE_TIMEOUT_LIVE_MS,
   instanceRecords,
@@ -26,7 +37,7 @@ import {
   resolveServer,
   serverCandidates,
   type Candidate,
-} from "../../apps/cli/src/discovery.ts";
+} from "../../apps/cli-and-mcp/src/discovery.ts";
 import { pruneInstanceRecords } from "../../apps/server/src/app-root/instance.ts";
 import { runSh, testTempDir, startTestServer, stopTestServer, rememberEnv } from "../helpers.ts";
 
@@ -1840,7 +1851,7 @@ test("a workspace-scoped file round-trips, and the workspace flag has rules", as
 });
 
 test("profile write reads a piped file's text from stdin", async () => {
-  const shim = join(import.meta.dir, "..", "..", "apps", "cli", "bin", "corvi");
+  const shim = join(import.meta.dir, "..", "..", "apps", "cli-and-mcp", "bin", "corvi");
   const proc = Bun.spawn(
     [shim, "--server", baseUrl, "subagent", "profile", "write", "stdin-test", "--scope", "global", "--json"],
     { stdin: "pipe", stdout: "pipe", stderr: "pipe" },
@@ -1876,7 +1887,7 @@ test("workspace list prints configured workspaces in human and JSON modes", asyn
 });
 
 test("the shim is `corvi` end to end: dispatch, usage, and the exit contract", async () => {
-  const shim = join(import.meta.dir, "..", "..", "apps", "cli", "bin", "corvi");
+  const shim = join(import.meta.dir, "..", "..", "apps", "cli-and-mcp", "bin", "corvi");
 
   const listed = Bun.spawnSync([shim, "--server", baseUrl, "change", "list", "--json"], {
     stdout: "pipe",

@@ -39,7 +39,7 @@
     "@corvi/client": {
       "dependsOn": ["@corvi/contracts"]
     },
-    "@corvi/cli": {
+    "@corvi/cli-and-mcp": {
       "dependsOn": ["@corvi/client", "@corvi/configuration", "@corvi/contracts"],
       "external": ["effect"],
       "node": true

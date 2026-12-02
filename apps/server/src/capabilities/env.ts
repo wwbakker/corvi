@@ -37,7 +37,7 @@ export const childEnv = (
   return { ...child, ...extra };
 };
 
-/** The CLI's shim directory (`apps/cli/bin/corvi`) in front of a PATH — or nothing to do, when
+/** The CLI's shim directory (`apps/cli-and-mcp/bin/corvi`) in front of a PATH — or nothing to do, when
  * a `corvi` already resolves. The shadowing rule is deliberate: where a launcher installed one
  * (Linux, `bun run app:install`), it keeps winning, `start`/`stop` and all, and the shim never
  * shadows it. Pure, so the rule is a unit test's own (`test/server/env.test.ts`). */
@@ -48,7 +48,7 @@ export const cliAwarePath = (input: {
 }): string | undefined =>
   input.corviAvailable
     ? undefined
-    : `${join(input.root, "apps", "cli", "bin")}${input.path === undefined ? "" : `:${input.path}`}`;
+    : `${join(input.root, "apps", "cli-and-mcp", "bin")}${input.path === undefined ? "" : `:${input.path}`}`;
 
 /** Put the CLI on this process's PATH — once at startup (apps/server/src/server.ts). The host
  * spawns every session with this process's environment (the terminal's own builder adds the

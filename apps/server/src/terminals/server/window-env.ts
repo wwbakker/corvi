@@ -25,7 +25,7 @@ export const terminalSocketPath = (id: string): string =>
   `/api/changes/${encodeURIComponent(id)}/terminal/socket`;
 
 const cliBinDir = (): string =>
-  join(fileURLToPath(new URL("../../../../../", import.meta.url)), "apps", "cli", "bin");
+  join(fileURLToPath(new URL("../../../../../", import.meta.url)), "apps", "cli-and-mcp", "bin");
 
 /** The change's context for a host window: scrubbed env + Corvi vars + checkout CLI on PATH. */
 export const changeEnv = (changeId: string, dir: string): Record<string, string> => {

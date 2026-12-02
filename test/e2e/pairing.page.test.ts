@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type Browser, type Page } from "playwright";
-import { instanceRecords } from "../../apps/cli/src/discovery.ts";
+import { instanceRecords } from "../../apps/cli-and-mcp/src/discovery.ts";
 import { DEVICE_COOKIE } from "../../apps/server/src/devices/server/index.ts";
 import {
   budget,

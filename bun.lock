@@ -44,8 +44,8 @@
         "typescript": "^6.0.3",
       },
     },
-    "apps/cli": {
-      "name": "@corvi/cli",
+    "apps/cli-and-mcp": {
+      "name": "@corvi/cli-and-mcp",
       "version": "0.0.0",
       "dependencies": {
         "@corvi/client": "workspace:*",
@@ -388,7 +388,7 @@
 
     "@corvi/claude": ["@corvi/claude@workspace:integrations/claude"],
 
-    "@corvi/cli": ["@corvi/cli@workspace:apps/cli"],
+    "@corvi/cli-and-mcp": ["@corvi/cli-and-mcp@workspace:apps/cli-and-mcp"],
 
     "@corvi/client": ["@corvi/client@workspace:packages/client"],
 

@@ -10,8 +10,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-import { run, type Io } from "../../apps/cli/src/main.ts";
-import { EXIT } from "../../apps/cli/src/errors.ts";
+import { run, type Io } from "../../apps/cli-and-mcp/src/main.ts";
+import { EXIT } from "../../apps/cli-and-mcp/src/errors.ts";
 import { statusArgs } from "../../integrations/claude/src/agent-state.ts";
 import { relayLoop, type ExecResult } from "../../integrations/pi/src/relay-core.ts";
 import { testTempDir, startTestServer, stopTestServer, rememberEnv } from "../helpers.ts";

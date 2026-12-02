@@ -202,12 +202,10 @@ case "\${1:-}" in
         ;;
     *)
         # Everything else is the CLI: change and action control over the running server. With no
-        # arguments it prints its usage, which is what bare corvi now means.
-        if [ -z "$RUNNER" ]; then
-            echo "corvi needs node (24+, with type stripping) or bun on PATH" >&2
-            exit 1
-        fi
-        exec $RUNNER "$ROOT/apps/cli/src/main.ts" "$@"
+        # arguments it prints its usage, which is what bare corvi now means. Through the
+        # checkout's own shim, which resolves its runner and its entry, so this installed file
+        # names one path in the checkout and the CLI can move inside it.
+        exec sh "$ROOT/apps/cli-and-mcp/bin/corvi" "$@"
         ;;
 esac
 

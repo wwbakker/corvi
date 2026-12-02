@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { WebSocket } from "ws";
 
-import { instanceRecords } from "../../apps/cli/src/discovery.ts";
+import { instanceRecords } from "../../apps/cli-and-mcp/src/discovery.ts";
 import { removeInstanceRecord, writeInstanceRecord } from "../../apps/server/src/app-root/instance.ts";
 import { serve, type Serving } from "../../apps/server/src/capabilities/serve.ts";
 import { devicesRoutes } from "../../apps/server/src/devices/routes.ts";

@@ -174,14 +174,16 @@ ambiguous (`CORVI_URL` names one) only when several servers answer and none or m
 it.
 
 This dispatch is Linux's: no `corvi` is installed on macOS at all. Inside Corvi's own terminals
-the CLI is available on both platforms — the server puts its checkout's `apps/cli/bin/corvi` shim
+the CLI is available on both platforms — the server puts its checkout's `apps/cli-and-mcp/bin/corvi` shim
 in front of every shell it starts, and it never shadows anything: where a `corvi` already resolves
 — the Linux launcher, or another checkout's shim on PATH — that one keeps winning (of several
 checkouts' shims, the one already on PATH is the one Corvi terminals use). Anywhere else it is
 `bun run cli` in the checkout. A
 pane's shell keeps the entry while its startup only prepends to PATH; a shell that replaces PATH
 outright loses it, and `corvi` then needs the checkout. `corvi start` and `corvi stop` remain the
-Linux launcher's commands. `corvi stop` stops the servers the desktop window recorded in its
+Linux launcher's commands; every other command the launcher hands to the checkout's shim. A
+launcher installed before the CLI moved to `apps/cli-and-mcp` still names the old path: run
+`bun run app:install` once to write the current one. `corvi stop` stops the servers the desktop window recorded in its
 pid-files; a dev server (`bun run dev`) records itself for discovery but has no pid-file, so stop
 it where it was started.
 
