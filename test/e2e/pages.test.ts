@@ -150,76 +150,98 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "the azure-devops page reads live on arrival, and a deploying cell shows its progress",
+  "the azure-devops page reads live on arrival, fills in row by row, and marks what main has newer",
   async () => {
     await withPage(
       browser,
       async (page) => {
         const started = new Date(Date.now() - 3 * 60_000).toISOString();
-        // One service deploying on accept with a known typical duration, one settled: the two cells the
-        // page has to tell apart. Answered here rather than by the server, so the test needs no Azure
-        // DevOps login.
-        const fixture = {
+        // One service deploying on accept with a known typical duration, one settled and behind its
+        // newest main build: the cells the page has to tell apart. Answered here rather than by the
+        // server, so the test needs no Azure DevOps login.
+        const list = {
           services: [
             {
               name: "example-api",
               pipeline: { id: 1, name: "deploy-example-api" },
               build: { id: 2, name: "build-example-api" },
-              environments: [
-                {
-                  environment: "accept",
-                  version: "20261109.4",
-                  at: started,
-                  state: "pending",
-                  detail: "deploying 20261109.4",
-                  url: "https://dev.azure.com/example/proj/_build/results?buildId=9",
-                  expectedMs: 10 * 60_000,
-                },
-              ],
             },
             {
               name: "example-service",
               pipeline: { id: 3, name: "deploy-example-service" },
               build: { id: 4, name: "build-example-service" },
-              environments: [
-                {
-                  environment: "accept",
-                  version: "20261109.1",
-                  at: "2026-11-09T08:10:00Z",
-                  state: "ok",
-                  detail: "3h ago",
-                  url: "https://dev.azure.com/example/proj/_build/results?buildId=7",
-                },
-              ],
             },
           ],
+          environments: ["accept"],
+        };
+        const rows: Record<string, unknown> = {
+          "example-api": {
+            environments: [
+              {
+                environment: "accept",
+                version: "20261109.4",
+                at: started,
+                state: "pending",
+                detail: "deploying 20261109.4",
+                url: "https://dev.azure.com/example/proj/_build/results?buildId=9",
+                expectedMs: 10 * 60_000,
+              },
+            ],
+          },
+          "example-service": {
+            environments: [
+              {
+                environment: "accept",
+                version: "20261109.1",
+                at: "2026-11-09T08:10:00Z",
+                state: "ok",
+                detail: "3h ago",
+                url: "https://dev.azure.com/example/proj/_build/results?buildId=7",
+              },
+            ],
+          },
+        };
+        // The api is deploying main's newest build; the service is a build behind it.
+        const mains: Record<string, unknown> = {
+          "example-api": { newest: { runId: 20, version: "20261109.4", branch: "main" }, known: [] },
+          "example-service": {
+            newest: { runId: 21, version: "20261109.2", branch: "main", finishedAt: "2026-11-09T09:00:00Z" },
+            known: [],
+          },
         };
 
-        // Every read the page asks for, and whether the first answer had already landed when it was
-        // asked: everything asked before that is the arrival, and has to be the live read.
-        const asked: { search: string; beforeFirstAnswer: boolean }[] = [];
-        let answered = false;
+        // Every read the page asks for, by what it asked, and whether it was the row's first.
+        const asked: { path: string; live: boolean; first: boolean }[] = [];
         // Set when a read has to still be in flight a moment later, so its state can be read.
         let hold = false;
-        await page.route("**/api/ext/azure-devops/services*", async (route) => {
-          asked.push({ search: new URL(route.request().url()).search, beforeFirstAnswer: !answered });
-          if (hold) await new Promise((resolve) => setTimeout(resolve, 1500));
-          await route.fulfill({
-            status: 200,
-            contentType: "application/json",
-            body: JSON.stringify(fixture),
+        await page.route("**/api/ext/azure-devops/**", async (route) => {
+          const requested = new URL(route.request().url());
+          const path = requested.pathname.replace(/^.*\/api\/ext\/azure-devops/, "");
+          asked.push({
+            path,
+            live: requested.searchParams.has("refresh"),
+            first: !asked.some((a) => a.path === path),
           });
-          answered = true;
+          if (hold) await new Promise((resolve) => setTimeout(resolve, 1500));
+          const service = /^\/services\/([^/]+)\//.exec(path)?.[1] ?? "";
+          const answer = path.endsWith("/deployments")
+            ? rows[service]
+            : path.endsWith("/main-build")
+              ? mains[service]
+              : path.endsWith("/versions")
+                ? []
+                : list;
+          await route
+            .fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(answer) })
+            .catch(() => undefined);
         });
 
         await page.goto(`${url}/azure-devops`, { waitUntil: "domcontentloaded" });
         const refresh = page.locator('button[aria-label="Refresh"]');
         await refresh.waitFor();
 
-        // The control is named, so it is reachable without seeing it — the icon is the only label. It
-        // says a read is in flight with `aria-disabled`, which keeps the focus and the tooltip.
-        // Waiting on the tooltip, not on `aria-disabled`: that reads "false" from first paint, because
-        // the first load never marks, so it would race the answer.
+        // The control is named, so it is reachable without seeing it — the icon is the only label.
+        // It says a read is in flight with `aria-disabled`, which keeps the focus and the tooltip.
         await page.waitForFunction(
           () =>
             document
@@ -234,41 +256,78 @@ test.skipIf(!usable)(
         );
         expect(await refresh.getAttribute("aria-disabled")).toBe("false");
 
-        // Arriving is the moment you want the truth: every read asked for before the first answer
-        // landed is the live one. (StrictMode puts two mounts through the effect; the one that survives
-        // has to be it.)
-        expect(asked.length).toBeGreaterThan(0);
-        expect(asked.filter((a) => a.beforeFirstAnswer).every((a) => a.search.includes("refresh=1"))).toBe(
-          true,
-        );
-
-        // The answer had a deploying environment, so the cadence flipped and the effect restarted: the
-        // read that follows is a tick, and must not be live — otherwise every tick is a live read.
-        for (let i = 0; i < 50 && asked.length < 2; i++) await page.waitForTimeout(100);
-        expect(asked.length).toBeGreaterThanOrEqual(2);
-        expect(asked[1]!.search).not.toContain("refresh=1");
-
-        // The deploying environment draws the shared bar; the settled one has nothing to draw.
         const pending = page.locator("tbody tr", { hasText: "example-api" });
         const settled = page.locator("tbody tr", { hasText: "example-service" });
+        await settled.getByRole("button", { name: "New" }).waitFor();
+
+        // Arriving is the moment you want the truth: every row's first read is the live one, and
+        // the rows are read in table order, deployments before the labels.
+        const rowReads = asked.filter((a) => a.first && a.path !== "/services").map((a) => a.path);
+        expect(rowReads).toEqual([
+          "/services/example-api/deployments",
+          "/services/example-service/deployments",
+          "/services/example-api/main-build",
+          "/services/example-service/main-build",
+        ]);
+        expect(asked.filter((a) => a.first && a.path !== "/services").every((a) => a.live)).toBe(true);
+
+        // The deploying row is watched: within its ten seconds it reads again, and that tick is not
+        // live — otherwise every tick is a live read. The settled row is not asked again.
+        const watch = (): { path: string; live: boolean; first: boolean }[] =>
+          asked.filter((a) => a.path === "/services/example-api/deployments" && !a.first);
+        for (let i = 0; i < 150 && watch().length === 0; i++) await page.waitForTimeout(100);
+        expect(watch().length).toBeGreaterThanOrEqual(1);
+        expect(watch()[0]!.live).toBe(false);
+        expect(asked.filter((a) => a.path === "/services/example-service/deployments")).toHaveLength(1);
+
+        // The deploying environment draws the shared bar; the settled one has nothing to draw.
         expect(await pending.locator(".progress").count()).toBe(1);
         expect(await settled.locator(".progress").count()).toBe(0);
 
-        // Its numbers are the bar's accessible name — a narrow cell hides the elapsed text, and a screen
-        // reader must not lose the numbers with it.
+        // The label is on the environment behind main, and only there: the api is deploying main's
+        // newest build. Its tooltip says what main has.
+        expect(await pending.getByRole("button", { name: "New" }).count()).toBe(0);
+        const label = settled.getByRole("button", { name: "New" });
+        expect(await label.getAttribute("title")).toMatch(
+          /^20261109\.2 on main, built .+ — deploy it to accept$/,
+        );
+
+        // Its numbers are the bar's accessible name — a narrow cell hides the elapsed text, and a
+        // screen reader must not lose the numbers with it.
         const bar = pending.getByRole("img", { name: /elapsed/ });
         expect(await bar.count()).toBe(1);
         expect(await bar.getAttribute("aria-label")).toMatch(/^\d+m\d+s elapsed, typically 10m00s$/);
 
-        // And the bar costs no height: the two rows are the same size.
+        // And neither the bar nor the label costs height: the two rows are the same size.
         const heights = await page
           .locator("tbody tr")
-          .evaluateAll((rows) => rows.map((r) => Math.round(r.getBoundingClientRect().height)));
+          .evaluateAll((trs) => trs.map((r) => Math.round(r.getBoundingClientRect().height)));
         expect(heights).toHaveLength(2);
         expect(heights[0]).toBe(heights[1]);
 
-        // Reduced motion is honoured, not merely declared: a held read makes the spin visible, and with
-        // the preference set there is nothing turning while it is in flight.
+        // The label opens the deploy dialog on main's build, aimed at the environment behind it.
+        await label.click();
+        await page.locator("dialog[open]").getByText("20261109.2").first().waitFor();
+        await page.getByRole("button", { name: "Cancel" }).click();
+        await page.waitForSelector("dialog[open]", { state: "hidden" });
+
+        // A Refresh click reads every row again, live.
+        const before = asked.length;
+        await refresh.click();
+        for (let i = 0; i < 50 && asked.length - before < 5; i++) await page.waitForTimeout(100);
+        expect(
+          asked
+            .slice(before)
+            .filter((a) => a.path !== "/services")
+            .every((a) => a.live),
+        ).toBe(true);
+        await page.waitForFunction(
+          () =>
+            document.querySelector('button[aria-label="Refresh"]')?.getAttribute("aria-disabled") === "false",
+        );
+
+        // Reduced motion is honoured, not merely declared: a held read makes the spin visible, and
+        // with the preference set there is nothing turning while it is in flight.
         hold = true;
         await page.emulateMedia({ reducedMotion: "reduce" });
         await refresh.click();
@@ -279,13 +338,13 @@ test.skipIf(!usable)(
         expect(await refresh.locator("svg").evaluate((svg) => getComputedStyle(svg).animationName)).toBe(
           "none",
         );
-        // And the converse, against the same flight: with the preference off the arrow does turn, so the
-        // rule itself is pinned and not only its absence. Deleting the spin fails here.
+        // And the converse, against the same flight: with the preference off the arrow does turn, so
+        // the rule itself is pinned and not only its absence. Deleting the spin fails here.
         await page.emulateMedia({ reducedMotion: "no-preference" });
         expect(await refresh.locator("svg").evaluate((svg) => getComputedStyle(svg).animationName)).toBe(
           "refresh-spin",
         );
-        // Let the held read finish, so the page is quiet before it closes.
+        // Let the held reads finish, so the page is quiet before it closes.
         hold = false;
         await page.waitForFunction(
           () =>
@@ -301,22 +360,247 @@ test.skipIf(!usable)(
   60_000,
 );
 
-/** The deployments page's answer, as the server would give it: one service, settled on accept. */
-const settledService = {
+test.skipIf(!usable)(
+  "a row whose read fails says so in the row, and the others fill in",
+  async () => {
+    await withPage(
+      browser,
+      async (page) => {
+        await page.route("**/api/ext/azure-devops/**", async (route) => {
+          const path = new URL(route.request().url()).pathname;
+          const broken = path.includes("/services/example-api/");
+          const answer = path.endsWith("/deployments")
+            ? {
+                environments: [
+                  { environment: "accept", version: "20261109.1", state: "ok", detail: "3h ago" },
+                ],
+              }
+            : path.endsWith("/main-build")
+              ? { known: [] }
+              : {
+                  services: [
+                    { name: "example-api", pipeline: { id: 1, name: "deploy-example-api" } },
+                    { name: "example-service", pipeline: { id: 3, name: "deploy-example-service" } },
+                  ],
+                  environments: ["accept"],
+                };
+          await route
+            .fulfill({
+              status: broken ? 500 : 200,
+              contentType: "application/json",
+              body: JSON.stringify(broken ? { error: "azure is down for this one" } : answer),
+            })
+            .catch(() => undefined);
+        });
+        await page.goto(`${url}/azure-devops`, { waitUntil: "domcontentloaded" });
+        await page.locator("tbody tr", { hasText: "example-service" }).getByText("20261109.1").waitFor();
+        const broken = page.locator("tbody tr", { hasText: "example-api" });
+        await broken.locator(".row-error").getByText("azure is down for this one").waitFor();
+        // The page's banner is for the page: one row's failure stays in its row.
+        expect(await page.locator(".error-banner").count()).toBe(0);
+      },
+      VIEWPORT,
+    );
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the page has at most four reads out, and a Refresh reads the list and then every row live",
+  async () => {
+    await withPage(
+      browser,
+      async (page) => {
+        const names = ["a", "b", "c", "d", "e", "f"].map((n) => `svc-${n}`);
+        let out = 0;
+        let peak = 0;
+        let held = true;
+        const waiting: (() => void)[] = [];
+        const asked: { path: string; live: boolean }[] = [];
+        await page.route("**/api/ext/azure-devops/**", async (route) => {
+          const requested = new URL(route.request().url());
+          const path = requested.pathname.replace(/^.*\/api\/ext\/azure-devops/, "");
+          asked.push({ path, live: requested.searchParams.has("refresh") });
+          out += 1;
+          peak = Math.max(peak, out);
+          if (held && path !== "/services") await new Promise<void>((resolve) => waiting.push(resolve));
+          const answer = path.endsWith("/deployments")
+            ? {
+                environments: [
+                  { environment: "accept", version: "20261109.1", state: "ok", detail: "3h ago" },
+                ],
+              }
+            : path.endsWith("/main-build")
+              ? { known: [] }
+              : {
+                  services: names.map((name, id) => ({
+                    name,
+                    pipeline: { id, name: `deploy-${name}` },
+                    build: { id: 100 + id, name: `build-${name}` },
+                  })),
+                  environments: ["accept"],
+                };
+          out -= 1;
+          await route
+            .fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(answer) })
+            .catch(() => undefined);
+        });
+        await page.goto(`${url}/azure-devops`, { waitUntil: "domcontentloaded" });
+        await page.locator("tbody tr").first().waitFor();
+
+        // Every row is drawn before any of them has answered, and four reads are out — not twelve.
+        for (let i = 0; i < 50 && waiting.length < 4; i++) await page.waitForTimeout(100);
+        await page.waitForTimeout(300);
+        expect(await page.locator("tbody tr").count()).toBe(6);
+        expect(await page.locator("td.row-loading").count()).toBe(6);
+        expect(waiting).toHaveLength(4);
+        held = false;
+        for (const release of waiting.splice(0)) release();
+        await page.locator("td.row-loading").first().waitFor({ state: "detached" });
+        expect(peak).toBeLessThanOrEqual(4);
+
+        // A Refresh asks the list, then every row's deployments and main build, each once and live.
+        // Counted from a quiet page: the first reads' main builds must all have gone out first.
+        for (let i = 0; i < 50 && asked.filter((a) => a.path.endsWith("/main-build")).length < 6; i++) {
+          await page.waitForTimeout(100);
+        }
+        await page.waitForTimeout(300);
+        await page.waitForFunction(
+          () =>
+            document
+              .querySelector('button[aria-label="Refresh"]')
+              ?.getAttribute("title")
+              ?.startsWith("updated ") ?? false,
+        );
+        const before = asked.length;
+        await page.locator('button[aria-label="Refresh"]').click();
+        for (let i = 0; i < 50 && asked.length - before < 13; i++) await page.waitForTimeout(100);
+        await page.waitForTimeout(300);
+        const refreshed = asked.slice(before);
+        expect(refreshed[0]?.path).toBe("/services");
+        expect(
+          refreshed
+            .slice(1)
+            .map((a) => a.path)
+            .sort(),
+        ).toEqual(
+          names.flatMap((name) => [`/services/${name}/deployments`, `/services/${name}/main-build`]).sort(),
+        );
+        expect(refreshed.slice(1).every((a) => a.live)).toBe(true);
+        expect(peak).toBeLessThanOrEqual(4);
+      },
+      VIEWPORT,
+    );
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a cell says it is still checking main, and why there is no label once it knows",
+  async () => {
+    await withPage(
+      browser,
+      async (page) => {
+        const release: (() => void)[] = [];
+        await page.route("**/api/ext/azure-devops/**", async (route) => {
+          const path = new URL(route.request().url()).pathname;
+          const service = /\/services\/([^/]+)\//.exec(path)?.[1] ?? "";
+          const cell = (environment: string, version: string): unknown => ({
+            environment,
+            version,
+            state: "ok",
+            detail: "3h ago",
+          });
+          let status = 200;
+          let answer: unknown;
+          if (path.endsWith("/deployments")) {
+            answer = {
+              environments:
+                service === "ahead-svc"
+                  ? [cell("accept", "20261109.9"), cell("production", "20261109.1")]
+                  : [cell("accept", "20261109.2"), cell("production", "20261109.2")],
+            };
+          } else if (path.endsWith("/main-build")) {
+            // Held until the test has seen the placeholders.
+            await new Promise<void>((resolve) => release.push(resolve));
+            if (service === "broken-svc") {
+              status = 500;
+              answer = { error: "azure is down" };
+            } else {
+              answer = { newest: { runId: 9, version: "20261109.2", branch: "main" }, known: [] };
+            }
+          } else {
+            answer = {
+              services: ["ahead-svc", "broken-svc", "plain-svc", "nobuild-svc"].map((name, id) => ({
+                name,
+                pipeline: { id, name: `deploy-${name}` },
+                // A service without a build pipeline has no main build to wait for.
+                ...(name === "nobuild-svc" ? {} : { build: { id: 100 + id, name: `build-${name}` } }),
+              })),
+              environments: ["accept", "production"],
+            };
+          }
+          await route
+            .fulfill({ status, contentType: "application/json", body: JSON.stringify(answer) })
+            .catch(() => undefined);
+        });
+        await page.goto(`${url}/azure-devops`, { waitUntil: "domcontentloaded" });
+        const row = (name: string): Locator => page.locator("tbody tr", { hasText: name });
+
+        // While main is being read, every cell that holds a version says so, in the label's place;
+        // the service without a build pipeline has nothing to wait for.
+        await row("plain-svc").getByText("20261109.2").first().waitFor();
+        for (let i = 0; i < 50 && release.length < 3; i++) await page.waitForTimeout(100);
+        expect(await page.locator(".main-mark.checking").count()).toBe(6);
+        expect(await row("nobuild-svc").locator(".main-mark").count()).toBe(0);
+        expect(await page.locator(".main-mark.checking").first().getAttribute("title")).toBe(
+          "checking the newest main build",
+        );
+
+        for (const answer of release.splice(0)) answer();
+        await page.locator(".main-mark.checking").first().waitFor({ state: "detached" });
+
+        // Once known: New where behind, nothing where not — with the version saying why.
+        const ahead = row("ahead-svc");
+        await ahead.getByRole("button", { name: "New" }).waitFor();
+        expect(await ahead.getByRole("button", { name: "New" }).count()).toBe(1);
+        expect(await ahead.getByText("20261109.9").getAttribute("title")).toBe(
+          "newer than main (20261109.2)",
+        );
+        expect(await row("plain-svc").getByText("20261109.2").first().getAttribute("title")).toBe(
+          "up to date with main (20261109.2)",
+        );
+        // And a read that failed says so where the label would be, rather than passing for "nothing new".
+        const failed = row("broken-svc").locator(".main-mark.failed");
+        expect(await failed.count()).toBe(2);
+        expect(await failed.first().getAttribute("title")).toContain("could not read the newest main build");
+        expect(await row("broken-svc").getByRole("button", { name: "New" }).count()).toBe(0);
+      },
+      VIEWPORT,
+    );
+  },
+  60_000,
+);
+
+/** The deployments page's answers, as the server would give them: one service, settled on accept. */
+const settledList = {
   services: [
     {
       name: "example-api",
       pipeline: { id: 1, name: "deploy-example-api" },
       build: { id: 2, name: "build-example-api" },
-      environments: [
-        {
-          environment: "accept",
-          version: "20261109.4",
-          at: "2026-11-09T08:10:00Z",
-          state: "ok",
-          detail: "3h ago",
-        },
-      ],
+    },
+  ],
+  environments: ["accept"],
+};
+const settledRow = {
+  environments: [
+    {
+      environment: "accept",
+      version: "20261109.4",
+      at: "2026-11-09T08:10:00Z",
+      state: "ok",
+      detail: "3h ago",
     },
   ],
 };
@@ -378,7 +662,11 @@ async function openDeployDialog(options: { building: boolean }): Promise<{
           { default: "main", branches: ["main", "release/1"] }
         : versions
           ? offeredBuilds({ building })
-          : settledService;
+          : requested.pathname.endsWith("/deployments")
+            ? settledRow
+            : requested.pathname.endsWith("/main-build")
+              ? { known: [] }
+              : settledList;
     // Fulfilling a request the dialog has already cancelled is not an error worth failing on.
     await route
       .fulfill({

@@ -22,8 +22,8 @@ branches come from `@corvi/github/client` over the recorded integration-to-integ
 
 - `@corvi/azure-devops`: the integration (`IncludedIntegration`) and its contributors
   (`azureDevopsSummaryContributor`, …)
-- `@corvi/azure-devops/server`: `deploy`, `deployments`, `versionsFor`, `pipelineBranches`, build
-  helpers
+- `@corvi/azure-devops/server`: `deploy`, `serviceList`, `serviceDeployments`, `mainBuild`,
+  `versionsFor`, `pipelineBranches`, build helpers
 - `@corvi/azure-devops/widget`: `pipelineItems`, `pipelineRows`, `runState` — the card's rows.
 - `@corvi/azure-devops/pipelines`: `activeRuns`, `pipelineFacts`, `versionInLines`, `pipelineSource`,
   …

@@ -23,23 +23,64 @@ export const DeployedSchema = Schema.Struct({
 });
 export type Deployed = typeof DeployedSchema.Type;
 
-/** One service's row: its pipelines and where each environment stands. */
+/** One service's row: its pipelines. What its environments hold is a read of its own
+ * ({@link ServiceDeploymentsSchema}), so one slow pipeline cannot hold up the table. */
 export const ServiceSchema = Schema.Struct({
   /** What the pipelines call it: `example-service`. */
   name: Schema.String,
   pipeline: Schema.Struct({ id: Schema.Number, name: Schema.String }),
   /** The build pipeline this deploys, when there is one by the expected name. */
   build: Schema.optional(Schema.Struct({ id: Schema.Number, name: Schema.String })),
-  environments: Schema.mutable(Schema.Array(DeployedSchema)),
 });
 export type Service = typeof ServiceSchema.Type;
 
-/** The page's read: the services, or why there are none. */
+/** The page's read: the services and the environment columns, or why there are none. */
 export const ServicesResponseSchema = Schema.Struct({
-  services: Schema.mutable(Schema.Array(ServiceSchema)),
+  services: Schema.Array(ServiceSchema),
+  /** In the order they are deployed to, which is the order of the columns. */
+  environments: Schema.Array(Schema.String),
   error: Schema.optional(Schema.String),
 });
 export type ServicesResponse = typeof ServicesResponseSchema.Type;
+
+/** One row's read: where each environment of one service stands, in column order. */
+export const ServiceDeploymentsSchema = Schema.Struct({
+  environments: Schema.Array(DeployedSchema),
+});
+export type ServiceDeployments = typeof ServiceDeploymentsSchema.Type;
+
+/** A finished build whose version is known, placed in the order its pipeline ran it. */
+export const KnownBuildSchema = Schema.Struct({
+  runId: Schema.Number,
+  version: Schema.String,
+});
+export type KnownBuild = typeof KnownBuildSchema.Type;
+
+/**
+ * The newest build of a service on its build pipeline's default branch: what an environment
+ * holding something older is missing.
+ */
+export const MainBuildSchema = Schema.Struct({
+  runId: Schema.Number,
+  version: Schema.String,
+  /** The default branch it was built from, stripped of `refs/heads/`: `main`. */
+  branch: Schema.String,
+  finishedAt: Schema.optional(Schema.String),
+  url: Schema.optional(Schema.String),
+});
+export type MainBuild = typeof MainBuildSchema.Type;
+
+/** One row's newest default-branch build, and the recent builds an unrecognised version can be
+ * placed against. `newest` is absent when there is none to offer: no build pipeline, no default
+ * branch, or no successful build that printed a version. */
+export const MainBuildResponseSchema = Schema.Struct({
+  newest: Schema.optional(MainBuildSchema),
+  /** Only filled when some environment's version cannot be ordered against `newest`'s by the
+   * versions alone ({@link orderedByVersion}): reading a build's version means reading its logs,
+   * which is not paid for without a reason. */
+  known: Schema.Array(KnownBuildSchema),
+});
+export type MainBuildResponse = typeof MainBuildResponseSchema.Type;
 
 /** A build that produced something deployable: what it was called, and what it made. */
 export const BuildableSchema = Schema.Struct({
@@ -94,3 +135,86 @@ export type BranchesResponse = typeof BranchesResponseSchema.Type;
 /** `*-app` pipelines build and deploy to the first environment on every merge, on their own —
  * there is no separate build pipeline, and no button that offers to deploy them manually. */
 export const autoDeployedApp = (service: string): boolean => service.endsWith("-app");
+
+/**
+ * The version formats whose order is in the version itself: a build date with a counter
+ * (`20260818.4`), or a build date and time with the commit (`20261201_145352_119a132`). Each
+ * gives the parts to compare, most significant first; two versions are only ordered by this when
+ * they are of the same format.
+ */
+const ORDERED_VERSION_FORMATS: readonly { readonly pattern: RegExp; readonly parts: readonly number[] }[] = [
+  { pattern: /^(\d{8})\.(\d+)$/, parts: [1, 2] },
+  { pattern: /^(\d{8})_(\d{6})_[0-9a-f]+$/, parts: [1, 2] },
+];
+
+/** Which of the ordered formats a version is in, and its parts in that format. */
+function orderedParts(
+  version: string,
+): { readonly format: number; readonly parts: readonly number[] } | undefined {
+  for (const [format, { pattern, parts }] of ORDERED_VERSION_FORMATS.entries()) {
+    const match = pattern.exec(version);
+    if (match) return { format, parts: parts.map((group) => Number(match[group])) };
+  }
+  return undefined;
+}
+
+/** Whether two versions are ordered by the versions alone: both in the same dated format. When
+ * they are not, only the runs that built them can order them — the server's reason to read the
+ * logs of more builds. */
+export function orderedByVersion(version: string, than: string): boolean {
+  const mine = orderedParts(version);
+  const theirs = orderedParts(than);
+  return mine !== undefined && theirs !== undefined && mine.format === theirs.format;
+}
+
+/** `version`'s place against `than`: before it, after it, or not knowable from what is
+ * at hand. */
+type VersionOrder = "older" | "newer" | "unknown";
+
+function compareByVersion(version: string, than: string): VersionOrder {
+  const mine = orderedParts(version)?.parts ?? [];
+  const theirs = orderedParts(than)?.parts ?? [];
+  for (const [index, part] of mine.entries()) {
+    const other = theirs[index] ?? 0;
+    if (part !== other) return part < other ? "older" : "newer";
+  }
+  // Same date and time, different commit: two builds of one moment are not ordered by their hash.
+  return "unknown";
+}
+
+/** `version`'s place against the build run `thanRun`, by the runs that built it. A tag several
+ * runs printed, on both sides of `thanRun`, is not placed: either answer would be a guess. */
+function compareByRun(version: string, thanRun: number, known: readonly KnownBuild[]): VersionOrder {
+  const runs = known.filter((build) => build.version === version).map((build) => build.runId);
+  if (runs.length === 0) return "unknown";
+  if (runs.every((run) => run < thanRun)) return "older";
+  if (runs.every((run) => run > thanRun)) return "newer";
+  return "unknown";
+}
+
+/**
+ * Where an environment stands against its service's newest default-branch build: `behind` is the
+ * "New" label, and the rest say why there is none.
+ *
+ * - `behind` / `current` / `ahead`: older than, the same as, or newer than main's newest build.
+ *   Where the version came from does not matter: a branch build newer than main's is `ahead`.
+ * - `unknown`: neither the versions nor the runs that built them order the two. A label that
+ *   guesses is one nobody can trust, so this is no label either.
+ * - `nothing`: nothing to compare — the environment holds no version, or main has no build.
+ *
+ * The version compared is the one the environment holds or is getting — `Deployed.version`
+ * already says that for a failed deploy (what is still running) and a deploying one (what is
+ * coming).
+ */
+export type MainComparison = "behind" | "current" | "ahead" | "unknown" | "nothing";
+
+export function comparedWithMain(deployed: Deployed, main: MainBuildResponse): MainComparison {
+  const { newest, known } = main;
+  if (!deployed.version || !newest) return "nothing";
+  if (deployed.version === newest.version) return "current";
+  const order = orderedByVersion(deployed.version, newest.version)
+    ? compareByVersion(deployed.version, newest.version)
+    : // Not readable from the versions themselves: the build pipeline's run ids are its order.
+      compareByRun(deployed.version, newest.runId, known);
+  return order === "older" ? "behind" : order === "newer" ? "ahead" : "unknown";
+}

@@ -1,8 +1,17 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { Result } from "effect";
 import { runtimeCache } from "../../apps/server/src/capabilities/runtime.ts";
 import { runtimeConfig, reloadConfigSync } from "../../apps/server/src/workspace/server/index.ts";
 import azureDevops from "@corvi/azure-devops";
-import { acceptedVersions, deploy, pipelineBranches, type Run } from "@corvi/azure-devops/server";
+import {
+  acceptedVersions,
+  deploy,
+  mainBuild,
+  pipelineBranches,
+  serviceDeployments,
+  serviceList,
+  type Run,
+} from "@corvi/azure-devops/server";
 import { deploySettingsOf } from "@corvi/azure-devops/deploySettings";
 import {
   AZ_CONFIGURED,
@@ -12,7 +21,12 @@ import {
   runWithShellEither,
   type FakeShell,
 } from "../helpers.ts";
-import { autoDeployedApp } from "@corvi/contracts/integrations/azure-devops";
+import {
+  autoDeployedApp,
+  comparedWithMain,
+  type Deployed,
+  type MainBuildResponse,
+} from "@corvi/contracts/integrations/azure-devops";
 import type { Az } from "@corvi/azure-devops/azure";
 
 // `acceptedVersions` is pure and synchronous on purpose: the one thing that would otherwise need
@@ -242,4 +256,291 @@ test("a service with no deploy pipeline has no branches to offer, and asks nobod
   await expect(runWithShell(shell, pipelineBranches("example-legacy"))).resolves.toEqual({ branches: [] });
   expect(shell.calls.some((c) => c.cmd.join(" ").startsWith("az pipelines show"))).toBe(false);
   expect(shell.calls.some((c) => c.cmd.join(" ").startsWith("gh api"))).toBe(false);
+});
+
+// --- the deployments page's rows, and the "New" label ---------------------------------------
+
+/** A build run as `az pipelines runs list` reports it, on a branch, naming its pipeline so its
+ * version can be read from its logs. */
+const buildRun = (id: number, branch = "main"): Record<string, unknown> => ({
+  id,
+  buildNumber: `b${id}`,
+  status: "completed",
+  result: "succeeded",
+  sourceBranch: `refs/heads/${branch}`,
+  startTime: "2026-09-01T09:00:00Z",
+  finishTime: "2026-09-01T09:10:00Z",
+  definition: { id: 8 },
+});
+
+/**
+ * `example-service`'s build pipeline (8) on `trunk`, its default branch, with the versions its
+ * runs printed in `versions` by run id. `mainRuns` is what the succeeded-on-trunk question answers,
+ * `recentRuns` the any-branch one.
+ */
+const buildShell = (options: {
+  versions: Record<number, string>;
+  mainRuns: number[];
+  recentRuns?: number[];
+  defaultBranch?: string;
+  /** What the deploy pipeline's runs gave accept; the default is a dated version. */
+  accept?: string;
+}): FakeShell =>
+  fakeShell((cmd): Scripted | undefined => {
+    const line = cmd.join(" ");
+    if (line === "az devops configure -l") return AZ_CONFIGURED;
+    if (line.startsWith("az pipelines list")) {
+      return JSON.stringify([
+        { id: 7, name: "deploy-example-service", path: "\\example-service" },
+        { id: 8, name: "build-example-service", path: "\\example-service" },
+        { id: 9, name: "deploy-example-app", path: "\\example-app" },
+      ]);
+    }
+    if (line.startsWith("az pipelines show --id 8")) {
+      return JSON.stringify({
+        repository: {
+          name: "acme/example-service",
+          ...(options.defaultBranch === undefined
+            ? {}
+            : { defaultBranch: `refs/heads/${options.defaultBranch}` }),
+        },
+      });
+    }
+    if (line.startsWith("az pipelines runs list --pipeline-ids 8 --branch")) {
+      return JSON.stringify(options.mainRuns.map((id) => buildRun(id, options.defaultBranch)));
+    }
+    if (line.startsWith("az pipelines runs list --pipeline-ids 8 --top 50")) {
+      return JSON.stringify((options.recentRuns ?? []).map((id) => buildRun(id, "feature")));
+    }
+    if (line.startsWith("az pipelines runs list --pipeline-ids 7 --top 50")) {
+      return JSON.stringify([
+        run(3, options.accept ?? "20260901.1"),
+        run(4, "20260902.1", "production", "inProgress", null),
+      ]);
+    }
+    if (line.includes("--area pipelines --resource logs")) return JSON.stringify({ logs: [{ id: 1 }] });
+    if (line.includes("--area build --resource logs")) {
+      const runId = Number(/buildId=(\d+)/.exec(line)?.[1]);
+      const version = options.versions[runId];
+      return JSON.stringify({
+        value: version === undefined ? ["nothing here"] : [`Version is: '${version}'`],
+      });
+    }
+    return undefined;
+  });
+
+const asked = (shell: FakeShell, prefix: string): string[] =>
+  shell.calls.map((c) => c.cmd.join(" ")).filter((line) => line.startsWith(prefix));
+
+test("the services list is rows and columns, and reads no runs", async () => {
+  const shell = buildShell({ versions: {}, mainRuns: [] });
+  await expect(runWithShell(shell, serviceList())).resolves.toEqual({
+    services: [
+      { name: "example-app", pipeline: { id: 9, name: "deploy-example-app" } },
+      {
+        name: "example-service",
+        pipeline: { id: 7, name: "deploy-example-service" },
+        build: { id: 8, name: "build-example-service" },
+      },
+    ],
+    environments: ["accept", "production"],
+  });
+  expect(asked(shell, "az pipelines runs list")).toEqual([]);
+});
+
+test("one row's deployments are its environments, in column order", async () => {
+  const shell = buildShell({ versions: {}, mainRuns: [] });
+  const row = await runWithShell(shell, serviceDeployments("example-service", false));
+  expect(row.environments.map((e) => [e.environment, e.state, e.version])).toEqual([
+    ["accept", "ok", "20260901.1"],
+    ["production", "pending", "20260902.1"],
+  ]);
+});
+
+test("a row for a service without a deploy pipeline is not found, not empty", async () => {
+  const shell = buildShell({ versions: {}, mainRuns: [] });
+  const refused = await runWithShellEither(shell, serviceDeployments("example-legacy", false));
+  expect(Result.isFailure(refused) && refused.failure._tag).toBe("NotFoundError");
+});
+
+test("the main build is the newest succeeded one on the build pipeline's own default branch", async () => {
+  const shell = buildShell({
+    versions: { 21: "20260903.2", 20: "20260903.1" },
+    mainRuns: [21, 20],
+    defaultBranch: "trunk",
+  });
+  const answer = await runWithShell(shell, mainBuild("example-service", false));
+  expect(answer).toEqual({
+    newest: {
+      runId: 21,
+      version: "20260903.2",
+      branch: "trunk",
+      finishedAt: "2026-09-01T09:10:00Z",
+      url: "https://dev.azure.com/org/proj/_build/results?buildId=21",
+    },
+    // A version whose order is in the version itself needs no other build's logs.
+    known: [],
+  });
+  // Asked of Azure by branch and outcome, rather than filtered out of a window of recent runs.
+  // And nothing else of the build pipeline: what the environments hold is dated too.
+  expect(asked(shell, "az pipelines runs list --pipeline-ids 8")).toEqual([
+    expect.stringContaining(
+      "--pipeline-ids 8 --branch refs/heads/trunk --status completed --result succeeded --top 3",
+    ),
+  ]);
+});
+
+test("a main build that printed no version gives way to the one before it", async () => {
+  const shell = buildShell({ versions: { 20: "20260903.1" }, mainRuns: [21, 20], defaultBranch: "main" });
+  const answer = await runWithShell(shell, mainBuild("example-service", false));
+  expect(answer.newest).toMatchObject({ runId: 20, version: "20260903.1" });
+});
+
+test("the main build's logs are read newest first, and no further than the first version", async () => {
+  const shell = buildShell({
+    versions: { 22: "20260903.3", 21: "20260903.2", 20: "20260903.1" },
+    mainRuns: [20, 22, 21],
+    defaultBranch: "main",
+  });
+  expect((await runWithShell(shell, mainBuild("example-service", false))).newest?.runId).toBe(22);
+  const logReads = shell.calls.map((c) => c.cmd.join(" ")).filter((line) => line.includes("--resource logs"));
+  expect(logReads.every((line) => line.includes("runId=22") || line.includes("buildId=22"))).toBe(true);
+});
+
+test("an environment holding a version main's cannot be ordered against brings the recent builds along", async () => {
+  // Main's version is dated, accept's is not: only the runs that built them can order the two.
+  const shell = buildShell({
+    versions: { 30: "20260903.2", 28: "release-a" },
+    mainRuns: [30],
+    recentRuns: [28],
+    defaultBranch: "main",
+    accept: "release-a",
+  });
+  const answer = await runWithShell(shell, mainBuild("example-service", false));
+  expect(answer.known).toEqual([{ runId: 28, version: "release-a" }]);
+  expect(newerOnMain(holding("release-a"), answer)).toBe(true);
+});
+
+test("an unordered main version brings the recent builds' versions along", async () => {
+  const shell = buildShell({
+    versions: { 30: "release-b", 28: "release-a", 29: "feature-x" },
+    mainRuns: [30],
+    recentRuns: [29, 28],
+    defaultBranch: "main",
+  });
+  const answer = await runWithShell(shell, mainBuild("example-service", false));
+  expect(answer.newest).toMatchObject({ runId: 30, version: "release-b" });
+  expect(answer.known).toEqual([
+    { runId: 29, version: "feature-x" },
+    { runId: 28, version: "release-a" },
+  ]);
+});
+
+test("no default branch, no build pipeline or an *-app service has no main build, and asks no runs", async () => {
+  for (const [service, defaultBranch] of [
+    ["example-service", undefined],
+    ["example-legacy", "main"],
+    ["example-app", "main"],
+  ] as const) {
+    const shell = buildShell({ versions: { 1: "20260901.1" }, mainRuns: [1], defaultBranch });
+    await expect(runWithShell(shell, mainBuild(service, false))).resolves.toEqual({ known: [] });
+    expect(asked(shell, "az pipelines runs list")).toEqual([]);
+  }
+});
+
+test("the main build is read from the cache until the page asks live", async () => {
+  const options = { versions: { 20: "20260903.1", 21: "20260903.2" }, mainRuns: [20], defaultBranch: "main" };
+  const shell = buildShell(options);
+  expect((await runWithShell(shell, mainBuild("example-service", false))).newest?.runId).toBe(20);
+  options.mainRuns = [21, 20];
+  expect((await runWithShell(shell, mainBuild("example-service", false))).newest?.runId).toBe(20);
+  expect((await runWithShell(shell, mainBuild("example-service", true))).newest?.runId).toBe(21);
+  expect(asked(shell, "az pipelines runs list --pipeline-ids 8 --branch")).toHaveLength(2);
+});
+
+/** The "New" label: the one outcome of the comparison that shows. */
+const newerOnMain = (deployed: Deployed, main: MainBuildResponse): boolean =>
+  comparedWithMain(deployed, main) === "behind";
+
+/** An environment holding `version`, settled. */
+const holding = (version: string | undefined, state: Deployed["state"] = "ok"): Deployed => ({
+  environment: "accept",
+  ...(version === undefined ? {} : { version }),
+  state,
+  detail: "",
+});
+
+const mainAt = (version: string, known: MainBuildResponse["known"] = [], runId = 50): MainBuildResponse => ({
+  newest: { runId, version, branch: "main" },
+  known,
+});
+
+test("New marks an environment behind the newest main build, in either dated format", () => {
+  expect(newerOnMain(holding("20260901.3"), mainAt("20260901.4"))).toBe(true);
+  expect(newerOnMain(holding("20260831.9"), mainAt("20260901.1"))).toBe(true);
+  // The counter is a number, not text: 10 comes after 9.
+  expect(newerOnMain(holding("20260901.9"), mainAt("20260901.10"))).toBe(true);
+  expect(newerOnMain(holding("20261201_145352_119a132"), mainAt("20261201_150010_7f3e9c1"))).toBe(true);
+  expect(newerOnMain(holding("20261130_235959_aaaaaaa"), mainAt("20261201_000000_bbbbbbb"))).toBe(true);
+});
+
+test("New does not mark an environment that holds main's build, or something newer", () => {
+  expect(newerOnMain(holding("20260901.4"), mainAt("20260901.4"))).toBe(false);
+  // A branch build newer than the newest main build is not behind it.
+  expect(newerOnMain(holding("20260902.1"), mainAt("20260901.4"))).toBe(false);
+  expect(newerOnMain(holding("20261201_150010_7f3e9c1"), mainAt("20261201_145352_119a132"))).toBe(false);
+});
+
+test("New is never a guess", () => {
+  // Nothing deployed, nothing on main, two formats, the same moment twice, or a version nobody built.
+  expect(newerOnMain(holding(undefined, "none"), mainAt("20260901.4"))).toBe(false);
+  expect(newerOnMain(holding("20260901.3"), { known: [] })).toBe(false);
+  expect(newerOnMain(holding("20260901.3"), mainAt("20261201_145352_119a132"))).toBe(false);
+  // Two formats can still be ordered by the runs that built them.
+  expect(
+    newerOnMain(
+      holding("20260901.3"),
+      mainAt("20261201_145352_119a132", [{ runId: 10, version: "20260901.3" }]),
+    ),
+  ).toBe(true);
+  expect(newerOnMain(holding("20261201_145352_aaaaaaa"), mainAt("20261201_145352_bbbbbbb"))).toBe(false);
+  expect(newerOnMain(holding("release-a"), mainAt("release-b"))).toBe(false);
+});
+
+test("New places an unordered version by the run that built it", () => {
+  const known = [
+    { runId: 40, version: "release-a" },
+    { runId: 60, version: "feature-x" },
+  ];
+  expect(newerOnMain(holding("release-a"), mainAt("release-b", known))).toBe(true);
+  expect(newerOnMain(holding("feature-x"), mainAt("release-b", known))).toBe(false);
+});
+
+test("New compares against main's own run, even when a later branch build printed the same tag", () => {
+  // Run 70 on a feature branch reused main's tag; the deployed run 60 is newer than main's 50.
+  const known = [
+    { runId: 70, version: "release-b" },
+    { runId: 60, version: "feature-x" },
+  ];
+  expect(newerOnMain(holding("feature-x"), mainAt("release-b", known, 50))).toBe(false);
+  // A deployed tag printed by runs on both sides of main's is not placed at all.
+  const both = [
+    { runId: 40, version: "shared" },
+    { runId: 60, version: "shared" },
+  ];
+  expect(newerOnMain(holding("shared"), mainAt("release-b", both, 50))).toBe(false);
+});
+
+test("no label says why: up to date, ahead of main, not comparable, or nothing to compare", () => {
+  expect(comparedWithMain(holding("20260901.4"), mainAt("20260901.4"))).toBe("current");
+  expect(comparedWithMain(holding("20260902.1"), mainAt("20260901.4"))).toBe("ahead");
+  expect(comparedWithMain(holding("release-a"), mainAt("release-b"))).toBe("unknown");
+  expect(comparedWithMain(holding(undefined, "none"), mainAt("20260901.4"))).toBe("nothing");
+  expect(comparedWithMain(holding("20260901.3"), { known: [] })).toBe("nothing");
+});
+
+test("New compares what a failed deploy left running, and what a deploying one brings", () => {
+  // `Deployed.version` is already that version, so the state does not change the comparison.
+  expect(newerOnMain(holding("20260901.3", "error"), mainAt("20260901.4"))).toBe(true);
+  expect(newerOnMain(holding("20260901.4", "pending"), mainAt("20260901.4"))).toBe(false);
 });

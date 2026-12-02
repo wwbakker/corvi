@@ -51,6 +51,8 @@ let broken: Serving;
 let remotePaths: string[];
 /** The workspace ids the remote's azure-devops page route was asked for. */
 let remoteServices: string[];
+/** The workspace ids the remote's per-row azure-devops routes were asked for. */
+let remoteRows: string[];
 /** The workspace ids the remote's deploy and leftovers routes were asked for. */
 let remoteDeploys: string[];
 let remoteLeftovers: string[];
@@ -65,6 +67,7 @@ beforeAll(async () => {
   tmp = await testTempDir("sources-page");
   remotePaths = [];
   remoteServices = [];
+  remoteRows = [];
   remoteDeploys = [];
   remoteLeftovers = [];
   remoteCreates = [];
@@ -177,17 +180,28 @@ beforeAll(async () => {
         GET: (req) => {
           remoteServices.push(new URL(req.url).searchParams.get("workspace") ?? "");
           return json({
-            services: [
-              {
-                name: "remote-svc",
-                pipeline: { id: 1, name: "remote-svc-pipeline" },
-                environments: [
-                  { environment: "acceptance", version: "20260101.1", state: "ok", detail: "deployed" },
-                  { environment: "production", version: "20251201.1", state: "ok", detail: "deployed" },
-                ],
-              },
+            services: [{ name: "remote-svc", pipeline: { id: 1, name: "remote-svc-pipeline" } }],
+            environments: ["acceptance", "production"],
+          });
+        },
+      },
+      // Each row's own reads, through the same gateway: what its environments hold, and its newest
+      // main build. They record the workspace too, so a row read cannot go to the wrong one either.
+      "/api/ext/azure-devops/services/:service/deployments": {
+        GET: (req) => {
+          remoteRows.push(new URL(req.url).searchParams.get("workspace") ?? "");
+          return json({
+            environments: [
+              { environment: "acceptance", version: "20260101.1", state: "ok", detail: "deployed" },
+              { environment: "production", version: "20251201.1", state: "ok", detail: "deployed" },
             ],
           });
+        },
+      },
+      "/api/ext/azure-devops/services/:service/main-build": {
+        GET: (req) => {
+          remoteRows.push(new URL(req.url).searchParams.get("workspace") ?? "");
+          return json({ newest: { runId: 7, version: "20260101.1", branch: "main" }, known: [] });
         },
       },
       "/api/ext/azure-devops/services/:service/versions": {
@@ -399,6 +413,10 @@ test.skipIf(!usable)(
         await page.getByText("remote-svc").waitFor();
         expect(remoteServices).toContain("client");
         expect(remoteServices).not.toContain("remote-client");
+        // The rows fill in through the gateway as well, named the same way.
+        await page.getByText("20251201.1").waitFor();
+        expect(remoteRows).toContain("client");
+        expect(remoteRows).not.toContain("remote-client");
       },
       VIEWPORT,
     );
@@ -421,7 +439,8 @@ test.skipIf(!usable)(
         await page.getByRole("heading", { name: "Azure DevOps" }).waitFor();
         // The local origin has answered (the page has nothing configured here, so it settles to empty
         // or an error) and the remote's page route was never asked.
-        await page.getByText("loading…").waitFor({ state: "detached" });
+        // The page's own hint, not a row's: a row still reading says so in its own cell.
+        await page.locator("p.hint", { hasText: "loading…" }).waitFor({ state: "detached" });
         expect(remoteServices.length).toBe(before);
         expect(await page.getByText("remote-svc").count()).toBe(0);
       },

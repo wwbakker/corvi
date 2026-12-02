@@ -22,7 +22,12 @@ import { createChange } from "../../apps/server/src/change/server/index.ts";
 import githubExtension, { githubSummaryContributor, prLooseEnds } from "@corvi/github";
 import { mergeReadiness } from "@corvi/github/client";
 import azureDevopsExtension, { azureDevopsSummaryContributor } from "@corvi/azure-devops";
-import type { Deployed, Service } from "@corvi/contracts/integrations/azure-devops";
+import type {
+  Deployed,
+  MainBuildResponse,
+  ServiceDeployments,
+  ServicesResponse,
+} from "@corvi/contracts/integrations/azure-devops";
 import { Shell } from "@corvi/shell";
 import { Workspace as WorkspaceTag } from "@corvi/contracts/workspace";
 import { workspaceById } from "../../apps/server/src/workspace/server/index.ts";
@@ -544,6 +549,8 @@ test("loose ends name each open pull request, and a failed lookup contributes no
 
 const azureRoutes = azureDevopsExtension.routes;
 const servicesRoute = azureRoutes.find((r) => r.path === "/services")!;
+const deploymentsRoute = azureRoutes.find((r) => r.path === "/services/:service/deployments")!;
+const mainBuildRoute = azureRoutes.find((r) => r.path === "/services/:service/main-build")!;
 const versionsRoute = azureRoutes.find((r) => r.path === "/services/:service/versions")!;
 const deployRoute = azureRoutes.find((r) => r.path === "/services/:service/deploy")!;
 
@@ -596,6 +603,7 @@ test("the services route answers for a workspace that enabled azure-devops", asy
   );
   expect(await jsonOf(result)).toEqual({
     services: [],
+    environments: ["accept", "production"],
     error: "no pipelines found — is `az` logged in?",
   });
   // The named context's organisation and project reach the CLI, so a second client is not read
@@ -630,6 +638,7 @@ test("an absent workspace parameter means the first context", async () => {
   // whatever Azure says there rather than refusing for lack of a named context.
   expect(await jsonOf(result)).toEqual({
     services: [],
+    environments: ["accept", "production"],
     error: "no pipelines found — is `az` logged in?",
   });
 });
@@ -689,14 +698,11 @@ const deployRun = (
   templateParameters: { environment, imageTag: version },
 });
 
-type ServicesBody = { services: Service[]; error?: string };
-
-/** One service's row, and one environment of it, in a `/services` answer. */
-const serviceOn = (body: ServicesBody, service: string): Service | undefined =>
-  body.services.find((s) => s.name === service);
+/** What the page has once every row has answered: the list, and each row's environments. */
+type ServicesBody = { services: { name: string; environments: readonly Deployed[] }[]; error?: string };
 
 const environmentOn = (body: ServicesBody, service: string, environment = "accept"): Deployed | undefined =>
-  serviceOn(body, service)?.environments.find((e) => e.environment === environment);
+  body.services.find((s) => s.name === service)?.environments.find((e) => e.environment === environment);
 
 const versionOn = (body: ServicesBody, service: string, environment = "accept"): string | undefined =>
   environmentOn(body, service, environment)?.version;
@@ -718,13 +724,41 @@ const configuredShell = (respond: (line: string) => string | Partial<ShellResult
     return respond(line);
   });
 
-const readServices = async (shell: FakeShell, query = ""): Promise<ServicesBody> =>
+/** The page's whole read: the list, then every row's deployments, asked the way the page asks
+ * them — `query` is what each row read carries, `?refresh=1` for the Refresh control. */
+const readServices = async (shell: FakeShell, query = ""): Promise<ServicesBody> => {
+  const listing = (await jsonOf(
+    await runRoute(
+      shell,
+      servicesRoute.handler(new Request("http://localhost/api/ext/azure-devops/services"), {}),
+    ),
+  )) as ServicesResponse;
+  const services = [];
+  for (const { name } of listing.services) {
+    const row = (await jsonOf(
+      await runRoute(
+        shell,
+        deploymentsRoute.handler(
+          new Request(`http://localhost/api/ext/azure-devops/services/${name}/deployments${query}`),
+          { service: name },
+        ),
+      ),
+    )) as ServiceDeployments;
+    services.push({ name, environments: row.environments });
+  }
+  return { services, ...(listing.error === undefined ? {} : { error: listing.error }) };
+};
+
+const readMainBuild = async (shell: FakeShell, service: string, query = ""): Promise<MainBuildResponse> =>
   (await jsonOf(
     await runRoute(
       shell,
-      servicesRoute.handler(new Request(`http://localhost/api/ext/azure-devops/services${query}`), {}),
+      mainBuildRoute.handler(
+        new Request(`http://localhost/api/ext/azure-devops/services/${service}/main-build${query}`),
+        { service },
+      ),
     ),
-  )) as ServicesBody;
+  )) as MainBuildResponse;
 
 const readVersions = async (
   shell: FakeShell,
@@ -1087,6 +1121,55 @@ test("the versions route reads a *-app service's deploy runs again when asked", 
     [1, "v9"],
   ]);
   expect(runsAsks(shell, 7)).toBe(2);
+});
+
+test("the main-build route reads the default branch's builds again only when the page asks", async () => {
+  let newest = 51;
+  const shell = configuredShell((line) => {
+    if (line.startsWith("az pipelines list ")) {
+      return JSON.stringify([
+        { id: 41, name: "build-example-api", path: "\\example-api" },
+        { id: 42, name: "deploy-example-api", path: "\\example-api" },
+      ]);
+    }
+    if (line.startsWith("az pipelines show --id 41")) {
+      return JSON.stringify({ repository: { name: "acme/example-api", defaultBranch: "refs/heads/main" } });
+    }
+    if (line.startsWith("az pipelines runs list --pipeline-ids 41 --branch refs/heads/main")) {
+      return JSON.stringify([
+        {
+          id: newest,
+          buildNumber: `b${newest}`,
+          status: "completed",
+          result: "succeeded",
+          sourceBranch: "refs/heads/main",
+          finishTime: "2026-01-01T09:10:00Z",
+          definition: { id: 41 },
+        },
+      ]);
+    }
+    if (line.includes("--area pipelines --resource logs")) return JSON.stringify({ logs: [{ id: 1 }] });
+    if (line.includes("--area build --resource logs")) {
+      return JSON.stringify({ value: [`Version is: '20260101.${/buildId=(\d+)/.exec(line)?.[1]}'`] });
+    }
+    return undefined;
+  });
+  const mainAsks = (): number =>
+    shell.calls.filter((c) => c.cmd.join(" ").startsWith("az pipelines runs list --pipeline-ids 41 --branch"))
+      .length;
+
+  expect((await readMainBuild(shell, "example-api")).newest).toMatchObject({
+    runId: 51,
+    version: "20260101.51",
+  });
+  newest = 52;
+  expect((await readMainBuild(shell, "example-api")).newest?.runId).toBe(51);
+  expect(mainAsks()).toBe(1);
+  expect((await readMainBuild(shell, "example-api", "?refresh=1")).newest).toMatchObject({
+    runId: 52,
+    version: "20260101.52",
+  });
+  expect(mainAsks()).toBe(2);
 });
 
 test("the deploy route refuses a body that is not JSON", async () => {
