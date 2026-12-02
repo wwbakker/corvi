@@ -40,7 +40,8 @@ type Harness = {
 
 /** A harness's side of the conversation: send requests, collect what comes back. */
 const connect = (env: Record<string, string | undefined>): Harness => {
-  const proc = Bun.spawn(["bun", "apps/cli-and-mcp/src/main.ts", "mcp"], {
+  // Through the shim, as a harness starts it: Node with type stripping where it has it.
+  const proc = Bun.spawn(["sh", "apps/cli-and-mcp/bin/corvi", "mcp"], {
     cwd: resolve("."),
     env,
     stdin: "pipe",
