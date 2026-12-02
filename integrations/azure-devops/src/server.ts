@@ -11,18 +11,31 @@ import {
   versionOf,
   type Definition,
 } from "./pipelines.ts";
-import { autoDeployedApp } from "@corvi/contracts/integrations/azure-devops";
+import { autoDeployedApp, orderedByVersion } from "@corvi/contracts/integrations/azure-devops";
 import { ago } from "@corvi/contracts/display";
-import { BadRequestError } from "@corvi/contracts/errors";
+import { BadRequestError, NotFoundError } from "@corvi/contracts/errors";
 import { repositoryBranches } from "@corvi/github/client";
 // The wire vocabulary is shared with the browser half; the types derive from the schemas there.
 import type {
   BranchesResponse,
   Buildable,
   Deployed,
+  MainBuild,
+  MainBuildResponse,
   Service,
+  ServiceDeployments,
+  ServicesResponse,
 } from "@corvi/contracts/integrations/azure-devops";
-export type { BranchesResponse, Buildable, Deployed, Service };
+export type {
+  BranchesResponse,
+  Buildable,
+  Deployed,
+  MainBuild,
+  MainBuildResponse,
+  Service,
+  ServiceDeployments,
+  ServicesResponse,
+};
 
 /**
  * What is deployed where.
@@ -90,37 +103,57 @@ const runsKey = (az: Az, pipelineId: number): string => `az:${az.key}:deploys:${
  * look, and anything that is deploying is read again on every poll regardless. */
 const RUNS_TTL = 15_000;
 
-/** One pipeline's runs as az answers them now, or `undefined` when the CLI could not answer —
- * which is unavailable, a different thing from "no runs". */
-const readRuns = (az: Az, pipelineId: number): Effect.Effect<Run[] | undefined, never, Shell | Workspace> =>
+/** One question about runs, as the cache knows it: its key, and the CLI call that answers it now
+ * — `undefined` when the CLI could not answer, which is unavailable, a different thing from "no
+ * runs". The cached read and the live re-read both go through one, so they cannot drift apart. */
+type RunsQuery = {
+  readonly key: string;
+  readonly read: Effect.Effect<Run[] | undefined, never, Shell | Workspace>;
+};
+
+const readRunsList = (args: readonly string[]): Effect.Effect<Run[] | undefined, never, Shell | Workspace> =>
   Effect.gen(function* () {
-    const r = yield* shSoft([
-      "az",
-      "pipelines",
-      "runs",
-      "list",
-      "--pipeline-ids",
-      String(pipelineId),
-      "--top",
-      "50",
-      ...az.args,
-      "-o",
-      "json",
-    ]);
+    const r = yield* shSoft(["az", "pipelines", "runs", "list", ...args, "-o", "json"]);
     return r.code === 0 ? yield* cliJson(RunsSchema, [] as Run[])(r.stdout) : undefined;
   });
 
-/** Runs of one pipeline, with the parameters they were given, served from the cache while it has
- * them. A failed read is cached as no runs — which is why a caller about to act on the answer
- * reads live instead: `rereadRuns`. */
-const runsOf = (az: Az, pipelineId: number): Effect.Effect<Run[], never, Capabilities> =>
+/** One pipeline's recent runs, any branch and any outcome. */
+const pipelineRuns = (az: Az, pipelineId: number): RunsQuery => ({
+  key: runsKey(az, pipelineId),
+  read: readRunsList(["--pipeline-ids", String(pipelineId), "--top", "50", ...az.args]),
+});
+
+/** A build pipeline's newest successful runs on one branch. Asked of Azure rather than filtered
+ * out of {@link pipelineRuns}: a busy week of pull-request builds pushes the last main build out
+ * of any window of recent runs. A few rather than one, because a build that printed no version
+ * has nothing to compare. */
+const succeededRunsOn = (az: Az, pipelineId: number, branch: string): RunsQuery => ({
+  key: `az:${az.key}:succeeded:${pipelineId}:${branch}`,
+  read: readRunsList([
+    "--pipeline-ids",
+    String(pipelineId),
+    "--branch",
+    `refs/heads/${branch}`,
+    "--status",
+    "completed",
+    "--result",
+    "succeeded",
+    "--top",
+    "3",
+    ...az.args,
+  ]),
+});
+
+/** Runs, served from the cache while it has them. A failed read is cached as no runs — which is
+ * why a caller about to act on the answer reads live instead: `rereadRuns`. */
+const runsOf = (query: RunsQuery): Effect.Effect<Run[], never, Capabilities> =>
   swr(
-    runsKey(az, pipelineId),
+    query.key,
     RUNS_TTL,
-    Effect.map(readRuns(az, pipelineId), (runs) => runs ?? []),
+    Effect.map(query.read, (runs) => runs ?? []),
   );
 
-/** Read one pipeline's runs now and make that the cached answer. A failed read leaves the cache
+/** Read runs now and make that the cached answer. A failed read leaves the cache
  * alone and answers with what it holds, so one bad CLI call cannot turn a deploying environment
  * into "never deployed", and cannot hide a finished deploy behind that answer for a ttl. Seeding
  * the cache with the answer we already have is `swr` over a constant: there is no separate set,
@@ -128,19 +161,19 @@ const runsOf = (az: Az, pipelineId: number): Effect.Effect<Run[], never, Capabil
  * that reached the key first may win the refresh — so this caller always returns the answer it
  * read, not whichever one the cache ended up holding. With nothing cached for the key there is
  * nothing to keep on failure, and the fallback below pays for a second CLI call. */
-const rereadRuns = (az: Az, pipelineId: number): Effect.Effect<Run[], never, Capabilities> =>
+const rereadRuns = (query: RunsQuery): Effect.Effect<Run[], never, Capabilities> =>
   Effect.gen(function* () {
-    const live = yield* readRuns(az, pipelineId);
-    if (live === undefined) return yield* runsOf(az, pipelineId);
-    yield* invalidate(runsKey(az, pipelineId));
-    yield* swr(runsKey(az, pipelineId), RUNS_TTL, Effect.succeed(live));
+    const live = yield* query.read;
+    if (live === undefined) return yield* runsOf(query);
+    yield* invalidate(query.key);
+    yield* swr(query.key, RUNS_TTL, Effect.succeed(live));
     return live;
   });
 
-/** One pipeline's runs: live when the caller is about to act on the answer (`refresh`), from the
- * cache otherwise. */
-const runsNow = (az: Az, pipelineId: number, refresh: boolean): Effect.Effect<Run[], never, Capabilities> =>
-  refresh ? rereadRuns(az, pipelineId) : runsOf(az, pipelineId);
+/** Runs: live when the caller is about to act on the answer (`refresh`), from the cache
+ * otherwise. */
+const runsNow = (query: RunsQuery, refresh: boolean): Effect.Effect<Run[], never, Capabilities> =>
+  refresh ? rereadRuns(query) : runsOf(query);
 
 /** `build-example-service` → `deploy-example-service`, and the service name in between. */
 export const serviceName = (deployPipeline: string, settings: DeploySettings): string => {
@@ -218,79 +251,182 @@ export function latestFor(runs: Run[], environment: string, settings: DeploySett
   };
 }
 
-/** Every service that has a deploy pipeline, and what each of its environments holds. The
- * workspace arrives through the `Workspace` capability — the dispatcher provides it from the
- * request's `workspace` parameter.
- *
- * `refresh` is the page's Refresh control, and it means "read the deploys now": every deploy
- * pipeline's runs are read live, and only replace the cached answer when the read succeeded.
- * Without it, rows come from the cache as usual and only what is moving is read again — an
- * environment that is deploying is the one state that must not be up to a cache lifetime old,
- * and it costs one `az` call per deploying service rather than one per pipeline. Pipeline names
- * and duration estimates are facts about pipelines, not about deployments, so both stay cached
- * either way. */
-export const deployments = (
-  refresh: boolean,
-): Effect.Effect<{ services: Service[]; error?: string }, never, Capabilities> =>
+/** Every service that has a deploy pipeline, and the environment columns: the table's rows and
+ * columns, and nothing about what they hold — each row reads that for itself
+ * ({@link serviceDeployments}), so one slow pipeline cannot hold up the table. The workspace
+ * arrives through the `Workspace` capability — the dispatcher provides it from the request's
+ * `workspace` parameter. Pipeline names are facts about pipelines, not about deployments, so they
+ * stay cached even when the page refreshes. */
+export const serviceList = (): Effect.Effect<ServicesResponse, never, Capabilities> =>
   Effect.gen(function* () {
     const workspace = yield* Workspace;
     const az = yield* azFor(workspace);
+    const settings = yield* deploySettings();
+    const { environments } = settings;
     if (!az.project) {
-      return { services: [], error: "no Azure DevOps project configured — run `az devops configure`" };
+      return {
+        services: [],
+        environments,
+        error: "no Azure DevOps project configured — run `az devops configure`",
+      };
     }
 
     const pipelines = yield* allPipelines(az);
-    if (pipelines.length === 0) return { services: [], error: "no pipelines found — is `az` logged in?" };
+    if (pipelines.length === 0) {
+      return { services: [], environments, error: "no pipelines found — is `az` logged in?" };
+    }
 
-    const settings = yield* deploySettings();
     const byName = new Map(pipelines.map((p) => [p.name, p]));
-    const deployPipelines = deployPipelinesIn(pipelines, settings);
-
-    /** One row, built from one pipeline's runs. `latestFor` stays the only judge of what an
-     * environment holds. */
-    const rowFor = (pipeline: Definition, runs: Run[]): Service => {
+    const services = deployPipelinesIn(pipelines, settings).map((pipeline): Service => {
       const name = serviceName(pipeline.name, settings);
       const build = byName.get(buildPipelineName(name, settings));
       return {
         name,
         pipeline: { id: pipeline.id, name: pipeline.name },
-        build: build && { id: build.id, name: build.name },
-        environments: settings.environments.map((e) => latestFor(runs, e, settings, az)),
-      } satisfies Service;
-    };
+        ...(build === undefined ? {} : { build: { id: build.id, name: build.name } }),
+      };
+    });
+    return { services, environments };
+  });
+
+/** What each environment of one service holds. `latestFor` stays the only judge of that.
+ *
+ * `refresh` is the page's Refresh control, and it means "read the deploys now": the deploy
+ * pipeline's runs are read live, and only replace the cached answer when the read succeeded.
+ * Without it, the row comes from the cache as usual and is read again only when something is
+ * moving — an environment that is deploying is the one state that must not be up to a cache
+ * lifetime old. Duration estimates are facts about pipelines, so they stay cached either way. */
+export const serviceDeployments = (
+  service: string,
+  refresh: boolean,
+): Effect.Effect<ServiceDeployments, NotFoundError, Capabilities> =>
+  Effect.gen(function* () {
+    const workspace = yield* Workspace;
+    const az = yield* azFor(workspace);
+    const pipelines = yield* allPipelines(az);
+    const settings = yield* deploySettings();
+    const pipeline = deployPipelineIn(pipelines, settings, service);
+    if (!pipeline) return yield* new NotFoundError({ message: `no deploy pipeline for ${service}` });
+
+    const query = pipelineRuns(az, pipeline.id);
+    const environmentsIn = (runs: Run[]): Deployed[] =>
+      settings.environments.map((e) => latestFor(runs, e, settings, az));
+    const deploying = (environments: Deployed[]): boolean => environments.some((e) => e.state === "pending");
 
     /** A deploying environment says how long this pipeline usually takes, for the page's bar. A
      * settled one says nothing: there is no bar to draw. */
-    const withPendingDuration = (row: Service): Effect.Effect<Service, never, Capabilities> =>
+    const withPendingDuration = (
+      environments: Deployed[],
+    ): Effect.Effect<ServiceDeployments, never, Capabilities> =>
       Effect.gen(function* () {
-        if (!row.environments.some((e) => e.state === "pending")) return row;
-        const expectedMs = yield* expectedDuration(az, row.pipeline.id);
+        if (!deploying(environments)) return { environments };
+        const expectedMs = yield* expectedDuration(az, pipeline.id);
         return expectedMs === undefined
-          ? row
-          : {
-              ...row,
-              environments: row.environments.map((e) => (e.state === "pending" ? { ...e, expectedMs } : e)),
-            };
+          ? { environments }
+          : { environments: environments.map((e) => (e.state === "pending" ? { ...e, expectedMs } : e)) };
       });
 
-    const services = yield* Effect.forEach(
-      deployPipelines,
-      (pipeline) =>
-        Effect.gen(function* () {
-          // The button that decides reads every deploy pipeline live. A poll builds the row from
-          // the cache and reads again only what is deploying, which is the one state that must
-          // not be a ttl old. Neither touches a settled pipeline's runs.
-          if (refresh) {
-            return yield* withPendingDuration(rowFor(pipeline, yield* rereadRuns(az, pipeline.id)));
-          }
-          const cached = rowFor(pipeline, yield* runsOf(az, pipeline.id));
-          if (!cached.environments.some((e) => e.state === "pending")) return cached;
-          return yield* withPendingDuration(rowFor(pipeline, yield* rereadRuns(az, pipeline.id)));
-        }),
-      // Unbounded on purpose: one query per deploy pipeline, all independent.
+    // The button that decides reads the deploy pipeline live. A poll builds the row from the
+    // cache and reads again only when something is deploying, which is the one state that must
+    // not be a ttl old. Neither touches a settled pipeline's runs.
+    if (refresh) return yield* withPendingDuration(environmentsIn(yield* rereadRuns(query)));
+    const cached = environmentsIn(yield* runsOf(query));
+    if (!deploying(cached)) return { environments: cached };
+    return yield* withPendingDuration(environmentsIn(yield* rereadRuns(query)));
+  });
+
+/** How many recent successful builds an unrecognised version is looked for among: the same five
+ * the deploy dialog offers, so the dialog and the label read the same logs. */
+const RECENT_BUILDS = 5;
+
+/** The versions the newest successful runs printed, newest first, skipping a run that printed
+ * none. A finished run's logs never change, so each is read once and kept by `versionOf`. */
+const succeededVersions = (
+  runs: readonly Run[],
+  project: string,
+  howMany: number,
+): Effect.Effect<{ run: Run; version: string }[], never, Capabilities> =>
+  Effect.gen(function* () {
+    const succeeded = runs
+      .filter((r) => r.status === "completed" && r.result === "succeeded")
+      .sort((a, b) => b.id - a.id)
+      .slice(0, howMany);
+    const versions = yield* Effect.all(
+      succeeded.map((run) => Effect.map(versionOf(run, project), (version) => ({ run, version }))),
+      // Unbounded on purpose: one version lookup per successful build, all independent.
       { concurrency: "unbounded" },
     );
-    return { services };
+    return versions.filter((v): v is { run: Run; version: string } => Boolean(v.version));
+  });
+
+/**
+ * The newest successful build of a service on its build pipeline's default branch, for the page's
+ * "New" label (`comparedWithMain` decides it, in the browser, against what each environment holds).
+ *
+ * The default branch is the one Azure DevOps records for the build pipeline, not an assumed
+ * `main`. `*-app` services have no build pipeline to ask, so they have nothing newer to offer.
+ * The version is read from the build's logs, as everywhere else; when an environment holds a
+ * version that cannot be ordered against it by the versions alone, the recent builds' versions
+ * come along too, so that version can be placed by which run built it.
+ *
+ * `refresh` reads the runs live, as the page's Refresh control does for the deployments.
+ */
+export const mainBuild = (
+  service: string,
+  refresh: boolean,
+): Effect.Effect<MainBuildResponse, never, Capabilities> =>
+  Effect.gen(function* () {
+    const nothing: MainBuildResponse = { known: [] };
+    if (autoDeployedApp(service)) return nothing;
+    const workspace = yield* Workspace;
+    const az = yield* azFor(workspace);
+    const project = az.project;
+    const pipelines = yield* allPipelines(az);
+    const settings = yield* deploySettings();
+    const build = pipelines.find((p) => p.name === buildPipelineName(service, settings));
+    if (!build || !project) return nothing;
+
+    const { defaultBranch } = yield* pipelineSource(az, build.id);
+    if (defaultBranch === undefined) return nothing;
+    const onMain = yield* runsNow(succeededRunsOn(az, build.id, defaultBranch), refresh);
+    // Newest first, one at a time: the newest build has almost always printed its version, and an
+    // older one's logs are not worth reading before it has been seen not to.
+    let found: { run: Run; version: string } | undefined;
+    for (const run of [...onMain].sort((a, b) => b.id - a.id)) {
+      const version = yield* versionOf(run, project);
+      if (version) {
+        found = { run, version };
+        break;
+      }
+    }
+    if (!found) return nothing;
+
+    const url = buildUrl(found.run.id, az);
+    const newest: MainBuild = {
+      runId: found.run.id,
+      version: found.version,
+      branch: defaultBranch,
+      ...(found.run.finishTime ? { finishedAt: found.run.finishTime } : {}),
+      ...(url === undefined ? {} : { url }),
+    };
+    // What the environments hold, from the deploy runs the row has just read (cached): only a
+    // version the versions alone cannot order against main's is a reason to read more logs.
+    const deploy = deployPipelineIn(pipelines, settings, service);
+    const deployRuns = deploy ? yield* runsOf(pipelineRuns(az, deploy.id)) : [];
+    const unordered = settings.environments
+      .map((e) => latestFor(deployRuns, e, settings, az).version)
+      .some(
+        (version) =>
+          version !== undefined && version !== newest.version && !orderedByVersion(version, newest.version),
+      );
+    if (!unordered) return { newest, known: [] };
+
+    const recent = yield* succeededVersions(
+      yield* runsNow(pipelineRuns(az, build.id), refresh),
+      project,
+      RECENT_BUILDS,
+    );
+    return { newest, known: recent.map(({ run, version }) => ({ runId: run.id, version })) };
   });
 
 /** Recent successful builds of a service, with the version each produced.
@@ -313,7 +449,7 @@ export const deployments = (
 export const versionsFor = (
   service: string,
   refresh: boolean,
-  howMany = 5,
+  howMany = RECENT_BUILDS,
 ): Effect.Effect<Buildable[], never, Capabilities> =>
   Effect.gen(function* () {
     const workspace = yield* Workspace;
@@ -325,7 +461,7 @@ export const versionsFor = (
 
     if (autoDeployedApp(service)) {
       if (!deploy) return [];
-      const runs = yield* runsNow(az, deploy.id, refresh);
+      const runs = yield* runsNow(pipelineRuns(az, deploy.id), refresh);
       const [accept] = settings.environments;
       const stillDeploying = runs.some(
         (r) =>
@@ -340,8 +476,8 @@ export const versionsFor = (
 
     // Both answers are about runs: what was built, and where each version already is.
     const [runs, deployRuns] = yield* Effect.all([
-      runsNow(az, build.id, refresh),
-      deploy ? runsNow(az, deploy.id, refresh) : Effect.succeed([] as Run[]),
+      runsNow(pipelineRuns(az, build.id), refresh),
+      deploy ? runsNow(pipelineRuns(az, deploy.id), refresh) : Effect.succeed([] as Run[]),
     ]);
 
     // In flight right now: not deployable — nothing has printed a version yet — but dropping them
@@ -359,20 +495,8 @@ export const versionsFor = (
       expectedMs,
     }));
 
-    const succeeded = runs
-      .filter((r) => r.status === "completed" && r.result === "succeeded")
-      .sort((a, b) => b.id - a.id)
-      .slice(0, howMany);
-
-    const versions = yield* Effect.all(
-      succeeded.map((run) => Effect.map(versionOf(run, project), (version) => ({ run, version }))),
-      // Unbounded on purpose: one version lookup per successful build, all independent.
-      { concurrency: "unbounded" },
-    );
-
-    const finished: Buildable[] = versions
-      .filter((v): v is { run: Run; version: string } => Boolean(v.version))
-      .map(({ run, version }) => ({
+    const finished: Buildable[] = (yield* succeededVersions(runs, project, howMany)).map(
+      ({ run, version }) => ({
         runId: run.id,
         buildNumber: run.buildNumber,
         version,
@@ -384,7 +508,8 @@ export const versionsFor = (
         deployedTo: settings.environments.filter(
           (e) => latestFor(deployRuns, e, settings, az).version === version,
         ),
-      }));
+      }),
+    );
 
     return [...inProgress, ...finished];
   });
@@ -550,7 +675,7 @@ export const deploy = (
       return yield* new BadRequestError({ message: `no deploy pipeline for ${service}` });
     }
 
-    const runs = yield* runsOf(az, pipeline.id);
+    const runs = yield* runsOf(pipelineRuns(az, pipeline.id));
     const branch = pipelineBranch?.trim() || undefined;
     const index = environments.indexOf(environment);
     if (index > 0) {

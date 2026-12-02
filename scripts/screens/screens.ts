@@ -181,57 +181,77 @@ const liveOnly = SURFACES.map((surface, index) => ({ surface, index })).filter(
 const { checkoutsOf, startTestServer, stopTestServer, testRun, testTempDir } =
   await import("../../test/helpers.ts");
 
-/** The services the Azure DevOps page draws, in the shape its own route answers with: one
- * settled environment and one deploy in flight, so the picture has a table with rows and a
- * progress bar rather than an unconfigured hint. */
+/** The services the Azure DevOps page draws, in the shapes its own routes answer with: the list,
+ * then each row's environments and newest main build. One settled environment behind main's
+ * newest build and one deploy in flight, so the picture has a table with rows, a progress bar and
+ * a "New" label rather than an unconfigured hint. */
 const AZURE_SERVICES = {
   services: [
     {
       name: "example-api",
       pipeline: { id: 1, name: "deploy-example-api" },
       build: { id: 2, name: "build-example-api" },
-      environments: [
-        {
-          environment: "accept",
-          version: "20261120.7",
-          at: "2026-11-20T11:57:00.000Z",
-          state: "pending",
-          detail: "deploying 20261120.7",
-          url: "https://dev.azure.com/example/proj/_build/results?buildId=9",
-          expectedMs: 10 * 60_000,
-        },
-        {
-          environment: "production",
-          version: "20261119.3",
-          at: "2026-11-19T15:20:00.000Z",
-          state: "ok",
-          detail: "a day ago",
-        },
-      ],
     },
     {
       name: "example-service",
       pipeline: { id: 3, name: "deploy-example-service" },
       build: { id: 4, name: "build-example-service" },
-      environments: [
-        {
-          environment: "accept",
-          version: "20261120.6",
-          at: "2026-11-20T08:10:00.000Z",
-          state: "ok",
-          detail: "3h ago",
-          url: "https://dev.azure.com/example/proj/_build/results?buildId=7",
-        },
-        {
-          environment: "production",
-          version: "20261120.6",
-          at: "2026-11-20T07:40:00.000Z",
-          state: "ok",
-          detail: "4h ago",
-        },
-      ],
     },
   ],
+  environments: ["accept", "production"],
+};
+
+const AZURE_DEPLOYMENTS: Record<string, unknown> = {
+  "example-api": {
+    environments: [
+      {
+        environment: "accept",
+        version: "20261120.7",
+        at: "2026-11-20T11:57:00.000Z",
+        state: "pending",
+        detail: "deploying 20261120.7",
+        url: "https://dev.azure.com/example/proj/_build/results?buildId=9",
+        expectedMs: 10 * 60_000,
+      },
+      {
+        environment: "production",
+        version: "20261119.3",
+        at: "2026-11-19T15:20:00.000Z",
+        state: "ok",
+        detail: "a day ago",
+      },
+    ],
+  },
+  "example-service": {
+    environments: [
+      {
+        environment: "accept",
+        version: "20261120.6",
+        at: "2026-11-20T08:10:00.000Z",
+        state: "ok",
+        detail: "3h ago",
+        url: "https://dev.azure.com/example/proj/_build/results?buildId=7",
+      },
+      {
+        environment: "production",
+        version: "20261120.6",
+        at: "2026-11-20T07:40:00.000Z",
+        state: "ok",
+        detail: "4h ago",
+      },
+    ],
+  },
+};
+
+const AZURE_MAIN_BUILDS: Record<string, unknown> = {
+  "example-api": {
+    newest: { runId: 8, version: "20261120.7", branch: "main", finishedAt: "2026-11-20T11:50:00.000Z" },
+    known: [],
+  },
+  "example-service": {
+    newest: { runId: 6, version: "20261120.6", branch: "main", finishedAt: "2026-11-20T08:00:00.000Z" },
+    known: [],
+  },
 };
 
 /** The dashboard's GitHub rows for one repository: a pull request that is green, answered on the
@@ -307,6 +327,15 @@ const stubFixtureServices = async (context: BrowserContext): Promise<void> => {
     (route: Route): Promise<void> =>
       route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(json) });
   await context.route("**/api/ext/azure-devops/services*", answer(AZURE_SERVICES));
+  // One row's reads, by the service the path names.
+  const perService =
+    (answers: Record<string, unknown>) =>
+    (route: Route): Promise<void> =>
+      answer(answers[/\/services\/([^/]+)\//.exec(new URL(route.request().url()).pathname)?.[1] ?? ""])(
+        route,
+      );
+  await context.route("**/api/ext/azure-devops/services/*/deployments*", perService(AZURE_DEPLOYMENTS));
+  await context.route("**/api/ext/azure-devops/services/*/main-build*", perService(AZURE_MAIN_BUILDS));
   await context.route("**/api/changes/*/cards/github/items*", answer(GITHUB_CARD));
   await context.route("**/api/changes/*/cards/azure-devops/items*", answer(AZURE_CARD));
   await context.route("**/api/changes/*/summary*", answer(CHANGE_SUMMARY));
@@ -595,7 +624,7 @@ const readBaseRoutes = async (root: string): Promise<BaseRoutes> => {
 
 /** This checkout's page bundle, built for this run (see the header). */
 const buildHead = async (tmp: string): Promise<string> => {
-  const checkout = resolve(import.meta.dir, "..");
+  const checkout = resolve(import.meta.dir, "..", "..");
   const dist = join(tmp, "head-dist");
   const build = Bun.spawn(["bun", join(checkout, "apps", "web", "src", "node", "build.ts"), "--out", dist], {
     cwd: checkout,
@@ -651,7 +680,7 @@ const buildBase = async (
   // fonts where the base's build expects them. Bun does not resolve through a symlinked
   // `node_modules` directory, so each entry is a symlink in a real one — and a workspace keeps
   // its own (`apps/web/node_modules`), which is where the build's `esbuild` lives.
-  const checkout = resolve(import.meta.dir, "..");
+  const checkout = resolve(import.meta.dir, "..", "..");
   const linkModules = async (from: string, to: string): Promise<void> => {
     await mkdir(to, { recursive: true });
     for (const entry of await readdir(from)) await symlink(join(from, entry), join(to, entry), "dir");

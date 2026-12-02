@@ -8,7 +8,14 @@ import type { IncludedIntegration } from "@corvi/contracts/integration";
 import type { SummaryContribution, SummaryContributor } from "@corvi/contracts/integration";
 import { BadRequestError } from "@corvi/contracts/errors";
 import { bodyAs } from "@corvi/contracts/body";
-import { deployments, versionsFor, deploy, pipelineBranches } from "./server.ts";
+import {
+  serviceList,
+  serviceDeployments,
+  mainBuild,
+  versionsFor,
+  deploy,
+  pipelineBranches,
+} from "./server.ts";
 import { prNumberOf } from "@corvi/github/client";
 import { activeRuns } from "./pipelines.ts";
 import { pipelineItems } from "./widget.ts";
@@ -159,8 +166,27 @@ export default {
       // from the request's `workspace` parameter, so the handlers name no workspace themselves.
       method: "GET",
       path: "/services",
+      // The rows and columns only: each row reads what its environments hold on its own.
+      handler: () => Effect.map(serviceList(), Response.json),
+    },
+    {
+      // What each environment of one service holds.
+      method: "GET",
+      path: "/services/:service/deployments",
       // `refresh=1` is the page's Refresh control: read the deploys now instead of as cached.
-      handler: (req) => Effect.map(deployments(new URL(req.url).searchParams.has("refresh")), Response.json),
+      handler: (req, params) =>
+        Effect.map(
+          serviceDeployments(params.service!, new URL(req.url).searchParams.has("refresh")),
+          Response.json,
+        ),
+    },
+    {
+      // The newest build on the build pipeline's default branch, for the page's "New" label.
+      method: "GET",
+      path: "/services/:service/main-build",
+      // `refresh=1` is the page's Refresh control, as for the deployments.
+      handler: (req, params) =>
+        Effect.map(mainBuild(params.service!, new URL(req.url).searchParams.has("refresh")), Response.json),
     },
     {
       // The versions a service has built and could be given, newest first.

@@ -15,6 +15,15 @@ export type { BranchesResponse, Buildable };
 
 const buildablesSchema = Schema.mutable(Schema.Array(BuildableSchema));
 
+/** What the row you clicked was offering: a version to promote or catch up with, where to, and
+ * where the row saw that version already deployed — the dialog's only evidence for a version
+ * outside the recent builds it reads. */
+export type DeployPreset = {
+  readonly version: string;
+  readonly environment: string;
+  readonly deployedTo: readonly string[];
+};
+
 /**
  * Starting a deploy: which version, and where to.
  *
@@ -47,9 +56,9 @@ export function DeployDialog({
   /** The context these pipelines belong to. */
   workspace?: string;
   service: string | null;
-  environments: string[];
+  environments: readonly string[];
   /** What the row you clicked was offering: a version to promote, and where to. */
-  preset?: { version?: string; environment?: string };
+  preset?: DeployPreset;
   open: boolean;
   onClose: () => void;
   onStarted: (message: string) => void;
@@ -189,7 +198,9 @@ export function DeployDialog({
             buildNumber: "",
             version: preset.version,
             branch: "",
-            deployedTo: environments.slice(0, Math.max(0, environments.indexOf(preset.environment ?? ""))),
+            // What the row saw, not what the click implied: a version can be newer than anything an
+            // earlier environment holds, and the dialog must not offer it there as if it were.
+            deployedTo: [...preset.deployedTo],
           },
           ...versions,
         ]

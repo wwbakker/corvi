@@ -108,7 +108,16 @@ or not on GitHub, does not produce a placeholder row.
 
 The **Azure DevOps** page is independent of a change: rows are services, columns are environments.
 It shows deployed versions and the latest deployment attempt. A failed latest attempt is visible
-alongside the version that remains deployed.
+alongside the version that remains deployed. The table appears as soon as the services are known
+and fills in row by row; a row that cannot be read says so in the row.
+
+An environment holding a version older than the newest successful build of the build pipeline's
+default branch is marked **New**; clicking it opens **Deploy…** on that build. Versions are ordered
+by their date (`20260818.4`, `20261201_145352_119a132`), or otherwise by the build run that
+produced them; when neither tells, no label is shown. `*-app` services have no build pipeline and
+no label. While the newest build is still being read, the label's place shows a faint `…`; a `?`
+there means it could not be read. Without a label, the version's tooltip says why: up to date,
+newer than the default branch, or not comparable.
 
 Configure organization/project globally or per workspace. Deployment conventions use:
 

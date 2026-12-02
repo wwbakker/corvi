@@ -46,6 +46,62 @@
   }
 }
 
+/* Behind the newest default-branch build: a chip beside the version, and a button — it opens the
+   deploy dialog on that build. Small enough to share the line with the version and the bar. */
+.table.deployments td button.new-build {
+  margin-left: 8px;
+  padding: 0 6px;
+  border: 1px solid var(--info);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--info) 15%, transparent);
+  color: var(--info);
+  font-size: 11px;
+  line-height: 16px;
+  vertical-align: baseline;
+}
+
+.table.deployments td button.new-build:hover {
+  background: color-mix(in srgb, var(--info) 30%, transparent);
+}
+
+/* The label's place while it is not known yet, or could not be: the same box as the label, so the
+   row does not move when the answer lands, and faint, because it is not news. */
+.table.deployments td .main-mark {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 6px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+  vertical-align: baseline;
+  cursor: default;
+}
+
+.table.deployments td .main-mark.failed {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+/* A row whose own read has not answered yet, or could not be read at all. */
+.table.deployments td.row-loading {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.table.deployments td.row-error {
+  color: var(--error);
+  font-size: 12px;
+}
+
+/* The row shows its last answer, and the read after it failed. */
+.table.deployments td .read-failed {
+  margin-left: 8px;
+  color: var(--warn);
+  font-size: 11px;
+}
+
 /* Environments holding different versions: production behind acceptance is the normal case and
    the one worth spotting. */
 .table.deployments tr.differs td:first-child {
