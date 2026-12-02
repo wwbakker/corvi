@@ -271,6 +271,39 @@ test("builtin:mcp stays on in Corvi whoever turns it off, and the profile is tol
   }
 });
 
+test("builtin:mcp turned back on by the base or the profile is no override and no warning", () => {
+  const offThenOn: EnvironmentBase = {
+    ...BASE,
+    settings: { ...BASE.settings, extensions: ["-builtin:mcp", "+builtin:mcp"] },
+  };
+  const offInBase: EnvironmentBase = {
+    ...BASE,
+    settings: { ...BASE.settings, extensions: ["-builtin:mcp"] },
+  };
+  for (const planned of [
+    plan(harnessProfileOf({}), { base: offThenOn }),
+    plan(harnessProfileOf({ fields: { extensions: section({ include: ["builtin:mcp"] }) } }), {
+      base: offInBase,
+    }),
+  ]) {
+    expect(planned.view.warnings).toEqual([]);
+    expect(planned.view.sections.extensions.items.find((item) => item.name === "builtin:mcp")).toMatchObject({
+      state: "included",
+      origin: "included",
+    });
+  }
+});
+
+test("without Corvi's extension, an exclusion of builtin:mcp simply applies", () => {
+  const planned = plan(
+    harnessProfileOf({ fields: { extensions: section({ exclude: ["corvi", "builtin:mcp"] }) } }),
+  );
+  const entries = settingsOf(planned)["extensions"] as string[];
+  expect(entries).toContain("-builtin:mcp");
+  expect(entries).not.toContain("+builtin:mcp");
+  expect(planned.view.warnings).toEqual([]);
+});
+
 test("a harness can exclude Corvi's extension, and the view says it did", () => {
   const planned = plan(harnessProfileOf({ fields: { extensions: section({ exclude: ["corvi"] }) } }));
   expect(settingsOf(planned)["extensions"]).toEqual(["/home/u/.pi/agent/extensions"]);

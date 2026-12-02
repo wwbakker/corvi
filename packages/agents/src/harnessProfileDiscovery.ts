@@ -12,7 +12,7 @@
  * - an error is a chain that cannot run at all: an unknown id, a cycle, a chain that switches
  *   harness, or an id several repositories define;
  * - a warning is a value that will not do what it says: an opencode profile setting fields only
- *   `pi` acts on. The generator adds unknown-name and unresolved-path warnings.
+ *   `pi` acts on. The generator adds unknown-name, unresolved-path and kept-by-corvi warnings.
  *
  * The built-in ids (`pi`, `pi-bare`, `opencode`) are chain ends, so a user file may not take one:
  * it is skipped with that reason instead of breaking every chain that ends there.

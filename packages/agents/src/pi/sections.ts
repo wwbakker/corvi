@@ -191,7 +191,6 @@ export const planExtensions = (
   const includeBuiltins = builtinOf(section.include).filter(
     (entry) => !builtinOf(section.exclude).includes(entry),
   );
-  const excludeBuiltins = builtinOf(section.exclude).filter((entry) => entry !== CORVI_REQUIRED_BUILTIN);
   const includes = classifyEntries(
     "extensions",
     baseEntries(section.include),
@@ -219,11 +218,6 @@ export const planExtensions = (
   const inheritedBuiltinEntries = inherited
     .map((entry) => builtinEntryOf(entry))
     .filter((entry): entry is { readonly name: string; readonly excluded: boolean } => entry !== undefined);
-  const inheritedBuiltins = inheritedBuiltinEntries.filter((entry) => entry.name !== CORVI_REQUIRED_BUILTIN);
-  // Turned off by the base settings or the profile: kept on, said so, and re-enabled explicitly.
-  const requiredExcluded =
-    builtinOf(section.exclude).includes(CORVI_REQUIRED_BUILTIN) ||
-    inheritedBuiltinEntries.some((entry) => entry.name === CORVI_REQUIRED_BUILTIN && entry.excluded);
   const inheritedOthers = inherited.filter((entry) => builtinEntryOf(entry) === undefined);
 
   const includedItems = new Set(
@@ -238,6 +232,21 @@ export const planExtensions = (
     excludes.classified.names.includes(CORVI_EXTENSION_NAME) ||
     [...excludePaths].some((path) => isWithin(path, corviPath));
   const corviIncluded = !corviExcluded;
+
+  // While Corvi's extension is in, its tools need builtin:mcp: turned off in the end — by the
+  // profile, or by the base's last word on it with no profile include after — it is kept on
+  // (re-enabled explicitly) and the profile is told. Without Corvi's extension an exclusion is
+  // just an exclusion.
+  const baseRequired = inheritedBuiltinEntries
+    .filter((entry) => entry.name === CORVI_REQUIRED_BUILTIN)
+    .at(-1);
+  const requiredExcluded =
+    corviIncluded &&
+    (builtinOf(section.exclude).includes(CORVI_REQUIRED_BUILTIN) ||
+      (baseRequired?.excluded === true && !includeBuiltins.includes(CORVI_REQUIRED_BUILTIN)));
+  const keptOn = (name: string): boolean => requiredExcluded && name === CORVI_REQUIRED_BUILTIN;
+  const excludeBuiltins = builtinOf(section.exclude).filter((entry) => !keptOn(entry));
+  const inheritedBuiltins = inheritedBuiltinEntries.filter((entry) => !keptOn(entry.name));
 
   const coveredByExclude = (path: string): boolean =>
     [...excludePaths].some((excluded) => isWithin(excluded, path));
