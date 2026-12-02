@@ -1,4 +1,4 @@
-import type { Action } from "../../app-root/ActionsMenu.tsx";
+import type { Action } from "../../app-root/ui/ActionsMenu.tsx";
 import type { Completion } from "../../app-root/api.ts";
 
 /** Why a blocked change's actions are disabled, on their hover. */

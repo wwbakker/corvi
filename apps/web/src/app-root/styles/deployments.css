@@ -1,0 +1,336 @@
+/* What is deployed where: one row per service, one column per environment. */
+.table.deployments td {
+  vertical-align: baseline;
+  padding: 6px 10px;
+}
+
+/* A version is an identifier: monospace, and small enough that two of them and the buttons fit
+   on one row without a horizontal scrollbar. */
+.table.deployments td a,
+.table.deployments td .version {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.table.deployments td .dot {
+  display: inline-block;
+  margin-right: 8px;
+}
+
+.table.deployments td .detail {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* A deploying environment's bar, in the cell rather than under it: inline, so it shares the line
+   with the version and the footnote instead of adding a row height, and narrow, because the cell
+   is. Its elapsed and typical times are its own tooltip — there is no room for the numbers. */
+.table.deployments td .progress {
+  display: inline-flex;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.table.deployments td .progress .bar {
+  width: 64px;
+}
+
+.table.deployments td .progress .elapsed {
+  display: none;
+}
+
+@media (max-width: 1250px) {
+  .table.deployments td .detail {
+    display: none;
+  }
+}
+
+/* Environments holding different versions: production behind acceptance is the normal case and
+   the one worth spotting. */
+.table.deployments tr.differs td:first-child {
+  border-left: 3px solid var(--warn);
+  padding-left: 9px;
+}
+
+.table.deployments tbody tr {
+  cursor: default;
+}
+
+.table.deployments tbody tr:hover {
+  background: transparent;
+}
+
+/* Choosing what to deploy, and where. */
+.table.deployments td.actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.table.deployments td.actions button {
+  margin-left: 6px;
+  font-size: 12px;
+  padding: 3px 8px;
+}
+
+.row.environments {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+/* A radio row that reads as a choice rather than as a form. */
+dialog .pick {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text);
+}
+
+dialog .pick:hover {
+  background: var(--raise);
+}
+
+dialog .pick.current {
+  border-color: var(--accent);
+  background: var(--selection);
+}
+
+/* Still building: shown so it does not look like it fell off the list, but not a choice — there
+   is no version yet to pick. */
+dialog .pick.building {
+  color: var(--muted);
+}
+
+dialog .pick.building:hover {
+  background: none;
+}
+
+dialog .versions {
+  max-height: 40vh;
+  overflow: auto;
+  margin-bottom: 12px;
+}
+
+dialog .versions .what {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* What it is and where it got to, on the left; which build it came from, on the right. */
+dialog .versions .when {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+dialog .versions .where {
+  font-size: 12px;
+}
+
+dialog .versions .detail {
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+dialog .hint.warn {
+  color: var(--warn);
+}
+
+/* The pipeline's own version: a readout and a Change button while nobody has asked, then the same
+   field as a choice or a typed name. It sits between the versions and the actions because it is
+   about the pipeline, not about the version being deployed. */
+dialog .pipeline-version {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 12px;
+  color: var(--muted);
+}
+
+dialog .pipeline-version .row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+dialog .pipeline-version .current {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+}
+
+dialog .pipeline-version select,
+dialog .pipeline-version input {
+  color: var(--text);
+}
+
+/* What the click is about to do, in the dialog's own words: the button keeps its shape, and a
+   branch name would push it past the window. */
+dialog .dialog-actions .from {
+  margin-right: auto;
+  align-self: center;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* The environment you cannot take it back from. */
+button.danger {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+button.danger:disabled {
+  border-color: var(--line);
+  color: var(--muted);
+}
+
+.sidebar .menu {
+  margin-bottom: 8px;
+}
+
+/* Which client's world this is, beside the Workspace heading: the entries under it are what that
+   context contains. The heading and the pill share one line, and the pill is a compact control at
+   the column's right edge rather than the full-width heading it used to be — so the column reads
+   top to bottom and the leader's keys follow it (app-root/keyboard/leader.tsx). */
+.sidebar .workspace-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 9px 5px;
+}
+
+.sidebar .workspace-row .group-label {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.sidebar .workspace-row .menu {
+  display: flex;
+  flex: none;
+  min-width: 0;
+  margin-bottom: 0;
+  /* The list opens from the row, not from the pill: the pill sits at the column's right edge, and
+     a list anchored to its right edge would hang off the window. */
+  position: static;
+}
+
+.sidebar .workspace-row .menu-items {
+  left: 0;
+  right: auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.sidebar .workspace-row .menu > button {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* The pill: the column's quiet tone on its own background, one size smaller than the entries — a
+   context, not a destination. It shortens with the column rather than pushing past it. */
+.sidebar button.workspace {
+  width: auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 3px 6px 3px 9px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--nav-muted);
+  background: color-mix(in srgb, var(--nav-text) 8%, transparent);
+  text-align: left;
+}
+
+/* The brand row: the raven and the app's name — the row the window's title bar is in the app. */
+.sidebar > .band {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  padding: 2px 6px 12px;
+}
+
+.sidebar > .band .brand-logo {
+  flex: none;
+  display: block;
+  width: 26px;
+  height: 26px;
+}
+
+.sidebar > .band .brand-name {
+  flex: none;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--nav-text);
+}
+
+.menu > button .menu-label {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Every menu trigger's chevron: a box, so the glyph sits on the text's centre line rather than
+   being lifted by its own line box. */
+.menu > button .caret {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+.menu > button .caret svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+
+.sidebar button.workspace:hover {
+  color: var(--nav-text);
+  background: var(--nav-hover);
+}
+
+/* The window's own row in the column, where macOS keeps its traffic lights: the switcher sits to
+   their right, and the row is what you drag the window by. It stays put while the column scrolls,
+   because the lights do. Nothing here applies in a browser, where the row is only the switcher's
+   wrapper and the column has no buttons to clear (apps/web/src/domain/chrome.ts). */
+.hosted .sidebar {
+  padding-top: 0;
+}
+
+.hosted .sidebar > .band {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex: none;
+  height: var(--titlebar-height);
+  /* The brand starts to the right of the traffic lights, and the row is as tall as the page's
+     title row beside it: the lights are the main process's, the clearance is the page's. Measured
+     from the column's own gutter, not from the window's edge. */
+  padding-top: 0;
+  padding-bottom: 0;
+  padding-left: max(0px, calc(var(--traffic-inset) - 8px));
+  background: inherit;
+}

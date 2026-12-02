@@ -3,7 +3,7 @@
 import { type JSX } from "react";
 import { actionFieldDocs } from "@corvi/actions/fields";
 
-import { FieldDocs } from "../app-root/FieldDocs.tsx";
+import { FieldDocs } from "../app-root/ui/FieldDocs.tsx";
 
 export function ActionDocs({ highlight }: { highlight?: string }): JSX.Element {
   return (

@@ -1,8 +1,8 @@
 import { type JSX, useCallback, useEffect, useRef, useState } from "react";
 import { Schema } from "effect";
-import { useWorkspaceWireClient } from "../../app-root/sources.ts";
+import { useWorkspaceWireClient } from "../../app-root/sources/sources.ts";
 import { moment } from "../../app-root/moment.ts";
-import { Progress } from "../../app-root/Progress.tsx";
+import { Progress } from "../../app-root/ui/Progress.tsx";
 import { aborted } from "../../app-root/api.ts";
 import {
   BranchesResponseSchema,

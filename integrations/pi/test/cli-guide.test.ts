@@ -5,7 +5,7 @@ import { applyGuide, guideText, GUIDE_SECTION } from "../src/cli-guide.ts";
 /**
  * The CLI guide's gated half: the pointer joins pi's system prompt inside a Corvi pane and
  * nothing at all changes outside one. The text itself is the other test's subject
- * (`test/cliGuide.test.ts` pins it equal to opencode's).
+ * (`test/server/cliGuide.test.ts` pins it equal to opencode's).
  */
 test("inside Corvi the guide joins the system prompt, outside nothing is set", () => {
   const sections: Record<string, string | undefined> = {};

@@ -9,11 +9,7 @@ import { Result } from "effect";
 
 import type { SubagentSource } from "@corvi/contracts/subagents";
 import { keyOf, mergeScopedFiles } from "@corvi/markdown/scoped";
-import {
-  parseSubagentProfileFile,
-  type SubagentProfile,
-  type InvalidSubagentProfileFile,
-} from "./subagentProfile.ts";
+import { parseSubagentProfileFile, type SubagentProfile } from "./subagentProfile.ts";
 
 /** One file as discovery reads it: its id is the filename without `.md`. */
 export type SubagentProfileFileInput = {

@@ -1,0 +1,268 @@
+/* Tables: changes list and the Jira board */
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+/* A heading is text we wrote, but it names a column of values we did not: it is capped like the
+   cells under it, so a heading can never be what widens the table. */
+.table th {
+  text-align: left;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  max-width: 30ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A group header spans the row and names the group — a sprint, a day — so it is prose rather than
+   a column: it wraps anywhere and never sets the board's width. A long sprint name is a single
+   token, which only `anywhere` can break. */
+.table tr.group th {
+  max-width: none;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* A table never widens the box it is in. Its cells hold keys, statuses, branches and ticket titles
+   we did not write, and one long one would otherwise push the table past the page or the dialog,
+   hanging a scrollbar on the surface around it. The identifiers stay on one line and are capped —
+   what does not fit is an ellipsis — while the summary below wraps, because that is the column
+   that reads as prose and takes the width the identifiers leave. */
+.table td {
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap; /* keys, statuses and sprint names read badly when wrapped */
+  max-width: 30ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.table td.summary {
+  white-space: normal;
+  width: 100%;
+  max-width: none;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+
+/* A table in a dialog is the list that dialog is about — issues, a board — and it scrolls in its
+   own box: the dialog stays the window's height and the buttons under the table stay in it. The
+   scroll is on a frame around the table, because a table box ignores a height cap, and a
+   block-level one shrink-wraps its own rows short of the card's edge. */
+dialog .table-frame {
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.table tbody tr {
+  cursor: pointer;
+}
+
+.table tbody tr:hover {
+  background: var(--raise);
+}
+
+.table tbody tr.selected {
+  background: var(--selection);
+}
+
+.filters {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.filters input {
+  flex: 1;
+}
+
+/* Wizard */
+.steps {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.step.active {
+  border-color: var(--accent);
+  background: var(--selection);
+}
+
+button.primary:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--selection);
+}
+
+.form {
+  display: grid;
+  gap: 16px;
+  max-width: 620px;
+}
+
+.form label {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+}
+
+.form label input {
+  color: var(--text);
+}
+
+.form small {
+  color: var(--muted);
+}
+
+.form .row {
+  display: flex;
+  gap: 8px;
+}
+
+/* The wizard is one screen: the row at the window's top, an error banner if there is one, and the
+   body taking what the window has left. The chain is the flex chain's rather than a viewport
+   constant, so the banner costs the body exactly its own height, the page's padding is not
+   restated anywhere, and a window too short for the body's minimum scrolls the content as a long
+   page does. */
+.content:has(> .wizard) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.wizard {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* One title bar whatever the window's height: when the body cannot shrink any further, the page
+   scrolls rather than the header giving up its row. */
+.wizard > header {
+  flex: none;
+}
+
+/* The plan fills the left half; the sections — each step's pick, the change's details, the
+   repositories — stack down the right and scroll their own column. */
+.wizard-body {
+  display: flex;
+  gap: 16px;
+  flex: 1;
+  min-height: 360px;
+}
+
+.wizard-plan {
+  flex: 2;
+  min-width: 0;
+  display: flex;
+}
+
+.wizard-sections {
+  flex: 3;
+  min-width: 0;
+  overflow-y: auto;
+  display: grid;
+  gap: 20px;
+  align-content: start;
+  padding-right: 4px;
+}
+
+/* A section row: what the pick is called, what is picked, and the button that opens its
+   browser. Mirrors the settings' fields; the label is a span for the reason `Group` documents. */
+.wizard-sections .field {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+}
+
+.wizard-sections .field .row {
+  display: flex;
+  gap: 8px;
+}
+
+.wizard-sections .field .row input {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+}
+
+.wizard-sections .field .row .choose {
+  padding: 0 10px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* An unset pick: the word "none" is a fact, not a value. */
+.wizard-sections input.none {
+  color: var(--faint);
+}
+
+/* The repositories as they are picked: each one's name, and what will happen to it. */
+.picked-repos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.picked-repos li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+
+.picked-repos .name {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.picked-repos .what {
+  color: var(--muted);
+}
+
+/* A document changed on disk while edits are unsaved: one line of a question above the editor,
+   with the two honest answers beside it. */
+.stale-banner {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--warn);
+  color: var(--warn);
+}
+
+.repo-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.repo-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 10px;
+}

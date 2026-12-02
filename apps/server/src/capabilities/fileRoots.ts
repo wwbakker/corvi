@@ -5,7 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { Effect } from "effect";
 
 import type { Change } from "@corvi/changes/record";
-import { checkoutFor } from "../vendors/git.ts";
+import { checkoutFor } from "../change/checkouts.ts";
 import { configPath, workspaceOf } from "../workspace/server/index.ts";
 
 export type FileRoots = {

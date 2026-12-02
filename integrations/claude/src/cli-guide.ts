@@ -10,7 +10,7 @@
 
 /** The guide text. Kept identical to `integrations/pi/src/cli-guide.ts`: each plugin is loaded
  * by its own agent outside Corvi's module graph and cannot share an import with the others (see
- * this package's AGENTS.md), so the text is stated three times and `test/cliGuide.test.ts` pins
+ * this package's AGENTS.md), so the text is stated three times and `test/server/cliGuide.test.ts` pins
  * them equal. */
 export const guideText = (changeId: string): string =>
   `This pane belongs to Corvi change ${changeId} (\`--change\` defaults to it). The \`corvi\` CLI is the change's control plane: \`corvi change\`, \`corvi action\`, and \`corvi subagent\` each print their own usage.`;

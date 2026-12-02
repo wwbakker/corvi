@@ -25,7 +25,7 @@ export function RemoteWorkspaceSection({
   const [device, setDevice] = useState("");
   const [pairing, setPairing] = useState(false);
   const [error, setError] = useState<string>();
-  const [found, setFound] = useState<RemoteWorkspaceRefDto[]>();
+  const [found, setFound] = useState<readonly RemoteWorkspaceRefDto[]>();
   // The target the token in hand belongs to, captured at mount. If either half changes, the
   // stored token no longer applies to what will be saved (the server drops it — it must not
   // travel to a different server or workspace), and the editor says so before Save rather than

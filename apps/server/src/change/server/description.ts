@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 import { Effect } from "effect";
 import type { Change } from "@corvi/changes/record";
-import { prItem } from "@corvi/github/client";
+import { prFacts } from "@corvi/github/client";
 import type { Cache, GitFacts } from "@corvi/contracts/capabilities";
 import type { Changes } from "../../integrations/api/capabilities.ts";
 import type { BadRequestError } from "@corvi/contracts/errors";
@@ -48,7 +48,10 @@ export const prDescription = (
 
     const links = yield* Effect.forEach(
       change.checkouts ?? [],
-      (spec) => Effect.map(prItem(change, spec.path), (found) => found.item.url ?? basename(spec.path)),
+      (spec) =>
+        Effect.map(prFacts(change, spec.path), (facts) =>
+          facts.kind === "found" || facts.kind === "rate-limited" ? facts.pr.url : basename(spec.path),
+        ),
       // Unbounded concurrency is deliberate: these per-repo lookups are independent.
       { concurrency: "unbounded" },
     );

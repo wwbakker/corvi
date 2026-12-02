@@ -531,7 +531,8 @@ const withLock = async <T>(socketPath: string, body: () => Promise<T>): Promise<
         }
         continue;
       }
-      if (Date.now() > deadline) throw new Error(`the lock at ${lockPath} is held by pid ${holder}`);
+      if (Date.now() > deadline)
+        throw new Error(`the lock at ${lockPath} is held by pid ${holder}`, { cause: error });
       await sleep(50);
     }
   }

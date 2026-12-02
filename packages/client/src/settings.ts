@@ -2,7 +2,7 @@
 import { SettingsViewSchema, type SettingsViewDto } from "@corvi/contracts/api";
 import type { ConfigFileDto } from "@corvi/contracts/config";
 
-import { decode, type RequestOptions, type Send, request } from "./transport.ts";
+import { type RequestOptions, type Send, request } from "./transport.ts";
 
 export interface SettingsApi {
   readonly read: (options?: RequestOptions) => Promise<SettingsViewDto>;

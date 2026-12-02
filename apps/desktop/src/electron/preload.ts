@@ -52,6 +52,9 @@ const host: CorviHost = {
     // there is nothing here left to await by the time it does.
     ipcRenderer.send(`${ID}:restart`);
   },
+  setThemeColor: (hex) => {
+    ipcRenderer.send(`${ID}:theme-color`, hex);
+  },
 };
 
 contextBridge.exposeInMainWorld("corviHost", host);

@@ -5,11 +5,17 @@ import { mkdir, mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import { claimRunPidFile, isRunToken } from "../scripts/clean-test.ts";
-import { testTempBase } from "../scripts/test-temp.ts";
+import { testTempBase } from "@corvi/test-support/temp";
 import { budget } from "../scripts/timing.ts";
-import { Effect, Layer, Result, Schema } from "effect";
+import { Effect, Exit, Layer, Result, Schema, Scope } from "effect";
 import { TestClock, TestConsole } from "effect/testing";
 import type { Workspace } from "../apps/server/src/workspace/server/index.ts";
+import {
+  currentRuntimeWith,
+  installRuntime,
+  runtimeCache,
+  type Runtime,
+} from "../apps/server/src/capabilities/runtime.ts";
 import {
   configPath,
   reloadConfigSync,
@@ -32,7 +38,6 @@ import {
 } from "../apps/server/src/integrations/services.ts";
 import type { CliError } from "@corvi/contracts/errors";
 import { toResponse } from "../apps/server/src/capabilities/effect/http.ts";
-import { swr } from "../apps/server/src/capabilities/cache.ts";
 import { workspaceById } from "../apps/server/src/workspace/server/index.ts";
 import type { Change } from "@corvi/changes/record";
 import { cancelChange, changePairs } from "../apps/server/src/change/server/index.ts";
@@ -50,7 +55,7 @@ let announced = false;
  * `bun test test/foo.test.ts` gets one from its pid and the clock. It is written into every temp
  * dir's name and into `<test temp base>/corvi-<token>.pid`, which is what lets
  * scripts/clean-test.ts tell one run's resources from another's, and a live run from a crashed
- * one. The base is `/tmp` on macOS, `tmpdir()` elsewhere (`scripts/test-temp.ts`: the host's unix
+ * one. The base is `/tmp` on macOS, `tmpdir()` elsewhere (`@corvi/test-support/temp`: the host's unix
  * socket must fit a `sun_path`). */
 export const testRun = (): string => {
   const fromEnv = process.env.CORVI_TEST_RUN;
@@ -212,29 +217,23 @@ export const stopRunHost = async (tmp: string): Promise<void> => {
   client?.close();
 };
 
-/** Run `body` with `patch` applied to the one config object every module holds by reference,
- * then put each patched key back exactly as it was — own property restored if the object had
- * one, absent key removed if it did not — even when the body throws, so a failed expectation
- * cannot leak a workspace into the next test. One body at a time: a file's tests run in order,
- * so a test that patches wraps its own body rather than a hook. */
-export const withRuntimeConfig = async <T>(
-  patch: RuntimeConfigPatch,
-  body: () => Promise<T> | T,
-): Promise<T> => {
-  const config = runtimeConfig();
-  const saved = (Object.keys(patch) as (keyof RuntimeConfigPatch)[]).map(
-    (key) => [key, Object.getOwnPropertyDescriptor(config, key)] as const,
-  );
-  Object.assign(config, patch);
+/** Run `body` with a variant of the installed runtime: `overrides` applied, installed in a scope
+ * that closes when the body settles (even when it throws), restoring the runtime that was installed
+ * before — and discarding anything the body set on the variant. */
+export const withRuntime = async <T>(overrides: Partial<Runtime>, body: () => Promise<T> | T): Promise<T> => {
+  const scope = Effect.runSync(Scope.make());
+  Effect.runSync(installRuntime(currentRuntimeWith(overrides)).pipe(Scope.provide(scope)));
   try {
     return await body();
   } finally {
-    for (const [key, descriptor] of saved) {
-      if (descriptor === undefined) delete (config as Record<string, unknown>)[key];
-      else Object.defineProperty(config, key, descriptor);
-    }
+    Effect.runSync(Scope.close(scope, Exit.void));
   }
 };
+
+/** Run `body` with `patch` applied to a fresh runtime config snapshot, then restore the previous
+ * snapshot even when the body throws. */
+export const withRuntimeConfig = <T>(patch: RuntimeConfigPatch, body: () => Promise<T> | T): Promise<T> =>
+  withRuntime({ config: { ...runtimeConfig(), ...patch } }, body);
 
 /** Environment for a spawned test server: the OS picks the port (`CORVI_PORT=0`), and every
  * path is the file's own tmp dir, so parallel workers share nothing — not the changes, the
@@ -261,7 +260,7 @@ export const serverEnv = (
 /** Read a spawned server's stdout until it says where it is listening (`corvi on <url>`,
  * apps/server/src/server.ts), and hand back the URL without its trailing slash. Readiness is the server's
  * own line rather than a poll: a random port picked here once landed on a busy one, and then
- * the test said only "connection refused" (test/node-runtime.test.ts). Rejects if the
+ * the test said only "connection refused" (test/server/node-runtime.test.ts). Rejects if the
  * server exits first, or says nothing within a minute. */
 export const waitForUrl = async (proc: ReturnType<typeof Bun.spawn>, timeoutMs = 60_000): Promise<string> => {
   const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader();
@@ -385,7 +384,7 @@ export const watchPage = (page: Page): Page => {
 
 /** One artifact's file-system stem: the page's path, made safe and recognisable. */
 const artifactStem = (label: string, page: Page): string => {
-  let path = "";
+  let path: string;
   try {
     const url = new URL(page.url());
     path = url.protocol === "http:" || url.protocol === "https:" ? url.pathname : "";
@@ -547,7 +546,7 @@ const newestFile = (dir: string): number => {
  * (docs/guides/testing.md). This is the tripwire: before a page is driven, a bundle older than
  * the newest source is refused, and the message names the build that fixes it. `bun run test`
  * builds first and cannot trip it. The web directory is a parameter so a fixture can pin the
- * rule (test/webBundle.test.ts). */
+ * rule (test/server/webBundle.test.ts). */
 export const requireFreshWebBundle = (webDir: string = join(import.meta.dir, "..", "apps", "web")): void => {
   const sources = newestFile(join(webDir, "src"));
   const built = newestFile(join(webDir, "dist"));
@@ -901,7 +900,7 @@ export const runSh = (cmd: readonly string[], cwd?: string): Promise<ShellResult
 /** The stale-while-revalidate cache, around a test's Promise-shaped work. */
 export const runSwr = <T>(key: string, ttl: number, work: () => Promise<T>): Promise<T> =>
   runEffect(
-    swr(
+    runtimeCache().swr(
       key,
       ttl,
       Effect.tryPromise<T, TestError>({
@@ -912,7 +911,7 @@ export const runSwr = <T>(key: string, ttl: number, work: () => Promise<T>): Pro
   );
 
 /** Editing a change's repositories, in the duck the tests read: the Effect API answers in a
- * tagged union (apps/server/src/vendors/git.ts), and the tests read `{ change }` / `{ needsForce }`. */
+ * tagged union (`apps/server/src/change/provisioning.ts`), and the tests read `{ change }` / `{ needsForce }`. */
 export const runSetRepos = async (
   ...args: Parameters<typeof setRepos>
 ): Promise<{ change: import("@corvi/changes/record").Change } | { needsForce: string[] }> => {

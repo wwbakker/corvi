@@ -61,7 +61,7 @@ await writeFile(join(dir, "package.json"), `{ "name": "corvi-electron-font", "ma
 await writeFile(join(dir, "main.cjs"), MAIN);
 
 const application = await _electron.launch({ executablePath: binary, args: [dir] });
-let accepted = false;
+let accepted: boolean;
 try {
   const page = await application.firstWindow();
   const userAgent: string = await page.evaluate(() => navigator.userAgent);

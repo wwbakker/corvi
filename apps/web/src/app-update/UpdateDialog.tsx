@@ -1,6 +1,6 @@
 import { type JSX, useEffect, useRef } from "react";
 
-import { StepPlan } from "../app-root/StepPlan.tsx";
+import { StepPlan } from "../app-root/ui/StepPlan.tsx";
 import type { AppUpdateStatus } from "./model.ts";
 
 /**

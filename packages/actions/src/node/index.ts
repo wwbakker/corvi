@@ -51,13 +51,13 @@ const readScope = (
   Effect.gen(function* () {
     const names = yield* Effect.tryPromise({
       try: () => readdir(dir),
-      catch: (cause) => new InternalError({ message: `cannot read ${dir}` }),
+      catch: () => new InternalError({ message: `cannot read ${dir}` }),
     }).pipe(Effect.orElseSucceed(() => [] as string[]));
     const files: ActionFileInput[] = [];
     for (const name of names.filter((n) => n.endsWith(".md")).sort()) {
       const text = yield* Effect.tryPromise({
         try: () => readFile(join(dir, name), "utf8"),
-        catch: (cause) => new InternalError({ message: `cannot read ${join(dir, name)}` }),
+        catch: () => new InternalError({ message: `cannot read ${join(dir, name)}` }),
       }).pipe(Effect.orElseSucceed(() => ""));
       if (text === "") continue;
       files.push({ id: name.slice(0, -3), source, origin, originLabel, text });

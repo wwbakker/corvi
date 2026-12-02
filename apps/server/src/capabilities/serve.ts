@@ -4,9 +4,9 @@
  * Serves route tables with `:param` and `*` patterns, streaming Request/Response handlers,
  * and WebSocket upgrades with per-connection data using `node:http` and `ws`.
  *
- * The route tables are still typed with Bun's route types (`apps/server/src/capabilities/web.ts`): those are
- * erased at run time and are the only thing that keeps `req.params` typed through twenty route
- * files. This module is the runtime half.
+ * The route tables are typed here too (`RouteTable`): each path's `:params` are inferred into
+ * `req.params`, with no dependency on Bun's types. The upgrade's per-connection data is `unknown`
+ * at this layer; the server's socket handlers tell a terminal socket from a gateway bridge.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { Socket } from "node:net";
@@ -23,6 +23,31 @@ export type ServerWebSocket<Data> = WsSocket & { data: Data };
  * sent `Upgrade` without valid WebSocket headers), so a bridge can tear down what it opened. */
 export type Server = {
   upgrade: (request: Request, options?: { data?: unknown; onAbort?: () => void }) => boolean;
+};
+
+/** Path parameters extracted from a route pattern like `/api/changes/:id/files/:name`. */
+type ExtractRouteParams<Path extends string> = Path extends `${string}:${infer Param}/${infer Rest}`
+  ? { readonly [K in Param]: string } & ExtractRouteParams<`/${Rest}`>
+  : Path extends `${string}:${infer Param}`
+    ? { readonly [K in Param]: string }
+    : Record<string, string>;
+
+export type RouteRequest<Path extends string> = Request & {
+  readonly params: ExtractRouteParams<Path>;
+};
+
+export type RouteResponse = Response | undefined | Promise<Response | undefined>;
+
+export type RouteHandler<Path extends string> = (req: RouteRequest<Path>, server: Server) => RouteResponse;
+
+export type RouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
+
+export type RouteMethodMap<Path extends string> = Partial<Record<RouteMethod, RouteHandler<Path>>>;
+
+/** Typed route table for `serve()` and `guard()`, keeping `req.params` inferred per path without
+ * depending on Bun's `Serve` types. */
+export type RouteTable<Routes extends string> = {
+  [Path in Routes]: RouteHandler<Path> | RouteMethodMap<Path> | Response;
 };
 
 type Handler = (request: Request, server: Server) => Response | undefined | Promise<Response | undefined>;
@@ -335,6 +360,7 @@ export const serve = async <Data>(options: ServeOptions<Data>): Promise<Serving>
     stop: () => {
       wss.close();
       server.close();
+      server.closeAllConnections();
     },
   };
 };

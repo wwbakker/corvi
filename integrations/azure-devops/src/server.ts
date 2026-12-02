@@ -1,5 +1,4 @@
 import { Effect, Schema } from "effect";
-import type { WidgetStateDto as WidgetState } from "@corvi/contracts/api";
 import { Cache, Settings, Shell, Workspace, invalidate, swr } from "@corvi/contracts/capabilities";
 import { cliJson, shSoft } from "@corvi/shell/cli";
 import { azFor, type Az } from "./azure.ts";

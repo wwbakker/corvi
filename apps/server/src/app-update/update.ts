@@ -14,7 +14,7 @@
  * shell, which is also the seam a test scripts them at.
  */
 import { errorDetail } from "../capabilities/effect/support.ts";
-import { Effect, Exit, Schema } from "effect";
+import { Effect, Exit, Schedule, Schema } from "effect";
 
 import { AbsolutePath } from "@corvi/contracts/paths";
 import type { CliError } from "@corvi/contracts/errors";
@@ -300,19 +300,21 @@ export const checkUpdate = (
     return statusFrom(snapshot, yield* readJournal(), lastChecked);
   });
 
-/** The check's owner: once shortly after startup, then every two hours while the server runs.
- * Never blocks the listen, and a check that cannot run is logged rather than fatal. Only the
- * installed app gets a checker at all. */
-export const startUpdateChecks = (options: AppUpdateOptions): void => {
-  if (!options.app) return;
-  const check = (): void => {
-    void Effect.runPromise(checkUpdate(options).pipe(Effect.provide(repositoriesLayer))).catch(
-      (error: unknown) => console.error("could not check for updates:", error),
-    );
-  };
-  check();
-  setInterval(check, CHECK_INTERVAL_MS).unref();
-};
+/** The checks: once at startup, then every two hours for as long as the fiber that runs them
+ * lives (the server forks this into its application scope, so it never blocks the listen). A
+ * check that cannot run is logged rather than fatal. Only the installed app checks at all. */
+export const updateChecksLoop = (options: AppUpdateOptions): Effect.Effect<void> =>
+  options.app
+    ? checkUpdate(options).pipe(
+        Effect.provide(repositoriesLayer),
+        Effect.catch((error) => Effect.sync(() => console.error("could not check for updates:", error))),
+        Effect.catchDefect((defect) =>
+          Effect.sync(() => console.error("could not check for updates:", defect)),
+        ),
+        Effect.repeat(Schedule.spaced(CHECK_INTERVAL_MS)),
+        Effect.asVoid,
+      )
+    : Effect.void;
 
 /** An update that was running when the server stopped is not running now: its journal is closed
  * here at startup, so the dialog reads "stopped" and offers "Try again" instead of waiting for a

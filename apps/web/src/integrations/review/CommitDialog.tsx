@@ -1,5 +1,5 @@
 import { type JSX, useEffect, useRef, useState } from "react";
-import { useChangeWireClient } from "../../app-root/sources.ts";
+import { useChangeWireClient } from "../../app-root/sources/sources.ts";
 import { Schema } from "effect";
 import { CommitResultSchema, type CommitResult, type FileChange } from "@corvi/contracts/integrations/review";
 

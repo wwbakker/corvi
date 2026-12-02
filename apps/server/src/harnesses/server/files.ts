@@ -114,7 +114,7 @@ const regenerateAffected = (keys: readonly string[]): Effect.Effect<void> =>
       }
       // A subagent's environment is its pinned harness plus the profile's current overlay, in its
       // own directory; a save must reach those too.
-      const records = yield* listInstances(changeDir(change)).pipe(Effect.catch(() => Effect.succeed([])));
+      const records = yield* listInstances(changeDir(change));
       for (const record of records) {
         // A pinned subagent only depends on its harness's chain. A legacy record has no key: its
         // launch resolves the profile's harness (or the fallback chain), so regenerate it rather

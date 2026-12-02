@@ -40,7 +40,7 @@ export const childEnv = (
 /** The CLI's shim directory (`apps/cli/bin/corvi`) in front of a PATH — or nothing to do, when
  * a `corvi` already resolves. The shadowing rule is deliberate: where a launcher installed one
  * (Linux, `bun run app:install`), it keeps winning, `start`/`stop` and all, and the shim never
- * shadows it. Pure, so the rule is a unit test's own (`test/env.test.ts`). */
+ * shadows it. Pure, so the rule is a unit test's own (`test/server/env.test.ts`). */
 export const cliAwarePath = (input: {
   readonly root: string;
   readonly path: string | undefined;

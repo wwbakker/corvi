@@ -1,7 +1,7 @@
 import { type JSX, useEffect, useState } from "react";
 import { ChangeId } from "@corvi/contracts/changes";
 import type { RepositoryViewDto } from "@corvi/contracts/api";
-import { useChangeClient } from "../../app-root/sources.ts";
+import { useChangeClient } from "../../app-root/sources/sources.ts";
 import { checkoutRows } from "./repositoryView.ts";
 
 /**

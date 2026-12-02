@@ -6,7 +6,6 @@ import {
   HostStatusSchema,
   TerminalAttachmentSchema,
   UrlSchema,
-  WindowActionBodySchema,
   type HostStatusDto,
   type TerminalAttachmentDto,
   type TerminalWindowDto,

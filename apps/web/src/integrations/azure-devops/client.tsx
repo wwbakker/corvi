@@ -1,10 +1,10 @@
 import { type JSX, useCallback, useEffect, useRef, useState } from "react";
-import { useWorkspaceWireClient } from "../../app-root/sources.ts";
+import { useWorkspaceWireClient } from "../../app-root/sources/sources.ts";
 import type { PageComponent } from "../client.tsx";
 import { moment } from "../../app-root/moment.ts";
 import { usePolled, type PollReason } from "../../app-root/poll.ts";
-import { duration, Progress } from "../../app-root/Progress.tsx";
-import { RefreshIcon } from "../../app-root/icons.tsx";
+import { duration, Progress } from "../../app-root/ui/Progress.tsx";
+import { RefreshIcon } from "../../app-root/ui/icons.tsx";
 import { aborted } from "../../app-root/api.ts";
 import { DeployDialog } from "./DeployDialog.tsx";
 import { autoDeployedApp } from "@corvi/contracts/integrations/azure-devops";

@@ -1,6 +1,6 @@
 import { type JSX, useEffect, useState } from "react";
 import { Schema } from "effect";
-import { useWorkspaceWireClient } from "../../app-root/sources.ts";
+import { useWorkspaceWireClient } from "../../app-root/sources/sources.ts";
 import type { PageComponent, PageProps } from "../client.tsx";
 import { LeftoverSchema, type Leftover } from "@corvi/contracts/integrations/leftovers";
 

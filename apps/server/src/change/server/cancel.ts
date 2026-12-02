@@ -20,7 +20,7 @@ import { asCorviError } from "../../capabilities/effect/http.ts";
 import type { Change } from "@corvi/changes/record";
 import type { Workspace as WorkspaceShape } from "@corvi/configuration/config";
 import { workspaceOf } from "../../workspace/server/index.ts";
-import { unlinkRepo } from "../../vendors/git.ts";
+import { unlinkRepo } from "../checkouts.ts";
 import type { ForceReason } from "../provisioning.ts";
 import { lifecycleLayer } from "../lifecycle-layer.ts";
 import { changePairs, readChange, type ChangeRoots } from "./store.ts";
@@ -135,7 +135,12 @@ export const cancelChange = (
     if (outcome._tag === "NeedsAcknowledgement") return needsForce(links, outcome.reasons);
     return yield* refusal(links, outcome.reasons);
   }).pipe(
-    Effect.mapError((error) => asCorviError(error, { notFound: ["ChangeNotFound"] })),
+    Effect.mapError((error) =>
+      asCorviError(error, {
+        notFound: ["ChangeNotFound"],
+        conflict: ["InvalidTransition", "ChangeConflict", "ChangeFormatTooNew", "ChangeOperationInProgress"],
+      }),
+    ),
     Effect.provide(services(workspace, roots)),
   );
 };

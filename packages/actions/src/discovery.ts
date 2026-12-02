@@ -9,7 +9,7 @@ import { Result } from "effect";
 
 import type { ActionSource } from "@corvi/contracts/actions";
 import { keyOf, mergeScopedFiles } from "@corvi/markdown/scoped";
-import { parseActionFile, type Action, type InvalidActionFile } from "./model.ts";
+import { parseActionFile, type Action } from "./model.ts";
 
 /** One file as discovery reads it: its id is the filename without `.md`. */
 export type ActionFileInput = {

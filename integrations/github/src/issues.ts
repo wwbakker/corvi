@@ -1,10 +1,5 @@
 import { Effect, Option, Schema } from "effect";
 import type { ChangeWireDto as Change, OperationStepDto as CompletionStep } from "@corvi/contracts/api";
-import type {
-  WidgetDto as Widget,
-  WidgetItemDto as WidgetItem,
-  WidgetStateDto as WidgetState,
-} from "@corvi/contracts/api";
 import { Cache, Shell, Workspace } from "@corvi/contracts/capabilities";
 import { Bus, Changes, ExtensionStore } from "@corvi/contracts/capabilities";
 import type { Capabilities } from "@corvi/contracts/capabilities";
@@ -13,6 +8,7 @@ import type { DescriptionSection, TitleSource } from "@corvi/contracts/integrati
 import { BadRequestError, NotFoundError, type CliError } from "@corvi/contracts/errors";
 import { cliJson } from "@corvi/shell/cli";
 import { gh, type GitHubRateLimited } from "./rate-limit.ts";
+import { issueWidget, noIssueWidget } from "./issuesWidget.ts";
 import {
   refLabel,
   refOf,
@@ -67,8 +63,21 @@ const asBadRequest = (error: GitHubRateLimited): Effect.Effect<never, BadRequest
  * or without the `.git` suffix. Pure, so the shapes stay testable without a repository. */
 // Pure and synchronous: nothing for an Effect to wrap.
 export function repoFromRemote(url: string): { owner: string; name: string } | undefined {
-  const m = /github\.com[/:]([^/]+)\/([^/]+?)$/.exec(url.trim().replace(/\.git$/, ""));
-  return m ? { owner: m[1]!, name: m[2]! } : undefined;
+  const remote = url.trim().replace(/\.git$/, "");
+  // The last two path segments are owner and name, and what precedes them must end in the host:
+  // read by splitting rather than by one unanchored pattern, which backtracks on hostile input.
+  const host = "github.com";
+  const nameAt = remote.lastIndexOf("/");
+  if (nameAt <= 0) return undefined;
+  const name = remote.slice(nameAt + 1);
+  const ownerAt = Math.max(remote.lastIndexOf("/", nameAt - 1), remote.lastIndexOf(":", nameAt - 1));
+  const owner = remote.slice(ownerAt + 1, nameAt);
+  // The host is whatever follows the scheme's `//` or a `user@`, and it must be GitHub's exactly:
+  // `evilgithub.com` or `github.com.example.org` never pass for it.
+  const before = remote.slice(0, ownerAt);
+  const remoteHost = before.slice(Math.max(before.lastIndexOf("/"), before.lastIndexOf("@")) + 1);
+  if (remoteHost !== host || owner === "" || name === "") return undefined;
+  return { owner, name };
 }
 
 /**
@@ -228,40 +237,22 @@ const closeIssue = (
         : Effect.void,
   );
 
-const stateOf = (issue: GitHubIssue): WidgetState =>
-  issue.state.toLowerCase() === "closed" ? "ok" : "pending";
+/** What the card needs to know about a linked issue: the repository it lives in (undefined when
+ * the checkout has no GitHub remote) and the issue itself (undefined when it was not found). */
+export type LinkedIssueFacts = {
+  readonly repository: string | undefined;
+  readonly issue: GitHubIssue | undefined;
+};
 
-/** The card: one row, the issue and where it stands. No issue linked reads as none, not as an
- * error — a change may be made without one, and the extension is not the boss of that. */
-const statusFor = (
-  change: Change,
+/** The linked issue's provider facts, with no presentation: the card renders them in
+ * `./issuesWidget.ts`. */
+export const linkedIssueFacts = (
   ref: IssueRef,
-): Effect.Effect<Widget, unknown, Workspace | Shell | Cache> =>
+): Effect.Effect<LinkedIssueFacts, unknown, Workspace | Shell | Cache> =>
   Effect.gen(function* () {
     const repository = yield* nameWithOwner(ref.repo);
-    const found = repository ? yield* viewIssue(repository, ref.number) : undefined;
-    if (!repository || !found) {
-      return {
-        integration: KEY,
-        title: "GitHub issues",
-        state: "error",
-        summary: repository ? `issue not found: #${ref.number}` : "not a GitHub repository",
-        items: [],
-      };
-    }
-    const item: WidgetItem = {
-      label: `${refLabel(repository, ref)} ${found.title}`,
-      detail: [found.state, ...found.assignees, ...found.labels].filter(Boolean).join(" · "),
-      url: found.url,
-      state: stateOf(found),
-    };
-    return {
-      integration: KEY,
-      title: "GitHub issues",
-      state: item.state ?? "none",
-      summary: found.state,
-      items: [item],
-    };
+    const issue = repository ? yield* viewIssue(repository, ref.number) : undefined;
+    return { repository, issue };
   });
 
 /** Closing the issue is a completion step; the plan is pure, the run calls `gh`. */
@@ -334,16 +325,9 @@ export default {
       editable: true,
       status: (change) => {
         const ref = refOf(change);
-        if (!ref) {
-          return Effect.succeed({
-            integration: KEY,
-            title: "GitHub issues",
-            state: "none" as const,
-            summary: "no issue linked",
-            items: [],
-          });
-        }
-        return statusFor(change, ref);
+        return ref
+          ? Effect.map(linkedIssueFacts(ref), (facts) => issueWidget(ref, facts))
+          : Effect.succeed(noIssueWidget);
       },
     },
   ],

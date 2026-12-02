@@ -1,8 +1,8 @@
 import { type JSX, useEffect, useState } from "react";
 import { ChangeId } from "@corvi/contracts/changes";
 import { type Change, type CompletionProgress } from "../../app-root/api.ts";
-import { useChangeClient } from "../../app-root/sources.ts";
-import { StepPlan } from "../../app-root/StepPlan.tsx";
+import { useChangeClient } from "../../app-root/sources/sources.ts";
+import { StepPlan } from "../../app-root/ui/StepPlan.tsx";
 
 /** The note a finished forced completion carries: what it overrode. Undefined while it is still
  * running or stopped — then "completed" would be false, and the check step's own detail is where

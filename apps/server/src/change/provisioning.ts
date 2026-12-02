@@ -5,7 +5,7 @@
  * a worktree's destination is dropped before, the configured tooling is copied and the in-place
  * links restored after. Creation, the repository list's edit and the row's own actions all
  * arrive here, so they cannot disagree about what a checkout is. Reads and removal live in
- * `../vendors/git.ts`; this module never sits in its import chain, so nothing cycles.
+ * `./checkouts.ts`; this module never sits in its import chain, so nothing cycles.
  */
 import { basename } from "node:path";
 import { Effect } from "effect";
@@ -42,13 +42,12 @@ import { runtimeConfig } from "../workspace/server/index.ts";
 import {
   browseRepo,
   checkoutFor,
-  FAST_FORWARD,
-  openers,
   removeWorktree,
   unlinkRepo,
   unsafeToRemove,
   worktreePath,
-} from "../vendors/git.ts";
+} from "./checkouts.ts";
+import { FAST_FORWARD, openers } from "../integrations/git/card.ts";
 import { changeWorkLayer } from "./lifecycle-layer.ts";
 import { changePairs, writeChangeAt } from "./server/store.ts";
 

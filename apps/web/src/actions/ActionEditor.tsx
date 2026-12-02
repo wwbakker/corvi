@@ -3,7 +3,7 @@
 import { type JSX } from "react";
 import type { ActionFileDto } from "@corvi/contracts/actions";
 
-import { FileEditor } from "../app-root/FileEditor.tsx";
+import { FileEditor } from "../app-root/ui/FileEditor.tsx";
 import { ActionDocs } from "./ActionDocs.tsx";
 
 export function ActionEditor({

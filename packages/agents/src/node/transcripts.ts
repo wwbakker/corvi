@@ -82,7 +82,7 @@ export const nodeOpencodeCli: OpencodeCli = {
       runOpencode(["session", "list", "--format", "json", "--max-count", "10000"], cwd),
       (result) =>
         result === undefined
-          ? Effect.succeed(undefined)
+          ? Effect.succeed<string | undefined>(undefined)
           : result.code === 0
             ? Effect.succeed(result.stdout)
             : Effect.fail(

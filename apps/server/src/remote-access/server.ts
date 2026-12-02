@@ -16,7 +16,7 @@ import { inExternalGate } from "../capabilities/gate.ts";
 import { serve, type Serving, type WebSocketHandlers } from "../capabilities/serve.ts";
 import { authorizeExternalRequest } from "../devices/server/index.ts";
 import { reconcileTailscale } from "../tailscale/server/index.ts";
-import type { TerminalSocket } from "../terminals/server/session.ts";
+import type { TerminalSocket } from "../terminals/server/terminal-socket.ts";
 
 export type RemoteAccess = {
   /** Bring the listener in line with `runtimeConfig().remoteAccess`. Serialized, so two

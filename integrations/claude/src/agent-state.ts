@@ -54,7 +54,7 @@ const NEEDS_YOU: readonly string[] = ["permission_prompt", "elicitation_dialog",
 
 /** The first sentence of a text, as one line: the notification says the session's name and then
  * this, so it has to be short and finite. A text that never ends a sentence is cut and marked.
- * The same lines as the pi and opencode reporters' (`test/cliGuide.test.ts` pins them equal): each
+ * The same lines as the pi and opencode reporters' (`test/server/cliGuide.test.ts` pins them equal): each
  * is loaded by its agent outside Corvi's module graph, so they share nothing but the protocol. */
 export const firstSentence = (text: string, cap = 180): string => {
   const collapsed = text.replace(/\s+/g, " ").trim();

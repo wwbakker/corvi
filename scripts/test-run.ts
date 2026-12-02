@@ -4,7 +4,7 @@
  *   bun scripts/test-run.ts               # the unit files across workers, then the browser files one by one
  *   bun scripts/test-run.ts unit          # everything but the browser end-to-end files
  *   bun scripts/test-run.ts e2e           # the browser end-to-end files, one at a time
- *   bun scripts/test-run.ts e2e-terminal  # the browser files named test/terminal*.test.ts
+ *   bun scripts/test-run.ts e2e-terminal  # the browser files under test/e2e/terminal/
  *   bun scripts/test-run.ts e2e-rest      # every other browser end-to-end file
  *   bun scripts/test-run.ts --list <mode> # that mode's files, one per line, without running anything
  *
@@ -19,21 +19,21 @@
  * through to `bun test` with an empty argument list, which would run the whole suite instead. A
  * Bun older than package.json's `engines.bun` exits 4 before anything runs.
  *
- * The terminal group is a naming convention, not a semantic one: browser files that merely drive
- * terminal UI stay in the rest group.
+ * The terminal group is a directory convention, not a semantic one: browser files that merely
+ * drive terminal UI stay in the rest group.
  *
  * The token names everything the run makes — temp dirs, servers, hosts — so
  * scripts/clean-test.ts can end a crashed run's leftovers without ever touching a suite in
  * progress (its own documentation is the full story). Cleanup runs exactly once, whatever ends
  * the process: a normal exit, a failure, SIGINT or SIGTERM.
  *
- * Discovery and classification are pure functions shared with test/test-run.test.ts, so the rule
+ * Discovery and classification are pure functions shared with test/server/test-run.test.ts, so the rule
  * has one home and the test pins the partition rather than restating it.
  */
 import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { claimRunPidFile } from "./clean-test.ts";
-import { testTempBase } from "./test-temp.ts";
+import { testTempBase } from "@corvi/test-support/temp";
 
 export type Mode = "all" | "unit" | "e2e" | "e2e-terminal" | "e2e-rest";
 export type Group = "unit" | "e2e-terminal" | "e2e-rest";
@@ -63,7 +63,7 @@ const SCRUBBED = [
 ] as const;
 
 /** The browser end-to-end files import a Playwright browser at runtime, or a launch helper from
- * `./helpers.ts`. The Playwright test stays line-oriented because the shell `grep` this replaces
+ * `test/helpers.ts`. The Playwright test stays line-oriented because the shell `grep` this replaces
  * was: a multi-line import (or a type-only one, whose braces name no browser) is not a browser file
  * by that signal. The helper import is matched inside its braces because the page tests list it
  * among several, and it covers `launchBrowser` too: a file that launches a browser itself must not
@@ -71,14 +71,14 @@ const SCRUBBED = [
 const PLAYWRIGHT_IMPORT =
   /^[ \t]*import[ \t]+\{[^}]*(chromium|webkit|firefox)[^}]*\}[ \t]*from[ \t]*"playwright"/;
 const LAUNCH_HELPER_IMPORT =
-  /^[ \t]*import[ \t]+\{[^}]*\b(openBrowser|launchBrowser|browserAvailable)\b[^}]*\}[ \t]*from[ \t]*"\.\/helpers\.ts";/m;
+  /^[ \t]*import[ \t]+\{[^}]*\b(openBrowser|launchBrowser|browserAvailable)\b[^}]*\}[ \t]*from[ \t]*"(?:\.\.?\/)+helpers\.ts";/m;
 
 export const importsBrowserAtRuntime = (source: string): boolean =>
   source.split("\n").some((line) => PLAYWRIGHT_IMPORT.test(line)) || LAUNCH_HELPER_IMPORT.test(source);
 
-/** The terminal group is a name, not a claim about what the test drives. `.*` spans separators
- * like the shell glob `test/terminal*.test.ts` it replaces. */
-export const isTerminalGroup = (file: string): boolean => /^test\/terminal.*\.test\.ts$/.test(file);
+/** The terminal group is a directory, not a claim about what the test drives: the browser files
+ * under `test/e2e/terminal/`. */
+export const isTerminalGroup = (file: string): boolean => /^test\/e2e\/terminal\/.*\.test\.ts$/.test(file);
 
 export const classify = (file: string, source: string): Group =>
   importsBrowserAtRuntime(source) ? (isTerminalGroup(file) ? "e2e-terminal" : "e2e-rest") : "unit";

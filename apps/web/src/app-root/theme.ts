@@ -14,6 +14,7 @@
  * it.
  */
 import { type ColourPair, type ThemeId, themeOf } from "../domain/theme.ts";
+import { hostOf } from "./host.ts";
 import { getPref, setPref } from "./prefs.ts";
 
 /** Where the choice is kept: one key, one device. */
@@ -79,6 +80,7 @@ const paintBrowserChrome = (): void => {
     document.head.append(meta);
   }
   meta.content = base;
+  hostOf()?.setThemeColor?.(base);
 };
 
 /** Put one theme on the page: the attribute the stylesheet keys on, the browser chrome, and the

@@ -10,7 +10,7 @@ import {
   type PowerStateDto,
 } from "@corvi/contracts/power";
 
-import { decode, type RequestOptions, type Send, request } from "./transport.ts";
+import { type RequestOptions, type Send, request } from "./transport.ts";
 
 export interface PowerApi {
   /** This server's arm state plus the agents its countdown waits on. */

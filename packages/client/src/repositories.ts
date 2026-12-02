@@ -8,7 +8,7 @@ import {
   type DirectoryListingSpec,
 } from "@corvi/contracts/api";
 
-import { decode, directoryListingQuery, type RequestOptions, type Send, request } from "./transport.ts";
+import { directoryListingQuery, type RequestOptions, type Send, request } from "./transport.ts";
 
 export interface RepositoriesApi {
   readonly directories: (

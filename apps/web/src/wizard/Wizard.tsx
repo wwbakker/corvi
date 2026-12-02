@@ -1,16 +1,20 @@
-import { type JSX, type RefObject, useEffect, useRef, useState } from "react";
-import type { CorviClient } from "@corvi/client";
+import { type JSX, useEffect, useRef, useState } from "react";
 import type { Change, Created, Selection } from "../app-root/api.ts";
-import { SourceContext, useSourceAvailability, useSourceClient } from "../app-root/sources.ts";
-import { gateFailureOf } from "../app-root/sourceOwner.ts";
-import { RepoBrowser } from "../workspace/client/RepoBrowser.tsx";
-import { StepHost, type StepContext, type StepInfo, type StepPick } from "../integrations/client.tsx";
+import { useSourceAvailability, useSourceClient } from "../app-root/sources/sources.ts";
+import { gateFailureOf } from "../app-root/sources/sourceOwner.ts";
+import { type StepInfo } from "../integrations/client.tsx";
 import type { Workspace } from "../workspace/client/workspaces.ts";
 import { planPatch, seedPatch, stepContext, toChangeDraft, type Draft, type DraftPatch } from "./draft.ts";
 import { firstHeading, firstHeadingRange } from "./plan.ts";
 import { MarkdownEditor, type MarkdownEditorKeyboard } from "../editor/client/MarkdownEditor.tsx";
-import { useLeaderActive, useLeaderConfirm, useLeaderGroup, type LeaderEntry } from "../app-root/leader.tsx";
-import { isConfirmChord, modalOpen, useConfirmShortcut } from "../app-root/confirmShortcut.ts";
+import {
+  useLeaderActive,
+  useLeaderConfirm,
+  useLeaderGroup,
+  type LeaderEntry,
+} from "../app-root/keyboard/leader.tsx";
+import { isConfirmChord, modalOpen } from "../app-root/keyboard/confirmShortcut.ts";
+import { StepField, ReposField } from "./fields.tsx";
 
 /**
  * The "Create change" wizard: one screen, the plan on the left and everything else on the right.
@@ -46,7 +50,7 @@ export function Wizard({
   /** Throw the draft away: nothing is written until "Create idea". */
   onDiscard: () => void;
 }): JSX.Element {
-  const { id, branch, plan, repos, picks, idTouched, branchTouched } = draft;
+  const { id, branch, plan, repos, picks, branchTouched } = draft;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [harnesses, setHarnesses] = useState<readonly { key: string; label: string; problem?: string }[]>([]);
@@ -125,7 +129,7 @@ export function Wizard({
         : { from: heading.to };
 
   // The wizard's own controls, in the order they read: create, discard, the plan, then each
-  // section's Edit… (app-root/leader.tsx). The plan is a target that puts the caret in it rather
+  // section's Edit… (app-root/keyboard/leader.tsx). The plan is a target that puts the caret in it rather
   // than one that clicks the frame around it.
   const createRef = useRef<HTMLButtonElement>(null);
   const discardRef = useRef<HTMLButtonElement>(null);
@@ -429,189 +433,6 @@ export function Wizard({
           ))}
         </div>
       </div>
-    </div>
-  );
-}
-
-/** A modal dialog closed by its button, Escape or the × — the platform's own behavior. The
- * effect is what opens and closes it from this component's state. `focus` is the field the dialog
- * should open on, where it has one: showModal focuses the dialog itself, which leaves the first
- * keystroke with nowhere to go. */
-function useDialog(
-  open: boolean,
-  focus?: RefObject<HTMLElement | null>,
-): RefObject<HTMLDialogElement | null> {
-  const ref = useRef<HTMLDialogElement>(null);
-  // What had the keyboard when it opened: the "Edit…" it belongs to, which is where it goes back
-  // to. showModal() focuses the dialog itself, and a close leaves the focus on whatever the page
-  // last had — often the terminal in a page behind.
-  const opener = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      dialog.showModal();
-      focus?.current?.focus();
-    }
-    if (!open && dialog.open) {
-      dialog.close();
-      const target = opener.current;
-      opener.current = null;
-      if (target !== null && target.isConnected) target.focus({ preventScroll: true });
-    }
-  }, [open, focus]);
-  return ref;
-}
-
-/**
- * One step, collapsed to what its pick is: the field that shows it and the browser behind
- * "Edit…", which is the step's own component in a dialog. The core knows nothing about what is
- * picked — a step that has picked nothing shows "none" and its browser opens on the question.
- */
-function StepField({
-  info,
-  ctx,
-  pick,
-  source,
-}: {
-  info: StepInfo;
-  ctx: StepContext;
-  pick: StepPick | undefined;
-  /** The source this draft is being made in: the step's own provider reads go through it, so a
-   * remote context's Jira/GitHub board is the remote's. */
-  source: string;
-}): JSX.Element {
-  const [open, setOpen] = useState(false);
-  const ref = useDialog(open);
-  useConfirmShortcut(ref, open, () => setOpen(false));
-
-  return (
-    <div className="field">
-      <span className="label">{info.title}</span>
-      <div className="row">
-        <input
-          aria-label={info.title}
-          value={pick?.label ?? "none"}
-          readOnly
-          title={pick?.name}
-          className={pick ? "" : "none"}
-        />
-        <button type="button" className="choose" data-leader-edit onClick={() => setOpen(true)}>
-          Edit…
-        </button>
-      </div>
-      <dialog ref={ref} className="wide" onClose={() => setOpen(false)}>
-        <h3>{info.title}</h3>
-        <SourceContext.Provider value={source}>
-          <StepHost info={info} ctx={ctx} />
-        </SourceContext.Provider>
-        <div className="dialog-actions">
-          <button type="button" onClick={() => setOpen(false)}>
-            Close
-            <kbd className="key-hint" aria-hidden="true">
-              Ctrl+Enter
-            </kbd>
-          </button>
-        </div>
-      </dialog>
-    </div>
-  );
-}
-
-/** The repositories, as the small list of what is picked and the browser behind "Edit…". Each
- * one answers two questions: where its checkout lives — a new worktree in the change directory,
- * or the repository's own checkout in place — and which branch it uses. */
-function ReposField({
-  workspace,
-  client,
-  branchLabel,
-  repos,
-  onAdd,
-  onRemove,
-  onChange,
-}: {
-  workspace?: string;
-  /** The source to browse through: the local server, or the gateway client for a remote
-   * context. `workspace` is the id that server knows the context by. */
-  client: CorviClient;
-  /** What a checkout on the change's own branch is called here: the branch the change named. */
-  branchLabel: string;
-  repos: Selection[];
-  onAdd: (path: string) => void;
-  onRemove: (path: string) => void;
-  onChange: (path: string, patch: Partial<Selection>) => void;
-}): JSX.Element {
-  const [open, setOpen] = useState(false);
-  const filter = useRef<HTMLInputElement>(null);
-  const ref = useDialog(open, filter);
-  useConfirmShortcut(ref, open, () => setOpen(false));
-
-  return (
-    <div className="field repos-field">
-      <span className="label">Repositories</span>
-      {repos.length === 0 ? (
-        <div className="row">
-          <input aria-label="Repositories" value="none" readOnly className="none" />
-          <button type="button" className="choose" data-leader-edit onClick={() => setOpen(true)}>
-            Edit…
-          </button>
-        </div>
-      ) : (
-        <ul className="picked-repos">
-          {repos.map((r) => (
-            <li key={r.path}>
-              <span className="name">{r.path.split("/").pop()}</span>
-              <span className="what">
-                {r.location === "new" ? "new worktree" : "in place"} ·{" "}
-                {r.branch.kind === "change"
-                  ? branchLabel
-                  : r.branch.kind === "current"
-                    ? "current branch"
-                    : r.branch.name}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {repos.length > 0 && (
-        <div className="row">
-          <button type="button" className="choose" data-leader-edit onClick={() => setOpen(true)}>
-            Edit…
-          </button>
-        </div>
-      )}
-      <dialog ref={ref} className="wide" onClose={() => setOpen(false)}>
-        <h3>Repositories</h3>
-        <p className="hint">
-          Select the repositories this change touches. Each one answers two questions: where its checkout
-          lives — a <b>new worktree</b> in the change directory, or the repository's own checkout{" "}
-          <b>in place</b> — and which branch it uses: the change&apos;s own (<code>{branchLabel}</code>), an{" "}
-          <b>existing branch</b>, or the checkout&apos;s <b>current branch</b>. A new branch starts where{" "}
-          <i>starts from</i> says, and a pull request merges into <i>merges into</i>.
-        </p>
-        {/* Mounted only while the dialog is open, so every opening starts the browser over: the
-            start directory, an empty filter, the first row selected. */}
-        {open && (
-          <RepoBrowser
-            filterRef={filter}
-            workspace={workspace}
-            client={client}
-            selected={repos}
-            onAdd={onAdd}
-            onRemove={onRemove}
-            onChange={onChange}
-          />
-        )}
-        <div className="dialog-actions">
-          <button type="button" onClick={() => setOpen(false)}>
-            Close
-            <kbd className="key-hint" aria-hidden="true">
-              Ctrl+Enter
-            </kbd>
-          </button>
-        </div>
-      </dialog>
     </div>
   );
 }

@@ -13,8 +13,8 @@ import { type JSX, useCallback, useEffect, useRef, useState } from "react";
 
 import { ChangeId } from "@corvi/contracts/changes";
 import type { SubagentInstanceDto } from "@corvi/contracts/subagents";
-import { useChangeClient, useSource, useSourceAvailability } from "../../app-root/sources.ts";
-import { gateFailureOf } from "../../app-root/sourceOwner.ts";
+import { useChangeClient, useSource, useSourceAvailability } from "../../app-root/sources/sources.ts";
+import { gateFailureOf } from "../../app-root/sources/sourceOwner.ts";
 import { useServerEvent } from "../../app-root/events.ts";
 import { Dot } from "../../dashboard/client/WidgetRows.tsx";
 

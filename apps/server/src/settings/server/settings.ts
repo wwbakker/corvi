@@ -25,8 +25,8 @@ import { redactDeviceHashes } from "./deviceSecrets.ts";
 import { keepStoredRemoteTokens, redactRemoteTokens } from "./remoteSecrets.ts";
 import { BadRequestError } from "@corvi/contracts/errors";
 import { RemoteAccess } from "@corvi/contracts/config";
-import { invalidate } from "../../capabilities/cache.ts";
 import {
+  runtimeCache,
   runtimeReconcileRemoteAccess,
   runtimeReconcileRemoteEvents,
   runtimeRemoteAccessStatus,
@@ -231,7 +231,7 @@ export const writeSettings = (next: Settings): Effect.Effect<SettingsView, BadRe
     // Everything the CLIs answered was answered for the settings just replaced: another
     // organisation, another Jira site, another set of environments. Cheaper to ask again than to
     // reason about which.
-    invalidate("");
+    runtimeCache().invalidate("");
     return yield* settingsView;
   });
 

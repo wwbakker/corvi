@@ -9,13 +9,12 @@ import type {
 } from "@corvi/contracts/harness-profiles";
 import { harnessProfileFieldDocs } from "@corvi/agents/fields";
 
-import { type Change } from "../app-root/api.ts";
 import { useChanges } from "../app-root/state.ts";
-import { useSourceOwner } from "../app-root/sources.ts";
-import { FieldDocs } from "../app-root/FieldDocs.tsx";
+import { useSourceOwner } from "../app-root/sources/sources.ts";
+import { FieldDocs } from "../app-root/ui/FieldDocs.tsx";
 import { isFinished } from "../domain/change.ts";
 import { getPref, setPref } from "../app-root/prefs.ts";
-import type { EditorFile } from "../app-root/FileEditor.tsx";
+import type { EditorFile } from "../app-root/ui/FileEditor.tsx";
 
 const CHANGE_KEY = "corvi:harness-view-change";
 

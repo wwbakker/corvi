@@ -25,191 +25,55 @@
  * screen-content exact: the serializer restores the text and the modes it knows, not every parser
  * state, and the stored offset can fall mid-escape.
  *
- * The socket protocol, chosen so neither direction can be mistaken for the other:
- *
- *   - page to server: binary is what you typed; text is JSON control (`resize`);
- *   - server to page: binary is terminal output; text is JSON control (`snapshot` with the
- *     serialized screen, `reset` when the screen is empty, `exit` when the session is gone and no
- *     reconnect should follow, `detached` when another window took the one live client and this
- *     page must stop streaming until it takes the terminal back).
+ * The socket protocol is `./terminal-socket.ts`'s; persistence is `./screen-persistence.ts`'s.
  */
 import type { HostClient } from "../host/client.ts";
-import { envNumber } from "../../capabilities/effect/support.ts";
-import { appendFileSync } from "node:fs";
 import { hostClient } from "./host.ts";
-import { makeScreen, type Screen, type ScreenSnapshot } from "./screen.ts";
-import {
-  SNAPSHOT_MAX_BYTES,
-  forgetSnapshot,
-  setSnapshots,
-  snapshotOf,
-  type SnapshotInput,
-} from "./snapshots.ts";
-import { activeHostPane, isKeptOpen } from "./windows.ts";
+import { makeScreen } from "./screen.ts";
+import { MAX_BATCH_BYTES, SWEEP_TICK_MS, logFailure, terminalUnavailable, trace } from "./session-log.ts";
+import { snapshotOf } from "./snapshots.ts";
+import { activeHostPane } from "./windows.ts";
+import { isKeptOpen } from "./window-reads.ts";
+import { counters, hubs, resetCounters, type DataListener, type Hub, type Subscriber } from "./hub.ts";
+import { byteLength, persistScreen, resetSweepTrace, sweepScreens } from "./screen-persistence.ts";
+import type { TerminalSession } from "./terminal-socket.ts";
 
-/** How often a dirty screen is written to the store. Serializing a 5,000-row screen is ~17 ms and
- * only dirty screens are serialized, so a busy session costs at most one such write per cadence
- * and a quiet one costs nothing. The shutdown flush makes the last moments exact regardless. A
- * test can shorten it with `CORVI_SCREEN_CADENCE_MS`. */
-const SNAPSHOT_CADENCE_MS = 5000;
-/** The largest batch of host bytes fed to the screen in one turn. A turn that reaches it flushes
- * at once, so a flood cannot grow a batch without bound. */
-const MAX_BATCH_BYTES = 256 * 1024;
-/** The persistence sweep's tick: it decides whether each screen is due to persist. Cheap (it
- * iterates hubs), so the cadence can be read per tick. */
-const SWEEP_TICK_MS = 250;
+export { terminalUnavailable };
+export { flushScreens } from "./screen-persistence.ts";
 
-const cadenceMs = (): number => envMs("CORVI_SCREEN_CADENCE_MS", SNAPSHOT_CADENCE_MS);
-/** How often the trace writes one line per hub, so an unattended warm screen is observable even
- * when it never serves. A test can shorten it with `CORVI_TERMINAL_TRACE_MS`. */
-const TRACE_PERIOD_MS = 5000;
-const tracePeriodMs = (): number => envMs("CORVI_TERMINAL_TRACE_MS", TRACE_PERIOD_MS);
+/** The persistence sweep's timer. It runs exactly while hubs exist — started by the first hub,
+ * stopped when the last one goes — so importing this module starts nothing, and it never keeps
+ * a process alive on its own. */
+let sweepTimer: ReturnType<typeof setInterval> | undefined;
 
-/** Append a terminal line to the app log (or stderr). */
-const logLine = (text: string): void => {
-  const log = process.env.CORVI_LOG;
-  try {
-    if (log !== undefined && log !== "") appendFileSync(log, `[${new Date().toISOString()}] ${text}\n`);
-    else console.error(text);
-  } catch {
-    // a failure to log a failure is still not a crash
+/** A hub whose host connection is gone: nothing can feed its screen again, and `ensureAttached`
+ * would see the old listener and never retry. Persist what it has, end any page (the pty's owner
+ * is unreachable), and drop the hub unless a kept-open window still wants the frozen screen. This
+ * is the small stopgap until host-death adoption is designed. */
+const onHostLost = (hub: Hub): void => {
+  hub.exited = true;
+  watchExitOff(hub);
+  persistScreen(hub);
+  finish(hub);
+  hub.client = undefined;
+};
+
+const addHub = (hub: Hub): void => {
+  hubs.set(hub.key, hub);
+  if (sweepTimer === undefined) {
+    sweepTimer = setInterval(() => sweepScreens(onHostLost), SWEEP_TICK_MS);
+    sweepTimer.unref();
   }
 };
 
-/** Append a terminal failure to the app log (or stderr), so a page reporting "the session is gone"
- * can be traced to the serve that failed. */
-const logFailure = (message: string, error: unknown): void => {
-  logLine(`[terminals] ${message}: ${error instanceof Error ? error.message : String(error)}`);
+const removeHub = (key: string): void => {
+  hubs.delete(key);
+  if (hubs.size === 0 && sweepTimer !== undefined) {
+    clearInterval(sweepTimer);
+    sweepTimer = undefined;
+  }
 };
 
-const traceEnabled = (): boolean => process.env.CORVI_TERMINAL_TRACE === "1";
-
-/** Trace one terminal operation with the wall time it took. Off unless `CORVI_TERMINAL_TRACE=1`;
- * no HTTP surface, just the app log. */
-const trace = (message: string, startedAt: number): void => {
-  if (!traceEnabled()) return;
-  logLine(`[terminals] ${message} (${Date.now() - startedAt} ms)`);
-};
-
-/** A millisecond override from the environment, or the fallback. `Number(x) || fallback` cannot
- * express `0`, which a test may want. */
-const envMs = (name: string, fallback: number): number => envNumber(name, fallback, 0);
-
-const onBun = (process.versions as Record<string, string | undefined>).bun !== undefined;
-
-/** Why a terminal cannot start here, if it cannot. The route asks first, so the pane shows the
- * reason instead of opening a socket that never speaks. A server on Bun with a Node host runtime
- * (`CORVI_HOST_RUNTIME`, the tests' seam) is fine: the pty is delivered by the Node host. */
-export const terminalUnavailable = (): string | undefined =>
-  onBun && process.env.CORVI_HOST_RUNTIME === undefined
-    ? "the terminal needs Node — Bun never delivers pty output; run the server with Node (`bun run dev` does)"
-    : undefined;
-
-type Subscriber = {
-  /** One output chunk, as the bytes the host delivered. */
-  readonly send: (chunk: Uint8Array) => void;
-  /** The serialized screen and the host offset it covers, sent before any live byte. */
-  readonly snapshot: (frame: { readonly data: string; readonly offset: number }) => void;
-  /** Why this subscriber is being let go: `"exit"` is the session ending (final), `"detached"`
-   * is another window taking the one live client (the pane can take it back). */
-  readonly onStop: (reason: "exit" | "detached") => void;
-  /** Set when the page leaves before its attach finished, so a freshly attached screen is not
-   * pinned by a socket that is already gone. */
-  cancelled: boolean;
-};
-
-type DataListener = (data: Buffer, incarnation: number, seq: number) => void;
-type ExitListener = (exitCode: number, signal: number, incarnation: number) => void;
-
-/** A host chunk held while a page attach serializes. */
-type Held = { readonly seq: number; readonly data: Buffer };
-
-type Hub = {
-  /** `sessionId#incarnation`: a reused session id gets a fresh hub and screen. */
-  readonly key: string;
-  /** The change the window belongs to, for the keep-open check on exit. */
-  readonly changeId: string;
-  readonly id: string;
-  incarnation: number;
-  readonly screen: Screen;
-  /** The grid the page wants. `repaintHub` grows back to the latest desired grid, so a resize
-   * that lands during the jiggle is not clobbered by the captured size. */
-  desiredCols: number;
-  desiredRows: number;
-  readonly subscribers: Set<Subscriber>;
-  /** The host offset of the last byte received (fed to the screen, or held for an attach). */
-  received: number;
-  exited: boolean;
-  /** Registered at open and kept while the screen exists, so the screen stays fed with no page. */
-  dataListener?: DataListener;
-  /** Registered at open and kept until the session exits. */
-  exitListener?: ExitListener;
-  /** The client the listeners belong to, for removal. */
-  client?: HostClient;
-  attaching?: Promise<void>;
-  /** While a page is attaching: the bytes after its cutoff, held until the snapshot is sent and
-   * the subscriber registered. Set synchronously with `attachingPage`, which is the claim. */
-  hold?: Held[];
-  /** An attach has claimed the hub (its guard and claim are one synchronous step); the session's
-   * exit waits for it to finish. */
-  attachingPage?: boolean;
-  /** The newest page waiting for an in-flight snapshot to finish. A newcomer (the page's
-   * unnamed→named rename, a second tab) is queued here rather than answered with a final `exit`. */
-  queued?: Subscriber;
-  /** The screen changed since it was last written to the store. */
-  dirty: boolean;
-  /** Host bytes received but not yet fed to the screen, coalesced into one write/send per turn. */
-  pending: Held[];
-  /** The bytes in `pending`, for the batch bound. */
-  pendingBytes: number;
-  /** A flush is queued for this turn. */
-  flushScheduled: boolean;
-  /** The host ring had a gap at attach, so the first view after it must reprint the screen. */
-  needsReprint: boolean;
-  /** The gap reprint is running after the page's snapshot; its bytes stream to the page. */
-  reprintInFlight: boolean;
-  /** When the screen was last written to the store, for the cadence. */
-  lastPersist: number;
-  /** Bytes of the last serialized screen, whether that serialization served a page or persisted. */
-  serializedBytes: number;
-  /** Serializations for persistence, and how long the last one took. */
-  persists: number;
-  lastPersistMs: number;
-  /** The screen has been disposed; a stale `TerminalSession` must not attach to it. */
-  disposed?: boolean;
-  /** The host ring's join from the attach reply: where its oldest retained byte is and whether the
-   * replay was truncated. The ring tail can begin mid-escape, so this records the join for
-   * diagnostics and a future "history before X"; it is not needed for the resume itself. */
-  ring?: { readonly oldestSeq: number; readonly truncated: boolean };
-};
-
-const hubs = new Map<string, Hub>();
-
-/** Test/observability counters, reset by `closeAttachments`. */
-type HubCounters = {
-  serves: number;
-  reprints: number;
-  attaches: number;
-  persists: number;
-  lastServeMs: number;
-  lastReprintMs: number;
-  lastAttachMs: number;
-  lastPersistMs: number;
-};
-
-const counters: HubCounters = {
-  serves: 0,
-  reprints: 0,
-  attaches: 0,
-  persists: 0,
-  lastServeMs: 0,
-  lastReprintMs: 0,
-  lastAttachMs: 0,
-  lastPersistMs: 0,
-};
-
-/** The trace's last emission, so the 250 ms persistence tick can carry a 5 s trace. */
-let lastTraceAt = 0;
 /** Invalidates reprints still running when the attachments are reset. */
 let reprintEpoch = 0;
 
@@ -265,152 +129,9 @@ const hubFor = (
     hub.received = stored.highWater;
     hub.lastPersist = Date.now();
   }
-  hubs.set(key, hub);
+  addHub(hub);
   return hub;
 };
-
-const byteLength = (text: string): number => new TextEncoder().encode(text).length;
-
-/** A cheap footprint estimate: 12 bytes a cell plus ~0.5 KB a row (the numbers the screen record
- * uses). It reads the buffer's row count, never serializes. */
-const estimateScreenBytes = (hub: Hub): number => {
-  const rows = hub.screen.bufferRows;
-  return rows * hub.screen.cols * 12 + rows * 512;
-};
-
-/** What a dirty screen yields for the store: an `input` to write, `"empty"` when the screen is
- * genuinely empty (so any stored entry is dropped), or undefined when there is nothing to do — a
- * clean screen, a serializer that threw, or a serialization too large for the store's cap, in
- * which case the previous entry is kept and the screen stays dirty. */
-const screenSnapshot = (hub: Hub): SnapshotInput | "empty" | undefined => {
-  if (!hub.dirty) return undefined;
-  const startedAt = Date.now();
-  let snapshot: ScreenSnapshot;
-  try {
-    snapshot = hub.screen.serialize();
-  } catch {
-    // Do not re-serialize on every 250 ms tick: a failed attempt still waits for the cadence.
-    hub.lastPersist = Date.now();
-    return undefined;
-  }
-  const bytes = byteLength(snapshot.data);
-  hub.serializedBytes = bytes;
-  hub.lastPersistMs = Date.now() - startedAt;
-  if (snapshot.data === "") return "empty";
-  if (bytes > SNAPSHOT_MAX_BYTES) {
-    // The store cannot hold this screen; wait for the next cadence instead of hammering the
-    // serializer every sweep tick.
-    hub.lastPersist = Date.now();
-    return undefined;
-  }
-  return { sessionId: hub.id, incarnation: hub.incarnation, data: snapshot.data, highWater: snapshot.offset };
-};
-
-/** Count a screen that actually reached the store (a write or an empty-screen forget). */
-const countPersist = (hub: Hub): void => {
-  hub.persists += 1;
-  counters.persists += 1;
-  counters.lastPersistMs = hub.lastPersistMs;
-};
-
-/** Mark screens stored: `dirty` clears only after the write succeeded; `lastPersist` always moves,
- * so a failed write retries on the next cadence rather than on every tick. */
-const markStored = (entries: readonly { readonly hub: Hub }[], at: number, stored: boolean): void => {
-  for (const { hub } of entries) {
-    hub.lastPersist = at;
-    if (stored) {
-      hub.dirty = false;
-      countPersist(hub);
-    }
-  }
-};
-
-/** Write one dirty screen (session exit or lost host connection). */
-const persistScreen = (hub: Hub): void => {
-  const result = screenSnapshot(hub);
-  if (result === undefined) return;
-  if (result === "empty") {
-    if (forgetSnapshot(hub.id, hub.incarnation)) {
-      hub.dirty = false;
-      countPersist(hub);
-    }
-    hub.lastPersist = Date.now();
-    return;
-  }
-  markStored([{ hub }], Date.now(), setSnapshots([result]));
-};
-
-/** Write every dirty screen in one pass, for the controlled shutdown. Synchronous on purpose: a
- * signal handler has no time to await, and the store persists with a rename. */
-export const flushScreens = (): void => {
-  const due: { hub: Hub; input: SnapshotInput }[] = [];
-  const empty: Hub[] = [];
-  for (const hub of hubs.values()) {
-    const result = screenSnapshot(hub);
-    if (result === "empty") empty.push(hub);
-    else if (result !== undefined) due.push({ hub, input: result });
-  }
-  if (due.length > 0) {
-    markStored(due, Date.now(), setSnapshots(due.map((entry) => entry.input)));
-  }
-  for (const hub of empty) {
-    if (forgetSnapshot(hub.id, hub.incarnation)) {
-      hub.dirty = false;
-      countPersist(hub);
-    }
-  }
-};
-
-/** The persistence tick: write dirty screens on the cadence. Cheap enough to run often, so the
- * cadence can be read per tick (and shortened by a test). One store write per tick however many
- * screens are due. A screen is never released here: it stays warm for the life of its session. */
-const sweep = (): void => {
-  const now = Date.now();
-  const cadence = cadenceMs();
-  const traceDue = traceEnabled() && now - lastTraceAt >= tracePeriodMs();
-  if (traceDue) lastTraceAt = now;
-  const due: { hub: Hub; input: SnapshotInput }[] = [];
-  const empty: Hub[] = [];
-  for (const hub of hubs.values()) {
-    if (hub.attachingPage) continue; // an in-flight attach owns the screen right now
-    if (!hub.exited && hub.client?.isClosed() === true) {
-      // The host connection is gone: nothing can feed this screen again, and `ensureAttached`
-      // would see the old listener and never retry. Persist what it has, end any page (the pty's
-      // owner is unreachable), and drop the hub unless a kept-open window still wants the frozen
-      // screen. This is the small stopgap until host-death adoption is designed.
-      hub.exited = true;
-      watchExitOff(hub);
-      persistScreen(hub);
-      finish(hub);
-      hub.client = undefined;
-      continue;
-    }
-    if (!hub.dirty || now - hub.lastPersist < cadence) continue;
-    const result = screenSnapshot(hub);
-    if (result === "empty") empty.push(hub);
-    else if (result !== undefined) due.push({ hub, input: result });
-  }
-  if (due.length > 0) {
-    markStored(due, now, setSnapshots(due.map((entry) => entry.input)));
-  }
-  for (const hub of empty) {
-    if (forgetSnapshot(hub.id, hub.incarnation)) {
-      hub.dirty = false;
-      countPersist(hub);
-    }
-    hub.lastPersist = now;
-  }
-  if (traceDue) {
-    for (const hub of hubs.values()) {
-      logLine(
-        `[terminals] screen ${hub.key} grid=${hub.screen.cols}x${hub.screen.rows} bufferRows=${hub.screen.bufferRows} scrollbackRows=${hub.screen.scrollbackRows} estBytes=${estimateScreenBytes(hub)} attached=${hub.dataListener !== undefined ? 1 : 0} subscribers=${hub.subscribers.size} serializedBytes=${hub.serializedBytes} persists=${hub.persists} lastPersistMs=${hub.lastPersistMs} reprinting=${hub.reprintInFlight ? 1 : 0}`,
-      );
-    }
-  }
-};
-
-// The sweep is the only timer the module owns; it must not keep a test process alive.
-setInterval(sweep, SWEEP_TICK_MS).unref();
 
 /** Tell the hub's live client the session is gone and forget the hub — unless the window asked to
  * be kept open, whose frozen screen stays for a later look. */
@@ -421,7 +142,7 @@ const finish = (hub: Hub): void => {
   if (!isKeptOpen(hub.changeId, hub.id)) {
     hub.disposed = true;
     hub.screen.dispose();
-    hubs.delete(hub.key);
+    removeHub(hub.key);
   }
   for (const subscriber of subscribers) subscriber.onStop("exit");
 };
@@ -449,7 +170,7 @@ const onSessionExit = (hub: Hub) => (): void => {
   if (!kept) {
     hub.disposed = true;
     hub.screen.dispose();
-    hubs.delete(hub.key);
+    removeHub(hub.key);
   }
 };
 
@@ -723,49 +444,6 @@ const subscribe = (hub: Hub, subscriber: Subscriber): void => {
   startServe(hub, subscriber);
 };
 
-/** A host session the socket drives, with the identity its screen is keyed by. */
-export type TerminalSession = {
-  readonly sessionId: string;
-  readonly incarnation: number;
-  /** Start serving this page: the screen's snapshot, then live bytes. A second call is refused:
-   * one hub serves one live client. */
-  readonly attach: (
-    send: (chunk: Uint8Array) => void,
-    snapshot: (frame: { readonly data: string; readonly offset: number }) => void,
-    onStop: (reason: "exit" | "detached") => void,
-  ) => void;
-  readonly write: (data: string | Uint8Array) => void;
-  readonly resize: (cols: number, rows: number) => void;
-  readonly kill: () => void;
-};
-
-/** What the socket upgrade carries: the session the route already started, at the size the page
- * asked for. Spawning before the upgrade is what lets a failure come back as an HTTP answer the
- * pane can show, instead of a socket that opens and then says nothing. */
-export type TerminalSocket = { readonly session: TerminalSession };
-
-/** The part of a server socket the terminal bridge uses, so the transport stays the app's. */
-export type TerminalWebSocket = {
-  readonly data: TerminalSocket;
-  readonly send: (chunk: string | Uint8Array) => void;
-  readonly close: () => void;
-  /** Bytes queued on the socket but not yet flushed; the page is behind when this grows. Absent on
-   * a test's fake socket. */
-  readonly bufferedAmount?: number;
-};
-
-/** When this much output is queued undelivered, the page is behind. It is re-synced — closed so it
- * reconnects to a fresh snapshot — rather than buffered without bound, which is what keeps a slow
- * consumer from growing the server's memory and pinning it. */
-const WS_BACKPRESSURE_BYTES = 1 << 20;
-/** How long a fresh page may stay over the bound while its first snapshot drains. A large screen on
- * a slow link leaves the socket queued above the bound at attach, so closing immediately would
- * cycle reconnect-snapshot-reconnect; the grace **rate-limits** that cycle to one per grace rather
- * than removing it. Once the queue has been under the bound, or the grace passes, the steady-state
- * bound applies. A test can shorten it with `CORVI_BACKPRESSURE_GRACE_MS`. */
-const WS_BACKPRESSURE_GRACE_MS = 5000;
-const backpressureGraceMs = (): number => envMs("CORVI_BACKPRESSURE_GRACE_MS", WS_BACKPRESSURE_GRACE_MS);
-
 /** Create the server screen for a host window (idempotent) and start feeding it. Called when the
  * window is *opened*, not only when a page attaches: every screen is warm for the life of its
  * session, so a window with no page (a subagent, a command) captures its startup before the host
@@ -853,235 +531,8 @@ export const closeAttachments = (): void => {
     hub.disposed = true;
     hub.screen.dispose();
   }
-  hubs.clear();
+  for (const key of [...hubs.keys()]) removeHub(key);
   reprintEpoch += 1;
-  counters.serves = 0;
-  counters.reprints = 0;
-  counters.attaches = 0;
-  counters.persists = 0;
-  counters.lastServeMs = 0;
-  counters.lastReprintMs = 0;
-  counters.lastAttachMs = 0;
-  counters.lastPersistMs = 0;
-  lastTraceAt = 0;
-};
-
-/** One warm screen's cheap footprint and persistence cost, without serializing it. */
-export type HubScreenStats = {
-  readonly key: string;
-  readonly id: string;
-  readonly incarnation: number;
-  readonly cols: number;
-  readonly rows: number;
-  readonly bufferRows: number;
-  readonly scrollbackRows: number;
-  readonly estimatedBytes: number;
-  readonly attached: boolean;
-  readonly subscribers: number;
-  /** Bytes of the last serve or persistence serialization, if either ran. */
-  readonly serializedBytes: number;
-  /** Persistence serializations and the last one's serialize time. */
-  readonly persists: number;
-  readonly lastPersistMs: number;
-  readonly reprinting: boolean;
-};
-
-/** Attachment counts and trace counters, for the tests that pin one-attach, no-listener-leak,
- * when a serve or gap reprint ran, and how much the warm screens cost. */
-export type HubStats = {
-  hubs: number;
-  attached: number;
-  subscribers: number;
-  serves: number;
-  reprints: number;
-  attaches: number;
-  persists: number;
-  lastServeMs: number;
-  lastReprintMs: number;
-  lastAttachMs: number;
-  lastPersistMs: number;
-  screens: HubScreenStats[];
-};
-
-export const hubStats = (): HubStats => {
-  let attached = 0;
-  let subscribers = 0;
-  const screens: HubScreenStats[] = [];
-  for (const hub of hubs.values()) {
-    const isAttached = hub.dataListener !== undefined;
-    if (isAttached) attached++;
-    subscribers += hub.subscribers.size;
-    screens.push({
-      key: hub.key,
-      id: hub.id,
-      incarnation: hub.incarnation,
-      cols: hub.screen.cols,
-      rows: hub.screen.rows,
-      bufferRows: hub.screen.bufferRows,
-      scrollbackRows: hub.screen.scrollbackRows,
-      estimatedBytes: estimateScreenBytes(hub),
-      attached: isAttached,
-      subscribers: hub.subscribers.size,
-      serializedBytes: hub.serializedBytes,
-      persists: hub.persists,
-      lastPersistMs: hub.lastPersistMs,
-      reprinting: hub.reprintInFlight,
-    });
-  }
-  return {
-    hubs: hubs.size,
-    attached,
-    subscribers,
-    serves: counters.serves,
-    reprints: counters.reprints,
-    attaches: counters.attaches,
-    persists: counters.persists,
-    lastServeMs: counters.lastServeMs,
-    lastReprintMs: counters.lastReprintMs,
-    lastAttachMs: counters.lastAttachMs,
-    lastPersistMs: counters.lastPersistMs,
-    screens,
-  };
-};
-
-/** The grid a live hub's screen is at, for the tests that pin the gap reprint's size handling. */
-export const hubGrid = (
-  sessionId: string,
-  incarnation: number,
-): { readonly cols: number; readonly rows: number } | undefined => {
-  const hub = hubs.get(`${sessionId}#${incarnation}`);
-  return hub === undefined ? undefined : { cols: hub.screen.cols, rows: hub.screen.rows };
-};
-
-/** Test seam: the live hub's serialized screen, for a test that must wait for output to be
- * applied before it asks for a snapshot. */
-export const screenForTest = (sessionId: string, incarnation: number): string | undefined => {
-  const hub = hubs.get(`${sessionId}#${incarnation}`);
-  return hub === undefined ? undefined : hub.screen.serialize().data;
-};
-
-/** Test seam: report host bytes without feeding the screen, so a test can open a serve's window at
- * a cutoff the screen has not reached. */
-export const setReceivedForTest = (sessionId: string, incarnation: number, seq: number): void => {
-  const hub = hubs.get(`${sessionId}#${incarnation}`);
-  if (hub !== undefined) hub.received = Math.max(hub.received, seq);
-};
-
-/** Test seam: push a chunk into a serve's hold (the post-cutoff window). Returns false when no serve
- * is holding, so a test can poll for the window. */
-export const holdChunkForTest = (
-  sessionId: string,
-  incarnation: number,
-  seq: number,
-  data: string,
-): boolean => {
-  const hub = hubs.get(`${sessionId}#${incarnation}`);
-  if (hub === undefined || hub.hold === undefined || hub.disposed === true) return false;
-  hub.hold.push({ seq, data: Buffer.from(data) });
-  hub.received = Math.max(hub.received, seq + data.length);
-  return true;
-};
-
-/** Test seam: let the screen reach a serve's cutoff (the bytes the host produced before the hold
- * began), so the serve proceeds and the hold window closes. */
-export const applyCutoffForTest = (
-  sessionId: string,
-  incarnation: number,
-  seq: number,
-  data: string,
-): void => {
-  const hub = hubs.get(`${sessionId}#${incarnation}`);
-  if (hub === undefined) return;
-  hub.screen.write(Buffer.from(data), seq);
-  hub.received = Math.max(hub.received, seq + data.length);
-};
-
-/** The control frames the page sends, parsed once. */
-type PageControl = { readonly type: "resize"; readonly cols: number; readonly rows: number };
-
-const pageControl = (message: string): PageControl | undefined => {
-  try {
-    const value = JSON.parse(message) as { type?: unknown; cols?: unknown; rows?: unknown };
-    if (value.type === "resize" && typeof value.cols === "number" && typeof value.rows === "number") {
-      return {
-        type: "resize",
-        cols: Math.max(1, Math.floor(value.cols)),
-        rows: Math.max(1, Math.floor(value.rows)),
-      };
-    }
-  } catch {
-    // not a control frame: ignored
-  }
-  return undefined;
-};
-
-/** The WebSocket handlers `server.ts` installs. */
-export const terminalSockets = {
-  /** Serve the page: the screen's snapshot first (or `reset` when it is empty), then live bytes.
-   * The page sends nothing to start; the server owns the offset. */
-  open(ws: TerminalWebSocket): void {
-    const { session } = ws.data;
-    const openedAt = Date.now();
-    let drained = false;
-    session.attach(
-      (chunk) => {
-        const queued = ws.bufferedAmount ?? 0;
-        if (!drained && (queued <= WS_BACKPRESSURE_BYTES || Date.now() - openedAt >= backpressureGraceMs())) {
-          drained = true;
-        }
-        // A page that cannot keep up is re-synced from the screen rather than buffered without
-        // bound: close it (no `exit`) and its reconnect gets a fresh snapshot.
-        if (drained && queued > WS_BACKPRESSURE_BYTES) {
-          ws.close();
-          return;
-        }
-        ws.send(chunk);
-      },
-      ({ data }) => {
-        if (data === "") {
-          ws.send(
-            JSON.stringify({ type: "reset", incarnation: session.incarnation, sessionId: session.sessionId }),
-          );
-          return;
-        }
-        ws.send(
-          JSON.stringify({
-            type: "snapshot",
-            data,
-            incarnation: session.incarnation,
-            sessionId: session.sessionId,
-          }),
-        );
-      },
-      (reason) => {
-        // Why the page is being let go: `exit` is final (do not reconnect), `detached` means
-        // another window took the one live client and this pane may take it back. Both are text
-        // control frames, so the gateway bridges them unchanged. An abnormal close (the server
-        // died) carries no frame and the page retries.
-        try {
-          ws.send(JSON.stringify({ type: reason }));
-        } catch {
-          // the socket is already closing
-        }
-        ws.close();
-      },
-    );
-  },
-  /** A binary frame is pty input bytes and must stay byte-exact; text frames are the page's control
-   * channel (only resize today). */
-  message(ws: TerminalWebSocket, message: string | Uint8Array): void {
-    if (typeof message === "string") {
-      const control = pageControl(message);
-      if (control === undefined) return;
-      ws.data.session.resize(control.cols, control.rows);
-      return;
-    }
-    // Input is bytes, not text: a DEFAULT-encoded (X10) mouse report can carry bytes >= 0x80 that
-    // are not valid UTF-8, so the frame is handed through unchanged. Decoding it here would replace
-    // those bytes with U+FFFD before the host ever sees them.
-    ws.data.session.write(message);
-  },
-  close(ws: TerminalWebSocket): void {
-    ws.data.session.kill();
-  },
+  resetCounters();
+  resetSweepTrace();
 };

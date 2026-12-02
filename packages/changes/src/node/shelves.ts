@@ -69,7 +69,7 @@ export const layer = (options: { readonly roots: readonly RootPair[] }): Layer.L
               readFile(join(dir, "change.json"), "utf8"),
             ).pipe(
               Effect.catchTag("ChangeStoreError", (error) =>
-                isNotFound(error.cause) ? Effect.succeed(undefined) : Effect.fail(error),
+                isNotFound(error.cause) ? Effect.void : Effect.fail(error),
               ),
             );
             if (text === undefined) continue;

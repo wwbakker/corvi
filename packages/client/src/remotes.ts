@@ -4,7 +4,7 @@ import {
   type RemoteAvailabilitySnapshotDto,
 } from "@corvi/contracts/availability";
 
-import { decode, type RequestOptions, type Send, request } from "./transport.ts";
+import { type RequestOptions, type Send, request } from "./transport.ts";
 
 export interface RemotesApi {
   /** The local server's current availability map. A page reconciles from this after reconnecting:

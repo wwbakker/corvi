@@ -1,6 +1,6 @@
 import { type JSX, type KeyboardEvent, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import type { Entry, Listing } from "../../app-root/api.ts";
-import { KeysIcon } from "../../app-root/icons.tsx";
+import { KeysIcon } from "../../app-root/ui/icons.tsx";
 import { getPref, setPref } from "../../app-root/prefs.ts";
 
 /** The control a row offers beside its name, as behaviour rather than as elements: the listing

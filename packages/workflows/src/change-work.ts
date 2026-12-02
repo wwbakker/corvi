@@ -7,7 +7,7 @@ import { Context, Effect, Layer, Semaphore } from "effect";
 
 import { ChangeRepositories } from "@corvi/changes/repositories";
 import { ChangeService } from "@corvi/changes/changes";
-import { OperationProgress, type OperationStep, type ProgressInterface } from "@corvi/changes/progress";
+import { OperationProgress } from "@corvi/changes/progress";
 import { checkoutLocationOf, freshnessTargetOf, stateOf } from "@corvi/changes/rules";
 import {
   RepositoryNotFound,

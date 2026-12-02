@@ -3,7 +3,7 @@
 import { type JSX } from "react";
 import type { SubagentProfileFileDto } from "@corvi/contracts/subagents";
 
-import { FileEditor } from "../app-root/FileEditor.tsx";
+import { FileEditor } from "../app-root/ui/FileEditor.tsx";
 import { ProfileDocs } from "./ProfileDocs.tsx";
 
 export function ProfileEditor({

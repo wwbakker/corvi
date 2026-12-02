@@ -1,4 +1,4 @@
-import type { WidgetStateDto } from "./api.ts";
+import type { WidgetItemDto, WidgetStateDto } from "./api.ts";
 
 /** Display vocabulary shared by the server and the browser: how a duration reads, and how
  * widget states compose. Pure — no runtime, no platform.
@@ -22,7 +22,7 @@ export const ago = (iso?: string | null): string => {
 /** One red build decides the colour; then one still running; then green. Pure, and here
  * rather than in a summary module because both halves need it and must not import the other's
  * server modules. */
-export const worst = (states: WidgetStateDto[]): WidgetStateDto =>
+export const worst = (states: readonly WidgetStateDto[]): WidgetStateDto =>
   states.includes("error")
     ? "error"
     : states.includes("pending")
@@ -32,3 +32,7 @@ export const worst = (states: WidgetStateDto[]): WidgetStateDto =>
         : states.includes("ok")
           ? "ok"
           : "none";
+
+/** The item-level variant of `worst`: reduces widget rows by their state. */
+export const worstItem = (items: readonly WidgetItemDto[]): WidgetStateDto =>
+  worst(items.map((item) => item.state ?? "none"));

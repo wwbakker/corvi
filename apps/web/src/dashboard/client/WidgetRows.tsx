@@ -1,7 +1,7 @@
 import { type JSX, useState } from "react";
 import type { WidgetItem } from "../../app-root/api.ts";
-import { ActionsMenu } from "../../app-root/ActionsMenu.tsx";
-import { Progress } from "../../app-root/Progress.tsx";
+import { ActionsMenu } from "../../app-root/ui/ActionsMenu.tsx";
+import { Progress } from "../../app-root/ui/Progress.tsx";
 import { ago } from "../../domain/time.ts";
 import { moment } from "../../app-root/moment.ts";
 

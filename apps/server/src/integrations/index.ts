@@ -5,8 +5,8 @@
 // with a second bridge through git/index -> change/provisioning -> lifecycle-layer ->
 // terminals/server/index -> windows -> change/server/index.
 import "./loaded.ts";
+import type { Config } from "@corvi/configuration/config";
 import { unknownIntegrationNames } from "./included.ts";
-import { runtimeConfig } from "../workspace/server/index.ts";
 
 /**
  * The included integrations' public face: the composed list (apps/server/src/integrations/included.ts) and
@@ -25,13 +25,14 @@ import { runtimeConfig } from "../workspace/server/index.ts";
  * channel, with no ambient state and no bridging layer.
  */
 
-// A workspace's enablement list is hand-editable; a name nothing answers for is a typo worth
-// saying once at startup rather than a silently dead surface.
-for (const workspace of runtimeConfig().workspaces) {
-  for (const name of unknownIntegrationNames(workspace.settings?.extensions)) {
-    console.error(`workspace "${workspace.id}" enables "${name}", which is not an included integration`);
+/** Warn once at startup about unknown integration names in hand-edited workspace config. */
+export const warnUnknownIntegrations = (config: Config): void => {
+  for (const workspace of config.workspaces) {
+    for (const name of unknownIntegrationNames(workspace.settings?.extensions)) {
+      console.error(`workspace "${workspace.id}" enables "${name}", which is not an included integration`);
+    }
   }
-}
+};
 
 // The public surface: every symbol the rest of the server imports from here, whichever module
 // implements it.

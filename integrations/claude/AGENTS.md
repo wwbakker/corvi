@@ -32,14 +32,14 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
 - `src/node/processes.ts`: `ps` lookups — the hook's owner (its nearest ancestor that is not a
   shell or wrapper), Claude's children, a pid's command line.
 - `./cli-guide`: the CLI guide text, deliberately duplicated in `integrations/pi` and
-  `integrations/opencode` and pinned equal by `test/cliGuide.test.ts` (as is `firstSentence`).
+  `integrations/opencode` and pinned equal by `test/server/cliGuide.test.ts` (as is `firstSentence`).
 - `./node/log`: the extension log sink, duplicated likewise and pinned by
-  `test/integrationLog.test.ts`.
+  `test/server/integrationLog.test.ts`.
 
 ## Invariants
 
 - The Claude process is the hook's nearest non-shell ancestor. Verified against `claude` 2.1.333
-  (it runs a hook through a shell that replaces itself); `test/claudeHook.test.ts` runs hooks
+  (it runs a hook through a shell that replaces itself); `test/server/claudeHook.test.ts` runs hooks
   through a wrapper shell that stays alive, so a change in that shape is caught.
 - Blocked on a prompt reads `waiting` (nothing is happening, so a power-off may proceed); anything
   that shows the turn going on reads `working`. A false `working` (an Esc interrupt) is accepted; a
@@ -69,7 +69,7 @@ enums, namespaces or parameter properties, and `.ts` import extensions.
 
 ## Verification
 
-`bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test` (`test/claudeHook.test.ts`
+`bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test` (`test/server/claudeHook.test.ts`
 runs the real hook and reporter under a stand-in Claude — order, title, an approved prompt, hooks
-at once; `test/claudePlugin.test.ts` pins the
+at once; `test/server/claudePlugin.test.ts` pins the
 plugin's files to the events the reporter knows).
