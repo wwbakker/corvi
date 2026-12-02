@@ -11,11 +11,17 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import agentState from "./agent-state.ts";
 import cliGuide from "./cli-guide.ts";
 import { registerMcp } from "./mcp.ts";
+import { logLine } from "./node/log.ts";
 import turns from "./turns.ts";
 
 export default function (pi: ExtensionAPI): void {
   agentState(pi);
-  // A pi that predates MCP gets the CLI guide instead of the tools.
-  if (!registerMcp(pi, process.env)) cliGuide(pi);
+  // A pi that predates MCP gets the CLI guide instead of the tools, and the log says why.
+  if (!registerMcp(pi, process.env)) {
+    logLine(
+      "this pi has no registerMcpServer (pi 1.5 or later): Corvi's tools are off, the CLI guide stands in",
+    );
+    cliGuide(pi);
+  }
   turns(pi);
 }

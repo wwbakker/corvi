@@ -201,8 +201,11 @@ process and that ends with it. Four tools, each with an `operation` field:
 - `action`: list the change's actions and run one.
 - `setup`: the action, subagent and harness profile files, the harnesses and the workspaces.
 
-They are the command line's operations, generated from the same table, with the same checks and
-the same wording: a mistake or a refusal comes back as an error result saying what went wrong.
+They are the command line's operations, generated from the same table, with the same checks: a
+mistake or a refusal comes back as an error result saying what went wrong, in the tools' own
+names (`branchName`, `force: true`). An operation acts on the pane's change unless the call names
+another as `change` — the next steps `change create` answers do, since the creating session
+usually belongs to a different change.
 The extensions' own protocol (`corvi status`, `subagent next` and `turn`) stays on the command
 line and is not offered as a tool. Each call finds the server the way the CLI does, so a pane
 outlives a restarted app; with the app closed, the tools still list and a call answers that no
@@ -211,7 +214,12 @@ harnesses that ask for it.
 
 Every pane registers the server, and nothing outside Corvi sees it. Claude Code gets it from
 Corvi's plugin (`integrations/claude/.mcp.json`); opencode from the pane's
-`OPENCODE_CONFIG_CONTENT`, merged into a value you set yourself; pi from Corvi's extension, which
+`OPENCODE_CONFIG_CONTENT`, merged into a value you set yourself, offered directly rather than in
+opencode's code mode and with a six-minute timeout (opencode does not extend a call on progress).
+opencode 2 otherwise attaches to its shared background service, which never sees a pane's
+environment, so the opencode Corvi starts runs with `--standalone` (a private server per window);
+an `opencode` you type into a pane yourself needs that flag too to get Corvi's tools. pi gets it
+from Corvi's extension, which
 registers it with its tools declared directly to the model. pi runs MCP servers through its
 `builtin:mcp` extension, so a Corvi pane keeps that on even when the base settings or a harness
 profile exclude it, and the profile view warns that it did.
