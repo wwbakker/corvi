@@ -11,6 +11,10 @@
  * hook fires when a prompt is approved, only when the approved tool finishes, so a new child of the
  * Claude process — the command you approved — is what turns the state back to working.
  *
+ * After a turn stops, it watches the transcript the same way: a finished background task or a
+ * scheduled wake-up starts a new turn with no hook to say so, and the new turn's entry in the
+ * transcript (`startsTurn`) is what turns the state back to working.
+ *
  * It is never stopped from outside. When its Claude process is gone it publishes a last `clear`
  * (unless the session already said so), removes its files and exits. On start it sweeps the files
  * reporters that died without cleaning up left behind.
@@ -19,10 +23,13 @@
  */
 import { execFile } from "node:child_process";
 
+import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+
 import {
   heartbeatMs,
   resumedAfterPrompt,
   shouldPublish,
+  startsTurn,
   statusArgs,
   type ReportedState,
   type ReporterMemory,
@@ -47,6 +54,45 @@ const TICK_MS = 250;
 /** How often a turn blocked on a prompt is checked for having gone on: a process listing, so
  * slower than the tick, and still far quicker than the minute a power-off waits. */
 const PROMPT_CHECK_MS = 1_000;
+
+/** How often a stopped session's transcript is checked for a new turn: a stat, and a read of only
+ * what was appended. */
+const RESUME_CHECK_MS = 1_000;
+
+/** The most of a transcript read in one check. Generous on purpose: a turn's opening entry is one
+ * line however large (a big paste, a long task notification), and a line cut short cannot be
+ * parsed. Only an appended run larger than this is read in parts. */
+const RESUME_READ_BYTES = 16 * 1024 * 1024;
+
+/** The whole lines appended to a file since `offset`, and the offset after them; undefined when it
+ * cannot be read. A line still being written is left for the next check. */
+const appendedLines = (
+  path: string,
+  offset: number,
+): { readonly text: string; readonly next: number } | undefined => {
+  try {
+    const fd = openSync(path, "r");
+    try {
+      const size = fstatSync(fd).size;
+      // A transcript that shrank was rewritten: what follows the old offset is not new.
+      if (size <= offset) return { text: "", next: Math.min(offset, size) };
+      const buffer = Buffer.alloc(Math.min(size - offset, RESUME_READ_BYTES));
+      readSync(fd, buffer, 0, buffer.length, offset);
+      const lastLine = buffer.lastIndexOf(0x0a);
+      if (lastLine === -1) {
+        // One line longer than a whole read: skip past it rather than read it again forever.
+        return buffer.length === RESUME_READ_BYTES
+          ? { text: "", next: offset + buffer.length }
+          : { text: "", next: offset };
+      }
+      return { text: buffer.subarray(0, lastLine + 1).toString("utf8"), next: offset + lastLine + 1 };
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return undefined;
+  }
+};
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -79,6 +125,8 @@ const main = async (): Promise<void> => {
   let last: ReportedState["status"] | undefined;
   /** The blocked state being watched, with Claude's children when it was published. */
   let prompt: { readonly seq: number; readonly children: ReadonlySet<number>; checkedAt: number } | undefined;
+  /** The stopped state being watched for a new turn, and how far its transcript has been read. */
+  let resume: { readonly seq: number; offset: number; checkedAt: number } | undefined;
   try {
     for (;;) {
       const state = readState(files.state);
@@ -101,6 +149,27 @@ const main = async (): Promise<void> => {
           );
           prompt = undefined;
           continue;
+        }
+      }
+      const watch = state?.resumeWatch;
+      if (state === undefined || watch === undefined) resume = undefined;
+      else if (resume?.seq !== state.seq) resume = { seq: state.seq, offset: watch.offset, checkedAt: 0 };
+      if (state !== undefined && watch !== undefined && resume !== undefined) {
+        if (Date.now() - resume.checkedAt >= RESUME_CHECK_MS) {
+          resume.checkedAt = Date.now();
+          const appended = appendedLines(watch.transcript, resume.offset);
+          if (appended !== undefined) {
+            resume.offset = appended.next;
+            if (startsTurn(appended.text)) {
+              const stoppedSeq = resume.seq;
+              // Only while nothing newer was written: a hook that spoke since knows better.
+              updateState(files, (previous) =>
+                previous?.seq === stoppedSeq ? { status: "working" } : undefined,
+              );
+              resume = undefined;
+              continue;
+            }
+          }
         }
       }
       // Checked after the publish, so the last state a dying session wrote (its `SessionEnd`)

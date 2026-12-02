@@ -52,6 +52,7 @@ import { profileOfferedIn, resolveProfileFor } from "./run.ts";
 import {
   harnessProfileDiscoveryFor,
   resolveSubagentHarnessProfile,
+  subagentHarnessProfileDecisions,
   subagentHarnessProfileLaunch,
   subagentHarnessOf,
   withWarningsLine,
@@ -90,7 +91,21 @@ export const viewInputOf = (
   agentStatus: live?.agentStatus,
 });
 
-export const toDto = (record: SubagentWithMessages, live: Live | undefined): SubagentInstanceDto => {
+/** What an unpinned record's next start runs in, for the views (`currentHarnessProfiles`). */
+export type CurrentHarnessProfile =
+  | {
+      readonly key: string;
+      readonly from: "profile" | "change" | "default";
+    }
+  | { readonly problem: string };
+
+/** `current` is what an unpinned record's next start runs in; a read that does not show it (the
+ * power monitor's) leaves it out. */
+export const toDto = (
+  record: SubagentWithMessages,
+  live: Live | undefined,
+  current?: CurrentHarnessProfile,
+): SubagentInstanceDto => {
   const view = viewOf(record, viewInputOf(live), record.messages);
   return {
     id: record.id,
@@ -99,6 +114,11 @@ export const toDto = (record: SubagentWithMessages, live: Live | undefined): Sub
     label: record.label,
     ...(record.harnessProfileKey === undefined ? {} : { harnessProfileKey: record.harnessProfileKey }),
     ...(record.harnessProfileFrom === undefined ? {} : { harnessProfileFrom: record.harnessProfileFrom }),
+    ...(record.harnessProfileKey !== undefined || current === undefined
+      ? {}
+      : "problem" in current
+        ? { currentHarnessProfileProblem: current.problem }
+        : { currentHarnessProfileKey: current.key, currentHarnessProfileFrom: current.from }),
     harness: record.harness,
     ...(record.model === undefined ? {} : { model: record.model }),
     ...(record.effort === undefined ? {} : { effort: record.effort }),
@@ -130,19 +150,54 @@ export const requireInstance = (
     record === null ? Effect.fail(notFound(id)) : Effect.succeed(record),
   );
 
+/** What each unpinned record's next start runs in, by record id: the decision a start makes,
+ * including its refusal of a program that cannot be a subagent, so the page and the CLI name what
+ * the start will do — or why it will not. A pinned record has no entry. */
+const currentHarnessProfiles = (
+  change: Change,
+  records: readonly SubagentRecord[],
+): Effect.Effect<ReadonlyMap<string, CurrentHarnessProfile>> =>
+  Effect.gen(function* () {
+    const unpinned = records.filter((record) => record.harnessProfileKey === undefined);
+    if (unpinned.length === 0) return new Map<string, CurrentHarnessProfile>();
+    const outcomes = yield* subagentHarnessProfileDecisions(change, unpinned);
+    return new Map(
+      outcomes.map(({ record, decision }): [string, CurrentHarnessProfile] => {
+        if (Result.isFailure(decision)) {
+          return [record.id, { problem: describeHarnessProfileError(decision.failure) }];
+        }
+        const refused = subagentHarnessOf(decision.success.resolved);
+        return Result.isFailure(refused)
+          ? [record.id, { problem: refused.failure }]
+          : [record.id, { key: decision.success.resolved.key, from: decision.success.source }];
+      }),
+    );
+  });
+
+/** The DTO for one record, with what its next start runs in. */
+const viewDto = (
+  change: Change,
+  record: SubagentWithMessages,
+  live: Live | undefined,
+): Effect.Effect<SubagentInstanceDto> =>
+  Effect.map(currentHarnessProfiles(change, [record]), (current) =>
+    toDto(record, live, current.get(record.id)),
+  );
+
 /** The DTO for one instance, freshly read with its live window. */
 const refreshSubagent = (change: Change, id: string): Effect.Effect<SubagentInstanceDto, NotFoundError> =>
   Effect.gen(function* () {
     const record = yield* requireInstance(change, id);
     const live = (yield* liveBySubagent(change.id)).get(id);
-    return toDto(record, live);
+    return yield* viewDto(change, record, live);
   });
 
 export const listSubagents = (change: Change): Effect.Effect<readonly SubagentInstanceDto[]> =>
   Effect.gen(function* () {
     const records = yield* listInstances(changeDir(change));
     const live = yield* liveBySubagent(change.id);
-    return records.map((record) => toDto(record, live.get(record.id)));
+    const current = yield* currentHarnessProfiles(change, records);
+    return records.map((record) => toDto(record, live.get(record.id), current.get(record.id)));
   });
 
 /** The subagent views, read strictly for the power monitor: an unreadable store or host is a
@@ -252,7 +307,7 @@ export const createSubagent = (
       const existing = yield* findCreatedByKey(changeDir(change), key).pipe(
         Effect.mapError((error) => new BadRequestError({ message: error.message })),
       );
-      if (existing) return toDto(existing, undefined);
+      if (existing) return yield* viewDto(change, existing, undefined);
     }
     const profile = yield* resolveProfileFor(change, input.profile);
     if (!profile) {
@@ -362,7 +417,7 @@ export const openSubagent = (
         yield* selectWindowById(change.id, existing.windowId).pipe(
           Effect.mapError((failure) => new BadRequestError({ message: failure.message })),
         );
-        return toDto(record, existing);
+        return yield* viewDto(change, record, existing);
       }
       const window = yield* launcher(change, record);
       yield* opened(change, id, window);

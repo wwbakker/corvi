@@ -12,7 +12,10 @@ export {
   type SubagentHarnessProfileDecision,
 } from "./selection.ts";
 export {
+  subagentHarnessProfileDecisions,
   subagentHarnessProfileLaunch,
+  type SubagentHarnessProfileOutcome,
+  type SubagentHarnessProfileSubject,
   userHarnessProfileLaunch,
   withWarningsLine,
   type EnvironmentLaunch,

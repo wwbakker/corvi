@@ -22,13 +22,28 @@ import { Dot } from "../../dashboard/client/WidgetRows.tsx";
 const CONTINUE_NOTE =
   "The machine was interrupted mid-task. Continue. If you were waiting for information, say so.";
 
+/** What decides an unpinned instance's harness profile at each start. */
+const UNPINNED_FROM = {
+  profile: { short: "its profile", full: "its profile's own base" },
+  change: { short: "change", full: "the change's selector" },
+  default: { short: "default", full: "the settings-chain default" },
+} as const;
+
 /** The harness profile a row runs in, and why: a pin names the profile the profile's own base or
  * the change's selector chose, and an unpinned instance follows the settings default. */
 const harnessOf = (instance: SubagentInstanceDto): { readonly short: string; readonly full: string } => {
   if (instance.harnessProfileKey === undefined) {
+    if (instance.currentHarnessProfileProblem !== undefined) {
+      return {
+        short: `${instance.harness} · cannot start`,
+        full: `Its next start will be refused: ${instance.currentHarnessProfileProblem}`,
+      };
+    }
+    const current = instance.currentHarnessProfileKey ?? instance.harness;
+    const from = UNPINNED_FROM[instance.currentHarnessProfileFrom ?? "default"];
     return {
-      short: `${instance.harness} · default`,
-      full: `${instance.harness}: the settings-chain default decides the harness profile`,
+      short: `${current} · ${from.short}`,
+      full: `${current}: not pinned, so ${from.full} decides the harness profile at each start`,
     };
   }
   const from =

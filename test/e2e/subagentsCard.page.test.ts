@@ -186,6 +186,65 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
+  "an unpinned row names the harness profile its next start runs in, what decided it, or why it cannot start",
+  async () => {
+    return withPage(
+      browser,
+      async (page) => {
+        const row = (
+          id: string,
+          label: string,
+          fields: Record<string, unknown>,
+        ): Record<string, unknown> => ({
+          ...instance(id, label, { presence: "detached" }),
+          ...fields,
+        });
+        await page.route(listRoute, async (route) => {
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              instances: [
+                row("by-default", "By default", {
+                  currentHarnessProfileKey: "global:subagents-base",
+                  currentHarnessProfileFrom: "default",
+                }),
+                row("by-change", "By the change", {
+                  currentHarnessProfileKey: "global:review-env",
+                  currentHarnessProfileFrom: "change",
+                }),
+                row("refused", "Refused", {
+                  currentHarnessProfileProblem: 'unknown harness profile "global:gone"',
+                }),
+              ],
+            }),
+          });
+        });
+        await page.goto(`${url}/changes/${CHANGE}/dashboard`, { waitUntil: "domcontentloaded" });
+        const card = page.locator('[data-testid="subagents"]');
+        await card.locator(".item", { hasText: "Refused" }).waitFor();
+        const detail = async (label: string): Promise<{ text: string; title: string | null }> => {
+          const cell = card.locator(".item", { hasText: label }).locator(".detail");
+          return { text: (await cell.innerText()).trim(), title: await cell.getAttribute("title") };
+        };
+        expect(await detail("By default")).toEqual({
+          text: "detached · idle · global:subagents-base · default",
+          title:
+            "global:subagents-base: not pinned, so the settings-chain default decides the harness profile at each start",
+        });
+        expect((await detail("By the change")).text).toBe("detached · idle · global:review-env · change");
+        expect(await detail("Refused")).toEqual({
+          text: "detached · idle · pi · cannot start",
+          title: 'Its next start will be refused: unknown harness profile "global:gone"',
+        });
+      },
+      { width: 1400, height: 900 },
+    );
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
   "Open reopens a closed subagent and lands on the terminal it opened",
   async () => {
     return withPage(

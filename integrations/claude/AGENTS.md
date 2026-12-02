@@ -21,7 +21,10 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
   go out in the order they were written — publishing each new state and the heartbeat while
   working through `corvi status … --name claude`. While a turn is blocked on a prompt it watches
   Claude's children: a new one is the approved command, and turns the state back to working (no
-  hook fires on approval). It lives exactly as long as its Claude process, then publishes `clear`
+  hook fires on approval). After a turn stops it watches the transcript from just after the
+  turn's last answer: a `user` entry that opens a turn (`turnPosition`) is a session woken without
+  a hook (a finished background task, a scheduled wake-up), and turns the state back to working.
+  It lives exactly as long as its Claude process, then publishes `clear`
   if the session did not, removes its files and exits; on start it sweeps leftovers of reporters
   that died. Nothing stops it from outside.
 
@@ -44,6 +47,13 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
 - Blocked on a prompt reads `waiting` (nothing is happening, so a power-off may proceed); anything
   that shows the turn going on reads `working`. A false `working` (an Esc interrupt) is accepted; a
   false `waiting` while work runs is not.
+- A `Stop` whose `background_tasks` lists work in flight reads `working`: that work wakes the
+  session when it finishes. Scheduled wake-ups (`session_crons`) do not count. Both fields, and the
+  transcript's `turnPosition`, were verified against `claude` 2.1.333; without them a stop reads
+  `waiting` as before. Each listed task wakes the session when it ends (a shell killed from outside
+  too, as `failed`). A task that never wakes it (an armed monitor until it times out) keeps the
+  pane working: the accepted false `working`. `StopFailure` carries no `background_tasks`, so a
+  failed turn reads `waiting` until its work wakes the session: a known false `waiting`.
 
 ## Does not own
 

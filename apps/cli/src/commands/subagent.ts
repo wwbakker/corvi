@@ -1,9 +1,32 @@
 /** `corvi subagent` command group: list, show, create, open, close, send, await, result, next, turn. */
 import type { CorviClient } from "@corvi/client";
-import type { SubagentAwaitOutcomeDto } from "@corvi/contracts/subagents";
+import type { SubagentAwaitOutcomeDto, SubagentInstanceDto } from "@corvi/contracts/subagents";
 import { boolFlag, stringFlag, type ParsedArgs } from "../args.ts";
 import { CliFailure, EXIT } from "../errors.ts";
 import { emit, messageNumberFlag, requireChange, type Io } from "./shared.ts";
+
+/** What decides an unpinned subagent's harness profile at each start, in words. */
+const UNPINNED_FROM = {
+  profile: "its profile's base",
+  change: "the change's selector",
+  default: "the settings default",
+} as const;
+
+/** An unpinned subagent's harness-profile line: the profile its next start runs in and what
+ * decided it, or why that start would be refused. */
+const unpinnedHarnessProfileLine = (
+  value: Pick<
+    SubagentInstanceDto,
+    "harness" | "currentHarnessProfileKey" | "currentHarnessProfileFrom" | "currentHarnessProfileProblem"
+  >,
+): string => {
+  if (value.currentHarnessProfileProblem !== undefined)
+    return `harness profile: none — its next start will be refused: ${value.currentHarnessProfileProblem}`;
+  if (value.currentHarnessProfileKey === undefined)
+    return `harness profile: ${value.harness} (the settings default decides)`;
+  const from = UNPINNED_FROM[value.currentHarnessProfileFrom ?? "default"];
+  return `harness profile: ${value.currentHarnessProfileKey} (not pinned: ${from} decides at each start)`;
+};
 
 export const turnInReplyTo = (args: ParsedArgs): number | undefined => messageNumberFlag(args, "in-reply-to");
 
@@ -76,7 +99,7 @@ export const subagentCommand = async (
           [
             `${value.id}\t${value.presence}\t${value.interrupted ? "interrupted" : value.activity}`,
             value.harnessProfileKey === undefined
-              ? `harness profile: ${value.harness} (the settings default decides)`
+              ? unpinnedHarnessProfileLine(value)
               : `harness profile: ${value.harnessProfileKey}${
                   value.harnessProfileFrom === undefined ? "" : ` (${value.harnessProfileFrom})`
                 }`,

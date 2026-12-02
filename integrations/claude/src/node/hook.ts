@@ -18,6 +18,7 @@ import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import {
+  afterLastAssistant,
   firstSentence,
   isHookEvent,
   lastAssistantText,
@@ -50,41 +51,62 @@ const parse = (text: string): unknown => {
   }
 };
 
-/** The end of a file, cut at the first whole line; empty when it cannot be read. */
-const tail = (path: string, bytes: number): string => {
+/** The end of a file, cut at the first whole line, with the byte offset it starts at; undefined
+ * when it cannot be read. */
+const tail = (path: string, bytes: number): { readonly text: string; readonly start: number } | undefined => {
   try {
     const fd = openSync(path, "r");
     try {
       const size = fstatSync(fd).size;
-      const start = Math.max(0, size - bytes);
-      const buffer = Buffer.alloc(size - start);
-      readSync(fd, buffer, 0, buffer.length, start);
-      const text = buffer.toString("utf8");
-      return start === 0 ? text : text.slice(text.indexOf("\n") + 1);
+      const from = Math.max(0, size - bytes);
+      const buffer = Buffer.alloc(size - from);
+      readSync(fd, buffer, 0, buffer.length, from);
+      if (from === 0) return { text: buffer.toString("utf8"), start: 0 };
+      const firstLine = buffer.indexOf(0x0a);
+      return firstLine === -1
+        ? { text: "", start: size }
+        : { text: buffer.subarray(firstLine + 1).toString("utf8"), start: from + firstLine + 1 };
     } finally {
       closeSync(fd);
     }
   } catch {
-    return "";
+    return undefined;
   }
 };
 
-/** What an event needs from the transcript: the title once a turn has settled or a session is
- * resumed, and the answer for a `Stop` whose input did not carry it. */
-const fromTranscript = (event: HookEvent, input: unknown, change: StateChange): StateChange => {
-  if (event !== "Stop" && event !== "SessionStart") return change;
+const transcriptPathOf = (input: unknown): string | undefined => {
   const path = (input as { transcript_path?: unknown } | null)?.transcript_path;
-  if (typeof path !== "string" || path === "") return change;
-  const text = tail(path, TRANSCRIPT_TAIL_BYTES);
-  const sessionName = sessionTitle(text);
+  return typeof path === "string" && path !== "" ? path : undefined;
+};
+
+/** What an event needs from the transcript, read once: the title once a turn has settled or a
+ * session is resumed, the answer for a `Stop` whose input did not carry it, and — for a turn that
+ * ended waiting — where to watch for it going on without a hook (a finished background task or a
+ * scheduled wake-up starts a turn, and no hook says so): from just after the turn's last answer,
+ * so a new turn written before this hook read the file still counts. */
+const fromTranscript = (event: HookEvent, input: unknown, change: StateChange): StateChange => {
+  const named = event === "Stop" || event === "SessionStart";
+  const watched = (event === "Stop" || event === "StopFailure") && change.status === "waiting";
+  if (!named && !watched) return change;
+  const transcript = transcriptPathOf(input);
+  if (transcript === undefined) return change;
+  const end = tail(transcript, TRANSCRIPT_TAIL_BYTES);
+  const text = end?.text ?? "";
+  const sessionName = named ? sessionTitle(text) : undefined;
   const message =
     event === "Stop" && change.message === undefined
       ? firstSentence(lastAssistantText(text))
       : change.message;
+  const answered = end === undefined ? undefined : afterLastAssistant(end.text);
+  const resumeWatch =
+    !watched || end === undefined
+      ? undefined
+      : { transcript, offset: end.start + (answered ?? Buffer.byteLength(end.text)) };
   return {
     ...change,
     ...(message === undefined || message === "" ? {} : { message }),
     ...(sessionName === undefined ? {} : { sessionName }),
+    ...(resumeWatch === undefined ? {} : { resumeWatch }),
   };
 };
 

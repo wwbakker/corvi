@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { chmod, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { guideText } from "../../integrations/claude/src/cli-guide.ts";
@@ -178,6 +178,86 @@ test("a turn blocked on a permission prompt is waiting, and working again once t
     "status working --name claude",
     "status clear",
   ]);
+});
+
+test("a stop that left background work running stays working until the turn it wakes stops", async () => {
+  const run = await session("background", [
+    { hook: "UserPromptSubmit", input: { prompt: "run the suite in the background" } },
+    {
+      hook: "Stop",
+      input: {
+        last_assistant_message: "Started the suite.",
+        background_tasks: [{ id: "b1", type: "shell", status: "running", description: "Run the suite" }],
+      },
+    },
+    { hook: "Stop", input: { last_assistant_message: "The suite passed.", background_tasks: [] } },
+  ]);
+  for (const index of [0, 1, 2]) {
+    await run.step(index);
+    await publishedAfter(run.published, index + 1);
+  }
+  await run.exit();
+  await waitFor("the reporter's clear", async () => (await lines(run.published)).at(-1) === "status clear");
+  // No waiting (and so no notification, and no power-off) while the suite ran.
+  expect(await lines(run.published)).toEqual([
+    "status working --name claude",
+    "status working --name claude --message Waiting on 1 background task: Run the suite",
+    "status waiting --name claude --message The suite passed.",
+    "status clear",
+  ]);
+});
+
+test("a stopped session that a finished task wakes is working again before any hook fires", async () => {
+  const line = (entry: unknown): string => `${JSON.stringify(entry)}\n`;
+  const transcript = join(root, "resume-transcript.jsonl");
+  await writeFile(
+    transcript,
+    line({ type: "user", message: { content: "go" }, turnPosition: { promptIndex: 1, turnIndex: 1 } }) +
+      line({ type: "assistant", message: { content: [{ type: "text", text: "Done for now." }] } }),
+  );
+  const run = await session("resume", [
+    { hook: "UserPromptSubmit", input: { prompt: "go" } },
+    { hook: "Stop", input: { last_assistant_message: "Done for now.", transcript_path: transcript } },
+    { hook: "Stop", input: { last_assistant_message: "Handled it.", transcript_path: transcript } },
+  ]);
+  await run.step(0);
+  await publishedAfter(run.published, 1);
+  await run.step(1);
+  expect((await publishedAfter(run.published, 2)).at(-1)).toBe(
+    "status waiting --name claude --message Done for now.",
+  );
+  // A local command's output and the stop hook's own entries start nothing.
+  await appendFile(
+    transcript,
+    line({ type: "attachment", attachment: { type: "hook_success" } }) +
+      line({ type: "user", message: { content: "<command-name>/config</command-name>" } }),
+  );
+  // Past two of the reporter's transcript checks (one a second).
+  await Bun.sleep(2_500);
+  expect(await lines(run.published)).toHaveLength(2);
+  // The task's notification opens a turn, and no hook says so.
+  await appendFile(
+    transcript,
+    line({
+      type: "user",
+      message: { content: "<task-notification>…</task-notification>" },
+      turnOrigin: "task_notification",
+      turnPosition: { promptIndex: 1, turnIndex: 2 },
+    }),
+  );
+  expect((await publishedAfter(run.published, 3)).at(-1)).toBe("status working --name claude");
+  // The woken turn answers, and stops: done, and watched again from after this answer.
+  await appendFile(
+    transcript,
+    line({ type: "assistant", message: { content: [{ type: "text", text: "Handled it." }] } }),
+  );
+  await run.step(2);
+  expect((await publishedAfter(run.published, 4)).at(-1)).toBe(
+    "status waiting --name claude --message Handled it.",
+  );
+  await run.exit();
+  await waitFor("the reporter's clear", async () => (await lines(run.published)).at(-1) === "status clear");
+  expect(await lines(run.published)).toHaveLength(5);
 });
 
 test("hooks that run at once each get their own state: none is lost", async () => {

@@ -12,6 +12,7 @@ import {
   describeHarnessProfileError,
   resolveHarnessProfile,
   resolveHarnessProfileByKey,
+  type HarnessProfileResolutionError,
   type HarnessProfileWarning,
   type ResolvedHarnessProfile,
 } from "@corvi/agents/harness-profile-discovery";
@@ -38,6 +39,7 @@ import {
   resolvePaneHarnessProfile,
   resolveSubagentHarnessProfile,
   subagentHarnessOf,
+  type SubagentHarnessProfileDecision,
 } from "./selection.ts";
 
 /** One pane's generated environment. A non-Pi harness has no generated directory and an empty
@@ -137,37 +139,61 @@ export const harnessProfileLaunchByKey = (
     return yield* generated(change, resolved.success, {});
   });
 
-/** A subagent's environment: the profile it is based on (or the pin it was created with), with
- * the profile's current harness fields overlaid. A pinned profile that disappeared is a clear
- * refusal. A default that runs another harness than the profile asks for falls back to that
- * harness's built-in profile, with a note in the Corvi log. */
-export const subagentHarnessProfileLaunch = (
+/** What a subagent's harness profile is decided from: the record's profile, pin and program. */
+export type SubagentHarnessProfileSubject = Pick<
+  SubagentRecord,
+  "id" | "profile" | "harness" | "harnessProfileKey" | "harnessProfileFrom"
+>;
+
+/** One subagent's harness-profile decision, beside the record it was made for. */
+export type SubagentHarnessProfileOutcome = {
+  readonly record: SubagentHarnessProfileSubject;
+  readonly decision: Result.Result<SubagentHarnessProfileDecision, HarnessProfileResolutionError>;
+};
+
+/** The harness profile each subagent runs in, decided from the current files: the profile it is
+ * based on (or the pin it was created with), with the profile's current harness fields overlaid.
+ * One discovery serves every record. A start and the subagent views both read it here, so what a
+ * view names is what the next start runs. */
+export const subagentHarnessProfileDecisions = (
   change: Change,
-  record: Pick<
-    SubagentRecord,
-    "id" | "label" | "profile" | "harness" | "harnessProfileKey" | "harnessProfileFrom"
-  >,
-): Effect.Effect<EnvironmentLaunch, BadRequestError> =>
+  records: readonly SubagentHarnessProfileSubject[],
+): Effect.Effect<readonly SubagentHarnessProfileOutcome[]> =>
   Effect.gen(function* () {
     const profiles = yield* Effect.flatMap(fileRootsFor(change, "subagents"), discoverSubagentProfiles);
-    const found = profiles.profiles.find((entry) => entry.key === record.profile);
-    const profile = found?.profile;
-    const profileBase =
-      found === undefined
-        ? undefined
-        : harnessProfileScopeRoot(found, yield* harnessProfileScopeRootsFor(change));
-    const overlay =
-      profile === undefined
-        ? undefined
-        : resolveOverlayPaths(harnessProfileFieldsOf(profile), profileBase, homedir());
+    const scopeRoots = yield* harnessProfileScopeRootsFor(change);
     const discovery = yield* harnessProfileDiscoveryFor(change);
-    const decision = resolveSubagentHarnessProfile({
-      change,
-      discovery,
-      ...(profile === undefined ? {} : { profile }),
-      record,
-      ...(overlay === undefined ? {} : { overlay }),
+    return records.map((record): SubagentHarnessProfileOutcome => {
+      const found = profiles.profiles.find((entry) => entry.key === record.profile);
+      const profile = found?.profile;
+      const overlay =
+        found === undefined || profile === undefined
+          ? undefined
+          : resolveOverlayPaths(
+              harnessProfileFieldsOf(profile),
+              harnessProfileScopeRoot(found, scopeRoots),
+              homedir(),
+            );
+      const decision = resolveSubagentHarnessProfile({
+        change,
+        discovery,
+        ...(profile === undefined ? {} : { profile }),
+        record,
+        ...(overlay === undefined ? {} : { overlay }),
+      });
+      return { record, decision };
     });
+  });
+
+/** A subagent's environment: its harness profile (`subagentHarnessProfileDecisions`). A pinned
+ * profile that disappeared is a clear refusal. A default that runs another harness than the
+ * profile asks for falls back to that harness's built-in profile, with a note in the Corvi log. */
+export const subagentHarnessProfileLaunch = (
+  change: Change,
+  record: SubagentHarnessProfileSubject & Pick<SubagentRecord, "label">,
+): Effect.Effect<EnvironmentLaunch, BadRequestError> =>
+  Effect.gen(function* () {
+    const decision = resolvedOne(yield* subagentHarnessProfileDecisions(change, [record]));
     if (Result.isFailure(decision)) {
       const pinned = record.harnessProfileKey ?? record.profile;
       return yield* badHarness(
@@ -189,6 +215,15 @@ export const subagentHarnessProfileLaunch = (
     );
     return yield* generated(change, decision.success.resolved, { dir });
   });
+
+/** The decision for the one record asked about. */
+const resolvedOne = (
+  outcomes: readonly SubagentHarnessProfileOutcome[],
+): SubagentHarnessProfileOutcome["decision"] => {
+  const [only] = outcomes;
+  if (only === undefined) throw new Error("subagentHarnessProfileDecisions answered no decision");
+  return only.decision;
+};
 
 const shell = (): string => process.env.SHELL ?? "/bin/sh";
 

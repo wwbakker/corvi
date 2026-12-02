@@ -21,7 +21,7 @@ import {
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { numbered, type ReportedState, type StateChange } from "../agent-state.ts";
+import { numbered, type ReportedState, type ResumeWatch, type StateChange } from "../agent-state.ts";
 import { commandOf } from "./processes.ts";
 
 /** Where the reporters keep their files: under Corvi's own state directory. */
@@ -55,15 +55,25 @@ export const readState = (path: string): ReportedState | undefined => {
     return undefined;
   }
   if (typeof parsed !== "object" || parsed === null) return undefined;
-  const { seq, status, message, blocked, sessionName } = parsed as Record<string, unknown>;
+  const { seq, status, message, blocked, sessionName, resumeWatch } = parsed as Record<string, unknown>;
   if (typeof seq !== "number" || !isStatus(status)) return undefined;
+  const watch = resumeWatchOf(resumeWatch);
   return {
     seq,
     status,
     ...(typeof message === "string" ? { message } : {}),
     ...(blocked === true ? { blocked: true } : {}),
     ...(typeof sessionName === "string" ? { sessionName } : {}),
+    ...(watch === undefined ? {} : { resumeWatch: watch }),
   };
+};
+
+const resumeWatchOf = (value: unknown): ResumeWatch | undefined => {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { transcript, offset } = value as Record<string, unknown>;
+  return typeof transcript === "string" && typeof offset === "number" && offset >= 0
+    ? { transcript, offset }
+    : undefined;
 };
 
 /** Write a state whole: to a temporary file beside it, then renamed over it, so the reporter never

@@ -10,6 +10,12 @@
  * One publisher is what keeps the order: two `corvi status` processes started by two hooks could
  * otherwise land in either order.
  *
+ * A turn that stops is not always done. Work it left running in the background (a shell, a
+ * subagent, a monitor) wakes the session again when it finishes, and `Stop` lists it: while any
+ * is in flight the session still reads working. And a session that does wake up again fires no
+ * hook (no `UserPromptSubmit`), only a new turn in its transcript, which the reporter watches for
+ * after every stop.
+ *
  * Everything here is pure, so the meaning of an event is testable without Claude Code.
  */
 
@@ -42,7 +48,13 @@ export type StateChange = {
   readonly blocked?: boolean;
   /** The session's title, when the hook could read one. */
   readonly sessionName?: string;
+  /** Waiting because the turn ended: the transcript, and the byte offset after which a new turn
+   * means the session went on without a hook saying so (`startsTurn`). */
+  readonly resumeWatch?: ResumeWatch;
 };
+
+/** Where the reporter watches for a stopped session going on. */
+export type ResumeWatch = { readonly transcript: string; readonly offset: number };
 
 /** One state the hooks wrote. `seq` orders writes: the reporter publishes a state once, when its
  * `seq` is new. */
@@ -69,6 +81,41 @@ const stringField = (input: unknown, key: string): string | undefined => {
   return typeof value === "string" ? value : undefined;
 };
 
+/** A background task as `Stop` lists it (`background_tasks`): only what the message names. */
+export type BackgroundTask = { readonly type: string; readonly description: string };
+
+/** The background work a `Stop` says is still in flight (`background_tasks` lists only that):
+ * empty when there is none, or when the input does not say (a Claude Code from before the field).
+ * Scheduled wake-ups (`session_crons`) are not in it: until one fires the session is idle.
+ *
+ * Each task wakes the session when it ends — a shell killed from outside too, as `failed` — and
+ * that turn's own stop settles it. A task that ended without waking it would leave the session
+ * working: the accepted false `working`, which delays a power-off and never cuts work short. */
+export const backgroundTasks = (input: unknown): readonly BackgroundTask[] => {
+  if (typeof input !== "object" || input === null) return [];
+  const tasks = (input as Record<string, unknown>)["background_tasks"];
+  if (!Array.isArray(tasks)) return [];
+  return tasks.flatMap((task): BackgroundTask[] => {
+    if (typeof task !== "object" || task === null) return [];
+    const { type, description } = task as Record<string, unknown>;
+    return [
+      {
+        type: typeof type === "string" ? type : "task",
+        description: typeof description === "string" ? description : "",
+      },
+    ];
+  });
+};
+
+/** What a session waiting on its background work says: how many, and the first one's name. */
+export const backgroundMessage = (tasks: readonly BackgroundTask[]): string => {
+  const first = tasks[0];
+  if (first === undefined) return "";
+  const count = tasks.length === 1 ? "1 background task" : `${tasks.length} background tasks`;
+  const name = firstSentence(first.description, 120);
+  return name === "" ? `Waiting on ${count}` : `Waiting on ${count}: ${name}`;
+};
+
 const withMessage = (status: ReportedStatus, text: string, blocked?: boolean): StateChange => {
   const message = firstSentence(text);
   return {
@@ -87,7 +134,9 @@ const withMessage = (status: ReportedStatus, text: string, blocked?: boolean): S
  *   going on, whatever the last state said;
  * - a permission prompt or a question is waiting — blocked on you, so nothing is happening — with
  *   its own text as the message;
- * - a turn that stops is waiting, with the first sentence of its answer; one that fails is too;
+ * - a turn that stops is waiting, with the first sentence of its answer — unless it left work
+ *   running in the background, which wakes it again: then it is still working, and says on what;
+ * - a turn that fails is waiting;
  * - a session that ends is cleared. */
 export const stateAfter = (
   event: HookEvent,
@@ -107,8 +156,12 @@ export const stateAfter = (
       return NEEDS_YOU.includes(stringField(input, "notification_type") ?? "")
         ? withMessage("waiting", stringField(input, "message") ?? "", true)
         : undefined;
-    case "Stop":
-      return withMessage("waiting", stringField(input, "last_assistant_message") ?? "");
+    case "Stop": {
+      const pending = backgroundTasks(input);
+      return pending.length > 0
+        ? withMessage("working", backgroundMessage(pending))
+        : withMessage("waiting", stringField(input, "last_assistant_message") ?? "");
+    }
     case "StopFailure":
       return { status: "waiting" };
     case "SessionEnd":
@@ -130,6 +183,7 @@ export const numbered = (
     ...(change.message === undefined ? {} : { message: change.message }),
     ...(change.blocked === true ? { blocked: true } : {}),
     ...(sessionName === undefined ? {} : { sessionName }),
+    ...(change.resumeWatch === undefined ? {} : { resumeWatch: change.resumeWatch }),
   };
 };
 
@@ -171,6 +225,38 @@ export const lastAssistantText = (jsonl: string): string => {
     if (text.trim() !== "") return text;
   }
   return "";
+};
+
+/** Whether transcript lines (JSONL, appended after a stop) start a new turn: a `user` entry that
+ * carries the turn it opens (`turnPosition`), as a typed prompt, a finished background task's
+ * `<task-notification>` and a scheduled wake-up all do. A local command's output (`/config`) is a
+ * `user` entry without it, and starts nothing. Verified against Claude Code 2.1.333; a transcript
+ * without the field never reads as a new turn, which leaves the session waiting as before. */
+export const startsTurn = (jsonl: string): boolean =>
+  parsedLines(jsonl).some(
+    (entry) => entry.type === "user" && typeof entry.turnPosition === "object" && entry.turnPosition !== null,
+  );
+
+/** The byte offset (in `jsonl` as UTF-8) after its last `assistant` entry: where a stopped
+ * turn's own lines end, so a new turn written before the stop hook read the file is still seen
+ * after it. Undefined when the text has no assistant entry (a turn that failed before answering,
+ * or an answer longer than the text read); the caller then watches from what it read, and a turn
+ * written in between is missed. */
+export const afterLastAssistant = (jsonl: string): number | undefined => {
+  const encoder = new TextEncoder();
+  let end: number | undefined;
+  let start = 0;
+  let bytes = 0;
+  while (start < jsonl.length) {
+    const newline = jsonl.indexOf("\n", start);
+    const stop = newline === -1 ? jsonl.length : newline + 1;
+    const line = jsonl.slice(start, stop);
+    bytes += encoder.encode(line).length;
+    const [entry] = parsedLines(line);
+    if (entry?.type === "assistant") end = bytes;
+    start = stop;
+  }
+  return end;
 };
 
 /** The session's title in a Claude Code transcript: the last name you gave it (`/rename`) wins
