@@ -304,15 +304,21 @@ test("a transport failure asks the availability owner for a recheck, never a ver
 });
 
 test("a refused connection says so, rather than only 'could not be reached'", async () => {
-  setRuntime({
-    gatewayTimeouts: shortTimeouts,
-    remoteAvailabilityObserve: (source, observation) => observations.push([source, observation]),
-  });
-  const response = await fetch(localUrl("remote/gone/api/changes"));
-  expect(response.status).toBe(502);
-  // The page shows this body for the call: it must name the socket's answer, not just the mood.
-  expect(await response.text()).toBe("the remote refused the connection; nothing is serving at its address");
-  expect(observations).toContainEqual(["gone", "unreachable"]);
+  await withRuntime(
+    {
+      gatewayTimeouts: shortTimeouts,
+      remoteAvailabilityObserve: (source, observation) => observations.push([source, observation]),
+    },
+    async () => {
+      const response = await fetch(localUrl("remote/gone/api/changes"));
+      expect(response.status).toBe(502);
+      // The page shows this body for the call: it must name the socket's answer, not just the mood.
+      expect(await response.text()).toBe(
+        "the remote refused the connection; nothing is serving at its address",
+      );
+      expect(observations).toContainEqual(["gone", "unreachable"]);
+    },
+  );
 });
 
 test("an operation-level error from the remote is not workspace health", async () => {

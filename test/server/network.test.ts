@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { connectFailure } from "../apps/server/src/capabilities/network.ts";
+import { connectFailure } from "../../apps/server/src/capabilities/network.ts";
 
 /**
  * The socket verdict behind an opaque transport failure. `fetch` throws the same
