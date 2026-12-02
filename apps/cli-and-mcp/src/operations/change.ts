@@ -1,0 +1,270 @@
+/** The change's record and lifecycle: list, create, show, complete, cancel, phase, repository. */
+import { resolve } from "node:path";
+import { Schema } from "effect";
+
+import type { CheckoutSpecDto, RepoStateDto } from "@corvi/contracts/api";
+
+import { CliFailure, EXIT } from "../errors.ts";
+import { done, forceRefusal, inChange } from "./shared.ts";
+import { operation, type OperationContext, type Outcome } from "./types.ts";
+
+const NoParameters = Schema.Struct({});
+const Force = Schema.optionalKey(Schema.Boolean);
+
+/** The phases a change can be moved to by hand; the terminal ones have their own operations. */
+export const MANUAL_PHASES = ["Ideation", "Implementation", "Verification", "Blocked"] as const;
+
+export const changeList = operation({
+  name: "change.list",
+  cliPath: ["change", "list"],
+  audience: { agent: "change" },
+  summary: "every change",
+  scope: "global",
+  parameters: NoParameters,
+  run: async ({ client }) => {
+    const changes = await client.changes.list();
+    return done(
+      changes,
+      changes.map((change) => `${change.id}\t${change.state ?? "-"}\t${change.title ?? ""}`).join("\n"),
+    );
+  },
+});
+
+export const changeCreate = operation({
+  name: "change.create",
+  cliPath: ["change", "create"],
+  audience: { agent: "change" },
+  summary: "make a new idea, then print the next steps",
+  scope: "global",
+  parameters: Schema.Struct({
+    id: Schema.NonEmptyString,
+    title: Schema.NonEmptyString,
+    branch: Schema.optionalKey(Schema.String),
+    workspace: Schema.optionalKey(Schema.String),
+  }),
+  run: async ({ client }, params) => {
+    const created = await client.changes.create({
+      id: params.id,
+      title: params.title,
+      state: "Ideation",
+      ...(params.branch === undefined || params.branch === "" ? {} : { branch: params.branch }),
+      ...(params.workspace === undefined || params.workspace === "" ? {} : { workspace: params.workspace }),
+    });
+    const dir = created.changeDir ?? "the change's directory";
+    const id = created.change.id;
+    const next = [
+      `write ${dir}/PLAN.md — the change's plan document`,
+      `corvi change repository add <path> --change ${id}`,
+      `corvi change phase Implementation --change ${id}`,
+    ];
+    return done(
+      { ...created, next },
+      [`created ${id} (Ideation)`, "next:", ...next.map((line) => `  ${line}`)].join("\n"),
+    );
+  },
+});
+
+export const changeShow = operation({
+  name: "change.show",
+  cliPath: ["change", "show"],
+  audience: { agent: "change" },
+  summary: "this change's record",
+  scope: "change",
+  parameters: NoParameters,
+  run: async (context) => {
+    const change = await context.client.changes.read(inChange(context));
+    return done(
+      change,
+      [
+        `id:      ${change.id}`,
+        `title:   ${change.title ?? ""}`,
+        `state:   ${change.state ?? "-"}`,
+        `branch:  ${change.branch}`,
+        `created: ${change.createdAt}`,
+      ].join("\n"),
+    );
+  },
+});
+
+export const changeComplete = operation({
+  name: "change.complete",
+  cliPath: ["change", "complete"],
+  audience: { agent: "change" },
+  summary: "merge and close it",
+  scope: "change",
+  parameters: Schema.Struct({ force: Force }),
+  run: async (context, params) => {
+    const id = inChange(context);
+    const completed = await context.client.changes.complete(id, params.force ? { force: true } : undefined);
+    return done(completed, `completed ${id}`);
+  },
+});
+
+export const changeCancel = operation({
+  name: "change.cancel",
+  cliPath: ["change", "cancel"],
+  audience: { agent: "change" },
+  summary: "abandon it, keeping what others can see",
+  scope: "change",
+  parameters: Schema.Struct({ force: Force }),
+  run: async (context, params) => {
+    const id = inChange(context);
+    const cancelled = await context.client.changes
+      .cancel(id, params.force ? { force: true } : undefined)
+      .catch((error: unknown) => {
+        throw forceRefusal(error) ?? error;
+      });
+    return done(cancelled, `cancelled ${id}`);
+  },
+});
+
+export const changePhase = operation({
+  name: "change.phase",
+  cliPath: ["change", "phase"],
+  audience: { agent: "change" },
+  summary: "move it to Ideation, Implementation, Verification or Blocked",
+  scope: "change",
+  parameters: Schema.Struct({ phase: Schema.Literals(MANUAL_PHASES) }),
+  run: async (context, params) => {
+    const id = inChange(context);
+    const updated = await context.client.changes.rename(id, { state: params.phase });
+    return done(updated, `${id} is now ${updated.state ?? params.phase}`);
+  },
+});
+
+const repositoryLine = (state: RepoStateDto): string => {
+  const branch = state.branch.kind === "existing" ? `existing:${state.branch.name}` : state.branch.kind;
+  return [state.name, state.location, branch, state.base ?? "-", state.target ?? "-"].join("\t");
+};
+
+export const changeRepositoryList = operation({
+  name: "change.repository.list",
+  cliPath: ["change", "repository", "list"],
+  audience: { agent: "change" },
+  summary: "the change's repositories, with the names remove takes",
+  scope: "change",
+  parameters: NoParameters,
+  run: async (context) => {
+    const states = await context.client.changes.repoStates(inChange(context));
+    return done(states, states.map(repositoryLine).join("\n"));
+  },
+});
+
+/** The checkouts a change has now, as the specs `setRepositories` takes back. */
+const currentSpecs = (states: readonly RepoStateDto[]): CheckoutSpecDto[] =>
+  states.map((state) => ({
+    path: state.path,
+    location: state.location,
+    branch: state.branch,
+    ...(state.base === undefined ? {} : { base: state.base }),
+    ...(state.target === undefined ? {} : { target: state.target }),
+  }));
+
+/** Set the change's repositories to `specs`, reporting the provisioning failures by integration. */
+const setRepositories = async (
+  context: OperationContext,
+  specs: readonly CheckoutSpecDto[],
+  force: boolean,
+): Promise<Outcome> => {
+  const id = inChange(context);
+  const result = await context.client.changes
+    .setRepositories(id, { checkouts: [...specs], force })
+    .catch((error: unknown) => {
+      throw forceRefusal(error) ?? error;
+    });
+  const failures = result.provision.filter((entry) => !entry.ok);
+  return done(
+    result,
+    failures.length === 0
+      ? `repositories updated for ${id}`
+      : failures
+          .map((entry) => `${entry.integration}: ${entry.error ?? entry.detail ?? "failed"}`)
+          .join("\n"),
+  );
+};
+
+export const changeRepositoryAdd = operation({
+  name: "change.repository.add",
+  cliPath: ["change", "repository", "add"],
+  audience: { agent: "change" },
+  summary: "add a repository, or set a changed one up again",
+  scope: "change",
+  parameters: Schema.Struct({
+    path: Schema.NonEmptyString,
+    location: Schema.optionalKey(Schema.Literals(["new", "original"])),
+    branch: Schema.optionalKey(Schema.Literals(["change", "current", "existing"])),
+    branchName: Schema.optionalKey(Schema.String),
+    base: Schema.optionalKey(Schema.String),
+    target: Schema.optionalKey(Schema.String),
+    force: Force,
+  }),
+  check: (params, name) => {
+    const branchKind = params.branch ?? "change";
+    const branchName = params.branchName?.trim();
+    if (branchKind === "existing" && (branchName === undefined || branchName === "")) {
+      return `${name("branch")} existing needs ${name("branchName")} <name>`;
+    }
+    if (branchKind !== "existing" && params.branchName !== undefined) {
+      return `${name("branchName")} only goes with ${name("branch")} existing`;
+    }
+    if ((params.location ?? "new") === "new" && branchKind === "current") {
+      return "a new worktree cannot use the branch a source checkout has checked out";
+    }
+    return undefined;
+  },
+  run: async (context, params) => {
+    const location = params.location ?? "new";
+    const branchKind = params.branch ?? "change";
+    const states = await context.client.changes.repoStates(inChange(context));
+    const specs = currentSpecs(states);
+    const path = resolve(context.cwd, params.path);
+    const spec: CheckoutSpecDto = {
+      path,
+      location,
+      branch:
+        branchKind === "existing"
+          ? { kind: "existing", name: (params.branchName ?? "").trim() }
+          : { kind: branchKind },
+      ...(params.base === undefined || params.base === "" ? {} : { base: params.base }),
+      ...(params.target === undefined || params.target === "" ? {} : { target: params.target }),
+    };
+    const index = specs.findIndex((existing) => existing.path === path);
+    if (index === -1) specs.push(spec);
+    else specs[index] = spec;
+    return setRepositories(context, specs, params.force === true);
+  },
+});
+
+export const changeRepositoryRemove = operation({
+  name: "change.repository.remove",
+  cliPath: ["change", "repository", "remove"],
+  audience: { agent: "change" },
+  summary: "drop a repository by the name repository list prints",
+  scope: "change",
+  parameters: Schema.Struct({ name: Schema.NonEmptyString, force: Force }),
+  run: async (context, params) => {
+    const states = await context.client.changes.repoStates(inChange(context));
+    const index = states.findIndex((state) => state.name === params.name);
+    if (index === -1) {
+      throw new CliFailure(
+        `no repository named ${params.name} — repository list shows the names`,
+        EXIT.refused,
+      );
+    }
+    const specs = currentSpecs(states);
+    specs.splice(index, 1);
+    return setRepositories(context, specs, params.force === true);
+  },
+});
+
+export const CHANGE_OPERATIONS = [
+  changeList,
+  changeCreate,
+  changeShow,
+  changeComplete,
+  changeCancel,
+  changePhase,
+  changeRepositoryList,
+  changeRepositoryAdd,
+  changeRepositoryRemove,
+] as const;

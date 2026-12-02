@@ -1,0 +1,42 @@
+/** A host session's agent status, as the harness integrations report it. */
+import { Schema } from "effect";
+
+import { CliFailure, EXIT } from "../errors.ts";
+import { done } from "./shared.ts";
+import { operation } from "./types.ts";
+
+export const status = operation({
+  name: "status",
+  cliPath: ["status"],
+  audience: "integration",
+  summary: "this host session's agent status (identity from the pty)",
+  scope: "global",
+  parameters: Schema.Struct({
+    status: Schema.Literals(["working", "waiting", "clear"]),
+    name: Schema.optionalKey(Schema.String),
+    sessionName: Schema.optionalKey(Schema.String),
+    message: Schema.optionalKey(Schema.String),
+  }),
+  run: async ({ client, env }, params) => {
+    const sessionId = env.CORVI_SESSION_ID;
+    const rawIncarnation = env.CORVI_SESSION_INCARNATION;
+    const incarnation = rawIncarnation === undefined ? NaN : Number(rawIncarnation);
+    if (sessionId === undefined || sessionId === "" || !Number.isInteger(incarnation) || incarnation < 0) {
+      throw new CliFailure(
+        "no Corvi session: CORVI_SESSION_ID and CORVI_SESSION_INCARNATION are not set (run this inside a Corvi terminal)",
+        EXIT.failure,
+      );
+    }
+    await client.terminals.setStatus({
+      sessionId,
+      incarnation,
+      status: params.status,
+      ...(params.name === undefined ? {} : { name: params.name }),
+      ...(params.sessionName === undefined ? {} : { sessionName: params.sessionName }),
+      ...(params.message === undefined ? {} : { message: params.message }),
+    });
+    return done({ ok: true, status: params.status }, `status ${params.status}`);
+  },
+});
+
+export const STATUS_OPERATIONS = [status] as const;

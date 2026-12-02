@@ -27,10 +27,13 @@ const restoreSessionId = rememberEnv("CORVI_SESSION_ID");
 const restoreIncarnation = rememberEnv("CORVI_SESSION_INCARNATION");
 
 /** What an integration's pane gives the CLI: the change and the server, from the environment
- * alone, because none of the integrations passes `--change` or `--server`. */
+ * alone, because none of the integrations passes `--change` or `--server`; and the host
+ * session's identity, which a test sets on `process.env` as a pane's host would. */
 const paneEnv = (): Record<string, string | undefined> => ({
   CORVI_URL: baseUrl,
   CORVI_CHANGE_ID: CHANGE_ID,
+  CORVI_SESSION_ID: process.env.CORVI_SESSION_ID,
+  CORVI_SESSION_INCARNATION: process.env.CORVI_SESSION_INCARNATION,
 });
 
 /** Run the CLI as an integration does: argv in; stdout, stderr and the exit code out. */

@@ -1,55 +1,28 @@
 /**
- * The Corvi CLI entrypoint: argv -> pre-discovery validation -> server resolution -> typed
- * `@corvi/client` call -> stdout + exit code.
+ * The Corvi CLI entrypoint: argv -> the operation it names (`./command.ts`) -> its parameters,
+ * decoded and checked before discovery -> server resolution -> the operation (`./operations`)
+ * -> stdout + exit code.
  */
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { ClientError, makeCorviClient, type CorviClient } from "@corvi/client";
-import { boolFlag, isKnownFlag, parseArgs, stringFlag, type ParsedArgs } from "./args.ts";
+import { ClientError, makeCorviClient } from "@corvi/client";
+import { ChangeId } from "@corvi/contracts/changes";
+import { boolFlag, isKnownFlag, parseArgs, stringFlag } from "./args.ts";
 import { resolveChangeId } from "./change-context.ts";
+import { cliName, commandFor, withProfileText } from "./command.ts";
 import { clientProbe, resolveServer, serverCandidates } from "./discovery.ts";
 import { CliFailure, EXIT } from "./errors.ts";
 import { COMMANDS, GROUP_HELP, USAGE, needsChange, validateCommand } from "./help.ts";
-import { actionCommand } from "./commands/action.ts";
-import { changeCommand, createTarget, repositoryTarget } from "./commands/change.ts";
-import { harnessCommand } from "./commands/harness.ts";
-import {
-  forceRefusal,
-  messageNumberFlag,
-  profileCommand,
-  profileTarget,
-  type Io,
-} from "./commands/shared.ts";
-import { statusCommand } from "./commands/status.ts";
-import { awaitTarget, subagentCommand, turnInReplyTo } from "./commands/subagent.ts";
-import { workspaceCommand } from "./commands/workspace.ts";
+import { perform, prepare } from "./operations/index.ts";
+import { forceRefusal } from "./operations/shared.ts";
 
-export { COMMANDS, GROUP_HELP, needsChange, forceRefusal, type Io };
-
-const dispatch = async (
-  client: CorviClient,
-  changeId: string | undefined,
-  args: ParsedArgs,
-  json: boolean,
-  io: Io,
-): Promise<number> => {
-  const [group, command] = args.positionals;
-  if ((group === "action" || group === "subagent") && command === "profile") {
-    await profileCommand(client, group, changeId, args, json, io);
-    return EXIT.ok;
-  }
-  if (group === "harness") {
-    await harnessCommand(client, changeId, args, json, io);
-    return EXIT.ok;
-  }
-  if (group === "change") return changeCommand(client, changeId, args, json, io).then(() => EXIT.ok);
-  if (group === "action") return actionCommand(client, changeId, args, json, io).then(() => EXIT.ok);
-  if (group === "subagent") return subagentCommand(client, changeId, args, json, io);
-  if (group === "status") return statusCommand(client, args, json, io).then(() => EXIT.ok);
-  if (group === "workspace") return workspaceCommand(client, args, json, io).then(() => EXIT.ok);
-  throw new CliFailure(`unknown command: ${group}`, EXIT.usage);
+export type Io = {
+  readonly out: (line: string) => void;
+  readonly err: (line: string) => void;
 };
+
+export { COMMANDS, GROUP_HELP, needsChange, forceRefusal };
 
 const fail = (
   io: Io,
@@ -100,7 +73,7 @@ export const run = async (
       if (!isKnownFlag(name)) throw new CliFailure(`unknown flag: --${name}`, EXIT.usage);
     }
     const [bare, bareCommand] = args.positionals;
-    const bareFamily = bare === "action" || bare === "subagent" ? bare : undefined;
+    const bareFamily = bare === "action" || bare === "subagent" || bare === "harness" ? bare : undefined;
     if (
       bare !== undefined &&
       ((args.positionals.length === 1 && Object.hasOwn(GROUP_HELP, bare)) ||
@@ -110,29 +83,14 @@ export const run = async (
       return EXIT.ok;
     }
     validateCommand(args.positionals);
-    const [checkedGroup, checkedCommand, checkedSub] = args.positionals;
-    if (
-      (checkedGroup === "action" || checkedGroup === "subagent") &&
-      checkedCommand === "profile" &&
-      (checkedSub === "write" || checkedSub === "delete")
-    ) {
-      profileTarget(args);
+    const parsed = commandFor(args);
+    // A profile write's location is checked before its text is read, so a bad flag never waits
+    // on stdin; the text itself is checked with everything else once it is read.
+    if (parsed.operation.name.endsWith(".profile.write")) {
+      prepare(parsed.operation, { ...parsed.raw, content: "(not read yet)" }, cliName);
     }
-    if (checkedGroup === "subagent" && checkedCommand === "turn") {
-      turnInReplyTo(args);
-    }
-    if (checkedGroup === "subagent" && checkedCommand === "await") {
-      awaitTarget(args);
-    }
-    if (checkedGroup === "subagent" && checkedCommand === "result") {
-      messageNumberFlag(args, "turn");
-    }
-    if (checkedGroup === "change" && checkedCommand === "create") {
-      createTarget(args);
-    }
-    if (checkedGroup === "change" && checkedCommand === "repository") {
-      repositoryTarget(args);
-    }
+    const command = await withProfileText(args, parsed);
+    const params = prepare(command.operation, command.raw, cliName);
     const changeId = await resolveChangeId({
       flag: stringFlag(args, "change"),
       env: env.CORVI_CHANGE_ID,
@@ -148,8 +106,18 @@ export const run = async (
       changeId: needsChange(args.positionals) ? changeId : undefined,
       probe: clientProbe(),
     });
-    const client = makeCorviClient({ baseUrl: server.url });
-    return await dispatch(client, changeId, args, json, io);
+    const outcome = await perform(
+      command.operation,
+      {
+        client: makeCorviClient({ baseUrl: server.url }),
+        changeId: changeId === undefined ? undefined : ChangeId.make(changeId),
+        env,
+        cwd: options.cwd ?? process.cwd(),
+      },
+      params,
+    );
+    io.out(json ? JSON.stringify(outcome.value) : outcome.human);
+    return outcome.exitCode;
   } catch (error) {
     return report(error, io, json);
   }
