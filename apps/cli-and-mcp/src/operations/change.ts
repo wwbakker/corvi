@@ -9,7 +9,9 @@ import { done, forceRefusal, inChange } from "./shared.ts";
 import { operation, type OperationContext, type Outcome } from "./types.ts";
 
 const NoParameters = Schema.Struct({});
-const Force = Schema.optionalKey(Schema.Boolean);
+const Force = Schema.optionalKey(Schema.Boolean).annotate({
+  description: "true to go ahead and discard work nobody else has, when the refusal asked for it",
+});
 
 /** The phases a change can be moved to by hand; the terminal ones have their own operations. */
 export const MANUAL_PHASES = ["Ideation", "Implementation", "Verification", "Blocked"] as const;
@@ -37,11 +39,16 @@ export const changeCreate = operation({
   summary: "make a new idea, then print the next steps",
   scope: "global",
   parameters: Schema.Struct({
-    id: Schema.NonEmptyString,
-    title: Schema.NonEmptyString,
-    branch: Schema.optionalKey(Schema.String),
-    workspace: Schema.optionalKey(Schema.String),
+    id: Schema.NonEmptyString.annotate({ description: "the new change's id, e.g. PROJ-123" }),
+    title: Schema.NonEmptyString.annotate({ description: "the change's title" }),
+    branch: Schema.optionalKey(Schema.String).annotate({
+      description: "the branch its checkouts use (default: the id)",
+    }),
+    workspace: Schema.optionalKey(Schema.String).annotate({
+      description: "the workspace it belongs to (default: the default workspace)",
+    }),
   }),
+  cli: { positionals: ["id"] },
   run: async ({ client }, params) => {
     const created = await client.changes.create({
       id: params.id,
@@ -124,7 +131,12 @@ export const changePhase = operation({
   audience: { agent: "change" },
   summary: "move it to Ideation, Implementation, Verification or Blocked",
   scope: "change",
-  parameters: Schema.Struct({ phase: Schema.Literals(MANUAL_PHASES) }),
+  parameters: Schema.Struct({
+    phase: Schema.Literals(MANUAL_PHASES).annotate({
+      description: `the phase to move to: ${MANUAL_PHASES.join(", ")}`,
+    }),
+  }),
+  cli: { positionals: ["phase"] },
   run: async (context, params) => {
     const id = inChange(context);
     const updated = await context.client.changes.rename(id, { state: params.phase });
@@ -190,14 +202,26 @@ export const changeRepositoryAdd = operation({
   summary: "add a repository, or set a changed one up again",
   scope: "change",
   parameters: Schema.Struct({
-    path: Schema.NonEmptyString,
-    location: Schema.optionalKey(Schema.Literals(["new", "original"])),
-    branch: Schema.optionalKey(Schema.Literals(["change", "current", "existing"])),
-    branchName: Schema.optionalKey(Schema.String),
-    base: Schema.optionalKey(Schema.String),
-    target: Schema.optionalKey(Schema.String),
+    path: Schema.NonEmptyString.annotate({
+      description: "the repository's path (relative to the working directory)",
+    }),
+    location: Schema.optionalKey(Schema.Literals(["new", "original"])).annotate({
+      description: "new: a worktree Corvi owns (the default); original: the repository's own checkout",
+    }),
+    branch: Schema.optionalKey(Schema.Literals(["change", "current", "existing"])).annotate({
+      description:
+        "change: the change's own branch (the default); current: the one checked out; existing: one named by branchName",
+    }),
+    branchName: Schema.optionalKey(Schema.String).annotate({
+      description: "the existing branch to use, with branch existing",
+    }),
+    base: Schema.optionalKey(Schema.String).annotate({
+      description: "the ref the change's branch is created from",
+    }),
+    target: Schema.optionalKey(Schema.String).annotate({ description: "the ref the change merges into" }),
     force: Force,
   }),
+  cli: { positionals: ["path"] },
   check: (params, name) => {
     const branchKind = params.branch ?? "change";
     const branchName = params.branchName?.trim();
@@ -241,7 +265,13 @@ export const changeRepositoryRemove = operation({
   audience: { agent: "change" },
   summary: "drop a repository by the name repository list prints",
   scope: "change",
-  parameters: Schema.Struct({ name: Schema.NonEmptyString, force: Force }),
+  parameters: Schema.Struct({
+    name: Schema.NonEmptyString.annotate({
+      description: "the repository's name, as repository list prints it",
+    }),
+    force: Force,
+  }),
+  cli: { positionals: ["name"] },
   run: async (context, params) => {
     const states = await context.client.changes.repoStates(inChange(context));
     const index = states.findIndex((state) => state.name === params.name);

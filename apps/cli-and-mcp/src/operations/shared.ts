@@ -88,10 +88,16 @@ export type ProfileFileApi = {
 };
 
 const FileLocation = {
-  id: Schema.NonEmptyString,
-  scope: Schema.Literals(["global", "workspace", "repository"]),
-  workspace: Schema.optionalKey(Schema.String),
-  repository: Schema.optionalKey(Schema.String),
+  id: Schema.NonEmptyString.annotate({ description: "the file's id (its name without .md)" }),
+  scope: Schema.Literals(["global", "workspace", "repository"]).annotate({
+    description: "where the file lives: global, workspace (with workspace) or repository (with repository)",
+  }),
+  workspace: Schema.optionalKey(Schema.String).annotate({
+    description: "the workspace's id, with scope workspace",
+  }),
+  repository: Schema.optionalKey(Schema.String).annotate({
+    description: "the change repository's name, with scope repository",
+  }),
 };
 type FileLocation = {
   readonly id: string;
@@ -146,7 +152,11 @@ export const profileFileOperations = (options: {
     audience: { agent: options.tool },
     summary: `add or replace a ${options.noun} file`,
     scope: "change",
-    parameters: Schema.Struct({ ...FileLocation, content: Schema.String }),
+    parameters: Schema.Struct({
+      ...FileLocation,
+      content: Schema.String.annotate({ description: "the whole file: frontmatter and body" }),
+    }),
+    cli: { positionals: ["id"], text: "content" },
     check: (params, name) =>
       checkLocation(params, name) ??
       (params.content.trim() === "" ? `${options.noun} write needs the file's text` : undefined),
@@ -181,6 +191,7 @@ export const profileFileOperations = (options: {
     summary: `remove a ${options.noun} file`,
     scope: "change",
     parameters: Schema.Struct(FileLocation),
+    cli: { positionals: ["id"] },
     check: checkLocation,
     run: async (context, params) => {
       const api = options.api(context);

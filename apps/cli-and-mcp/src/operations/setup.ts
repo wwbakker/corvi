@@ -128,7 +128,10 @@ export const harnessProfileShow = operation({
   audience: { agent: "setup" },
   summary: "one harness profile's resolved view: chain, sections, warnings",
   scope: "change",
-  parameters: Schema.Struct({ key: Schema.NonEmptyString }),
+  parameters: Schema.Struct({
+    key: Schema.NonEmptyString.annotate({ description: "the harness profile's key (or id)" }),
+  }),
+  cli: { positionals: ["key"] },
   run: async (context, params) => {
     const listed = await context.client.harnessProfiles.list(inChange(context));
     const found =

@@ -391,7 +391,7 @@ test("change create prints the recipe in its human output", async () => {
 test("change create needs an id and a title (usage 2)", async () => {
   const noId = capture();
   expect(await run(["--server", baseUrl, "change", "create", "--title", "x"], noId.io, { env: {} })).toBe(2);
-  expect(noId.err.join("")).toContain("needs an id");
+  expect(noId.err.join("")).toContain("change create needs <id>");
 
   const noTitle = capture();
   expect(await run(["--server", baseUrl, "change", "create", "CLI-NOTITLE"], noTitle.io, { env: {} })).toBe(
@@ -1245,7 +1245,7 @@ test("subagent await --turn refuses a bad number or several targets (usage 2)", 
         bad.io,
       ),
     ).toBe(EXIT.usage);
-    expect(bad.err.join("\n")).toContain("--turn needs a positive message number");
+    expect(bad.err.join("\n")).toContain("subagent await needs --turn");
   }
   // The explicit turn names one subagent: several ids or `--all` is usage before any probe.
   const several = capture();
@@ -1300,7 +1300,7 @@ test("subagent turn refuses a bad --in-reply-to before any probe (usage 2)", asy
         bad.io,
       ),
     ).toBe(EXIT.usage);
-    expect(bad.err.join("\n")).toContain("--in-reply-to needs a positive message number");
+    expect(bad.err.join("\n")).toContain("subagent turn needs --in-reply-to");
   }
 });
 
@@ -1482,15 +1482,15 @@ test("a command typo is a usage error before any server is asked", async () => {
   const unknown = capture();
   expect(await run(["subagent", "wat"], unknown.io, { env: {} })).toBe(2);
   // The existing wording lists what the group does take.
-  expect(unknown.err.join("")).toContain("subagent needs a command");
+  expect(unknown.err.join("")).toContain("unknown command: subagent wat — subagent takes list");
 
   const unknownProfile = capture();
   expect(await run(["subagent", "profile", "wat"], unknownProfile.io, { env: {} })).toBe(2);
-  expect(unknownProfile.err.join("")).toContain("unknown profile command");
+  expect(unknownProfile.err.join("")).toContain("unknown command: subagent profile");
 
   const unknownHarness = capture();
   expect(await run(["harness", "wat"], unknownHarness.io, { env: {} })).toBe(2);
-  expect(unknownHarness.err.join("")).toContain("unknown harness command");
+  expect(unknownHarness.err.join("")).toContain("unknown command: harness wat");
 });
 
 test("profile write states its scope, and a repository file names its checkout", async () => {
@@ -1902,5 +1902,5 @@ test("the shim is `corvi` end to end: dispatch, usage, and the exit contract", a
 
   const typo = Bun.spawnSync([shim, "subagent", "profile", "wat"], { stdout: "pipe", stderr: "pipe" });
   expect(typo.exitCode).toBe(2);
-  expect(typo.stderr.toString()).toContain("unknown profile command");
+  expect(typo.stderr.toString()).toContain("unknown command: subagent profile");
 });

@@ -8,8 +8,12 @@ import { done, inChange } from "./shared.ts";
 import { operation } from "./types.ts";
 
 const MessageNumber = Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0)));
-const SubagentId = Schema.NonEmptyString;
-const IdempotencyKey = Schema.optionalKey(Schema.String);
+const SubagentId = Schema.NonEmptyString.annotate({ description: "the subagent's id, as list prints it" });
+const IdempotencyKey = Schema.optionalKey(Schema.String).annotate({
+  description: "a key that makes a retried call a no-op: the same key answers the first call's result",
+});
+/** A subagent named by a positional or by `--subagent <id>`. */
+const BY_ID = { positionals: ["id"], aliases: { subagent: "id" } } as const;
 
 /** What decides an unpinned subagent's harness profile at each start, in words. */
 const UNPINNED_FROM = {
@@ -71,6 +75,7 @@ export const subagentShow = operation({
   summary: "one subagent",
   scope: "change",
   parameters: Schema.Struct({ id: SubagentId }),
+  cli: BY_ID,
   run: async (context, params) => {
     const value = await context.client.subagents.read(inChange(context), params.id);
     return done(
@@ -94,10 +99,16 @@ export const subagentCreate = operation({
   summary: "create a subagent from a profile, open it and send the first message",
   scope: "change",
   parameters: Schema.Struct({
-    profile: Schema.NonEmptyString,
-    prompt: Schema.optionalKey(Schema.String),
+    profile: Schema.NonEmptyString.annotate({
+      description:
+        "the subagent profile's key, as setup subagent.profile.list prints it (e.g. global:reviewer)",
+    }),
+    prompt: Schema.optionalKey(Schema.String).annotate({
+      description: "the first message, after the profile's own initial prompt",
+    }),
     idempotencyKey: IdempotencyKey,
   }),
+  cli: { positionals: ["profile"] },
   run: async (context, params) => {
     const instance = await context.client.subagents.create(
       inChange(context),
@@ -115,6 +126,7 @@ export const subagentOpen = operation({
   summary: "open a subagent's window (presence only; never starts work)",
   scope: "change",
   parameters: Schema.Struct({ id: SubagentId }),
+  cli: BY_ID,
   run: async (context, params) => {
     const instance = await context.client.subagents.open(inChange(context), params.id);
     return done(instance, `opened ${params.id}`);
@@ -128,6 +140,7 @@ export const subagentClose = operation({
   summary: "close a subagent's window (presence only; never starts work)",
   scope: "change",
   parameters: Schema.Struct({ id: SubagentId }),
+  cli: BY_ID,
   run: async (context, params) => {
     const instance = await context.client.subagents.close(inChange(context), params.id);
     return done(instance, `closed ${params.id}`);
@@ -140,7 +153,12 @@ export const subagentSend = operation({
   audience: { agent: "subagent" },
   summary: "append a message and deliver it as a turn; answers the message number to await",
   scope: "change",
-  parameters: Schema.Struct({ id: SubagentId, text: Schema.NonEmptyString, idempotencyKey: IdempotencyKey }),
+  parameters: Schema.Struct({
+    id: SubagentId,
+    text: Schema.NonEmptyString.annotate({ description: "the message to deliver" }),
+    idempotencyKey: IdempotencyKey,
+  }),
+  cli: { positionals: ["id", "text"], aliases: { subagent: "id" } },
   run: async (context, params) => {
     const message = await context.client.subagents.send(
       inChange(context),
@@ -160,10 +178,21 @@ export const subagentAwait = operation({
     "block until one (or all) of the subagents can be processed, or one named turn is settled; answers timeout after five minutes",
   scope: "change",
   parameters: Schema.Struct({
-    ids: Schema.Array(SubagentId),
-    all: Schema.optionalKey(Schema.Boolean),
-    turn: Schema.optionalKey(MessageNumber),
+    ids: Schema.Array(SubagentId).annotate({
+      description: "the subagents to wait for (none: every subagent of the change)",
+    }),
+    all: Schema.optionalKey(Schema.Boolean).annotate({
+      description: "true to wait until all of them can be processed, not just one",
+    }),
+    any: Schema.optionalKey(Schema.Boolean).annotate({
+      description: "true to wait until any one of them can be processed (the default)",
+    }),
+    turn: Schema.optionalKey(MessageNumber).annotate({
+      description:
+        "the message number of the turn to wait for, with exactly one subagent (a positive integer)",
+    }),
   }),
+  cli: { positionals: ["ids"], aliases: { subagent: "ids" } },
   check: (params, name) =>
     params.turn !== undefined && (params.ids.length !== 1 || params.all === true)
       ? `subagent await ${name("turn")} waits for one named subagent`
@@ -192,7 +221,13 @@ export const subagentResult = operation({
   audience: { agent: "subagent" },
   summary: "the latest subagent message, or the reply to one turn",
   scope: "change",
-  parameters: Schema.Struct({ id: SubagentId, turn: Schema.optionalKey(MessageNumber) }),
+  parameters: Schema.Struct({
+    id: SubagentId,
+    turn: Schema.optionalKey(MessageNumber).annotate({
+      description: "the message number of the turn whose reply to read (a positive integer)",
+    }),
+  }),
+  cli: BY_ID,
   run: async (context, params) => {
     const turn = params.turn;
     const message = await context.client.subagents.result(
@@ -219,15 +254,17 @@ export const subagentNext = operation({
   name: "subagent.next",
   cliPath: ["subagent", "next"],
   audience: "integration",
-  summary: "await the next inbound message (the relay's half)",
+  summary: "the relay: await the next inbound message",
   scope: "change",
-  parameters: Schema.Struct({ id: SubagentId, after: Schema.optionalKey(Schema.Number) }),
+  parameters: Schema.Struct({
+    id: SubagentId,
+    after: Schema.optionalKey(Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0)))).annotate({
+      description: "the last message number already handled",
+    }),
+  }),
+  cli: BY_ID,
   run: async (context, params) => {
-    const result = await context.client.subagents.next(
-      inChange(context),
-      params.id,
-      params.after !== undefined && Number.isFinite(params.after) ? params.after : undefined,
-    );
+    const result = await context.client.subagents.next(inChange(context), params.id, params.after);
     return done(result, result.status, result.status === "interrupted" ? EXIT.lost : EXIT.ok);
   },
 });
@@ -236,14 +273,17 @@ export const subagentTurn = operation({
   name: "subagent.turn",
   cliPath: ["subagent", "turn"],
   audience: "integration",
-  summary: "relay a settled reply, naming the inbound message it answers (the relay's half)",
+  summary: "the relay: post a settled reply, naming the inbound message it answers",
   scope: "change",
   parameters: Schema.Struct({
     id: SubagentId,
-    text: Schema.String,
-    inReplyTo: Schema.optionalKey(MessageNumber),
+    text: Schema.String.annotate({ description: "the settled reply's text" }),
+    inReplyTo: Schema.optionalKey(MessageNumber).annotate({
+      description: "the message number of the inbound message it answers (a positive integer)",
+    }),
     idempotencyKey: IdempotencyKey,
   }),
+  cli: { positionals: ["id", "text"], aliases: { subagent: "id" } },
   run: async (context, params) => {
     const message = await context.client.subagents.turn(
       inChange(context),

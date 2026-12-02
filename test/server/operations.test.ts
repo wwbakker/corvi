@@ -5,7 +5,7 @@
  */
 import { expect, test } from "bun:test";
 
-import { cliName } from "../../apps/cli-and-mcp/src/command.ts";
+import { cliNames } from "../../apps/cli-and-mcp/src/command.ts";
 import { EXIT } from "../../apps/cli-and-mcp/src/errors.ts";
 import { COMMANDS } from "../../apps/cli-and-mcp/src/help.ts";
 import { OPERATIONS, operationNamed, prepare } from "../../apps/cli-and-mcp/src/operations/index.ts";
@@ -38,6 +38,7 @@ test("the integrations' protocol is integration-only: status, subagent next and 
 
 test("a rule is worded with the surface's parameter names, and is usage", () => {
   const add = operationNamed("change.repository.add");
+  const cliName = cliNames(add);
   const raw = { path: "/repo", branch: "existing" };
   expect(() => prepare(add, raw, cliName)).toThrow("--branch existing needs --branch-name <name>");
   expect(() => prepare(add, raw, (key) => key)).toThrow("branch existing needs branchName <name>");
@@ -50,6 +51,9 @@ test("a rule is worded with the surface's parameter names, and is usage", () => 
 
 test("parameters the schema refuses are usage, naming the operation", () => {
   const phase = operationNamed("change.phase");
-  expect(() => prepare(phase, { phase: "Completed" }, cliName)).toThrow(/^change phase: /);
+  const cliName = cliNames(phase);
+  expect(() => prepare(phase, { phase: "Completed" }, cliName)).toThrow(
+    "change phase needs <phase>: the phase to move to: Ideation",
+  );
   expect(prepare(phase, { phase: "Blocked" }, cliName)).toEqual({ phase: "Blocked" });
 });

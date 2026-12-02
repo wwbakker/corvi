@@ -12,11 +12,16 @@ export const status = operation({
   summary: "this host session's agent status (identity from the pty)",
   scope: "global",
   parameters: Schema.Struct({
-    status: Schema.Literals(["working", "waiting", "clear"]),
-    name: Schema.optionalKey(Schema.String),
-    sessionName: Schema.optionalKey(Schema.String),
-    message: Schema.optionalKey(Schema.String),
+    status: Schema.Literals(["working", "waiting", "clear"]).annotate({
+      description: "working, waiting or clear",
+    }),
+    name: Schema.optionalKey(Schema.String).annotate({ description: "the agent's name (pi, claude, …)" }),
+    sessionName: Schema.optionalKey(Schema.String).annotate({ description: "the agent session's title" }),
+    message: Schema.optionalKey(Schema.String).annotate({
+      description: "the first sentence of the last answer",
+    }),
   }),
+  cli: { positionals: ["status"] },
   run: async ({ client, env }, params) => {
     const sessionId = env.CORVI_SESSION_ID;
     const rawIncarnation = env.CORVI_SESSION_INCARNATION;

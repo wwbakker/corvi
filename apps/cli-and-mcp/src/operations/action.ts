@@ -23,7 +23,13 @@ export const actionRun = operation({
   audience: { agent: "action" },
   summary: "run one action, optionally in a named window",
   scope: "change",
-  parameters: Schema.Struct({ key: Schema.NonEmptyString, window: Schema.optionalKey(Schema.String) }),
+  parameters: Schema.Struct({
+    key: Schema.NonEmptyString.annotate({ description: "the action's key, as action list prints it" }),
+    window: Schema.optionalKey(Schema.String).annotate({
+      description: "the window to run it in (default: the action's own)",
+    }),
+  }),
+  cli: { positionals: ["key"] },
   run: async (context, params) => {
     const result = await context.client.actions.run(inChange(context), params.key, params.window);
     return done(

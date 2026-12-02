@@ -7,6 +7,7 @@
 import { Schema } from "effect";
 
 import { CliFailure, EXIT } from "../errors.ts";
+import { parameterSpecs } from "./parameters.ts";
 import { ACTION_OPERATIONS } from "./action.ts";
 import { CHANGE_OPERATIONS } from "./change.ts";
 import { SETUP_OPERATIONS } from "./setup.ts";
@@ -20,9 +21,11 @@ export type {
   Operation,
   OperationContext,
   Outcome,
+  CliShape,
   ParameterName,
   ToolGroup,
 } from "./types.ts";
+export { parameterSpecs, type ParameterSpec, type ParameterType } from "./parameters.ts";
 
 export const OPERATIONS: readonly AnyOperation[] = [
   ...CHANGE_OPERATIONS,
@@ -41,15 +44,37 @@ export const operationNamed = (name: string): AnyOperation => {
   return found;
 };
 
+/** The first key a decode failure points at, if it points at one. */
+const failingKey = (error: unknown): string | undefined => {
+  const visit = (issue: unknown): string | undefined => {
+    if (typeof issue !== "object" || issue === null) return undefined;
+    const { path, issues, issue: inner } = issue as { path?: unknown; issues?: unknown; issue?: unknown };
+    if (Array.isArray(path) && typeof path[0] === "string") return path[0];
+    if (Array.isArray(issues)) {
+      for (const one of issues) {
+        const found = visit(one);
+        if (found !== undefined) return found;
+      }
+    }
+    return visit(inner);
+  };
+  return visit((error as { issue?: unknown }).issue);
+};
+
 /** Decode raw parameters and apply the operation's own rules, before any server is asked. A
- * problem is a usage failure (exit 2), worded with the surface's parameter names. */
+ * problem is a usage failure (exit 2), worded with the surface's parameter names: a missing or
+ * malformed parameter says what it needs, from the parameter's description. */
 export const prepare = <P>(op: Operation<P>, raw: unknown, name: ParameterName): P => {
   let params: P;
   try {
     params = Schema.decodeUnknownSync(op.parameters)(raw) as P;
   } catch (error) {
+    const key = failingKey(error);
+    const spec = key === undefined ? undefined : parameterSpecs(op).find((one) => one.key === key);
     throw new CliFailure(
-      `${op.cliPath.join(" ")}: ${error instanceof Error ? error.message : String(error)}`,
+      spec === undefined
+        ? `${op.cliPath.join(" ")}: ${error instanceof Error ? error.message : String(error)}`
+        : `${op.cliPath.join(" ")} needs ${name(spec.key)}: ${spec.description}`,
       EXIT.usage,
     );
   }

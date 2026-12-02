@@ -32,6 +32,17 @@ export type OperationContext = {
   readonly cwd: string;
 };
 
+/** How an operation reads on a command line, beyond `--flag value` for each parameter. */
+export type CliShape = {
+  /** Parameters given positionally, in order, after the command words. One set by a flag is
+   * skipped. The last may be an array parameter, which takes every remaining word. */
+  readonly positionals?: readonly string[];
+  /** Flags that set a parameter under another name: `--subagent <id>` for `id`. */
+  readonly aliases?: Readonly<Record<string, string>>;
+  /** A parameter read as a file's text, from `--from <path>` or stdin, rather than a flag. */
+  readonly text?: string;
+};
+
 /** How a surface spells a parameter in a message, from its schema key (`branchName`). */
 export type ParameterName = (key: string) => string;
 
@@ -54,7 +65,10 @@ export type Operation<P> = {
   readonly summary: string;
   /** Whether it acts on a change (which discovery then prefers the owner of) or on none. */
   readonly scope: "change" | "global";
+  /** Every parameter carries a `description` annotation: a noun phrase that reads after
+   * "needs" in a message, and describes the property in a tool's schema. */
   readonly parameters: Schema.Decoder<P>;
+  readonly cli?: CliShape;
   /** The rules the schema cannot state (one parameter only with another, say), checked before
    * any server is asked: a problem is the caller's mistake (usage, exit 2). `name` spells a
    * parameter as the surface does — `--branch-name` on the CLI, `branchName` in a tool call. */

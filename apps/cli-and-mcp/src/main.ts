@@ -10,10 +10,10 @@ import { ClientError, makeCorviClient } from "@corvi/client";
 import { ChangeId } from "@corvi/contracts/changes";
 import { boolFlag, isKnownFlag, parseArgs, stringFlag } from "./args.ts";
 import { resolveChangeId } from "./change-context.ts";
-import { cliName, commandFor, withProfileText } from "./command.ts";
+import { cliNames, commandFor, textCheck, TEXT_FLAG, withText } from "./command.ts";
 import { clientProbe, resolveServer, serverCandidates } from "./discovery.ts";
 import { CliFailure, EXIT } from "./errors.ts";
-import { COMMANDS, GROUP_HELP, USAGE, needsChange, validateCommand } from "./help.ts";
+import { COMMANDS, GROUP_HELP, USAGE, needsChange } from "./help.ts";
 import { perform, prepare } from "./operations/index.ts";
 import { forceRefusal } from "./operations/shared.ts";
 
@@ -82,15 +82,17 @@ export const run = async (
       io.out(GROUP_HELP[bare] ?? "");
       return EXIT.ok;
     }
-    validateCommand(args.positionals);
     const parsed = commandFor(args);
-    // A profile write's location is checked before its text is read, so a bad flag never waits
-    // on stdin; the text itself is checked with everything else once it is read.
-    if (parsed.operation.name.endsWith(".profile.write")) {
-      prepare(parsed.operation, { ...parsed.raw, content: "(not read yet)" }, cliName);
-    }
-    const command = await withProfileText(args, parsed);
-    const params = prepare(command.operation, command.raw, cliName);
+    const names = cliNames(parsed.operation);
+    // A text parameter (a profile file) is read last: every other mistake is said first, and a
+    // bare terminal is refused rather than waited on.
+    const from = stringFlag(args, TEXT_FLAG);
+    textCheck(parsed, from);
+    const textKey = parsed.operation.cli?.text;
+    if (textKey !== undefined)
+      prepare(parsed.operation, { ...parsed.raw, [textKey]: "(not read yet)" }, names);
+    const command = await withText(parsed, from);
+    const params = prepare(command.operation, command.raw, names);
     const changeId = await resolveChangeId({
       flag: stringFlag(args, "change"),
       env: env.CORVI_CHANGE_ID,
