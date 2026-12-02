@@ -168,7 +168,9 @@ credentials, models, trust, sessions, packages, themes, prompts, keybindings, `S
 `APPEND_SYSTEM.md` and `bin/` — is shared into every generated environment. Optional files are
 linked only when the base has them. `AGENTS.override.md` is linked only while the profile sets no
 instructions: it replaces the base `AGENTS.md`, so inheriting it would otherwise defeat an explicit
-`instructions:`. Corvi adds its own Pi extension unless a profile excludes `corvi`.
+`instructions:`. Corvi adds its own Pi extension unless a profile excludes `corvi`. That extension
+registers Corvi's tools (see [agent tools](install.md#agent-tools)), which run through pi's
+`builtin:mcp`: an exclusion of `builtin:mcp` is overridden in a Corvi pane, with a warning.
 
 A section covers only its own kind. `skills: { mode: none }` drops skills, but the base `AGENTS.md`
 and the base MCP servers still come along: a tool whose install wrote a section into

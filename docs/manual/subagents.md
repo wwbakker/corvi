@@ -5,14 +5,14 @@ not a job. An orchestrating agent (or you) delegates work to it, reads its repli
 the conversation. It is a normal terminal window running pi or opencode, so you can watch it and type
 into it; the difference is that Corvi knows it as a named participant in the change.
 
-Everything a subagent can do is in the command line: `corvi subagent …`. The change's dashboard
-also carries a **Subagents** card listing the change's sessions — open a closed one, close a live
-one, continue an interrupted turn — and a live subagent is an ordinary terminal window you can
-watch and type into. Bare `corvi subagent` prints its own usage with the delegation recipe, and an
-agent running in a Corvi terminal is pointed at it automatically by the pi and opencode
-extensions — invisible outside Corvi.
+Everything a subagent can do is in the command line, `corvi subagent …`, and for an agent in a
+Corvi terminal in its `subagent` tool (see [agent tools](install.md#agent-tools)), with the same
+operations under the same names. The change's dashboard also carries a **Subagents** card listing
+the change's sessions — open a closed one, close a live one, continue an interrupted turn — and a
+live subagent is an ordinary terminal window you can watch and type into. Bare `corvi subagent`
+prints its own usage with the delegation recipe; the tool's description carries the same recipe.
 
-Claude Code can orchestrate — it runs `corvi subagent …` like any agent in a Corvi terminal — but
+Claude Code can orchestrate — it has the `subagent` tool like any agent in a Corvi terminal — but
 it cannot be a subagent yet: it has no relay that submits an inbound message as a turn. A create
 whose harness profile resolves to `claude` is refused with that reason, and so is a later start of
 an unpinned subagent whose settings default has since become a `claude` profile.
@@ -23,7 +23,7 @@ A profile is a template for a subagent: the harness profile it runs in, the mode
 the initial prompt.
 Profiles are files, with the same scopes and editing as actions (see
 [configuration](configuration.md#subagent-profiles)), and the built-in `reviewer` is a starting
-point. `corvi subagent profile list` shows what this change can run — the keys `create` accepts,
+point. `corvi subagent profile list` (the `setup` tool's `subagent.profile.list`) shows what this change can run — the keys `create` accepts,
 `global:reviewer` and the rest, with the files that did not parse and why — and
 `corvi subagent profile write <id> --scope global|workspace|repository` adds one (the scope is
 explicit; a repository profile is the file `<checkout>/.corvi/subagents/<id>.md`, named with
