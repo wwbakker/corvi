@@ -185,10 +185,6 @@ export const commandFor = (args: ParsedArgs): Command => {
   if (remaining.length > 0) {
     throw new CliFailure(`${command} takes no more arguments: ${remaining.join(" ")}`, EXIT.usage);
   }
-  // An array parameter left out is an empty one: `subagent await` waits for every subagent.
-  for (const spec of specs.values()) {
-    if (spec.type === "array" && !(spec.key in raw)) raw[spec.key] = [];
-  }
   return { operation: op, raw };
 };
 

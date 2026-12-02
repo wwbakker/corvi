@@ -178,7 +178,7 @@ export const subagentAwait = operation({
     "block until one (or all) of the subagents can be processed, or one named turn is settled; answers timeout after five minutes",
   scope: "change",
   parameters: Schema.Struct({
-    ids: Schema.Array(SubagentId).annotate({
+    ids: Schema.optionalKey(Schema.Array(SubagentId)).annotate({
       description: "the subagents to wait for (none: every subagent of the change)",
     }),
     all: Schema.optionalKey(Schema.Boolean).annotate({
@@ -194,12 +194,12 @@ export const subagentAwait = operation({
   }),
   cli: { positionals: ["ids"], aliases: { subagent: "ids" } },
   check: (params, name) =>
-    params.turn !== undefined && (params.ids.length !== 1 || params.all === true)
+    params.turn !== undefined && ((params.ids ?? []).length !== 1 || params.all === true)
       ? `subagent await ${name("turn")} waits for one named subagent`
       : undefined,
   run: async (context, params) => {
     const result = await context.client.subagents.await(inChange(context), {
-      ids: params.ids,
+      ids: params.ids ?? [],
       ...(params.all === true ? { all: true } : {}),
       ...(params.turn === undefined ? {} : { turn: params.turn }),
     });

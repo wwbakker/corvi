@@ -14,6 +14,7 @@ import { cliNames, commandFor, textCheck, TEXT_FLAG, withText } from "./command.
 import { clientProbe, resolveServer, serverCandidates } from "./discovery.ts";
 import { CliFailure, EXIT } from "./errors.ts";
 import { COMMANDS, GROUP_HELP, USAGE, needsChange } from "./help.ts";
+import { runMcpServer } from "./mcp/server.ts";
 import { perform, prepare } from "./operations/index.ts";
 import { forceRefusal } from "./operations/shared.ts";
 
@@ -62,6 +63,10 @@ export const run = async (
   let json = false;
   try {
     const env = options.env ?? process.env;
+    // `corvi mcp` serves the same operations to a harness over stdio, until stdin closes.
+    if (argv.length === 1 && argv[0] === "mcp") {
+      return await runMcpServer({ env, cwd: options.cwd ?? process.cwd() });
+    }
     const args = parseArgs(argv);
     json = boolFlag(args, "json");
     if (boolFlag(args, "help") || args.positionals.length === 0) {
