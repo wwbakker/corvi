@@ -1,7 +1,7 @@
 import { type JSX, useCallback, useRef, useState } from "react";
 import { useServerEvent } from "./events.ts";
 import { hostOf } from "./host.ts";
-import { changeKey } from "./sources.ts";
+import { changeKey } from "./sources/sources.ts";
 import type { TerminalWindow } from "../domain/terminal.ts";
 import type { Page } from "./Sidebar.tsx";
 

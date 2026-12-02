@@ -1,5 +1,5 @@
 import { type JSX, useEffect, useRef, useState } from "react";
-import { useChangeWireClient } from "../../app-root/sources.ts";
+import { useChangeWireClient } from "../../app-root/sources/sources.ts";
 import { ShelveResultSchema, type ShelvedFileDto, type ShelveResultDto } from "@corvi/contracts/shelves";
 
 /** The extension's routes live under its own namespace, and the request names the workspace the

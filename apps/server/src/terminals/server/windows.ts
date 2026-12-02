@@ -9,337 +9,31 @@
  * Reads rebuild the registry from the live set, so a server restart loses nothing and duplicates
  * nothing.
  */
-import { randomBytes } from "node:crypto";
-import { basename, isAbsolute, join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
 import { Effect } from "effect";
 
 import type { CommandFailure, NewWindowOptions } from "@corvi/terminals/model";
-import type { RawWindow } from "../../integrations/types.ts";
 import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
-import { env, stateDir } from "@corvi/configuration/node";
 import { announce } from "../../capabilities/bus.ts";
-import { childEnv } from "../../capabilities/env.ts";
-import { changeDir, listChanges, readChange } from "../../change/server/index.ts";
-import { hostClient, hostRunning, type SessionInfo } from "./host.ts";
+import { hostClient, hostRunning } from "./host.ts";
 import { ensureScreen } from "./session.ts";
-import { clearStatus, presentStatus, pruneStatuses, statusOf, type AgentStatus } from "./status.ts";
-import { pruneSnapshots, snapshotKey } from "./snapshots.ts";
-import { presentWindow, type PresentedWindow } from "./presenter.ts";
+import { presentStatus, statusOf } from "./status.ts";
+import { type PresentedWindow } from "./presenter.ts";
+import { rebuild, remove as removeRecords, save, withRegistryLock, type WindowRecord } from "./registry.ts";
 import {
-  closedIds,
-  prune as pruneRegistry,
-  rebuild,
-  records as registryRecords,
-  remove as removeRecords,
-  save,
-  saveClosed,
-  withRegistryLock,
-  type LiveWindow,
-  type WindowRecord,
-} from "./registry.ts";
+  changeEnv,
+  dirOf,
+  freshId,
+  isClosedSession,
+  markClosed,
+  placeOf,
+  shell,
+  terminalSocketPath,
+  whereOf,
+} from "./window-env.ts";
 
-const asFailure = (error: unknown): CommandFailure => ({
-  message: error instanceof Error ? error.message : String(error),
-  stderr: "",
-  exitCode: 1,
-});
+import { allWindowsAsync, asFailure, liveFor, listWindowsAsync, type RecordExtra } from "./window-reads.ts";
 
-/** The shell a new window runs: the user's own, or `/bin/sh` when the server has none. */
-const shell = (): string => process.env.SHELL ?? "/bin/sh";
-
-const freshId = (): string => `w-${randomBytes(5).toString("hex")}`;
-
-/** Session ids the user explicitly closed. `pty.kill()` signals SIGHUP, which a process can
- * ignore, so the pty (and the host session) can outlive the close; without this tombstone a later
- * rebuild would re-adopt it and recreate the window. Ids are random, so a tombstone never blocks a
- * new session, and `hostLive` drops each one once its pty is gone. */
-const closedSessions = new Set<string>();
-let closedLoaded = false;
-
-/** Load the persisted tombstones once. They are written with the registry, so a server restart
- * does not re-adopt a closed pane whose pty still lingers. */
-const loadClosed = (): void => {
-  if (closedLoaded) return;
-  closedLoaded = true;
-  for (const id of closedIds()) closedSessions.add(id);
-};
-
-/** Tombstone a pane's session id as explicitly closed, and persist it for the next server. */
-const markClosed = (sessionId: string): void => {
-  loadClosed();
-  closedSessions.add(sessionId);
-  saveClosed([...closedSessions]);
-};
-
-/** The URL path the page opens the terminal socket on. The route and the client share this one
- * spelling, so it lives beside the route that serves it. */
-export const terminalSocketPath = (id: string): string =>
-  `/api/changes/${encodeURIComponent(id)}/terminal/socket`;
-
-/** The checkout's own CLI entry, put in front of a host session's PATH. An installed `corvi` from
- * another checkout may not have this channel's commands, and the server's `putCliOnPath`
- * deliberately lets an installed one win for `start`/`stop` — so a host session seeds the
- * matching entry explicitly. */
-const cliBinDir = (): string =>
-  join(fileURLToPath(new URL("../../../../../", import.meta.url)), "apps", "cli", "bin");
-
-/** The change's context for a host window. The host replaces its own environment with this one
- * (`session.open` env is the whole environment), so the scrub here actually wins. `TMUX` and
- * `TMUX_PANE` are dropped: a host session is not a tmux pane, and a reporter that inherited them
- * would write to a tmux server Corvi does not own. */
-const changeEnv = (changeId: string, dir: string): Record<string, string> => {
-  const child = childEnv(process.env, {
-    [env("CHANGE_ID")]: changeId,
-    [env("CHANGE_DIR")]: dir,
-    // The app's log file, so an extension's own errors are filed instead of drawn into the pane:
-    // the pty parses and persists whatever a Corvi command writes to stderr. Same file the
-    // desktop pipes the server's output into.
-    [env("LOG")]: join(stateDir(), "log"),
-  });
-  delete child.TMUX;
-  delete child.TMUX_PANE;
-  const cli = cliBinDir();
-  child.PATH = child.PATH === undefined ? cli : `${cli}:${child.PATH}`;
-  return child;
-};
-
-const dirOf = async (changeId: string): Promise<string> => {
-  const change = await Effect.runPromise(Effect.catch(readChange(changeId), () => Effect.succeed(null)));
-  return change === null ? process.cwd() : changeDir(change);
-};
-
-/** The host sessions for a change, grouped into windows. A live session is a pane; a dead one is
- * only included when its window asked to keep it (`keep`) *and* the persisted record still lists
- * it (`known`), so a pane the user closed does not reappear as a frozen one. A host that is not
- * running has no sessions; it is not started just to be asked. */
-const hostLive = async (
-  changeId: string,
-  keep: ReadonlySet<string>,
-  known: ReadonlySet<string>,
-): Promise<{ live: LiveWindow[]; sessions: Map<string, SessionInfo> }> => {
-  loadClosed();
-  if (!hostRunning()) return { live: [], sessions: new Map() };
-  const client = await hostClient();
-  const sessions = await client.list();
-  // Drop tombstones whose pty is gone: once the host no longer reports the session alive it cannot
-  // be re-adopted, so the set stays bounded by the lingering-kill window. The pruned set is written
-  // back, so the file does not grow with every session ever closed.
-  const aliveIds = new Set(sessions.filter((session) => session.alive).map((session) => session.id));
-  let pruned = false;
-  for (const id of closedSessions) {
-    if (aliveIds.has(id)) continue;
-    closedSessions.delete(id);
-    pruned = true;
-  }
-  if (pruned) saveClosed([...closedSessions]);
-  const grouped = new Map<string, string[]>();
-  const byId = new Map<string, SessionInfo>();
-  for (const session of sessions) {
-    if (session.metadata?.change !== changeId) continue;
-    const window = session.metadata?.window ?? session.id;
-    if (!session.alive) clearStatus(session.id, session.incarnation);
-    // An explicitly closed pane is never re-adopted, even while its pty lingers.
-    if (closedSessions.has(session.id)) continue;
-    if (!session.alive && !(keep.has(window) && known.has(session.id))) continue;
-    const panes = grouped.get(window) ?? [];
-    panes.push(session.id);
-    grouped.set(window, panes);
-    byId.set(session.id, session);
-  }
-  const live: LiveWindow[] = [...grouped].map(([id, panes]) => ({ id, kind: "host" as const, panes }));
-  return { live, sessions: byId };
-};
-
-/** The live host windows of a change, plus the session map the presenter reads status from. The
- * keep-open and known-pane sets come from the persisted records, so a rebuild cannot resurrect a
- * pane that was explicitly closed. */
-const liveFor = async (changeId: string): Promise<{ live: LiveWindow[]; host: Map<string, SessionInfo> }> => {
-  const previous = registryRecords(changeId);
-  const keep = new Set(previous.filter((record) => record.keepOpen).map((record) => record.id));
-  const known = new Set(previous.flatMap((record) => [...record.panes]));
-  const host = await hostLive(changeId, keep, known);
-  return { live: host.live, host: host.sessions };
-};
-
-/** The option facts a host window adds for the agent presenter: the status its reporter set,
- * through the CLI/HTTP store or the OSC parse, in the same vocabulary the presenters read. */
-const agentOptions = (status: AgentStatus | undefined): Record<string, string> =>
-  status === undefined
-    ? {}
-    : {
-        "@agent_status": status.state,
-        ...(status.name ? { "@agent_name": status.name } : {}),
-        ...(status.sessionName ? { "@agent_session_name": status.sessionName } : {}),
-        ...(status.message ? { "@agent_last_message": status.message } : {}),
-      };
-
-/** The pane options a host window adds for the presenter: an action window's announced label and
- * its exit state, so `commandWindowPresenter` names it and marks a finished run as wanting the
- * user. */
-const commandOptions = (record: WindowRecord, session: SessionInfo | undefined): Record<string, string> => {
-  if (record.label === undefined) return {};
-  return {
-    "@corvi_action": record.label,
-    "@corvi_notify": record.notify ? "1" : "0",
-    ...(session !== undefined && !session.alive ? { "@corvi_exit": String(session.exitCode ?? 0) } : {}),
-  };
-};
-
-/** How a directory outside the change is said: the last segment where a name has to stay short
- * (`placeOf`), the whole path where two places have to be told apart (`whereOf`). */
-type Outside = "segment" | "path";
-
-/** One rule for where a session is, relative to its change: the directory's own name at the root,
- * the path inside the change, and — outside it — whatever `outside` asks for. Both forms named
- * below are this function, so the path rule cannot drift between a window's name and its place. */
-const locationOf = (changeDir: string, cwd: string | undefined, outside: Outside): string | undefined => {
-  if (cwd === undefined || cwd === "") return undefined;
-  const rel = relative(changeDir, cwd);
-  if (rel === "") return basename(changeDir);
-  if (rel.startsWith("..") || isAbsolute(rel)) return outside === "path" ? cwd : basename(cwd);
-  return rel;
-};
-
-/** Where a session is now, as a window may be named by it: its announced cwd relative to the
- * change (`corvi`, `corvi/packages/terminals`). The change's own root is its directory name, and a
- * cwd outside the change (or reached through another path to the same place) is its last segment —
- * a window never carries a path that says nothing, and the relative form is what makes it short. */
-export const placeOf = (changeDir: string, cwd: string | undefined): string | undefined =>
-  locationOf(changeDir, cwd, "segment");
-
-/** Where a window is, in the form the page shows it: the change-relative path inside the change,
- * the absolute path outside it. Where a name can give the path up to stay short, this one says as
- * much as it was given: two windows in different places have to be told apart. */
-export const whereOf = (changeDir: string, cwd: string | undefined): string | undefined =>
-  locationOf(changeDir, cwd, "path");
-
-/** The raw window a host session presents as. A labelled one (an action run) uses the label as
- * its name and lets the presenter speak; a plain shell uses its directory. `title` is the name the
- * user gave it, which the presenter shows in place of either; `place` is where the shell is now
- * and `terminalTitle` what the terminal calls itself, which the presenter prefers in that order;
- * `command` is what is running in front of it. */
-const hostRaw = (
-  record: WindowRecord,
-  dir: string,
-  session: SessionInfo | undefined,
-  status: AgentStatus | undefined,
-): RawWindow => {
-  const place = placeOf(dir, session?.workingDirectory);
-  // Where the pane is now, as both the page's `cwd` and its `where` want it: the announced
-  // directory once the shell has said one, and the directory it was opened in until then.
-  const cwd = session?.workingDirectory ?? session?.cwd;
-  const where = whereOf(dir, cwd);
-  return {
-    index: 0,
-    id: record.id,
-    name: record.label ?? basename(dir),
-    ...(record.title !== undefined ? { title: record.title } : {}),
-    ...(place !== undefined ? { place } : {}),
-    ...(session?.title !== undefined ? { terminalTitle: session.title } : {}),
-    // What the pane is running now, which is what `running`-style presentation wants: a shell at a
-    // prompt names itself, a job names itself, and neither is the directory the window was opened
-    // in. A labelled window keeps the label's own "sh": its action says what it is, and the
-    // command string it runs is already the better answer for its detail.
-    command: record.label !== undefined ? "sh" : (session?.job ?? record.command ?? "sh"),
-    active: record.active,
-    activity: record.activity,
-    directory: basename(dir),
-    named: true,
-    options: { ...agentOptions(status), ...commandOptions(record, session) },
-    ...(record.harness === undefined && session?.metadata?.harness === undefined
-      ? {}
-      : { harness: session?.metadata?.harness ?? record.harness }),
-    ...(cwd === undefined ? {} : { cwd }),
-    ...(where === undefined ? {} : { where }),
-    panes: [...record.panes],
-    activePane: record.activePane,
-    subagent: (session?.metadata?.subagentId?.trim() ?? "") !== "",
-  };
-};
-
-/** The change's windows, presented. Rebuilds and persists the registry from the live host
- * sessions. */
-export const listWindowsAsync = (changeId: string): Promise<PresentedWindow[]> =>
-  withRegistryLock(async () => {
-    const dir = await dirOf(changeId);
-    const { live, host } = await liveFor(changeId);
-    const records = rebuild(changeId, live);
-    return records.map((record, index) => {
-      // A window's label and status come from its active pane; a split window is still one tab.
-      const session = host.get(record.activePane) ?? host.get(record.panes[0] ?? "");
-      const stored = session === undefined ? undefined : statusOf(session.id, session.incarnation);
-      // A stored value wins (`null` is an explicit clear); otherwise the host's OSC parse. A stale
-      // `working` (a reporter that died mid-turn) presents as no status.
-      const status = presentStatus(stored, session?.status);
-      return presentWindow({ ...hostRaw(record, dir, session, status), index });
-    });
-  });
-
-/** Every change's windows, in the one call the navigation column asks for. Registry entries for
- * changes that no longer exist are pruned, so the file does not grow forever. */
-const allWindowsAsync = async (): Promise<Record<string, PresentedWindow[]>> => {
-  const changeList = await Effect.runPromise(Effect.catch(listChanges(), () => Effect.succeed([])));
-  const existing = new Set(changeList.map((change) => change.id));
-  pruneRegistry(existing);
-  const sessions = hostRunning() ? await (await hostClient()).list() : [];
-  pruneStatuses(
-    new Set(
-      sessions.filter((session) => session.alive).map((session) => `${session.id}#${session.incarnation}`),
-    ),
-  );
-  // A snapshot survives only while its session is live or its record asked to be kept open (a
-  // frozen command window is still worth looking behind). Everything else — a dead incarnation,
-  // a session that exited while detached — is pruned here, on the watcher's poll.
-  const keptOpen = keptOpenPanes([...existing].map((changeId) => registryRecords(changeId)));
-  pruneSnapshots(liveSnapshotKeys(sessions, keptOpen));
-  const ids = new Set<string>(existing);
-  for (const session of sessions) {
-    if (session.alive && session.metadata?.change && existing.has(session.metadata.change))
-      ids.add(session.metadata.change);
-  }
-  const result: Record<string, PresentedWindow[]> = {};
-  for (const id of ids) result[id] = await listWindowsAsync(id);
-  return result;
-};
-
-type RecordExtra = Pick<WindowRecord, "command" | "label" | "keepOpen" | "notify" | "harness">;
-
-/** The pane session ids whose window asked to be kept open, across every change's records. A pane
- * is named directly, not by its window, so closing a pane releases its own retained screen even
- * when the window (and its other panes) live on. Pure, so the rule is testable without a registry
- * file. */
-export const keptOpenPanes = (recordsByChange: readonly (readonly WindowRecord[])[]): Set<string> => {
-  const ids = new Set<string>();
-  for (const records of recordsByChange) {
-    for (const record of records) {
-      if (!record.keepOpen) continue;
-      for (const pane of record.panes) ids.add(pane);
-    }
-  }
-  return ids;
-};
-
-/** Whether a pane's window asked to be kept open. The session hub holds a pane's screen after its
- * session exits only while the record still lists that pane, so a pane the user closed is released
- * — even the window's first, whose session id equals the window id. */
-export const isKeptOpen = (changeId: string, paneSessionId: string): boolean =>
-  registryRecords(changeId).some(
-    (record) => record.keepOpen === true && record.panes.includes(paneSessionId),
-  );
-
-/** The `(id, incarnation)` snapshot keys to keep: live sessions, plus the panes of a kept-open
- * window (their frozen output must still be replayable). A closed pane is no longer in its record,
- * so its snapshot is pruned; dead sessions that were not kept are pruned too. */
-export const liveSnapshotKeys = (
-  sessions: readonly SessionInfo[],
-  keptOpen: ReadonlySet<string>,
-): Set<string> =>
-  new Set(
-    sessions
-      .filter((session) => session.alive || keptOpen.has(session.id))
-      .map((session) => snapshotKey(session.id, session.incarnation)),
-  );
+export { placeOf, terminalSocketPath, whereOf };
 
 /** Whether opening a window is the user's explicit creation — the new terminal becomes the active
  * one — or background work (an action run, a subagent) that must leave the current terminal
@@ -397,13 +91,13 @@ type HostWindowOptions = {
   readonly envDir?: string;
   readonly env?: Record<string, string>;
   readonly metadata?: Record<string, string>;
-  /** The harness key this pane was generated for. */
+  /** The harness profile key this pane was generated for. */
   readonly harness?: string;
 };
 
-/** What a pane's shell starts with: the generated environment and harness key, or the reason the
+/** What a pane's shell starts with: the generated environment and harness profile key, or the reason the
  * harness could not be resolved. */
-export type HarnessPane = {
+export type EnvironmentPane = {
   readonly env?: Record<string, string>;
   readonly harness?: string;
   readonly warning?: string;
@@ -412,7 +106,7 @@ export type HarnessPane = {
 /** Resolve a pane's harness when — and only when — a window is actually being created. The
  * provider runs under the registry lock, so the environment and the record that names it cannot
  * disagree. */
-export type HarnessPaneProvider = () => Promise<HarnessPane>;
+export type EnvironmentPaneProvider = () => Promise<EnvironmentPane>;
 
 /** Open a host window running `command` (or a shell). `intent` decides whether it takes the
  * active flag or leaves it. Caller holds the registry lock. */
@@ -487,7 +181,7 @@ const openShellWindow = async (
   changeRoot: string,
   size: { readonly cols: number; readonly rows: number },
   here?: string,
-  pane?: HarnessPaneProvider,
+  pane?: EnvironmentPaneProvider,
 ): Promise<WindowRecord> => {
   const resolved = pane === undefined ? {} : await pane();
   const id = await openHostWindow(
@@ -514,7 +208,7 @@ export const newWindowAsync = (
   changeId: string,
   dir: string,
   size: { readonly cols: number; readonly rows: number } = { cols: 80, rows: 24 },
-  pane?: HarnessPaneProvider,
+  pane?: EnvironmentPaneProvider,
   changeRoot?: string,
 ): Promise<WindowRecord> =>
   withRegistryLock(() =>
@@ -543,7 +237,7 @@ export const newWindowHereAsync = (
   changeId: string,
   fallbackDir: string,
   size: { readonly cols: number; readonly rows: number } = { cols: 80, rows: 24 },
-  pane?: HarnessPaneProvider,
+  pane?: EnvironmentPaneProvider,
 ): Promise<WindowRecord> =>
   withRegistryLock(async () =>
     openShellWindow(changeId, fallbackDir, size, await hereIn(changeId, fallbackDir), pane),
@@ -668,7 +362,7 @@ const liveSubagentsAsync = async (changeId: string): Promise<Map<string, LiveSub
     if (!session.alive || session.metadata?.change !== changeId) continue;
     // A pane the user closed whose pty still lingers is not a live subagent: the window strip has
     // already dropped it (hostLive tombstones it), and this must agree with the strip.
-    if (closedSessions.has(session.id)) continue;
+    if (isClosedSession(session.id)) continue;
     const subagentId = session.metadata?.subagentId?.trim();
     if (!subagentId) continue;
     const stored = statusOf(session.id, session.incarnation);
@@ -744,7 +438,7 @@ export const splitPaneAsync = (
   changeId: string,
   windowId: string,
   direction: "right" | "down",
-  pane?: HarnessPaneProvider,
+  pane?: EnvironmentPaneProvider,
 ): Promise<string> =>
   withRegistryLock(async () => {
     void direction;
@@ -876,7 +570,7 @@ export const ensureActiveHostWindowAsync = (
   changeId: string,
   dir: string,
   size: { readonly cols: number; readonly rows: number },
-  pane?: HarnessPaneProvider,
+  pane?: EnvironmentPaneProvider,
 ): Promise<string> =>
   withRegistryLock(async () => {
     const records = await listRecords(changeId);
@@ -941,7 +635,7 @@ export const allWindows = (): Effect.Effect<Record<string, PresentedWindow[]>, C
 export const newWindow = (
   changeId: string,
   dir: string,
-  pane?: HarnessPaneProvider,
+  pane?: EnvironmentPaneProvider,
   changeRoot?: string,
 ): Effect.Effect<string, CommandFailure> =>
   Effect.tryPromise({
@@ -952,7 +646,7 @@ export const newWindow = (
 export const newWindowHere = (
   changeId: string,
   dir: string,
-  pane?: HarnessPaneProvider,
+  pane?: EnvironmentPaneProvider,
 ): Effect.Effect<string, CommandFailure> =>
   Effect.tryPromise({
     try: async () => (await newWindowHereAsync(changeId, dir, undefined, pane)).activePane,
@@ -963,7 +657,7 @@ export const ensureActiveHostWindow = (
   changeId: string,
   dir: string,
   size: { readonly cols: number; readonly rows: number },
-  pane?: HarnessPaneProvider,
+  pane?: EnvironmentPaneProvider,
 ): Effect.Effect<string, CommandFailure> =>
   Effect.tryPromise({ try: () => ensureActiveHostWindowAsync(changeId, dir, size, pane), catch: asFailure });
 
@@ -984,7 +678,7 @@ export const splitPane = (
   changeId: string,
   windowId: string,
   direction: "right" | "down",
-  pane?: HarnessPaneProvider,
+  pane?: EnvironmentPaneProvider,
 ): Effect.Effect<string, CommandFailure> =>
   Effect.tryPromise({
     try: () => splitPaneAsync(changeId, windowId, direction, pane),

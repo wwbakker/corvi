@@ -5,7 +5,6 @@ import { stateClass } from "./stateClass.ts";
 import {
   BoltIcon,
   ChangesIcon,
-  CiIcon,
   TerminalIcon,
   AgentIcon,
   GearIcon,
@@ -17,67 +16,27 @@ import {
   RefreshIcon,
   SubagentsIcon,
   UpdateIcon,
-} from "./icons.tsx";
+} from "./ui/icons.tsx";
 import { byWorkOrder, IDEATION, isFinished, isIdeation, type ChangeSummary } from "../domain/change.ts";
-import { TRAFFIC_LIGHTS } from "../domain/chrome.ts";
 import type { TerminalWindow } from "../domain/terminal.ts";
-import { changeKey, useAvailability, useSourceOwner } from "./sources.ts";
-import { availabilitySuffix, statusOf } from "./sourceOwner.ts";
+import { changeKey, useAvailability, useSourceOwner } from "./sources/sources.ts";
+import { availabilitySuffix, statusOf } from "./sources/sourceOwner.ts";
 import { draftLabel, type Draft } from "../wizard/draft.ts";
-import { getPref, setPref } from "./prefs.ts";
+import { setPref } from "./prefs.ts";
 import { ALL, type Workspace } from "../workspace/client/workspaces.ts";
-import { ActionsMenu } from "./ActionsMenu.tsx";
-import { RavenMark } from "./RavenMark.tsx";
-import { hostOf } from "./host.ts";
+import { ActionsMenu } from "./ui/ActionsMenu.tsx";
+import { RavenMark } from "./ui/RavenMark.tsx";
 import type { AppUpdateStatus } from "../app-update/model.ts";
 import { coloursOf } from "../domain/theme.ts";
 import { PowerDialog } from "../power/PowerDialog.tsx";
 import { usePower } from "../power/state.ts";
-import { useLeaderGroup, type LeaderTarget } from "./leader.tsx";
+import { useLeaderGroup, type LeaderTarget } from "./keyboard/leader.tsx";
+import { WIDTH_KEY, MAX, minWidth, storedWidth, Icons } from "./SidebarParts.tsx";
 
 /** Which page of a change is open. The dashboard is what selecting a change opens; terminals is
  * the core's own, and any other id is a tab an extension contributed — the id is the last
  * segment of the change's URL. */
 export type Page = "dashboard" | "terminals" | (string & {});
-
-/** How wide the column is, remembered between visits: it is furniture, and moving it back every
- * morning would be its own small annoyance. A cookie rather than localStorage: the app serves
- * itself from a fresh port every launch, and localStorage is scoped to the port (see prefs.ts). */
-const WIDTH_KEY = "corvi:sidebar-width";
-const MIN = 160;
-const MAX = 480;
-
-/** The app window's first row starts with the traffic lights on macOS (apps/web/src/domain/chrome.ts), and
- * the switcher sits to their right: there the column cannot be narrower than the space they take
- * plus a switcher you can read. Truncating that control is not a narrower column, it is a broken
- * one. A browser has no lights and keeps the column's own minimum. */
-const minWidth = (): number => (hostOf()?.platform === "darwin" ? MIN + TRAFFIC_LIGHTS.inset : MIN);
-
-const storedWidth = (): number => {
-  const stored = Number(getPref(WIDTH_KEY));
-  return stored >= minWidth() && stored <= MAX ? stored : Math.max(220, minWidth());
-};
-
-const CI_WORDS: Record<string, string> = {
-  ok: "builds green",
-  pending: "building",
-  error: "build failing",
-  warn: "builds need attention",
-  none: "no builds",
-};
-
-/** What the change's builds are doing. Its own state is the coloured bar down the left of the
- * row, and its terminals are the rows underneath, so neither needs an icon here. */
-function Icons({ summary }: { summary?: ChangeSummary }): JSX.Element {
-  const ci = summary?.state ?? "none";
-  return (
-    <span className="icons">
-      <span className={summary ? `state-${ci}` : "state-idle"}>
-        <CiIcon title={CI_WORDS[ci] ?? "builds"} />
-      </span>
-    </span>
-  );
-}
 
 /**
  * The one navigation element: a single column, from the top of the window down.
@@ -149,7 +108,7 @@ export function Sidebar({
   actions: boolean;
   /** The core's own Harnesses page: the named Pi environments. */
   onHarnesses: () => void;
-  /** Whether the Harnesses page is the one open. */
+  /** Whether the Harness profiles page is the one open. */
   harnesses: boolean;
   /** The core's own Subagents page: the profile files behind the subagent menu. */
   onSubagents: () => void;
@@ -192,7 +151,7 @@ export function Sidebar({
   const statusOfWorkspace = (workspace: Workspace): ReturnType<typeof statusOf> =>
     statusOf(availability, workspace.remote !== undefined ? workspace.id : "");
   const chosenWorkspace = workspaces.find((w) => w.id === chosen);
-  // Where the leader mode's keycaps sit (app-root/leader.tsx). The column's keys are positional:
+  // Where the leader mode's keycaps sit (app-root/keyboard/leader.tsx). The column's keys are positional:
   // the entries below register in the order they are read down the column, and a slot for a
   // heading that is not there is kept so the keys under it do not move. Every cap sits on the
   // column's lane, so the keys read as one rail however far each control reaches.
@@ -203,7 +162,7 @@ export function Sidebar({
   const railRef = useRef<HTMLSpanElement>(null);
   const workspaceRef = useRef<HTMLButtonElement>(null);
   const actionsRef = useRef<HTMLButtonElement>(null);
-  const harnessesRef = useRef<HTMLButtonElement>(null);
+  const harnessProfilesRef = useRef<HTMLButtonElement>(null);
   const subagentsRef = useRef<HTMLButtonElement>(null);
   const pageRefs = useRef(new Map<string, HTMLButtonElement>());
   const settingsRef = useRef<HTMLButtonElement>(null);
@@ -371,7 +330,7 @@ export function Sidebar({
       },
       { kind: "target", element: workspaceRef.current, keep: true, align: "rail" },
       { kind: "target", element: actionsRef.current, align: "rail" },
-      { kind: "target", element: harnessesRef.current, align: "rail" },
+      { kind: "target", element: harnessProfilesRef.current, align: "rail" },
       { kind: "target", element: subagentsRef.current, align: "rail" },
       ...pages.map((p) => ({
         kind: "target" as const,
@@ -396,7 +355,7 @@ export function Sidebar({
           (apps/web/src/domain/chrome.ts) — so it clears them and lines up with the page's title
           row beside it. The workspace switcher is not here: it belongs with the other entries of
           the workspace section, below the changes, so the column reads top-to-bottom and the
-          leader's keys follow it (app-root/leader.tsx). */}
+          leader's keys follow it (app-root/keyboard/leader.tsx). */}
       <div className="band">
         <RavenMark />
         <span className="brand-name">Corvi</span>
@@ -502,11 +461,15 @@ export function Sidebar({
         </span>
         <span className="label">Actions</span>
       </button>
-      <button ref={harnessesRef} className={`entry${harnesses ? " current" : ""}`} onClick={onHarnesses}>
+      <button
+        ref={harnessProfilesRef}
+        className={`entry${harnesses ? " current" : ""}`}
+        onClick={onHarnesses}
+      >
         <span className="ic" aria-hidden="true">
-          <HarnessIcon title="harnesses" />
+          <HarnessIcon title="harness profiles" />
         </span>
-        <span className="label">Harnesses</span>
+        <span className="label">Harness profiles</span>
       </button>
       <button ref={subagentsRef} className={`entry${subagents ? " current" : ""}`} onClick={onSubagents}>
         <span className="ic" aria-hidden="true">
@@ -590,7 +553,7 @@ export function Sidebar({
       />
 
       {/* Where the column's keycaps line up: a hairline on the column's content edge, which only
-          the leader mode ever reads (app-root/leader.tsx — `Group.rail`). */}
+          the leader mode ever reads (app-root/keyboard/leader.tsx — `Group.rail`). */}
       <span className="leader-rail" ref={railRef} aria-hidden="true" />
 
       {power.open && <PowerDialog view={power} onClose={power.closeDialog} />}

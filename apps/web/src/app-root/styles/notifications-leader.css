@@ -1,0 +1,352 @@
+/* The in-app end of a notification: what is left when a banner has gone, and the whole of it
+   when the page is a browser that cannot notify. Clicking it opens what it is about. */
+.toast {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 20;
+  display: grid;
+  gap: 2px;
+  max-width: 360px;
+  padding: 10px 30px 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  text-align: left;
+}
+
+.toast-title {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.toast-body {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.toast-where {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.toast-close {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 2px 6px;
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.toast-close:hover {
+  color: var(--text);
+}
+
+/* The checkouts card: one row per repository link, its projected state, and the branch the
+   location actually holds. The detail sits at the far right, so a column of rows scans. Every
+   value in the row is one we did not write — a repository's name, the checkout's own path — so the
+   row wraps and each of them may shrink and break rather than widening the card. */
+.checkouts .checkout-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 0 6px 18px;
+  border-top: 1px solid var(--line);
+}
+
+.checkouts .checkout-row:first-of-type {
+  border-top: none;
+}
+
+.checkouts .checkout-name,
+.checkouts .checkout-state,
+.checkouts .checkout-detail {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.checkouts .checkout-name {
+  font-weight: 600;
+}
+
+.checkouts .checkout-state {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.checkouts .checkout-detail {
+  color: var(--muted);
+  font-size: 12px;
+  margin-left: auto;
+}
+/* On a narrow window the chrome's first control must clear the fixed toggle (and, on macOS, the
+   traffic lights the toggle sits beside). The change's own row gets the same inset, so its first
+   tab stays under the window's row above. */
+@media (max-width: 720px) {
+  .content:not(.flush) .page > header,
+  .content:not(.flush) .wizard > header,
+  .change-chrome > header.change-bar,
+  .change-tabs {
+    padding-left: var(--chrome-left);
+  }
+}
+
+/* The unavailable-workspace banner: the server's reason, Retry now, and local settings. It sits
+   in the app's flow above the content, so it can never overlap a header or a terminal. */
+.remote-unavailable {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 6px 12px;
+  background: color-mix(in srgb, var(--warn) 14%, var(--surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
+  color: var(--text);
+  font-size: 13px;
+}
+
+.remote-unavailable .spacer {
+  flex: 1;
+}
+
+.remote-unavailable button {
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  cursor: default;
+}
+
+.remote-unavailable button:hover {
+  background: var(--hover);
+}
+
+/* A retained remote answer: visible and readable, but not current. */
+.stale-marker {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
+  border-radius: 999px;
+  color: var(--warn);
+  font-size: 11px;
+  vertical-align: middle;
+}
+
+/* A disabled dashboard wrapper: the fieldset boxes the editors out without changing the grid. */
+.widgets-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
+/* The dashboard is the page: its columns run to the bottom of the window, and the last card in
+   each takes what is left, so a wide window does not end in a band of empty page under the cards.
+   The height is the flex chain's, not an arithmetic: the content is a sized column
+   (`.app-body`'s flex child), the page and the fieldset and the grid each take what is left, so a
+   wrapped tab row, a notice or an error banner above the view costs the cards exactly its own
+   height — nothing to restate when the chrome grows. */
+.content.dashboard {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  /* The columns below are the scrollers; a page scrollbar here would be a second, empty one. */
+  overflow: hidden;
+}
+
+.page.dashboard-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.page.dashboard-page .widgets-fieldset {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.page.dashboard-page .widgets {
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+}
+
+.page.dashboard-page .column {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  /* The two-column rule aligns its columns at the top; on the dashboard they reach the bottom of
+     the window instead, which is what gives the last card in each its share of the height. */
+  align-self: stretch;
+  /* The column, not the document, is what scrolls when the cards need more room than the window
+     has left — a tab row that wraps to a third line costs the cards their height, and the page
+     must not grow past the window for it. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The last card grows into the column's leftover height; it never shrinks below its content. */
+.page.dashboard-page .column > *:last-child {
+  flex: 1 0 auto;
+}
+
+/* A view arrives with a short fade. Only the view does: the chrome above it is where you already
+   are, and fading it would make every navigation blink. Nothing loops. */
+@keyframes view-arrive {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* The view slot is the act of arriving, whatever the view is: the wrapper is keyed by the view, so
+   a core view, an extension's tab and a return to the terminal all fade. Without a box of its own
+   the view stays the page's child for the flex chains above it. */
+.view-slot {
+  display: contents;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .view-slot > *,
+  .terminal-host.view-arrives {
+    animation: view-arrive 140ms ease-out;
+  }
+}
+
+/* Hovering eases: a colour arriving in a blink reads as a repaint, a step of a fifth of a second
+   reads as the pointer being somewhere. */
+button,
+select,
+.sidebar .entry,
+.tabs .tab,
+.window-tab,
+.change-card,
+.widget,
+.menu-items button {
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    opacity 0.15s ease;
+}
+
+/* At the drawer breakpoint the toggle overlays the top-left corner: the banner keeps its text
+   clear of it. */
+@media (max-width: 720px) {
+  .remote-unavailable {
+    padding-left: 46px;
+  }
+}
+
+/* The column's lane: a hairline on its content edge, which only the leader mode reads, so every
+   keycap in the column shares an x (app-root/keyboard/leader.tsx — `Group.rail`). */
+.sidebar .leader-rail {
+  position: absolute;
+  top: 0;
+  right: 10px;
+  width: 1px;
+  height: 1px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Leader mode (app-root/keyboard/leader.tsx): the keycaps over the controls, the box around the group a
+   selector is numbering, and the one the arrows are on. The layer floats over the page and takes
+   no pointer events — the control under a cap is still the control. */
+.leader-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+}
+
+.leader-key {
+  position: fixed;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 600 11px/1 var(--font-mono);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+}
+
+/* A number is the same cap in the app's own colour: it picks from a group rather than going to a
+   control, and the two should not read as the same kind of key. */
+.leader-key.number {
+  background: var(--corvi-b);
+  color: #1b1206;
+}
+
+.leader-outline {
+  position: fixed;
+  border: 2px solid var(--accent);
+  border-radius: 10px;
+}
+
+/* A group's box while its key is showing, before it is numbered: the same geometry as the numbered
+   box, so pressing the key changes what is inside the box and its weight, not its place. */
+.leader-outline.rest {
+  border-width: 1px;
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+/* The item the arrows are on: a wash as well as the ring, so it reads over the outline the whole
+   group has. */
+.leader-current {
+  position: fixed;
+  border: 2px solid var(--accent);
+  border-radius: 7px;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+/* A key named on a button — Ctrl+Enter on a dialog's confirm, Ctrl+Enter on Create idea. Quiet
+   enough to be a reminder rather than a label. */
+.key-hint {
+  margin-left: 8px;
+  padding: 1px 4px;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 4px;
+  font: 500 10px/1.3 var(--font-mono);
+  vertical-align: middle;
+  opacity: 0.75;
+}
+
+/* The keyboard's place on the page: the same ring for everything that can be reached, on the
+   platform's own terms (`:focus-visible`), so a click never draws one and Tab always does. The
+   ring sits inside a row or a tab, where two neighbouring controls touch. */
+button:focus-visible,
+select:focus-visible,
+input:not(.xterm-helper-textarea):focus-visible,
+textarea:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.sidebar .entry:focus-visible,
+.sidebar .bottom-row .icon-entry:focus-visible,
+.menu-items button:focus-visible,
+.tabs .tab:focus-visible,
+.window-tab:focus-visible,
+.change-tabs .tab:focus-visible {
+  outline-offset: -2px;
+}

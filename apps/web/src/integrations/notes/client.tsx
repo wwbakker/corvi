@@ -1,6 +1,11 @@
 import { type JSX } from "react";
 import { TextSchema } from "@corvi/contracts/api";
-import { changeKey, useChangeWireClient, useSource, useSourceAvailability } from "../../app-root/sources.ts";
+import {
+  changeKey,
+  useChangeWireClient,
+  useSource,
+  useSourceAvailability,
+} from "../../app-root/sources/sources.ts";
 import { MarkdownEditor } from "../../editor/client/MarkdownEditor.tsx";
 import { useSavedText } from "../../editor/client/useSavedText.ts";
 import type { WidgetComponent } from "../client.tsx";

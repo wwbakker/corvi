@@ -12,9 +12,15 @@ watch and type into. Bare `corvi subagent` prints its own usage with the delegat
 agent running in a Corvi terminal is pointed at it automatically by the pi and opencode
 extensions — invisible outside Corvi.
 
+Claude Code can orchestrate — it runs `corvi subagent …` like any agent in a Corvi terminal — but
+it cannot be a subagent yet: it has no relay that submits an inbound message as a turn. A create
+whose harness profile resolves to `claude` is refused with that reason, and so is a later start of
+an unpinned subagent whose settings default has since become a `claude` profile.
+
 ## Profiles
 
-A profile is a template for a subagent: the harness, the model and effort, and the initial prompt.
+A profile is a template for a subagent: the harness profile it runs in, the model and effort, and
+the initial prompt.
 Profiles are files, with the same scopes and editing as actions (see
 [configuration](configuration.md#subagent-profiles)), and the built-in `reviewer` is a starting
 point. `corvi subagent profile list` shows what this change can run — the keys `create` accepts,

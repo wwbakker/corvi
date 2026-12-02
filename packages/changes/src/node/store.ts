@@ -17,9 +17,9 @@
  * the same file — holds `changeRecordLock`, so a revision check and the write it guards cannot
  * interleave. Cross-process locking is not provided.
  */
-import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename } from "node:fs/promises";
 import { join } from "node:path";
-import { Effect, Layer, Schema, Semaphore } from "effect";
+import { Effect, Layer, Schema } from "effect";
 
 import { ChangeWireSchema } from "@corvi/contracts/api";
 import { decodePreserving, formatIssues } from "@corvi/contracts/body";
@@ -43,6 +43,7 @@ import { FORMAT_VERSION } from "../record.ts";
 import { repositoryFromSpec, specFromInput, specFromRepository } from "../rules.ts";
 import { ChangeStore } from "../store.ts";
 import { changeDirs, type RootPair } from "./paths.ts";
+import { changeRecordLock, isNotFound, withHarnessProfileKeys, writeFileAtomic } from "./records.ts";
 
 /** The contract's record, with the two fields older records may lack made optional for reading:
  * the store defaults them when it builds the domain value. */
@@ -54,12 +55,7 @@ const StoredRecord = Schema.Struct({
 type StoredRecord = typeof StoredRecord.Type;
 
 export type { RootPair } from "./paths.ts";
-
-export const isNotFound = (cause: unknown): boolean =>
-  typeof cause === "object" &&
-  cause !== null &&
-  "code" in cause &&
-  (cause as { code?: string }).code === "ENOENT";
+export { changeRecordLock, isNotFound } from "./records.ts";
 
 const isNotEmpty = (cause: unknown): boolean =>
   typeof cause === "object" &&
@@ -75,8 +71,8 @@ const storeError = (
 ): ChangeStoreError => new ChangeStoreError({ operation, message, cause, changeId });
 
 const decodeRecord = (text: string, path: string): Effect.Effect<StoredRecord, ChangeStoreError> =>
-  Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(text).pipe(
-    Effect.flatMap((raw) => decodePreserving(StoredRecord, raw)),
+  Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))(text).pipe(
+    Effect.flatMap((raw) => decodePreserving(StoredRecord, withHarnessProfileKeys(raw))),
     Effect.mapError((error) =>
       storeError("read", `malformed change record at ${path}: ${formatIssues(error)}`, error),
     ),
@@ -87,25 +83,14 @@ interface Located {
   readonly dir: string;
 }
 
-/** The one lock every writer of change.json holds in this process. A store layer is built per
- * operation — a lifecycle run, a route — so a lock created inside the layer would serialize that
- * operation only against itself. This one serializes all of them, and the application's own store
- * (which writes the same file) takes it too, so its revision check and a write here cannot
- * interleave. Reads (`read`, `list`) take it as well: a read must not interleave with the write
- * it is compared against — the expected revision a transition later writes with — and a list must
- * not mix records from before and after one write. The lock is held for the length of a file
- * operation, not a lifecycle, so the serialization costs nothing anyone waits on. */
-export const changeRecordLock: Semaphore.Semaphore = Semaphore.makeUnsafe(1);
-
 export const layer = (options: { readonly roots: readonly RootPair[] }): Layer.Layer<ChangeStore> =>
   Layer.effect(
     ChangeStore,
-    Effect.gen(function* () {
+    Effect.sync(() => {
       const lock = changeRecordLock;
 
       const writeAt = (dir: string, record: StoredRecord): Effect.Effect<void, ChangeStoreError> => {
         const path = join(dir, "change.json");
-        const temp = `${path}.tmp`;
         const attempt = <A>(what: string, work: () => Promise<A>): Effect.Effect<A, ChangeStoreError> =>
           Effect.tryPromise({
             try: work,
@@ -114,9 +99,8 @@ export const layer = (options: { readonly roots: readonly RootPair[] }): Layer.L
         return Effect.gen(function* () {
           yield* attempt("could not create the change directory", () => mkdir(dir, { recursive: true }));
           yield* attempt("could not write the change record", () =>
-            writeFile(temp, JSON.stringify(record, null, 2) + "\n"),
+            writeFileAtomic(path, JSON.stringify(record, null, 2) + "\n"),
           );
-          yield* attempt("could not replace the change record", () => rename(temp, path));
         });
       };
 

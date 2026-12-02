@@ -2,7 +2,7 @@
  * `transcripts/` when the change is archived, and their rendering vocabulary. */
 import { Schema } from "effect";
 
-export const TranscriptHarness = Schema.Literals(["pi", "opencode"]);
+export const TranscriptHarness = Schema.Literals(["pi", "opencode", "claude"]);
 export type TranscriptHarness = typeof TranscriptHarness.Type;
 
 export const TranscriptSummarySchema = Schema.Struct({

@@ -1,0 +1,5 @@
+{
+  "name": "corvi",
+  "version": "0.0.0",
+  "description": "Corvi's reporter for Claude Code: working/waiting and the last answer in Corvi's window tabs, and a pointer to the corvi CLI. Every hook is a no-op outside a Corvi terminal."
+}

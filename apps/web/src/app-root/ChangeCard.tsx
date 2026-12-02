@@ -1,12 +1,12 @@
 import { type JSX, useCallback, useState } from "react";
 import { ChangeId } from "@corvi/contracts/changes";
 import { type Change } from "./api.ts";
-import { useSourceOwner } from "./sources.ts";
+import { useSourceOwner } from "./sources/sources.ts";
 import type { ChangeSummary } from "../domain/change.ts";
 import { stateClass } from "./stateClass.ts";
 import { moment } from "./moment.ts";
 import { usePolled } from "./poll.ts";
-import { StaleMarker } from "./RemoteAvailability.tsx";
+import { StaleMarker } from "./sources/RemoteAvailability.tsx";
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 

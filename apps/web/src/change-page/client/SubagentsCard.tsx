@@ -13,14 +13,47 @@ import { type JSX, useCallback, useEffect, useRef, useState } from "react";
 
 import { ChangeId } from "@corvi/contracts/changes";
 import type { SubagentInstanceDto } from "@corvi/contracts/subagents";
-import { useChangeClient, useSource, useSourceAvailability } from "../../app-root/sources.ts";
-import { gateFailureOf } from "../../app-root/sourceOwner.ts";
+import { useChangeClient, useSource, useSourceAvailability } from "../../app-root/sources/sources.ts";
+import { gateFailureOf } from "../../app-root/sources/sourceOwner.ts";
 import { useServerEvent } from "../../app-root/events.ts";
 import { Dot } from "../../dashboard/client/WidgetRows.tsx";
 
 /** What a created subagent got when the machine interrupted it mid-task. */
 const CONTINUE_NOTE =
   "The machine was interrupted mid-task. Continue. If you were waiting for information, say so.";
+
+/** What decides an unpinned instance's harness profile at each start. */
+const UNPINNED_FROM = {
+  profile: { short: "its profile", full: "its profile's own base" },
+  change: { short: "change", full: "the change's selector" },
+  default: { short: "default", full: "the settings-chain default" },
+} as const;
+
+/** The harness profile a row runs in, and why: a pin names the profile the profile's own base or
+ * the change's selector chose, and an unpinned instance follows the settings default. */
+const harnessOf = (instance: SubagentInstanceDto): { readonly short: string; readonly full: string } => {
+  if (instance.harnessProfileKey === undefined) {
+    if (instance.currentHarnessProfileProblem !== undefined) {
+      return {
+        short: `${instance.harness} · cannot start`,
+        full: `Its next start will be refused: ${instance.currentHarnessProfileProblem}`,
+      };
+    }
+    const current = instance.currentHarnessProfileKey ?? instance.harness;
+    const from = UNPINNED_FROM[instance.currentHarnessProfileFrom ?? "default"];
+    return {
+      short: `${current} · ${from.short}`,
+      full: `${current}: not pinned, so ${from.full} decides the harness profile at each start`,
+    };
+  }
+  const from =
+    instance.harnessProfileFrom === "profile"
+      ? "chosen by its profile"
+      : instance.harnessProfileFrom === "change"
+        ? "chosen by the change's selector"
+        : "pinned at creation";
+  return { short: instance.harnessProfileKey, full: `${instance.harnessProfileKey} (${from})` };
+};
 
 /** The row's dot: interrupted and awaiting a reply are what asks for you; a working subagent is
  * busy rather than fine; a detached one has nothing to say. */
@@ -131,11 +164,11 @@ export function SubagentsCard({
         <div className="item" key={instance.id}>
           <span className="toggle-spacer" />
           <Dot state={dotOf(instance)} />
-          <span className="label" title={instance.profile}>
+          <span className="label" title={`${instance.profile} · ${harnessOf(instance).full}`}>
             {instance.label}
           </span>
-          <span className="detail">
-            {instance.presence} · {instance.activity}
+          <span className="detail" title={harnessOf(instance).full}>
+            {instance.presence} · {instance.activity} · {harnessOf(instance).short}
           </span>
           {instance.interrupted && <span className="badge warn">interrupted</span>}
           {instance.awaitingReply && <span className="badge warn">awaiting reply</span>}

@@ -17,7 +17,7 @@
  * a dev server (`node apps/server/src/server.ts`) carry no marker.
  *
  * The prefix is the whole rule: an entry under the test temp base (`/tmp` on macOS, `tmpdir()`
- * elsewhere — scripts/test-temp.ts) or under `tmpdir()` named `corvi-*` belongs to whoever it
+ * elsewhere — @corvi/test-support/temp) or under `tmpdir()` named `corvi-*` belongs to whoever it
  * names; both bases are swept (testRoots), so leftovers from either are found. Only explicit
  * intent removes paths: `--run=<token>` removes exactly that run's entries, `--all` removes every
  * entry including unnamed ones, and the default leaks rather than guess whose anything is. Do not
@@ -54,14 +54,14 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { readdir, realpath, rm } from "node:fs/promises";
+import { readdir, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sh } from "./sh.ts";
-import { testTempBase } from "./test-temp.ts";
+import { testTempBase } from "@corvi/test-support/temp";
 
 /** The roots a test directory can hide under: the test temp base (`/tmp` on macOS, `tmpdir()`
- * elsewhere — scripts/test-temp.ts, so a host's unix socket fits a `sun_path`) and `tmpdir()`
+ * elsewhere — @corvi/test-support/temp, so a host's unix socket fits a `sun_path`) and `tmpdir()`
  * itself, each as written and as resolved. Both are scanned, so leftovers from before the base
  * changed are still found. On macOS `/var/folders/…` and `/tmp` are symlinks into `/private/…`,
  * and both spellings turn up in command lines depending on who built the path. */
@@ -77,7 +77,7 @@ export const testRoots = async (): Promise<string[]> => {
 const normalize = (path: string): string => path.replace(/\/{2,}/g, "/");
 
 /** Whether a command line belongs to a test run: only the marker every test server carries.
- * Pure and exported, so test/clean.test.ts can pin the shapes this must never confuse: a test's
+ * Pure and exported, so test/server/clean.test.ts can pin the shapes this must never confuse: a test's
  * server, the app's (`electron apps/server/src/server.ts`), and a dev server (`node apps/server/src/server.ts`). */
 export const isTestCommand = (command: string): boolean => command.includes("--corvi-test-run");
 
@@ -106,7 +106,7 @@ export const tokenFromPath = (path: string): string | undefined =>
   new RegExp(`(?:^|[\\\\/])corvi-(${TOKEN})(?=[-/]|$)`).exec(normalize(path))?.[1];
 
 /** The token a pid-file name carries (`corvi-<token>.pid`), for pruning. Pure and exported, so
- * test/clean.test.ts can pin that only this parser reads a pid-file's token (tokenFromPath
+ * test/server/clean.test.ts can pin that only this parser reads a pid-file's token (tokenFromPath
  * requires the token be followed by `-` or `/`, which a `.pid` name is not). */
 export const tokenFromPidFile = (name: string): string | undefined =>
   new RegExp(`^corvi-(${TOKEN})\\.pid$`).exec(name)?.[1];
@@ -184,6 +184,37 @@ const liveToken = (token: string, roots: readonly string[]): boolean => {
     }
   }
   return false;
+};
+
+/** What a dead run still owns: the processes that carry its token (the server by its marker, the
+ * terminal host by the run's path in its socket) and the paths the cleaner attributes to it that
+ * still hold a live host. A lock take-over asks this before it trusts a dead pid. */
+export type RunLeftovers = {
+  readonly processes: readonly { readonly pid: number; readonly command: string }[];
+  readonly paths: readonly string[];
+};
+
+export const leftoversOf = async (token: string): Promise<RunLeftovers> => {
+  const running = (await processes()).filter(
+    (process_) =>
+      (isKillable(process_.command) && tokenOf(process_.command) === token) ||
+      (/(?:^|\/)(?:bun|node)(?: |$).*terminals\/host\/main\.ts/.test(process_.command) &&
+        tokenFromPath(process_.command) === token),
+  );
+  const roots = await testRoots();
+  const unique = [...new Set(await Promise.all(roots.map((root) => realpath(root).catch(() => root))))];
+  const paths: string[] = [];
+  for (const root of unique) {
+    for (const entry of await readdir(root).catch(() => [])) {
+      if (tokenFromPath(entry) !== token && tokenFromPidFile(entry) !== token) continue;
+      const path = join(root, entry);
+      const host = Number(
+        await readFile(join(path, "state", "corvi", "host.sock.pid"), "utf8").catch(() => ""),
+      );
+      if (Number.isInteger(host) && host > 0 && pidAlive(host)) paths.push(path);
+    }
+  }
+  return { processes: running, paths };
 };
 
 /** The only processes this tool is ever allowed to end: the runtimes a test server can be. */

@@ -53,6 +53,14 @@ function stopWatcher(): void {
   Effect.runFork(Fiber.interrupt(fiber));
 }
 
+/** End every open stream and the watcher, for the server's shutdown: the application scope calls
+ * this, so the watch stops looking at the disk and the windows before the process goes, rather
+ * than when it is cut off. */
+export function closeEvents(): void {
+  for (const client of [...clients]) forget(client);
+  stopWatcher();
+}
+
 /** Everything the local stream carries: the watched events, and the `source` envelope a remote
  * workspace's events arrive under. */
 export type BusEvent = EventName | "source" | "availability";

@@ -1,7 +1,7 @@
 /** Publishing the external listener through Tailscale. */
 import { TailscaleStatusSchema, type TailscaleStatusDto } from "@corvi/contracts/tailscale";
 
-import { decode, type RequestOptions, type Send, request } from "./transport.ts";
+import { type RequestOptions, type Send, request } from "./transport.ts";
 
 export interface TailscaleApi {
   /** What the Tailscale CLI is doing, and whether our external port is published. */

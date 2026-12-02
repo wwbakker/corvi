@@ -1,4 +1,4 @@
-import { Effect, Result, Layer, Ref } from "effect";
+import { Effect, Layer, Ref } from "effect";
 import type {
   Change,
   Completion,
@@ -10,9 +10,9 @@ import type { MergeReadiness } from "@corvi/github/client";
 import { cachedReadiness, refreshReadiness, forgetPrs, REPOSITORY_CONCURRENCY } from "@corvi/github/client";
 import type { Cache, GitFacts } from "@corvi/contracts/capabilities";
 import type { Changes } from "../../integrations/api/capabilities.ts";
-import { unsafeToRemove, type Unsafe } from "../../vendors/git.ts";
+import { unsafeToRemove, type Unsafe } from "../checkouts.ts";
 import { changePairs, readChange, readSidecar, writeSidecar } from "./store.ts";
-import { removeHarnessState } from "../../harnesses/server/cleanup.ts";
+import { removeEnvironmentState } from "../../harnesses/server/cleanup.ts";
 import { workspaceOf } from "../../workspace/server/index.ts";
 import { ChangeRepositories } from "@corvi/changes/repositories";
 import { ChangeFormatTooNew, ChangeStoreError } from "@corvi/changes/errors";
@@ -318,12 +318,25 @@ const runCompletion = (
           Effect.gen(function* () {
             yield* finalizeProgress(change.id, ref, errorDetail(error, "the operation failed")).pipe(
               Effect.mapError((error) =>
-                asCorviError(error, { notFound: ["ChangeNotFound"], conflict: ["ChangeFormatTooNew"] }),
+                asCorviError(error, {
+                  notFound: ["ChangeNotFound"],
+                  conflict: [
+                    "InvalidTransition",
+                    "ChangeConflict",
+                    "ChangeFormatTooNew",
+                    "ChangeOperationInProgress",
+                  ],
+                }),
               ),
             );
             return yield* asCorviError(error, {
               notFound: ["ChangeNotFound"],
-              conflict: ["ChangeFormatTooNew"],
+              conflict: [
+                "InvalidTransition",
+                "ChangeConflict",
+                "ChangeFormatTooNew",
+                "ChangeOperationInProgress",
+              ],
             });
           }),
         ),
@@ -338,7 +351,7 @@ const runCompletion = (
         return yield* new InternalError({
           message: "the completed change could not be read back",
         });
-      yield* removeHarnessState(change.id);
+      yield* removeEnvironmentState(change.id);
       const notes = [
         ...(overridden.length > 0 ? [`completed with overrides: ${overridden.join("; ")}`] : []),
         ...outcome.notes,
@@ -361,6 +374,9 @@ const runCompletion = (
     });
   }).pipe(
     Effect.mapError((error) =>
-      asCorviError(error, { notFound: ["ChangeNotFound"], conflict: ["ChangeFormatTooNew"] }),
+      asCorviError(error, {
+        notFound: ["ChangeNotFound"],
+        conflict: ["InvalidTransition", "ChangeConflict", "ChangeFormatTooNew", "ChangeOperationInProgress"],
+      }),
     ),
   );

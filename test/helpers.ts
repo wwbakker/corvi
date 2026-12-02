@@ -2,14 +2,20 @@ import { existsSync, mkdtempSync, readdirSync, statSync, writeFileSync } from "n
 import { createServer } from "node:net";
 import type { AddressInfo } from "node:net";
 import { mkdir, mkdtemp, realpath, writeFile } from "node:fs/promises";
-import { cpus, loadavg } from "node:os";
 import { join } from "node:path";
-import { chromium, webkit, type Browser, type Page } from "playwright";
+import { chromium, type Browser, type Page } from "playwright";
 import { claimRunPidFile, isRunToken } from "../scripts/clean-test.ts";
-import { testTempBase } from "../scripts/test-temp.ts";
-import { Effect, Layer, Result, Schema } from "effect";
+import { testTempBase } from "@corvi/test-support/temp";
+import { budget } from "../scripts/timing.ts";
+import { Effect, Exit, Layer, Result, Schema, Scope } from "effect";
 import { TestClock, TestConsole } from "effect/testing";
 import type { Workspace } from "../apps/server/src/workspace/server/index.ts";
+import {
+  currentRuntimeWith,
+  installRuntime,
+  runtimeCache,
+  type Runtime,
+} from "../apps/server/src/capabilities/runtime.ts";
 import {
   configPath,
   reloadConfigSync,
@@ -21,6 +27,7 @@ import type { Capabilities } from "../apps/server/src/integrations/api/capabilit
 import { setRepos } from "../apps/server/src/change/provisioning.ts";
 import { sh, type ShellResult } from "../apps/server/src/capabilities/shell.ts";
 import { HOST_DIR, hostBuildId } from "../apps/server/src/terminals/host/identity.ts";
+import { env } from "@corvi/configuration/node";
 import { Shell } from "@corvi/shell";
 import { Workspace as WorkspaceTag } from "@corvi/contracts/workspace";
 import {
@@ -31,7 +38,6 @@ import {
 } from "../apps/server/src/integrations/services.ts";
 import type { CliError } from "@corvi/contracts/errors";
 import { toResponse } from "../apps/server/src/capabilities/effect/http.ts";
-import { swr } from "../apps/server/src/capabilities/cache.ts";
 import { workspaceById } from "../apps/server/src/workspace/server/index.ts";
 import type { Change } from "@corvi/changes/record";
 import { cancelChange, changePairs } from "../apps/server/src/change/server/index.ts";
@@ -49,7 +55,7 @@ let announced = false;
  * `bun test test/foo.test.ts` gets one from its pid and the clock. It is written into every temp
  * dir's name and into `<test temp base>/corvi-<token>.pid`, which is what lets
  * scripts/clean-test.ts tell one run's resources from another's, and a live run from a crashed
- * one. The base is `/tmp` on macOS, `tmpdir()` elsewhere (`scripts/test-temp.ts`: the host's unix
+ * one. The base is `/tmp` on macOS, `tmpdir()` elsewhere (`@corvi/test-support/temp`: the host's unix
  * socket must fit a `sun_path`). */
 export const testRun = (): string => {
   const fromEnv = process.env.CORVI_TEST_RUN;
@@ -211,29 +217,23 @@ export const stopRunHost = async (tmp: string): Promise<void> => {
   client?.close();
 };
 
-/** Run `body` with `patch` applied to the one config object every module holds by reference,
- * then put each patched key back exactly as it was — own property restored if the object had
- * one, absent key removed if it did not — even when the body throws, so a failed expectation
- * cannot leak a workspace into the next test. One body at a time: a file's tests run in order,
- * so a test that patches wraps its own body rather than a hook. */
-export const withRuntimeConfig = async <T>(
-  patch: RuntimeConfigPatch,
-  body: () => Promise<T> | T,
-): Promise<T> => {
-  const config = runtimeConfig();
-  const saved = (Object.keys(patch) as (keyof RuntimeConfigPatch)[]).map(
-    (key) => [key, Object.getOwnPropertyDescriptor(config, key)] as const,
-  );
-  Object.assign(config, patch);
+/** Run `body` with a variant of the installed runtime: `overrides` applied, installed in a scope
+ * that closes when the body settles (even when it throws), restoring the runtime that was installed
+ * before — and discarding anything the body set on the variant. */
+export const withRuntime = async <T>(overrides: Partial<Runtime>, body: () => Promise<T> | T): Promise<T> => {
+  const scope = Effect.runSync(Scope.make());
+  Effect.runSync(installRuntime(currentRuntimeWith(overrides)).pipe(Scope.provide(scope)));
   try {
     return await body();
   } finally {
-    for (const [key, descriptor] of saved) {
-      if (descriptor === undefined) delete (config as Record<string, unknown>)[key];
-      else Object.defineProperty(config, key, descriptor);
-    }
+    Effect.runSync(Scope.close(scope, Exit.void));
   }
 };
+
+/** Run `body` with `patch` applied to a fresh runtime config snapshot, then restore the previous
+ * snapshot even when the body throws. */
+export const withRuntimeConfig = <T>(patch: RuntimeConfigPatch, body: () => Promise<T> | T): Promise<T> =>
+  withRuntime({ config: { ...runtimeConfig(), ...patch } }, body);
 
 /** Environment for a spawned test server: the OS picks the port (`CORVI_PORT=0`), and every
  * path is the file's own tmp dir, so parallel workers share nothing — not the changes, the
@@ -260,7 +260,7 @@ export const serverEnv = (
 /** Read a spawned server's stdout until it says where it is listening (`corvi on <url>`,
  * apps/server/src/server.ts), and hand back the URL without its trailing slash. Readiness is the server's
  * own line rather than a poll: a random port picked here once landed on a busy one, and then
- * the test said only "connection refused" (test/node-runtime.test.ts). Rejects if the
+ * the test said only "connection refused" (test/server/node-runtime.test.ts). Rejects if the
  * server exits first, or says nothing within a minute. */
 export const waitForUrl = async (proc: ReturnType<typeof Bun.spawn>, timeoutMs = 60_000): Promise<string> => {
   const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader();
@@ -322,28 +322,10 @@ export const stopTestServer = async (
   await stopRunHost(tmp);
 };
 
-/** How contended the machine is right now, as a multiplier: 1 on an idle box, up to 4 when it is
- * oversubscribed. The suite runs beside whatever else is on the machine — agents, browsers,
- * editors — and a deadline tuned on an idle box is a cascade waiting to happen. The one-minute
- * load is measured against a quarter of the cores, so a machine busy enough to slow a browser
- * test down scales its deadlines. */
-const loadFactor = (): number => {
-  const cores = Math.max(1, cpus().length);
-  const load = loadavg()[0] ?? 0;
-  return Math.min(4, Math.max(1, load / Math.max(1, cores * 0.25)));
-};
-
-/** How long the suite is willing to wait, for a wait deadline or a test timeout alike.
- *
- * Waits are condition-driven throughout — a test never sleeps for a duration it guessed — but a
- * wait still needs a deadline, and that deadline is a claim about the machine's speed. `budget`
- * states each one normally (30s for a wait, 60s for a browser test) and scales them all by how
- * busy the machine is, plus `CORVI_TEST_WAIT_SCALE` for CI to state a factor of its own (`3`
- * triples every deadline and every test timeout) — instead of the tests growing deadlier guesses.
- * The scaling is multiplicative on purpose: a wait's deadline must stay inside its test's timeout,
- * and scaling both together keeps that true whatever the factor. */
-export const budget = (ms: number): number =>
-  Math.round(ms * loadFactor() * (Number(process.env.CORVI_TEST_WAIT_SCALE) || 1));
+/** A deadline scaled for this machine's load, and the settle wait that uses one. They live in
+ * `scripts/timing.ts` because the screenshot walks need them without this module's import-time
+ * side effects; here they stay importable from the one barrel the suite already uses. */
+export { budget, settleLayout } from "../scripts/timing.ts";
 
 /** Poll until a value is what it should be. Waiting is condition-driven throughout: a test
  * never sleeps for a duration it guessed — a shell starting, a strip refreshing and a file
@@ -402,7 +384,7 @@ export const watchPage = (page: Page): Page => {
 
 /** One artifact's file-system stem: the page's path, made safe and recognisable. */
 const artifactStem = (label: string, page: Page): string => {
-  let path = "";
+  let path: string;
   try {
     const url = new URL(page.url());
     path = url.protocol === "http:" || url.protocol === "https:" ? url.pathname : "";
@@ -542,36 +524,6 @@ export const closePages = async (browser: Browser | undefined, label: string): P
   for (const page of pages) await page.close().catch(() => undefined);
 };
 
-/** Wait until the page has stopped laying itself out: fonts are loaded, and the document and the
- * scrollable content keep the same size for a quiet window. A single read after `waitForSelector`
- * can land before a sibling card's first answer or a font's swap, which is what turns a layout
- * assertion into a flaky one. */
-export const settleLayout = async (page: Page, budgetMs = budget(5_000)): Promise<void> => {
-  await page.evaluate(() => document.fonts.ready.then(() => true));
-  await page.waitForFunction(
-    (quietMs: number) => {
-      const state = window as unknown as { __corviSettle?: { key: string; since: number } };
-      const content = document.querySelector<HTMLElement>(".content");
-      const key = [
-        window.innerWidth,
-        window.innerHeight,
-        document.documentElement.scrollWidth,
-        document.documentElement.scrollHeight,
-        content?.scrollWidth ?? -1,
-        content?.scrollHeight ?? -1,
-        content?.clientWidth ?? -1,
-        content?.clientHeight ?? -1,
-      ].join(":");
-      const now = performance.now();
-      const since = state.__corviSettle?.key === key ? state.__corviSettle.since : now;
-      state.__corviSettle = { key, since };
-      return now - since >= quietMs;
-    },
-    budget(300),
-    { polling: "raf", timeout: budgetMs },
-  );
-};
-
 /** The newest mtime among the files under a directory; 0 when there is nothing there. */
 const newestFile = (dir: string): number => {
   let newest = 0;
@@ -594,7 +546,7 @@ const newestFile = (dir: string): number => {
  * (docs/guides/testing.md). This is the tripwire: before a page is driven, a bundle older than
  * the newest source is refused, and the message names the build that fixes it. `bun run test`
  * builds first and cannot trip it. The web directory is a parameter so a fixture can pin the
- * rule (test/webBundle.test.ts). */
+ * rule (test/server/webBundle.test.ts). */
 export const requireFreshWebBundle = (webDir: string = join(import.meta.dir, "..", "apps", "web")): void => {
   const sources = newestFile(join(webDir, "src"));
   const built = newestFile(join(webDir, "dist"));
@@ -618,23 +570,43 @@ export const reservePort = async (): Promise<number> => {
 /** The viewport the page tests drive, and the numbers a layout assertion reads. */
 export const VIEWPORT = { width: 1280, height: 900 } as const;
 
-/** The engine the page tests drive. Chromium is the app's own engine (Electron); `CORVI_ENGINE`
- * runs the same file in WebKit where Playwright's bundle supports it. A missing engine is a skip,
- * not a failure, and a bundle older than the web sources is refused before the browser starts —
- * a page test must not read yesterday's UI. The caller keeps its `let browser: Browser` and this
- * fills it; tests guard on `usable` before using it. */
-export const openEngine = async (assign: (browser: Browser) => void): Promise<boolean> => {
-  const engineName = process.env.CORVI_ENGINE === "webkit" ? "webkit" : "chromium";
-  const engine = engineName === "webkit" ? webkit : chromium;
-  if (!(await Bun.file(engine.executablePath()).exists())) return false;
-  // A stale bundle is a failure, not a skip: the engine is there and the page would be old.
-  requireFreshWebBundle();
+/** Whether the browser is installed on this machine. A missing browser is a skip, not a failure:
+ * the rest of Corvi works without one, so a red suite would only report the machine. */
+export const browserAvailable = async (): Promise<boolean> => {
   try {
-    assign(await engine.launch());
-    return true;
+    return await Bun.file(chromium.executablePath()).exists();
   } catch {
     return false;
   }
+};
+
+/** Whether a run shows the browser window, read from the environment it is given. `CORVI_HEADED`
+ * set to anything opens it — `bun run test:e2e:headed`, and `scripts/shot.ts`, which reads the same
+ * name the same way. Headless otherwise, because CI has no display and that is the run the suite is
+ * judged in. Pure and exported so a unit test can pin the switch without starting a browser. */
+export const headlessFor = (environ: Readonly<Record<string, string | undefined>>): boolean =>
+  !environ[env("HEADED")];
+
+/** The browser a page test drives: Chromium, because the app's window is Electron and Electron is
+ * Chromium. The flags keep a window that other windows cover compositing, so a watched run shows
+ * the page the test reads rather than a frame from whenever it last painted. */
+export const launchBrowser = (): Promise<Browser> =>
+  chromium.launch({
+    headless: headlessFor(process.env),
+    args: ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"],
+  });
+
+/** Fill the caller's `let browser: Browser` with the browser a page test drives, and say whether
+ * there was one to fill it with. A browser that is not installed is a skip: the rest of Corvi works
+ * without one, so a red suite would only report the machine. One that is installed and cannot start
+ * is a failure — that is a broken install or a headed run with no display, and it must say so rather
+ * than skip. A bundle older than the web sources is refused before the browser starts: a page test
+ * must not read yesterday's UI. Tests guard on `usable` before using the browser. */
+export const openBrowser = async (assign: (browser: Browser) => void): Promise<boolean> => {
+  if (!(await browserAvailable())) return false;
+  requireFreshWebBundle();
+  assign(await launchBrowser());
+  return true;
 };
 
 /** Run `body` on a fresh page at the shared viewport, closing it whatever happens. A page that is
@@ -718,7 +690,7 @@ export class TestError extends Schema.TaggedError<TestError>()("TestError", {
 export { forgetRateLimit } from "@corvi/github/rate-limit";
 
 /** A command a fake Shell was asked to run, in the order it was asked. */
-export type ShellCall = { cmd: readonly string[]; cwd?: string };
+export type ShellCall = { cmd: readonly string[]; cwd?: string; timeoutSeconds?: number };
 
 /** A scripted Shell. `responses` maps a command line (`cmd.join(" ")`) to what it answers: a
  * string is stdout with exit 0, and an object may set `code`, `stdout` and `stderr`. The function
@@ -729,7 +701,7 @@ export type FakeShell = {
   calls: ShellCall[];
   run: (
     cmd: readonly string[],
-    opts?: { cwd?: string },
+    opts?: { cwd?: string; timeoutSeconds?: number },
   ) => Effect.Effect<ShellResult, CliError, WorkspaceTag>;
 };
 
@@ -768,7 +740,12 @@ export const fakeShell = (
   return {
     calls,
     run: (cmd, opts) => {
-      calls.push({ cmd: [...cmd], cwd: opts?.cwd });
+      calls.push({
+        cmd: [...cmd],
+        cwd: opts?.cwd,
+        // Kept out of the record unless the caller named one, so a call's shape stays comparable.
+        ...(opts?.timeoutSeconds === undefined ? {} : { timeoutSeconds: opts.timeoutSeconds }),
+      });
       return Effect.succeed(answer(cmd));
     },
   };
@@ -923,7 +900,7 @@ export const runSh = (cmd: readonly string[], cwd?: string): Promise<ShellResult
 /** The stale-while-revalidate cache, around a test's Promise-shaped work. */
 export const runSwr = <T>(key: string, ttl: number, work: () => Promise<T>): Promise<T> =>
   runEffect(
-    swr(
+    runtimeCache().swr(
       key,
       ttl,
       Effect.tryPromise<T, TestError>({
@@ -934,7 +911,7 @@ export const runSwr = <T>(key: string, ttl: number, work: () => Promise<T>): Pro
   );
 
 /** Editing a change's repositories, in the duck the tests read: the Effect API answers in a
- * tagged union (apps/server/src/vendors/git.ts), and the tests read `{ change }` / `{ needsForce }`. */
+ * tagged union (`apps/server/src/change/provisioning.ts`), and the tests read `{ change }` / `{ needsForce }`. */
 export const runSetRepos = async (
   ...args: Parameters<typeof setRepos>
 ): Promise<{ change: import("@corvi/changes/record").Change } | { needsForce: string[] }> => {

@@ -1,0 +1,145 @@
+/** Terminals, wizard steps, pages, and directory browser wire schemas. */
+import { Schema } from "effect";
+
+// --- Terminals, wizard steps, pages, and the directory browser -------------------------------------
+
+export const TerminalWindowSchema = Schema.Struct({
+  index: Schema.Number,
+  id: Schema.String,
+  label: Schema.String,
+  /** The name you gave the window, when you gave one; `label` is what is shown. */
+  title: Schema.optional(Schema.String),
+  detail: Schema.String,
+  icon: Schema.optional(Schema.String),
+  state: Schema.optional(Schema.Literals(["ok", "idle"])),
+  attention: Schema.Boolean,
+  note: Schema.optional(Schema.String),
+  active: Schema.Boolean,
+  activity: Schema.Boolean,
+  /** The window's pane session ids, in order; each is a host session the page can attach to. */
+  panes: Schema.Array(Schema.String),
+  /** The focused pane's session id. */
+  activePane: Schema.String,
+  /** The harness profile key this window's environment belongs to, when it has one. */
+  harness: Schema.optional(Schema.String),
+  /** The full directory the active pane's shell is in now. */
+  cwd: Schema.optional(Schema.String),
+  /** Where that directory is as the page shows it: change-relative inside the change, absolute
+   * outside it. */
+  where: Schema.optional(Schema.String),
+});
+export type TerminalWindowDto = typeof TerminalWindowSchema.Type;
+
+/** Every change's windows, keyed by change id: one read for the navigation's terminals. */
+export const TerminalsResponseSchema = Schema.Record(
+  Schema.String,
+  Schema.mutableKey(Schema.mutable(Schema.Array(TerminalWindowSchema))),
+);
+export type TerminalsResponseDto = typeof TerminalsResponseSchema.Type;
+
+export const UrlSchema = Schema.Struct({ url: Schema.String });
+export type UrlDto = typeof UrlSchema.Type;
+
+/** A file dropped or pasted into a terminal, as the server stored it: the absolute path on the
+ * machine the change's ptys run on, which is what the page pastes into the terminal. */
+export const TerminalAttachmentSchema = Schema.Struct({ path: Schema.String });
+export type TerminalAttachmentDto = typeof TerminalAttachmentSchema.Type;
+
+/** The identity a terminal host records when it starts, and what this server asks for: provenance
+ * (checkout, build) and the one compatibility fact (protocol). */
+export const HostIdentitySchema = Schema.Struct({
+  checkout: Schema.String,
+  buildId: Schema.String,
+  protocol: Schema.Number,
+});
+export type HostIdentityDto = typeof HostIdentitySchema.Type;
+
+/** One way a running host is not the one this server would have started. `theirs` is what the host
+ * recorded and `ours` what this server asks for; a protocol reads as its number. */
+export const HostMismatchSchema = Schema.Struct({
+  kind: Schema.Literals(["checkout", "build", "protocol"]),
+  theirs: Schema.Union([Schema.String, Schema.Number]),
+  ours: Schema.Union([Schema.String, Schema.Number]),
+});
+export type HostMismatchDto = typeof HostMismatchSchema.Type;
+
+/** The terminal host as this server sees it. `sessions` is present only while the host is not
+ * ours — the counts are what a restart would end. */
+export const HostStatusSchema = Schema.Struct({
+  running: Schema.Boolean,
+  identity: Schema.NullOr(HostIdentitySchema),
+  stale: Schema.Array(HostMismatchSchema),
+  sessions: Schema.optional(Schema.Struct({ live: Schema.Number, working: Schema.Number })),
+});
+export type HostStatusDto = typeof HostStatusSchema.Type;
+
+/** An agent status for one host session, set by the CLI/HTTP reporter transport. The session and
+ * its incarnation come from the pty environment (`CORVI_SESSION_ID`/`CORVI_SESSION_INCARNATION`). */
+export const TerminalStatusSchema = Schema.Struct({
+  sessionId: Schema.String,
+  incarnation: Schema.Number,
+  status: Schema.Literals(["working", "waiting", "clear"]),
+  name: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(120)))),
+  sessionName: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(120)))),
+  message: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(400)))),
+});
+export type TerminalStatusDto = typeof TerminalStatusSchema.Type;
+
+export const TerminalStatusResponseSchema = Schema.Struct({ ok: Schema.Boolean });
+export type TerminalStatusResponseDto = typeof TerminalStatusResponseSchema.Type;
+
+export const WizardStepInfoSchema = Schema.Struct({
+  id: Schema.String,
+  extension: Schema.String,
+  title: Schema.String,
+  phase: Schema.Literals(["issue", "repos"]),
+});
+export type WizardStepInfoDto = typeof WizardStepInfoSchema.Type;
+
+export const WizardResponseSchema = Schema.Struct({
+  steps: Schema.mutable(Schema.Array(WizardStepInfoSchema)),
+  /** The plan template in effect for the asked workspace: the wizard's plan editor opens on
+   * it. Literal Markdown; the empty string means "start empty". */
+  planTemplate: Schema.String,
+});
+export type WizardResponseDto = typeof WizardResponseSchema.Type;
+
+export const PageInfoSchema = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  extension: Schema.String,
+});
+export type PageInfoDto = typeof PageInfoSchema.Type;
+
+export const PagesResponseSchema = Schema.Struct({
+  pages: Schema.mutable(Schema.Array(PageInfoSchema)),
+});
+export type PagesResponseDto = typeof PagesResponseSchema.Type;
+
+/** One directory in the repository browser. */
+export const DirectoryEntrySchema = Schema.Struct({
+  path: Schema.String,
+  name: Schema.String,
+  isRepo: Schema.Boolean,
+});
+export type DirectoryEntryDto = typeof DirectoryEntrySchema.Type;
+
+export const DirectoryListingSchema = Schema.Struct({
+  path: Schema.String,
+  entries: Schema.mutable(Schema.Array(DirectoryEntrySchema)),
+});
+export type DirectoryListingDto = typeof DirectoryListingSchema.Type;
+
+/** The query a listing request may name: an explicit path, a context's start directory, and
+ * whether dot-directories are wanted. */
+export type DirectoryListingSpec = {
+  readonly path?: string;
+  readonly workspace?: string;
+  readonly hidden?: boolean;
+};
+
+export const BranchesSchema = Schema.Struct({
+  branches: Schema.mutable(Schema.Array(Schema.String)),
+  default: Schema.optional(Schema.String),
+});
+export type BranchesDto = typeof BranchesSchema.Type;

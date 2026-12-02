@@ -18,7 +18,6 @@ import {
   writeChangeAt,
   writeSidecar,
 } from "../change/server/index.ts";
-import { ChangeId } from "@corvi/contracts/changes";
 import {
   ChangeStateSchema,
   CreateChangeBodySchema,
@@ -46,9 +45,8 @@ import { isFinished } from "@corvi/changes/record";
 import type { Change } from "@corvi/changes/record";
 import type { Changes } from "../integrations/api/capabilities.ts";
 import { announce } from "../capabilities/bus.ts";
-import { repoStates } from "../vendors/git.ts";
+import { repoStates } from "./checkouts.ts";
 import { guard } from "../capabilities/web.ts";
-import { workspaceOf } from "../workspace/server/index.ts";
 import { bodyAs, json, withChange } from "../capabilities/web.ts";
 import { provisionRepositories, setRepos } from "./provisioning.ts";
 import { assignTicketOnCreate, finishTicket, startTicket } from "./tickets.ts";
@@ -93,8 +91,8 @@ const PatchBody = Schema.Struct({
   state: Schema.optional(ChangeStateSchema),
   title: Schema.optional(Schema.String),
   // The harness selectors: absent leaves the choice alone, null is "Default" (store nothing).
-  userHarness: Schema.optional(Schema.NullOr(Schema.String)),
-  subagentHarness: Schema.optional(Schema.NullOr(Schema.String)),
+  userHarnessProfile: Schema.optional(Schema.NullOr(Schema.String)),
+  subagentHarnessProfile: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
 export const changeRoutes = guard({
@@ -282,8 +280,11 @@ export const changeRoutes = guard({
     // Whether it could be completed, for the menu item. A readiness check that cannot be made
     // — no GitHub remote, `gh` not logged in — is a reason it is not ready rather than a failed
     // request: swallowing the error would leave the tooltip with nothing to say, the least
-    // useful of the three possible outcomes. The client polls this and the click path makes the
-    // same live check; that one forgets the cached reads and fetches first, this one does not.
+    // useful of the three possible outcomes. The client polls this; the click path checks again,
+    // fresh, through the lifecycle workflow (`ChangeLifecycle.assessCompletion`). The two are
+    // still separate implementations of the same rules and can disagree — the workflow, for one,
+    // assesses removal safety only for new worktrees, this read for every checkout — so the
+    // dialog's answer, not this one, is what decides.
     GET: (req) =>
       withChange(req.params.id, (c) =>
         Effect.catch(Effect.map(completionOf(c), json), (e) =>
@@ -319,23 +320,26 @@ export const patchChange = (
   body: {
     state?: string;
     title?: string;
-    userHarness?: string | null;
-    subagentHarness?: string | null;
+    userHarnessProfile?: string | null;
+    subagentHarnessProfile?: string | null;
   },
 ): Effect.Effect<Change, CorviError> =>
   Effect.gen(function* () {
     // Naming the phase the change is already in is a no-op, and so is an empty body: either would
     // otherwise bump the revision and let the stamp below run for nothing.
     const stateChanges = body.state !== undefined && body.state !== (observed.state ?? "Implementation");
-    const harnessChanges = body.userHarness !== undefined || body.subagentHarness !== undefined;
-    if (!stateChanges && body.title === undefined && !harnessChanges) return observed;
+    const harnessProfileChanges =
+      body.userHarnessProfile !== undefined || body.subagentHarnessProfile !== undefined;
+    if (!stateChanges && body.title === undefined && !harnessProfileChanges) return observed;
     const updated = yield* Effect.try({
       try: () =>
         applyPatch(observed, {
           ...(stateChanges ? { state: body.state } : {}),
           ...(body.title === undefined ? {} : { title: body.title }),
-          ...(body.userHarness === undefined ? {} : { userHarness: body.userHarness }),
-          ...(body.subagentHarness === undefined ? {} : { subagentHarness: body.subagentHarness }),
+          ...(body.userHarnessProfile === undefined ? {} : { userHarnessProfile: body.userHarnessProfile }),
+          ...(body.subagentHarnessProfile === undefined
+            ? {}
+            : { subagentHarnessProfile: body.subagentHarnessProfile }),
         }),
       catch: changeError,
     });

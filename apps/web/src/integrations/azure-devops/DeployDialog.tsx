@@ -1,12 +1,17 @@
 import { type JSX, useCallback, useEffect, useRef, useState } from "react";
 import { Schema } from "effect";
-import { useWorkspaceWireClient } from "../../app-root/sources.ts";
+import { useWorkspaceWireClient } from "../../app-root/sources/sources.ts";
 import { moment } from "../../app-root/moment.ts";
-import { Progress } from "../../app-root/Progress.tsx";
+import { Progress } from "../../app-root/ui/Progress.tsx";
 import { aborted } from "../../app-root/api.ts";
-import { BuildableSchema, type Buildable } from "@corvi/contracts/integrations/azure-devops";
+import {
+  BranchesResponseSchema,
+  BuildableSchema,
+  type BranchesResponse,
+  type Buildable,
+} from "@corvi/contracts/integrations/azure-devops";
 
-export type { Buildable };
+export type { BranchesResponse, Buildable };
 
 const buildablesSchema = Schema.mutable(Schema.Array(BuildableSchema));
 
@@ -25,6 +30,10 @@ const buildablesSchema = Schema.mutable(Schema.Array(BuildableSchema));
  * While a build is still running it keeps reading — the version appears on the tick that sees the
  * build finish — and stops as soon as nothing is running. A tick replaces the rows and nothing
  * else: the list updates in place under your pointer, and what you had picked stays picked.
+ *
+ * The pipeline's own version — the branch its definition is read from — is optional and inert: it
+ * reads `default branch` and only a **Change** click fetches the branches. The default is what you
+ * want almost always, and the list costs two CLI calls.
  */
 export function DeployDialog({
   workspace,
@@ -52,9 +61,15 @@ export function DeployDialog({
   const [environment, setEnvironment] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // "" is the pipeline's own default branch, i.e. no `--branch` on the run at all.
+  const [pipelineBranch, setPipelineBranch] = useState<string>("");
+  // null until the Change click asks: the list is not worth reading for a field nobody opened.
+  const [branches, setBranches] = useState<BranchesResponse | null>(null);
+  const [listing, setListing] = useState(false);
   // The versions read in flight, so a newer one — or closing the dialog — can cancel it. An answer
   // to a question nobody is asking any more must not replace the rows on screen.
   const reading = useRef<AbortController | null>(null);
+  const listingBranches = useRef<AbortController | null>(null);
 
   /** What this service built, and where each version already is. `live` asks the server for that
    * answer now rather than the one it cached: the open is a decision, and a tick exists to see a
@@ -94,6 +109,36 @@ export function DeployDialog({
     [service, wire, workspace],
   );
 
+  /** The branches this pipeline's definition can be run from, read on the Change click. A failure
+   * is kept beside the answer, not in the dialog's error banner: the field still works as a typed
+   * one, and a list that could not be read is not the deploy's failure. */
+  const loadBranches = useCallback((): void => {
+    if (!service || listing) return;
+    listingBranches.current?.abort();
+    const ac = new AbortController();
+    listingBranches.current = ac;
+    const query = new URLSearchParams(workspace ? { workspace } : {});
+    setListing(true);
+    wire
+      .request(
+        "GET",
+        `/ext/azure-devops/services/${encodeURIComponent(service)}/pipeline-branches?${query}`,
+        BranchesResponseSchema,
+        { signal: ac.signal },
+      )
+      .then((found) => {
+        if (ac.signal.aborted) return;
+        setBranches(found);
+      })
+      .catch((e: Error) => {
+        if (aborted(e) || ac.signal.aborted) return;
+        setBranches({ branches: [], error: e.message });
+      })
+      .finally(() => {
+        if (!ac.signal.aborted) setListing(false);
+      });
+  }, [service, wire, workspace, listing]);
+
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
@@ -105,12 +150,18 @@ export function DeployDialog({
     setVersions(null);
     setVersion(preset?.version ?? "");
     setEnvironment(preset?.environment ?? environments[0] ?? "");
+    // Every open starts on the default branch: it is right almost always, and a remembered
+    // non-default one is how a release starts from the wrong YAML.
+    setPipelineBranch("");
+    setBranches(null);
     // Read at the moment it opens, not from the row: a row is up to half a minute old, and this
     // is the decision, not the display.
     void read(true);
     return () => {
       reading.current?.abort();
       reading.current = null;
+      listingBranches.current?.abort();
+      listingBranches.current = null;
     };
     // `preset` and `environments` are deliberately absent: both are fixed for one open, and the
     // parent rebuilds them on every render, so depending on them would re-read and reset the
@@ -158,15 +209,16 @@ export function DeployDialog({
     if (!service) return;
     setBusy(true);
     setError(null);
+    const from = pipelineBranch.trim();
     wire
       .request(
         "POST",
         `/ext/azure-devops/services/${encodeURIComponent(service)}/deploy${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ""}`,
         Schema.Struct({ runId: Schema.Number }),
-        { body: { version, environment } },
+        { body: { version, environment, ...(from ? { branch: from } : {}) } },
       )
       .then(() => {
-        onStarted(`deploying ${version} to ${environment}`);
+        onStarted(`deploying ${version} to ${environment}${from ? ` from ${from}` : ""}`);
         onClose();
       })
       .catch((e: Error) => setError(e.message))
@@ -238,7 +290,57 @@ export function DeployDialog({
 
       {blocked && <p className="hint warn">{blocked}: deploy it there first.</p>}
 
+      {/* Where the pipeline's definition is read from. Inert until Change is pressed: the default
+          branch is what you want almost always, and the list is two CLI calls. The build rows above
+          already say `branch` — this control is named for what it chooses, not for the git word.
+          Not a `<label>`: it holds a button and a select, and a wrapping label would name both of
+          them after the whole field. */}
+      <div className="pipeline-version">
+        <span className="title">Pipeline version</span>
+        {branches !== null && branches.branches.length > 0 ? (
+          <select
+            aria-label="pipeline version"
+            value={pipelineBranch}
+            onChange={(event) => setPipelineBranch(event.target.value)}
+          >
+            <option value="">
+              default branch{branches.default === undefined ? "" : ` (${branches.default})`}
+            </option>
+            {branches.branches.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        ) : branches !== null ? (
+          // The list could not be read, which is a repository this `gh` cannot see rather than a
+          // reason to lose the field: the branch it would have offered can be typed.
+          <input
+            aria-label="pipeline version"
+            value={pipelineBranch}
+            placeholder="branch the pipeline is read from"
+            onChange={(event) => setPipelineBranch(event.target.value)}
+          />
+        ) : (
+          <div className="row">
+            {/* Nothing to show but the answer the run gets when the field is left alone: the
+                pipeline's own branch, which is not worth a CLI call to name. */}
+            <span className="current">default branch</span>
+            <button type="button" disabled={listing} onClick={loadBranches}>
+              {listing ? "reading…" : "Change"}
+            </button>
+          </div>
+        )}
+        <small className="hint">
+          {branches?.error ??
+            (listing
+              ? "reading the branches of the repository the pipeline is defined in…"
+              : "the branch the pipeline definition is read from; the default is its own.")}
+        </small>
+      </div>
+
       <div className="dialog-actions">
+        {pipelineBranch.trim() && <span className="from">from {pipelineBranch.trim()}</span>}
         <button onClick={onClose}>Cancel</button>
         <button
           className={last ? "danger" : "create"}

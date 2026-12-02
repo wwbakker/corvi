@@ -18,21 +18,12 @@
  */
 import { Effect, Result, Semaphore } from "effect";
 
-import { describeHarnessError } from "@corvi/agents/harness-discovery";
-import { harnessFieldsOfProfile } from "@corvi/agents/profile";
+import { describeHarnessProfileError } from "@corvi/agents/harness-profile-discovery";
+import { harnessProfileFieldsOf } from "@corvi/agents/subagent-profile";
 import { launchOf } from "@corvi/agents/harness";
-import {
-  awaitDecisionOf,
-  latestInboundNumber,
-  replyForTurn,
-  viewOf,
-  type SubagentMessage,
-  type SubagentRecord,
-  type SubagentWithMessages,
-} from "@corvi/agents/instance";
+import { viewOf, type SubagentRecord, type SubagentWithMessages } from "@corvi/agents/instance";
 import {
   appendMessageAndPatch,
-  claimInbound,
   createInstance,
   findCreatedByKey,
   instanceDir,
@@ -42,16 +33,9 @@ import {
   mutateRecord,
   removeInstance,
   SubagentStoreError,
-  writeRecord,
   withCreateLock,
 } from "@corvi/agents/node";
-import type {
-  SubagentAwaitOutcomeDto,
-  SubagentCreateRequestDto,
-  SubagentInstanceDto,
-  SubagentNextResponseDto,
-  SubagentAwaitResponseDto,
-} from "@corvi/contracts/subagents";
+import type { SubagentCreateRequestDto, SubagentInstanceDto } from "@corvi/contracts/subagents";
 import { BadRequestError, ConflictError, NotFoundError } from "@corvi/contracts/errors";
 import type { CommandFailure } from "@corvi/terminals/model";
 import { announce } from "../../capabilities/bus.ts";
@@ -64,22 +48,19 @@ import {
   type LiveSubagent,
 } from "../../terminals/server/index.ts";
 import type { Change } from "@corvi/changes/record";
-import { resolveProfileFor } from "./run.ts";
+import { profileOfferedIn, resolveProfileFor } from "./run.ts";
 import {
-  harnessDefaultsFor,
-  harnessDiscoveryFor,
-  resolveSubagentHarness,
-  subagentHarnessLaunch,
+  harnessProfileDiscoveryFor,
+  resolveSubagentHarnessProfile,
+  subagentHarnessProfileDecisions,
+  subagentHarnessProfileLaunch,
+  subagentHarnessOf,
   withWarningsLine,
 } from "../../harnesses/server/index.ts";
 import { renderSubagentBody } from "./prompt.ts";
-import { notify, subscribe } from "./waiters.ts";
+import { notify } from "./waiters.ts";
 
-/** How long an `await`/`next` parks before answering "nothing yet" — the check-in horizon for
- * `await`. The caller re-issues. Read per call, so a test can shorten it. */
-const longPollMs = (): number => Number(process.env.CORVI_SUBAGENT_POLL_MS) || 300_000;
-
-const now = (): string => new Date().toISOString();
+export const now = (): string => new Date().toISOString();
 
 /** One open per subagent at a time: two concurrent opens would otherwise both see "not live" and
  * launch two host sessions for one id. An in-process lock is enough, since the server is the only
@@ -94,30 +75,50 @@ const openLock = (key: string): Semaphore.Semaphore => {
   return lock;
 };
 
-type Live = LiveSubagent;
+export type Live = LiveSubagent;
 
 /** The live subagent host sessions of a change, keyed by subagent id. A host that is not running
  * is an empty map: presence is best-effort, never a request failure. */
-const liveBySubagent = (changeId: string): Effect.Effect<Map<string, Live>> =>
+export const liveBySubagent = (changeId: string): Effect.Effect<Map<string, Live>> =>
   liveSubagents(changeId).pipe(Effect.catch(() => Effect.succeed(new Map<string, Live>())));
 
 /** The `viewOf` input for a live entry (or its absence): one projection, so `toDto` and
  * `awaitReady` cannot disagree about presence or the reporter's status. */
-const viewInputOf = (
+export const viewInputOf = (
   live: Live | undefined,
 ): { readonly attached: boolean; readonly agentStatus?: "working" | "waiting" } => ({
   attached: live !== undefined,
   agentStatus: live?.agentStatus,
 });
 
-const toDto = (record: SubagentWithMessages, live: Live | undefined): SubagentInstanceDto => {
+/** What an unpinned record's next start runs in, for the views (`currentHarnessProfiles`). */
+export type CurrentHarnessProfile =
+  | {
+      readonly key: string;
+      readonly from: "profile" | "change" | "default";
+    }
+  | { readonly problem: string };
+
+/** `current` is what an unpinned record's next start runs in; a read that does not show it (the
+ * power monitor's) leaves it out. */
+export const toDto = (
+  record: SubagentWithMessages,
+  live: Live | undefined,
+  current?: CurrentHarnessProfile,
+): SubagentInstanceDto => {
   const view = viewOf(record, viewInputOf(live), record.messages);
   return {
     id: record.id,
     changeId: record.changeId,
     profile: record.profile,
     label: record.label,
-    ...(record.harnessKey === undefined ? {} : { harnessKey: record.harnessKey }),
+    ...(record.harnessProfileKey === undefined ? {} : { harnessProfileKey: record.harnessProfileKey }),
+    ...(record.harnessProfileFrom === undefined ? {} : { harnessProfileFrom: record.harnessProfileFrom }),
+    ...(record.harnessProfileKey !== undefined || current === undefined
+      ? {}
+      : "problem" in current
+        ? { currentHarnessProfileProblem: current.problem }
+        : { currentHarnessProfileKey: current.key, currentHarnessProfileFrom: current.from }),
     harness: record.harness,
     ...(record.model === undefined ? {} : { model: record.model }),
     ...(record.effort === undefined ? {} : { effort: record.effort }),
@@ -138,29 +139,65 @@ const toDto = (record: SubagentWithMessages, live: Live | undefined): SubagentIn
   };
 };
 
-const notFound = (id: string): NotFoundError => new NotFoundError({ message: `no such subagent: ${id}` });
+export const notFound = (id: string): NotFoundError =>
+  new NotFoundError({ message: `no such subagent: ${id}` });
 
-const requireInstance = (change: Change, id: string): Effect.Effect<SubagentWithMessages, NotFoundError> =>
+export const requireInstance = (
+  change: Change,
+  id: string,
+): Effect.Effect<SubagentWithMessages, NotFoundError> =>
   Effect.flatMap(readInstance(changeDir(change), id), (record) =>
     record === null ? Effect.fail(notFound(id)) : Effect.succeed(record),
   );
 
-/** The DTO for one instance, freshly read with its live window. */
-export const refreshSubagent = (
+/** What each unpinned record's next start runs in, by record id: the decision a start makes,
+ * including its refusal of a program that cannot be a subagent, so the page and the CLI name what
+ * the start will do — or why it will not. A pinned record has no entry. */
+const currentHarnessProfiles = (
   change: Change,
-  id: string,
-): Effect.Effect<SubagentInstanceDto, NotFoundError> =>
+  records: readonly SubagentRecord[],
+): Effect.Effect<ReadonlyMap<string, CurrentHarnessProfile>> =>
+  Effect.gen(function* () {
+    const unpinned = records.filter((record) => record.harnessProfileKey === undefined);
+    if (unpinned.length === 0) return new Map<string, CurrentHarnessProfile>();
+    const outcomes = yield* subagentHarnessProfileDecisions(change, unpinned);
+    return new Map(
+      outcomes.map(({ record, decision }): [string, CurrentHarnessProfile] => {
+        if (Result.isFailure(decision)) {
+          return [record.id, { problem: describeHarnessProfileError(decision.failure) }];
+        }
+        const refused = subagentHarnessOf(decision.success.resolved);
+        return Result.isFailure(refused)
+          ? [record.id, { problem: refused.failure }]
+          : [record.id, { key: decision.success.resolved.key, from: decision.success.source }];
+      }),
+    );
+  });
+
+/** The DTO for one record, with what its next start runs in. */
+const viewDto = (
+  change: Change,
+  record: SubagentWithMessages,
+  live: Live | undefined,
+): Effect.Effect<SubagentInstanceDto> =>
+  Effect.map(currentHarnessProfiles(change, [record]), (current) =>
+    toDto(record, live, current.get(record.id)),
+  );
+
+/** The DTO for one instance, freshly read with its live window. */
+const refreshSubagent = (change: Change, id: string): Effect.Effect<SubagentInstanceDto, NotFoundError> =>
   Effect.gen(function* () {
     const record = yield* requireInstance(change, id);
     const live = (yield* liveBySubagent(change.id)).get(id);
-    return toDto(record, live);
+    return yield* viewDto(change, record, live);
   });
 
 export const listSubagents = (change: Change): Effect.Effect<readonly SubagentInstanceDto[]> =>
   Effect.gen(function* () {
     const records = yield* listInstances(changeDir(change));
     const live = yield* liveBySubagent(change.id);
-    return records.map((record) => toDto(record, live.get(record.id)));
+    const current = yield* currentHarnessProfiles(change, records);
+    return records.map((record) => toDto(record, live.get(record.id), current.get(record.id)));
   });
 
 /** The subagent views, read strictly for the power monitor: an unreadable store or host is a
@@ -205,9 +242,9 @@ export type SubagentLauncher = (
   record: SubagentRecord,
 ) => Effect.Effect<string, BadRequestError>;
 
-/** The argv and working directory a subagent's host window runs: the harness pinned to the
- * subagent id (`--session-id`/`--session`), in the subagent's own directory. Pure, so the resume
- * contract a reopen depends on is testable without a harness. */
+/** The argv and working directory a subagent's host window runs: the program's session pinned to
+ * the subagent id (`--session-id`/`--session`), in the subagent's own directory. Pure, so the
+ * resume contract a reopen depends on is testable without a session. */
 export const subagentLaunch = (
   changeDirPath: string,
   record: SubagentRecord,
@@ -222,16 +259,16 @@ export const subagentLaunch = (
   return { cwd: instanceDir(changeDirPath, record.id), command: [launch.command, ...launch.args] };
 };
 
-/** The launcher a real subagent gets: its own host session, running the harness pinned to the
- * subagent id. Reopening the same id runs the same argv in the same directory, which is what
- * resumes the harness's own session. */
+/** The launcher a real subagent gets: its own host session, running the program in the harness
+ * profile pinned to the subagent. Reopening the same id runs the same argv in the same directory,
+ * which is what resumes the program's own session. */
 const startWindow: SubagentLauncher = (change, record) =>
   Effect.gen(function* () {
     const changeDirPath = changeDir(change);
     const { cwd, command } = subagentLaunch(changeDirPath, record);
-    // The subagent's own generated environment (its pinned harness plus the profile's overlay);
+    // The subagent's own generated environment (its harness profile plus the profile's overlay);
     // a warning is printed before pi starts, so the pane does not look broken without a reason.
-    const harness = yield* subagentHarnessLaunch(change, record);
+    const harness = yield* subagentHarnessProfileLaunch(change, record);
     const window = yield* newSubagentWindow(change.id, {
       changeDir: changeDirPath,
       cwd,
@@ -244,7 +281,7 @@ const startWindow: SubagentLauncher = (change, record) =>
     return window;
   });
 
-const opened = (change: Change, id: string, window: string): Effect.Effect<void, BadRequestError> =>
+export const opened = (change: Change, id: string, window: string): Effect.Effect<void, BadRequestError> =>
   mutateRecord(changeDir(change), id, (record) => ({
     write: true,
     record: { ...record, window, log: [...record.log, { kind: "opened", at: now() }] },
@@ -270,22 +307,33 @@ export const createSubagent = (
       const existing = yield* findCreatedByKey(changeDir(change), key).pipe(
         Effect.mapError((error) => new BadRequestError({ message: error.message })),
       );
-      if (existing) return toDto(existing, undefined);
+      if (existing) return yield* viewDto(change, existing, undefined);
     }
     const profile = yield* resolveProfileFor(change, input.profile);
     if (!profile) {
       return yield* new BadRequestError({ message: `no such profile: ${input.profile}` });
     }
-    const discovery = yield* harnessDiscoveryFor(change);
-    const resolved = resolveSubagentHarness(discovery, {
-      ...(profile.profile.harness === undefined ? {} : { profileHarness: profile.profile.harness }),
-      ...(change.subagentHarness === undefined ? {} : { changeKey: change.subagentHarness }),
-      defaultKey: harnessDefaultsFor(change).subagents,
-      overlay: harnessFieldsOfProfile(profile.profile),
-    });
-    if (Result.isFailure(resolved)) {
-      return yield* new BadRequestError({ message: describeHarnessError(resolved.failure) });
+    if (!profileOfferedIn(change, profile)) {
+      return yield* new BadRequestError({
+        message: `"${profile.profile.label}" is not offered in ${change.state ?? "Implementation"}`,
+      });
     }
+    const discovery = yield* harnessProfileDiscoveryFor(change);
+    const decision = resolveSubagentHarnessProfile({
+      change,
+      discovery,
+      profile: profile.profile,
+      overlay: harnessProfileFieldsOf(profile.profile),
+    });
+    if (Result.isFailure(decision)) {
+      return yield* new BadRequestError({ message: describeHarnessProfileError(decision.failure) });
+    }
+    const resolvedHarnessProfile = decision.success.resolved;
+    const subagentHarness = subagentHarnessOf(resolvedHarnessProfile);
+    if (Result.isFailure(subagentHarness)) {
+      return yield* new BadRequestError({ message: subagentHarness.failure });
+    }
+    const harness = subagentHarness.success;
     const from = input.from ?? "orchestrator";
     const dir = changeDir(change);
     return yield* withCreateLock(
@@ -297,13 +345,21 @@ export const createSubagent = (
           changeId: change.id,
           profile: profile.key,
           label: profile.profile.label,
-          harnessKey: resolved.success.key,
-          harness: resolved.success.agent,
-          // The model the harness resolves to is pinned too: opencode takes only a model from its
-          // harness, and a later harness edit must not silently change an existing subagent.
-          ...((profile.profile.model ?? resolved.success.fields.model) === undefined
+          // Pin only what was chosen: a profile's own base or the change's selector. A default
+          // resolved from the settings chain is not pinned, so a later settings change reaches
+          // this subagent on its next start.
+          ...(decision.success.source === "default"
             ? {}
-            : { model: profile.profile.model ?? resolved.success.fields.model }),
+            : {
+                harnessProfileKey: resolvedHarnessProfile.key,
+                harnessProfileFrom: decision.success.source,
+              }),
+          harness,
+          // The model the harness profile resolves to is pinned too: opencode takes only a model
+          // from its profile, and a later edit must not silently change an existing subagent.
+          ...((profile.profile.model ?? resolvedHarnessProfile.fields.model) === undefined
+            ? {}
+            : { model: profile.profile.model ?? resolvedHarnessProfile.fields.model }),
           ...(profile.profile.effort === undefined ? {} : { effort: profile.profile.effort }),
           createdBy: from,
           createdAt: now(),
@@ -361,7 +417,7 @@ export const openSubagent = (
         yield* selectWindowById(change.id, existing.windowId).pipe(
           Effect.mapError((failure) => new BadRequestError({ message: failure.message })),
         );
-        return toDto(record, existing);
+        return yield* viewDto(change, record, existing);
       }
       const window = yield* launcher(change, record);
       yield* opened(change, id, window);
@@ -399,278 +455,4 @@ export const closeSubagent = (
     yield* notify(change.id, id, { kind: "lost", id });
     yield* Effect.sync(() => announce("windows"));
     return yield* refreshSubagent(change, id);
-  });
-
-/** Append an inbound message and wake `next`. An open `inFlight` — an interrupted turn — is set
- * aside first, with a `continued` entry, so the new message is what the extension receives; this
- * is what the one-click Continue sends. */
-export const sendToSubagent = (
-  change: Change,
-  id: string,
-  text: string,
-  from: "orchestrator" | "user",
-  key?: string,
-): Effect.Effect<SubagentMessage, NotFoundError | BadRequestError> =>
-  Effect.gen(function* () {
-    yield* requireInstance(change, id);
-    const { message } = yield* appendMessageAndPatch(
-      changeDir(change),
-      id,
-      { role: from, body: text, at: now(), ...(key === undefined ? {} : { key }) },
-      (record) =>
-        record.inFlight === undefined
-          ? { ...record }
-          : {
-              ...record,
-              inFlight: undefined,
-              log: [...record.log, { kind: "continued", at: now(), note: "a new message arrived" }],
-            },
-    ).pipe(Effect.mapError((error) => new BadRequestError({ message: error.message })));
-    yield* notify(change.id, id, { kind: "inbound", id, message });
-    yield* Effect.sync(() => announce("changes"));
-    return message;
-  });
-
-/** A settled subagent turn, relayed by the harness extension. Appends the reply — with `inReplyTo`
- * naming the inbound message it answers, when the relay echoed one — and wakes `await` and the UI.
- * It clears `inFlight` only when the reply settles the claimed turn (an unattributed old relay, or
- * a matching `inReplyTo`); a reply for a superseded delivered turn leaves the newer claim alone, so
- * a late turn-1 answer cannot make turn 2 look settled. */
-export const recordTurn = (
-  change: Change,
-  id: string,
-  input: {
-    readonly text: string;
-    readonly key?: string;
-    readonly pane?: string;
-    readonly inReplyTo?: number;
-  },
-): Effect.Effect<SubagentMessage, NotFoundError | BadRequestError> =>
-  Effect.gen(function* () {
-    yield* requireInstance(change, id);
-    const { message } = yield* appendMessageAndPatch(
-      changeDir(change),
-      id,
-      {
-        role: "subagent",
-        body: input.text,
-        at: now(),
-        ...(input.key === undefined ? {} : { key: input.key }),
-        ...(input.pane === undefined ? {} : { pane: input.pane }),
-        ...(input.inReplyTo === undefined ? {} : { inReplyTo: input.inReplyTo }),
-      },
-      (record) => {
-        if (record.inFlight === undefined) return { ...record };
-        if (input.inReplyTo === undefined || input.inReplyTo === record.inFlight) {
-          return {
-            ...record,
-            inFlight: undefined,
-            log: [...record.log, { kind: "turn_settled", at: now() }],
-          };
-        }
-        return {
-          ...record,
-          log: [
-            ...record.log,
-            {
-              kind: "turn_settled",
-              at: now(),
-              note: `reply to message ${input.inReplyTo} does not settle the turn in flight (${record.inFlight})`,
-            },
-          ],
-        };
-      },
-    ).pipe(Effect.mapError((error) => new BadRequestError({ message: error.message })));
-    yield* notify(change.id, id, { kind: "reply", id, message });
-    yield* Effect.sync(() => announce("changes"));
-    return message;
-  });
-
-/** The latest subagent message: the current deliverable. With `turn`, the reply that answers that
- * inbound turn instead — null when it has not landed. A turn that names no inbound message is a
- * bad request, exactly as `await --turn` treats it; both are read-only. */
-export const resultOfSubagent = (
-  change: Change,
-  id: string,
-  turn?: number,
-): Effect.Effect<SubagentMessage | null, NotFoundError | BadRequestError> =>
-  Effect.gen(function* () {
-    const record = yield* requireInstance(change, id);
-    if (turn === undefined) {
-      const reply = [...record.messages].reverse().find((message) => message.role === "subagent");
-      return reply ?? null;
-    }
-    const known = record.messages.some((message) => message.role !== "subagent" && message.number === turn);
-    if (!known) {
-      return yield* new BadRequestError({ message: `subagent ${id} has no inbound message ${turn}` });
-    }
-    return replyForTurn(record.messages, turn, record.deliveredThrough ?? 0) ?? null;
-  });
-
-/** The extension's half: the next message to submit, an interrupted turn to leave alone, or
- * nothing yet. `after` is the last message number the caller already submitted; a live extension
- * that lost the response can be handed that message again, while a fresh extension (no `after`)
- * gets `interrupted` rather than a redelivery. */
-export const nextForSubagent = (
-  change: Change,
-  id: string,
-  after?: number,
-): Effect.Effect<SubagentNextResponseDto, NotFoundError | BadRequestError> =>
-  Effect.gen(function* () {
-    yield* requireInstance(change, id);
-    const deadline = Date.now() + longPollMs();
-    for (;;) {
-      // Subscribe before reading, and keep the subscription until the step settles: an event that
-      // fires after the registration resolves the deferred; one that fired before is seen by the
-      // claim below.
-      const subscription = yield* subscribe(change.id, id);
-      const step = yield* Effect.gen(function* () {
-        const claimed = yield* claimInbound(changeDir(change), id, now(), after).pipe(
-          Effect.mapError((error) => new BadRequestError({ message: error.message })),
-        );
-        if (claimed.status === "message") {
-          return { done: true as const, result: { status: "message" as const, message: claimed.message } };
-        }
-        if (claimed.status === "interrupted") {
-          return { done: true as const, result: { status: "interrupted" as const } };
-        }
-        const remaining = deadline - Date.now();
-        if (remaining <= 0) return { done: true as const, result: { status: "none" as const } };
-        const event = yield* subscription.await.pipe(Effect.timeoutOption(remaining));
-        if (event._tag === "None") {
-          return { done: true as const, result: { status: "none" as const } };
-        }
-        if (event.value.kind === "lost") {
-          return { done: true as const, result: { status: "interrupted" as const } };
-        }
-        return { done: false as const };
-      }).pipe(Effect.ensuring(subscription.close));
-      if (step.done) return step.result;
-      // inbound or reply: loop, claim, and either return the message or park again.
-    }
-  });
-
-export type AwaitInput = {
-  /** The subagents to await; empty means every subagent of the change. */
-  readonly ids: readonly string[];
-  /** `any` returns the first target that settles; `all` waits for every one of them. */
-  readonly mode: "any" | "all";
-  /** An explicit inbound turn to wait for instead of each target's latest. Only meaningful with a
-   * single named target, and it may already have its reply while newer work runs. */
-  readonly turn?: number;
-};
-
-/** How often a parked `await` re-checks state without an event: the reporter can flip
- * `@agent_status` to `waiting` with no message ever appended, and an idle read must not wait for
- * a wake that never comes. */
-const recheckMs = 2_000;
-
-/** Block until a target can be processed — idle or waiting for input with nothing of the
- * orchestrator's still to deliver, or a reply already parked — with `lost`, `interrupted`, and
- * `timeout` at the horizon (the orchestrator's cue to check in on its subagents and await again).
- * Each target answers with its own outcome, carrying the turn it concerns and, when a reply
- * settles it, that reply's number. `any` answers for the first target that settles; `all` waits
- * for every target and orders the aggregate `lost` > `interrupted` > `ready`. With `input.turn`,
- * a single target waits for that turn's settlement instead of its latest. */
-export const awaitReady = (
-  change: Change,
-  input: AwaitInput,
-): Effect.Effect<SubagentAwaitResponseDto, NotFoundError | BadRequestError> =>
-  Effect.gen(function* () {
-    if (input.turn !== undefined && (!Number.isInteger(input.turn) || input.turn < 1)) {
-      return yield* new BadRequestError({ message: "turn needs a positive message number" });
-    }
-    if (input.turn !== undefined && (input.ids.length !== 1 || input.mode === "all")) {
-      return yield* new BadRequestError({ message: "turn awaits one named subagent" });
-    }
-    const records = yield* listInstances(changeDir(change));
-    const targets = input.ids.length === 0 ? records.map((record) => record.id) : [...input.ids];
-    for (const id of targets) {
-      if (!records.some((record) => record.id === id)) return yield* notFound(id);
-    }
-    if (input.turn !== undefined) {
-      // An explicit target must name an inbound turn that exists: waiting on a typo would park to
-      // the horizon for nothing.
-      const target = records.find((record) => record.id === targets[0]);
-      const known = target?.messages.some(
-        (message) => message.role !== "subagent" && message.number === input.turn,
-      );
-      if (known !== true) {
-        return yield* new BadRequestError({
-          message: `subagent ${targets[0]} has no inbound message ${input.turn}`,
-        });
-      }
-    }
-    if (targets.length === 0) return { status: "timeout", outcomes: [] };
-
-    /** One subagent's own wait: settled by the read whenever it is ready, woken by the next
-     * event, and re-checked on the tick for state the reporter changes without one. */
-    const settleOne = (id: string): Effect.Effect<SubagentAwaitOutcomeDto> =>
-      Effect.gen(function* () {
-        for (;;) {
-          // Subscribe before reading anything, and keep the subscription until the step settles:
-          // an event that fires after the registration resolves the deferred; one that fired
-          // before is seen by the read below (waiters.ts has the full argument).
-          const subscription = yield* subscribe(change.id, id);
-          const step = yield* Effect.gen(function* () {
-            const live = yield* liveBySubagent(change.id);
-            const entry = live.get(id);
-            const record = yield* requireInstance(change, id).pipe(Effect.catch(() => Effect.succeed(null)));
-            if (record === null) {
-              return {
-                done: true as const,
-                result: {
-                  id,
-                  status: "lost" as const,
-                  ...(input.turn === undefined ? {} : { turn: input.turn }),
-                },
-              };
-            }
-            const decision = awaitDecisionOf(record, viewInputOf(entry), input.turn);
-            if (decision !== undefined) {
-              return { done: true as const, result: { id, ...decision } };
-            }
-            // A lost window resolves the wait as itself (exit 5) — today's answer — while the
-            // other events just wake a re-read of the state.
-            const targetTurn = input.turn ?? latestInboundNumber(record.messages);
-            const event = yield* subscription.await.pipe(Effect.timeoutOption(recheckMs));
-            if (event._tag === "Some" && event.value.kind === "lost") {
-              return {
-                done: true as const,
-                result: {
-                  id,
-                  status: "lost" as const,
-                  ...(targetTurn > 0 ? { turn: targetTurn } : {}),
-                },
-              };
-            }
-            return { done: false as const };
-          }).pipe(Effect.ensuring(subscription.close));
-          if (step.done) return step.result;
-        }
-      });
-
-    const waits = targets.map(settleOne);
-    if (input.mode === "all") {
-      // Every target must park concurrently and get the full horizon. Run them in sequence and a
-      // slow first target would starve the rest: their reads happen only after it settles, so a
-      // target that was already ready could still be timed out as if it never was.
-      const settled = yield* Effect.all(waits, { concurrency: "unbounded" }).pipe(
-        Effect.timeoutOption(longPollMs()),
-      );
-      if (settled._tag === "None") return { status: "timeout", outcomes: [] };
-      const outcomes = settled.value;
-      const status = outcomes.some((outcome) => outcome.status === "lost")
-        ? ("lost" as const)
-        : outcomes.some((outcome) => outcome.status === "interrupted")
-          ? ("interrupted" as const)
-          : ("ready" as const);
-      return { status, outcomes };
-    }
-    const raced =
-      waits.length > 1 ? Effect.raceAll(waits) : (waits[0] as Effect.Effect<SubagentAwaitOutcomeDto>);
-    const result = yield* raced.pipe(Effect.timeoutOption(longPollMs()));
-    return result._tag === "None"
-      ? { status: "timeout", outcomes: [] }
-      : { status: result.value.status, outcomes: [result.value] };
   });

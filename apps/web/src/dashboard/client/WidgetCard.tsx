@@ -1,8 +1,13 @@
 import { type JSX, useCallback, useRef, useState } from "react";
 import { ChangeId } from "@corvi/contracts/changes";
 import { aborted, type CardInfo, type Change, type Widget } from "../../app-root/api.ts";
-import { changeKey, useChangeClient, useSource, useSourceAvailability } from "../../app-root/sources.ts";
-import { gateFailureOf } from "../../app-root/sourceOwner.ts";
+import {
+  changeKey,
+  useChangeClient,
+  useSource,
+  useSourceAvailability,
+} from "../../app-root/sources/sources.ts";
+import { gateFailureOf } from "../../app-root/sources/sourceOwner.ts";
 import { useCached } from "../../app-root/cache.ts";
 import { usePolled } from "../../app-root/poll.ts";
 import { useCardEditor } from "./CardEditor.tsx";

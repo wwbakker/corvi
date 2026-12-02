@@ -1,6 +1,5 @@
 import { Effect, Schema } from "effect";
-import type { WidgetItemDto as WidgetItem, WidgetStateDto as WidgetState } from "@corvi/contracts/api";
-import { Cache, Changes, Settings, Shell, Workspace, swr } from "@corvi/contracts/capabilities";
+import { Cache, Settings, Shell, Workspace, swr } from "@corvi/contracts/capabilities";
 import { cliJson, shSoft } from "@corvi/shell/cli";
 import { nameWithOwner } from "@corvi/github/issues";
 import { env } from "@corvi/configuration/node";
@@ -24,49 +23,37 @@ const DefinitionsSchema = Schema.Array(
   Schema.Struct({ id: Schema.Number, name: Schema.String, path: Schema.String }),
 );
 
+/** What `az pipelines runs list -o json` says about one run, as both halves of the extension read
+ * it: the change card, and the deploy side that additionally asks for the parameters the run was
+ * given (`templateParameters`, which only deploy pipelines carry). Stated once because it is one
+ * CLI answer, and a field read differently by the two would be a bug neither could see. */
+export const runFields = {
+  id: Schema.Number,
+  buildNumber: Schema.String,
+  status: Schema.String,
+  result: Schema.optional(Schema.NullOr(Schema.String)),
+  // Always present from az, but absence is tolerated with an empty default: the value stays a
+  // plain string, which is what every reader here assumes.
+  sourceBranch: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  startTime: Schema.optional(Schema.NullOr(Schema.String)),
+  finishTime: Schema.optional(Schema.NullOr(Schema.String)),
+  definition: Schema.optional(
+    Schema.Struct({ id: Schema.optional(Schema.Number), name: Schema.optional(Schema.String) }),
+  ),
+};
+
 /** `az pipelines runs list -o json` output, as far as this file reads it. */
-const RunsSchema = Schema.Array(
-  Schema.Struct({
-    id: Schema.Number,
-    buildNumber: Schema.String,
-    status: Schema.String,
-    result: Schema.optional(Schema.NullOr(Schema.String)),
-    // Always present from az, but absence is tolerated with an empty default.
-    sourceBranch: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-    startTime: Schema.optional(Schema.NullOr(Schema.String)),
-    finishTime: Schema.optional(Schema.NullOr(Schema.String)),
-    definition: Schema.optional(
-      Schema.Struct({ id: Schema.optional(Schema.Number), name: Schema.optional(Schema.String) }),
-    ),
-  }),
-);
+const RunsSchema = Schema.Array(Schema.Struct(runFields));
 
-/** How many finished runs the duration estimate takes its window from. Branches differ, but the
- * same pipeline on the same agents is the best predictor available. */
-const historySize = (): string => process.env[env("AZURE_HISTORY")] ?? "10";
-
-/** Runs shown per pipeline. The newest is what you look at; the rest are history. */
-const runsPerPipeline = (): number => Number(process.env[env("AZURE_RUNS")] ?? 3);
-
-/** The environment variables the extension's declared settings name, so the settings page's
- * lock and the settings read cannot drift apart. */
 const AZURE_HISTORY_ENV = env("AZURE_HISTORY");
 const AZURE_RUNS_ENV = env("AZURE_RUNS");
 
-/** A queued or running build is pending; anything but success is a problem worth a red dot. */
-// Pure and synchronous: nothing for an Effect to wrap.
-export function runState(run: Run): WidgetState {
-  if (run.status !== "completed") return "pending";
-  switch (run.result) {
-    case "succeeded":
-      return "ok";
-    case "partiallySucceeded":
-    case "canceled":
-      return "warn";
-    default:
-      return "error";
-  }
-}
+/** How many finished runs the duration estimate takes its window from. Branches differ, but the
+ * same pipeline on the same agents is the best predictor available. */
+const historySize = (): string => process.env[AZURE_HISTORY_ENV] ?? "10";
+
+/** Runs shown per pipeline. The newest is what you look at; the rest are history. */
+const runsPerPipeline = (): number => Number(process.env[AZURE_RUNS_ENV] ?? 3);
 
 /** Both refs a change's builds can run on. Pull request validation builds run on the merge ref,
  * while CI-triggered pipelines (publishing a client, for instance) keep running on the branch,
@@ -86,6 +73,68 @@ export const refsFor = (branch: string, pr?: number): string[] =>
 const DEFINITIONS_TTL = 5 * 60_000;
 const RUNS_TTL = 10_000;
 
+/** Where a pipeline's definition lives, as `az pipelines show` says it. */
+export type PipelineSource = {
+  /** `owner/repo`, when the definition names one. */
+  repository?: string;
+  /** The branch a run uses when no other is chosen: `main`, already stripped of `refs/heads/`. */
+  defaultBranch?: string;
+  /** Why there is no repository, when there is none for a reason worth saying. */
+  error?: string;
+};
+
+/** `az pipelines show -o json`, as far as this file reads it. */
+const ShowSchema = Schema.Struct({
+  repository: Schema.optional(
+    Schema.Struct({
+      name: Schema.optional(Schema.NullOr(Schema.String)),
+      defaultBranch: Schema.optional(Schema.NullOr(Schema.String)),
+    }),
+  ),
+});
+
+/**
+ * The repository a pipeline's YAML lives in, and the branch it runs on when nobody chooses.
+ *
+ * Neither is on a run — `runs list` reports `repository.type` and a `repository.name` of null — so
+ * the definition itself is the join, which is why the change card's pipeline lookup asks by
+ * repository and this asks the other way round. Cached with the definitions: a pipeline changes
+ * repository about never, and this is one process to ask.
+ */
+export const pipelineSource = (
+  az: Az,
+  pipelineId: number,
+): Effect.Effect<PipelineSource, never, Shell | Workspace | Cache> =>
+  swr(
+    `az:${az.key}:definition:${pipelineId}`,
+    DEFINITIONS_TTL,
+    Effect.gen(function* () {
+      const r = yield* shSoft([
+        "az",
+        "pipelines",
+        "show",
+        "--id",
+        String(pipelineId),
+        ...az.args,
+        "-o",
+        "json",
+      ]);
+      if (r.code !== 0) {
+        return { error: r.stderr.split("\n")[0]?.trim() || r.stdout.split("\n")[0]?.trim() };
+      }
+      const show = yield* cliJson(
+        ShowSchema,
+        {} as { repository?: { name?: string | null; defaultBranch?: string | null } },
+      )(r.stdout);
+      const repository = show.repository?.name ?? undefined;
+      const defaultBranch = show.repository?.defaultBranch?.replace(/^refs\/heads\//, "");
+      return {
+        ...(repository === undefined ? {} : { repository }),
+        ...(defaultBranch === undefined || defaultBranch === "" ? {} : { defaultBranch }),
+      };
+    }),
+  );
+
 /** `az devops invoke --area build --resource definitions` output, as far as this file reads it. */
 const DefinitionListSchema = Schema.Struct({ value: DefinitionsSchema });
 
@@ -100,7 +149,7 @@ const listDefinitions = (
   repo: string,
 ): Effect.Effect<Definition[], never, Shell | Workspace | Cache> =>
   Effect.gen(function* () {
-    const repository = yield* nameWithOwner(repo).pipe(Effect.catch(() => Effect.succeed(undefined)));
+    const repository = yield* nameWithOwner(repo).pipe(Effect.catch(() => Effect.void));
     const { project, organization } = az;
     if (!repository || !project) return [];
     return yield* swr(
@@ -394,38 +443,50 @@ export function buildUrl(id: number, az: Az): string | undefined {
 
 // Pure and synchronous: nothing for an Effect to wrap.
 
-/** One row per pipeline of this repository, with its runs for this ref as children. An empty
- * answer is no row at all rather than a row saying so: a repository built by GitHub Actions, or
- * by pipelines in another project, has nothing here to show. */
-export const pipelineItems = (
+/** One run of a pipeline, with what the card adds to the CLI's answer: where it can be opened,
+ * how long such a run usually takes (asked only for a run still in flight), and the version a
+ * successful build printed. */
+export type PipelineRunFacts = {
+  readonly run: Run;
+  readonly url: string | undefined;
+  readonly expectedMs: number | undefined;
+  readonly version: string | undefined;
+};
+
+/** The pipelines building this repository, each with its newest runs for this change's refs. */
+export type PipelineFacts =
+  | { readonly kind: "unavailable"; readonly message: string }
+  | {
+      readonly kind: "found";
+      readonly pipelines: readonly {
+        readonly definition: Definition;
+        readonly runs: readonly PipelineRunFacts[];
+      }[];
+    };
+
+/** This repository's pipelines and their runs for this ref (and the pull request's merge ref),
+ * as provider facts with no presentation: `./widget.ts` renders them. */
+export const pipelineFacts = (
   change: { branch: string; workspace?: string },
   repo: string,
   pr?: number,
-): Effect.Effect<{ items: WidgetItem[]; count: number }, never, Shell | Workspace | Cache | Settings> =>
+): Effect.Effect<PipelineFacts, never, Shell | Workspace | Cache | Settings> =>
   Effect.gen(function* () {
     const workspace = yield* Workspace;
     const az = yield* azFor(workspace);
     const refs = refsFor(change.branch, pr);
     const [definitions, { runs, error }] = yield* Effect.all([listDefinitions(az, repo), runsFor(az, refs)]);
-    if (error) {
-      return {
-        items: [{ label: "pipelines", detail: error, state: "error" }],
-        count: 0,
-      };
-    }
+    if (error) return { kind: "unavailable", message: error };
 
     const { project } = az;
-    const url = (id: number): string | undefined => buildUrl(id, az);
-
     // Definitions are the ones building this repository; runs that match none of them are
-    // ignored, which is what keeps the project's other repositories out of this widget.
+    // ignored, which is what keeps the project's other repositories out of the card.
     const byDefinition = new Map<number, Run[]>(definitions.map((d) => [d.id, []]));
     for (const run of runs) {
       const id = run.definition?.id;
       if (id !== undefined && byDefinition.has(id)) byDefinition.get(id)!.push(run);
     }
 
-    let count = 0;
     // Only pipelines with something in flight need a duration estimate, so the extra query is
     // paid for exactly when there is a progress bar to draw.
     const running = definitions.filter((d) =>
@@ -441,62 +502,31 @@ export const pipelineItems = (
       ),
     );
 
-    const items: WidgetItem[] = yield* Effect.all(
+    const pipelines = yield* Effect.all(
       definitions.map((definition) =>
         Effect.gen(function* () {
           const mine = (byDefinition.get(definition.id) ?? []).slice(0, runsPerPipeline());
-          count += mine.length;
-          const children = mine.map((run): WidgetItem => {
-            const done = run.status === "completed";
-            return {
-              label: run.buildNumber,
-              detail: done ? (run.result ?? "completed") : run.status,
-              url: url(run.id),
-              state: runState(run),
-              // A finished build is as old as its finish time. A running one says nothing here:
-              // its progress bar is already counting the same seconds, from the same moment.
-              at: done ? (run.finishTime ?? run.startTime ?? undefined) : undefined,
-              progress:
-                !done && run.startTime
-                  ? {
-                      startedAt: run.startTime,
-                      expectedMs: expected.get(definition.id),
-                    }
-                  : undefined,
-            };
-          });
-          // The version each successful build produced, read from its logs.
-          if (project) {
-            yield* Effect.forEach(
-              mine.map((run, index) => ({ run, index })),
-              ({ run, index }) =>
-                Effect.gen(function* () {
-                  const version = yield* versionOf(run, project);
-                  const child = children[index]!;
-                  if (version) {
-                    child.detail = [child.detail, version].filter(Boolean).join(" · ");
-                  }
+          const facts = yield* Effect.forEach(
+            mine,
+            (run) =>
+              Effect.map(
+                // The version each successful build produced, read from its logs.
+                project ? versionOf(run, project) : Effect.succeed(undefined),
+                (version): PipelineRunFacts => ({
+                  run,
+                  url: buildUrl(run.id, az),
+                  expectedMs: run.status === "completed" ? undefined : expected.get(definition.id),
+                  version: version || undefined,
                 }),
-              // Unbounded: the shared CLI semaphore caps how many of these run at once.
-              { concurrency: "unbounded", discard: true },
-            );
-          }
-          return {
-            label: definition.name,
-            // Runs speak for themselves when listed; their absence does not.
-            detail: children.length
-              ? undefined
-              : `no runs for ${pr ? "this pull request or branch" : "this branch"}`,
-            // The newest run is the truth about a pipeline: an older failure that a later run fixed
-            // must not keep the dot red. The failed run keeps its own red dot in the list.
-            state: children[0]?.state ?? "none",
-            children,
-          };
+              ),
+            // Unbounded: the shared CLI semaphore caps how many of these run at once.
+            { concurrency: "unbounded" },
+          );
+          return { definition, runs: facts };
         }),
       ),
       // Unbounded: the shared CLI semaphore caps how many of these run at once.
       { concurrency: "unbounded" },
     );
-
-    return { items, count };
+    return { kind: "found", pipelines };
   });

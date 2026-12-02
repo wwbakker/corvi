@@ -1,11 +1,18 @@
-import { Effect } from "effect";
+import { Effect, Exit, Schedule, Scope } from "effect";
 import { randomUUID } from "node:crypto";
 import { envNumber } from "./capabilities/effect/support.ts";
 import { resolve } from "node:path";
 import { createCache } from "./capabilities/cache.ts";
-import { runtimeRemoteAccessStatus, setRuntime, setTailscalePublishedPort } from "./capabilities/runtime.ts";
-import { eventsRoutes } from "./capabilities/bus.ts";
+import {
+  createRuntime,
+  installRuntime,
+  runtimeConfig,
+  runtimeRemoteAccessStatus,
+} from "./capabilities/runtime.ts";
+import { installRouteRuntime } from "./capabilities/effect/run.ts";
+import { closeEvents, eventsRoutes } from "./capabilities/bus.ts";
 import { serve, type ServerWebSocket } from "./capabilities/serve.ts";
+import { warnUnknownIntegrations } from "./integrations/index.ts";
 import { integrationRoutes } from "./integrations/routes.ts";
 import { appRootRoutes } from "./app-root/routes.ts";
 import { identityRoutes } from "./app-root/identity.ts";
@@ -31,19 +38,15 @@ import { tailscaleRoutes } from "./tailscale/routes.ts";
 import { readPublishedPort } from "./tailscale/server/index.ts";
 import { settingsRoutes } from "./settings/routes.ts";
 import { powerRoutes } from "./power/routes.ts";
-import { startPowerMonitor } from "./power/server/index.ts";
-import { harnessRoutes } from "./harnesses/routes.ts";
+import { powerMonitorLoop } from "./power/server/index.ts";
+import { harnessProfileRoutes } from "./harnesses/routes.ts";
 import { subagentsRoutes } from "./subagents/routes.ts";
 import { terminalsRoutes } from "./terminals/routes.ts";
 import { workspaceRoutes } from "./workspace/routes.ts";
 import { appUpdateRoutes } from "./app-update/routes.ts";
-import { closeInterruptedUpdate, startUpdateChecks, type AppUpdateOptions } from "./app-update/update.ts";
-import {
-  terminalSockets,
-  closeAttachments,
-  flushScreens,
-  type TerminalSocket,
-} from "./terminals/server/session.ts";
+import { closeInterruptedUpdate, updateChecksLoop, type AppUpdateOptions } from "./app-update/update.ts";
+import { terminalSockets, type TerminalSocket } from "./terminals/server/terminal-socket.ts";
+import { closeAttachments, flushScreens } from "./terminals/server/session.ts";
 import { loadSnapshots } from "./terminals/server/snapshots.ts";
 import { putCliOnPath } from "./capabilities/env.ts";
 import { commandAvailable } from "./capabilities/os.ts";
@@ -55,12 +58,30 @@ import { ID, env } from "@corvi/configuration/node";
 // anywhere below.
 putCliOnPath(resolve(import.meta.dirname, "../../.."), commandAvailable("corvi"));
 
-// The runtime this process owns: the cache is constructed here and restored before the server
-// listens, and requests read it through `capabilitiesLayer`. What the CLIs said last time is
-// worth keeping — restarting is normal, and without this every page waits for the CLIs again.
-const cache = createCache();
-const restored = await Effect.runPromise(cache.load());
-setRuntime({ cache });
+// One process scope owns every long-lived server resource; SIGINT/SIGTERM closes it once in
+// reverse acquisition order (instance record, power and update fibers, remote events/access,
+// attachments, route runtime, cache flush and save fiber, the installed runtime).
+const appScope = Scope.makeUnsafe();
+let shuttingDown = false;
+const shutdown = (): void => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  void Effect.runPromise(Scope.close(appScope, Exit.void)).then(
+    () => process.exit(0),
+    (error: unknown) => {
+      // A finalizer that failed is a shutdown that did not finish cleanly: say so, and say it in
+      // the exit code too.
+      console.error("shutdown did not complete cleanly:", error);
+      process.exit(1);
+    },
+  );
+};
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.on(signal, shutdown);
+}
+/** Run `effect` with its resources and fibers owned by the application scope. */
+const inAppScope = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>): Promise<A> =>
+  Effect.runPromise(effect.pipe(Scope.provide(appScope)));
 
 /** A bounded wait from the environment, in milliseconds. Read once, here and only here: the
  * availability owner and the gateway take these as construction values and never read the
@@ -69,53 +90,17 @@ setRuntime({ cache });
  * could never classify, and an unbounded read bound is what hangs the page. */
 const envMs = (name: string, fallback: number): number => envNumber(env(name), fallback);
 
-// The port a previous run published through `tailscale serve`, read before the external listener
-// reconciles: a restart that follows a configured-port change while published still recognizes
-// the 443 mapping as its own and offers the one-click stop.
-setTailscalePublishedPort(readPublishedPort());
-
-// The server-owned screens persisted by the last run, loaded before the watcher or any page can
-// prune them: this is what keeps deep scrollback across a Corvi restart.
-loadSnapshots();
-
 // The app update: only the installed app updates itself (its window marks this run), and only
 // from its own checkout. The interrupted-run sweep closes a journal the last server left open,
-// before any page can read it as a run that is still going.
+// before any page can read it as a run that is still going (below).
+const appBundle = process.env[env("APP_BUNDLE")]?.trim();
 const appUpdate: AppUpdateOptions = {
   root: resolve("."),
   app: process.env[env("APP_KIND")] === "app",
+  // The window says where the app it serves is installed, so the update can replace that bundle
+  // in place rather than quit the app it is running in (apps/server/src/app-update/update.ts).
+  ...(appBundle ? { bundle: appBundle } : {}),
 };
-await Effect.runPromise(closeInterruptedUpdate()).catch((error) =>
-  console.error("could not close the update journal:", error),
-);
-startUpdateChecks(appUpdate);
-
-// Written now and then rather than on every entry: this is a cache, and losing the last minute
-// of it costs one refresh.
-setInterval(() => void Effect.runPromise(cache.save()).catch(() => {}), 30_000).unref();
-// The port this server is listening on, once it is: the signal handler removes the discovery
-// record by it (see `./app-root/instance.ts`).
-let instancePort: number | undefined;
-// The optional external (remote-access) listener, stopped with the local one. Constructed after
-// the route table exists, below.
-let remoteAccess: RemoteAccess | undefined;
-// The remote-event subscriptions, stopped with everything else.
-let remoteEvents: RemoteEvents | undefined;
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.on(signal, () => {
-    // Flush the screens to the store before the server takes its pty attachments with it; the host
-    // sessions (and the shells in them) stay for the next server.
-    flushScreens();
-    closeAttachments();
-    remoteAccess?.stop();
-    remoteEvents?.stop();
-    if (instancePort !== undefined) removeInstanceRecord(instancePort);
-    void Effect.runPromise(cache.save())
-      .catch(() => {})
-      .finally(() => process.exit(0));
-  });
-}
-
 // One table per domain, each guarded as it is defined; composed here, where the server is. The
 // external listener serves the same table, so a route is never implemented twice.
 const routes: Record<string, unknown> = {
@@ -133,7 +118,7 @@ const routes: Record<string, unknown> = {
   ...integrationRoutes,
   ...powerRoutes,
   ...settingsRoutes,
-  ...harnessRoutes,
+  ...harnessProfileRoutes,
   ...subagentsRoutes,
   ...tailscaleRoutes,
   ...terminalsRoutes,
@@ -161,6 +146,85 @@ const websocket = {
   },
 };
 
+// The runtime this process owns, built once and installed for the application scope's lifetime.
+// The cache is restored before the server listens: what the CLIs said last time is worth
+// keeping — restarting is normal, and without this every page waits for the CLIs again.
+//
+// The external listener, off by default, is a second loopback port `tailscale serve` publishes. It
+// serves the same page and routes, but every `/api/*` request must present a device token (the
+// redeem bootstrap excepted). Its controller owns start/stop/reconcile so a settings save can
+// toggle remote access without a restart; a bind that fails is not fatal, and its reason is
+// visible through the settings status.
+//
+// The remote-event fan-in and availability owner: one SSE subscription per configured remote
+// workspace, re-emitted on the local bus and published as availability. The settings write
+// reconciles it too, so adding or retargeting a workspace needs no restart.
+const cache = createCache();
+const restored = await Effect.runPromise(cache.load());
+const remoteAccess: RemoteAccess = makeRemoteAccess({ routes, websocket });
+const remoteEvents: RemoteEvents = makeRemoteEvents({
+  instance: randomUUID(),
+  deadlines: {
+    connectMs: envMs("REMOTE_CONNECT_MS", DEFAULT_AVAILABILITY_DEADLINES.connectMs),
+    firstSignalMs: envMs("REMOTE_FIRST_SIGNAL_MS", DEFAULT_AVAILABILITY_DEADLINES.firstSignalMs),
+    stallMs: envMs("REMOTE_STALL_MS", DEFAULT_AVAILABILITY_DEADLINES.stallMs),
+  } satisfies RemoteAvailabilityDeadlines,
+});
+await inAppScope(
+  Effect.gen(function* () {
+    yield* installRuntime(
+      createRuntime({
+        cache,
+        // The port a previous run published through `tailscale serve`, read before the external
+        // listener reconciles: a restart that follows a configured-port change while published
+        // still recognizes the 443 mapping as its own and offers the one-click stop.
+        tailscalePublishedPort: readPublishedPort(),
+        reconcileRemoteAccess: remoteAccess.reconcile,
+        reconcileRemoteEvents: remoteEvents.reconcile,
+        remoteAvailabilitySnapshot: remoteEvents.snapshot,
+        remoteAvailabilityRetry: remoteEvents.retry,
+        remoteAvailabilityObserve: remoteEvents.observe,
+        gatewayTimeouts: {
+          readHeadersMs: envMs("GATEWAY_READ_HEADERS_MS", DEFAULT_GATEWAY_TIMEOUTS.readHeadersMs),
+          upgradeHandshakeMs: envMs(
+            "GATEWAY_UPGRADE_HANDSHAKE_MS",
+            DEFAULT_GATEWAY_TIMEOUTS.upgradeHandshakeMs,
+          ),
+        } satisfies GatewayTimeouts,
+      }),
+    );
+    // Closed before the runtime is uninstalled: the last save still reads it.
+    yield* Effect.addFinalizer(() => cache.save().pipe(Effect.ignore));
+    // Written now and then rather than on every entry: this is a cache, and losing the last
+    // minute of it costs one refresh.
+    yield* cache
+      .save()
+      .pipe(
+        Effect.ignore,
+        Effect.repeat(Schedule.spaced("30 seconds")),
+        Effect.delay("30 seconds"),
+        Effect.forkScoped,
+      );
+    yield* installRouteRuntime;
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        closeEvents();
+        flushScreens();
+        closeAttachments();
+      }),
+    );
+  }),
+);
+warnUnknownIntegrations(runtimeConfig());
+
+// The server-owned screens persisted by the last run, loaded before the watcher or any page can
+// prune them: this is what keeps deep scrollback across a Corvi restart.
+loadSnapshots();
+
+await Effect.runPromise(closeInterruptedUpdate()).catch((error) =>
+  console.error("could not close the update journal:", error),
+);
+
 const server = await serve<ServerSocketData>({
   // 4000 while developing; the app picks a fresh port at each launch, so the two never meet —
   // and nothing stale on a fixed port is ever mistaken for the app's server.
@@ -171,52 +235,36 @@ const server = await serve<ServerSocketData>({
   websocket,
 });
 
-// The external listener, off by default: a second loopback port `tailscale serve` publishes. It
-// serves the same page and routes, but every `/api/*` request must present a device token (the
-// redeem bootstrap excepted). The local listener keeps its tokenless behavior.
-//
-// The controller owns start/stop/reconcile so a settings save can toggle remote access without a
-// restart; a bind that fails is not fatal, and its reason is visible through the settings status.
-remoteAccess = makeRemoteAccess({ routes, websocket });
-setRuntime({ reconcileRemoteAccess: remoteAccess.reconcile });
-await Effect.runPromise(remoteAccess.reconcile());
-
-// The remote-event fan-in and availability owner: one SSE subscription per configured remote
-// workspace, re-emitted on the local bus and published as availability. The settings write
-// reconciles it too, so adding or retargeting a workspace needs no restart.
-remoteEvents = makeRemoteEvents({
-  instance: randomUUID(),
-  deadlines: {
-    connectMs: envMs("REMOTE_CONNECT_MS", DEFAULT_AVAILABILITY_DEADLINES.connectMs),
-    firstSignalMs: envMs("REMOTE_FIRST_SIGNAL_MS", DEFAULT_AVAILABILITY_DEADLINES.firstSignalMs),
-    stallMs: envMs("REMOTE_STALL_MS", DEFAULT_AVAILABILITY_DEADLINES.stallMs),
-  } satisfies RemoteAvailabilityDeadlines,
-});
-setRuntime({
-  reconcileRemoteEvents: remoteEvents.reconcile,
-  remoteAvailabilitySnapshot: remoteEvents.snapshot,
-  remoteAvailabilityRetry: remoteEvents.retry,
-  remoteAvailabilityObserve: remoteEvents.observe,
-  gatewayTimeouts: {
-    readHeadersMs: envMs("GATEWAY_READ_HEADERS_MS", DEFAULT_GATEWAY_TIMEOUTS.readHeadersMs),
-    upgradeHandshakeMs: envMs("GATEWAY_UPGRADE_HANDSHAKE_MS", DEFAULT_GATEWAY_TIMEOUTS.upgradeHandshakeMs),
-  } satisfies GatewayTimeouts,
-});
-await Effect.runPromise(remoteEvents.reconcile());
+await inAppScope(
+  Effect.gen(function* () {
+    // Registered after the runtime, the route runtime and the attachments, so it closes before
+    // them: no request is accepted while the services behind it are being torn down.
+    yield* Effect.addFinalizer(() => Effect.sync(() => server.stop()));
+    yield* Effect.addFinalizer(() => Effect.sync(() => remoteAccess.stop()));
+    yield* remoteAccess.reconcile();
+    yield* Effect.addFinalizer(() => Effect.sync(() => remoteEvents.stop()));
+    yield* remoteEvents.reconcile();
+    // The power monitor: arm state and countdown live with this server, independent of any page.
+    // The ticker is always on — while disarmed a tick reads nothing — so arming is the only thing
+    // that makes it do work.
+    yield* Effect.forkScoped(powerMonitorLoop);
+    yield* Effect.forkScoped(updateChecksLoop(appUpdate));
+  }),
+);
 const remoteStatus = runtimeRemoteAccessStatus();
 
-// The power monitor: arm state and countdown live with this server, independent of any page. The
-// ticker is always on — while disarmed a tick reads nothing — so arming is the only thing that
-// makes it do work.
-startPowerMonitor();
-
-instancePort = server.port;
 // Sweep records a hard kill or a reboot left behind, then write this one: a client that reads the
 // readiness line and immediately looks for the record sees only live servers to probe.
 await pruneInstanceRecords();
 // Before the readiness line, so a client that reads the line and immediately looks for the
 // record cannot lose the race.
 await writeInstanceRecord(server.url.toString(), server.port, remoteStatus.url);
+await Effect.runPromise(
+  Scope.addFinalizer(
+    appScope,
+    Effect.sync(() => removeInstanceRecord(server.port)),
+  ),
+);
 console.log(
   `${ID} on ${server.url}${remoteStatus.url ? ` (remote on ${remoteStatus.url})` : ""}${
     restored ? ` (${restored} cached answers restored)` : ""
@@ -236,7 +284,10 @@ console.log(
     console.error(
       "build it with `bun run build:web` (or `bun run app:install`, which does), then start the server again.",
     );
+    // Through the application scope, like any other stop: the cache is still saved and every
+    // listener and fiber closed. The instance record goes with it.
     removeInstanceRecord(server.port);
+    await Effect.runPromise(Scope.close(appScope, Exit.void)).catch(() => {});
     process.exit(1);
   }
 }

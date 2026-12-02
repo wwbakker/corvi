@@ -10,7 +10,7 @@ import {
   type WorkspacesResponseDto,
 } from "@corvi/contracts/api";
 
-import { decode, type RequestOptions, type Send, request } from "./transport.ts";
+import { type RequestOptions, type Send, request } from "./transport.ts";
 
 export interface WorkspacesApi {
   readonly list: (options?: RequestOptions) => Promise<WorkspacesResponseDto>;

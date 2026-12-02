@@ -129,6 +129,12 @@ Configure organization/project globally or per workspace. Deployment conventions
 environment placements. Parameter names can be learned from prior runs. When environments differ,
 a promotion action can prefill the next deployment.
 
+The dialog's **Pipeline version** runs the pipeline's own definition from a branch instead of its
+default one — for a pipeline update, or a temporary parameter change that is never merged. It is
+optional and reads `default branch` until **Change** is pressed, which lists the branches of the
+repository the pipeline's YAML lives in. The deploy itself is the same either way: what is deployed
+where is about the version, not about which definition deployed it.
+
 A later environment can receive only a version successfully deployed to the preceding environment.
 The server enforces this, not only the dialog. Deployment failures remain visible; Corvi does not
 maintain a second authoritative deployment database.

@@ -7,6 +7,14 @@
  * what keys a harness's own session storage. */
 import type { SubagentHarness } from "@corvi/contracts/subagents";
 
+/** The effort levels `claude --effort` accepts. Corvi's own vocabulary also has `off` and
+ * `minimal`, which Claude Code ignores with a warning of its own, so they are reported on the
+ * profile and the flag is left out. */
+export const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+
+export const isClaudeEffort = (effort: string): boolean =>
+  (CLAUDE_EFFORTS as readonly string[]).includes(effort);
+
 export type HarnessLaunch = {
   readonly command: string;
   readonly args: readonly string[];

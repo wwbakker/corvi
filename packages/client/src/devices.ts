@@ -16,7 +16,7 @@ import {
   type RevokeDeviceResponseDto,
 } from "@corvi/contracts/devices";
 
-import { decode, type RequestOptions, type Send, request } from "./transport.ts";
+import { type RequestOptions, type Send, request } from "./transport.ts";
 
 export interface DevicesApi {
   /** The bootstrap check: whether this origin is the local listener, and which device is signed

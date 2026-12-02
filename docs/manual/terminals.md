@@ -90,8 +90,9 @@ notification, or a subagent entry — selects it. Keyboard focus stays with the 
 switching windows.
 
 The terminal owns the screen: drag to select, the wheel or the scrollbar scrolls back, and the
-right-click menu holds Copy, Paste, Select all, Clear, Find and Open link. A dot indicates output
-that arrived while you were looking elsewhere.
+right-click menu holds Copy, Paste, Select all, Clear, Find and Open link. Files and images can
+be dropped or pasted in (see [Keyboard and clipboard](#keyboard-and-clipboard)). A dot indicates
+output that arrived while you were looking elsewhere.
 
 A window's name can be changed from its tab: right-click the tab and pick **Rename**. The name
 replaces the default label everywhere the label is shown — the tab row, the navigation column and
@@ -109,8 +110,9 @@ waits for its orchestrator), who it is, what the session is called, and the firs
 last answer. Corvi uses that instead of the process name — `node` says nothing, and an idle agent
 is not counted as active work just because its process still exists.
 
-The facts are the reporter protocol. A reporter is a small plugin inside the agent; the two
-included ones are `integrations/pi` and `integrations/opencode`. The reporter publishes through
+The facts are the reporter protocol. A reporter is a small plugin inside the agent; the three
+included ones are `integrations/pi`, `integrations/opencode` and `integrations/claude` (Claude
+Code). The reporter publishes through
 the Corvi CLI (`corvi status working --name pi --session-name … --message …`), which posts to the
 server; identity is the pty environment the terminal host seeds (`CORVI_SESSION_ID`), so any
 Corvi session — an interactive shell, an action run, a subagent — reports the same way. A program
@@ -121,7 +123,7 @@ not a pane; a crashed agent's status is cleared when its host session ends.
 | Fact | Values | Meaning |
 | --- | --- | --- |
 | status | `working` \| `waiting` | working: a run is in flight or retrying. waiting: settled and idle — it wants you, unless it is a subagent, which wants its orchestrator (see [Attention notifications](#attention-notifications)). |
-| name | `pi` \| `opencode` | which agent reports from this session. |
+| name | `pi` \| `opencode` \| `claude` | which agent reports from this session. |
 | session name | free text | the session's own name, once the agent has one. |
 | message | free text | the first sentence (at most 180 characters) of the last answer. |
 
@@ -137,10 +139,43 @@ protocol is stated here for the included reporters, not as an extension mechanis
 What marks each state, per reporter: pi's `agent_start` is working and `agent_settled` is waiting
 (a retry or a compaction is not settled). For opencode, message activity and busy/retry are
 working, and idle is waiting; a subagent's own child session says nothing about the window. For
-both, an error that wants the user reads as `waiting`, and every option is cleared when the
-agent's session ends.
+Claude Code, a submitted prompt is working; a stopped turn is waiting with its answer's first
+sentence, unless it left work running in the background (a shell, a subagent, a monitor) — that
+work wakes the session again when it finishes, so the turn still reads working, with what it is
+waiting on, until a stop leaves nothing in flight. That includes an armed monitor, which may stay
+in flight for a long time. A scheduled wake-up (`/loop`, a cron) does not count: until it fires,
+the session is idle. A turn that fails (an API error) reads waiting even with work in flight,
+because Claude Code does not list that work for a failed turn; the session reads working again as
+soon as that work wakes it. A session woken without a prompt of yours fires no
+hook, so after every stop Corvi watches its transcript for the next turn, and reads working as soon
+as one starts. A permission prompt or a question is waiting with its own text — the turn is blocked
+on you and nothing is happening, so **Power down when done** may go ahead. Once you answer, the
+turn is working again: a finished (or failed) tool call or an answered question says so, and an
+approved command says so as soon as it starts — no hook fires on approval, so Corvi notices the
+command as a new process under `claude`. For all three, an error that wants the user reads as
+`waiting`, and every option is cleared when the agent's session ends. Claude Code's session name
+is its title — the one you gave it with `/rename`, else the one it generates — read from its
+transcript when a turn settles.
 
-The included reporters are installed into pi and opencode with:
+Claude Code has hooks rather than an in-process extension: short-lived commands, one per event.
+Its hooks therefore only write the state an event implies to a small file under Corvi's state
+directory (`~/.local/state/corvi/claude-reporter/`), one at a time under a lock, and one reporter
+process per running `claude` publishes those states in order, plus the heartbeat while working.
+The reporter lives exactly as long as its `claude` process and removes its files when that ends;
+nothing stops it from outside, and a reporter's start sweeps what one that died left behind. One
+gap is known: Claude Code runs no hook when you interrupt a turn with Esc, so the window keeps
+saying working until the next turn settles. That errs on the side of **Power down when done**
+waiting longer, never on powering off mid-run.
+
+Claude Code needs nothing installed: every Corvi pane names this checkout's plugin
+(`integrations/claude`) in `CLAUDE_CODE_PLUGIN_DIRS`, which Claude Code loads like a
+`--plugin-dir`, so any `claude` started in a pane — a harness window, an action, one you type —
+carries it, and a `claude` outside Corvi does not. A folder of your own already named in that
+variable is kept after Corvi's. The plugin's hooks need Node (22.6 or later, with type stripping)
+or Bun on `PATH`, the same runtime the `corvi` CLI uses. `claude plugin list` in a pane shows it as
+`corvi@inline`.
+
+The reporters for pi and opencode are installed into those agents with:
 
 ```sh
 bun run extension:install:pi         # retires an older global pi install (no longer needed)
@@ -153,7 +188,7 @@ reporter (`agent-state.ts`), the subagent relay (`turns.ts`), and the CLI guide 
 sentence about `corvi` in the agent's prompt inside a Corvi session and nowhere else) — in the shape
 that agent's loader
 resolves. pi's extension is no longer installed globally: every Corvi pane gets a generated agent
-directory (see [harnesses](configuration.md#harnesses)) that adds Corvi's own extension, so
+directory (see [harness profiles](configuration.md#harnesses-and-harness-profiles)) that adds Corvi's own extension, so
 `extension:install:pi` only removes an older `~/.pi/agent/extensions/corvi/` link. opencode
 follows the link to the entry and finds its modules at the real file, so its install is the one
 link `~/.config/opencode/plugin/corvi.ts`. Older shapes are removed on install. Installing from another
@@ -178,6 +213,35 @@ extensions fall back to stderr. The agent's own output is never touched.
 - Copy with Ctrl-Shift-C or the platform's command key (Cmd-C on macOS, Super-C on Linux), or the
   terminal convention Ctrl-Insert; paste with Ctrl-Shift-V or Cmd-V / Super-V, or Shift-Insert.
   Ctrl-C remains the shell's interrupt shortcut.
+- Pasting puts the clipboard's text into the terminal. When the clipboard holds an image (a
+  screenshot) and no text, the paste uploads it and pastes its path instead; text wins when both
+  are there. A file copied in a file manager is not handed to the page by the browser, so drop it
+  instead. Plain Ctrl-V is not a paste: it reaches the program as `^V`, which is how pi reads the
+  clipboard of the machine it runs on by itself.
+- A drop or a paste belongs to the terminal it was made on. Switching to another terminal while the
+  clipboard is being read, while the size question is open, or before an upload finishes does not
+  type anything into the one you switched to: the question closes, and an upload's path is offered
+  to copy instead. A terminal that has ended, is open in another window or cannot be reached takes
+  no drop or paste.
+- Dropping files onto the terminal uploads them and pastes their paths, quoted for the shell and
+  followed by a space — what a native terminal pastes for a drop, and what pi and other agents
+  read as an attachment. Dropped text is pasted as text. A folder cannot be dropped. Above 200 MB
+  in one drop or paste, Corvi asks before uploading. A failed upload says why and pastes nothing;
+  each such message stays until you dismiss it. A file dropped anywhere else in the window is
+  refused rather than opened by another program.
+- Uploads are stored in the change's directory, in `.attachments/` beside its checkouts and never
+  inside a repository, on the machine the terminal runs on — the remote one for a remote
+  workspace, so the path works for the program that reads it. A name that is taken gets a number
+  (`shot-1.png`); a clipboard image is named `paste-<date>-<time>.png`. Nothing is pruned while
+  the change is open; the files travel with the change into the archive.
+- Programs can show images: the terminal draws kitty graphics, SIXEL and iTerm2's inline images.
+  Every pane is started with `PI_IMAGE_PROTOCOL=kitty`, the one pi's fullscreen mode draws, unless
+  a harness profile or your environment already sets it (pi turns iTerm2 images off in
+  fullscreen). Images are drawn by the page that saw them arrive, and the screen a reattach
+  replays has none. Coming back to a window in the same page keeps its kitty images: the program
+  that drew them is resized by one column and back, and pi answers by placing them again — the
+  brief wiggle you may see. A reload or taking a terminal over starts without them, as do other
+  image kinds, until the program draws them again.
 - Cmd/Ctrl-F finds in the terminal, Cmd/Ctrl +/-/0 changes the font size, and Cmd/Ctrl-click opens
   a link. The font itself, and the Nerd Fonts icons programs print, are described under
   [Monospace font](interface.md#monospace-font).
@@ -248,12 +312,13 @@ rules](../guides/testing.md#resource-safety) when diagnosing test leftovers.
 ## New terminal
 
 The `+` tab (and its leader key) opens one dialog for every new terminal. `1` or `Enter` starts a
-**Shell** with the change's user harness in its environment; `2` or `↓` then `Enter` starts a
-**Harness** — Pi itself, in a new window named after the harness. The dialog remembers the last
-directory and harness you chose. The directory list always offers the **current pane's** directory
-(the default), the **change root**, and each checkout as distinct choices; the harness list names
+**Shell** with the change's user harness profile in its environment; `2` or `↓` then `Enter`
+starts the program directly — Pi or opencode — in a new window named after the harness profile. The
+dialog remembers the last
+directory and profile you chose. The directory list always offers the **current pane's** directory
+(the default), the **change root**, and each checkout as distinct choices; the profile list names
 the change's default and is disabled while Shell is selected, because a shell always uses the
-change's user harness. The dialog owns its keys while it is open: `Esc` closes it. Opened from its
+change's user harness profile. The dialog owns its keys while it is open: `Esc` closes it. Opened from its
 leader key it shows those keys beside the choices and in its footer; opened with the pointer it
 does not, because a key hint there is a second set of instructions for a choice already being
-made. Every tab carries the harness it runs under.
+made. Every tab carries the harness profile it runs under.

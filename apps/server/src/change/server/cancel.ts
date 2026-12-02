@@ -20,11 +20,11 @@ import { asCorviError } from "../../capabilities/effect/http.ts";
 import type { Change } from "@corvi/changes/record";
 import type { Workspace as WorkspaceShape } from "@corvi/configuration/config";
 import { workspaceOf } from "../../workspace/server/index.ts";
-import { unlinkRepo } from "../../vendors/git.ts";
+import { unlinkRepo } from "../checkouts.ts";
 import type { ForceReason } from "../provisioning.ts";
 import { lifecycleLayer } from "../lifecycle-layer.ts";
 import { changePairs, readChange, type ChangeRoots } from "./store.ts";
-import { removeHarnessState } from "../../harnesses/server/cleanup.ts";
+import { removeEnvironmentState } from "../../harnesses/server/cleanup.ts";
 
 /** Names of the repositories whose work would be lost, when that needs asking about first, and
  * what that work is. */
@@ -129,13 +129,18 @@ export const cancelChange = (
       const updated = yield* readChange(change.id);
       if (!updated)
         return yield* new InternalError({ message: "the cancelled change could not be read back" });
-      yield* removeHarnessState(change.id);
+      yield* removeEnvironmentState(change.id);
       return { _tag: "Done", change: updated, loose: [...outcome.loose] } satisfies Cancelled;
     }
     if (outcome._tag === "NeedsAcknowledgement") return needsForce(links, outcome.reasons);
     return yield* refusal(links, outcome.reasons);
   }).pipe(
-    Effect.mapError((error) => asCorviError(error, { notFound: ["ChangeNotFound"] })),
+    Effect.mapError((error) =>
+      asCorviError(error, {
+        notFound: ["ChangeNotFound"],
+        conflict: ["InvalidTransition", "ChangeConflict", "ChangeFormatTooNew", "ChangeOperationInProgress"],
+      }),
+    ),
     Effect.provide(services(workspace, roots)),
   );
 };

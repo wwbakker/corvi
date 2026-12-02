@@ -34,6 +34,7 @@
     "test": "bun scripts/test-run.ts all",
     "test:unit": "bun scripts/test-run.ts unit",
     "test:e2e": "bun scripts/test-run.ts e2e",
+    "test:e2e:headed": "CORVI_HEADED=1 bun scripts/test-run.ts e2e",
     "test:e2e:terminal": "bun scripts/test-run.ts e2e-terminal",
     "test:e2e:rest": "bun scripts/test-run.ts e2e-rest",
     "test:coverage": "trap 'status=$?; bun scripts/clean-test.ts --kill; exit $status' EXIT; CORVI_ROOT=\"${TMPDIR:-/tmp}/corvi-test-root\" CORVI_ARCHIVE_ROOT=\"${TMPDIR:-/tmp}/corvi-test-archive\" CORVI_CONFIG=\"${TMPDIR:-/tmp}/corvi-test-config.json\" XDG_STATE_HOME=\"${TMPDIR:-/tmp}/corvi-test-state\" bun run build:web && bun test --coverage --timeout 30000",
@@ -42,12 +43,13 @@
     "typecheck": "tsc --noEmit",
     "boundaries": "bun scripts/architecture.ts",
     "outline": "bun scripts/outline.ts",
-    "bench:screens": "bun scripts/bench-screens.ts",
+    "bench:screens": "bun scripts/bench/bench-screens.ts",
     "lint": "eslint .",
     "format": "prettier --write --ignore-unknown .",
     "format:check": "prettier --check --ignore-unknown .",
     "effect:lint": "effect-language-service diagnostics --project tsconfig.json --format text",
-    "shot": "bun scripts/shot.ts",
+    "shot": "bun scripts/screens/shot.ts",
+    "screens": "bun scripts/screens/screens.ts",
     "icons": "bun scripts/icons.ts",
     "fonts": "bun apps/web/src/node/fonts.ts",
     "postinstall": "bun run fonts",
@@ -88,12 +90,15 @@
     "@effect/language-service": "^0.87.5",
     "@eslint/js": "^10.0.1",
     "@types/bun": "latest",
+    "@types/pngjs": "^6.0.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@types/ws": "^8.18.2",
     "effect": "catalog:",
     "eslint": "^10.14.0",
+    "pixelmatch": "^8.0.0",
     "playwright": "^1.65.0",
+    "pngjs": "^7.0.0",
     "prettier": "3.10.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -101,5 +106,8 @@
   },
   "peerDependencies": {
     "typescript": "^6.0.3"
+  },
+  "patchedDependencies": {
+    "@xterm/addon-image@0.10.0-beta.334": "patches/@xterm%2Faddon-image@0.10.0-beta.334.patch"
   }
 }

@@ -1,7 +1,7 @@
 import { type JSX, useEffect, useState } from "react";
 import { ChangeId } from "@corvi/contracts/changes";
 import type { TranscriptDto, TranscriptEntryDto, TranscriptSummaryDto } from "@corvi/contracts/transcripts";
-import { useChangeClient } from "../../app-root/sources.ts";
+import { useChangeClient } from "../../app-root/sources/sources.ts";
 import { aborted } from "../../app-root/api.ts";
 
 /** Where a session ran, as a reader recognises it: the change's own terminal, a subagent, or a

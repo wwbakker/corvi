@@ -3,7 +3,7 @@
 import { type JSX } from "react";
 import { profileFieldDocs } from "@corvi/agents/fields";
 
-import { FieldDocs } from "../app-root/FieldDocs.tsx";
+import { FieldDocs } from "../app-root/ui/FieldDocs.tsx";
 
 export function ProfileDocs({ highlight }: { highlight?: string }): JSX.Element {
   return (

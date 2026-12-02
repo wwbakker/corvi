@@ -1,8 +1,8 @@
 import { type JSX, type RefObject } from "react";
 import { CHANGE_STATES, type Change, type ChangeState } from "../../app-root/api.ts";
-import { ActionsMenu, type Action } from "../../app-root/ActionsMenu.tsx";
-import { BranchIcon } from "../../app-root/icons.tsx";
-import { StaleMarker } from "../../app-root/RemoteAvailability.tsx";
+import { ActionsMenu, type Action } from "../../app-root/ui/ActionsMenu.tsx";
+import { BranchIcon } from "../../app-root/ui/icons.tsx";
+import { StaleMarker } from "../../app-root/sources/RemoteAvailability.tsx";
 import { stateClass } from "../../app-root/stateClass.ts";
 import { isFinished } from "../../domain/change.ts";
 
@@ -50,7 +50,7 @@ export function ChangeControls({
   reopening?: boolean;
   /** Undo a cancellation; only a cancelled change offers it. */
   onReopen?: () => void;
-  /** Where the leader's keycaps sit on the two menus (app-root/leader.tsx). */
+  /** Where the leader's keycaps sit on the two menus (app-root/keyboard/leader.tsx). */
   statusRef?: RefObject<HTMLButtonElement | null>;
   actionsRef?: RefObject<HTMLButtonElement | null>;
 }): JSX.Element {

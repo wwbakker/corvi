@@ -1,0 +1,715 @@
+/* Widgets */
+/* Documents (the plan, notes) on the left, status on the right, each card the full width of
+   its column. When either side is empty the grid stays one column, so the other is not
+   squeezed into half a window. */
+.widgets {
+  display: grid;
+  gap: 16px;
+}
+
+.column {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  min-width: 0;
+}
+
+/* An empty region claims no track and adds no gap. */
+.column:empty {
+  display: none;
+}
+
+@media (min-width: 1280px) {
+  .widgets:has(> .column.documents > *):has(> .column.status > *) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.widget {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.widget h3 {
+  margin: 0;
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A repository block's name inside a widget: a sub-heading, quieter than the widget's title,
+   with its New button on the same line. The name is one we did not write, so it wraps rather than
+   pushing the card wider than the page. */
+.widget h4 {
+  margin: 10px 0 4px;
+  font-size: 13px;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+/* The create flow's template picker: one row per choice with its one-line description, the
+   chosen text's preview below, and the id plus the actions on the last line. The choices are the
+   list that grows with what there is to copy, so it scrolls in its own box: the id field and the
+   Cancel and Create buttons under it stay in the frame however many built-ins there are. */
+.template-picker .template-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+  max-height: min(40vh, 320px);
+  overflow-y: auto;
+}
+
+.template-picker .template-choice {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  text-align: left;
+}
+
+.template-picker .template-choice strong {
+  flex: none;
+  max-width: 14rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.template-picker .template-choice .summary {
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.template-picker .template-choice.current {
+  border-color: var(--accent);
+}
+
+.template-picker .template-preview {
+  margin: 0 0 10px;
+  padding: 8px;
+  max-height: 160px;
+  overflow: auto;
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+/* A summary line under a widget's heading: a block of its own, indented under the title. */
+.widget > .summary {
+  color: var(--muted);
+  margin: 2px 0 10px 18px;
+}
+
+/* The row's label and its file name are both values we did not write, so each may shrink and break
+   anywhere rather than widening the card; the buttons stay whole on the right. */
+.widget .file-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+.widget .file-row > strong,
+.widget .file-row > code,
+.widget .file-row .summary {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A summary beside a widget's title, inside the heading: smaller than the title, and with no
+   margins of its own. A margin here is part of the flex line, so it would make the heading —
+   and with it the whole card — grow the moment the text appears. */
+.widget h3 .summary {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  margin: 0;
+}
+
+/* A card asking again, for fetches slow enough to notice: the same quiet note as "loading…",
+   because it is the same news one tick later. Sized and margined like the summary above, for the
+   same reason — the card must not change height when it appears. */
+.refreshing {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  margin: 0;
+}
+
+.item {
+  display: flex;
+  /* The row's values are ones we did not write — a repository, a window, a checkout's path — so the
+     row wraps rather than widening the card: what does not fit on the first line takes the next. */
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+
+/* The row's identity — a repository, a branch, a window — is short and fits one line; the long
+   detail beside it absorbs the row's squeeze and wraps as it always did. A label that is prose,
+   though — a ticket or issue row's `KEY summary` — may shrink and break anywhere rather than
+   overflow the card and widen the page. Each side keeps a readable minimum, and it is also the
+   width the line weighs when it decides whether both fit: below their minimums the row takes two
+   lines instead of squeezing a path into a column of single letters. */
+.item .label {
+  flex: 0 1 auto;
+  min-width: 10ch;
+  overflow-wrap: anywhere;
+}
+
+/* The detail then grows into whatever is left of its line. Its basis is half the row, so a long
+   detail claims a readable line of its own instead of being squeezed into whatever a long label
+   leaves over. */
+.item .detail {
+  flex: 1 1 50%;
+  min-width: 10ch;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+
+/* Detail that asks for action rather than describing state. */
+.item .detail.warn {
+  color: var(--warn);
+}
+
+.item .detail.error {
+  color: var(--error);
+}
+
+/* When a row happened, as its own small note after the detail: "3h ago" gets straight to it, and
+   the exact moment is a hover away. Never toned — the time is not a verdict. */
+.item .at {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--faint);
+}
+
+.dot.ok {
+  background: var(--ok);
+}
+
+.dot.pending {
+  background: var(--warn);
+}
+
+.dot.error {
+  background: var(--error);
+}
+
+.dot.warn {
+  background: var(--warn);
+}
+
+.error-banner {
+  background: var(--error-wash);
+  border: 1px solid var(--error);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-bottom: 12px;
+}
+
+/* Sprint group headers */
+.table tr.group th {
+  background: var(--raise);
+  cursor: pointer;
+  padding: 6px 12px;
+  color: var(--text);
+  text-transform: none;
+  font-size: 13px;
+  letter-spacing: 0;
+}
+
+.table tr.group .count {
+  color: var(--muted);
+  margin-left: 8px;
+}
+
+/* New issue dialog */
+dialog {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 20px;
+  width: min(560px, 90vw);
+  /* A dialog is as tall as the window, not as tall as its contents: a long list — changes, harness
+     files, windows — scrolls inside the dialog instead of pushing its frame past the window it is
+     drawn in, which would put the footer's buttons out of reach. */
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+}
+
+dialog::backdrop {
+  background: var(--scrim);
+}
+
+dialog h3 {
+  margin: 0 0 12px;
+}
+
+dialog label {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 12px;
+  color: var(--muted);
+}
+
+dialog textarea {
+  font: inherit;
+  color: var(--text);
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+  resize: vertical;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* The override dialog's per-requirement acknowledges: one line each, checkbox first. */
+.override-reasons {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+/* What the terminal host restart would change, one reason a line. */
+.host-mismatches {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+/* An acknowledge, in the override dialog's list or on its own: one line, checkbox first. */
+.override-reasons label,
+dialog label.ack {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin-bottom: 0;
+}
+
+/* Committing: the message, then what goes in it. */
+dialog textarea.message {
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+.commit-files {
+  max-height: 40vh;
+  overflow: auto;
+  margin-bottom: 12px;
+}
+
+.commit-files .group h4 {
+  margin: 10px 0 4px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.commit-files .group:first-child h4 {
+  margin-top: 0;
+}
+
+/* Its own class, not the list's: the dialog lives inside the pane, and `.local .file` would
+   otherwise style these too. Overrides the dialog's stacked labels: a file is one line. */
+.commit-files .commit-file {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  padding: 3px 4px;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.commit-files .commit-file:hover {
+  background: var(--raise);
+}
+
+.commit-files .commit-file .name {
+  overflow-wrap: anywhere;
+}
+
+.commit-files .commit-file .tag {
+  margin-left: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.results .error-text {
+  margin: 2px 0;
+  color: var(--error);
+}
+
+/* Above the file list of the review tab. */
+.local .toolbar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+/* Repository browser */
+.form.wide {
+  max-width: none;
+}
+
+.browser {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.panes {
+  display: grid;
+  grid-template-columns: 1fr 360px;
+  gap: 16px;
+}
+
+.entries {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.entries li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.entries li .path {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+/* The directory name is the browse action; the button beside it is the select action. */
+.entries li button.dir {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  text-align: left;
+}
+
+.entries li button.dir:hover {
+  background: var(--raise);
+}
+
+/* The row the keyboard is on. It outranks the hover, because the hover is the mouse's guess and
+   this is the row a keypress will act on. */
+.entries li button.dir.selected,
+.entries li button.dir.selected:hover {
+  background: var(--selection);
+}
+
+.browser .filter {
+  margin-bottom: 8px;
+}
+
+/* The listing pane's own controls: the filter, and the switch that reveals dot-directories. It
+   is the same pane in the repository browser and in the settings' directory picker. */
+.listing-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.listing-controls .filter {
+  flex: 1;
+  margin-bottom: 0;
+}
+
+.listing-controls label.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.listing-controls label.check input {
+  width: auto;
+}
+
+/* The keymap's toggle: a control, but not one competing with the filter beside it. */
+.listing-controls button.keys {
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+
+.listing-controls button.keys:hover,
+.listing-controls button.keys[aria-expanded="true"] {
+  color: var(--text);
+  background: var(--raise);
+}
+
+/* The chords, folded out: one line in the pane's own muted voice, so the rows keep the room. The
+   keys are chips, because an unadorned word in the middle of a sentence is not a key. */
+.keymap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.keymap code {
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--well);
+  color: var(--text);
+}
+
+.selected-pane {
+  border-left: 1px solid var(--line);
+  padding-left: 16px;
+  min-width: 0;
+}
+
+.tag {
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+
+/* A widget that has not answered yet: visible, in place, but clearly not data. */
+.widget.loading .summary {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.widget.loading {
+  opacity: 0.7;
+}
+
+/* Tree rows inside a widget */
+.item .toggle {
+  width: 20px;
+  padding: 0;
+  line-height: 18px;
+  text-align: center;
+  flex: none;
+}
+
+.item .toggle-spacer {
+  width: 20px;
+  flex: none;
+}
+
+/* Only top-level rows get a separator; a repository and its subtree read as one block. */
+.item:not(.depth-0) {
+  border-top: none;
+}
+
+/* Elapsed time of a running build against its recent average */
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.progress .bar {
+  width: 140px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.progress .fill {
+  display: block;
+  height: 100%;
+  background: var(--warn);
+  transition: width 1s linear;
+}
+
+/* Past its average, or no history to compare against. */
+.progress .fill.over {
+  width: 100%;
+  background: var(--warn);
+}
+
+.progress .fill.unknown {
+  width: 100%;
+  opacity: 0.35;
+}
+
+.progress .elapsed {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A state chip. `--badge-fill` is how solid it is: no theme fills one by default, and Raven Black
+   fills it and turns the ink black, so a state reads as a block of its colour. */
+.badge {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 3px 8px;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--badge-colour, var(--line)) var(--badge-fill, 0%), transparent);
+}
+
+.badge.ok {
+  --badge-colour: var(--ok);
+  border-color: var(--badge-colour);
+  color: var(--badge-ink, var(--badge-colour));
+}
+
+.badge.warn {
+  --badge-colour: var(--warn);
+  border-color: var(--badge-colour);
+  color: var(--badge-ink, var(--badge-colour));
+}
+
+button.icon {
+  padding: 2px 8px;
+  line-height: 18px;
+}
+
+dialog.wide {
+  width: min(1000px, 92vw);
+}
+
+/* A repository whose rows have not arrived yet */
+.item.pending-row .label {
+  opacity: 0.6;
+}
+
+/* Change state: yours to do, stuck on something else, waiting on someone else, done. */
+.state-blocked {
+  color: var(--purple);
+}
+
+.state-ideation {
+  color: var(--ideation);
+}
+
+.state-implementation {
+  color: var(--warn);
+}
+
+.state-verification {
+  color: var(--info);
+}
+
+/* Abandoned: grey, because it is neither good news nor bad, only over. */
+.state-cancelled {
+  color: var(--faint);
+}
+
+.state-completed {
+  color: var(--ok);
+}
+
+/* Creating something is the affirmative action on the overview. */
+button.create {
+  border-color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 25%, transparent);
+}
+
+button.create:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ok) 40%, transparent);
+}
+
+/* Actions menu */
+.menu {
+  position: relative;
+}
+
+.menu-items {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 10;
+  display: grid;
+  min-width: 220px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+
+.menu-items button {
+  background: transparent;
+  border-color: transparent;
+  text-align: left;
+}
+
+.menu-items button.separated {
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 6px 6px;
+  margin-top: 4px;
+  padding-top: 8px;
+}
+
+.menu-items button:hover:not(:disabled) {
+  background: var(--raise);
+}
+
+.notice {
+  background: var(--ok-wash);
+  border: 1px solid var(--ok);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-bottom: 12px;
+}

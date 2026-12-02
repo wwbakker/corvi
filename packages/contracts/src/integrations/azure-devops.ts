@@ -64,6 +64,23 @@ export const BuildableSchema = Schema.Struct({
 export type Buildable = typeof BuildableSchema.Type;
 
 /**
+ * The refs a deploy pipeline can be run from: the branches of the repository its own definition
+ * lives in, and the branch it runs on when nobody chooses one. The dialog offers them as the
+ * pipeline's version — a pipeline update, or a temporary parameter change that will never be
+ * merged, is run from a branch rather than from the default.
+ */
+export const BranchesResponseSchema = Schema.Struct({
+  /** As the pipeline records it, stripped of `refs/heads/`: `main`. Absent when the definition
+   * does not say, in which case there is still a default, just not a name for it. */
+  default: Schema.optional(Schema.String),
+  branches: Schema.mutable(Schema.Array(Schema.String)),
+  /** Why there is nothing to choose from, when the list could not be read: the dialog then takes a
+   * typed branch instead of offering a choice it does not have. */
+  error: Schema.optional(Schema.String),
+});
+export type BranchesResponse = typeof BranchesResponseSchema.Type;
+
+/**
  * Naming conventions for deploy pipelines, shared between the backend (which reads Azure DevOps)
  * and the browser (which decides what to offer on the page) — the same server/browser divide as
  * `branchFor`.

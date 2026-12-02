@@ -1,11 +1,12 @@
 /**
  * Where this extension's own errors go.
  *
- * A subagent runs in a pty, so anything written to stderr lands in its terminal — and Corvi
- * parses that terminal, persists it as the window's screen and shows it to the user. A failed
- * `corvi` command is Corvi's own problem, not part of the agent's conversation, so the extension
- * appends it to the app's log file (`CORVI_LOG`, seeded by the server per pane) instead. Outside
- * a Corvi session there is no file to write to (plain pi), and stderr is the honest answer.
+ * An agent in a Corvi pane runs in a pty, so anything written to stderr lands in its terminal —
+ * and Corvi parses that terminal, persists it as the window's screen and shows it to the user. A
+ * failed `corvi` command is Corvi's own problem, not part of the agent's conversation, so the
+ * extension appends it to the app's log file (`CORVI_LOG`, seeded by the server per pane) instead.
+ * Outside a Corvi session there is no file to write to (a plain agent), and stderr is the honest
+ * answer.
  *
  * The append is synchronous: this runs on an error path, not a hot one, and a crash should not
  * lose the line that says why.

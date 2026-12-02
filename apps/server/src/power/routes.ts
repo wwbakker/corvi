@@ -21,7 +21,7 @@ import { armLocal, disarmLocal, powerState } from "./server/index.ts";
 const readState = (): Effect.Effect<Response, InternalError> =>
   powerState().pipe(
     Effect.map(json),
-    Effect.catch((error) => Effect.fail(new InternalError({ message: messageOf(error) }))),
+    Effect.mapError((error) => new InternalError({ message: messageOf(error) })),
     Effect.catchDefect((defect) => Effect.fail(new InternalError({ message: messageOf(defect) }))),
   );
 

@@ -1,0 +1,721 @@
+/* A selected repository: what it is on the first line, and its questions below — each field
+ * named, with its explanation an icon away. Qualified with the list, which sets its own display
+ * on every row. */
+.entries li.selection {
+  display: block;
+  padding: 8px 0;
+}
+
+.selection .row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.selection .path {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+/* The fields: two columns, each named above its select. minmax(0, …) so a long branch name
+ * cannot push a column past the pane — the select ellipsizes instead, and the full name is
+ * still the option's own text in the open list. */
+.selection .fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+  margin-top: 8px;
+}
+
+.selection .field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.selection .field .caption {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* The explanation of the field beside its name: present, but only on asking. */
+.selection .field .info {
+  cursor: help;
+  opacity: 0.7;
+  font-size: 11px;
+}
+
+.selection select {
+  font-size: 13px;
+  padding: 2px 6px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+
+/* The ⋯ button on a widget row: present, but not competing with the row's own text. */
+.win.dots,
+button.dots {
+  padding: 2px 8px;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+
+button.dots:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--raise);
+}
+
+/* What completing a change is doing, while it does it. ".steps" is the wizard's, and a flex row. */
+.doing {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  color: var(--muted);
+}
+
+dialog progress {
+  width: 100%;
+  height: 4px;
+}
+
+/* What changes leave behind in the changes root. */
+.leftovers {
+  margin-top: 20px;
+}
+
+.leftovers .files .tag.warn {
+  margin-left: 8px;
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+.leftovers .files {
+  margin: 0 0 8px 34px;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+/* How far completing a change got. */
+.completion.failed {
+  border-color: var(--error);
+}
+
+.completion.finished .summary {
+  color: var(--ok);
+}
+
+.progress-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.progress-steps li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 3px 0;
+  color: var(--muted);
+}
+
+.progress-steps li.done,
+.progress-steps li.running {
+  color: var(--text);
+}
+
+.progress-steps li.done .mark {
+  color: var(--ok);
+}
+
+.progress-steps li.running .mark {
+  color: var(--warn);
+}
+
+.progress-steps li.failed,
+.progress-steps li.failed .mark {
+  color: var(--error);
+}
+
+.progress-steps .detail {
+  color: var(--muted);
+}
+
+/* The update dialog's commit list: the new version, one line per commit, each linking to its
+   page on the forge. Long lists scroll rather than growing the dialog off the screen. */
+.commits {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  display: grid;
+  gap: 4px;
+}
+
+.commits li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.commits a {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.commits a:hover {
+  text-decoration: underline;
+}
+
+.commits .sha {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+dialog .hint.error {
+  color: var(--error);
+}
+
+/* The power dialog: one block per machine, the agents it reports, and its phase. Long lists
+   scroll rather than growing the dialog off the screen. */
+.power-machines {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  max-height: 320px;
+  overflow-y: auto;
+  display: grid;
+  gap: 10px;
+}
+
+.power-machine {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.power-machine-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 4px;
+  color: var(--text);
+}
+
+.power-agents {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.power-agents .working {
+  color: var(--warn);
+}
+
+.power-agents .idle {
+  color: var(--muted);
+}
+
+.power-results {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+/* The overview: changes you are working on as cards, the rest as a table. */
+.page h2.section {
+  font-size: 15px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  margin: 22px 0 10px;
+}
+
+/* One card per row, the full width of the page: a change is read across, not down. */
+.change-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.change-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  cursor: pointer;
+}
+
+.change-card:hover {
+  border-color: var(--accent);
+}
+
+/* What it is; how it is doing. */
+.change-card .top,
+.change-card .bottom {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.change-card .bottom {
+  margin-top: 8px;
+  gap: 12px 20px;
+}
+
+.change-card h3 {
+  margin: 0;
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+/* A branch name is an identifier and reads as one; a summary is a sentence. */
+.change-card .branch {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.change-card .story {
+  font-size: 14px;
+  color: var(--text);
+}
+
+.change-card .facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 0;
+  flex: 1;
+}
+
+.change-card .fact {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.change-card .fact.idle {
+  color: var(--muted);
+}
+
+.change-card .meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.badge.state-blocked {
+  --badge-colour: var(--purple);
+  border-color: var(--badge-colour);
+  color: var(--badge-ink, var(--badge-colour));
+}
+
+.badge.state-ideation {
+  --badge-colour: var(--ideation);
+  border-color: var(--badge-colour);
+  color: var(--badge-ink, var(--badge-colour));
+}
+
+.badge.state-implementation {
+  --badge-colour: var(--warn);
+  border-color: var(--badge-colour);
+  color: var(--badge-ink, var(--badge-colour));
+}
+
+.badge.state-verification {
+  --badge-colour: var(--info);
+  border-color: var(--badge-colour);
+  color: var(--badge-ink, var(--badge-colour));
+}
+
+.badge.state-cancelled {
+  --badge-colour: var(--faint);
+  border-color: var(--badge-colour);
+  color: var(--badge-ink, var(--badge-colour));
+}
+
+.badge.state-completed {
+  --badge-colour: var(--ok);
+  border-color: var(--badge-colour);
+  color: var(--badge-ink, var(--badge-colour));
+}
+
+.state-completed {
+  border-color: var(--ok);
+}
+
+/* Too narrow to read across: the bottom row becomes as many lines as it needs. */
+@media (max-width: 720px) {
+  .change-card .bottom {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .change-card .meta {
+    text-align: left;
+  }
+}
+
+/* Local changes: the files on the left, the diff of the selected one on the right. */
+.subtabs {
+  display: flex;
+  gap: 4px;
+  margin: -8px 0 12px;
+}
+
+.subtabs .tab {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--muted);
+  padding: 4px 12px;
+  font-size: 13px;
+}
+
+.subtabs .tab.current {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
+.local {
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) 1fr;
+  gap: 12px;
+  /* Everything around it: the strip (the window's title bar in the app), the change's window tabs
+     and its own tabs, and the page's own padding. */
+  height: calc(100vh - var(--titlebar-height) - 120px);
+}
+
+.local .files,
+.local .diff-pane {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px;
+  overflow: auto;
+}
+
+/* One group per repository: its name, how it is doing, and its files. */
+.local .group {
+  margin-bottom: 14px;
+}
+
+.local .group h4 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.local .group .state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Which half of git a row belongs to, where that is not obvious from the letter alone. */
+.local .file .tag {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+  margin-right: 6px;
+}
+
+.local .file {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 4px 6px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.local .file:hover {
+  background: var(--raise);
+}
+
+.local .file.selected {
+  background: var(--selection);
+}
+
+/* git's own letter, coloured by what it means. */
+.local .file .mark {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  width: 12px;
+  color: var(--warn); /* modified */
+}
+
+.local .file .mark.add {
+  color: var(--ok);
+}
+
+.local .file .mark.del,
+.local .file .mark.conflict {
+  color: var(--error);
+}
+
+.local .file .mark.move {
+  color: var(--info);
+}
+
+/* A row is one line: the name in full if it fits, the directory giving way first, and the
+   description pinned to the right. Wrapping a path breaks it character by character, which is
+   how a filename ends up spelled down the side of the pane. */
+.local .file .mark {
+  flex: 0 0 12px;
+}
+
+.local .file .name {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.local .file .dir,
+.local .file .what {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* The directory is what gives way, and it loses its front rather than its end: the last few
+   segments are what tell two files with the same name apart. */
+.local .file .dir {
+  /* Basis zero: it uses what is left over, so the filename keeps its width until there is none
+     left and is the last thing to be shortened. */
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+}
+
+/* The description sits at the right end of the row, out of the way of the name. */
+.local .file .what {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+/* A finished change's agent sessions: the list on the left, the conversation on the right — the
+   review tab's shape, so the two read alike. */
+.transcripts {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) 1fr;
+  gap: 12px;
+  height: calc(100vh - var(--titlebar-height) - 120px);
+}
+
+.transcripts .sessions,
+.transcripts .conversation {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px;
+  overflow: auto;
+}
+
+.transcripts .session {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 8px;
+  color: var(--text);
+}
+
+.transcripts .session:hover {
+  background: var(--raise);
+}
+
+.transcripts .session.selected {
+  background: var(--selection);
+}
+
+.transcripts .session .title {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.transcripts .session .meta {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.transcripts .entry {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+
+.transcripts .entry.message .who {
+  font-weight: 600;
+  font-size: 12px;
+  margin-bottom: 2px;
+}
+
+.transcripts .entry.message .when {
+  font-weight: 400;
+  color: var(--muted);
+  margin-left: 8px;
+}
+
+.transcripts .entry.message .text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.transcripts .entry.message.user .text {
+  border-left: 3px solid var(--accent);
+  padding-left: 8px;
+}
+
+.transcripts details.entry summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.transcripts details.entry .tool-name {
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+
+.transcripts details.entry.error summary {
+  color: var(--error);
+}
+
+.transcripts details.entry pre {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  background: var(--raise);
+  border-radius: 6px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 400px;
+  overflow: auto;
+}
+
+.transcripts .entry.note {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+/* The review tab's shelves: uncommitted work put aside, under the repositories. */
+.local .shelves h4 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.local .shelf {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.local .shelf.selected {
+  background: var(--selection);
+}
+
+.local .shelf .shelf-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  color: var(--text);
+}
+
+.local .shelf .shelf-meta {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.local .group .heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.local .group .heading .shelve {
+  margin-left: auto;
+  font-size: 11px;
+  padding: 1px 8px;
+}
+
+.diff {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.diff .line {
+  display: block;
+  white-space: pre;
+  padding: 0 6px;
+}
+
+.diff .line.add {
+  background: var(--ok-wash);
+  color: var(--diff-add);
+}
+
+.diff .line.del {
+  background: var(--error-wash);
+  color: var(--diff-del);
+}
+
+.diff .line.hunk {
+  color: var(--info);
+  margin-top: 6px;
+}
+
+.diff .line.meta {
+  color: var(--muted);
+}

@@ -20,7 +20,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { testTempBase } from "./test-temp.ts";
+import { testTempBase } from "@corvi/test-support/temp";
 
 /** The names whose "else" case is a real directory in someone's home — exactly what the
  * `bun run test` wrapper exports, and nothing more: tests pin behaviour that depends on the

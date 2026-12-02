@@ -2,10 +2,9 @@ import { baseName } from "@corvi/contracts/paths";
 import { Effect } from "effect";
 import { worst } from "@corvi/contracts/display";
 import type { ChangeWireDto as Change } from "@corvi/contracts/api";
-import type { WidgetItemDto as WidgetItem, WidgetStateDto as WidgetState } from "@corvi/contracts/api";
 import { Cache, Changes, GitFacts, Shell, Workspace } from "@corvi/contracts/capabilities";
-import { prItem, prSummary, createPr, REPOSITORY_CONCURRENCY } from "./client.ts";
-import { checkItems } from "./checks.ts";
+import { prSummary, createPr, REPOSITORY_CONCURRENCY } from "./client.ts";
+import { repoItem } from "./widget.ts";
 import type { GitHubRateLimited } from "./rate-limit.ts";
 import { BadRequestError, type CliError } from "@corvi/contracts/errors";
 import type { IncludedIntegration } from "@corvi/contracts/integration";
@@ -21,35 +20,6 @@ import type { SummaryContribution, SummaryContributor } from "@corvi/contracts/i
  * pipelines in the configured project are the azure-devops extension's own rows on its own
  * card; the two cards read side by side rather than in one tree.
  */
-
-/** repository > pull request > checks, as one collapsible tree per repository. */
-const repoItem = (
-  change: Change,
-  repo: string,
-): Effect.Effect<WidgetItem, BadRequestError, Changes | Shell | Workspace | Cache | GitFacts> =>
-  Effect.gen(function* () {
-    const { number, item: pr } = yield* prItem(change, repo);
-    const checks = number ? yield* checkItems(change, repo, number) : [];
-    const item: WidgetItem = {
-      label: baseName(repo),
-      state: worstItem([pr, ...checks]),
-      children: [{ ...pr, children: checks.length ? checks : undefined }],
-    };
-    return item;
-  });
-
-/** The item-level variant of `@corvi/contracts/display`'s `worst`: it reduces `WidgetItem[]` by their state, so a
- * card can pick a verdict from its own rows as well as from a list of states. */
-const worstItem = (items: WidgetItem[]): WidgetState =>
-  items.some((i) => i.state === "error")
-    ? "error"
-    : items.some((i) => i.state === "pending")
-      ? "pending"
-      : items.some((i) => i.state === "warn")
-        ? "warn"
-        : items.some((i) => i.state === "ok")
-          ? "ok"
-          : "none";
 
 /** The GitHub card's action runner. */
 const runEffect = (

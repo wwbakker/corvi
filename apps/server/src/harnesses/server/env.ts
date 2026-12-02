@@ -9,17 +9,23 @@ import { join } from "node:path";
 import { Effect, Result } from "effect";
 
 import {
-  describeHarnessError,
-  resolveHarness,
-  resolveHarnessByKey,
-  type HarnessWarning,
-  type ResolvedHarness,
-} from "@corvi/agents/harness-discovery";
-import { generatedHarnessDir, harnessScopeRoot, resolveOverlayPaths } from "@corvi/agents/harness-generation";
-import { discoverProfiles, generateHarness } from "@corvi/agents/node";
-import { harnessFieldsOfProfile } from "@corvi/agents/profile";
+  describeHarnessProfileError,
+  resolveHarnessProfile,
+  resolveHarnessProfileByKey,
+  type HarnessProfileResolutionError,
+  type HarnessProfileWarning,
+  type ResolvedHarnessProfile,
+} from "@corvi/agents/harness-profile-discovery";
+import {
+  generatedEnvironmentDir,
+  harnessProfileScopeRoot,
+  resolveOverlayPaths,
+} from "@corvi/agents/environment-generation";
+import { isClaudeEffort } from "@corvi/agents/harness";
+import { discoverSubagentProfiles, generateEnvironment } from "@corvi/agents/node";
+import { harnessProfileFieldsOf } from "@corvi/agents/subagent-profile";
 import type { SubagentRecord } from "@corvi/agents/instance";
-import type { OpenHarnessWindowDto } from "@corvi/contracts/harnesses";
+import type { OpenHarnessWindowDto } from "@corvi/contracts/harness-profiles";
 import { BadRequestError } from "@corvi/contracts/errors";
 import type { Change } from "@corvi/changes/record";
 import { stateDir } from "@corvi/configuration/node";
@@ -27,18 +33,18 @@ import { changeDir } from "../../change/server/index.ts";
 import { fileRootsFor } from "../../capabilities/fileRoots.ts";
 import { currentPaneDirectory, newWindowRunningAsync } from "../../terminals/server/windows.ts";
 import {
-  harnessDefaultsFor,
-  harnessDiscoveryFor,
-  harnessScopeBaseFor,
-  harnessScopeRootsFor,
-  resolveSelection,
-  resolveSubagentHarness,
-  selectedHarnessKey,
+  harnessProfileDiscoveryFor,
+  harnessProfileScopeBaseFor,
+  harnessProfileScopeRootsFor,
+  resolvePaneHarnessProfile,
+  resolveSubagentHarnessProfile,
+  subagentHarnessOf,
+  type SubagentHarnessProfileDecision,
 } from "./selection.ts";
 
 /** One pane's generated environment. A non-Pi harness has no generated directory and an empty
- * environment: opencode keeps today's behavior. */
-export type HarnessLaunch = {
+ * environment: opencode and claude run as they are, with only their flags applied. */
+export type EnvironmentLaunch = {
   readonly dir?: string;
   readonly env: Record<string, string>;
   /** The discovery key, what a window records so two same-labelled harnesses stay distinct. */
@@ -50,15 +56,18 @@ export type HarnessLaunch = {
 
 const badHarness = (message: string): BadRequestError => new BadRequestError({ message });
 
-/** One line for the pane: every warning, joined, with the harness it belongs to. */
-export const warningsLineOf = (label: string, warnings: readonly HarnessWarning[]): string | undefined =>
+/** One line for the pane: every warning, joined, with the harness profile it belongs to. */
+export const warningsLineOf = (
+  label: string,
+  warnings: readonly HarnessProfileWarning[],
+): string | undefined =>
   warnings.length === 0
     ? undefined
-    : `harness "${label}": ${warnings.map((warning) => warning.message).join("; ")}`;
+    : `harness profile "${label}": ${warnings.map((warning) => warning.message).join("; ")}`;
 
 /** The Corvi log: one line per launch that had warnings, so a pane's broken environment is
  * findable after the fact. */
-const logWarnings = (label: string, warnings: readonly HarnessWarning[]): Effect.Effect<void> =>
+const logWarnings = (label: string, warnings: readonly HarnessProfileWarning[]): Effect.Effect<void> =>
   Effect.sync(() => {
     const line = warningsLineOf(label, warnings);
     if (line !== undefined) console.error(line);
@@ -66,13 +75,13 @@ const logWarnings = (label: string, warnings: readonly HarnessWarning[]): Effect
 
 const generated = (
   change: Change,
-  resolved: ResolvedHarness,
+  resolved: ResolvedHarnessProfile,
   options: { readonly dir?: string },
-): Effect.Effect<HarnessLaunch, BadRequestError> =>
+): Effect.Effect<EnvironmentLaunch, BadRequestError> =>
   Effect.gen(function* () {
-    // opencode has no generated Pi environment: only its model applies, and its launch keeps the
-    // old behavior. Warnings still reach the log and the pane.
-    if (resolved.agent !== "pi") {
+    // opencode and claude have no generated environment: only their flags apply (opencode's model,
+    // claude's model and effort). Warnings still reach the log and the pane.
+    if (resolved.harness !== "pi") {
       yield* logWarnings(resolved.label, resolved.warnings);
       const noEnvironment: Record<string, string> = {};
       return {
@@ -84,86 +93,137 @@ const generated = (
           : { warningsLine: warningsLineOf(resolved.label, resolved.warnings) }),
       };
     }
-    const scopeBase = yield* harnessScopeBaseFor(change, resolved);
-    const generatedHarness = yield* generateHarness({
+    const scopeBase = yield* harnessProfileScopeBaseFor(change, resolved);
+    const generatedEnvironment = yield* generateEnvironment({
       stateDir: stateDir(),
       changeId: change.id,
-      harness: resolved,
+      harnessProfile: resolved,
       ...(scopeBase === undefined ? {} : { scopeBase }),
       ...(options.dir === undefined ? {} : { dir: options.dir }),
     }).pipe(Effect.mapError((error) => badHarness(error.message)));
-    const warningsLine = warningsLineOf(generatedHarness.view.label, generatedHarness.view.warnings);
-    yield* logWarnings(generatedHarness.view.label, generatedHarness.view.warnings);
+    const warningsLine = warningsLineOf(generatedEnvironment.view.label, generatedEnvironment.view.warnings);
+    yield* logWarnings(generatedEnvironment.view.label, generatedEnvironment.view.warnings);
     return {
-      dir: generatedHarness.dir,
-      env: { PI_CODING_AGENT_DIR: generatedHarness.dir },
-      key: generatedHarness.view.key,
-      label: generatedHarness.view.label,
+      dir: generatedEnvironment.dir,
+      env: { PI_CODING_AGENT_DIR: generatedEnvironment.dir },
+      key: generatedEnvironment.view.key,
+      label: generatedEnvironment.view.label,
       ...(warningsLine === undefined ? {} : { warningsLine }),
     };
   });
 
 /** The environment a shell or command pane of this change starts with: its user harness. */
-export const userHarnessLaunch = (change: Change): Effect.Effect<HarnessLaunch, BadRequestError> =>
+export const userHarnessProfileLaunch = (change: Change): Effect.Effect<EnvironmentLaunch, BadRequestError> =>
   Effect.gen(function* () {
-    const discovery = yield* harnessDiscoveryFor(change);
-    const resolved = resolveSelection(change, discovery, "user");
-    if (Result.isFailure(resolved)) {
+    const discovery = yield* harnessProfileDiscoveryFor(change);
+    const selection = resolvePaneHarnessProfile(change, discovery, "user");
+    if (Result.isFailure(selection.resolved)) {
       return yield* badHarness(
-        `harness "${selectedHarnessKey(change, "user")}": ${describeHarnessError(resolved.failure)}`,
+        `harness profile "${selection.key}": ${describeHarnessProfileError(selection.resolved.failure)}`,
       );
     }
-    return yield* generated(change, resolved.success, {});
+    return yield* generated(change, selection.resolved.success, {});
   });
 
 /** The environment for a named harness key, as the new-terminal dialog selects one. */
-export const harnessLaunchByKey = (
+export const harnessProfileLaunchByKey = (
   change: Change,
   key: string,
-): Effect.Effect<HarnessLaunch, BadRequestError> =>
+): Effect.Effect<EnvironmentLaunch, BadRequestError> =>
   Effect.gen(function* () {
-    const discovery = yield* harnessDiscoveryFor(change);
-    const resolved = resolveHarnessByKey(discovery, key);
+    const discovery = yield* harnessProfileDiscoveryFor(change);
+    const resolved = resolveHarnessProfileByKey(discovery, key);
     if (Result.isFailure(resolved)) {
-      return yield* badHarness(`harness "${key}": ${describeHarnessError(resolved.failure)}`);
+      return yield* badHarness(`harness profile "${key}": ${describeHarnessProfileError(resolved.failure)}`);
     }
     return yield* generated(change, resolved.success, {});
   });
 
-/** A subagent's environment: its pinned harness (the profile's id on older records), with the
- * profile's current harness fields overlaid. A pinned key that disappeared is a clear refusal. */
-export const subagentHarnessLaunch = (
+/** What a subagent's harness profile is decided from: the record's profile, pin and program. */
+export type SubagentHarnessProfileSubject = Pick<
+  SubagentRecord,
+  "id" | "profile" | "harness" | "harnessProfileKey" | "harnessProfileFrom"
+>;
+
+/** One subagent's harness-profile decision, beside the record it was made for. */
+export type SubagentHarnessProfileOutcome = {
+  readonly record: SubagentHarnessProfileSubject;
+  readonly decision: Result.Result<SubagentHarnessProfileDecision, HarnessProfileResolutionError>;
+};
+
+/** The harness profile each subagent runs in, decided from the current files: the profile it is
+ * based on (or the pin it was created with), with the profile's current harness fields overlaid.
+ * One discovery serves every record. A start and the subagent views both read it here, so what a
+ * view names is what the next start runs. */
+export const subagentHarnessProfileDecisions = (
   change: Change,
-  record: Pick<SubagentRecord, "id" | "profile" | "harness" | "harnessKey">,
-): Effect.Effect<HarnessLaunch, BadRequestError> =>
+  records: readonly SubagentHarnessProfileSubject[],
+): Effect.Effect<readonly SubagentHarnessProfileOutcome[]> =>
   Effect.gen(function* () {
-    const profiles = yield* Effect.flatMap(fileRootsFor(change, "subagents"), discoverProfiles);
-    const found = profiles.profiles.find((entry) => entry.key === record.profile);
-    const profile = found?.profile;
-    const profileBase =
-      found === undefined ? undefined : harnessScopeRoot(found, yield* harnessScopeRootsFor(change));
-    const overlay =
-      profile === undefined
-        ? undefined
-        : resolveOverlayPaths(harnessFieldsOfProfile(profile), profileBase, homedir());
-    const discovery = yield* harnessDiscoveryFor(change);
-    const resolved = resolveSubagentHarness(discovery, {
-      ...(record.harnessKey === undefined ? {} : { pinnedKey: record.harnessKey }),
-      ...(profile?.harness === undefined ? {} : { profileHarness: profile.harness }),
-      ...(change.subagentHarness === undefined ? {} : { changeKey: change.subagentHarness }),
-      defaultKey: harnessDefaultsFor(change).subagents,
-      agent: record.harness,
-      ...(overlay === undefined ? {} : { overlay }),
+    const profiles = yield* Effect.flatMap(fileRootsFor(change, "subagents"), discoverSubagentProfiles);
+    const scopeRoots = yield* harnessProfileScopeRootsFor(change);
+    const discovery = yield* harnessProfileDiscoveryFor(change);
+    return records.map((record): SubagentHarnessProfileOutcome => {
+      const found = profiles.profiles.find((entry) => entry.key === record.profile);
+      const profile = found?.profile;
+      const overlay =
+        found === undefined || profile === undefined
+          ? undefined
+          : resolveOverlayPaths(
+              harnessProfileFieldsOf(profile),
+              harnessProfileScopeRoot(found, scopeRoots),
+              homedir(),
+            );
+      const decision = resolveSubagentHarnessProfile({
+        change,
+        discovery,
+        ...(profile === undefined ? {} : { profile }),
+        record,
+        ...(overlay === undefined ? {} : { overlay }),
+      });
+      return { record, decision };
     });
-    if (Result.isFailure(resolved)) {
-      const pinned = record.harnessKey ?? record.profile;
-      return yield* badHarness(`harness "${pinned}": ${describeHarnessError(resolved.failure)}`);
-    }
-    // A subagent's environment is its harness plus the profile's overlay, so it has its own
-    // generated directory under the harness's; cleanup still walks the change's state.
-    const dir = join(generatedHarnessDir(stateDir(), change.id, resolved.success), "subagents", record.id);
-    return yield* generated(change, resolved.success, { dir });
   });
+
+/** A subagent's environment: its harness profile (`subagentHarnessProfileDecisions`). A pinned
+ * profile that disappeared is a clear refusal. A default that runs another harness than the
+ * profile asks for falls back to that harness's built-in profile, with a note in the Corvi log. */
+export const subagentHarnessProfileLaunch = (
+  change: Change,
+  record: SubagentHarnessProfileSubject & Pick<SubagentRecord, "label">,
+): Effect.Effect<EnvironmentLaunch, BadRequestError> =>
+  Effect.gen(function* () {
+    const decision = resolvedOne(yield* subagentHarnessProfileDecisions(change, [record]));
+    if (Result.isFailure(decision)) {
+      const pinned = record.harnessProfileKey ?? record.profile;
+      return yield* badHarness(
+        `harness profile "${pinned}": ${describeHarnessProfileError(decision.failure)}`,
+      );
+    }
+    // An unpinned subagent re-resolves the settings default at every start, and that default may
+    // since have become a harness that cannot run a subagent.
+    const subagentHarness = subagentHarnessOf(decision.success.resolved);
+    if (Result.isFailure(subagentHarness)) return yield* badHarness(subagentHarness.failure);
+    if (decision.success.note !== undefined)
+      console.error(`subagent "${record.label}": ${decision.success.note}`);
+    // A subagent's environment is its harness profile plus the profile's overlay, so it has its
+    // own generated directory under the profile's; cleanup still walks the change's state.
+    const dir = join(
+      generatedEnvironmentDir(stateDir(), change.id, decision.success.resolved),
+      "subagents",
+      record.id,
+    );
+    return yield* generated(change, decision.success.resolved, { dir });
+  });
+
+/** The decision for the one record asked about. */
+const resolvedOne = (
+  outcomes: readonly SubagentHarnessProfileOutcome[],
+): SubagentHarnessProfileOutcome["decision"] => {
+  const [only] = outcomes;
+  if (only === undefined) throw new Error("subagentHarnessProfileDecisions answered no decision");
+  return only.decision;
+};
 
 const shell = (): string => process.env.SHELL ?? "/bin/sh";
 
@@ -180,21 +240,31 @@ export const withWarningsLine = (command: readonly string[], warningsLine?: stri
     ? command
     : [shell(), "-c", `printf '%s\\n' ${shellWord(warningsLine)}; exec ${command.map(shellWord).join(" ")}`];
 
-/** The command a harness window runs: the harness's own agent, with the model opencode applies,
- * and the warning line before it. */
+/** The command a harness window runs: the profile's program, with the flags it applies — opencode
+ * its model, claude its model and effort — and the warning line before it. Claude's Corvi plugin
+ * comes from the pane's environment (`CLAUDE_CODE_PLUGIN_DIRS`), not from a flag here. */
 export const harnessWindowCommand = (
-  harness: Pick<ResolvedHarness, "agent" | "fields">,
+  harnessProfile: Pick<ResolvedHarnessProfile, "harness" | "fields">,
   warningsLine: string | undefined,
-): string =>
-  harness.agent === "pi"
-    ? piCommand(warningsLine)
-    : [
-        warningsLine === undefined ? "" : `printf '%s\\n' ${shellWord(warningsLine)};`,
-        "exec opencode",
-        harness.fields.model === undefined ? "" : `--model ${shellWord(harness.fields.model)}`,
-      ]
-        .filter((part) => part !== "")
-        .join(" ");
+): string => {
+  if (harnessProfile.harness === "pi") return piCommand(warningsLine);
+  const { model, effort } = harnessProfile.fields;
+  const flags =
+    harnessProfile.harness === "claude"
+      ? [
+          ...(model === undefined ? [] : [`--model ${shellWord(model)}`]),
+          // A level claude does not accept is a warning on the profile, and is not passed.
+          ...(effort === undefined || !isClaudeEffort(effort) ? [] : [`--effort ${shellWord(effort)}`]),
+        ]
+      : model === undefined
+        ? []
+        : [`--model ${shellWord(model)}`];
+  return [
+    ...(warningsLine === undefined ? [] : [`printf '%s\\n' ${shellWord(warningsLine)};`]),
+    `exec ${harnessProfile.harness}`,
+    ...flags,
+  ].join(" ");
+};
 
 /** What opens a window: the real host, or a test's capture. */
 export type OpenHarnessWindow = (
@@ -211,7 +281,7 @@ export type OpenHarnessWindow = (
   },
 ) => Promise<string>;
 
-/** Open the new-terminal dialog's harness window: its own agent, in the chosen directory (the
+/** Open the new-terminal dialog's harness window: the profile's program, in the chosen directory (the
  * change root for the `change`/`current` sentinels), named after the harness. Returns the
  * registry window id. */
 export const openHarnessWindow = (
@@ -220,14 +290,16 @@ export const openHarnessWindow = (
   open: OpenHarnessWindow = newWindowRunningAsync,
 ): Effect.Effect<{ readonly window: string }, BadRequestError> =>
   Effect.gen(function* () {
-    const discovery = yield* harnessDiscoveryFor(change);
-    const byKey = resolveHarnessByKey(discovery, input.harness);
-    const resolved = Result.isSuccess(byKey) ? byKey : resolveHarness(discovery, input.harness);
+    const discovery = yield* harnessProfileDiscoveryFor(change);
+    const byKey = resolveHarnessProfileByKey(discovery, input.harnessProfile);
+    const resolved = Result.isSuccess(byKey) ? byKey : resolveHarnessProfile(discovery, input.harnessProfile);
     if (Result.isFailure(resolved)) {
-      return yield* badHarness(`harness "${input.harness}": ${describeHarnessError(resolved.failure)}`);
+      return yield* badHarness(
+        `harness profile "${input.harnessProfile}": ${describeHarnessProfileError(resolved.failure)}`,
+      );
     }
-    const harness = resolved.success;
-    const launch = yield* generated(change, harness, {});
+    const harnessProfile = resolved.success;
+    const launch = yield* generated(change, harnessProfile, {});
     // `change` and `current` are selector sentinels, never paths: with no current pane both mean
     // the change root. A literal relative path must never become a pty's cwd.
     const root = changeDir(change);
@@ -239,7 +311,7 @@ export const openHarnessWindow = (
         : input.directory === undefined || input.directory === "change"
           ? root
           : input.directory;
-    const command = harnessWindowCommand(harness, launch.warningsLine);
+    const command = harnessWindowCommand(harnessProfile, launch.warningsLine);
     const window = yield* Effect.tryPromise({
       try: () =>
         open(change.id, directory, command, {

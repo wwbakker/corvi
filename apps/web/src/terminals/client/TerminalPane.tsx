@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -7,12 +8,9 @@ import {
   type JSX,
   type MouseEvent as ReactMouseEvent,
 } from "react";
-import { Terminal, type ITheme } from "@xterm/xterm";
-import {
-  BrowserClipboardProvider,
-  ClipboardAddon,
-  type ClipboardSelectionType,
-} from "@xterm/addon-clipboard";
+import { Terminal } from "@xterm/xterm";
+import { ClipboardAddon } from "@xterm/addon-clipboard";
+import { ImageAddon } from "@xterm/addon-image";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
@@ -20,140 +18,25 @@ import { csiuFor, type Platform } from "@corvi/terminals/model";
 import type { RemoteAvailabilityReasonDto } from "@corvi/contracts/availability";
 import { shouldKeepSocket } from "./socketTarget.ts";
 import { monoFontStack, loadSymbolsFont } from "../../app-root/monoFont.ts";
-import { getPref, setPref } from "../../app-root/prefs.ts";
-
-/** How much scrollback the page keeps: as much as the server serializes, so a resume is whole. */
-const SCROLLBACK = 5000;
-
-/** Copy the terminal's selection to the system clipboard, or paste the clipboard back. The page
- * owns these chords because a terminal cannot: Ctrl+C is the interrupt, so copying keeps the
- * Shift (Ctrl+Shift+C/V) or uses the platform's command key (Cmd on macOS, Super on Linux), and
- * a browser fires no paste shortcut for Ctrl+Shift+V. Failures — a denied permission, a clipboard
- * that will not answer — are silent: the selection is still on screen. */
-const copySelection = async (term: Terminal): Promise<void> => {
-  const selection = term.getSelection();
-  if (!selection) return;
-  await navigator.clipboard.writeText(selection).catch(() => undefined);
-};
-
-const pasteClipboard = async (term: Terminal): Promise<void> => {
-  const text = await navigator.clipboard.readText().catch(() => "");
-  if (text) term.paste(text);
-};
-
-/** The end (exclusive) of a selection clamped to its last non-empty cell, or undefined when the
- * selection covers only blank cells. xterm's range can run into empty rows when the drag goes past
- * the content; trimming there keeps both the highlight and the copied text honest. */
-const clampSelectionEnd = (
-  term: Terminal,
-  start: { readonly x: number; readonly y: number },
-  end: { readonly x: number; readonly y: number },
-): { readonly x: number; readonly y: number } | undefined => {
-  const buffer = term.buffer.active;
-  for (let y = end.y; y >= start.y; y--) {
-    const line = buffer.getLine(y);
-    if (line === undefined) continue;
-    // `end` is exclusive: on the end row the selection stops before `end.x`; on an inner row it runs
-    // to the line's end.
-    const lastX = y === end.y ? end.x - 1 : line.length - 1;
-    for (let x = lastX; x >= (y === start.y ? start.x : 0); x--) {
-      const cell = line.getCell(x);
-      if (cell !== undefined && cell.getChars().trim() !== "") return { x: x + 1, y };
-    }
-  }
-  return undefined;
-};
-
-/** A colour from the sheet's tokens (apps/web/src/app-root/styles.css): the terminal's surface
- * must read as the app's, and a second copy of the palette here is a copy that drifts. */
-const themeColor = (name: string): string =>
-  getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-
-/** xterm holds the colours it is given rather than reading the tokens itself, so it is the reader
- * that has to be told when the theme changes: it watches `data-theme` (`followTheme`), the
- * attribute every switch sets. The background is the sheet's well, which is opaque in every theme:
- * no backdrop blur sits behind a terminal. */
-const terminalTheme = (): ITheme => ({
-  background: themeColor("--well"),
-  foreground: themeColor("--text"),
-  cursor: themeColor("--text"),
-  cursorAccent: themeColor("--well"),
-});
-
-/** Show the cursor after an empty reset: `term.reset()` does not clear DECTCEM, so a cursor a
- * full-screen program hid would otherwise stick. The server's snapshots carry it themselves. */
-const SHOW_CURSOR = "\x1b[?25h";
-
-/** The renderer's cell size and its `clear`, from the same private core the bundled FitAddon
- * reads. There is no public API; the narrow cast follows `screen.ts`'s `activeEncoding` precedent. */
-type CellSize = { readonly width: number; readonly height: number };
-type RenderService = {
-  readonly dimensions: { readonly css: { readonly cell: CellSize } };
-  readonly clear: () => void;
-};
-const renderService = (term: Terminal): RenderService | undefined =>
-  (term as unknown as { readonly _core?: { readonly _renderService?: RenderService } })._core?._renderService;
-
-/** Fit the grid to the host's full width. The bundled `FitAddon` subtracts a scrollbar strip
- * (`scrollback === 0 ? 0 : overviewRuler?.width || 14`) from the parent width, but xterm v6's
- * scrollbar is an absolute overlay that takes no layout space, so the strip is a dead gutter (a
- * whole one in a program like pi, which keeps no scrollback). This mirrors the addon's fit — parent
- * width and height minus the terminal's padding, floored by the renderer's cell size — without the
- * subtraction, so the scrollbar overlays the last columns. */
-const fitTerminal = (term: Terminal): void => {
-  const element = term.element;
-  const parent = element?.parentElement;
-  if (!element || !parent) return;
-  const renderer = renderService(term);
-  const cell = renderer?.dimensions.css.cell;
-  if (renderer === undefined || cell === undefined || cell.width === 0 || cell.height === 0) return;
-  const parentStyle = window.getComputedStyle(parent);
-  const parentWidth = Math.max(0, parseInt(parentStyle.getPropertyValue("width"), 10));
-  const parentHeight = parseInt(parentStyle.getPropertyValue("height"), 10);
-  const style = window.getComputedStyle(element);
-  const paddingWidth =
-    parseInt(style.getPropertyValue("padding-left"), 10) +
-    parseInt(style.getPropertyValue("padding-right"), 10);
-  const paddingHeight =
-    parseInt(style.getPropertyValue("padding-top"), 10) +
-    parseInt(style.getPropertyValue("padding-bottom"), 10);
-  const cols = Math.max(2, Math.floor((parentWidth - paddingWidth) / cell.width));
-  const rows = Math.max(1, Math.floor((parentHeight - paddingHeight) / cell.height));
-  if (!Number.isFinite(cols) || !Number.isFinite(rows)) return;
-  if (term.cols === cols && term.rows === rows) return;
-  // The addon clears the renderer before resizing to force a full render; keep that parity.
-  renderer.clear();
-  term.resize(cols, rows);
-};
-
-/** The provider the clipboard addon writes through. A program can send its copy as an OSC 52
- * sequence with the selection field empty (`ESC ] 52 ; ; <base64>`), which the protocol reads as
- * the clipboard; the addon passes that through and the base provider would ignore it. A failure —
- * a denied permission, a clipboard that will not answer — is swallowed the way `copySelection`
- * swallows its own: the selection is still on screen, and the addon's promise goes back into
- * xterm's parser, so the input pipeline must not break. */
-class QuietClipboardProvider extends BrowserClipboardProvider {
-  override writeText(selection: ClipboardSelectionType, text: string): Promise<void> {
-    // Only the system clipboard exists here; an empty selection and `c` both mean it. (`p`, the
-    // primary selection, has no web API and is left alone.)
-    if ((selection as string) !== "" && (selection as string) !== "c") return Promise.resolve();
-    return navigator.clipboard.writeText(text).catch(() => undefined);
-  }
-}
-
-/** The font size is a page preference, kept across reloads and restarts; a terminal that remembers
- * the size you set is the least a native-feeling one does. A cookie (`prefs.ts`), since the app
- * serves itself from a new port every launch and localStorage is forgotten with the port. */
-const FONT_SIZE_KEY = "corvi:terminal-font-size";
-const FONT_SIZE_DEFAULT = 13;
-const FONT_SIZE_MIN = 8;
-const FONT_SIZE_MAX = 32;
-const readFontSize = (): number => {
-  const value = Number(getPref(FONT_SIZE_KEY));
-  return Number.isInteger(value) && value >= FONT_SIZE_MIN && value <= FONT_SIZE_MAX
-    ? value
-    : FONT_SIZE_DEFAULT;
-};
+import type { TerminalUpload } from "./payload.ts";
+import { KittyImageShelf, KittyImageShelfContext } from "./kittyImages.ts";
+import {
+  FONT_SIZE_DEFAULT,
+  FONT_SIZE_MAX,
+  FONT_SIZE_MIN,
+  QuietClipboardProvider,
+  REDRAW_NUDGE_MS,
+  SCROLLBACK,
+  SHOW_CURSOR,
+  clampSelectionEnd,
+  copySelection,
+  fitTerminal,
+  readFontSize,
+  saveFontSize,
+  terminalTheme,
+} from "./xtermHelpers.ts";
+import { useTerminalUploads } from "./useTerminalUploads.ts";
+import { TerminalPostScreenOverlays, TerminalPreScreenOverlays } from "./TerminalOverlays.tsx";
 
 /**
  * The change's terminal: a pty owned by the terminal host, rendered by xterm.js in the page
@@ -169,7 +52,7 @@ const readFontSize = (): number => {
  * behind the dashboard's CLI calls for one of the browser's six connections.
  */
 export function TerminalPane({
-  changeId,
+  changeId: _changeId,
   url,
   sessionId,
   error,
@@ -177,6 +60,7 @@ export function TerminalPane({
   visible,
   focusRequest,
   platform,
+  attach,
 }: {
   changeId: string;
   url: string | null;
@@ -195,10 +79,25 @@ export function TerminalPane({
   focusRequest?: number;
   /** The server's platform: the option-drag selection and the click hints follow it. */
   platform: Platform;
+  /** Store a dropped or pasted file where the change's ptys run, answering its path there. */
+  attach: (upload: TerminalUpload) => Promise<string>;
 }): JSX.Element {
   const host = useRef<HTMLDivElement>(null);
   const terminal = useRef<Terminal | null>(null);
   const searchAddon = useRef<SearchAddon | null>(null);
+  const imageAddon = useRef<ImageAddon | null>(null);
+  /** The kitty uploads of the sessions this page has shown; the app's, or the pane's own. */
+  const appShelf = useContext(KittyImageShelfContext);
+  const ownShelf = useRef<KittyImageShelf | null>(null);
+  const shelf = appShelf ?? (ownShelf.current ??= new KittyImageShelf());
+  const shelfRef = useRef(shelf);
+  shelfRef.current = shelf;
+  /** The session whose screen the xterm shows, as `url#session#incarnation` — the same id on
+   * another workspace, or reused by a new incarnation, is another screen. Its kitty uploads are
+   * kept under it when the xterm is reset. */
+  const screenSession = useRef<string | null>(null);
+  /** The second half of a redraw nudge, pending: cancelled when the socket or the pane goes. */
+  const nudgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const socket = useRef<WebSocket | null>(null);
   /** The change and window the open socket belongs to: a different change or tab needs a
    * different pty. */
@@ -246,6 +145,37 @@ export function TerminalPane({
   /** The link under the pointer: the URL and the point its tooltip is anchored at. */
   const [linkTooltip, setLinkTooltip] = useState<{ url: string; x: number; y: number } | null>(null);
   const linkTooltipRef = useRef<HTMLDivElement>(null);
+  /** Ask the program in the pane to redraw everything: a one-column resize and back, which a
+   * full-screen program answers with a full repaint. pi's fullscreen mode then places its kitty
+   * images again, by the ids the page kept for it. The way back is sent as long as the socket is
+   * this pane's; a socket that goes first leaves the size to the next attach, which sends its own. */
+  const nudgeRedraw = useCallback((ws: WebSocket): void => {
+    const term = terminal.current;
+    if (!term || ws.readyState !== WebSocket.OPEN || term.cols < 3) return;
+    if (nudgeTimer.current !== null) clearTimeout(nudgeTimer.current);
+    ws.send(JSON.stringify({ type: "resize", cols: term.cols - 1, rows: term.rows }));
+    nudgeTimer.current = setTimeout(() => {
+      nudgeTimer.current = null;
+      const now = terminal.current;
+      if (now && socket.current === ws && ws.readyState === WebSocket.OPEN)
+        ws.send(JSON.stringify({ type: "resize", cols: now.cols, rows: now.rows }));
+    }, REDRAW_NUDGE_MS);
+  }, []);
+
+  const shownTarget = `${url ?? ""}#${sessionId ?? ""}`;
+  const receiving = url !== null && !unavailable && !ended && !detached;
+  const {
+    dragging,
+    uploading,
+    notices,
+    pending,
+    dismiss,
+    answerPending,
+    pasteClipboard,
+    onDragOver,
+    onDragLeave,
+    onDrop,
+  } = useTerminalUploads({ terminal, socket, shownTarget, receiving, attach });
 
   // The xterm instance, once: it owns the screen for as long as the pane is mounted. The session
   // behind it is the socket's (below), so hiding the pane keeps the shells running.
@@ -254,6 +184,7 @@ export function TerminalPane({
     return () => {
       mounted.current = false;
       if (reconnectTimer.current !== null) clearTimeout(reconnectTimer.current);
+      if (nudgeTimer.current !== null) clearTimeout(nudgeTimer.current);
     };
   }, []);
 
@@ -288,6 +219,14 @@ export function TerminalPane({
     term.loadAddon(new ClipboardAddon(undefined, new QuietClipboardProvider()));
     const search = new SearchAddon();
     term.loadAddon(search);
+    // Programs that print images — kitty graphics (pi's fullscreen mode, with the
+    // `PI_IMAGE_PROTOCOL` the terminal host seeds), SIXEL and iTerm2's inline images — draw them
+    // here. The server's screen keeps no images: a reattach gives each session back its kitty
+    // uploads (`kittyImages.ts`) and asks the program to place them again. No placeholder pattern:
+    // a placement the program deleted must leave its cells empty, not boxed.
+    const images = new ImageAddon({ showPlaceholder: false });
+    term.loadAddon(images);
+    imageAddon.current = images;
     // Cmd/Ctrl+click opens a detected URL; a plain click is left for selection. A hover shows a
     // tooltip — the URL and the chord — so the link's click affordance is discoverable.
     term.loadAddon(
@@ -382,6 +321,9 @@ export function TerminalPane({
       delete (element as HTMLElement & { corviTerminal?: Terminal }).corviTerminal;
       socketSession.current = null;
       openedUnnamed.current = false;
+      if (screenSession.current !== null) shelfRef.current.keep(screenSession.current, images);
+      screenSession.current = null;
+      imageAddon.current = null;
       term.dispose();
       terminal.current = null;
       searchAddon.current = null;
@@ -421,7 +363,7 @@ export function TerminalPane({
       // the pty directly or the shell keeps wrapping at the old width.
       if (term.cols !== before.cols || term.rows !== before.rows) sendSize(term);
     }
-    setPref(FONT_SIZE_KEY, String(fontSize));
+    saveFontSize(fontSize);
   }, [fontSize, sendSize]);
 
   // One socket, when the terminal is first shown and the URL is known. The fit happens before
@@ -493,7 +435,7 @@ export function TerminalPane({
     ws.onmessage = (event: MessageEvent) => {
       if (socket.current !== ws) return; // a superseded socket: its screen is not this pane's
       if (typeof event.data === "string") {
-        let value: { type?: unknown; data?: unknown; sessionId?: unknown };
+        let value: { type?: unknown; data?: unknown; sessionId?: unknown; incarnation?: unknown };
         try {
           value = JSON.parse(event.data) as typeof value;
         } catch {
@@ -503,14 +445,36 @@ export function TerminalPane({
           socketSession.current = value.sessionId;
           setAttached(value.sessionId);
         }
-        if (value.type === "reset") {
-          // No screen yet: a fresh terminal, then the live bytes.
+        if (value.type === "reset" || (value.type === "snapshot" && typeof value.data === "string")) {
+          // A fresh terminal — empty, or the server's screen replayed into it — then the live bytes.
+          // The reset forgets the kitty uploads the program drew, so the session's are kept first
+          // and the new session's given back; a program that had placed images is asked to redraw.
+          const images = imageAddon.current;
+          if (images !== null && screenSession.current !== null)
+            shelfRef.current.keep(screenSession.current, images);
           term.reset();
-          term.write(SHOW_CURSOR);
-        } else if (value.type === "snapshot" && typeof value.data === "string") {
-          // The server's screen, replayed into a fresh terminal, then the live bytes after it.
-          term.reset();
-          term.write(value.data);
+          // `term.reset()` leaves the image addon alone (only an in-band RIS resets it), so its
+          // store would still hold the previous session's uploads: empty it, so each session is
+          // given back only its own.
+          images?.reset();
+          const screen =
+            typeof value.sessionId === "string"
+              ? `${url}#${value.sessionId}#${typeof value.incarnation === "number" ? value.incarnation : ""}`
+              : null;
+          screenSession.current = screen;
+          term.write(value.type === "snapshot" ? (value.data as string) : SHOW_CURSOR, () => {
+            // The uploads go back once the replayed screen is parsed, so nothing in it can reset
+            // them away, and the program is asked to place them again only on the socket that is
+            // still this pane's.
+            if (
+              socket.current !== ws ||
+              screenSession.current !== screen ||
+              images === null ||
+              screen === null
+            )
+              return;
+            if (shelfRef.current.restore(screen, images) > 0) nudgeRedraw(ws);
+          });
         } else if (value.type === "detached") {
           // Another window took the one live client: the close that follows is deliberate, not the
           // session ending, so show the take-over affordance and do not reconnect.
@@ -602,11 +566,11 @@ export function TerminalPane({
       const term = terminal.current;
       if (!term) return;
       term.focus();
-      void pasteClipboard(term);
+      void pasteClipboard();
     };
     element.addEventListener("mousedown", onDown, true);
     return () => element.removeEventListener("mousedown", onDown, true);
-  }, []);
+  }, [pasteClipboard]);
 
   // The keys xterm cannot encode are sent by the page itself, and the clipboard, find and
   // font-size chords are the page's too. Capture phase, ahead of xterm's own textarea handler,
@@ -635,7 +599,7 @@ export function TerminalPane({
         e.preventDefault();
         e.stopImmediatePropagation();
         if (copy) void copySelection(term);
-        else void pasteClipboard(term);
+        else void pasteClipboard();
         return;
       }
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.code === "KeyF") {
@@ -664,7 +628,7 @@ export function TerminalPane({
     };
     element.addEventListener("keydown", onKey, true);
     return () => element.removeEventListener("keydown", onKey, true);
-  }, []);
+  }, [pasteClipboard]);
 
   // Opening it should be enough to start typing — and so should closing anything that took the
   // keyboard away, which is what `focusRequest` counts.
@@ -723,11 +687,6 @@ export function TerminalPane({
     };
   }, [menu]);
 
-  const closeMenu = useCallback((): void => {
-    setMenu(null);
-    terminal.current?.focus();
-  }, []);
-
   const runFromMenu = useCallback((action: () => void): void => {
     setMenu(null);
     action();
@@ -745,70 +704,39 @@ export function TerminalPane({
   const selectionIsUrl = /^https?:\/\/\S+$/i.test(selection);
 
   return (
-    <div className="terminal">
-      {ended && (
-        <div className="terminal-gone">
-          The shell in this terminal has ended. Other terminals in this change are unaffected.
-        </div>
-      )}
-      {detached && (
-        <div className="terminal-detached">
-          <p>This terminal is open in another window. Taking it over will detach that window.</p>
-          <button onClick={takeOver}>Take over</button>
-        </div>
-      )}
-      {error && <div className="error-banner">{error}</div>}
-      {unavailable && (
-        <div className="terminal-gone" role="status">
-          This workspace is unavailable: {unavailable.message} The terminal is not connected; cached windows
-          stay listed until it recovers.
-        </div>
-      )}
-      {/* These follow the socket, not the screen: an overlay keeps a hint from taking a row and
-          changing the grid between the connect and its snapshot. */}
-      {!url && !error && !unavailable && <p className="hint terminal-status">starting terminal…</p>}
-      {url && !error && !ended && !detached && attached === null && socketState !== "closed" && (
-        <p className="hint terminal-status">connecting…</p>
-      )}
-      {url && !error && !ended && !detached && socketState === "closed" && (
-        <p className="hint terminal-status">reconnecting…</p>
-      )}
-      {findOpen && (
-        <div className="terminal-find">
-          <input
-            autoFocus
-            value={findText}
-            placeholder="Find"
-            aria-label="Find in terminal"
-            onChange={(e) => {
-              setFindText(e.target.value);
-              searchAddon.current?.findNext(e.target.value, { incremental: true });
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                if (e.shiftKey) searchAddon.current?.findPrevious(findText);
-                else searchAddon.current?.findNext(findText);
-              } else if (e.key === "Escape") {
-                e.preventDefault();
-                closeFind();
-              }
-            }}
-          />
-        </div>
-      )}
-      {/* No tooltip: the window's own row already says which change's terminal this is, and a
-          floating "terminal for …" over the grid is in the way of reading it. */}
+    <div className="terminal" onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+      <TerminalPreScreenOverlays
+        dragging={dragging}
+        uploading={uploading}
+        notices={notices}
+        pending={pending}
+        ended={ended}
+        detached={detached}
+        error={error}
+        unavailable={unavailable}
+        url={url}
+        attached={attached}
+        socketState={socketState}
+        findOpen={findOpen}
+        findText={findText}
+        onDismissNotice={dismiss}
+        onAnswerPending={answerPending}
+        onTakeOver={takeOver}
+        onFindChange={(value) => {
+          setFindText(value);
+          searchAddon.current?.findNext(value, { incremental: true });
+        }}
+        onFindStep={(reverse) => {
+          if (reverse) searchAddon.current?.findPrevious(findText);
+          else searchAddon.current?.findNext(findText);
+        }}
+        onFindClose={closeFind}
+      />
       <div
         ref={host}
         className="terminal-screen"
         hidden={!url}
-        // The pane this xterm is rendering, by identity: a test can assert the intended target
-        // without reading a positional index out of another list.
         data-session={sessionId ?? ""}
-        // The pane is attached only while the open socket is for the window the page currently
-        // names (or the page names none and the server resolved one): the tests' readiness gate
-        // must not pass on the socket a window switch is about to replace.
         data-attached={
           attached !== null && (sessionId === undefined || sessionId === null || attached === sessionId)
             ? "1"
@@ -816,59 +744,24 @@ export function TerminalPane({
         }
         onContextMenu={onContextMenu}
       />
-      {linkTooltip && (
-        <div
-          ref={linkTooltipRef}
-          className="terminal-link-tooltip"
-          role="tooltip"
-          style={{ left: linkTooltip.x, top: linkTooltip.y }}
-        >
-          <span className="terminal-link-tooltip-url">{linkTooltip.url}</span>
-          <span className="terminal-link-tooltip-hint">
-            {platform === "mac" ? "Cmd-click to open" : "Ctrl-click to open"}
-          </span>
-        </div>
-      )}
-      {menu && (
-        <div
-          className="terminal-menu"
-          role="menu"
-          style={{ left: menu.x, top: menu.y }}
-          onContextMenu={(e) => e.preventDefault()}
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          <button role="menuitem" onClick={() => runFromMenu(() => void copySelection(terminal.current!))}>
-            Copy
-          </button>
-          <button role="menuitem" onClick={() => runFromMenu(() => void pasteClipboard(terminal.current!))}>
-            Paste
-          </button>
-          <button role="menuitem" onClick={() => runFromMenu(() => terminal.current?.selectAll())}>
-            Select all
-          </button>
-          <button role="menuitem" onClick={() => runFromMenu(() => terminal.current?.clear())}>
-            Clear
-          </button>
-          <button
-            role="menuitem"
-            onClick={() =>
-              runFromMenu(() => {
-                setFindOpen(true);
-                setFindText("");
-              })
-            }
-          >
-            Find
-          </button>
-          <button
-            role="menuitem"
-            disabled={!selectionIsUrl}
-            onClick={() => runFromMenu(() => void window.open(selection, "_blank", "noopener"))}
-          >
-            Open link
-          </button>
-        </div>
-      )}
+      <TerminalPostScreenOverlays
+        platform={platform}
+        linkTooltip={linkTooltip}
+        linkTooltipRef={linkTooltipRef}
+        menu={menu}
+        selectionIsUrl={selectionIsUrl}
+        onCopy={() => runFromMenu(() => void copySelection(terminal.current!))}
+        onPaste={() => runFromMenu(() => void pasteClipboard())}
+        onSelectAll={() => runFromMenu(() => terminal.current?.selectAll())}
+        onClear={() => runFromMenu(() => terminal.current?.clear())}
+        onFind={() =>
+          runFromMenu(() => {
+            setFindOpen(true);
+            setFindText("");
+          })
+        }
+        onOpenLink={() => runFromMenu(() => void window.open(selection, "_blank", "noopener"))}
+      />
     </div>
   );
 }

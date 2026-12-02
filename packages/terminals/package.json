@@ -5,7 +5,9 @@
   "type": "module",
   "exports": {
     "./model": "./src/model.ts",
-    "./presenter": "./src/presenter.ts"
+    "./presenter": "./src/presenter.ts",
+    "./protocol": "./src/protocol.ts",
+    "./node": "./src/node/index.ts"
   },
   "dependencies": {
     "@corvi/contracts": "workspace:*"

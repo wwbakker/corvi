@@ -1,0 +1,213 @@
+/**
+ * Live-session reconciliation: the change's windows as the registry merged with the sessions the
+ * terminal host reports alive. Reads rebuild the registry from the live set, so a server restart
+ * loses nothing and duplicates nothing; a pane the host no longer reports is pruned, and a closed
+ * pane stays closed (its tombstone, `./window-env.ts`). The mutations are `./windows.ts`'s.
+ */
+import { basename } from "node:path";
+import { Effect } from "effect";
+
+import type { CommandFailure } from "@corvi/terminals/model";
+import type { RawWindow } from "../../integrations/types.ts";
+import { listChanges } from "../../change/server/index.ts";
+import { hostClient, hostRunning, type SessionInfo } from "./host.ts";
+import { clearStatus, presentStatus, pruneStatuses, statusOf, type AgentStatus } from "./status.ts";
+import { pruneSnapshots, snapshotKey } from "./snapshots.ts";
+import { presentWindow, type PresentedWindow } from "./presenter.ts";
+import {
+  prune as pruneRegistry,
+  rebuild,
+  records as registryRecords,
+  withRegistryLock,
+  type LiveWindow,
+  type WindowRecord,
+} from "./registry.ts";
+import {
+  agentOptions,
+  commandOptions,
+  dirOf,
+  isClosedSession,
+  loadClosed,
+  placeOf,
+  pruneClosedSessions,
+  whereOf,
+} from "./window-env.ts";
+
+export const asFailure = (error: unknown): CommandFailure => ({
+  message: error instanceof Error ? error.message : String(error),
+  stderr: "",
+  exitCode: 1,
+});
+
+/** The host sessions for a change, grouped into windows. A live session is a pane; a dead one is
+ * only included when its window asked to keep it (`keep`) *and* the persisted record still lists
+ * it (`known`), so a pane the user closed does not reappear as a frozen one. A host that is not
+ * running has no sessions; it is not started just to be asked. */
+export const hostLive = async (
+  changeId: string,
+  keep: ReadonlySet<string>,
+  known: ReadonlySet<string>,
+): Promise<{ live: LiveWindow[]; sessions: Map<string, SessionInfo> }> => {
+  loadClosed();
+  if (!hostRunning()) return { live: [], sessions: new Map() };
+  const client = await hostClient();
+  const sessions = await client.list();
+  const aliveIds = new Set(sessions.filter((session) => session.alive).map((session) => session.id));
+  pruneClosedSessions(aliveIds);
+  const grouped = new Map<string, string[]>();
+  const byId = new Map<string, SessionInfo>();
+  for (const session of sessions) {
+    if (session.metadata?.change !== changeId) continue;
+    const window = session.metadata?.window ?? session.id;
+    if (!session.alive) clearStatus(session.id, session.incarnation);
+    // An explicitly closed pane is never re-adopted, even while its pty lingers.
+    if (isClosedSession(session.id)) continue;
+    if (!session.alive && !(keep.has(window) && known.has(session.id))) continue;
+    const panes = grouped.get(window) ?? [];
+    panes.push(session.id);
+    grouped.set(window, panes);
+    byId.set(session.id, session);
+  }
+  const live: LiveWindow[] = [...grouped].map(([id, panes]) => ({ id, kind: "host" as const, panes }));
+  return { live, sessions: byId };
+};
+
+/** The live host windows of a change, plus the session map the presenter reads status from. The
+ * keep-open and known-pane sets come from the persisted records, so a rebuild cannot resurrect a
+ * pane that was explicitly closed. */
+export const liveFor = async (
+  changeId: string,
+): Promise<{ live: LiveWindow[]; host: Map<string, SessionInfo> }> => {
+  const previous = registryRecords(changeId);
+  const keep = new Set(previous.filter((record) => record.keepOpen).map((record) => record.id));
+  const known = new Set(previous.flatMap((record) => [...record.panes]));
+  const host = await hostLive(changeId, keep, known);
+  return { live: host.live, host: host.sessions };
+};
+
+/** The raw window a host session presents as. A labelled one (an action run) uses the label as
+ * its name and lets the presenter speak; a plain shell uses its directory. `title` is the name the
+ * user gave it, which the presenter shows in place of either; `place` is where the shell is now
+ * and `terminalTitle` what the terminal calls itself, which the presenter prefers in that order;
+ * `command` is what is running in front of it. */
+export const hostRaw = (
+  record: WindowRecord,
+  dir: string,
+  session: SessionInfo | undefined,
+  status: AgentStatus | undefined,
+): RawWindow => {
+  const place = placeOf(dir, session?.workingDirectory);
+  // Where the pane is now, as both the page's `cwd` and its `where` want it: the announced
+  // directory once the shell has said one, and the directory it was opened in until then.
+  const cwd = session?.workingDirectory ?? session?.cwd;
+  const where = whereOf(dir, cwd);
+  return {
+    index: 0,
+    id: record.id,
+    name: record.label ?? basename(dir),
+    ...(record.title !== undefined ? { title: record.title } : {}),
+    ...(place !== undefined ? { place } : {}),
+    ...(session?.title !== undefined ? { terminalTitle: session.title } : {}),
+    // What the pane is running now, which is what `running`-style presentation wants: a shell at a
+    // prompt names itself, a job names itself, and neither is the directory the window was opened
+    // in. A labelled window keeps the label's own "sh": its action says what it is, and the
+    // command string it runs is already the better answer for its detail.
+    command: record.label !== undefined ? "sh" : (session?.job ?? record.command ?? "sh"),
+    active: record.active,
+    activity: record.activity,
+    directory: basename(dir),
+    named: true,
+    options: { ...agentOptions(status), ...commandOptions(record, session) },
+    ...(record.harness === undefined && session?.metadata?.harness === undefined
+      ? {}
+      : { harness: session?.metadata?.harness ?? record.harness }),
+    ...(cwd === undefined ? {} : { cwd }),
+    ...(where === undefined ? {} : { where }),
+    panes: [...record.panes],
+    activePane: record.activePane,
+    subagent: (session?.metadata?.subagentId?.trim() ?? "") !== "",
+  };
+};
+
+/** The change's windows, presented. Rebuilds and persists the registry from the live host
+ * sessions. */
+export const listWindowsAsync = (changeId: string): Promise<PresentedWindow[]> =>
+  withRegistryLock(async () => {
+    const dir = await dirOf(changeId);
+    const { live, host } = await liveFor(changeId);
+    const records = rebuild(changeId, live);
+    return records.map((record, index) => {
+      // A window's label and status come from its active pane; a split window is still one tab.
+      const session = host.get(record.activePane) ?? host.get(record.panes[0] ?? "");
+      const stored = session === undefined ? undefined : statusOf(session.id, session.incarnation);
+      // A stored value wins (`null` is an explicit clear); otherwise the host's OSC parse. A stale
+      // `working` (a reporter that died mid-turn) presents as no status.
+      const status = presentStatus(stored, session?.status);
+      return presentWindow({ ...hostRaw(record, dir, session, status), index });
+    });
+  });
+
+/** Every change's windows, in the one call the navigation column asks for. Registry entries for
+ * changes that no longer exist are pruned, so the file does not grow forever. */
+export const allWindowsAsync = async (): Promise<Record<string, PresentedWindow[]>> => {
+  const changeList = await Effect.runPromise(Effect.catch(listChanges(), () => Effect.succeed([])));
+  const existing = new Set(changeList.map((change) => change.id));
+  pruneRegistry(existing);
+  const sessions = hostRunning() ? await (await hostClient()).list() : [];
+  pruneStatuses(
+    new Set(
+      sessions.filter((session) => session.alive).map((session) => `${session.id}#${session.incarnation}`),
+    ),
+  );
+  // A snapshot survives only while its session is live or its record asked to be kept open (a
+  // frozen command window is still worth looking behind). Everything else — a dead incarnation,
+  // a session that exited while detached — is pruned here, on the watcher's poll.
+  const keptOpen = keptOpenPanes([...existing].map((changeId) => registryRecords(changeId)));
+  pruneSnapshots(liveSnapshotKeys(sessions, keptOpen));
+  const ids = new Set<string>(existing);
+  for (const session of sessions) {
+    if (session.alive && session.metadata?.change && existing.has(session.metadata.change))
+      ids.add(session.metadata.change);
+  }
+  const result: Record<string, PresentedWindow[]> = {};
+  for (const id of ids) result[id] = await listWindowsAsync(id);
+  return result;
+};
+
+export type RecordExtra = Pick<WindowRecord, "command" | "label" | "keepOpen" | "notify" | "harness">;
+
+/** The pane session ids whose window asked to be kept open, across every change's records. A pane
+ * is named directly, not by its window, so closing a pane releases its own retained screen even
+ * when the window (and its other panes) live on. Pure, so the rule is testable without a registry
+ * file. */
+export const keptOpenPanes = (recordsByChange: readonly (readonly WindowRecord[])[]): Set<string> => {
+  const ids = new Set<string>();
+  for (const records of recordsByChange) {
+    for (const record of records) {
+      if (!record.keepOpen) continue;
+      for (const pane of record.panes) ids.add(pane);
+    }
+  }
+  return ids;
+};
+
+/** Whether a pane's window asked to be kept open. The session hub holds a pane's screen after its
+ * session exits only while the record still lists that pane, so a pane the user closed is released
+ * — even the window's first, whose session id equals the window id. */
+export const isKeptOpen = (changeId: string, paneSessionId: string): boolean =>
+  registryRecords(changeId).some(
+    (record) => record.keepOpen === true && record.panes.includes(paneSessionId),
+  );
+
+/** The `(id, incarnation)` snapshot keys to keep: live sessions, plus the panes of a kept-open
+ * window (their frozen output must still be replayable). A closed pane is no longer in its record,
+ * so its snapshot is pruned; dead sessions that were not kept are pruned too. */
+export const liveSnapshotKeys = (
+  sessions: readonly SessionInfo[],
+  keptOpen: ReadonlySet<string>,
+): Set<string> =>
+  new Set(
+    sessions
+      .filter((session) => session.alive || keptOpen.has(session.id))
+      .map((session) => snapshotKey(session.id, session.incarnation)),
+  );
