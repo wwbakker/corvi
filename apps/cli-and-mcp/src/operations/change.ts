@@ -81,6 +81,10 @@ export const changeShow = operation({
   parameters: NoParameters,
   run: async (context) => {
     const change = await context.client.changes.read(inChange(context));
+    // Where its workflow stands, so an agent that never looked at the workflow tool still sees
+    // there is one to follow.
+    const workflow = (await context.client.workflow.read(inChange(context))).workflow;
+    const current = workflow?.steps.find((step) => step.id === workflow.current);
     return done(
       change,
       [
@@ -89,6 +93,11 @@ export const changeShow = operation({
         `state:   ${change.state ?? "-"}`,
         `branch:  ${change.branch}`,
         `created: ${change.createdAt}`,
+        ...(workflow === null || workflow === undefined
+          ? []
+          : [
+              `workflow: ${current?.label ?? workflow.current} (${workflow.current}, ${workflow.status}) — see workflow show`,
+            ]),
       ].join("\n"),
     );
   },

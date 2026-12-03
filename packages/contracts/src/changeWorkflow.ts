@@ -1,0 +1,304 @@
+/** A change's workflow on the wire: the graph of steps a change works through, where it stands,
+ * and how it got there — plus the reusable workflow templates and workflow steps it is built
+ * from.
+ *
+ * Vocabulary: a **workflow** is always one change's own copy (`<change>/workflow.yaml`), edited
+ * while the change runs. **Workflow templates** and **workflow steps** are the generic, reusable
+ * files a workflow is copied from; changing one never changes a workflow already copied. */
+import { Schema } from "effect";
+
+/** Who may finish a step: an agent step is finished by the agent or the user, a user step only by
+ * the user. */
+export const WorkflowStepKind = Schema.Literals(["agent", "user"]);
+export type WorkflowStepKind = typeof WorkflowStepKind.Type;
+
+/** Who did something to a workflow: calls through the CLI or MCP are the agent's, the page's are
+ * the user's. */
+export const WorkflowActor = Schema.Literals(["agent", "user"]);
+export type WorkflowActor = typeof WorkflowActor.Type;
+
+/** Where a step sits on the canvas, so a layout survives a round trip through the file. */
+export const WorkflowPositionSchema = Schema.Struct({ x: Schema.Number, y: Schema.Number });
+export type WorkflowPosition = typeof WorkflowPositionSchema.Type;
+
+export const WorkflowStepSchema = Schema.Struct({
+  /** Unique within the workflow; what edges, the pointer and the history name. */
+  id: Schema.String,
+  label: Schema.String,
+  kind: WorkflowStepKind,
+  /** Halt before entering: arriving here waits for the user to say continue. */
+  halt: Schema.Boolean,
+  /** What to do in this step and when it is done; placeholders (`{id}`, `{plan}`, …) are filled
+   * when the step is read. */
+  instructions: Schema.String,
+  position: WorkflowPositionSchema,
+});
+export type WorkflowStep = typeof WorkflowStepSchema.Type;
+
+/** A transition. With several edges out of one step each is a named outcome, and finishing the
+ * step means picking one; a single edge needs no name. An edge without `to` ends the workflow:
+ * a review that loops back on `changes-requested` and ends on `approved`. */
+export const WorkflowEdgeSchema = Schema.Struct({
+  from: Schema.String,
+  to: Schema.optionalKey(Schema.String),
+  outcome: Schema.optionalKey(Schema.String),
+});
+export type WorkflowEdge = typeof WorkflowEdgeSchema.Type;
+
+/** The graph itself: what a workflow template holds, and what a change's workflow copies. */
+export const WorkflowDefinitionSchema = Schema.Struct({
+  label: Schema.String,
+  /** Instructions for every step, read once with the overview ("commit between steps"). */
+  instructions: Schema.String,
+  /** The step a fresh workflow starts at. */
+  start: Schema.String,
+  steps: Schema.Array(WorkflowStepSchema),
+  edges: Schema.Array(WorkflowEdgeSchema),
+});
+export type WorkflowDefinition = typeof WorkflowDefinitionSchema.Type;
+
+/** `running`: the current step is being worked on. `waiting`: the workflow arrived at a step
+ * that halts, and waits for the user to say continue. `finished`: an end step was finished. */
+export const WorkflowStatus = Schema.Literals(["running", "waiting", "finished"]);
+export type WorkflowStatus = typeof WorkflowStatus.Type;
+
+/** One thing that happened to the pointer. `done` finished `step` (with its `outcome` and
+ * `note`) and moved to `to`; `proceed` released the halt on `step`; `jump` moved the pointer to
+ * `step` by hand; `start` is the workflow being attached at `step`. */
+export const WorkflowEventKind = Schema.Literals(["start", "done", "proceed", "jump"]);
+export type WorkflowEventKind = typeof WorkflowEventKind.Type;
+
+export const WorkflowHistoryEntrySchema = Schema.Struct({
+  event: WorkflowEventKind,
+  step: Schema.String,
+  to: Schema.optionalKey(Schema.String),
+  outcome: Schema.optionalKey(Schema.String),
+  note: Schema.optionalKey(Schema.String),
+  by: WorkflowActor,
+  at: Schema.String,
+});
+export type WorkflowHistoryEntry = typeof WorkflowHistoryEntrySchema.Type;
+
+/** A change's own workflow: the copied graph, the pointer, and the append-only history. */
+export const ChangeWorkflowSchema = Schema.Struct({
+  ...WorkflowDefinitionSchema.fields,
+  /** The template it was copied from, by id, for the page's "from template" line. */
+  template: Schema.optionalKey(Schema.String),
+  current: Schema.String,
+  status: WorkflowStatus,
+  history: Schema.Array(WorkflowHistoryEntrySchema),
+});
+export type ChangeWorkflow = typeof ChangeWorkflowSchema.Type;
+
+/** What `GET …/workflow` answers. A change without one is `workflow: null`; a file that does not
+ * parse is `problems` (and no workflow), shown where it can be fixed. `revision` names the text it
+ * was read from, so a whole-file write can be refused when the file moved underneath it. */
+export const ChangeWorkflowResponseSchema = Schema.Struct({
+  workflow: Schema.NullOr(ChangeWorkflowSchema),
+  /** The file as it is on disk (`workflow export`, the page's source view). */
+  text: Schema.String,
+  revision: Schema.String,
+  problems: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Steps no edge from the start reaches: worth a look, not an error. */
+  warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+export type ChangeWorkflowResponseDto = typeof ChangeWorkflowResponseSchema.Type;
+
+/** One edit or move of a change's workflow. Every surface — the page, the CLI, MCP — sends one of
+ * these, and the server applies it to the file as it is now, so two edits cannot overwrite each
+ * other. */
+export const WorkflowOperationSchema = Schema.Union([
+  Schema.Struct({
+    op: Schema.Literal("done"),
+    outcome: Schema.optionalKey(Schema.String),
+    note: Schema.optionalKey(Schema.String),
+  }),
+  Schema.Struct({ op: Schema.Literal("proceed") }),
+  Schema.Struct({ op: Schema.Literal("jump"), step: Schema.String }),
+  Schema.Struct({ op: Schema.Literal("halt"), step: Schema.String, on: Schema.Boolean }),
+  /** Copy a workflow step (by its key or id) into the workflow, optionally right after a step. */
+  Schema.Struct({
+    op: Schema.Literal("add"),
+    template: Schema.String,
+    after: Schema.optionalKey(Schema.String),
+  }),
+  Schema.Struct({ op: Schema.Literal("remove"), step: Schema.String }),
+  /** Without `to`, the edge ends the workflow. */
+  Schema.Struct({
+    op: Schema.Literal("connect"),
+    from: Schema.String,
+    to: Schema.optionalKey(Schema.String),
+    outcome: Schema.optionalKey(Schema.String),
+  }),
+  /** Remove the edge to `to`, or the edge with `outcome` (an ending edge has no `to`). */
+  Schema.Struct({
+    op: Schema.Literal("disconnect"),
+    from: Schema.String,
+    to: Schema.optionalKey(Schema.String),
+    outcome: Schema.optionalKey(Schema.String),
+  }),
+  /** The workflow's own instructions without `step`, one step's with it. */
+  Schema.Struct({
+    op: Schema.Literal("instructions"),
+    step: Schema.optionalKey(Schema.String),
+    text: Schema.String,
+  }),
+]);
+export type WorkflowOperationDto = typeof WorkflowOperationSchema.Type;
+
+export const WorkflowOperationRequestSchema = Schema.Struct({
+  operation: WorkflowOperationSchema,
+  /** Who asked: the page sends `user`, the CLI and MCP `agent`. A user step refuses an agent. */
+  by: WorkflowActor,
+});
+export type WorkflowOperationRequestDto = typeof WorkflowOperationRequestSchema.Type;
+
+/** Replace the whole file (the page's editor, `workflow import`). `revision` is the one the
+ * writer read; a file that moved since is refused rather than overwritten. */
+export const WorkflowWriteRequestSchema = Schema.Struct({
+  text: Schema.String,
+  revision: Schema.optionalKey(Schema.String),
+});
+export type WorkflowWriteRequestDto = typeof WorkflowWriteRequestSchema.Type;
+
+export const WorkflowAttachRequestSchema = Schema.Struct({
+  /** A workflow template's key (`global:feature`) or id (`feature`). */
+  template: Schema.String,
+  /** Who attached it, for the history's `start`: the page is the user, the CLI and MCP the agent. */
+  by: Schema.optionalKey(WorkflowActor),
+});
+export type WorkflowAttachRequestDto = typeof WorkflowAttachRequestSchema.Type;
+
+export const WorkflowSaveAsRequestSchema = Schema.Struct({
+  /** The new template's id: its filename without `.yaml`. */
+  id: Schema.String,
+  scope: Schema.Literals(["global", "workspace", "repository"]),
+  /** The workspace for `workspace`; defaults to the change's own. */
+  workspace: Schema.optionalKey(Schema.String),
+  /** The checkout's repository name for `repository`. */
+  repository: Schema.optionalKey(Schema.String),
+});
+export type WorkflowSaveAsRequestDto = typeof WorkflowSaveAsRequestSchema.Type;
+
+/** What an agent reads: the whole workflow once (`overview`), or the step it is at (`step`). The
+ * text is filled with the change's facts already. */
+export const WorkflowGuideSchema = Schema.Struct({
+  text: Schema.String,
+  workflow: Schema.NullOr(ChangeWorkflowSchema),
+});
+export type WorkflowGuideDto = typeof WorkflowGuideSchema.Type;
+
+/** Where a workflow template or step file was found: the same four scopes as actions. */
+export const WorkflowFileSource = Schema.Literals(["builtin", "global", "workspace", "repository"]);
+export type WorkflowFileSource = typeof WorkflowFileSource.Type;
+
+/** One workflow template a change can attach, as its scopes resolve. */
+export const WorkflowTemplateSummarySchema = Schema.Struct({
+  key: Schema.String,
+  id: Schema.String,
+  label: Schema.String,
+  source: WorkflowFileSource,
+  sourceLabel: Schema.optionalKey(Schema.String),
+});
+export type WorkflowTemplateSummaryDto = typeof WorkflowTemplateSummarySchema.Type;
+
+/** One workflow step as the toolbox offers it: everything a dropped copy needs. */
+export const WorkflowStepTemplateSchema = Schema.Struct({
+  key: Schema.String,
+  id: Schema.String,
+  label: Schema.String,
+  kind: WorkflowStepKind,
+  halt: Schema.Boolean,
+  instructions: Schema.String,
+  source: WorkflowFileSource,
+  sourceLabel: Schema.optionalKey(Schema.String),
+});
+export type WorkflowStepTemplateDto = typeof WorkflowStepTemplateSchema.Type;
+
+export const WorkflowLibrarySchema = Schema.Struct({
+  templates: Schema.Array(WorkflowTemplateSummarySchema),
+  steps: Schema.Array(WorkflowStepTemplateSchema),
+});
+export type WorkflowLibraryDto = typeof WorkflowLibrarySchema.Type;
+
+/** What a save-as answers: the key of the file written (`global:mine`), and the library after it. */
+export const WorkflowSavedSchema = Schema.Struct({ key: Schema.String, library: WorkflowLibrarySchema });
+export type WorkflowSavedDto = typeof WorkflowSavedSchema.Type;
+
+/** A workflow's position, as the change list and the sidebar badge show it. */
+export const WorkflowPointerSchema = Schema.Struct({
+  step: Schema.String,
+  label: Schema.String,
+  status: WorkflowStatus,
+});
+export type WorkflowPointerDto = typeof WorkflowPointerSchema.Type;
+
+/** One workflow template or workflow step file as its page lists it: the file as written, and
+ * what it parses to — or why it does not. The same shape as the action and profile files. */
+export const WorkflowFileSchema = Schema.Struct({
+  scope: WorkflowFileSource,
+  workspace: Schema.optional(Schema.String),
+  workspaceLabel: Schema.optional(Schema.String),
+  repository: Schema.optional(Schema.String),
+  id: Schema.String,
+  path: Schema.String,
+  text: Schema.String,
+  label: Schema.optional(Schema.String),
+  problems: Schema.optional(Schema.Array(Schema.String)),
+});
+export type WorkflowFileDto = typeof WorkflowFileSchema.Type;
+
+export const WorkflowFilesResponseSchema = Schema.Struct({
+  workspaces: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+  files: Schema.Array(WorkflowFileSchema),
+});
+export type WorkflowFilesResponseDto = typeof WorkflowFilesResponseSchema.Type;
+
+export const WorkflowRepositoryFilesResponseSchema = Schema.Struct({
+  repositories: Schema.Array(
+    Schema.Struct({
+      repository: Schema.String,
+      files: Schema.Array(WorkflowFileSchema),
+    }),
+  ),
+});
+export type WorkflowRepositoryFilesResponseDto = typeof WorkflowRepositoryFilesResponseSchema.Type;
+
+/** Where a page write lands: the global and workspace scopes beside the config file. A repository
+ * file is written through the change-scoped routes instead; a built-in is never saved over. */
+export const WorkflowFileWriteSchema = Schema.Struct({
+  scope: Schema.Literals(["global", "workspace"]),
+  workspace: Schema.optional(Schema.String),
+  id: Schema.String,
+  text: Schema.String,
+});
+export type WorkflowFileWriteDto = typeof WorkflowFileWriteSchema.Type;
+
+export const WorkflowFileRefSchema = Schema.Struct({
+  scope: Schema.Literals(["global", "workspace"]),
+  workspace: Schema.optional(Schema.String),
+  id: Schema.String,
+});
+export type WorkflowFileRefDto = typeof WorkflowFileRefSchema.Type;
+
+export const WorkflowRepositoryFileWriteSchema = Schema.Struct({
+  repository: Schema.String,
+  id: Schema.String,
+  text: Schema.String,
+});
+export type WorkflowRepositoryFileWriteDto = typeof WorkflowRepositoryFileWriteSchema.Type;
+
+export const WorkflowRepositoryFileRefSchema = Schema.Struct({
+  repository: Schema.String,
+  id: Schema.String,
+});
+export type WorkflowRepositoryFileRefDto = typeof WorkflowRepositoryFileRefSchema.Type;
+
+/** Which part of the workflow an agent reads. */
+export const WorkflowGuidePart = Schema.Literals(["overview", "step"]);
+export type WorkflowGuidePart = typeof WorkflowGuidePart.Type;
+
+/** Every live change's workflow position, by change id: the sidebar's step badges. A change
+ * without a workflow is absent. */
+export const WorkflowPointersSchema = Schema.Record(Schema.String, WorkflowPointerSchema);
+export type WorkflowPointersDto = typeof WorkflowPointersSchema.Type;

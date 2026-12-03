@@ -23,6 +23,10 @@
       "dependsOn": ["@corvi/contracts", "@corvi/markdown", "@corvi/terminals"],
       "external": ["effect", "node:fs", "node:fs/promises", "node:path", "node:url"]
     },
+    "@corvi/change-workflow": {
+      "dependsOn": ["@corvi/contracts", "@corvi/markdown"],
+      "external": ["effect", "yaml", "node:fs/promises", "node:path", "node:url"]
+    },
     "@corvi/shell": {
       "dependsOn": ["@corvi/contracts"]
     },
@@ -73,6 +77,7 @@
         "@corvi/repositories",
         "@corvi/terminals",
         "@corvi/actions",
+        "@corvi/change-workflow",
         "@corvi/agents",
         "@corvi/workflows",
         "@corvi/client",
@@ -90,6 +95,7 @@
         "@corvi/changes",
         "@corvi/terminals",
         "@corvi/actions",
+        "@corvi/change-workflow",
         "@corvi/agents"
       ]
     },

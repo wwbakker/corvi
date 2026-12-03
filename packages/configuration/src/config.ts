@@ -50,6 +50,9 @@ export type SettingsOverrides = {
   /** The starting text of a new idea's PLAN.md, seeded into the wizard's plan editor: literal
    * Markdown, nothing filled in. An empty value means no template — a plan starts empty. */
   planTemplate?: string;
+  /** The workflow template a new change starts with, by id or key (`feature`,
+   * `global:feature`). An empty value means a change starts without a workflow. */
+  defaultWorkflow?: string;
   /** The harness user panes and new subagents start when a change names none, at each scope. Keys
    * merge per field: a workspace naming only `user` keeps the global `subagents`. */
   harnessProfileDefaults?: HarnessProfileDefaults;

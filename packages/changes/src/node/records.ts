@@ -225,20 +225,24 @@ export const readChangeSidecar = (
     );
   });
 
-/** Write a sidecar file beside `change.json` under the change record lock. */
+/** Write a sidecar file beside `change.json` under the change record lock. `atomic` writes a
+ * temporary file and renames it over the old one, so a reader outside the lock never sees a
+ * truncated file — for a file read concurrently, such as a change's workflow. */
 export const writeChangeSidecar = (
   roots: readonly RootPair[],
   defaultDir: (change: { readonly id: string }) => string,
   id: string,
   name: string,
   text: string,
+  options: { readonly atomic?: boolean } = {},
 ): Effect.Effect<void, ChangeFormatTooNew> =>
   changeRecordLock.withPermits(1)(
     Effect.gen(function* () {
       yield* guardFormatVersion(roots, id);
       const dir = (yield* locateChangeDir(roots, id)) ?? defaultDir({ id });
       yield* fsEffect(() => mkdir(dir, { recursive: true }));
-      yield* fsEffect(() => writeFile(join(dir, name), text));
+      const path = join(dir, name);
+      yield* fsEffect(() => (options.atomic ? writeFileAtomic(path, text) : writeFile(path, text)));
     }),
   );
 

@@ -142,6 +142,30 @@ Leaving the editor with unsaved edits asks first — **Save and leave**, **Disca
 **Stay** — as the settings page does. **Cancel** is the deliberate discard: back to the list,
 dropping the draft.
 
+## Workflow templates and workflow steps
+
+A change's [workflow](changes.md#workflows) is copied from a **workflow template**, a YAML file of
+steps and the edges between them, and its toolbox offers **workflow steps**, Markdown files with
+YAML frontmatter (`label`, `kind: agent|user`, `halt`) and the step's instructions as the body.
+Placeholders such as `{plan}` and `{id}` in instructions are filled when the agent reads them.
+Both live in the same scopes as actions, and the more specific wins on a collision:
+
+| Scope | Templates | Steps |
+| --- | --- | --- |
+| Built-in | shipped with Corvi | shipped with Corvi |
+| Global | `~/.config/corvi/workflow-templates/` | `~/.config/corvi/workflow-steps/` |
+| Workspace | `~/.config/corvi/workspaces/<id>/workflow-templates/` | `…/<id>/workflow-steps/` |
+| Repository | `<checkout>/.corvi/workflow-templates/` | `<checkout>/.corvi/workflow-steps/` |
+
+The **Workflow templates** and **Workflow steps** pages in the sidebar list and edit them by
+scope, as the Actions page does; a template opens on the same graph editor as a change's Workflow
+tab, with its YAML a click away. The CLI writes the same files: `corvi setup workflow-templates
+list|write|delete` and `corvi setup workflow-steps list|write|delete`.
+
+`defaultWorkflow` (Settings › Ideation, global or per workspace) names the template a new change
+starts on, by id (`feature`) or key (`global:feature`). It is empty by default: a change starts
+without a workflow until you choose one.
+
 ## Harnesses and harness profiles
 
 A **harness** is the program a pane runs: `pi`, `opencode` or `claude` (Claude Code). A **harness profile** is a named
@@ -330,8 +354,8 @@ single workspace (the common case) is unaffected.
 ### Remote workspaces that are unavailable
 
 An unreachable remote workspace is not hidden and does not empty the page. The workspace menu and
-the selected workspace's label suffix it **(Unavailable)**; the retained changes, windows and
-subagent entries stay in the navigation column without a suffix of their own. Choosing it keeps
+the selected workspace's label suffix it **(Unavailable)**; the retained changes stay in the
+navigation column without a suffix of their own. Choosing it keeps
 the last answer that arrived. A banner across the top of the content names it — `<name> is
 unavailable: <reason>` — with two controls: **Retry now** asks for an immediate check of that
 workspace, and **Local settings** opens Settings, which is local and reaches no remote.

@@ -44,6 +44,7 @@ import { textRevision } from "../capabilities/files.ts";
 import { isFinished } from "@corvi/changes/record";
 import type { Change } from "@corvi/changes/record";
 import type { Changes } from "../integrations/api/capabilities.ts";
+import { attachOnCreate } from "../change-workflow/server/workflow.ts";
 import { announce } from "../capabilities/bus.ts";
 import { repoStates } from "./checkouts.ts";
 import { guard } from "../capabilities/web.ts";
@@ -115,6 +116,13 @@ export const changeRoutes = guard({
           const run = yield* provisionRepositories(change).pipe(Effect.mapError(changeError));
           // A linked ticket is mine from the moment it is linked, not from the start.
           const jira = yield* assignTicketOnCreate(change);
+          // The workflow is attached after the checkouts exist, so a template a checkout carries
+          // can be the one chosen. A template that cannot be attached does not undo the change.
+          const workflowProblem = yield* attachOnCreate(change, body.workflow);
+          const workflow =
+            workflowProblem === undefined
+              ? []
+              : [{ integration: "workflow", ok: false, error: workflowProblem }];
           // Your own action lands on the stream at once, not within a tick.
           yield* Effect.sync(() => announce("changes"));
           // `changeDir` is the creation location: where a brand-new record is written. A change
@@ -124,7 +132,7 @@ export const changeRoutes = guard({
           return json(
             {
               change,
-              provision: [...run.provision, ...jira],
+              provision: [...run.provision, ...jira, ...workflow],
               refresh: run.refresh,
               changeDir: changeDir(change),
             },

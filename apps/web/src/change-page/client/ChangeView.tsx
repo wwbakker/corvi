@@ -22,10 +22,12 @@ import { SelectTerminalDialog } from "../../terminals/client/SelectTerminalDialo
 import { ChangeHarnessProfilesDialog } from "../../harnesses/ChangeHarnessProfilesDialog.tsx";
 import { ChangeDashboard } from "./ChangeDashboard.tsx";
 import { PlanPage } from "./PlanPage.tsx";
+import { WorkflowPage } from "../../workflow/WorkflowPage.tsx";
+import { WorkflowStepButton } from "../../workflow/WorkflowStepButton.tsx";
 import { TranscriptsPage } from "./TranscriptsPage.tsx";
 import { useTerminalActions } from "../../actions/terminalActions.ts";
 import { TabHost } from "../../integrations/client.tsx";
-import { DashboardIcon, PageIcon, PlanIcon, ReviewIcon } from "../../app-root/ui/icons.tsx";
+import { DashboardIcon, PageIcon, PlanIcon, ReviewIcon, WorkflowIcon } from "../../app-root/ui/icons.tsx";
 import { useLeaderGroup } from "../../app-root/keyboard/leader.tsx";
 import { useChangeRecord } from "./useChangeRecord.ts";
 
@@ -283,6 +285,8 @@ export function ChangeView({
                 <DashboardIcon title={tab.title} />
               ) : tab.id === "review" ? (
                 <ReviewIcon title={tab.title} />
+              ) : tab.id === "workflow" ? (
+                <WorkflowIcon title={tab.title} />
               ) : (
                 <PageIcon title={tab.title} />
               )}
@@ -325,6 +329,7 @@ export function ChangeView({
           height. The title row is the window's in the app; the row under it is the change's. */}
       <div className="change-chrome">
         <ChangeControls
+          step={<WorkflowStepButton changeId={id} blocked={blocked} onOpen={() => onOpenPage("workflow")} />}
           statusRef={statusRef}
           actionsRef={actionsRef}
           change={change}
@@ -427,6 +432,13 @@ export function ChangeView({
                 generation={sourceGeneration}
                 readOnly={isFinished(change) || blocked}
               />
+            ) : (
+              <p className="hint">loading…</p>
+            ))}
+          {/* The steps the agent follows for this change, and where it is in them. */}
+          {active.kind === "workflow" &&
+            (change ? (
+              <WorkflowPage changeId={id} readOnly={isFinished(change) || blocked} />
             ) : (
               <p className="hint">loading…</p>
             ))}

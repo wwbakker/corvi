@@ -1578,6 +1578,7 @@ test.skipIf(!usable)(
         await tabsRow.locator(".tabs .tab").first().waitFor();
         expect((await tabsRow.locator(".tabs .tab").allInnerTexts()).map((s) => s.trim())).toEqual([
           "Plan",
+          "Workflow",
           "Dashboard",
           "Changes",
         ]);
@@ -2576,13 +2577,14 @@ test.skipIf(!usable)(
           async () =>
             (await page.locator(".change-tabs .tabs .tab").allInnerTexts())
               .map((text) => text.trim())
-              .join("|") === "Plan|Dashboard|Changes",
+              .join("|") === "Plan|Workflow|Dashboard|Changes",
           budget(15_000),
         );
 
-        // Plan first, then the dashboard, then the extensions' tabs in load order.
+        // Plan first, then the workflow and the dashboard, then the extensions' tabs in load order.
         expect((await page.locator(".change-tabs .tabs .tab").allInnerTexts()).map((s) => s.trim())).toEqual([
           "Plan",
+          "Workflow",
           "Dashboard",
           "Changes",
         ]);

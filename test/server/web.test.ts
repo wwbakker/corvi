@@ -92,6 +92,7 @@ test("a change's page id resolves to the core, an offered tab, or the plan", () 
 
   expect(resolveChangePage("dashboard", tabs)).toEqual({ kind: "dashboard" });
   expect(resolveChangePage("plan", tabs)).toEqual({ kind: "plan" });
+  expect(resolveChangePage("workflow", tabs)).toEqual({ kind: "workflow" });
   expect(resolveChangePage("terminals", tabs)).toEqual({ kind: "terminals" });
   expect(resolveChangePage("ci", tabs)).toEqual({ kind: "tab", tab });
   // "Changes" is an extension tab now, so it resolves through the offered list.
@@ -108,9 +109,10 @@ test("a change's page id resolves to the core, an offered tab, or the plan", () 
   expect(resolveChangePage("review", [tab])).toEqual({ kind: "plan" });
 });
 
-test("the change nav is the plan, the dashboard, and then the extensions' tabs in load order", () => {
+test("the change nav is the plan, the workflow, the dashboard, and then the extensions' tabs in load order", () => {
   expect(changeNav([])).toEqual([
     { id: "plan", title: "Plan" },
+    { id: "workflow", title: "Workflow" },
     { id: "dashboard", title: "Dashboard" },
   ]);
   expect(
@@ -121,6 +123,7 @@ test("the change nav is the plan, the dashboard, and then the extensions' tabs i
     ]),
   ).toEqual([
     { id: "plan", title: "Plan" },
+    { id: "workflow", title: "Workflow" },
     { id: "dashboard", title: "Dashboard" },
     { id: "review", title: "Changes" },
     { id: "ci", title: "CI" },
@@ -134,6 +137,7 @@ test("the change nav is the plan, the dashboard, and then the extensions' tabs i
     ]),
   ).toEqual([
     { id: "plan", title: "Plan" },
+    { id: "workflow", title: "Workflow" },
     { id: "dashboard", title: "Dashboard" },
   ]);
 });
@@ -221,6 +225,7 @@ test("only an abort is an abort", () => {
 test("a finished change's nav ends with its transcripts, and only a finished change resolves them", () => {
   expect(changeNav([{ id: "review", title: "Changes", extension: "review" }], { finished: true })).toEqual([
     { id: "plan", title: "Plan" },
+    { id: "workflow", title: "Workflow" },
     { id: "dashboard", title: "Dashboard" },
     { id: "review", title: "Changes" },
     { id: "transcripts", title: "Transcripts" },
@@ -229,5 +234,5 @@ test("a finished change's nav ends with its transcripts, and only a finished cha
   // An active change has no copies yet: its URL falls back like a stale tab.
   expect(resolveChangePage("transcripts", [])).toEqual({ kind: "plan" });
   // And an extension cannot claim the core's id.
-  expect(changeNav([{ id: "transcripts", title: "Theirs", extension: "x" }])).toHaveLength(2);
+  expect(changeNav([{ id: "transcripts", title: "Theirs", extension: "x" }])).toHaveLength(3);
 });

@@ -85,7 +85,16 @@ repository profile is <checkout>/.corvi/harnesses/<id>.md. Every Corvi pane star
 generated agent directory for its profile; 'profile show' prints what that directory will contain.
 opencode takes only the model, and claude the model and effort; claude cannot run a subagent yet.`,
   },
+  {
+    name: "workflow",
+    title: "this change's workflow: the steps to follow, where it is, and the graph",
+    notes: `Read 'workflow show' once for the whole workflow and 'workflow step' on arriving at each step;
+finish a step with 'workflow done [outcome] --note "…"', which moves on (or halts, if the next step
+waits for a person). Edits to the graph (add, remove, connect, disconnect, instructions) apply to
+this change's own copy, never to the template it came from.`,
+  },
   { name: "workspace", title: "configured local and remote workspaces" },
+  { name: "setup", title: "the reusable workflow template and workflow step files" },
   {
     name: "status",
     title: "report this host session's agent status",

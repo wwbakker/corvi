@@ -80,6 +80,10 @@ export function Wizard({
   // section.
   const [steps, setSteps] = useState<StepInfo[]>();
   const [template, setTemplate] = useState<string>();
+  const [workflows, setWorkflows] = useState<{
+    readonly list: readonly { readonly key: string; readonly id: string; readonly label: string }[];
+    readonly fallback: string;
+  }>({ list: [], fallback: "" });
   useEffect(() => {
     // A checking/unavailable workspace is not asked; the recovery/generation deps re-run this,
     // and the banner (not a red error) says why nothing is here yet.
@@ -92,6 +96,7 @@ export function Wizard({
         if (!alive) return;
         setSteps(found.steps);
         setTemplate(found.planTemplate);
+        setWorkflows({ list: found.workflows ?? [], fallback: found.defaultWorkflow ?? "" });
       })
       .catch((e: unknown) => {
         // A gate transition (checking/stale/uncertain) is the availability banner's story, not
@@ -415,6 +420,32 @@ export function Wizard({
                 ))}
               </select>
               <small>What a new subagent starts when its profile names no harness profile.</small>
+            </label>
+            <label>
+              Workflow
+              <select
+                aria-label="new change workflow"
+                value={
+                  draft.workflow ??
+                  workflows.list.find(
+                    (entry) => entry.key === workflows.fallback || entry.id === workflows.fallback,
+                  )?.key ??
+                  ""
+                }
+                onChange={(e) => onChange({ workflow: e.target.value })}
+              >
+                <option value="">None</option>
+                {workflows.list.map((entry) => (
+                  <option key={entry.key} value={entry.key}>
+                    {entry.label}
+                    {entry.id === workflows.fallback || entry.key === workflows.fallback ? " (default)" : ""}
+                  </option>
+                ))}
+              </select>
+              <small>
+                The steps the agent follows — copied into the change, where you can change them on its
+                Workflow tab.
+              </small>
             </label>
           </div>
 

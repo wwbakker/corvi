@@ -1,6 +1,7 @@
 import { Effect, Exit, Filter, Option, Schedule, Stream } from "effect";
 import { listChanges, readSidecar } from "../change/server/store.ts";
 import { isFinished, PLAN_FILE } from "@corvi/changes/record";
+import { WORKFLOW_FILE } from "@corvi/change-workflow/model";
 import { textRevision } from "./files.ts";
 import { allWindows } from "../terminals/server/index.ts";
 import { runtimeConfig } from "../workspace/server/index.ts";
@@ -139,8 +140,14 @@ export const watch = (sink: (news: News) => void): Effect.Effect<void> =>
           // an IDE — is news too, which is what keeps an open plan page from saving over it.
           // Finished changes are skipped: their plan is a record nothing writes.
           const live = changes.filter((c) => !isFinished(c));
+          // So do the workflows: an agent's `workflow done` moves the page's graph and the sidebar's
+          // badge even when it came from a CLI that is not this server's route.
           const revisions = yield* Effect.forEach(live, (c) =>
-            Effect.map(readSidecar(c.id, PLAN_FILE), textRevision),
+            Effect.zipWith(
+              Effect.map(readSidecar(c.id, PLAN_FILE), textRevision),
+              Effect.map(readSidecar(c.id, WORKFLOW_FILE), textRevision),
+              (plan, workflow) => `${plan}:${workflow}`,
+            ),
           );
           return JSON.stringify(changes) + "|" + revisions.join(",");
         }),

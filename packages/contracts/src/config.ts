@@ -53,6 +53,9 @@ const settingsFields = {
    * Markdown with nothing filled in — the scaffold the user edits away. An empty or absent
    * value means no template: the plan starts empty. */
   planTemplate: Schema.optional(Schema.String),
+  /** The workflow template a new change starts with, by id or key. An empty or absent value
+   * means a change starts without a workflow. */
+  defaultWorkflow: Schema.optional(Schema.String),
   /** The harness panes start when a change names none, at each scope. */
   harnessProfileDefaults: Schema.optional(HarnessProfileDefaults),
   worktreeCopy: Schema.optional(Schema.mutable(Schema.Array(Schema.String))),
@@ -169,6 +172,8 @@ export const Resolved = Schema.Struct({
   ideationPrompt: Schema.String,
   /** The plan template in effect: literal Markdown, or the empty string for none. */
   planTemplate: Schema.String,
+  /** The workflow template new changes start with, or the empty string for none. */
+  defaultWorkflow: Schema.String,
   /** The harness profile defaults in effect at this scope; keys absent mean the built-in `pi`. */
   harnessProfileDefaults: HarnessProfileDefaults,
   worktreeCopy: Schema.mutable(Schema.Array(Schema.String)),

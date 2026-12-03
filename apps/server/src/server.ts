@@ -19,6 +19,7 @@ import { identityRoutes } from "./app-root/identity.ts";
 import { pruneInstanceRecords, removeInstanceRecord, writeInstanceRecord } from "./app-root/instance.ts";
 import { actionsRoutes } from "./actions/routes.ts";
 import { changeRoutes } from "./change/routes.ts";
+import { changeWorkflowRoutes } from "./change-workflow/routes.ts";
 import { repositoriesRoutes } from "./change/repositories-route.ts";
 import { dashboardRoutes } from "./dashboard/routes.ts";
 import { devicesRoutes } from "./devices/routes.ts";
@@ -109,6 +110,7 @@ const routes: Record<string, unknown> = {
   ...appUpdateRoutes(appUpdate),
   ...actionsRoutes,
   ...changeRoutes,
+  ...changeWorkflowRoutes,
   ...repositoriesRoutes,
   ...dashboardRoutes,
   ...devicesRoutes,

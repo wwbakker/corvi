@@ -83,7 +83,9 @@ export const writeSidecar = (
   id: string,
   name: string,
   text: string,
-): Effect.Effect<void, ChangeFormatTooNew> => writeChangeSidecar(changePairs(), changeDir, id, name, text);
+  options: { readonly atomic?: boolean } = {},
+): Effect.Effect<void, ChangeFormatTooNew> =>
+  writeChangeSidecar(changePairs(), changeDir, id, name, text, options);
 
 export const listExtensionFiles = (change: Change, name: string): Effect.Effect<string[], BadRequestError> =>
   listChangeExtensionFiles(changePairs(), changeDir, change, name);

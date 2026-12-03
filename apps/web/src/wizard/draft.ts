@@ -30,6 +30,9 @@ export type Draft = {
   userHarnessProfile?: string;
   /** The subagent fallback for this change. */
   subagentHarnessProfile?: string;
+  /** The workflow template the change starts on: absent is the setting's default
+   * (`defaultWorkflow`), the empty string is none. */
+  workflow?: string;
   /** Whether the id and branch are still following the plan's heading, or were set by hand (or
    * by a picked issue). Restored with the rest, so returning and typing a heading leaves an
    * edited id alone. */
@@ -147,7 +150,10 @@ export function stepContext(
  * than as a field of `change.json` (apps/server/src/change/routes.ts). The workspace is resolved here — the
  * switcher's where it names one — because the draft's own `picked` is only a fallback.
  */
-export function toChangeDraft(draft: Draft, workspace?: string): ChangeDraft & { plan: string } {
+export function toChangeDraft(
+  draft: Draft,
+  workspace?: string,
+): ChangeDraft & { plan: string; workflow?: string } {
   return {
     id: draft.id,
     branch: draft.branch,
@@ -165,6 +171,8 @@ export function toChangeDraft(draft: Draft, workspace?: string): ChangeDraft & {
     ...(draft.subagentHarnessProfile === undefined
       ? {}
       : { subagentHarnessProfile: draft.subagentHarnessProfile }),
+    // Absent leaves the choice to the server's default for the workspace.
+    ...(draft.workflow === undefined ? {} : { workflow: draft.workflow }),
     checkouts: draft.repos.map((r) => ({
       path: r.path,
       location: r.location,

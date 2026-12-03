@@ -1,6 +1,6 @@
-/** A page of Markdown files by scope: the list, the editor's frame, the create flow, and one
- * change's checkout files. The action and subagent pages share it; what differs is the API, the
- * editor, the template a new file starts from and the words. */
+/** A page of files by scope: the list, the editor's frame, the create flow, and one change's
+ * checkout files. The action, subagent, harness and workflow pages share it; what differs is the
+ * API, the editor, the extension, the template a new file starts from and the words. */
 import { type ComponentType, type JSX, type ReactNode, useCallback, useEffect, useState } from "react";
 
 import { ChangeId } from "@corvi/contracts/changes";
@@ -73,11 +73,14 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
   what,
   templateFor,
   Editor,
+  extension = ".md",
 }: {
   /** The shell's leave guard slot: filled while this page is mounted (app-root/navigation.ts). */
   onGuard: (guard: LeaveGuard | null) => void;
   api: FilesApi<F, L, R>;
-  view: "actions" | "subagents" | "harnesses";
+  view: "actions" | "subagents" | "harnesses" | "workflow-templates" | "workflow-steps";
+  /** The files' extension, as the page names them: Markdown unless said otherwise. */
+  extension?: string;
   pageClass: string;
   title: string;
   hint: ReactNode;
@@ -152,7 +155,7 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
         setListing(fresh);
       }
       setEditing(null);
-      say(`Saved ${file.id}.md`);
+      say(`Saved ${file.id}${extension}`);
       return true;
     } catch (e) {
       complain(e instanceof Error ? e.message : String(e));
@@ -166,17 +169,18 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
     onGuard({
       view: { name: view },
       dirty: editing !== null && draft !== editing.file.text,
-      subject: editing === null ? `Unsaved ${subjectNoun}` : `Unsaved changes to ${editing.file.id}.md`,
+      subject:
+        editing === null ? `Unsaved ${subjectNoun}` : `Unsaved changes to ${editing.file.id}${extension}`,
       save,
     });
     return () => onGuard(null);
   }, [editing, draft, save, onGuard]);
 
   const remove = (file: F, target: WriteTarget): void => {
-    if (!window.confirm(`Delete ${file.id}.md? This cannot be undone.`)) return;
+    if (!window.confirm(`Delete ${file.id}${extension}? This cannot be undone.`)) return;
     const gone = (): void => {
       setEditing(null);
-      say(`Deleted ${file.id}.md`);
+      say(`Deleted ${file.id}${extension}`);
     };
     if (target.scope === "repository") {
       api
@@ -210,7 +214,7 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
             ?.files ?? [])
         : (listing?.files ?? []).filter((f) => f.scope === target.scope && f.workspace === target.workspace);
     if (listed.some((f) => f.id === id)) {
-      complain(`${id}.md already exists — edit it instead`);
+      complain(`${id}${extension} already exists — edit it instead`);
       return;
     }
     setPicking(null);
@@ -219,7 +223,7 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
         setEditing({ file, target });
         setDraft(file.text);
       }
-      say(`Created ${id}.md`);
+      say(`Created ${id}${extension}`);
     };
     if (target.scope === "repository") {
       api
@@ -261,7 +265,11 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
 
   const row = (file: F, target: WriteTarget): JSX.Element => (
     <p key={file.path} className="file-row">
-      <strong>{file.label ?? file.id}</strong> <code>{file.id}.md</code>
+      <strong>{file.label ?? file.id}</strong>{" "}
+      <code>
+        {file.id}
+        {extension}
+      </code>
       {file.problems && <span className="summary">{file.problems.join("; ")}</span>}
       <span className="spacer" />
       <button

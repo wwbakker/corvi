@@ -157,7 +157,7 @@ const openWindowAt = async (
 const openSelectDialog = async (page: Page): Promise<void> => {
   await page.keyboard.press("Control+Space");
   await page.waitForSelector(".leader-layer");
-  await page.keyboard.press("g");
+  await page.keyboard.press("h");
   await page.waitForSelector(".select-terminal-dialog[open]");
 };
 
@@ -442,13 +442,13 @@ test("the chord works from inside the terminal, keeps keys out of it, and gives 
     await page.waitForSelector(".leader-layer", { state: "detached" });
     expect(await focused(page)).toContain("xterm-helper-textarea");
 
-    // F is "+": it opens another window's dialog, with its keys showing, and the mode ends with
+    // G is "+": it opens another window's dialog, with its keys showing, and the mode ends with
     // the navigation. The first window has to be in the client's list: a change with no window has
     // nothing to add one to.
     await page.waitForSelector('[data-window-index="0"]', { timeout: 10_000 });
     await page.keyboard.press("Control+Space");
     await page.waitForSelector(".leader-layer");
-    await page.keyboard.press("f");
+    await page.keyboard.press("g");
     await page.waitForSelector(".new-terminal-dialog[open]");
     expect(await page.locator(".new-terminal-dialog .choice kbd").count()).toBe(2);
     await page.keyboard.press("1");
@@ -458,10 +458,10 @@ test("the chord works from inside the terminal, keeps keys out of it, and gives 
     // A window you open leads the row, so the window that was there is the row's second position.
     await page.waitForFunction(() => document.querySelector(".change-tabs [data-window-index='1']") !== null);
 
-    // G opens the window list; a digit picks a row and the page switches to that window.
+    // H opens the window list; a digit picks a row and the page switches to that window.
     await page.keyboard.press("Control+Space");
     await page.waitForSelector(".leader-layer");
-    await page.keyboard.press("g");
+    await page.keyboard.press("h");
     await page.waitForSelector(".select-terminal-dialog[open]");
     await page.waitForSelector(".leader-layer", { state: "detached" });
     expect(await page.locator(".select-terminal-dialog .terminal-row").count()).toBe(2);
@@ -692,12 +692,12 @@ test("a change's own row is keyed, and its menus are numbered", async () => {
     await page.waitForSelector(".leader-layer");
     // The badges are computed at render from the controls; wait for the set rather than reading
     // once, which can land on the commit that is still adding them.
-    // F is "+", which is always there; G is the window list, and this change has no windows to
+    // G is "+", which is always there; H is the window list, and this change has no windows to
     // pick from, so that entry has no element and takes no key.
     await page.waitForFunction(
       () => {
         const shown = [...document.querySelectorAll(".leader-key")].map((badge) => badge.textContent);
-        return ["A", "S", "D", "F", "H", "J"].every((key) => shown.includes(key));
+        return ["A", "S", "D", "F", "G", "J", "K"].every((key) => shown.includes(key));
       },
       null,
       { timeout: 5000 },
@@ -706,10 +706,10 @@ test("a change's own row is keyed, and its menus are numbered", async () => {
       await page.evaluate(() =>
         [...document.querySelectorAll(".leader-key")].map((badge) => badge.textContent),
       ),
-    ).not.toContain("G");
+    ).not.toContain("H");
 
-    // J opens the actions menu, which is numbered; the mode stays.
-    await page.keyboard.press("j");
+    // K opens the actions menu, which is numbered; the mode stays.
+    await page.keyboard.press("k");
     await page.waitForSelector(".change-bar [data-leader-menu]");
     await page.waitForSelector(".leader-key.number");
     await page.keyboard.press("Escape");
@@ -718,11 +718,11 @@ test("a change's own row is keyed, and its menus are numbered", async () => {
     await page.keyboard.press("Escape");
     await page.waitForSelector(".leader-layer", { state: "detached" });
 
-    // H opens the state menu, which is numbered like any other list; the current state is
+    // J opens the state menu, which is numbered like any other list; the current state is
     // disabled, so only the states that can be moved to are numbered.
     await page.keyboard.press("Control+Space");
     await page.waitForSelector(".leader-layer");
-    await page.keyboard.press("h");
+    await page.keyboard.press("j");
     await page.waitForSelector(".change-bar [data-leader-menu]");
     await page.waitForSelector(".leader-key.number");
     expect(await page.locator(".leader-key.number").count()).toBe(
@@ -734,10 +734,10 @@ test("a change's own row is keyed, and its menus are numbered", async () => {
     await page.keyboard.press("Escape");
     await page.waitForSelector(".leader-layer", { state: "detached" });
 
-    // S is Dashboard: the row goes where its badge says.
+    // D is Dashboard: the row goes where its badge says.
     await page.keyboard.press("Control+Space");
     await page.waitForSelector(".leader-layer");
-    await page.keyboard.press("s");
+    await page.keyboard.press("d");
     await page.waitForSelector(".dashboard-page");
     expect(await page.locator(".change-tabs .tab.current").innerText()).toContain("Dashboard");
   });
@@ -995,7 +995,7 @@ test("the window tabs are one control, with the list's key over the strip", asyn
 
     await page.keyboard.press("Control+Space");
     await page.waitForSelector(".leader-layer");
-    // The list's key is G, now that "+" has F; the strip is no longer numbered in place, so no tab
+    // The list's key is H, now that "+" has G; the strip is no longer numbered in place, so no tab
     // carries a key and no box is drawn around them.
     const drawn = await layer(page);
     // No box around the tabs: they are not a group to number any more, so nothing is outlined
@@ -1027,7 +1027,7 @@ test("the window tabs are one control, with the list's key over the strip", asyn
       readonly cap: Layer["keys"][number];
       readonly last: { readonly right: number; readonly top: number };
     }> => ({
-      cap: await capAt(page, "G"),
+      cap: await capAt(page, "H"),
       last: await page.evaluate(() => {
         const tabs = [...document.querySelectorAll<HTMLElement>(".change-tabs [data-window-index]")];
         const box = tabs.at(-1)!.getBoundingClientRect();
@@ -1056,7 +1056,7 @@ test("the window tabs are one control, with the list's key over the strip", asyn
 
     // A window is where you type: the key leaves the mode with the navigation, and the dialog it
     // opened is the page's until it closes.
-    await page.keyboard.press("g");
+    await page.keyboard.press("h");
     await page.waitForSelector(".select-terminal-dialog[open]");
     await page.waitForSelector(".leader-layer", { state: "detached" });
   });
@@ -1218,7 +1218,7 @@ test("the new-terminal dialog shows its keys only when the keyboard opened it", 
     // The leader key did: the chips say which key picks which choice, and the footer says the rest.
     await page.keyboard.press("Control+Space");
     await page.waitForSelector(".leader-layer");
-    await page.keyboard.press("f");
+    await page.keyboard.press("g");
     await page.waitForSelector(".new-terminal-dialog[open]");
     expect(await page.locator(".new-terminal-dialog .choice kbd").count()).toBe(2);
     expect(await page.locator(".new-terminal-dialog footer kbd").count()).toBe(4);

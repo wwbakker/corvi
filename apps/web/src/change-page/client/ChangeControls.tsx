@@ -1,4 +1,4 @@
-import { type JSX, type RefObject } from "react";
+import { type JSX, type ReactNode, type RefObject } from "react";
 import { CHANGE_STATES, type Change, type ChangeState } from "../../app-root/api.ts";
 import { ActionsMenu, type Action } from "../../app-root/ui/ActionsMenu.tsx";
 import { BranchIcon } from "../../app-root/ui/icons.tsx";
@@ -29,6 +29,7 @@ export function ChangeControls({
   onReopen,
   statusRef,
   actionsRef,
+  step,
 }: {
   /** The record, while it is still on its way: the row shows the page's shape, the fields wait. */
   change: Change | undefined;
@@ -53,6 +54,9 @@ export function ChangeControls({
   /** Where the leader's keycaps sit on the two menus (app-root/keyboard/leader.tsx). */
   statusRef?: RefObject<HTMLButtonElement | null>;
   actionsRef?: RefObject<HTMLButtonElement | null>;
+  /** The workflow's current step and its quick moves, left of the phase: the two say where the
+   * change is, the phase for people and the step for the agent. */
+  step?: ReactNode;
 }): JSX.Element {
   const name = change?.title ?? change?.branch ?? "";
   // The states a change may move between: every manual phase, `Ideation` included, and never
@@ -100,6 +104,7 @@ export function ChangeControls({
       {blocked && <StaleMarker>unavailable</StaleMarker>}
       {change && (
         <>
+          {!isFinished(change) && step}
           {/* The state is a menu, not a native select: the list has to look like the page's other
               menus, and a select's dropdown is the platform's to paint. Where the state is not
               yours to pick — a workspace that cannot be written — it is a chip with no menu

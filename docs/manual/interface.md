@@ -5,7 +5,11 @@
 ## Navigation
 
 At the top of the left column is the brand row: the raven and **Corvi**. Below it are the change
-overview, ideas, active changes and their terminal windows. The workspace switcher sits beside the
+overview, ideas and active changes. Each change is two lines: its name, with its state as the bar
+down the left, and under it an activity icon (a robot when it has an agent window, a terminal
+otherwise; green while one is working, and clicking it opens that window), its builds (▶) and its
+workflow step (see [workflows](changes.md#workflows)), marked when the workflow is halted waiting
+for you. The workspace switcher sits beside the
 **Workspace** heading, with the pages that belong to that context. A waiting
 agent shows as the change's dot in the list and on its terminal tab, not as an entry of its own.
 At the bottom sit Settings — a gear — the power control (see [Power down when
@@ -21,12 +25,12 @@ and closes it, as do choosing something, clicking the backdrop, pressing Escape,
 window. While it is closed the content owns the window, rather than sitting below the column.
 
 Ideas are separate from work in progress. An unfinished wizard appears as **New idea** or the
-title you typed; opening it restores its draft. Only one destination is highlighted: a terminal
-window, a change view, or the draft being edited.
+title you typed; opening it restores its draft. Only one destination is highlighted: a change, the
+draft being edited, or a page.
 
-Selecting a change opens its **Plan** — the first of its views. **Plan**, **Dashboard** and
-**Changes** are views of that change; its terminal windows are tabs in the same row and
-can also be opened directly from the navigation column. Each view has a URL, so deep links,
+Selecting a change opens its **Plan** — the first of its views. **Plan**, **Workflow**,
+**Dashboard** and **Changes** are views of that change; its terminal windows are tabs in the same
+row, and the activity icon in the navigation column opens the one that matters most. Each view has a URL, so deep links,
 reload, and browser Back work.
 Coming back to a change's overview — from a terminal window, or by opening the change again —
 lands on the view you last had open there, within the running app: restarting opens the plan
@@ -41,8 +45,8 @@ start a terminal either. Background work that opens a window — an action run, 
 the terminal you are looking at selected.
 
 A remote workspace that cannot be reached stays selectable in the workspace menu; the menu and
-the selected workspace's label suffix it **(Unavailable)**, while its retained changes, windows
-and subagent entries stay in the navigation column without a suffix of their own. Its last known
+the selected workspace's label suffix it **(Unavailable)**, while its retained changes stay in the
+navigation column without a suffix of their own. Its last known
 data is what you see until it recovers (see
 [configuration](configuration.md#remote-workspaces-that-are-unavailable)).
 
@@ -51,11 +55,12 @@ data is what you see until it recovers (see
 Everything the column offers, and the controls of a change and of the wizard, can be reached from
 the keyboard without memorizing a list: press `Ctrl+Space` and each of those controls grows a small
 keycap — the column's entries along `Q W E R T Y U I O P` from the top down, the current view's
-controls along `A S D F G H J` from the left, and the column's bottom row on `Z X C V`. The keys
+controls along `A S D F G H J K L` from the left, and the column's bottom row on `Z X C V`. The keys
 follow where the controls are, not what they are called, so they move with the layout and a control
 that is not there takes no key. In the column they share one lane, so the keys read as a single
 rail however far each entry reaches. Press one and it does what the control does. On the pages with
-no keys of their own — the overview, Actions, Subagents, Settings — the column's keys are still the
+no keys of their own — the overview, Actions, Subagents, Settings — and for the column's
+**Workflow templates** and **Workflow steps**, which the lane has no keys left for, the column's keys are still the
 way around.
 
 The groups are picked from a key on the group itself: `E` sits at the middle of the **Ideas** list,
@@ -67,8 +72,9 @@ next key is the view or terminal you were on your way to. A terminal or a menu i
 because that is where you type or where the action is. The view's own keys sit above their
 control's trailing corner, in the line over the tabs, where the label under them stays readable.
 
-In a change's row `F` is **+**, and its dialog opens with the keys it answers to showing; `G` over
-the window tabs opens **Select terminal**, the change's windows one row each with the icon, the
+In a change's row (`A` **Plan**, `S` **Workflow**, `D` **Dashboard**, then the extensions' views) the
+first key after the views is **+** — `G` with one extension view — and its dialog opens with the
+keys it answers to showing; the next, over the window tabs, opens **Select terminal**, the change's windows one row each with the icon, the
 name and where it is. A digit `1`–`9` picks a row (`0` the tenth), the arrows walk the list, `Enter`
 opens the row they are on, and `Esc` closes it without moving. With no windows there is nothing to
 pick, so the entry takes no key.

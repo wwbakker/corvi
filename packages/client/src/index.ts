@@ -20,6 +20,7 @@ import { makeTailscaleApi, type TailscaleApi } from "./tailscale.ts";
 import { makeTerminalsApi, type TerminalsApi } from "./terminals.ts";
 import { makeUpdateApi, type UpdateApi } from "./update.ts";
 import { makeWizardApi, type WizardApi } from "./wizard.ts";
+import { makeWorkflowApi, type WorkflowApi } from "./workflow.ts";
 import { makeWorkspacesApi, type WorkspacesApi } from "./workspaces.ts";
 import { transport, type ClientOptions } from "./transport.ts";
 
@@ -36,6 +37,7 @@ export interface CorviClient {
   readonly settings: SettingsApi;
   readonly actions: ActionsApi;
   readonly subagents: SubagentsApi;
+  readonly workflow: WorkflowApi;
   readonly harnessProfiles: HarnessProfilesApi;
   readonly tailscale: TailscaleApi;
   readonly update: UpdateApi;
@@ -57,6 +59,7 @@ export const makeCorviClient = (options: ClientOptions): CorviClient => {
     settings: makeSettingsApi(send),
     actions: makeActionsApi(send),
     subagents: makeSubagentsApi(send),
+    workflow: makeWorkflowApi(send),
     harnessProfiles: makeHarnessProfilesApi(send),
     tailscale: makeTailscaleApi(send),
     update: makeUpdateApi(send),

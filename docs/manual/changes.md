@@ -183,6 +183,55 @@ The **Changes** tab shows per-repository staged/unstaged changes and diffs. Its 
 push actions are described in [integrations and included features](integrations.md#review-changes).
 Repository menus can open the relevant checkout in the file manager or IntelliJ when available.
 
+## Workflows
+
+A change can have a **workflow**: the steps an agent follows for it — plan, implement, review —
+with the ways from one to the next, where it is in them, and what happened so far. It is the
+change's own copy (`<change>/workflow.yaml`), made from a **workflow template** when the change is
+created or later, so changing it never touches the template. Workflows are separate from a
+change's phase: moving the phase does not move the workflow, and a step's instructions can say to
+move the phase when that is wanted.
+
+A new change starts on the `defaultWorkflow` setting's template (none unless set; see
+[configuration](configuration.md#workflow-templates-and-workflow-steps)); the wizard's
+**Workflow** field picks another, or none. A change without one attaches one from its **Workflow**
+tab.
+
+The **Workflow** tab draws the steps as a graph, the current one outlined: green while it is
+worked on, yellow when the workflow is halted before it, waiting for you. The toolbox on the left
+offers the workflow steps — drag one onto the canvas or click it — and the inspector on the right
+edits what is selected: a step's name, id, who finishes it, its halt and its instructions, or a
+connection's outcome. Dragging from a step's bottom handle to another step (or to **End**)
+connects them; a step with more than one way out names each one (`approved`,
+`changes-requested`), and whoever finishes it picks one. Right-click a step to jump the workflow
+there, toggle its halt, make it the start, connect it to the end, duplicate or delete it. The
+start and the step the workflow is at cannot be deleted. A finished step carries a ✓ and, when it
+was finished more than once, how often. Under the inspector is the history: who
+finished which step, which way, and the note they left. Everything stays editable while the
+workflow runs; an edit made while an agent moved the workflow is refused and the tab re-reads.
+
+The step button in the title row, left of the phase, names the current step and holds the quick
+moves: finish it by one of its ways out (with a note for the next step), continue past a halt (a
+halted step is continued, not finished), halt before the next step, and jump to another step.
+What the server refuses shows beside it.
+
+**Agent steps** can be finished by the agent or by you; **user steps** only by you — the tab and
+the step button act as you, the CLI and the agent's tools as the agent. A step with **halt before**
+on stops the workflow on arrival: the status is *waiting* until you say continue (the **Continue**
+button, or tell the agent, which runs `workflow proceed`). Turning a halt off releases the
+workflow if it is waiting there; a jump ignores halts.
+
+An agent reads the workflow through the `workflow` tool or `corvi workflow`: `show` once for the
+overview and the workflow's own instructions, `step` for the current step's instructions (with
+the note it arrived with), and `done [outcome] --note …` when it is finished. `corvi change show`
+says which workflow a change has. **Save as template…** saves a change's graph as a workflow
+template (`corvi workflow save-as`); **Detach** removes the workflow and its history
+(`corvi workflow detach --force`).
+
+The built-in template **Feature** is Plan → Implement → Review, where review either sends the work
+back (`changes-requested`) or ends it (`approved`), with no halts. The built-in steps also include
+**Human review** (a user step) and **Commit, PR, checks**.
+
 ## Names, state, and ordering
 
 The active lifecycle states are:

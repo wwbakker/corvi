@@ -210,6 +210,8 @@ export function readConfig(): Config {
     // on a heading line, so the first thing typed is the change's name. An empty value is a value
     // — clearing the setting leaves new plans empty.
     planTemplate: resolveSetting({ global: file.planTemplate, fallback: "# " }),
+    // No workflow unless one is chosen: a change works as it always did until a template is set.
+    defaultWorkflow: resolveSetting({ global: file.defaultWorkflow, fallback: "" }),
     harnessProfileDefaults: file.harnessProfileDefaults ?? {},
     workspaces: workspaces.length ? workspaces : [DEFAULT_WORKSPACE],
     // The extensions' own settings, passed through untouched: the core does not look inside.

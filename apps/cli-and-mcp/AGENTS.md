@@ -17,8 +17,8 @@ lacks:
   tree, flag parsing and coercion, the usage text. `src/main.ts` is the entrypoint: parse, decode
   and check (usage failures, exit 2, before any server is asked), discover the server, perform,
   print.
-- `src/mcp/`: `tools.ts` turns the table into four tools (`change`, `subagent`, `action`,
-  `setup`), each a flat object with an `operation` enum (Claude refuses a tool schema that is not a
+- `src/mcp/`: `tools.ts` turns the table into five tools (`change`, `workflow`, `subagent`,
+  `action`, `setup`), each a flat object with an `operation` enum (Claude refuses a tool schema that is not a
   plain object, so no union) and runs a call; `server.ts` serves them over stdio with
   `effect/ai`'s `McpServer`, with progress while a call runs and abort on cancellation.
 - `src/discovery.ts`, `src/change-context.ts`, `src/errors.ts`: finding the server (`--server`,

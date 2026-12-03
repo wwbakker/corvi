@@ -181,6 +181,11 @@ export function settingsFor(
       global: config.planTemplate,
       fallback: config.planTemplate,
     }),
+    defaultWorkflow: resolveSetting({
+      workspace: own?.defaultWorkflow,
+      global: config.defaultWorkflow,
+      fallback: config.defaultWorkflow,
+    }),
     harnessProfileDefaults: {
       ...(config.harnessProfileDefaults ?? {}),
       ...(own?.harnessProfileDefaults ?? {}),

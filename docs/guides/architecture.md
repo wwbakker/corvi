@@ -61,6 +61,7 @@ unrelated issue, build, and agent operations.
 | `terminals` | The vocabulary shared by server and page: the CSI u sequences a terminal cannot encode, the command option names, and the pure window presenters | Agent conversation identity, change transitions or notifications policy |
 | `agents` | Corvi-facing session identity, supported capabilities, prompts, status, and where each harness keeps its sessions (transcripts) | A provider's SDK types or the assumption that every agent is a terminal |
 | `actions` | Action files and their vocabulary, scope precedence, placeholder rendering, delivery to terminal sessions | Terminal/session mechanics, change lifecycle, HTTP handlers or JSX |
+| `change-workflow` | A change's own workflow (its step graph, pointer and history), workflow templates and workflow steps: parsing, the one validator, the moves and edits, the agent's guide text, and scope discovery of the files | Phases, launching or messaging agents, HTTP, or the canvas |
 | `workflows` | Create/provision/complete/cancel, multi-repository operations, overview aggregation and action orchestration | Vendor CLI/HTTP encoding, storage primitives, JSX or HTTP responses |
 | `integrations/*` | External authentication, transport, decoding and provider-specific operations | Change lifecycle policy, HTTP handlers for Corvi, or rendering cards |
 | `client` | Named network operations, decoding, cancellation and transport failures | Backend implementation imports or application startup |
@@ -83,12 +84,13 @@ repositories -> contracts
 terminals -> contracts
 agents -> contracts
 actions -> contracts, terminals
+change-workflow -> contracts, markdown
 shell -> contracts
 workflows -> contracts, configuration, changes, repositories, terminals, agents
 integrations/* -> contracts, configuration, shell, relevant capability APIs, workflows/ports
 client -> contracts
 apps/server -> workflows, capabilities, integrations, contracts, client
-apps/web -> client, contracts, changes, terminals
+apps/web -> client, contracts, changes, terminals, change-workflow
 apps/desktop -> web's public host contract, contracts, configuration
 ```
 

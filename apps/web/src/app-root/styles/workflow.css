@@ -1,0 +1,455 @@
+/* A change's Workflow tab and the workflow template editor: the React Flow canvas between a
+   toolbox and an inspector, coloured from the theme's tokens rather than the library's own. The
+   library's base sheet comes first so the rules below win at equal specificity. */
+@import "@xyflow/react/dist/base.css";
+
+.workflow-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 14px;
+}
+
+.workflow-page.workflow-empty {
+  max-width: 640px;
+}
+
+.workflow-attach {
+  display: flex;
+  gap: 8px;
+}
+
+.workflow-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.workflow-header h3 {
+  margin: 0;
+}
+
+.workflow-header .spacer {
+  flex: 1;
+}
+
+.workflow-status {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 0.85em;
+}
+
+.workflow-status.running {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.workflow-status.waiting {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.workflow-status.finished {
+  color: var(--muted);
+}
+
+.notice.warn {
+  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  border-color: var(--warn);
+}
+
+.workflow-editor {
+  flex: 1;
+  min-height: 420px;
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr) 300px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.workflow-editor.read-only {
+  grid-template-columns: minmax(0, 1fr) 300px;
+}
+
+.workflow-toolbox,
+.workflow-inspector {
+  overflow: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.workflow-toolbox {
+  border-right: 1px solid var(--line);
+}
+
+.workflow-inspector {
+  border-left: 1px solid var(--line);
+  gap: 12px;
+}
+
+.workflow-toolbox h4,
+.workflow-inspector h4,
+.workflow-inspector h5 {
+  margin: 0;
+}
+
+.workflow-tool {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  cursor: grab;
+}
+
+.workflow-tool .label {
+  flex: 1;
+}
+
+.workflow-tool .source {
+  color: var(--faint);
+  font-size: 0.8em;
+}
+
+.workflow-inspector section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.workflow-inspector label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.workflow-inspector label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+
+.workflow-inspector textarea {
+  font-family: var(--font-mono);
+  resize: vertical;
+}
+
+.workflow-ways {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.workflow-ways li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.workflow-ways button {
+  padding: 0 6px;
+}
+
+.workflow-history ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 0.9em;
+}
+
+.workflow-event .who {
+  color: var(--faint);
+}
+
+.workflow-event .at {
+  display: block;
+  color: var(--faint);
+  font-size: 0.85em;
+}
+
+.workflow-event blockquote {
+  margin: 2px 0 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+}
+
+.workflow-canvas {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* A connection the canvas refused, over its top edge until the next click on the pane. */
+.workflow-refusal {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  z-index: 5;
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: 6px;
+  transform: translateX(-50%);
+  background: var(--raise);
+  box-shadow: 0 1px 4px color-mix(in srgb, black 20%, transparent);
+}
+
+.workflow-canvas .react-flow {
+  --xy-background-color: transparent;
+  --xy-background-pattern-color: color-mix(in srgb, var(--text) 14%, transparent);
+  --xy-edge-stroke: var(--muted);
+  --xy-edge-stroke-selected: var(--accent);
+  --xy-edge-label-background-color: var(--well);
+  --xy-edge-label-color: var(--text);
+  --xy-connectionline-stroke: var(--accent);
+  --xy-handle-background-color: var(--muted);
+  --xy-handle-border-color: var(--surface);
+  --xy-controls-button-background-color: var(--raise);
+  --xy-controls-button-background-color-hover: var(--hover);
+  --xy-controls-button-color: var(--text);
+  --xy-controls-button-border-color: var(--line);
+  color: var(--text);
+}
+
+.workflow-canvas .react-flow__edge.from-current .react-flow__edge-path {
+  stroke: var(--ok);
+}
+
+.workflow-canvas .react-flow__edge-text {
+  fill: var(--text);
+}
+
+.workflow-canvas .react-flow__edge-textbg {
+  fill: var(--well);
+}
+
+.workflow-canvas .react-flow__controls button svg {
+  fill: currentColor;
+}
+
+.workflow-node {
+  position: relative;
+  min-width: 170px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--well);
+  box-shadow: var(--shadow);
+}
+
+.workflow-node.user {
+  border-style: dashed;
+}
+
+.workflow-node.selected {
+  outline: 2px solid var(--accent);
+}
+
+.workflow-node.current {
+  border-color: var(--ok);
+  box-shadow:
+    0 0 0 1px var(--ok),
+    var(--shadow);
+}
+
+.workflow-node.current.waiting {
+  border-color: var(--warn);
+  box-shadow:
+    0 0 0 1px var(--warn),
+    var(--shadow);
+}
+
+.workflow-node.current.finished {
+  border-color: var(--muted);
+  box-shadow: var(--shadow);
+}
+
+.workflow-node .title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.workflow-node .meta {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 0.8em;
+  color: var(--faint);
+}
+
+.workflow-node .tag {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--raise);
+  color: var(--muted);
+}
+
+.workflow-node .tag.done {
+  color: var(--ok);
+}
+
+.workflow-node .tag.now {
+  background: var(--ok-wash);
+  color: var(--ok);
+}
+
+.workflow-node.waiting .tag.now {
+  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  color: var(--warn);
+}
+
+.workflow-node .halt {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--warn);
+  color: var(--well);
+}
+
+.workflow-end {
+  padding: 6px 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--raise);
+  color: var(--muted);
+}
+
+.workflow-menu {
+  position: fixed;
+  right: auto;
+  top: auto;
+  z-index: 20;
+}
+
+.workflow-outcomes {
+  display: grid;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+/* The title row's step button: where the agent is, beside the phase. */
+.change-bar .menu > button.workflow-step {
+  border-color: var(--ok);
+}
+
+.change-bar .menu > button.workflow-step.waiting {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.change-bar .menu > button.workflow-step.finished {
+  border-color: var(--line);
+  color: var(--muted);
+}
+
+/* A change's second line in the column: activity, builds, workflow step — in that order, left to
+   right, under the name. */
+.sidebar .entry.change .second {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 3px;
+  min-width: 0;
+  color: var(--nav-muted);
+}
+
+.sidebar .entry.change .second .icons {
+  margin-left: 0;
+}
+
+.sidebar .entry.change .activity {
+  position: relative;
+  display: flex;
+  cursor: pointer;
+}
+
+.sidebar .entry.change .activity svg {
+  display: block;
+}
+
+.sidebar .entry.change .activity .bell {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+}
+
+.sidebar .step-badge {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--nav-muted) 40%, transparent);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.sidebar .step-badge .step-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar .step-badge.running {
+  border-color: color-mix(in srgb, var(--ok) 60%, transparent);
+  color: var(--ok);
+}
+
+.sidebar .step-badge.waiting {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.sidebar .step-badge.finished {
+  color: var(--nav-faint);
+}
+
+.sidebar .step-badge svg {
+  width: 9px;
+  height: 9px;
+}
+
+/* The right-hand handles carry the ways back up: there, but quiet until a step is hovered. */
+.workflow-node .react-flow__handle.back {
+  opacity: 0.25;
+}
+
+.workflow-node:hover .react-flow__handle.back {
+  opacity: 1;
+}
+
+/* A workflow template being edited: the canvas takes the window under the page's two rows. */
+.workflow-templates-page.editing .workflow-editor {
+  height: calc(100dvh - 150px);
+}
+
+/* What the server refused from the title row's step menu, beside it until the next move lands. */
+.workflow-step-problem {
+  max-width: 280px;
+  overflow: hidden;
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

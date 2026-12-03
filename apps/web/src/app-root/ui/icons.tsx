@@ -465,3 +465,56 @@ export function InfoIcon(): JSX.Element {
     </svg>
   );
 }
+
+/** A person: a user step, one only the user can finish. */
+export function UserIcon({ title }: { title: string }): JSX.Element {
+  return (
+    <svg
+      {...size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      role="img"
+      aria-label={title}
+    >
+      <title>{title}</title>
+      <circle cx="8" cy="5.5" r="2.75" />
+      <path d="M2.75 14c.6-2.9 2.75-4.5 5.25-4.5s4.65 1.6 5.25 4.5" />
+    </svg>
+  );
+}
+
+/** A workflow: three steps joined, the last looping back. */
+export function WorkflowIcon({ title }: { title: string }): JSX.Element {
+  return (
+    <svg
+      {...size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      role="img"
+      aria-label={title}
+    >
+      <title>{title}</title>
+      <rect x="1.75" y="2" width="4.5" height="3.5" rx="1" />
+      <rect x="9.75" y="6.25" width="4.5" height="3.5" rx="1" />
+      <rect x="1.75" y="10.5" width="4.5" height="3.5" rx="1" />
+      <path d="M6.25 3.75h2a1.5 1.5 0 0 1 1.5 1.5v1M9.75 8H8a1.5 1.5 0 0 0-1.5 1.5v1" />
+    </svg>
+  );
+}
+
+/** A halt: two bars, the pause the workflow makes before a step. */
+export function HaltIcon({ title }: { title: string }): JSX.Element {
+  return (
+    <svg {...size} fill="currentColor" role="img" aria-label={title}>
+      <title>{title}</title>
+      <rect x="4" y="3" width="2.75" height="10" rx="0.75" />
+      <rect x="9.25" y="3" width="2.75" height="10" rx="0.75" />
+    </svg>
+  );
+}

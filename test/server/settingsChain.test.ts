@@ -25,6 +25,7 @@ const globalConfig: Config = {
   contextMenu: true,
   ideationPrompt: "global prompt",
   planTemplate: "global template",
+  defaultWorkflow: "",
   harnessProfileDefaults: { user: "global:review", subagents: "global:worker" },
   worktreeCopy: [".global"],
   extensions: ["jira"],

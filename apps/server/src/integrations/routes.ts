@@ -16,6 +16,7 @@ import { guard } from "../capabilities/web.ts";
 import { isFinished } from "@corvi/changes/record";
 import { workspaceById, workspaceOf, settingsOf } from "../workspace/server/index.ts";
 import { bodyAs, json, withChange, withWorkspaceParam, workspaceParam } from "../capabilities/web.ts";
+import { templatesForWorkspace } from "../change-workflow/server/workflow.ts";
 
 /** The card action's argument: the repository the action is applied to, when it takes one. */
 const ActionBody = Schema.Struct({ arg: Schema.optional(Schema.String) });
@@ -26,7 +27,8 @@ const ActionBody = Schema.Struct({ arg: Schema.optional(Schema.String) });
 
 export const integrationRoutes = guard({
   // What the "Create change" wizard needs in the context you are in: the extensions' steps,
-  // resolved per workspace, and the plan template in effect there. The page renders what it is
+  // resolved per workspace, the plan template in effect there, and the workflow templates a new
+  // change can start from with the default among them. The page renders what it is
   // told exists — which is why a context without an extension has no step to show for it, not
   // an empty one — and opens the plan editor on the template.
   "/api/wizard": {
@@ -34,10 +36,12 @@ export const integrationRoutes = guard({
       const workspace = workspaceById(workspaceParam(req));
       return withWorkspaceParam(
         req,
-        Effect.succeed(
+        Effect.map(templatesForWorkspace(workspace), (workflows) =>
           json({
             steps: wizardStepsFor(workspace),
             planTemplate: settingsOf(workspace).planTemplate,
+            workflows,
+            defaultWorkflow: settingsOf(workspace).defaultWorkflow,
           }),
         ),
       );

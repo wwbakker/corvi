@@ -14,6 +14,8 @@ export type View =
   | { name: "actions" }
   | { name: "harnesses" }
   | { name: "subagents" }
+  | { name: "workflow-templates" }
+  | { name: "workflow-steps" }
   | { name: "ext-page"; id: string; extension: string }
   | { name: "settings" }
   | { name: "change"; source: string; id: string; page: Page; provision?: ProvisionResult[] };
@@ -36,6 +38,8 @@ export function viewOf(location: string, pages: { id: string; extension: string 
   if (path === "/actions") return { name: "actions" };
   if (path === "/harnesses") return { name: "harnesses" };
   if (path === "/subagents") return { name: "subagents" };
+  if (path === "/workflow-templates") return { name: "workflow-templates" };
+  if (path === "/workflow-steps") return { name: "workflow-steps" };
   if (path === "/settings") return { name: "settings" };
   const m = /^\/changes\/([^/]+)(?:\/([^/]+))?/.exec(path);
   if (!m) {
@@ -59,6 +63,9 @@ export function viewOf(location: string, pages: { id: string; extension: string 
 }
 
 export const pathOf = (view: View): string =>
+  view.name === "workflow-templates" || view.name === "workflow-steps" ? `/${view.name}` : pathOfOther(view);
+
+const pathOfOther = (view: View): string =>
   view.name === "new"
     ? "/new"
     : view.name === "ext-page"

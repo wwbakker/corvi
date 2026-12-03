@@ -196,7 +196,7 @@ afterAll(async () => {
   await rm(tmp, { recursive: true, force: true });
 });
 
-test("initialize and tools/list answer with no server running: four tools, the change named", async () => {
+test("initialize and tools/list answer with no server running: five tools, the change named", async () => {
   // A state root no server has written to: nothing to find, whatever the other tests started.
   const client = connect(paneEnv({ XDG_STATE_HOME: join(tmp, "no-server-state") }));
   try {
@@ -211,7 +211,7 @@ test("initialize and tools/list answer with no server running: four tools, the c
       description: string;
       inputSchema: { type: string; properties: Record<string, unknown>; required: string[] };
     }[];
-    expect(tools.map((tool) => tool.name)).toEqual(["change", "subagent", "action", "setup"]);
+    expect(tools.map((tool) => tool.name)).toEqual(["change", "workflow", "subagent", "action", "setup"]);
     for (const tool of tools) {
       // A plain object at the top level, which every harness's model API accepts.
       expect(tool.inputSchema.type).toBe("object");
@@ -219,7 +219,8 @@ test("initialize and tools/list answer with no server running: four tools, the c
       expect(JSON.stringify(tool.inputSchema)).not.toContain('"anyOf"');
     }
     expect(tools[0]!.description).toContain(CHANGE_ID);
-    expect(tools[1]!.description).toContain("Await the turn you sent");
+    expect(tools[1]!.description).toContain("call show once to learn it");
+    expect(tools[2]!.description).toContain("Await the turn you sent");
     // The integrations' protocol is not offered to the model.
     const operations = tools.flatMap(
       (tool) => (tool.inputSchema.properties.operation as { enum: string[] }).enum,

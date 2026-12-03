@@ -1,0 +1,220 @@
+/**
+ * A change's workflow against a real isolated server: attached from a template, followed through
+ * the CLI as an agent would, edited, and finished by the user where only the user may.
+ *
+ * The rules themselves (which edge, what a halt does) are `@corvi/change-workflow`'s unit tests;
+ * these check that the surfaces agree with them — the CLI is the agent, the client with `by: user`
+ * is the page — and that the file on disk is the one thing both read.
+ */
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+
+import { ChangeId } from "@corvi/contracts/changes";
+import { ClientError, makeCorviClient, type CorviClient } from "@corvi/client";
+
+import { run, type Io } from "../../apps/cli-and-mcp/src/main.ts";
+import { rememberEnv, startTestServer, stopTestServer, testTempDir } from "../helpers.ts";
+
+const CHANGE_ID = "WF-1";
+
+let tmp = "";
+let server: Awaited<ReturnType<typeof startTestServer>>["server"] | undefined;
+let baseUrl = "";
+let client: CorviClient;
+const restoreStateHome = rememberEnv("XDG_STATE_HOME");
+
+const cli = async (...argv: string[]): Promise<{ code: number; out: string; err: string }> => {
+  const out: string[] = [];
+  const err: string[] = [];
+  const io: Io = { out: (line) => out.push(line), err: (line) => err.push(line) };
+  const code = await run(["--server", baseUrl, "--change", CHANGE_ID, ...argv], io, { env: {} });
+  return { code, out: out.join("\n"), err: err.join("\n") };
+};
+
+const changeId = ChangeId.make(CHANGE_ID);
+
+beforeAll(async () => {
+  tmp = await testTempDir("workflow-server");
+  process.env.XDG_STATE_HOME = join(tmp, "state");
+  const dir = join(tmp, "changes", CHANGE_ID);
+  await mkdir(dir, { recursive: true });
+  await writeFile(
+    join(dir, "change.json"),
+    JSON.stringify({
+      id: CHANGE_ID,
+      branch: CHANGE_ID,
+      title: "Workflow test",
+      state: "Implementation",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      formatVersion: 2,
+      checkouts: [],
+    }),
+    "utf8",
+  );
+  ({ server, url: baseUrl } = await startTestServer(tmp, { cwd: resolve(".") }));
+  client = makeCorviClient({ baseUrl });
+});
+
+afterAll(async () => {
+  await stopTestServer(server, tmp);
+  restoreStateHome();
+  await rm(tmp, { recursive: true, force: true });
+});
+
+test("a change without a workflow says so, and the library offers the shipped files", async () => {
+  expect((await client.workflow.read(changeId)).workflow).toBeNull();
+  const shown = await cli("workflow", "show");
+  expect(shown.code).toBe(0);
+  expect(shown.out).toBe("This change has no workflow.");
+  const library = await cli("workflow", "library");
+  expect(library.out).toContain("builtin:feature\tFeature");
+  expect(library.out).toContain("builtin:human-review\tHuman review (user)");
+  expect((await cli("workflow", "done")).code).not.toBe(0);
+});
+
+test("an agent follows the attached workflow through the CLI; the user finishes the user step", async () => {
+  const attached = await cli("workflow", "attach", "feature");
+  expect(attached.code).toBe(0);
+  expect(attached.out).toContain('Workflow "Feature" (from template feature)');
+  expect(attached.out).toContain("> plan:");
+  expect((await cli("workflow", "attach", "feature")).err).toContain("already has a workflow");
+  // The CLI attaches as the agent; attaching again is a conflict, not a bad request.
+  expect((await client.workflow.read(changeId)).workflow?.history[0]?.by).toBe("agent");
+  const again = await client.workflow.attach(changeId, "feature", "user").catch((error: unknown) => error);
+  expect((again as ClientError).status).toBe(409);
+
+  // The user adds a human review before the end: an agent review's approval now leads there.
+  const added = await cli("workflow", "add", "human-review");
+  expect(added.code).toBe(0);
+  expect(added.out).toContain('nothing leads to "human-review" from the start');
+  expect((await cli("workflow", "disconnect", "review", "--outcome", "approved")).code).toBe(0);
+  expect((await cli("workflow", "connect", "review", "human-review", "--outcome", "approved")).code).toBe(0);
+  expect((await cli("workflow", "connect", "human-review", "--outcome", "approved")).code).toBe(0);
+  expect(
+    (await cli("workflow", "connect", "human-review", "implement", "--outcome", "changes-requested")).code,
+  ).toBe(0);
+  expect((await cli("workflow", "halt", "human-review", "on")).code).toBe(0);
+
+  const step = await cli("workflow", "step");
+  expect(step.out).toContain(`Read the change's plan (${join(tmp, "changes", CHANGE_ID, "PLAN.md")})`);
+  expect((await cli("workflow", "done")).out).toContain('Current step: "Implement"');
+  expect((await cli("workflow", "done")).out).toContain('Current step: "Review"');
+  const vague = await cli("workflow", "done");
+  expect(vague.code).not.toBe(0);
+  expect(vague.err).toContain("needs an outcome: changes-requested, approved");
+  const looped = await cli("workflow", "done", "changes-requested", "--note", "add a test for the halt");
+  expect(looped.out).toContain('Arrived from "Review" via changes-requested: add a test for the halt');
+  await cli("workflow", "done");
+  const halted = await cli("workflow", "done", "approved");
+  expect(halted.out).toContain("HALTED");
+  expect((await cli("workflow", "show")).out).toContain('Halted before "Human review"');
+  // The sidebar's badge sees the same thing.
+  expect((await client.workflow.pointers())[CHANGE_ID]).toEqual({
+    step: "human-review",
+    label: "Human review",
+    status: "waiting",
+  });
+
+  const proceeded = await cli("workflow", "proceed");
+  expect(proceeded.out).toContain("This is a user step: only the user can finish it.");
+  const refused = await cli("workflow", "done", "approved");
+  expect(refused.err).toContain("is a user step: only the user can finish it");
+  const finished = await client.workflow.operate(
+    changeId,
+    { op: "done", outcome: "approved", note: "ship it" },
+    "user",
+  );
+  expect(finished.workflow?.status).toBe("finished");
+  expect(finished.workflow?.history.at(-1)).toMatchObject({
+    event: "done",
+    step: "human-review",
+    by: "user",
+  });
+
+  // `change show` mentions the workflow; the file on disk is what was read.
+  expect((await cli("change", "show")).out).toContain("workflow: Human review (human-review, finished)");
+  const file = await readFile(join(tmp, "changes", CHANGE_ID, "workflow.yaml"), "utf8");
+  expect(file).toContain("status: finished");
+  expect(file).toContain("note: ship it");
+});
+
+test("a whole-file write is refused once the file moved, and accepted against its revision", async () => {
+  const read = await client.workflow.read(changeId);
+  expect(read.workflow).not.toBeNull();
+  await client.workflow.operate(changeId, { op: "jump", step: "plan" }, "user");
+  const stale = await client.workflow
+    .write(changeId, read.text, read.revision)
+    .catch((error: unknown) => error);
+  expect(stale).toBeInstanceOf(ClientError);
+  expect((stale as ClientError).status).toBe(409);
+  const fresh = await client.workflow.read(changeId);
+  const relabelled = fresh.text.replace("label: Feature", "label: My feature");
+  const written = await client.workflow.write(changeId, relabelled, fresh.revision);
+  expect(written.workflow?.label).toBe("My feature");
+  // The history survives a rewrite that leaves it out.
+  const withoutHistory = written.text.slice(0, written.text.indexOf("history:"));
+  const rewritten = await client.workflow.write(changeId, withoutHistory, written.revision);
+  expect(rewritten.workflow?.history.length).toBe(written.workflow?.history.length);
+  const broken = await client.workflow
+    .write(changeId, "start: nowhere\nsteps: [{ id: a }]\n")
+    .catch((e: unknown) => e);
+  expect((broken as ClientError).status).toBe(400);
+});
+
+test("save as a template, list it under setup, then detach only with force", async () => {
+  expect((await cli("workflow", "save-as", "mine", "--scope", "global")).out).toBe("saved global:mine");
+  const listed = await cli("setup", "workflow-templates", "list");
+  expect(listed.out).toContain("global:mine\tMy feature");
+  expect(listed.out).toContain("builtin:feature\tFeature");
+  const steps = await cli("setup", "workflow-steps", "list");
+  expect(steps.out).toContain("builtin:commit-pr-checks\tCommit, PR, checks");
+  const badStep = await cli(
+    "setup",
+    "workflow-steps",
+    "write",
+    "broken",
+    "--scope",
+    "global",
+    "--from",
+    "/dev/null",
+  );
+  expect(badStep.code).not.toBe(0);
+
+  const refused = await cli("workflow", "detach");
+  expect(refused.err).toContain("rerun with --force");
+  expect((await cli("workflow", "detach", "--force")).out).toBe("workflow detached");
+  expect((await client.workflow.read(changeId)).workflow).toBeNull();
+  const reattached = await cli("workflow", "attach", "mine");
+  expect(reattached.out).toContain('Workflow "My feature" (from template mine)');
+
+  // The key answered is the file written, whatever wins for this change.
+  const saved = await client.workflow.saveAs(changeId, { id: "mine", scope: "global" });
+  expect(saved.key).toBe("global:mine");
+  expect(saved.library.templates.some((one) => one.key === "global:mine")).toBe(true);
+});
+
+test("a change created with a workflow starts on it; an unknown template is reported, not fatal", async () => {
+  const created = await fetch(`${baseUrl}/api/changes`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id: "WF-NEW", state: "Ideation", workflow: "feature" }),
+  });
+  expect(created.status).toBe(201);
+  expect((await client.workflow.read(ChangeId.make("WF-NEW"))).workflow?.current).toBe("plan");
+  const unknown = await fetch(`${baseUrl}/api/changes`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id: "WF-NONE", state: "Ideation", workflow: "nope" }),
+  });
+  expect(unknown.status).toBe(201);
+  const body = (await unknown.json()) as {
+    provision: { integration: string; ok: boolean; error?: string }[];
+  };
+  expect(body.provision).toContainEqual({
+    integration: "workflow",
+    ok: false,
+    error: 'no workflow template "nope": feature, mine',
+  });
+  expect((await client.workflow.read(ChangeId.make("WF-NONE"))).workflow).toBeNull();
+});

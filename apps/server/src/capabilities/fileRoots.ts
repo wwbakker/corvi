@@ -46,3 +46,19 @@ export const fileRootsFor = (change: Change, dirName: string): Effect.Effect<Fil
       },
     };
   });
+
+/** The same roots before a change exists — the wizard's template list: the global and workspace
+ * scopes, and no checkouts to carry a repository scope yet. */
+export const workspaceFileRoots = (
+  workspace: { readonly id: string; readonly name: string },
+  dirName: string,
+): FileRoots => {
+  const base = dirname(configPath());
+  const workspaceDir = join(base, "workspaces", workspace.id);
+  return {
+    global: join(base, dirName),
+    workspaces: [{ id: workspace.id, label: workspace.name, dir: join(workspaceDir, dirName) }],
+    repositories: [],
+    bases: { global: base, workspaces: [{ id: workspace.id, dir: workspaceDir }], repositories: [] },
+  };
+};

@@ -1,0 +1,110 @@
+/** What an agent reads: the whole workflow once (`workflow show`), and the step it is at
+ * (`workflow step`). Plain text, the same for the CLI and MCP — the operations are named as both
+ * surfaces spell them (`workflow done` is `corvi workflow done` and the `workflow` tool's `done`).
+ *
+ * `fill` fills the change's placeholders (`{id}`, `{plan}`, …); the caller owns the facts. */
+import type { ChangeWorkflow, WorkflowStep } from "./model.ts";
+import { arrivalOf, stepOf, visitsOf } from "./transitions.ts";
+import { edgesFrom } from "./validate.ts";
+
+export type Fill = (text: string) => string;
+
+const indent = (text: string, by = "  "): string =>
+  text
+    .split("\n")
+    .map((line) => (line === "" ? line : `${by}${line}`))
+    .join("\n");
+
+const labelOf = (workflow: ChangeWorkflow, id: string): string => stepOf(workflow, id)?.label ?? id;
+
+/** The ways out of a step, one per line: `approved → Commit, PR, checks (commit)`. */
+const waysOut = (workflow: ChangeWorkflow, step: WorkflowStep): readonly string[] => {
+  const out = edgesFrom(workflow, step.id);
+  if (out.length === 0) return ["(end: finishing it finishes the workflow)"];
+  return out.map(
+    (edge) =>
+      `${edge.outcome === undefined ? "" : `${edge.outcome} `}→ ${edge.to === undefined ? "(end of the workflow)" : `${labelOf(workflow, edge.to)} (${edge.to})`}`,
+  );
+};
+
+const statusLine = (workflow: ChangeWorkflow): string => {
+  const current = labelOf(workflow, workflow.current);
+  switch (workflow.status) {
+    case "running":
+      return `At "${current}" (${workflow.current}), running.`;
+    case "waiting":
+      return `Halted before "${current}" (${workflow.current}): waiting for the user to say continue.`;
+    case "finished":
+      return `Finished (last step "${current}").`;
+  }
+};
+
+/** The whole workflow, read once: its own instructions, every step and its ways out, and where
+ * it stands. The steps' instructions are left to `workflow step`, which reads them on arrival. */
+export const renderWorkflowOverview = (workflow: ChangeWorkflow, fill: Fill): string => {
+  const lines: string[] = [
+    `Workflow "${workflow.label}"${workflow.template === undefined ? "" : ` (from template ${workflow.template})`}`,
+  ];
+  lines.push(statusLine(workflow), "");
+  if (workflow.instructions !== "") {
+    lines.push("Workflow instructions (they apply to every step):", indent(fill(workflow.instructions)), "");
+  }
+  lines.push("Steps:");
+  for (const step of workflow.steps) {
+    const marks = [
+      step.kind === "user" ? "user step" : "agent step",
+      ...(step.id === workflow.start ? ["start"] : []),
+      ...(step.halt ? ["halts before entering"] : []),
+    ];
+    const visits = visitsOf(workflow, step.id);
+    const pointer = step.id === workflow.current ? "> " : "  ";
+    lines.push(
+      `${pointer}${step.id}: "${step.label}" (${marks.join(", ")})${visits > 0 ? ` — done ${visits}×` : ""}`,
+      ...waysOut(workflow, step).map((line) => `      ${line}`),
+    );
+  }
+  lines.push(
+    "",
+    "How to follow it: read the current step with `workflow step` each time you arrive at one, and",
+    "finish it with `workflow done` (naming the outcome when it has several ways out, with an",
+    "optional note). When a step is halted, stop and wait for the user; when they say continue,",
+    "call `workflow proceed`. A user step is the user's to finish: stop and wait.",
+  );
+  return lines.join("\n");
+};
+
+/** The step the workflow is at, read on arrival: its instructions, its ways out, and the note
+ * that brought it here. Ends with a pointer back to the overview, for the workflow's own
+ * instructions. */
+export const renderWorkflowStep = (workflow: ChangeWorkflow, fill: Fill): string => {
+  const step = stepOf(workflow, workflow.current);
+  if (step === undefined) return `The current step "${workflow.current}" is not in the workflow.`;
+  const lines: string[] = [`Current step: "${step.label}" (${step.id}, ${step.kind} step)`];
+  const arrival = arrivalOf(workflow);
+  if (arrival !== undefined) {
+    const from = `Arrived from "${labelOf(workflow, arrival.step)}"${arrival.outcome === undefined ? "" : ` via ${arrival.outcome}`}`;
+    lines.push(arrival.note === undefined ? `${from}.` : `${from}: ${arrival.note}`);
+  }
+  if (workflow.status === "finished") {
+    lines.push("", "The workflow is finished. Nothing more to do in it.");
+    return lines.join("\n");
+  }
+  if (workflow.status === "waiting") {
+    lines.push(
+      "",
+      "HALTED: the workflow stops before this step. Stop and wait for the user. When they say",
+      "continue, call `workflow proceed`, then read the step again with `workflow step`.",
+    );
+    return lines.join("\n");
+  }
+  lines.push("", "Instructions:", step.instructions === "" ? "  (none)" : indent(fill(step.instructions)));
+  lines.push("", "Ways out:", ...waysOut(workflow, step).map((line) => `  ${line}`));
+  lines.push(
+    "",
+    step.kind === "user"
+      ? "This is a user step: only the user can finish it. Stop and wait for them."
+      : `When it is done: \`workflow done\`${edgesFrom(workflow, step.id).length > 1 ? " with one of the outcomes above" : ""}, optionally with a note.`,
+    "Workflow instructions (for every step): `workflow show`.",
+  );
+  return lines.join("\n");
+};
