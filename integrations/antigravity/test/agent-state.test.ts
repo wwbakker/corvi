@@ -47,6 +47,12 @@ test("the title is the first sentence of the first request, without agy's own me
     "<USER_REQUEST>\nReview the parser. Then the tests.\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is now.\n</ADDITIONAL_METADATA>";
   expect(userRequestOf(request)).toBe("Review the parser. Then the tests.");
   expect(userRequestOf("plain text")).toBe("plain text");
+  expect(userRequestOf("<USER_REQUEST> unclosed")).toBe("<USER_REQUEST> unclosed");
+  // A long run of whitespace is read in linear time.
+  const spaces = " ".repeat(200_000);
+  const started = performance.now();
+  expect(userRequestOf(`<USER_REQUEST>${spaces}x${spaces}`)).toBe(`<USER_REQUEST>${spaces}x${spaces}`.trim());
+  expect(performance.now() - started).toBeLessThan(1_000);
   expect(
     sessionTitle(
       jsonl(

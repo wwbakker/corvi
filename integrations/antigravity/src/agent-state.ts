@@ -160,8 +160,14 @@ export const lastStepIndex = (jsonl: string): number | undefined => {
 /** What the user asked in a `USER_INPUT` step: agy wraps it in `<USER_REQUEST>` and appends
  * metadata of its own (the local time, a changed setting), which is not the request. */
 export const userRequestOf = (content: string): string => {
-  const match = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/.exec(content);
-  return (match?.[1] ?? content).trim();
+  // Found by position, not a pattern: a regular expression around free text backtracks badly on a
+  // long run of whitespace.
+  const open = "<USER_REQUEST>";
+  const start = content.indexOf(open);
+  if (start === -1) return content.trim();
+  const end = content.indexOf("</USER_REQUEST>", start + open.length);
+  if (end === -1) return content.trim();
+  return content.slice(start + open.length, end).trim();
 };
 
 /** The session's title: the first sentence of the conversation's first request. agy keeps a
