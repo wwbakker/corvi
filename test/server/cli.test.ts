@@ -1548,7 +1548,12 @@ test("harness list names the programs, and profile list/show name the profiles",
   const foundPrograms = JSON.parse(programs.out.join("")) as {
     harnesses: { harness: string; profile: string }[];
   };
-  expect(foundPrograms.harnesses.map((one) => one.harness).sort()).toEqual(["claude", "opencode", "pi"]);
+  expect(foundPrograms.harnesses.map((one) => one.harness).sort()).toEqual([
+    "antigravity",
+    "claude",
+    "opencode",
+    "pi",
+  ]);
 
   const list = capture();
   expect(

@@ -97,7 +97,11 @@ test.skipIf(!usable)(
       ]);
       // The program is the closed vocabulary; the profile it is based on is a free reference.
       const harness = page.locator(".action-docs .field").filter({ hasText: /^harness/ });
-      expect(await harness.locator(".values code").allTextContents()).toEqual(["pi", "opencode"]);
+      expect(await harness.locator(".values code").allTextContents()).toEqual([
+        "pi",
+        "opencode",
+        "antigravity",
+      ]);
       const based = page.locator(".action-docs .field").filter({ hasText: /^basedOnHarnessProfile/ });
       expect(await based.textContent()).toContain("harness profile id");
     });

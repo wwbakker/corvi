@@ -8,7 +8,8 @@
 - `gh` and `az` for the GitHub and Azure DevOps integrations you use.
 - Jira needs no CLI; configure its site, account, and token in Corvi.
 - For agents in Corvi's terminals: pi 1.5 or later (its MCP support carries Corvi's tools; an older
-  pi gets a pointer to the command line instead), opencode, or Claude Code.
+  pi gets a pointer to the command line instead), opencode, Claude Code, or the Antigravity CLI
+  (`agy` 1.5 or later).
 
 ```sh
 bun install --frozen-lockfile
@@ -192,7 +193,7 @@ it where it was started.
 
 ## Agent tools
 
-An agent running in a Corvi terminal — pi, opencode or Claude Code — has the change's operations
+An agent running in a Corvi terminal — pi, opencode, Claude Code or agy — has the change's operations
 as tools, served by `corvi mcp`: an MCP server over stdio that the harness starts as a child
 process and that ends with it. Five tools, each with an `operation` field:
 
@@ -218,8 +219,12 @@ outlives a restarted app; with the app closed, the tools still list and a call a
 server answered. A call that takes long (an `await` parks up to five minutes) sends progress to
 harnesses that ask for it.
 
-Every pane registers the server, and nothing outside Corvi sees it. Claude Code gets it from
-Corvi's plugin (`integrations/claude/.mcp.json`); opencode from the pane's
+Every pane registers the server, and outside Corvi only agy sees it. Claude Code gets it from
+Corvi's plugin (`integrations/claude/.mcp.json`); agy from its installed plugin
+(`integrations/antigravity/plugin/mcp_config.json`), where agy names the server `corvi_corvi` (plugin,
+then server). That plugin is installed for every `agy`, so one outside Corvi lists the tools too;
+there they act on the change a call names or the nearest `change.json`, as the command line does
+outside a pane. opencode gets it from the pane's
 `OPENCODE_CONFIG_CONTENT`, merged into a value you set yourself, offered directly rather than in
 opencode's code mode and with a six-minute timeout (opencode does not extend a call on progress).
 opencode 2 otherwise attaches to its shared background service, which never sees a pane's

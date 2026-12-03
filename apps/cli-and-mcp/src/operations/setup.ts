@@ -55,13 +55,14 @@ const HARNESS_PROGRAMS: readonly { readonly harness: string; readonly profile: s
   { harness: "pi", profile: "builtin:pi" },
   { harness: "opencode", profile: "builtin:opencode" },
   { harness: "claude", profile: "builtin:claude" },
+  { harness: "antigravity", profile: "builtin:antigravity" },
 ];
 
 export const harnessList = operation({
   name: "harness.list",
   cliPath: ["harness", "list"],
   audience: { agent: "setup" },
-  summary: "the programs (pi, opencode, claude) and their built-in profiles",
+  summary: "the programs (pi, opencode, claude, antigravity) and their built-in profiles",
   // The same for every change: it reads neither the change nor the server's configuration.
   scope: "global",
   parameters: NoParameters,

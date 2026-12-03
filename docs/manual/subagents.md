@@ -2,8 +2,9 @@
 
 A **subagent** is a visible, persistent agent session that belongs to a change — a conversation,
 not a job. An orchestrating agent (or you) delegates work to it, reads its replies, and continues
-the conversation. It is a normal terminal window running pi or opencode, so you can watch it and type
-into it; the difference is that Corvi knows it as a named participant in the change.
+the conversation. It is a normal terminal window running pi, opencode or agy (the Antigravity CLI),
+so you can watch it and type into it; the difference is that Corvi knows it as a named participant
+in the change.
 
 Everything a subagent can do is in the command line, `corvi subagent …`, and for an agent in a
 Corvi terminal in its `subagent` tool (see [agent tools](install.md#agent-tools)), with the same
@@ -16,6 +17,23 @@ Claude Code can orchestrate — it has the `subagent` tool like any agent in a C
 it cannot be a subagent yet: it has no relay that submits an inbound message as a turn. A create
 whose harness profile resolves to `claude` is refused with that reason, and so is a later start of
 an unpinned subagent whose settings default has since become a `claude` profile.
+
+agy has no way for a plugin to submit a turn, so Corvi delivers an agy subagent's messages
+itself, and agy's hook relays each settled reply. The message it starts on goes on agy's command
+line (`-i`). Later ones are typed into its window: the input line is cleared first (anything
+half-typed there is lost), and the message goes in as one paste, so its lines, `/` and `@` stay
+text. A message is typed only while the subagent is not working; one sent during a turn waits for
+that turn to settle, and one sent to a window that has only just opened waits until it is two
+seconds old. Only one message is ever in flight, and a sent message does not end the turn in
+flight (as it does for pi and opencode, which take it in as the turn goes on): agy's hook cannot
+name the message its reply answers, so the server attributes the reply to the message in flight,
+and `await --turn` and `result --turn` work as for any subagent. A message held back because
+the subagent was working goes in as soon as it reports waiting. A turn whose window closed or
+died is interrupted, and reopening the window does not redeliver it: **Continue** (or any
+`send`) takes its place. agy cannot be given a conversation id, so an agy subagent runs
+`agy --continue` in its own directory: the first start begins its conversation, and a reopen
+resumes it. Its plugin has to be installed ([terminals](terminals.md#agent-status-and-the-reporter-protocol)):
+without it, a typed message is still answered, but the reply never reaches Corvi.
 
 ## Profiles
 

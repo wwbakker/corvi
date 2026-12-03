@@ -134,7 +134,7 @@ test("the file API lists the built-ins and round-trips a harness profile file", 
       .filter((file) => file.scope === "builtin")
       .map((file) => file.id)
       .sort(),
-  ).toEqual(["claude", "opencode", "pi", "pi-bare"]);
+  ).toEqual(["antigravity", "claude", "opencode", "pi", "pi-bare"]);
 
   const written = await runEffect(
     writeHarnessProfileFile({
@@ -620,24 +620,47 @@ test("the harness window route translates sentinels and runs the harness's own a
 });
 
 test("a harness window runs its agent, with opencode's model and claude's model and effort", () => {
-  expect(harnessWindowCommand({ harness: "pi", fields: {} as never }, undefined)).toBe("exec pi");
+  const dir = "/work/change";
+  expect(harnessWindowCommand({ harness: "pi", fields: {} as never }, undefined, dir)).toBe("exec pi");
   const command = harnessWindowCommand(
     { harness: "opencode", fields: { model: "zai/glm-5.3" } as never },
     'harness "oc": a warning',
+    dir,
   );
   expect(command).toContain("exec opencode --standalone --model 'zai/glm-5.3'");
   expect(command).toContain("a warning");
-  expect(harnessWindowCommand({ harness: "claude", fields: {} as never }, undefined)).toBe("exec claude");
+  expect(harnessWindowCommand({ harness: "claude", fields: {} as never }, undefined, dir)).toBe(
+    "exec claude",
+  );
   expect(
     harnessWindowCommand(
       { harness: "claude", fields: { model: "opus", effort: "high" } as never },
       undefined,
+      dir,
     ),
   ).toBe("exec claude --model 'opus' --effort 'high'");
   // A level claude does not accept is reported on the profile, not passed.
-  expect(harnessWindowCommand({ harness: "claude", fields: { effort: "minimal" } as never }, undefined)).toBe(
-    "exec claude",
+  expect(
+    harnessWindowCommand({ harness: "claude", fields: { effort: "minimal" } as never }, undefined, dir),
+  ).toBe("exec claude");
+});
+
+test("an antigravity window runs agy with the window's directory trusted for the session", () => {
+  // The directory is quoted for the shell like every other word, apostrophes included.
+  expect(harnessWindowCommand({ harness: "antigravity", fields: {} as never }, undefined, "/work/it's")).toBe(
+    `exec agy '--settings' '{"trustedWorkspaces":["/work/it'\\''s"]}'`,
   );
+  expect(
+    harnessWindowCommand(
+      { harness: "antigravity", fields: { model: "gemini-4-neon", effort: "max" } as never },
+      undefined,
+      "/w",
+    ),
+  ).toBe(`exec agy '--settings' '{"trustedWorkspaces":["/w"]}' '--model' 'gemini-4-neon' '--effort' 'max'`);
+  // A level agy does not accept is reported on the profile, not passed.
+  expect(
+    harnessWindowCommand({ harness: "antigravity", fields: { effort: "off" } as never }, undefined, "/w"),
+  ).toBe(`exec agy '--settings' '{"trustedWorkspaces":["/w"]}'`);
 });
 
 test("save regeneration gates a subagent on its pinned harness's chain", async () => {

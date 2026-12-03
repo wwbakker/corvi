@@ -9,6 +9,7 @@ import {
   replyForTurn,
   type SubagentMessage,
 } from "@corvi/agents/instance";
+import { turnsTypedIntoPane } from "@corvi/agents/harness";
 import { appendMessageAndPatch, claimInbound, listInstances } from "@corvi/agents/node";
 import type {
   SubagentAwaitOutcomeDto,
@@ -19,6 +20,8 @@ import { BadRequestError, NotFoundError } from "@corvi/contracts/errors";
 import { announce } from "../../capabilities/bus.ts";
 import { changeDir } from "../../change/server/index.ts";
 import type { Change } from "@corvi/changes/record";
+import { claimIsStale, deliverTyped, markSettled } from "./typed.ts";
+import { liveSubagents } from "../../terminals/server/index.ts";
 import { notify, subscribe } from "./waiters.ts";
 import { now, liveBySubagent, viewInputOf, notFound, requireInstance } from "./instances.ts";
 
@@ -37,22 +40,43 @@ export const sendToSubagent = (
   key?: string,
 ): Effect.Effect<SubagentMessage, NotFoundError | BadRequestError> =>
   Effect.gen(function* () {
-    yield* requireInstance(change, id);
+    const instance = yield* requireInstance(change, id);
+    const typed = turnsTypedIntoPane(instance.harness);
+    // A typed harness's (agy's) new message waits for the turn in flight to settle, so that turn is
+    // still the one its next reply answers — unless its window is gone, when nothing will ever
+    // settle it and the new message takes its place, as for any harness. Gone means seen gone: a
+    // host that cannot be read says nothing, and leaves the claim alone.
+    const stale = typed
+      ? yield* liveSubagents(change.id).pipe(
+          Effect.map((live) => claimIsStale(instance, live.get(id))),
+          Effect.orElseSucceed(() => false),
+        )
+      : true;
     const { message } = yield* appendMessageAndPatch(
       changeDir(change),
       id,
       { role: from, body: text, at: now(), ...(key === undefined ? {} : { key }) },
       (record) =>
-        record.inFlight === undefined
+        record.inFlight === undefined ||
+        // The claim judged stale must be the one still there: a window that opened since (a launch
+        // claim, or a delivery into it) has a turn of its own.
+        (typed &&
+          !(
+            stale &&
+            record.inFlight === instance.inFlight &&
+            record.inFlightWindow === instance.inFlightWindow
+          ))
           ? { ...record }
           : {
               ...record,
               inFlight: undefined,
+              inFlightWindow: undefined,
               log: [...record.log, { kind: "continued", at: now(), note: "a new message arrived" }],
             },
     ).pipe(Effect.mapError((error) => new BadRequestError({ message: error.message })));
     yield* notify(change.id, id, { kind: "inbound", id, message });
     yield* Effect.sync(() => announce("changes"));
+    yield* deliverTyped(change, id);
     return message;
   });
 
@@ -72,8 +96,8 @@ export const recordTurn = (
   },
 ): Effect.Effect<SubagentMessage, NotFoundError | BadRequestError> =>
   Effect.gen(function* () {
-    yield* requireInstance(change, id);
-    const { message } = yield* appendMessageAndPatch(
+    const instance = yield* requireInstance(change, id);
+    const { message, replayed } = yield* appendMessageAndPatch(
       changeDir(change),
       id,
       {
@@ -83,6 +107,9 @@ export const recordTurn = (
         ...(input.key === undefined ? {} : { key: input.key }),
         ...(input.pane === undefined ? {} : { pane: input.pane }),
         ...(input.inReplyTo === undefined ? {} : { inReplyTo: input.inReplyTo }),
+        // agy's hook cannot know which message its turn answered; the server delivered it, and the
+        // one in flight is it.
+        ...(turnsTypedIntoPane(instance.harness) ? { inReplyToInFlight: true } : {}),
       },
       (record) => {
         if (record.inFlight === undefined) return { ...record };
@@ -90,6 +117,7 @@ export const recordTurn = (
           return {
             ...record,
             inFlight: undefined,
+            inFlightWindow: undefined,
             log: [...record.log, { kind: "turn_settled", at: now() }],
           };
         }
@@ -106,8 +134,13 @@ export const recordTurn = (
         };
       },
     ).pipe(Effect.mapError((error) => new BadRequestError({ message: error.message })));
+    // A replayed relay changed nothing: it settled no turn, so it delivers nothing either.
+    if (replayed) return message;
     yield* notify(change.id, id, { kind: "reply", id, message });
     yield* Effect.sync(() => announce("changes"));
+    // A typed harness's settled turn is what lets its next message in.
+    if (turnsTypedIntoPane(instance.harness)) yield* markSettled(change, id);
+    yield* deliverTyped(change, id, { settled: true });
     return message;
   });
 

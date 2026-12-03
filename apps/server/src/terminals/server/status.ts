@@ -45,6 +45,37 @@ export const setStatus = (sessionId: string, incarnation: number, status: AgentS
   statuses.set(key(sessionId, incarnation), status);
 };
 
+/** Mark a live session's state from the server's own knowledge, keeping what its reporter said
+ * about the rest (its name, its session's name, its last message). For a subagent whose turns the
+ * server delivers (agy): the server starts each turn and sees it settle before the reporter's next
+ * tick can say so, and a decision made in that gap must not read the old state. The reporter's
+ * next report replaces the mark as usual. A session that is gone is left alone. */
+export const markState = async (sessionId: string, state: "working" | "waiting"): Promise<void> => {
+  if (!hostRunning()) return;
+  const session = (await (await hostClient()).list()).find((entry) => entry.id === sessionId && entry.alive);
+  if (session === undefined) return;
+  const previous = statusOf(sessionId, session.incarnation);
+  setStatus(sessionId, session.incarnation, { ...(previous ?? {}), state, at: new Date().toISOString() });
+};
+
+/** A reporter's `waiting` for a session, with what the session belongs to. */
+export type WaitingReport = {
+  readonly sessionId: string;
+  readonly change?: string;
+  readonly subagentId?: string;
+};
+
+const waitingListeners = new Set<(report: WaitingReport) => void>();
+
+/** Be told whenever a reporter says a session is waiting: the moment work deferred while it was
+ * working can go ahead (a subagent's next typed message). Answers the unsubscribe. */
+export const onWaiting = (listener: (report: WaitingReport) => void): (() => void) => {
+  waitingListeners.add(listener);
+  return () => {
+    waitingListeners.delete(listener);
+  };
+};
+
 /** Clear the status. Stored as a tombstone rather than deleted: the presenter must not fall back
  * to an older OSC status for a session the CLI explicitly cleared. */
 export const clearStatus = (sessionId: string, incarnation: number): void => {
@@ -114,4 +145,18 @@ export const applyStatus = async (input: StatusInput): Promise<void> => {
     ...(capped(input.message, MESSAGE_CAP) ? { message: capped(input.message, MESSAGE_CAP) } : {}),
     at: new Date().toISOString(),
   });
+  if (input.status === "waiting") {
+    const report: WaitingReport = {
+      sessionId: input.sessionId,
+      ...(session.metadata?.change === undefined ? {} : { change: session.metadata.change }),
+      ...(session.metadata?.subagentId === undefined ? {} : { subagentId: session.metadata.subagentId }),
+    };
+    for (const listener of waitingListeners) {
+      try {
+        listener(report);
+      } catch (error) {
+        console.error("a waiting listener failed:", error);
+      }
+    }
+  }
 };

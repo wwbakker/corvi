@@ -239,7 +239,7 @@ export const subagentHarnessOf = (
   isSubagentHarness(resolved.harness)
     ? Result.succeed(resolved.harness)
     : Result.fail(
-        `harness profile "${resolved.label}" runs ${resolved.harness}, which cannot run as a subagent yet: choose a pi or opencode harness profile`,
+        `harness profile "${resolved.label}" runs ${resolved.harness}, which cannot run as a subagent yet: choose a pi, opencode or antigravity harness profile`,
       );
 
 export const harnessProfileErrorText = (error: HarnessProfileResolutionError): string =>

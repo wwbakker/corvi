@@ -7,7 +7,7 @@
  * reader. Model and effort are checked loosely on purpose — a model catalog changes with the
  * harness, so an unknown id is a launch concern, never a parse failure.
  *
- * `harness:` always names the program (`pi` | `opencode`); the profile a file is based on goes in
+ * `harness:` always names the program (`pi` | `opencode` | `claude` | `antigravity`); the profile a file is based on goes in
  * `basedOnHarnessProfile:`. One key, one meaning, in both file kinds.
  *
  * A section is `{ mode, include, exclude }`. An absent `mode` means "keep the parent's mode and
@@ -127,7 +127,7 @@ export const parseHarnessProfileFields = (
 
   const rawHarness = fields["harness"];
   const harness = rawHarness === undefined ? undefined : isHarness(rawHarness) ? rawHarness : null;
-  if (harness === null) reasons.push("harness: pi, opencode or claude");
+  if (harness === null) reasons.push("harness: pi, opencode, claude or antigravity");
 
   const basedOnHarnessProfile = optionalString(fields["basedOnHarnessProfile"]);
   if (basedOnHarnessProfile === null) {

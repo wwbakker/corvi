@@ -168,14 +168,15 @@ without a workflow until you choose one.
 
 ## Harnesses and harness profiles
 
-A **harness** is the program a pane runs: `pi`, `opencode` or `claude` (Claude Code). A **harness profile** is a named
+A **harness** is the program a pane runs: `pi`, `opencode`, `claude` (Claude Code) or `antigravity` (the Antigravity
+CLI, `agy`). A **harness profile** is a named
 environment for one of them: the model and thinking effort, the extra models, the instructions,
 and which extensions, skills, packages and MCP servers a pane starts with. One Markdown file per
 harness profile, with the same scopes and precedence as actions:
 
 | Scope | Where | On the Harness profiles page |
 | --- | --- | --- |
-| Built-in | shipped with Corvi (`pi`, `pi-bare`, `opencode`, `claude`) | templates in the create flow |
+| Built-in | shipped with Corvi (`pi`, `pi-bare`, `opencode`, `claude`, `antigravity`) | templates in the create flow |
 | Global | `~/.config/corvi/harnesses/` | created, edited, deleted |
 | Workspace | `~/.config/corvi/workspaces/<id>/harnesses/` | created, edited, deleted |
 | Repository | `<checkout>/.corvi/harnesses/` | in the Repositories block |
@@ -215,6 +216,14 @@ settings, `CLAUDE.md`, skills, plugins and MCP servers — and every Corvi pane 
 plugin through `CLAUDE_CODE_PLUGIN_DIRS` ([terminals](terminals.md#agent-status-and-the-reporter-protocol)).
 A `claude` profile cannot run a subagent yet: the subagent selectors show it disabled, and a
 subagent that would resolve to one is refused ([subagents](subagents.md)).
+
+`antigravity` takes `model` and `effort` the same way (`agy --model`, `--effort`, the same five
+levels), and every other field is a warning. agy keeps everything from `~/.gemini` — your login,
+settings, skills, plugins and MCP servers. agy asks whether you trust a directory it has not been
+trusted in, and every change is a new directory, so an agy window Corvi opens trusts its own
+directory for that session only (`--settings '{"trustedWorkspaces":[…]}'`, never saved); an `agy`
+you type into a pane yourself still asks. Corvi's reporter and tools come from its plugin, which
+is installed once ([terminals](terminals.md#agent-status-and-the-reporter-protocol)).
 
 **Settings → Workspace → Harness profile defaults** chooses the shell-pane and subagent defaults
 globally and per workspace; a change overrides both from **Actions → Harness profiles…**, and a

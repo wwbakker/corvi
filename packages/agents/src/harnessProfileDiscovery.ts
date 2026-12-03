@@ -21,7 +21,7 @@ import { Result } from "effect";
 
 import type { Harness, HarnessProfileSource } from "@corvi/contracts/harness-profiles";
 import { keyOf, mergeScopedFiles } from "@corvi/markdown/scoped";
-import { CLAUDE_EFFORTS, isClaudeEffort } from "./harness.ts";
+import { ANTIGRAVITY_EFFORTS, CLAUDE_EFFORTS, isAntigravityEffort, isClaudeEffort } from "./harness.ts";
 import {
   emptyHarnessProfileFields,
   mergeHarnessProfileFields,
@@ -238,8 +238,8 @@ const lookupHarnessProfile = (
 const SECTION_NAMES: readonly HarnessProfileSectionName[] = ["extensions", "skills", "packages", "mcp"];
 
 /** What a non-pi profile cannot act on: pi generates a whole environment from the profile, while
- * opencode takes only `model`, and claude `model` and `effort` (its `--model` and `--effort`, for
- * the levels claude accepts). */
+ * opencode takes only `model`, and claude and antigravity `model` and `effort` (their `--model` and
+ * `--effort`, for the levels each accepts). */
 const warningsFor = (harness: Harness, fields: HarnessProfileFields): readonly HarnessProfileWarning[] => {
   if (harness === "pi") return [];
   const unsupported = (field: UnsupportedHarnessProfileField, what: string): HarnessProfileWarning => ({
@@ -255,6 +255,13 @@ const warningsFor = (harness: Harness, fields: HarnessProfileFields): readonly H
       kind: "unsupported-field",
       field: "effort",
       message: `effort "${fields.effort}" is not one claude accepts (${CLAUDE_EFFORTS.join(", ")}): it is not passed`,
+    });
+  }
+  if (harness === "antigravity" && fields.effort !== undefined && !isAntigravityEffort(fields.effort)) {
+    warnings.push({
+      kind: "unsupported-field",
+      field: "effort",
+      message: `effort "${fields.effort}" is not one agy accepts (${ANTIGRAVITY_EFFORTS.join(", ")}): it is not passed`,
     });
   }
   if (fields.enabledModels !== undefined) warnings.push(unsupported("enabledModels", "enabledModels is"));
