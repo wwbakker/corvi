@@ -49,6 +49,7 @@ const BUILTINS: readonly HarnessProfileFileInput[] = [
   }),
   fileOf("opencode", "builtin", { label: "opencode", harness: "opencode" }),
   fileOf("claude", "builtin", { label: "Claude Code", harness: "claude" }),
+  fileOf("antigravity", "builtin", { label: "Antigravity", harness: "antigravity" }),
 ];
 
 const discoveryOf = (files: readonly HarnessProfileFileInput[]): HarnessProfileDiscovery =>
@@ -78,6 +79,7 @@ test("the real built-ins resolve to a chain that ends at pi", async () => {
       discoverHarnessProfiles({ global: join(dir, "none"), workspaces: [], repositories: [] }),
     );
     expect(discovery.profiles.map((found) => found.key).sort()).toEqual([
+      "builtin:antigravity",
       "builtin:claude",
       "builtin:opencode",
       "builtin:pi",
@@ -166,6 +168,31 @@ test("a claude harness reports an effort level claude does not accept", () => {
   ]);
 });
 
+test("an antigravity harness applies model and effort, and reports a level agy does not accept", () => {
+  const discovery = discoveryOf([
+    fileOf("agy-env", "global", {
+      label: "agy environment",
+      basedOnHarnessProfile: "antigravity",
+      effort: "xhigh",
+      skills: { mode: "none" },
+    }),
+    fileOf("agy-minimal", "global", {
+      label: "agy minimal",
+      basedOnHarnessProfile: "antigravity",
+      effort: "minimal",
+    }),
+  ]);
+  const found = resolved(discovery, "agy-env", overlayOf({ model: "gemini-4-neon" }));
+  expect(found.harness).toBe("antigravity");
+  expect(found.fields.effort).toBe("xhigh");
+  expect(found.warnings.map((warning) => warning.message)).toEqual([
+    "skills are not supported for antigravity yet",
+  ]);
+  expect(resolved(discovery, "agy-minimal").warnings.map((warning) => warning.message)).toEqual([
+    'effort "minimal" is not one agy accepts (low, medium, high, xhigh, max): it is not passed',
+  ]);
+});
+
 test("a chain that cannot run is an error naming it", () => {
   const discovery = discoveryOf([
     fileOf("cycle-a", "global", { label: "A", basedOnHarnessProfile: "cycle-b" }),
@@ -236,6 +263,7 @@ test("a repository file shadows a general one; two repositories keep their own",
     fileOf("reviewer", "repository", { label: "Billing", basedOnHarnessProfile: "pi" }, "billing"),
   ]);
   expect(discovery.profiles.map((found) => found.key).sort()).toEqual([
+    "builtin:antigravity",
     "builtin:claude",
     "builtin:opencode",
     "builtin:pi",

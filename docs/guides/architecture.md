@@ -33,17 +33,20 @@ integrations/
   azure-devops/           pipelines, builds and deployments
   pi/                     pi's agent-state reporter (runs inside pi)
   opencode/               opencode's agent-state reporter (runs inside opencode)
+  antigravity/            agy's plugin: reporter hooks, subagent relay, Corvi's MCP server
 ```
 
 All entries under `apps/*`, `packages/*`, and `integrations/*` are ordinary Bun workspaces once
 extracted. Integrations have no special loader or privilege level. Create packages when their
 responsibility is implemented; do not scaffold empty future packages. The agent reporters
-(`integrations/pi`, `integrations/opencode`) are ordinary workspace packages too, even though they
-run inside their agent rather than in Corvi's server: `bun run extension:install:pi` and
-`bun run extension:install:opencode` symlink their source into the agent's plugin directory, in
-the shape that agent's loader resolves.
-Their only dependency is type-only on their agent's SDK, and they speak the reporter protocol
-stated in docs/manual/terminals.md.
+(`integrations/pi`, `integrations/opencode`, `integrations/antigravity`) are ordinary workspace
+packages too, even though they run inside their agent rather than in Corvi's server:
+`bun run extension:install:pi`, `bun run extension:install:opencode` and
+`bun run extension:install:antigravity` symlink them into the agent's plugin directory, in the
+shape that agent's loader resolves.
+Their only dependency is type-only on their agent's SDK (agy's has none: it is hooks, so its
+plugin uses Node's built-ins only), and they speak the reporter protocol stated in
+docs/manual/terminals.md.
 
 Git, worktrees, and changes are fundamental. GitHub is not. Keep Git semantics explicit rather
 than inventing a generic version-control framework. Do not create a universal provider API for

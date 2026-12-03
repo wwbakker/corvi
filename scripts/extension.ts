@@ -8,17 +8,20 @@
  * directory and adds the extension there. `install:pi` therefore only retires an older global
  * install, so it cannot double-load beside the generated one. opencode keeps its global install.
  *
- * The shape follows each agent's loader, which is why the two differ. pi resolves a module's
+ * The shape follows each agent's loader, which is why they differ. pi resolves a module's
  * imports beside the file it loaded, so the extension — entry `index.ts` plus its modules —
  * installs as a directory of links. opencode follows the link to the entry and resolves its
- * modules beside the real file, so one link to the entry is the whole install.
+ * modules beside the real file, so one link to the entry is the whole install. agy loads a plugin
+ * directory (`plugin.json`, `hooks.json`, `mcp_config.json`) and follows a link to one, so one link
+ * to `integrations/antigravity/plugin` is its whole install.
  *
  * Links are repointed whatever checkout made them, so installing from another branch or worktree
  * just moves them; older shapes are removed on install so nothing loads twice or not at all; a
  * real file at the destination is somebody else's and is left alone.
  *
- *   bun run extension:install:pi         bun run extension:uninstall:pi
- *   bun run extension:install:opencode   bun run extension:uninstall:opencode
+ *   bun run extension:install:pi            bun run extension:uninstall:pi
+ *   bun run extension:install:opencode      bun run extension:uninstall:opencode
+ *   bun run extension:install:antigravity   bun run extension:uninstall:antigravity
  */
 
 import { lstat, mkdir, readdir, readlink, rmdir, symlink, unlink } from "node:fs/promises";
@@ -32,17 +35,18 @@ export type ExtensionCommandResult = { code: number; stdout: string; stderr: str
 /** One agent to install for: its extension in this checkout, where its plugins are discovered,
  * the shape its loader needs, and what the user must do to get the agent to load it. */
 export type AgentTarget = {
-  readonly name: "pi" | "opencode";
+  readonly name: "pi" | "opencode" | "antigravity";
   /** The extension's source directory in this checkout: its `index.ts` is the entry and every
-   * `*.ts` beside it is a module of it, resolved against the working directory like the commands
-   * themselves. */
+   * `*.ts` beside it is a module of it (or, for a `plugin`, the plugin directory itself), resolved
+   * against the working directory like the commands themselves. */
   readonly source: string;
   /** What the install is called in the agent's plugin directory. */
   readonly installed: string;
   /** `directory` when the loader resolves a module's imports beside the file it loaded — the
    * modules must then sit beside the entry in the plugin directory — and `file` when it follows
-   * the link to the entry and finds them at the real file. */
-  readonly layout: "directory" | "file";
+   * the link to the entry and finds them at the real file, and `plugin` when the agent loads a
+   * whole directory and the install is one link to it. */
+  readonly layout: "directory" | "file" | "plugin";
   /** What older Corvis installed instead: a symlink of one is removed on install, so the agent
    * does not load a broken or doubled extension. */
   readonly legacyFiles: readonly string[];
@@ -52,7 +56,7 @@ export type AgentTarget = {
   readonly reloadHint: string;
 };
 
-export const targets: Readonly<Record<"pi" | "opencode", AgentTarget>> = {
+export const targets: Readonly<Record<"pi" | "opencode" | "antigravity", AgentTarget>> = {
   pi: {
     name: "pi",
     source: resolve("integrations/pi/src"),
@@ -71,6 +75,16 @@ export const targets: Readonly<Record<"pi" | "opencode", AgentTarget>> = {
     directory: (): string =>
       process.env.OPENCODE_PLUGIN_DIR ?? join(homedir(), ".config", "opencode", "plugin"),
     reloadHint: "restart opencode to load it",
+  },
+  antigravity: {
+    name: "antigravity",
+    source: resolve("integrations/antigravity/plugin"),
+    installed: "corvi",
+    layout: "plugin",
+    legacyFiles: [],
+    directory: (): string =>
+      process.env.ANTIGRAVITY_PLUGIN_DIR ?? join(homedir(), ".gemini", "config", "plugins"),
+    reloadHint: "start a new agy session to load it",
   },
 };
 
@@ -148,12 +162,14 @@ export async function install(
     };
   }
   await removeLegacy(directory, target);
-  const wanted = join(target.source, ENTRY);
-  if (target.layout === "file") {
+  const wanted = target.layout === "plugin" ? target.source : join(target.source, ENTRY);
+  if (target.layout === "file" || target.layout === "plugin") {
     if (found === "symlink" && (await readlink(path).catch(() => "")) === wanted) {
       return { code: 0, stdout: `already installed: ${path}\n`, stderr: "" };
     }
     if (found === "symlink") await unlink(path);
+    // agy's plugins directory exists only once something was installed there.
+    await mkdir(directory, { recursive: true });
     await symlink(wanted, path);
     return {
       code: 0,
@@ -245,12 +261,13 @@ export const runExtensionCommand = async (
   directories?: Partial<Record<AgentTargetName, string>>,
 ): Promise<ExtensionCommandResult> => {
   const [verb, name, ...rest] = command.split(":");
-  const target = name === "pi" || name === "opencode" ? targets[name] : undefined;
+  const target = name === "pi" || name === "opencode" || name === "antigravity" ? targets[name] : undefined;
   if (rest.length > 0 || !target || (verb !== "install" && verb !== "uninstall")) {
     return {
       code: 1,
       stdout: "",
-      stderr: "usage: bun scripts/extension.ts install:pi|uninstall:pi|install:opencode|uninstall:opencode\n",
+      stderr:
+        "usage: bun scripts/extension.ts install:pi|uninstall:pi|install:opencode|uninstall:opencode|install:antigravity|uninstall:antigravity\n",
     };
   }
   const directory = directories?.[target.name] ?? target.directory();

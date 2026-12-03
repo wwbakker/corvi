@@ -22,7 +22,7 @@ The host survives the server and the app; the page reconnects to a surviving she
   WindowTabs   ◄──── windows.ts + registry.ts (window ↔ session ↔ change)         sessions + replay
   renderer     ◄──── session.ts hub ◄── screen.ts (headless xterm)               incarnation + seq
                                           └────► snapshots.ts (persisted store)
-  status view  ◄──── status.ts ◄── corvi status ◄── integrations/{pi,opencode}     OSC status parse
+  status view  ◄──── status.ts ◄── corvi status ◄── integrations/*                OSC status parse
   SubagentsCard◄──── subagents/server/instances.ts (a subagent is a host session)
 ```
 
@@ -97,6 +97,8 @@ opaque to it and is how the server re-associates windows after a restart.
   cleared when the session exits.
 - `action-sessions.ts` — host-backed action delivery (open a window running a command, bracketed
   paste, submit).
+- `typing.ts` — a subagent whose harness has no relay inside (agy) gets each message typed into its
+  pane: a paste, then the return.
 - `presenter.ts` — merges registry windows + status into the `PresentedWindow` shape, using the
   real agent/command presenters; a user-given title is the label those presenters do not override.
 
@@ -129,7 +131,8 @@ A reporter in a pane reads `CORVI_SESSION_ID`/`CORVI_SESSION_INCARNATION` from i
 runs `corvi status working|waiting|clear [--name|--session-name|--message]`. The CLI posts to
 `/api/terminals/status` through `@corvi/client`; the server validates, keys by incarnation, and
 clears on exit. The presenter and `watch.ts` notifications read the store. OSC-1337 remains a
-host-side fallback. Reporter code lives in `integrations/pi` and `integrations/opencode`.
+host-side fallback. Reporter code lives in `integrations/pi`, `integrations/opencode`,
+`integrations/claude` and `integrations/antigravity`.
 
 ## Subagents
 

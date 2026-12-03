@@ -1,0 +1,132 @@
+import { expect, test } from "bun:test";
+
+import {
+  heartbeatMs,
+  isSessionConversation,
+  lastAnswerText,
+  lastStepIndex,
+  numbered,
+  sessionTitle,
+  shouldPublish,
+  stateAfter,
+  statusArgs,
+  stoppedIdle,
+  turnArgs,
+  userRequestOf,
+} from "../src/agent-state.ts";
+
+const jsonl = (...steps: readonly unknown[]): string => steps.map((step) => JSON.stringify(step)).join("\n");
+
+test("a model call is working, an idle stop is waiting, and a stop with work in flight is still working", () => {
+  expect(stateAfter("SessionStart", {})).toEqual({ status: "working" });
+  expect(stateAfter("PreInvocation", { invocationNum: 3 })).toEqual({ status: "working" });
+  expect(stateAfter("Stop", { fullyIdle: true })).toEqual({ status: "waiting" });
+  expect(stateAfter("Stop", { fullyIdle: false })).toEqual({
+    status: "working",
+    message: "Waiting for background work to finish.",
+  });
+  // An agy without the field: every stop reads idle, as before it existed.
+  expect(stoppedIdle({})).toBe(true);
+});
+
+test("the last answer is the last response with text, past steps that only called tools", () => {
+  const transcript = jsonl(
+    { step_index: 0, type: "USER_INPUT", content: "<USER_REQUEST>\ngo\n</USER_REQUEST>" },
+    { step_index: 1, type: "PLANNER_RESPONSE", content: "First." },
+    { step_index: 2, type: "PLANNER_RESPONSE", content: "" },
+    { step_index: 3, type: "GENERIC", content: "tool output" },
+    "not json",
+  );
+  expect(lastAnswerText(`${transcript}\n{broken`)).toBe("First.");
+  expect(lastStepIndex(jsonl({ step_index: 7, type: "PLANNER_RESPONSE" }))).toBe(7);
+  expect(lastAnswerText("")).toBe("");
+});
+
+test("the title is the first sentence of the first request, without agy's own metadata", () => {
+  const request =
+    "<USER_REQUEST>\nReview the parser. Then the tests.\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is now.\n</ADDITIONAL_METADATA>";
+  expect(userRequestOf(request)).toBe("Review the parser. Then the tests.");
+  expect(userRequestOf("plain text")).toBe("plain text");
+  expect(
+    sessionTitle(
+      jsonl(
+        { type: "USER_INPUT", content: request },
+        { type: "USER_INPUT", content: "<USER_REQUEST>\nLater.\n</USER_REQUEST>" },
+      ),
+    ),
+  ).toBe("Review the parser.");
+  expect(sessionTitle(jsonl({ type: "PLANNER_RESPONSE", content: "x" }))).toBeUndefined();
+});
+
+test("a state keeps the session's name until a new session starts", () => {
+  const first = numbered({ status: "waiting", sessionName: "Fix it." }, undefined, { keepName: true });
+  expect(first).toEqual({ seq: 1, status: "waiting", sessionName: "Fix it." });
+  expect(numbered({ status: "working" }, first, { keepName: true })).toEqual({
+    seq: 2,
+    status: "working",
+    sessionName: "Fix it.",
+  });
+  expect(numbered({ status: "working" }, first, { keepName: false })).toEqual({ seq: 2, status: "working" });
+});
+
+test("statuses are published under the antigravity name, and the heartbeat repeats only working", () => {
+  expect(statusArgs({ status: "waiting", sessionName: "T", message: "M" })).toEqual([
+    "status",
+    "waiting",
+    "--name",
+    "antigravity",
+    "--session-name",
+    "T",
+    "--message",
+    "M",
+  ]);
+  expect(statusArgs({ status: "clear" })).toEqual(["status", "clear"]);
+  const working = { seq: 4, status: "working" } as const;
+  expect(shouldPublish(working, { publishedSeq: 3, publishedAt: 0 }, 1_000, 20_000)).toBe(true);
+  expect(shouldPublish(working, { publishedSeq: 4, publishedAt: 0 }, 10_000, 20_000)).toBe(false);
+  expect(shouldPublish(working, { publishedSeq: 4, publishedAt: 0 }, 20_000, 20_000)).toBe(true);
+  expect(
+    shouldPublish({ seq: 4, status: "waiting" }, { publishedSeq: 4, publishedAt: 0 }, 99_000, 20_000),
+  ).toBe(false);
+  expect(heartbeatMs({})).toBe(20_000);
+  expect(heartbeatMs({ CORVI_STATUS_HEARTBEAT_MS: "0" })).toBe(0);
+});
+
+test("a relayed turn carries the whole answer, keyed by the conversation and the step it ended at", () => {
+  expect(
+    turnArgs({ subagentId: "s-1", conversationId: "c-9", stepIndex: 12, answer: "Done.\nDetails." }),
+  ).toEqual([
+    "subagent",
+    "turn",
+    "--subagent",
+    "s-1",
+    "--idempotency-key",
+    "agy-c-9-12",
+    "--json",
+    "--",
+    "Done.\nDetails.",
+  ]);
+  expect(
+    turnArgs({ subagentId: "s-1", conversationId: "c-9", stepIndex: undefined, answer: " " }).slice(-2),
+  ).toEqual(["--", "(the run ended without a reply)"]);
+  // Without the step, no key two turns could share.
+  expect(
+    turnArgs({ subagentId: "s-1", conversationId: "c-9", stepIndex: undefined, answer: "x" }),
+  ).not.toContain("--idempotency-key");
+});
+
+test("only the session's own conversation speaks for it, not one of agy's internal subagents", () => {
+  expect(isSessionConversation({ conversationId: "a", rootConversationId: "a" })).toBe(true);
+  expect(isSessionConversation({ conversationId: "child", rootConversationId: "a" })).toBe(false);
+  expect(isSessionConversation({ conversationId: "a" })).toBe(true);
+});
+
+test("an answer belongs to the latest turn: a turn that ended without text has none", () => {
+  const transcript = jsonl(
+    { step_index: 0, type: "USER_INPUT", content: "<USER_REQUEST>\none\n</USER_REQUEST>" },
+    { step_index: 1, type: "PLANNER_RESPONSE", content: "First answer." },
+    { step_index: 2, type: "USER_INPUT", content: "<USER_REQUEST>\ntwo\n</USER_REQUEST>" },
+    { step_index: 3, type: "PLANNER_RESPONSE", content: "" },
+  );
+  expect(lastAnswerText(transcript)).toBe("");
+});

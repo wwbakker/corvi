@@ -45,7 +45,8 @@ lacks:
 ## Does not own
 
 The server's API (`@corvi/client`, `@corvi/contracts`), the registration of `corvi mcp` in each
-harness (`integrations/claude/.mcp.json`, `integrations/pi/src/mcp.ts`, `@corvi/agents/node`'s
+harness (`integrations/claude/.mcp.json`, `integrations/antigravity/plugin/mcp_config.json`,
+`integrations/pi/src/mcp.ts`, `@corvi/agents/node`'s
 `opencodeConfigContent` for the pane's `OPENCODE_CONFIG_CONTENT`), or the pane environment that
 puts `bin/corvi` on `PATH` (apps/server).
 

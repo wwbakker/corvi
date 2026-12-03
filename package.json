@@ -57,6 +57,8 @@
     "extension:uninstall:pi": "bun scripts/extension.ts uninstall:pi",
     "extension:install:opencode": "bun scripts/extension.ts install:opencode",
     "extension:uninstall:opencode": "bun scripts/extension.ts uninstall:opencode",
+    "extension:install:antigravity": "bun scripts/extension.ts install:antigravity",
+    "extension:uninstall:antigravity": "bun scripts/extension.ts uninstall:antigravity",
     "app:install": "bun run build:web && bun apps/desktop/src/install.ts install",
     "app:uninstall": "bun apps/desktop/src/install.ts uninstall",
     "app:run": "bun run build:web && bun apps/desktop/src/install.ts run",

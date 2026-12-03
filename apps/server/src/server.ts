@@ -41,6 +41,7 @@ import { powerRoutes } from "./power/routes.ts";
 import { powerMonitorLoop } from "./power/server/index.ts";
 import { harnessProfileRoutes } from "./harnesses/routes.ts";
 import { subagentsRoutes } from "./subagents/routes.ts";
+import { watchWaitingSubagents } from "./subagents/server/typed.ts";
 import { terminalsRoutes } from "./terminals/routes.ts";
 import { workspaceRoutes } from "./workspace/routes.ts";
 import { appUpdateRoutes } from "./app-update/routes.ts";
@@ -249,6 +250,8 @@ await inAppScope(
     // that makes it do work.
     yield* Effect.forkScoped(powerMonitorLoop);
     yield* Effect.forkScoped(updateChecksLoop(appUpdate));
+    // A typed subagent's (agy's) message held back while it worked goes in when it says it waits.
+    yield* watchWaitingSubagents;
   }),
 );
 const remoteStatus = runtimeRemoteAccessStatus();

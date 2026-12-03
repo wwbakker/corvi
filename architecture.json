@@ -61,6 +61,10 @@
       "dependsOn": [],
       "external": ["@opencode-ai/plugin", "node:fs"]
     },
+    "@corvi/antigravity": {
+      "dependsOn": [],
+      "external": ["node:child_process", "node:fs", "node:os", "node:path", "node:url"]
+    },
     "@corvi/claude": {
       "dependsOn": [],
       "external": ["node:child_process", "node:fs", "node:os", "node:path", "node:url"]
