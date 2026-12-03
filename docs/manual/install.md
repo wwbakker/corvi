@@ -145,9 +145,10 @@ five-minute horizon with nothing to report — check in on the subagents, then a
 `--change` defaults to `CORVI_CHANGE_ID` — which the app sets in every pane of a change's
 session — and then to the nearest `change.json` at or above the working directory.
 
-`corvi change create <id> --title <title> [--branch <name>] [--workspace <id>]` makes an
-`Ideation` change, with the title required; `--workspace` picks the workspace whose changes root
-the recipe's `PLAN.md` path names. Its response prints the next steps: write the change's
+`corvi change create <id> --title <title> [--branch <name>] [--workspace <id>] [--workflow <template>]`
+makes an `Ideation` change, with the title required; `--workspace` picks the workspace whose
+changes root the recipe's `PLAN.md` path names, and `--workflow` the workflow template it starts on
+(`""` for none; without it, the `defaultWorkflow` setting's). Its response prints the next steps: write the change's
 `PLAN.md`, add repositories, then `change phase Implementation`. Every `corvi` command in that
 recipe carries
 `--change <id>`, because the creating session usually belongs to a different change. `corvi change

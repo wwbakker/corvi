@@ -27,8 +27,15 @@ const waysOut = (workflow: ChangeWorkflow, step: WorkflowStep): readonly string[
   );
 };
 
+/** What an agent is told first about a workflow that is off. */
+const OFF_NOTICE = [
+  "THIS WORKFLOW IS OFF: the user is working on this change without it. Do not follow it — do not",
+  "finish or proceed steps — unless the user asks you to; it can be turned on with `workflow on`.",
+];
+
 const statusLine = (workflow: ChangeWorkflow): string => {
   const current = labelOf(workflow, workflow.current);
+  if (!workflow.active) return `Off, at "${current}" (${workflow.current}, ${workflow.status}).`;
   switch (workflow.status) {
     case "running":
       return `At "${current}" (${workflow.current}), running.`;
@@ -45,6 +52,7 @@ export const renderWorkflowOverview = (workflow: ChangeWorkflow, fill: Fill): st
   const lines: string[] = [
     `Workflow "${workflow.label}"${workflow.template === undefined ? "" : ` (from template ${workflow.template})`}`,
   ];
+  if (!workflow.active) lines.unshift(...OFF_NOTICE, "");
   lines.push(statusLine(workflow), "");
   if (workflow.instructions !== "") {
     lines.push("Workflow instructions (they apply to every step):", indent(fill(workflow.instructions)), "");
@@ -80,6 +88,11 @@ export const renderWorkflowStep = (workflow: ChangeWorkflow, fill: Fill): string
   const step = stepOf(workflow, workflow.current);
   if (step === undefined) return `The current step "${workflow.current}" is not in the workflow.`;
   const lines: string[] = [`Current step: "${step.label}" (${step.id}, ${step.kind} step)`];
+  if (!workflow.active) {
+    lines.unshift(...OFF_NOTICE, "");
+    lines.push("", "Workflow overview: `workflow show`.");
+    return lines.join("\n");
+  }
   const arrival = arrivalOf(workflow);
   if (arrival !== undefined) {
     const from = `Arrived from "${labelOf(workflow, arrival.step)}"${arrival.outcome === undefined ? "" : ` via ${arrival.outcome}`}`;

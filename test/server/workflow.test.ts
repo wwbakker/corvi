@@ -218,3 +218,43 @@ test("a change created with a workflow starts on it; an unknown template is repo
   });
   expect((await client.workflow.read(ChangeId.make("WF-NONE"))).workflow).toBeNull();
 });
+
+test("turned off, the workflow keeps its place, drops its badge, and tells the agent not to follow it", async () => {
+  const before = await client.workflow.read(changeId);
+  expect(before.workflow).toMatchObject({ current: "plan", status: "running", active: true });
+  expect((await cli("workflow", "off")).out).toBe("workflow off");
+  expect((await client.workflow.pointers())[CHANGE_ID]).toBeUndefined();
+  expect((await cli("workflow", "show")).out).toStartWith("THIS WORKFLOW IS OFF");
+  expect((await cli("workflow", "step")).out).not.toContain("Instructions:");
+  expect((await cli("change", "show")).out).toContain("workflow: off (at Plan)");
+  const refused = await cli("workflow", "done");
+  expect(refused.code).not.toBe(0);
+  expect(refused.err).toContain("the workflow is off: turn it on first");
+  const off = await client.workflow.read(changeId);
+  expect(off.workflow?.history).toEqual(before.workflow?.history);
+  expect(off.text).toContain("active: false");
+
+  const on = await cli("workflow", "on");
+  expect(on.out).toContain('Current step: "Plan"');
+  expect((await client.workflow.pointers())[CHANGE_ID]).toMatchObject({ step: "plan", status: "running" });
+});
+
+test("change create takes the workflow to start on, or none", async () => {
+  const withOne = await cli(
+    "change",
+    "create",
+    "WF-CLI",
+    "--title",
+    "With a workflow",
+    "--workflow",
+    "feature",
+  );
+  expect(withOne.code).toBe(0);
+  expect((await client.workflow.read(ChangeId.make("WF-CLI"))).workflow?.template).toBe("feature");
+  const none = await cli("change", "create", "WF-BARE", "--title", "By hand", "--workflow", "");
+  expect(none.code).toBe(0);
+  expect((await client.workflow.read(ChangeId.make("WF-BARE"))).workflow).toBeNull();
+  const unknown = await cli("change", "create", "WF-ODD", "--title", "Odd", "--workflow", "nope");
+  expect(unknown.code).toBe(0);
+  expect(unknown.out).toContain('workflow not attached: no workflow template "nope"');
+});

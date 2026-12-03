@@ -182,11 +182,30 @@ export function WorkflowPage({
       <div className="workflow-header">
         <h3>{workflow.label}</h3>
         {workflow.template && <span className="hint">from template {workflow.template}</span>}
-        <span className={`workflow-status ${workflow.status}`}>
-          {finished ? "finished" : `${step?.label ?? workflow.current} · ${STATUS_TEXT[workflow.status]}`}
+        <span className={`workflow-status ${workflow.active ? workflow.status : "off"}`}>
+          {finished
+            ? "finished"
+            : workflow.active
+              ? `${step?.label ?? workflow.current} · ${STATUS_TEXT[workflow.status]}`
+              : `off · at ${step?.label ?? workflow.current}`}
         </span>
         <span className="spacer" />
-        {!readOnly && workflow.status === "waiting" && (
+        {!readOnly && !finished && (
+          <button
+            type="button"
+            className={workflow.active ? undefined : "primary"}
+            disabled={state.busy}
+            title={
+              workflow.active
+                ? "work on this change by hand: the workflow keeps its place until you turn it on"
+                : "follow the workflow again, from where it was"
+            }
+            onClick={() => void state.operate({ op: "active", on: !workflow.active })}
+          >
+            {workflow.active ? "Turn off" : "Turn on"}
+          </button>
+        )}
+        {!readOnly && workflow.active && workflow.status === "waiting" && (
           <button
             type="button"
             className="primary"
@@ -196,7 +215,7 @@ export function WorkflowPage({
             Continue
           </button>
         )}
-        {!readOnly && workflow.status === "running" && (
+        {!readOnly && workflow.active && workflow.status === "running" && (
           <button type="button" disabled={state.busy} onClick={() => setDone(true)}>
             Finish step…
           </button>
@@ -217,6 +236,12 @@ export function WorkflowPage({
           </button>
         )}
       </div>
+      {!workflow.active && !finished && (
+        <div className="notice">
+          This workflow is off: you are working on {changeId} without it, and agents are told not to follow
+          it. It keeps its place and history; edit it freely, and turn it on to pick it up again.
+        </div>
+      )}
       {(localProblem ?? state.problem) && <div className="error-banner">{localProblem ?? state.problem}</div>}
       {state.response.warnings?.map((warning) => (
         <div key={warning} className="notice warn">

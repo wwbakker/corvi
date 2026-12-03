@@ -248,6 +248,10 @@ export const parseChangeWorkflow = (text: string): Result.Result<ChangeWorkflow,
   const status =
     rawStatus === undefined || rawStatus === null ? "running" : isStatus(rawStatus) ? rawStatus : undefined;
   if (status === undefined) reasons.push("status: running, waiting or finished");
+  const rawActive = fields["active"];
+  if (rawActive !== undefined && rawActive !== null && typeof rawActive !== "boolean") {
+    reasons.push("active: true or false");
+  }
   const history = listField(fields, "history", reasons)
     .map((raw, index) => parseHistoryEntry(raw, index, reasons))
     .filter((entry): entry is WorkflowHistoryEntry => entry !== undefined);
@@ -257,6 +261,7 @@ export const parseChangeWorkflow = (text: string): Result.Result<ChangeWorkflow,
     ...(template === "" ? {} : { template }),
     current,
     status: status ?? "running",
+    active: rawActive !== false,
     history,
   });
 };
@@ -295,6 +300,7 @@ export const serializeChangeWorkflow = (workflow: ChangeWorkflow): string =>
     ...definitionDocument(workflow),
     current: workflow.current,
     status: workflow.status,
+    ...(workflow.active ? {} : { active: false }),
     history: workflow.history.map((entry) => ({ ...entry })),
   });
 

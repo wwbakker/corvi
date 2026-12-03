@@ -86,6 +86,9 @@ export const ChangeWorkflowSchema = Schema.Struct({
   template: Schema.optionalKey(Schema.String),
   current: Schema.String,
   status: WorkflowStatus,
+  /** Off while the user works on the change by hand: it keeps its pointer, status and history,
+   * but nobody follows it — `done` and `proceed` are refused until it is turned on again. */
+  active: Schema.Boolean,
   history: Schema.Array(WorkflowHistoryEntrySchema),
 });
 export type ChangeWorkflow = typeof ChangeWorkflowSchema.Type;
@@ -116,6 +119,8 @@ export const WorkflowOperationSchema = Schema.Union([
   Schema.Struct({ op: Schema.Literal("proceed") }),
   Schema.Struct({ op: Schema.Literal("jump"), step: Schema.String }),
   Schema.Struct({ op: Schema.Literal("halt"), step: Schema.String, on: Schema.Boolean }),
+  /** Turn the workflow on or off; off keeps it as it is, unfollowed. */
+  Schema.Struct({ op: Schema.Literal("active"), on: Schema.Boolean }),
   /** Copy a workflow step (by its key or id) into the workflow, optionally right after a step. */
   Schema.Struct({
     op: Schema.Literal("add"),

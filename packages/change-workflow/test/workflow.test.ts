@@ -374,3 +374,44 @@ edges:
   // Nothing unnamed ends at "a": its edge is named by its target.
   expect(Result.isFailure(applyWorkflowOperation(cut, { op: "disconnect", from: "a" }, agent))).toBe(true);
 });
+
+test("a workflow turned off keeps its place, refuses to move forward, and picks up where it was", () => {
+  const halted = apply(apply(apply(started(), { op: "done" }), { op: "done" }), {
+    op: "done",
+    outcome: "approved",
+  });
+  expect(halted.status).toBe("waiting");
+  const off = apply(halted, { op: "active", on: false }, user);
+  expect(off).toMatchObject({ active: false, current: "human", status: "waiting" });
+  expect(off.history).toEqual(halted.history);
+  expect(refusal(off, { op: "proceed" }, user)).toContain("off");
+  // Editing and a hand on the pointer still work while it is off.
+  const moved = apply(
+    apply(off, { op: "halt", step: "review", on: true }, user),
+    { op: "jump", step: "plan" },
+    user,
+  );
+  expect(moved).toMatchObject({ active: false, current: "plan", status: "running" });
+  expect(refusal(moved, { op: "done" })).toContain("off");
+  // A whole-file replace keeps it off; the file says so, and reads back the same.
+  const replaced = replaceWorkflow(moved, { ...moved, active: true });
+  expect(Result.isSuccess(replaced) && replaced.success.active).toBe(false);
+  const text = serializeChangeWorkflow(moved);
+  expect(text).toContain("active: false");
+  const read = parseChangeWorkflow(text);
+  expect(Result.isSuccess(read) && read.success.active).toBe(false);
+  expect(serializeChangeWorkflow(apply(moved, { op: "active", on: true }))).not.toContain("active:");
+  // The agent is told first that the workflow is off, and is not given the step's instructions.
+  const fill = (text: string): string => text;
+  expect(renderWorkflowOverview(moved, fill)).toStartWith("THIS WORKFLOW IS OFF");
+  const step = renderWorkflowStep(moved, fill);
+  expect(step).toStartWith("THIS WORKFLOW IS OFF");
+  expect(step).not.toContain("Plan {id}.");
+});
+
+test("a file without `active` is on, and a malformed one is named", () => {
+  const read = parseChangeWorkflow(serializeChangeWorkflow(started()));
+  expect(Result.isSuccess(read) && read.success.active).toBe(true);
+  const bad = parseChangeWorkflow(`${serializeChangeWorkflow(started())}active: sometimes\n`);
+  expect(Result.isFailure(bad) && bad.failure.reasons).toContain("active: true or false");
+});

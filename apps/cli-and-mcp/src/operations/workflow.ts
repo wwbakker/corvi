@@ -371,6 +371,27 @@ export const workflowDetach = operation({
   },
 });
 
+/** On and off: the user working on the change by hand turns it off, and the workflow waits,
+ * unfollowed, where it is. */
+const workflowActive = (on: boolean): Operation<typeof NoParameters.Type> =>
+  operation({
+    name: on ? "workflow.on" : "workflow.off",
+    cliPath: ["workflow", on ? "on" : "off"],
+    audience: { agent: "workflow" },
+    summary: on
+      ? "turn the workflow back on, where it was: follow it again"
+      : "turn the workflow off while the user works by hand; it keeps where it is and its history",
+    scope: "change",
+    parameters: NoParameters,
+    run: async (context) => {
+      const answer = await context.client.workflow.operate(inChange(context), { op: "active", on }, "agent");
+      return on ? stepAfter(context, "workflow on", answer.workflow) : done(answer.workflow, "workflow off");
+    },
+  });
+
+export const workflowOn = workflowActive(true);
+export const workflowOff = workflowActive(false);
+
 export const workflowSaveAs = operation({
   name: "workflow.saveAs",
   cliPath: ["workflow", "save-as"],
@@ -417,6 +438,8 @@ export const WORKFLOW_OPERATIONS = [
   workflowLibrary,
   workflowAttach,
   workflowDetach,
+  workflowOn,
+  workflowOff,
   workflowSaveAs,
 ] as const;
 

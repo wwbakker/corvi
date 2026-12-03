@@ -37,6 +37,10 @@ type Outcome = Result.Result<ChangeWorkflow, WorkflowRefusal>;
 
 const refuse = (message: string): Outcome => Result.fail({ message });
 
+/** Off is the user working without the workflow: nothing moves it forward until it is on again.
+ * Edits and `jump` still apply, so it can be set up before it is turned back on. */
+const OFF = "the workflow is off: turn it on first";
+
 export const stepOf = (definition: WorkflowDefinition, id: string): WorkflowStep | undefined =>
   definition.steps.find((step) => step.id === id);
 
@@ -68,6 +72,7 @@ export const startWorkflow = (
     ...(context.template === undefined ? {} : { template: context.template }),
     current: definition.start,
     status: start?.halt === true ? "waiting" : "running",
+    active: true,
     history: [{ event: "start", step: definition.start, by: context.by, at: context.at }],
   };
 };
@@ -86,6 +91,7 @@ const finish = (
   const step = stepOf(workflow, workflow.current);
   if (step === undefined) return refuse(`the current step "${workflow.current}" is not in the workflow`);
   if (workflow.status === "finished") return refuse("the workflow is finished");
+  if (!workflow.active) return refuse(OFF);
   if (workflow.status === "waiting") {
     return refuse(`"${step.label}" is halted: wait for the user to say continue, then proceed`);
   }
@@ -147,6 +153,7 @@ const finish = (
 };
 
 const proceed = (workflow: ChangeWorkflow, context: OperationContext): Outcome => {
+  if (!workflow.active) return refuse(OFF);
   if (workflow.status !== "waiting") return refuse("nothing is halted: the workflow is not waiting");
   return Result.succeed({
     ...workflow,
@@ -324,6 +331,9 @@ export const applyWorkflowOperation = (
         return edited;
       return edited.success.status === "waiting" ? proceed(edited.success, context) : edited;
     }
+    case "active":
+      // Not in the history: that records the steps, not who followed them.
+      return Result.succeed({ ...workflow, active: operation.on });
     case "add":
       return add(workflow, operation.after, context);
     case "remove":
@@ -341,7 +351,7 @@ export const applyWorkflowOperation = (
 
 /** A workflow replaced whole (the page's editor, `import`) changes the graph only. What happened
  * stays as recorded — the previous history is kept whatever the new text says — and the pointer
- * and status stay where they were: they move by operations, which check who may move them (a
+ * status and on/off stay where they were: they move by operations, which check who may move them (a
  * user step, a halt). The one exception is a current step the new text renamed: when the old
  * id is gone, the pointer takes the new text's `current`, which has to be a step of it. */
 export const replaceWorkflow = (previous: ChangeWorkflow | undefined, next: ChangeWorkflow): Outcome => {
@@ -359,5 +369,6 @@ export const replaceWorkflow = (previous: ChangeWorkflow | undefined, next: Chan
     history: previous.history,
     current: kept ? previous.current : next.current,
     status: previous.status,
+    active: previous.active,
   });
 };

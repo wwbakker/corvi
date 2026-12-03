@@ -194,8 +194,15 @@ move the phase when that is wanted.
 
 A new change starts on the `defaultWorkflow` setting's template (none unless set; see
 [configuration](configuration.md#workflow-templates-and-workflow-steps)); the wizard's
-**Workflow** field picks another, or none. A change without one attaches one from its **Workflow**
-tab.
+**Workflow** field picks another, or none, as does `corvi change create --workflow <template>`
+(`--workflow ""` for none). A change without one attaches one from its **Workflow** tab.
+
+Some work on a change is done by hand. **Turn off** (on the **Workflow** tab, or in the step
+button's menu; `corvi workflow off`) sets the workflow aside without losing it: it keeps the step
+it is at, whether it was halted, and its history. While it is off, agents are told not to follow
+it, finishing or continuing a step is refused, the sidebar shows no step badge and the step button
+reads **○ Workflow off**. You can still edit it and jump it to another step. **Turn on**
+(`corvi workflow on`) picks it up where it was.
 
 The **Workflow** tab draws the steps as a graph, the current one outlined: green while it is
 worked on, yellow when the workflow is halted before it, waiting for you. The toolbox on the left
@@ -212,7 +219,7 @@ workflow runs; an edit made while an agent moved the workflow is refused and the
 
 The step button in the title row, left of the phase, names the current step and holds the quick
 moves: finish it by one of its ways out (with a note for the next step), continue past a halt (a
-halted step is continued, not finished), halt before the next step, and jump to another step.
+halted step is continued, not finished), halt before the next step, jump to another step, and turn the workflow off.
 What the server refuses shows beside it.
 
 **Agent steps** can be finished by the agent or by you; **user steps** only by you — the tab and

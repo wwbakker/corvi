@@ -135,11 +135,12 @@ const responseOf = (read: Read): ChangeWorkflowResponseDto => ({
 export const workflowOf = (change: Change): Effect.Effect<ChangeWorkflowResponseDto> =>
   Effect.map(readWorkflowFile(change), responseOf);
 
-/** Where the change's workflow stands, for the sidebar badge and `change show`; none without one. */
+/** Where the change's workflow stands, for the sidebar badge; none without one, or while it is
+ * off — nobody is following it then. */
 export const pointerOf = (change: Change): Effect.Effect<WorkflowPointerDto | undefined> =>
   Effect.map(readWorkflowFile(change), (read) => {
     const workflow = read.workflow;
-    if (workflow === undefined) return undefined;
+    if (workflow === undefined || !workflow.active) return undefined;
     return {
       step: workflow.current,
       label: stepOf(workflow, workflow.current)?.label ?? workflow.current,

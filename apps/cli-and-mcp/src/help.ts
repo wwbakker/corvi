@@ -91,7 +91,8 @@ opencode takes only the model, and claude the model and effort; claude cannot ru
     notes: `Read 'workflow show' once for the whole workflow and 'workflow step' on arriving at each step;
 finish a step with 'workflow done [outcome] --note "…"', which moves on (or halts, if the next step
 waits for a person). Edits to the graph (add, remove, connect, disconnect, instructions) apply to
-this change's own copy, never to the template it came from.`,
+this change's own copy, never to the template it came from. 'workflow off' sets it aside while the
+user works by hand — it keeps its place and history — and 'workflow on' picks it up again.`,
   },
   { name: "workspace", title: "configured local and remote workspaces" },
   { name: "setup", title: "the reusable workflow template and workflow step files" },

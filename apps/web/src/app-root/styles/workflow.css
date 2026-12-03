@@ -52,7 +52,8 @@
   color: var(--warn);
 }
 
-.workflow-status.finished {
+.workflow-status.finished,
+.workflow-status.off {
   color: var(--muted);
 }
 
@@ -358,7 +359,8 @@
   color: var(--warn);
 }
 
-.change-bar .menu > button.workflow-step.finished {
+.change-bar .menu > button.workflow-step.finished,
+.change-bar .menu > button.workflow-step.off {
   border-color: var(--line);
   color: var(--muted);
 }

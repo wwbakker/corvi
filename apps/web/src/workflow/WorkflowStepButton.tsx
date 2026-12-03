@@ -1,6 +1,7 @@
 /** The change's current workflow step, in the title row left of its phase: where the agent is,
  * and the moves the user makes most — finish the step (by one of its ways out), continue past a
- * halt, halt before what comes next, jump to another step — without opening the Workflow tab. */
+ * halt, halt before what comes next, jump to another step, turn the workflow off — without opening
+ * the Workflow tab. While the workflow is off the button stays, muted, to turn it back on. */
 import { type JSX, useState } from "react";
 
 import type { ChangeWorkflow } from "@corvi/contracts/change-workflow";
@@ -35,6 +36,32 @@ export function WorkflowStepButton({
   const step = workflow.steps.find((one) => one.id === workflow.current);
   const label = workflow.status === "finished" ? "Workflow finished" : (step?.label ?? workflow.current);
   const held = blocked || state.busy;
+
+  if (!workflow.active) {
+    return (
+      <>
+        <ActionsMenu
+          className="workflow-step off"
+          label="○ Workflow off"
+          actions={[
+            {
+              label: `Turn on (at ${label})`,
+              title: "follow the workflow again, from where it was",
+              disabled: held,
+              onSelect: () => void state.operate({ op: "active", on: true }),
+            },
+            { label: "Open the workflow", separated: true, onSelect: onOpen },
+          ]}
+        />
+        {state.problem && (
+          <span className="workflow-step-problem error" role="alert" title={state.problem}>
+            {state.problem}
+          </span>
+        )}
+      </>
+    );
+  }
+
   const next = nextStepOf(workflow);
   const nextStep = next === undefined ? undefined : workflow.steps.find((one) => one.id === next);
   const ways = outcomesOf(workflow).filter((way) => way.outcome !== undefined);
@@ -81,7 +108,16 @@ export function WorkflowStepButton({
         }),
       );
   }
-  actions.push({ label: "Open the workflow", separated: true, onSelect: onOpen });
+  if (workflow.status !== "finished") {
+    actions.push({
+      label: "Turn the workflow off",
+      title: "work on this change by hand: the workflow keeps its place until you turn it on",
+      separated: true,
+      disabled: held,
+      onSelect: () => void state.operate({ op: "active", on: false }),
+    });
+  }
+  actions.push({ label: "Open the workflow", separated: workflow.status === "finished", onSelect: onOpen });
 
   return (
     <>
