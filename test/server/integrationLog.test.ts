@@ -69,10 +69,12 @@ test("with CORVI_LOG set but unwritable, the line is dropped, not written to the
   expect(seen).toEqual([]);
 });
 
-test("the three extensions state the sink once", async () => {
+test("the four extensions state the sink once", async () => {
   const pi = await Bun.file("integrations/pi/src/node/log.ts").text();
   const opencode = await Bun.file("integrations/opencode/src/node/log.ts").text();
   const claude = await Bun.file("integrations/claude/src/node/log.ts").text();
+  const antigravity = await Bun.file("integrations/antigravity/src/node/log.ts").text();
   expect(opencode).toBe(pi);
   expect(claude).toBe(pi);
+  expect(antigravity).toBe(pi);
 });

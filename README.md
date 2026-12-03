@@ -50,20 +50,22 @@ client reach this server; and a workspace can be *remote*, so one Corvi shows it
 another machine's side by side. See [remote access](docs/manual/install.md#remote-access) and
 [workspaces](docs/manual/configuration.md#workspaces).
 
-### Agent extensions for pi, opencode and Claude Code
+### Agent extensions for pi, opencode, Claude Code and agy
 
 The terminals show what an agent is doing — working or waiting, its session name, its last
-answer — when pi, opencode or Claude Code runs a small bundled reporter inside it. Install pi's
-and opencode's into the agents (one symlink per agent; they install nothing into Corvi) from the
-checkout:
+answer — when pi, opencode, Claude Code or agy (the Antigravity CLI) runs a small bundled reporter
+inside it. Install pi's, opencode's and agy's into the agents (one symlink per agent; they install
+nothing into Corvi) from the checkout:
 
 ```bash
-bun run extension:install:pi         # into pi's extensions directory
-bun run extension:install:opencode   # into opencode's plugin directory
+bun run extension:install:pi            # into pi's extensions directory
+bun run extension:install:opencode      # into opencode's plugin directory
+bun run extension:install:antigravity   # into agy's plugins directory (~/.gemini/config/plugins)
 ```
 
 Each has a matching `bun run extension:uninstall:<agent>`. pi picks a changed reporter up with
-`/reload` or a new session; opencode takes a restart. Claude Code needs no install: every Corvi
+`/reload` or a new session; opencode takes a restart, agy a new session. agy's plugin also carries
+Corvi's tools and relays a subagent's turns. Claude Code needs no install: every Corvi
 pane names the bundled plugin (`integrations/claude`) in `CLAUDE_CODE_PLUGIN_DIRS`, so any `claude`
 started in a Corvi terminal reports, and one started elsewhere is untouched.
 [The terminals manual](docs/manual/terminals.md) documents the protocol the reporters speak.

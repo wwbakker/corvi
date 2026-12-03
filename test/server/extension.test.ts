@@ -20,6 +20,7 @@ const repoRoot = join(import.meta.dir, "..", "..");
 const sources: Readonly<Record<AgentTargetName, string>> = {
   pi: join(repoRoot, "integrations", "pi", "src"),
   opencode: join(repoRoot, "integrations", "opencode", "src"),
+  antigravity: join(repoRoot, "integrations", "antigravity", "plugin"),
 };
 
 for (const name of ["pi", "opencode"] as const) {
@@ -219,4 +220,39 @@ test("an unknown command prints the usage instead of guessing", async () => {
   expect((await runExtensionCommand("remove:pi")).code).toBe(1);
   expect((await runExtensionCommand("install:pi:extra")).code).toBe(1);
   expect((await runExtensionCommand("")).code).toBe(1);
+});
+
+/** agy loads a whole plugin directory and follows a link to one: its install is one link named
+ * `corvi` to `integrations/antigravity/plugin`, in a plugins directory that may not exist yet. */
+test("antigravity installs as one link to the plugin directory, creating the plugins directory", async () => {
+  const tmp = await testTempDir("extension-antigravity");
+  try {
+    const plugins = join(tmp, "config", "plugins");
+    const installed = join(plugins, "corvi");
+    const run = (command: string): ReturnType<typeof runExtensionCommand> =>
+      runExtensionCommand(command, { antigravity: plugins });
+
+    const first = await run("install:antigravity");
+    expect(first.code).toBe(0);
+    expect(await readlink(installed)).toBe(sources.antigravity);
+    expect((await run("install:antigravity")).stdout).toBe(`already installed: ${installed}\n`);
+
+    // Another checkout's link is repointed here.
+    await rm(installed);
+    await symlink(join(tmp, "other-checkout", "integrations", "antigravity", "plugin"), installed);
+    expect((await run("install:antigravity")).code).toBe(0);
+    expect(await readlink(installed)).toBe(sources.antigravity);
+
+    expect((await run("uninstall:antigravity")).stdout).toBe(`removed: ${installed}\n`);
+    expect(await lstat(installed).catch(() => undefined)).toBeUndefined();
+
+    // A plugin someone else put there is theirs.
+    await mkdir(installed, { recursive: true });
+    await writeFile(join(installed, "plugin.json"), "{}");
+    expect((await run("install:antigravity")).code).toBe(1);
+    expect((await run("uninstall:antigravity")).code).toBe(1);
+    expect((await lstat(join(installed, "plugin.json"))).isFile()).toBe(true);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
 });

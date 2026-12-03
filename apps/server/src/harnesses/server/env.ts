@@ -21,7 +21,7 @@ import {
   harnessProfileScopeRoot,
   resolveOverlayPaths,
 } from "@corvi/agents/environment-generation";
-import { isClaudeEffort, OPENCODE_PANE_FLAGS } from "@corvi/agents/harness";
+import { antigravityArgs, isClaudeEffort, OPENCODE_PANE_FLAGS } from "@corvi/agents/harness";
 import { discoverSubagentProfiles, generateEnvironment } from "@corvi/agents/node";
 import { harnessProfileFieldsOf } from "@corvi/agents/subagent-profile";
 import type { SubagentRecord } from "@corvi/agents/instance";
@@ -43,7 +43,7 @@ import {
 } from "./selection.ts";
 
 /** One pane's generated environment. A non-Pi harness has no generated directory and an empty
- * environment: opencode and claude run as they are, with only their flags applied. */
+ * environment: opencode, claude and antigravity run as they are, with only their flags applied. */
 export type EnvironmentLaunch = {
   readonly dir?: string;
   readonly env: Record<string, string>;
@@ -79,8 +79,9 @@ const generated = (
   options: { readonly dir?: string },
 ): Effect.Effect<EnvironmentLaunch, BadRequestError> =>
   Effect.gen(function* () {
-    // opencode and claude have no generated environment: only their flags apply (opencode's model,
-    // claude's model and effort). Warnings still reach the log and the pane.
+    // opencode, claude and antigravity have no generated environment: only their flags apply
+    // (opencode's model, claude's and agy's model and effort). Warnings still reach the log and
+    // the pane.
     if (resolved.harness !== "pi") {
       yield* logWarnings(resolved.label, resolved.warnings);
       const noEnvironment: Record<string, string> = {};
@@ -241,15 +242,18 @@ export const withWarningsLine = (command: readonly string[], warningsLine?: stri
     : [shell(), "-c", `printf '%s\\n' ${shellWord(warningsLine)}; exec ${command.map(shellWord).join(" ")}`];
 
 /** The command a harness window runs: the profile's program, with the flags it applies — opencode
- * its own private server and its model, claude its model and effort — and the warning line before
- * it. Claude's Corvi plugin
- * comes from the pane's environment (`CLAUDE_CODE_PLUGIN_DIRS`), not from a flag here. */
+ * its own private server and its model, claude its model and effort, agy its model, effort and the
+ * pane's directory trusted for the session — and the warning line before it. Claude's Corvi plugin
+ * comes from the pane's environment (`CLAUDE_CODE_PLUGIN_DIRS`), agy's from the plugin
+ * `bun run extension:install:antigravity` links; neither is a flag here. `directory` is the window's working directory. */
 export const harnessWindowCommand = (
   harnessProfile: Pick<ResolvedHarnessProfile, "harness" | "fields">,
   warningsLine: string | undefined,
+  directory: string,
 ): string => {
   if (harnessProfile.harness === "pi") return piCommand(warningsLine);
   const { model, effort } = harnessProfile.fields;
+  const program = harnessProfile.harness === "antigravity" ? "agy" : harnessProfile.harness;
   const flags =
     harnessProfile.harness === "claude"
       ? [
@@ -257,10 +261,16 @@ export const harnessWindowCommand = (
           // A level claude does not accept is a warning on the profile, and is not passed.
           ...(effort === undefined || !isClaudeEffort(effort) ? [] : [`--effort ${shellWord(effort)}`]),
         ]
-      : [...OPENCODE_PANE_FLAGS, ...(model === undefined ? [] : [`--model ${shellWord(model)}`])];
+      : harnessProfile.harness === "antigravity"
+        ? antigravityArgs({
+            cwd: directory,
+            ...(model === undefined ? {} : { model }),
+            ...(effort === undefined ? {} : { effort }),
+          }).map(shellWord)
+        : [...OPENCODE_PANE_FLAGS, ...(model === undefined ? [] : [`--model ${shellWord(model)}`])];
   return [
     ...(warningsLine === undefined ? [] : [`printf '%s\\n' ${shellWord(warningsLine)};`]),
-    `exec ${harnessProfile.harness}`,
+    `exec ${program}`,
     ...flags,
   ].join(" ");
 };
@@ -310,7 +320,7 @@ export const openHarnessWindow = (
         : input.directory === undefined || input.directory === "change"
           ? root
           : input.directory;
-    const command = harnessWindowCommand(harnessProfile, launch.warningsLine);
+    const command = harnessWindowCommand(harnessProfile, launch.warningsLine, directory);
     const window = yield* Effect.tryPromise({
       try: () =>
         open(change.id, directory, command, {

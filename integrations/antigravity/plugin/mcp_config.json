@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "corvi": { "command": "corvi", "args": ["mcp"] }
+  }
+}

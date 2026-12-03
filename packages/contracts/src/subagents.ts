@@ -8,14 +8,15 @@ import { Schema } from "effect";
 
 import { Harness, HarnessProfileSource } from "./harnessProfiles.ts";
 
-/** A subagent runs one harness (the program: `pi` or `opencode`); the harness profile it is
- * based on decides the environment, and the record pins both. */
+/** A subagent runs one harness (the program: `pi`, `opencode` or `antigravity`); the harness
+ * profile it is based on decides the environment, and the record pins both. */
 export { Harness };
 
 /** The harnesses that can run as a subagent: the ones with a relay that submits an inbound
- * message as a user turn. Claude Code has none yet, so a subagent that would run it is refused
+ * message as a user turn — pi's and opencode's run inside them; for antigravity the server types
+ * the message into the pane. Claude Code has none yet, so a subagent that would run it is refused
  * at creation rather than opened as a window that can never reply. */
-export const SubagentHarness = Schema.Literals(["pi", "opencode"]);
+export const SubagentHarness = Schema.Literals(["pi", "opencode", "antigravity"]);
 export type SubagentHarness = typeof SubagentHarness.Type;
 
 /** Whether a harness can run as a subagent. */
@@ -172,7 +173,7 @@ export const SubagentRecordSchema = Schema.Struct({
   harnessProfileKey: Schema.optional(Schema.String),
   /** Where the pin came from, so the card and the CLI can say why this profile runs. */
   harnessProfileFrom: Schema.optional(Schema.Literals(["profile", "change"])),
-  /** The program (`pi` | `opencode`), pinned always: it decides the launch command. */
+  /** The program (`pi` | `opencode` | `antigravity`), pinned always: it decides the launch command. */
   harness: SubagentHarness,
   model: Schema.optional(Schema.String),
   effort: Schema.optional(Schema.String),
@@ -181,6 +182,10 @@ export const SubagentRecordSchema = Schema.Struct({
   window: Schema.optional(Schema.String),
   deliveredThrough: Schema.optional(MessageCursor),
   inFlight: Schema.optional(MessageNumber),
+  /** For a subagent whose turns the server delivers (agy): the window the in-flight turn was
+   * delivered to, or `""` while its launch is still starting. A claim whose window is gone never
+   * settles on its own, and this is how `send` tells it from a turn still running. */
+  inFlightWindow: Schema.optional(Schema.String),
   /** The idempotency key a create was made with, so a retried create returns the same instance
    * rather than minting a second one. */
   createdKey: Schema.optional(Schema.String),

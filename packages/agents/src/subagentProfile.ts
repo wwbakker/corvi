@@ -93,7 +93,9 @@ export const parseSubagentProfileFile = (
     parsed.success.harness !== undefined &&
     !isSubagentHarness(parsed.success.harness)
   ) {
-    reasons.push(`harness: pi or opencode (${parsed.success.harness} cannot run a subagent yet)`);
+    reasons.push(
+      `harness: pi, opencode or antigravity (${parsed.success.harness} cannot run a subagent yet)`,
+    );
   }
 
   // An absent reference is allowed: the change's subagent selector, then the settings default,

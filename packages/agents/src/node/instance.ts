@@ -328,6 +328,10 @@ export const appendMessageAndPatch = (
     readonly pane?: string;
     readonly key?: string;
     readonly inReplyTo?: number;
+    /** Without `inReplyTo`, attribute the message to the turn in flight, read under the same lock:
+     * for a relay that cannot know the message number it answers (agy's, whose messages the server
+     * delivers). */
+    readonly inReplyToInFlight?: boolean;
   },
   patch: (record: SubagentWithMessages, message: SubagentMessage) => SubagentRecord,
 ): Effect.Effect<{ readonly message: SubagentMessage; readonly replayed: boolean }, SubagentStoreError> =>
@@ -343,6 +347,7 @@ export const appendMessageAndPatch = (
         const existing = record.messages.find((message) => message.key === input.key);
         if (existing) return { message: existing, replayed: true };
       }
+      const inReplyTo = input.inReplyTo ?? (input.inReplyToInFlight === true ? record.inFlight : undefined);
       const message: SubagentMessage = {
         number: nextNumber(record.messages),
         role: input.role,
@@ -350,7 +355,7 @@ export const appendMessageAndPatch = (
         body: input.body,
         ...(input.pane === undefined ? {} : { pane: input.pane }),
         ...(input.key === undefined ? {} : { key: input.key }),
-        ...(input.inReplyTo === undefined ? {} : { inReplyTo: input.inReplyTo }),
+        ...(inReplyTo === undefined ? {} : { inReplyTo }),
       };
       const dir = instanceDir(changeDir, id);
       yield* writeAtomic(join(dir, messageFileName(message.number, message.role)), renderMessage(message));
@@ -376,6 +381,9 @@ export const claimInbound = (
   id: string,
   at: string,
   redeliverAfter?: number,
+  /** For a harness whose turns the server delivers: the window the claim is for, written with the
+   * claim under the same lock, so no reader sees the claim with an older window's name. */
+  inFlightWindow?: string,
 ): Effect.Effect<Claim, SubagentStoreError> =>
   withLock(
     changeDir,
@@ -400,10 +408,43 @@ export const claimInbound = (
           ...record,
           deliveredThrough: pending.number,
           inFlight: pending.number,
+          inFlightWindow,
           log: [...record.log, { kind: "turn_started", at, note: `message ${pending.number}` }],
         }),
       );
       return { status: "message", message: pending, redelivered: false } as const;
+    }),
+  );
+
+/** Undo a claim whose message never reached the harness (its window failed to start, or typing it
+ * in failed): the message is pending again and nothing is in flight. Only the claim named is
+ * released, so a newer claim is never undone. Answers whether there was one to release. */
+export const releaseClaim = (
+  changeDir: string,
+  id: string,
+  claimed: number,
+  at: string,
+): Effect.Effect<boolean, SubagentStoreError> =>
+  withLock(
+    changeDir,
+    id,
+    Effect.gen(function* () {
+      const record = yield* readInstance(changeDir, id);
+      if (record === null || record.inFlight !== claimed) return false;
+      const before = record.messages
+        .filter((message) => message.role !== "subagent" && message.number < claimed)
+        .reduce((highest, message) => Math.max(highest, message.number), 0);
+      yield* writeAtomic(
+        join(instanceDir(changeDir, id), "session.json"),
+        renderRecord({
+          ...record,
+          inFlight: undefined,
+          inFlightWindow: undefined,
+          deliveredThrough: Math.min(record.deliveredThrough ?? 0, before),
+          log: [...record.log, { kind: "continued", at, note: `message ${claimed} was not delivered` }],
+        }),
+      );
+      return true;
     }),
   );
 

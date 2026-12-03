@@ -78,12 +78,13 @@ written with --scope repository --repository <name> (or directly with your own t
   {
     name: "harness",
     title: "the programs a pane can run, and the profiles that configure them",
-    notes: `A harness is the program a pane runs: pi, opencode or claude (Claude Code). A harness profile is
-one Markdown file describing an environment: frontmatter for it (harness, basedOnHarnessProfile,
-model, effort, enabledModels, instructions, extensions/skills/packages/mcp), the body for notes. A
-repository profile is <checkout>/.corvi/harnesses/<id>.md. Every Corvi pane starts Pi with a
-generated agent directory for its profile; 'profile show' prints what that directory will contain.
-opencode takes only the model, and claude the model and effort; claude cannot run a subagent yet.`,
+    notes: `A harness is the program a pane runs: pi, opencode, claude (Claude Code) or antigravity (the
+Antigravity CLI, agy). A harness profile is one Markdown file describing an environment: frontmatter
+for it (harness, basedOnHarnessProfile, model, effort, enabledModels, instructions,
+extensions/skills/packages/mcp), the body for notes. A repository profile is
+<checkout>/.corvi/harnesses/<id>.md. Every Corvi pane starts Pi with a generated agent directory for
+its profile; 'profile show' prints what that directory will contain. opencode takes only the model,
+and claude and antigravity the model and effort; claude cannot run a subagent yet.`,
   },
   { name: "workspace", title: "configured local and remote workspaces" },
   {

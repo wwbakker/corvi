@@ -3,8 +3,10 @@
  * Small and pure, so the one place that differs per harness is data. `pi` pins the session with
  * `--session-id` (exact project session id, created if missing) and takes `--model` /
  * `--thinking`; `opencode` uses `--session` and `--model`, and has no thinking-level flag, so
- * `effort` is ignored there. The window's working directory is the subagent's directory, which is
- * what keys a harness's own session storage. */
+ * `effort` is ignored there. `antigravity` (agy) cannot be given an id — `--conversation` only
+ * resumes one that exists — so it runs `--continue`: the latest conversation of the working
+ * directory, a new one the first time. The window's working directory is the subagent's
+ * directory, which is what keys a harness's own session storage. */
 import type { SubagentHarness } from "@corvi/contracts/subagents";
 
 /** The effort levels `claude --effort` accepts. Corvi's own vocabulary also has `off` and
@@ -14,6 +16,33 @@ export const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const
 
 export const isClaudeEffort = (effort: string): boolean =>
   (CLAUDE_EFFORTS as readonly string[]).includes(effort);
+
+/** The effort levels `agy --effort` accepts. Like Claude's, Corvi's `off` and `minimal` are reported
+ * on the profile and the flag is left out. */
+export const ANTIGRAVITY_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+
+export const isAntigravityEffort = (effort: string): boolean =>
+  (ANTIGRAVITY_EFFORTS as readonly string[]).includes(effort);
+
+/** What an `agy` Corvi starts runs with, besides the profile's model and effort.
+ *
+ * `--settings` holds settings for this session only, never saved. It trusts exactly the pane's
+ * directory: agy asks "Do you trust the contents of this project?" for every directory not in
+ * `trustedWorkspaces`, the list matches exact paths (a trusted parent does not cover a change's
+ * directories), and every change is a new directory. `--settings` cannot carry hooks or MCP
+ * servers (agy refuses unknown keys), which is why Corvi's reporter and tools come from the plugin
+ * `bun run extension:install:antigravity` links into `~/.gemini/config/plugins/corvi`. */
+export const antigravityArgs = (input: {
+  readonly cwd: string;
+  readonly model?: string;
+  readonly effort?: string;
+}): readonly string[] => [
+  "--settings",
+  JSON.stringify({ trustedWorkspaces: [input.cwd] }),
+  ...(input.model === undefined ? [] : ["--model", input.model]),
+  // A level agy does not accept is a warning on the profile, and is not passed.
+  ...(input.effort === undefined || !isAntigravityEffort(input.effort) ? [] : ["--effort", input.effort]),
+];
 
 /** What every opencode Corvi starts runs with: its own private server. opencode (2.x) otherwise
  * attaches to the user's shared background service, which was started elsewhere and so has none
@@ -31,9 +60,20 @@ export type HarnessInput = {
   readonly harness: SubagentHarness;
   readonly sessionId: string;
   readonly label: string;
+  /** The window's working directory: the subagent's own directory. */
+  readonly cwd: string;
   readonly model?: string;
   readonly effort?: string;
+  /** The message to start on, for a harness that takes it on its command line (agy's `-i`): a
+   * message typed into a program that has only just started can be lost before it reads input, so
+   * the first one goes in at launch and only later ones are typed. Ignored by the others, whose
+   * relays ask for their messages. */
+  readonly prompt?: string;
 };
+
+/** A message as text only: line ends as newlines, and no control character but a newline or a tab. */
+const pastable = (text: string): string =>
+  text.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "");
 
 /** The command and arguments that start (or resume) a subagent session. */
 export const launchOf = (input: HarnessInput): HarnessLaunch => {
@@ -50,6 +90,23 @@ export const launchOf = (input: HarnessInput): HarnessLaunch => {
       ],
     };
   }
+  if (input.harness === "antigravity") {
+    return {
+      command: "agy",
+      args: [
+        ...antigravityArgs({
+          cwd: input.cwd,
+          ...(input.model === undefined ? {} : { model: input.model }),
+          ...(input.effort === undefined ? {} : { effort: input.effort }),
+        }),
+        // The subagent's directory holds its conversation and nothing else's: the latest one there
+        // is its own, and the first start begins it.
+        "--continue",
+        // Run the message first, then stay interactive in the same conversation.
+        ...(input.prompt === undefined ? [] : ["-i", pastable(input.prompt)]),
+      ],
+    };
+  }
   return {
     command: "opencode",
     args: [
@@ -61,3 +118,24 @@ export const launchOf = (input: HarnessInput): HarnessLaunch => {
     ],
   };
 };
+
+/** Whether a subagent's turns are typed into its pane by the server rather than submitted by a
+ * relay inside the harness: agy has no in-process API that could submit one, only hooks. Its
+ * `Stop` hook relays the settled turn back (`corvi subagent turn`), as pi's and opencode's relays
+ * do. */
+export const turnsTypedIntoPane = (harness: SubagentHarness): boolean => harness === "antigravity";
+
+/** What typing an inbound message into a subagent's pane writes, for a harness whose relay is the
+ * pane itself (agy, which has no way to submit a turn from inside). Two writes, so the program has
+ * read the paste before the return arrives:
+ *
+ * - `paste`: Ctrl+U to clear whatever is in the input line (a half-typed draft is lost, by
+ *   decision), then the message as one bracketed paste, so its newlines, `/` and `@` stay text;
+ * - `submit`: the return that sends it.
+ *
+ * The text is made safe to paste: no escape or other control character survives but a newline or
+ * a tab, so nothing in a message can end the paste early or drive the terminal. */
+export const typedTurn = (text: string): { readonly paste: string; readonly submit: string } => ({
+  paste: `\u0015\u001b[200~${pastable(text)}\u001b[201~`,
+  submit: "\r",
+});

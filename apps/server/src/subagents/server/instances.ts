@@ -20,10 +20,12 @@ import { Effect, Result, Semaphore } from "effect";
 
 import { describeHarnessProfileError } from "@corvi/agents/harness-profile-discovery";
 import { harnessProfileFieldsOf } from "@corvi/agents/subagent-profile";
-import { launchOf } from "@corvi/agents/harness";
+import { launchOf, turnsTypedIntoPane } from "@corvi/agents/harness";
 import { viewOf, type SubagentRecord, type SubagentWithMessages } from "@corvi/agents/instance";
 import {
   appendMessageAndPatch,
+  claimInbound,
+  releaseClaim,
   createInstance,
   findCreatedByKey,
   instanceDir,
@@ -58,6 +60,7 @@ import {
   withWarningsLine,
 } from "../../harnesses/server/index.ts";
 import { renderSubagentBody } from "./prompt.ts";
+import { LAUNCHING } from "./typed.ts";
 import { notify } from "./waiters.ts";
 
 export const now = (): string => new Date().toISOString();
@@ -243,21 +246,45 @@ export type SubagentLauncher = (
 ) => Effect.Effect<string, BadRequestError>;
 
 /** The argv and working directory a subagent's host window runs: the program's session pinned to
- * the subagent id (`--session-id`/`--session`), in the subagent's own directory. Pure, so the
- * resume contract a reopen depends on is testable without a session. */
+ * the subagent id (`--session-id`/`--session`), or for agy its directory's latest conversation
+ * (`--continue`), in the subagent's own directory. Pure, so the resume contract a reopen depends on
+ * is testable without a session. */
 export const subagentLaunch = (
   changeDirPath: string,
   record: SubagentRecord,
+  prompt?: string,
 ): { readonly cwd: string; readonly command: string[] } => {
+  const cwd = instanceDir(changeDirPath, record.id);
   const launch = launchOf({
     harness: record.harness,
     sessionId: record.id,
     label: record.label,
+    cwd,
     ...(record.model === undefined ? {} : { model: record.model }),
     ...(record.effort === undefined ? {} : { effort: record.effort }),
+    ...(prompt === undefined ? {} : { prompt }),
   });
-  return { cwd: instanceDir(changeDirPath, record.id), command: [launch.command, ...launch.args] };
+  return { cwd, command: [launch.command, ...launch.args] };
 };
+
+/** The message a subagent whose turns are typed (agy) starts on: its next inbound message, claimed
+ * as `corvi subagent next` would, for the launch to pass on its command line. A message typed into
+ * a program that has only just started can be lost, so the first one is never typed. Nothing for
+ * any other harness, whose relay asks for its messages itself. */
+export const launchPrompt = (
+  changeDirPath: string,
+  record: SubagentRecord,
+): Effect.Effect<{ readonly number: number; readonly body: string } | undefined, BadRequestError> =>
+  turnsTypedIntoPane(record.harness)
+    ? claimInbound(changeDirPath, record.id, now(), undefined, LAUNCHING).pipe(
+        Effect.map((claimed) =>
+          claimed.status === "message"
+            ? { number: claimed.message.number, body: claimed.message.body }
+            : undefined,
+        ),
+        Effect.mapError((error) => new BadRequestError({ message: error.message })),
+      )
+    : Effect.succeed(undefined);
 
 /** The launcher a real subagent gets: its own host session, running the program in the harness
  * profile pinned to the subagent. Reopening the same id runs the same argv in the same directory,
@@ -265,10 +292,12 @@ export const subagentLaunch = (
 const startWindow: SubagentLauncher = (change, record) =>
   Effect.gen(function* () {
     const changeDirPath = changeDir(change);
-    const { cwd, command } = subagentLaunch(changeDirPath, record);
     // The subagent's own generated environment (its harness profile plus the profile's overlay);
     // a warning is printed before pi starts, so the pane does not look broken without a reason.
+    // Resolved before the message to start on is claimed: a refusal here claims nothing.
     const harness = yield* subagentHarnessProfileLaunch(change, record);
+    const prompt = yield* launchPrompt(changeDirPath, record);
+    const { cwd, command } = subagentLaunch(changeDirPath, record, prompt?.body);
     const window = yield* newSubagentWindow(change.id, {
       changeDir: changeDirPath,
       cwd,
@@ -277,14 +306,35 @@ const startWindow: SubagentLauncher = (change, record) =>
       command: withWarningsLine(command, harness.warningsLine),
       env: harness.env,
       harness: harness.key,
-    }).pipe(Effect.mapError((failure) => new BadRequestError({ message: failure.message })));
+    }).pipe(
+      Effect.mapError((failure) => new BadRequestError({ message: failure.message })),
+      // No window, no turn: hand the claimed message back, so the next start begins on it.
+      Effect.tapError(() =>
+        prompt === undefined
+          ? Effect.void
+          : releaseClaim(changeDirPath, record.id, prompt.number, now()).pipe(
+              Effect.asVoid,
+              Effect.catch((error) =>
+                Effect.sync(() => console.error(`could not release subagent ${record.id}'s claim:`, error)),
+              ),
+            ),
+      ),
+    );
     return window;
   });
 
 export const opened = (change: Change, id: string, window: string): Effect.Effect<void, BadRequestError> =>
   mutateRecord(changeDir(change), id, (record) => ({
     write: true,
-    record: { ...record, window, log: [...record.log, { kind: "opened", at: now() }] },
+    record: {
+      ...record,
+      window,
+      // A claim made for this launch now has its window.
+      ...(record.inFlight !== undefined && record.inFlightWindow === LAUNCHING
+        ? { inFlightWindow: window }
+        : {}),
+      log: [...record.log, { kind: "opened", at: now() }],
+    },
     result: undefined,
   })).pipe(Effect.mapError((error) => new BadRequestError({ message: error.message })));
 
@@ -334,6 +384,11 @@ export const createSubagent = (
       return yield* new BadRequestError({ message: subagentHarness.failure });
     }
     const harness = subagentHarness.success;
+    // agy takes its effort only from the command line, so its harness profile's effort is pinned
+    // like the model; pi's reaches it through the generated environment.
+    const effort =
+      profile.profile.effort ??
+      (harness === "antigravity" ? resolvedHarnessProfile.fields.effort : undefined);
     const from = input.from ?? "orchestrator";
     const dir = changeDir(change);
     return yield* withCreateLock(
@@ -360,7 +415,7 @@ export const createSubagent = (
           ...((profile.profile.model ?? resolvedHarnessProfile.fields.model) === undefined
             ? {}
             : { model: profile.profile.model ?? resolvedHarnessProfile.fields.model }),
-          ...(profile.profile.effort === undefined ? {} : { effort: profile.profile.effort }),
+          ...(effort === undefined ? {} : { effort }),
           createdBy: from,
           createdAt: now(),
           ...(key === undefined ? {} : { createdKey: key }),

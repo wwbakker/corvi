@@ -128,6 +128,10 @@
         "react-dom": "^19.3.1",
       },
     },
+    "integrations/antigravity": {
+      "name": "@corvi/antigravity",
+      "version": "0.0.0",
+    },
     "integrations/azure-devops": {
       "name": "@corvi/azure-devops",
       "version": "0.0.0",
@@ -381,6 +385,8 @@
     "@corvi/actions": ["@corvi/actions@workspace:packages/actions"],
 
     "@corvi/agents": ["@corvi/agents@workspace:packages/agents"],
+
+    "@corvi/antigravity": ["@corvi/antigravity@workspace:integrations/antigravity"],
 
     "@corvi/azure-devops": ["@corvi/azure-devops@workspace:integrations/azure-devops"],
 

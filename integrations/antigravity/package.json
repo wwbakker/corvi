@@ -1,0 +1,10 @@
+{
+  "name": "@corvi/antigravity",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./agent-state": "./src/agent-state.ts",
+    "./node/state": "./src/node/state.ts"
+  }
+}

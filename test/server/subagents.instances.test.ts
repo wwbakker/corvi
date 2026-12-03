@@ -6,11 +6,12 @@ import { beforeAll, afterAll, expect, test } from "bun:test";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { join } from "node:path";
-import { Effect } from "effect";
+import { Effect, Exit, Scope } from "effect";
 
 import {
   closeSubagent,
   createSubagent,
+  launchPrompt,
   listSubagents,
   openSubagent,
   subagentLaunch,
@@ -25,21 +26,30 @@ import {
 } from "../../apps/server/src/subagents/server/turns.ts";
 import { closeHostClient, hostClient } from "../../apps/server/src/terminals/server/host.ts";
 import { liveSubagents, newSubagentWindow } from "../../apps/server/src/terminals/server/index.ts";
-import { setStatus } from "../../apps/server/src/terminals/server/status.ts";
+import { applyStatus, setStatus } from "../../apps/server/src/terminals/server/status.ts";
 import { listWindowsAsync } from "../../apps/server/src/terminals/server/window-reads.ts";
 import { newWindowAsync } from "../../apps/server/src/terminals/server/windows.ts";
 import {
   createInstance,
+  claimInbound,
   readInstance,
   instanceDir,
   appendMessageAndPatch,
+  releaseClaim,
   writeRecord,
 } from "@corvi/agents/node";
 import { pendingInbound, type SubagentRecord } from "@corvi/agents/instance";
+import { typedTurn } from "@corvi/agents/harness";
 import { BadRequestError } from "@corvi/contracts/errors";
 import { waiterCount } from "../../apps/server/src/subagents/server/waiters.ts";
+import {
+  claimIsStale,
+  LAUNCHING,
+  startingFor,
+  watchWaitingSubagents,
+} from "../../apps/server/src/subagents/server/typed.ts";
 import { AWAIT_INSTRUCTIONS } from "../../apps/server/src/subagents/server/prompt.ts";
-import { changeDir } from "../../apps/server/src/change/server/index.ts";
+import { changeDir, writeChange } from "../../apps/server/src/change/server/index.ts";
 import type { Change } from "@corvi/changes/record";
 import { testTempDir, waitFor } from "../helpers.ts";
 import { configPath } from "../../apps/server/src/workspace/server/index.ts";
@@ -1013,3 +1023,235 @@ test("await times out, never ready, while a claimed turn's reporter is still wai
     );
   }
 }, 30_000);
+
+/** A launcher whose pane records every byte typed into it: a raw, unechoed `cat` into `file`, so
+ * Ctrl+U and the bracketed paste arrive as bytes rather than as line editing. It starts the way the
+ * real launcher does — claiming the message to start on (`launchPrompt`) — and writes that to
+ * `file.prompt`, and `file.ready` once the terminal is raw. */
+const typingRecorder =
+  (file: string): SubagentLauncher =>
+  (own, record) =>
+    Effect.gen(function* () {
+      const prompt = yield* launchPrompt(changeDir(own), record);
+      yield* Effect.promise(() => writeFile(`${file}.prompt`, prompt?.body ?? ""));
+      return yield* newSubagentWindow(own.id, {
+        changeDir: changeDir(own),
+        cwd: instanceDir(changeDir(own), record.id),
+        subagentId: record.id,
+        label: record.label,
+        command: ["sh", "-c", `stty raw -echo; : > '${file}.ready'; exec cat > '${file}'`],
+      }).pipe(Effect.mapError((failure) => new BadRequestError({ message: failure.message })));
+    });
+
+test("an antigravity subagent starts on its first message and has the rest typed in, one settled turn at a time", async () => {
+  const own = await isolatedChange();
+  const created = await run(
+    createSubagent(own, { profile: "builtin:reviewer", prompt: "Review it" }, fakeLauncher),
+  );
+  const record = (await run(readInstance(changeDir(own), created.id)))!;
+  await run(writeRecord(changeDir(own), { ...record, harness: "antigravity" }));
+  const first = record.messages[0]!.body;
+  const typed = join(tmp, `${created.id}.typed`);
+  const typedText = async (): Promise<string> =>
+    Bun.file(typed)
+      .text()
+      .catch(() => "");
+
+  // Open: the launch claims the first message for agy's command line; nothing is typed.
+  await run(openSubagent(own, created.id, typingRecorder(typed)));
+  expect(await Bun.file(`${typed}.prompt`).text()).toBe(first);
+  expect((await run(readInstance(changeDir(own), created.id)))!.inFlight).toBe(1);
+  await waitFor("the recording pane to be raw", () => Bun.file(`${typed}.ready`).exists());
+
+  // While its reporter says working, a new message waits for the turn to settle.
+  const entry = (await Effect.runPromise(liveSubagents(own.id))).get(created.id)!;
+  const session = (await (await hostClient()).list()).find((candidate) => candidate.id === entry.window)!;
+  setStatus(entry.window, session.incarnation, {
+    state: "working",
+    name: "antigravity",
+    at: new Date().toISOString(),
+  });
+  await run(sendToSubagent(own, created.id, "Now the tests.\nAll of them.", "orchestrator"));
+  await Bun.sleep(500);
+  expect(await typedText()).toBe("");
+
+  // agy's Stop hook relays the settled turn (no message number: agy does not know it), and that
+  // lets the next message in — even before the reporter's waiting has landed.
+  await run(recordTurn(own, created.id, { text: "Reviewed.", key: "agy-c-1-4" }));
+  const second = typedTurn("Now the tests.\nAll of them.");
+  await waitFor(
+    "the second message typed",
+    async () => (await typedText()) === `${second.paste}${second.submit}`,
+  );
+  const after = (await run(readInstance(changeDir(own), created.id)))!;
+  expect(after.messages.map((message) => [message.role, message.body])).toEqual([
+    ["orchestrator", first],
+    ["orchestrator", "Now the tests.\nAll of them."],
+    ["subagent", "Reviewed."],
+  ]);
+  expect(after.inFlight).toBe(2);
+  // The reply answers the message that was in flight, so `await --turn 1` and `result --turn 1`
+  // find it, though the hook named no message.
+  expect((await run(resultOfSubagent(own, created.id, 1)))?.body).toBe("Reviewed.");
+
+  await closeAndWait(own, created.id);
+}, 30_000);
+
+test("a typed message to a subagent that has not reported waits until its window is past starting", () => {
+  const opened = "2026-12-02T10:00:00.000Z";
+  const at = Date.parse(opened);
+  expect(startingFor(opened, at + 500)).toBe(1_500);
+  expect(startingFor(opened, at + 5_000)).toBe(0);
+  expect(startingFor(undefined, at)).toBe(0);
+});
+
+/** An agy subagent opened through the recording launcher, its first message claimed for the launch
+ * and its pane raw. */
+const typedSubagent = async (): Promise<{
+  readonly own: Change;
+  readonly id: string;
+  readonly typed: string;
+  readonly typedText: () => Promise<string>;
+}> => {
+  const own = await isolatedChange();
+  // On disk, as a real change is: a reporter's `waiting` finds the change by its id.
+  await Effect.runPromise(writeChange(own));
+  const created = await run(
+    createSubagent(own, { profile: "builtin:reviewer", prompt: "Review it" }, fakeLauncher),
+  );
+  const record = (await run(readInstance(changeDir(own), created.id)))!;
+  await run(writeRecord(changeDir(own), { ...record, harness: "antigravity" }));
+  const typed = join(tmp, `${created.id}.typed`);
+  await run(openSubagent(own, created.id, typingRecorder(typed)));
+  await waitFor("the recording pane to be raw", () => Bun.file(`${typed}.ready`).exists());
+  return {
+    own,
+    id: created.id,
+    typed,
+    typedText: () =>
+      Bun.file(typed)
+        .text()
+        .catch(() => ""),
+  };
+};
+
+const sessionOf = async (
+  own: Change,
+  id: string,
+): Promise<{ readonly window: string; readonly incarnation: number }> => {
+  const entry = (await Effect.runPromise(liveSubagents(own.id))).get(id)!;
+  const session = (await (await hostClient()).list()).find((candidate) => candidate.id === entry.window)!;
+  return { window: entry.window, incarnation: session.incarnation };
+};
+
+test("a message held back by the reporter's lag after a settle goes in when the reporter says waiting", async () => {
+  // The app's watcher, for this test's length, as the server's scope holds it.
+  const watching = await Effect.runPromise(Scope.make());
+  await Effect.runPromise(Scope.provide(watching)(watchWaitingSubagents));
+  try {
+    await heldBackThenDelivered();
+  } finally {
+    await Effect.runPromise(Scope.close(watching, Exit.void));
+  }
+}, 30_000);
+
+const heldBackThenDelivered = async (): Promise<void> => {
+  const { own, id, typedText } = await typedSubagent();
+  expect((await run(readInstance(changeDir(own), id)))!.inFlightWindow).toBeDefined();
+  // The launch's turn settles; nothing is pending yet, and the claim's window goes with it.
+  await run(recordTurn(own, id, { text: "One.", key: "agy-c-1-2" }));
+  expect((await run(resultOfSubagent(own, id, 1)))?.body).toBe("One.");
+  expect((await run(readInstance(changeDir(own), id)))!.inFlightWindow).toBeUndefined();
+  // The reporter's last heartbeat lands after the settle: the window reads working again.
+  const { window, incarnation } = await sessionOf(own, id);
+  setStatus(window, incarnation, { state: "working", name: "antigravity", at: new Date().toISOString() });
+  const sent = await run(sendToSubagent(own, id, "Two.", "orchestrator"));
+  await Bun.sleep(400);
+  expect(await typedText()).toBe("");
+  // Its `waiting` lets the message in.
+  await applyStatus({ sessionId: window, incarnation, status: "waiting", name: "antigravity" });
+  const two = typedTurn("Two.");
+  await waitFor(
+    "the held-back message typed",
+    async () => (await typedText()) === `${two.paste}${two.submit}`,
+  );
+  expect((await run(readInstance(changeDir(own), id)))!.inFlight).toBe(sent.number);
+
+  // A relay replayed with the first turn's key changes nothing: no reply, no settle, no typing.
+  await run(recordTurn(own, id, { text: "One.", key: "agy-c-1-2" }));
+  await Bun.sleep(300);
+  const after = (await run(readInstance(changeDir(own), id)))!;
+  expect(after.messages.filter((message) => message.role === "subagent")).toHaveLength(1);
+  expect(after.inFlight).toBe(sent.number);
+  expect(await typedText()).toBe(`${two.paste}${two.submit}`);
+  await closeAndWait(own, id);
+};
+
+test("a turn whose window is gone is taken over by the next message (Continue), typed once the new window is up", async () => {
+  const { own, id } = await typedSubagent();
+  const launched = (await run(readInstance(changeDir(own), id)))!;
+  expect(launched.inFlight).toBe(1);
+  await closeAndWait(own, id);
+  expect((await run(readInstance(changeDir(own), id)))!.inFlight).toBe(1);
+
+  // Reopened: the interrupted turn is not redelivered, and nothing would ever settle it.
+  const typed = join(tmp, `${id}.reopened`);
+  await run(openSubagent(own, id, typingRecorder(typed)));
+  await waitFor("the reopened pane to be raw", () => Bun.file(`${typed}.ready`).exists());
+  expect(await Bun.file(`${typed}.prompt`).text()).toBe("");
+  const sent = await run(sendToSubagent(own, id, "Continue.", "user"));
+  const next = typedTurn("Continue.");
+  await waitFor(
+    "the continuing message typed",
+    async () =>
+      (await Bun.file(typed)
+        .text()
+        .catch(() => "")) === `${next.paste}${next.submit}`,
+  );
+  const record = (await run(readInstance(changeDir(own), id)))!;
+  expect(record.inFlight).toBe(sent.number);
+  expect(record.log.some((entry) => entry.kind === "continued")).toBe(true);
+  await closeAndWait(own, id);
+}, 30_000);
+
+test("an agy subagent pins its harness profile's effort: agy takes it only on its command line", async () => {
+  const base = dirname(configPath());
+  await mkdir(join(base, "harnesses"), { recursive: true });
+  await mkdir(join(base, "subagents"), { recursive: true });
+  await writeFile(
+    join(base, "harnesses", "agy-env.md"),
+    "---\nlabel: agy environment\nbasedOnHarnessProfile: antigravity\neffort: xhigh\n---\n",
+  );
+  await writeFile(
+    join(base, "subagents", "agy-profile.md"),
+    "---\nlabel: agy profile\nbasedOnHarnessProfile: agy-env\n---\nDo it.\n",
+  );
+  const created = await run(createSubagent(change, { profile: "global:agy-profile" }, fakeLauncher));
+  expect(created.harness).toBe("antigravity");
+  expect(created.effort).toBe("xhigh");
+});
+
+test("a claim that never reached the harness is released: its message is pending again", async () => {
+  const own = await isolatedChange();
+  const created = await run(createSubagent(own, { profile: "builtin:reviewer", prompt: "Go" }, fakeLauncher));
+  const dir = changeDir(own);
+  const claimed = await run(claimInbound(dir, created.id, new Date().toISOString(), undefined, "w-1"));
+  expect(claimed.status).toBe("message");
+  expect((await run(readInstance(dir, created.id)))!.inFlightWindow).toBe("w-1");
+  // Only the claim named is released.
+  expect(await run(releaseClaim(dir, created.id, 7, new Date().toISOString()))).toBe(false);
+  expect(await run(releaseClaim(dir, created.id, 1, new Date().toISOString()))).toBe(true);
+  const record = (await run(readInstance(dir, created.id)))!;
+  expect(record.inFlight).toBeUndefined();
+  expect(record.inFlightWindow).toBeUndefined();
+  expect(pendingInbound(record)?.number).toBe(1);
+});
+
+test("a typed turn is stale only once its window is gone, never while it is launching", () => {
+  const live = { window: "w-2", windowId: "w-2" };
+  expect(claimIsStale({ inFlight: 3, inFlightWindow: "w-1" }, live)).toBe(true);
+  expect(claimIsStale({ inFlight: 3, inFlightWindow: "w-2" }, live)).toBe(false);
+  expect(claimIsStale({ inFlight: 3, inFlightWindow: "w-1" }, undefined)).toBe(true);
+  expect(claimIsStale({ inFlight: 3, inFlightWindow: LAUNCHING }, undefined)).toBe(false);
+  expect(claimIsStale({ inFlightWindow: "w-1" }, live)).toBe(false);
+});

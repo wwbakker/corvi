@@ -31,7 +31,7 @@ export {
 } from "./harnessProfileFields.ts";
 
 /** The harness-profile ids Corvi ships, and the only chain ends a profile may reach. */
-export const BUILTIN_HARNESS_PROFILE_IDS = ["pi", "pi-bare", "opencode", "claude"] as const;
+export const BUILTIN_HARNESS_PROFILE_IDS = ["pi", "pi-bare", "opencode", "claude", "antigravity"] as const;
 
 /** One parsed harness-profile file. */
 export type HarnessProfile = HarnessProfileFileFields & {

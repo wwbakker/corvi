@@ -23,7 +23,7 @@ test("every shipped harness is a valid harness profile file, and every chain end
   const names = readdirSync(builtinHarnessProfilesDir())
     .filter((name) => name.endsWith(".md"))
     .sort();
-  expect(names).toEqual(["claude.md", "opencode.md", "pi-bare.md", "pi.md"]);
+  expect(names).toEqual(["antigravity.md", "claude.md", "opencode.md", "pi-bare.md", "pi.md"]);
   const ids = names.map((name) => name.slice(0, -3));
   expect([...ids].sort()).toEqual([...BUILTIN_HARNESS_PROFILE_IDS].sort());
   for (const name of names) {
@@ -49,6 +49,11 @@ test("every shipped harness is a valid harness profile file, and every chain end
   );
   expect(Result.isSuccess(claude)).toBe(true);
   if (Result.isSuccess(claude)) expect(claude.success.harness).toBe("claude");
+  const antigravity = parseHarnessProfileFile(
+    readFileSync(join(builtinHarnessProfilesDir(), "antigravity.md"), "utf8"),
+  );
+  expect(Result.isSuccess(antigravity)).toBe(true);
+  if (Result.isSuccess(antigravity)) expect(antigravity.success.harness).toBe("antigravity");
 });
 
 test("a harness profile file parses the whole vocabulary, and the body is notes", () => {

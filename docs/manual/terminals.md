@@ -110,9 +110,9 @@ waits for its orchestrator), who it is, what the session is called, and the firs
 last answer. Corvi uses that instead of the process name — `node` says nothing, and an idle agent
 is not counted as active work just because its process still exists.
 
-The facts are the reporter protocol. A reporter is a small plugin inside the agent; the three
-included ones are `integrations/pi`, `integrations/opencode` and `integrations/claude` (Claude
-Code). The reporter publishes through
+The facts are the reporter protocol. A reporter is a small plugin inside the agent; the four
+included ones are `integrations/pi`, `integrations/opencode`, `integrations/claude` (Claude
+Code) and `integrations/antigravity` (the Antigravity CLI, `agy`). The reporter publishes through
 the Corvi CLI (`corvi status working --name pi --session-name … --message …`), which posts to the
 server; identity is the pty environment the terminal host seeds (`CORVI_SESSION_ID`), so any
 Corvi session — an interactive shell, an action run, a subagent — reports the same way. A program
@@ -123,7 +123,7 @@ not a pane; a crashed agent's status is cleared when its host session ends.
 | Fact | Values | Meaning |
 | --- | --- | --- |
 | status | `working` \| `waiting` | working: a run is in flight or retrying. waiting: settled and idle — it wants you, unless it is a subagent, which wants its orchestrator (see [Attention notifications](#attention-notifications)). |
-| name | `pi` \| `opencode` \| `claude` | which agent reports from this session. |
+| name | `pi` \| `opencode` \| `claude` \| `antigravity` | which agent reports from this session. |
 | session name | free text | the session's own name, once the agent has one. |
 | message | free text | the first sentence (at most 180 characters) of the last answer. |
 
@@ -152,7 +152,15 @@ as one starts. A permission prompt or a question is waiting with its own text �
 on you and nothing is happening, so **Power down when done** may go ahead. Once you answer, the
 turn is working again: a finished (or failed) tool call or an answered question says so, and an
 approved command says so as soon as it starts — no hook fires on approval, so Corvi notices the
-command as a new process under `claude`. For all three, an error that wants the user reads as
+command as a new process under `claude`. For agy, every model call is working (agy runs a hook
+before each one, including when the session wakes on its own after background work), and a stop
+is waiting with its answer's first sentence — unless background work it started is still running,
+which keeps it working until a stop leaves nothing in flight; an interrupted turn (Esc) stops too,
+so it reads waiting. agy runs no hook for a permission prompt, so a turn blocked on one keeps
+reading working: the side that makes **Power down when done** wait longer. agy's own subagents (a
+research or `invoke_subagent` child) run hooks too; their events are ignored, since a child that
+settles says nothing about the session's turn. Its session name is the first sentence of the
+conversation's first request. For all of them, an error that wants the user reads as
 `waiting`, and every option is cleared when the agent's session ends. Claude Code's session name
 is its title — the one you gave it with `/rename`, else the one it generates — read from its
 transcript when a turn settles.
@@ -175,15 +183,23 @@ variable is kept after Corvi's. The plugin's hooks need Node (22.6 or later, wit
 or Bun on `PATH`, the same runtime the `corvi` CLI uses. `claude plugin list` in a pane shows it as
 `corvi@inline`.
 
-The reporters for pi and opencode are installed into those agents with:
+agy has hooks too, and its reporter works the same way (`~/.local/state/corvi/antigravity-reporter/`,
+one reporter per running `agy`, which publishes `clear` when it ends — agy has no hook for its own
+exit). agy loads plugins only from its own folder and cannot be given one per session, so its
+plugin (`integrations/antigravity/plugin`) is installed once, as a link `~/.gemini/config/plugins/corvi`;
+its hooks do nothing outside a Corvi terminal. Its hooks need Node or Bun on `PATH` like Claude
+Code's. `agy plugin list` shows it as `corvi`.
+
+The reporters for pi, opencode and agy are installed into those agents with:
 
 ```sh
-bun run extension:install:pi         # retires an older global pi install (no longer needed)
-bun run extension:install:opencode   # or: bun run extension:uninstall:opencode
+bun run extension:install:pi            # retires an older global pi install (no longer needed)
+bun run extension:install:opencode      # or: bun run extension:uninstall:opencode
+bun run extension:install:antigravity   # or: bun run extension:uninstall:antigravity
 ```
 
 These commands install Corvi's adapters into the agents; they do not install third-party code into
-Corvi. Each install points at `integrations/<agent>/src` — its entry `index.ts` composing the
+Corvi. pi's and opencode's installs point at `integrations/<agent>/src` — its entry `index.ts` composing the
 reporter (`agent-state.ts`) and the subagent relay (`turns.ts`), and for pi the registration of
 Corvi's tools (`mcp.ts`, the `corvi mcp` server; see [agent tools](install.md#agent-tools)) — in the
 shape that agent's loader resolves. pi's extension is no longer installed globally: every Corvi pane gets a generated agent
@@ -192,8 +208,10 @@ directory (see [harness profiles](configuration.md#harnesses-and-harness-profile
 follows the link to the entry and finds its modules at the real file, so its install is the one
 link `~/.config/opencode/plugin/corvi.ts`. Older shapes are removed on install. Installing from another
 checkout repoints the links, so do not run it as an incidental test. A real file at the
-destination is left alone. pi picks a changed extension up with `/reload` or a new session;
-opencode takes a restart.
+destination is left alone. agy's install is the one link `~/.gemini/config/plugins/corvi` to the
+plugin folder `integrations/antigravity/plugin`, and the `plugins` folder is made if it is not there yet.
+pi picks a changed extension up with `/reload` or a new session; opencode takes a restart, and agy
+a new session.
 
 An extension's own errors — a failed `corvi` command, a report that could not be published — are
 Corvi's problem, not the agent's conversation, so they go to the app's log
@@ -312,7 +330,7 @@ rules](../guides/testing.md#resource-safety) when diagnosing test leftovers.
 
 The `+` tab (and its leader key) opens one dialog for every new terminal. `1` or `Enter` starts a
 **Shell** with the change's user harness profile in its environment; `2` or `↓` then `Enter`
-starts the program directly — Pi or opencode — in a new window named after the harness profile. The
+starts the program directly — pi, opencode, Claude Code or agy — in a new window named after the harness profile. The
 dialog remembers the last
 directory and profile you chose. The directory list always offers the **current pane's** directory
 (the default), the **change root**, and each checkout as distinct choices; the profile list names
