@@ -313,6 +313,12 @@ export const definitionOfWorkflow = (workflow: ChangeWorkflow): WorkflowDefiniti
   edges: workflow.edges,
 });
 
+/** A workflow step file's text: what "save to catalogue" writes for one step of a workflow. */
+export const serializeWorkflowStepFile = (step: WorkflowStepTemplate): string => {
+  const body = step.instructions.trim();
+  return `---\n${toYaml({ label: step.label, kind: step.kind, ...(step.halt ? { halt: true } : {}) })}---\n${body === "" ? "" : `${body}\n`}`;
+};
+
 /** Parse a workflow step file: Markdown with `label`, `kind` and `halt` in the frontmatter and
  * the instructions as the body. Unknown keys are tolerated, like action files. */
 export const parseWorkflowStepFile = (

@@ -31,6 +31,7 @@ import {
   parseChangeWorkflow,
   serializeChangeWorkflow,
   serializeWorkflowDefinition,
+  serializeWorkflowStepFile,
   WORKFLOW_FILE,
   type ChangeWorkflow,
 } from "@corvi/change-workflow/model";
@@ -50,7 +51,7 @@ import { fileRootsFor, workspaceFileRoots } from "../../capabilities/fileRoots.t
 import { textRevision } from "../../capabilities/files.ts";
 import { factsFor, readSidecar, writeSidecar } from "../../change/server/index.ts";
 import { settingsOf, workspaceOf } from "../../workspace/server/index.ts";
-import { writeTemplateText } from "./files.ts";
+import { workflowStepFiles, workflowTemplateFiles, writeWorkflowFile } from "./files.ts";
 
 /** One writer at a time, across every change: a workflow edit is a small file write. */
 const lock = Semaphore.makeUnsafe(1);
@@ -305,16 +306,27 @@ export const attachOnCreate = (
     return attached._tag === "Failure" ? attached.failure.message : undefined;
   });
 
-/** Save a change's workflow as a template, in the scope asked for. The key names the file
- * written, which a more specific scope may shadow in the library. */
+/** Save a change's workflow as a template — or one of its steps as a workflow step — in the scope
+ * asked for. The key names the file written, which a more specific scope may shadow in the
+ * library. */
 export const saveAsTemplate = (
   change: Change,
   request: WorkflowSaveAsRequestDto,
 ): Effect.Effect<WorkflowSavedDto, BadRequestError> =>
   Effect.gen(function* () {
     const workflow = yield* existing(change);
-    const text = serializeWorkflowDefinition(definitionOfWorkflow(workflow));
-    yield* writeTemplateText(change, request, text);
+    if (request.step === undefined) {
+      const text = serializeWorkflowDefinition(definitionOfWorkflow(workflow));
+      yield* writeWorkflowFile(workflowTemplateFiles, change, request, text);
+    } else {
+      const step = stepOf(workflow, request.step);
+      if (step === undefined) {
+        return yield* Effect.fail(new BadRequestError({ message: `no step "${request.step}"` }));
+      }
+      const { label, kind, halt, instructions } = step;
+      const text = serializeWorkflowStepFile({ label, kind, halt, instructions });
+      yield* writeWorkflowFile(workflowStepFiles, change, request, text);
+    }
     const key =
       request.scope === "global"
         ? keyOf("global", undefined, request.id)

@@ -518,3 +518,77 @@ export function HaltIcon({ title }: { title: string }): JSX.Element {
     </svg>
   );
 }
+
+const strokeIcon = (title: string, children: JSX.Element): JSX.Element => (
+  <svg
+    {...size}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.6"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    role="img"
+    aria-label={title}
+  >
+    <title>{title}</title>
+    {children}
+  </svg>
+);
+
+/** Delete: a bin. */
+export function TrashIcon({ title }: { title: string }): JSX.Element {
+  return strokeIcon(
+    title,
+    <>
+      <path d="M2.5 4.5h11" />
+      <path d="M6 4.5v-2h4v2" />
+      <path d="M4 4.5l.8 9h6.4l.8-9" />
+      <path d="M6.8 7v4.5M9.2 7v4.5" />
+    </>,
+  );
+}
+
+/** Save: a floppy disk. */
+export function SaveIcon({ title }: { title: string }): JSX.Element {
+  return strokeIcon(
+    title,
+    <>
+      <path d="M2.5 2.5h8.5l2.5 2.5v8.5h-11z" />
+      <path d="M5 2.5v3.5h5v-3.5" />
+      <path d="M5 13.5v-4h6v4" />
+    </>,
+  );
+}
+
+/** Open (from a catalogue): an open folder. */
+export function OpenIcon({ title }: { title: string }): JSX.Element {
+  return strokeIcon(
+    title,
+    <>
+      <path d="M2 12.5v-9h4l1.5 1.5h5.5v2" />
+      <path d="M2 12.5l2-5.5h10.5l-2 5.5z" />
+    </>,
+  );
+}
+
+/** Enabled: a switch, on. */
+export function ToggleOnIcon({ title }: { title: string }): JSX.Element {
+  return strokeIcon(
+    title,
+    <>
+      <rect x="1.5" y="4.5" width="13" height="7" rx="3.5" />
+      <circle cx="11" cy="8" r="1.8" fill="currentColor" />
+    </>,
+  );
+}
+
+/** Disabled: a switch, off. */
+export function ToggleOffIcon({ title }: { title: string }): JSX.Element {
+  return strokeIcon(
+    title,
+    <>
+      <rect x="1.5" y="4.5" width="13" height="7" rx="3.5" />
+      <circle cx="5" cy="8" r="1.8" />
+    </>,
+  );
+}

@@ -6,6 +6,7 @@ import {
   parseWorkflowDefinition,
   parseWorkflowStepFile,
   serializeChangeWorkflow,
+  serializeWorkflowStepFile,
   type ChangeWorkflow,
   type WorkflowDefinition,
 } from "../src/model.ts";
@@ -292,14 +293,15 @@ test("the shipped templates and steps all parse and validate", async () => {
   expect(discovery.skipped).toEqual([]);
   expect(discovery.templates.map((one) => one.id)).toEqual(["feature"]);
   expect(discovery.steps.map((one) => one.id).sort()).toEqual([
+    "agent-review",
     "commit-pr-checks",
     "human-review",
     "implement",
+    "new",
     "plan",
-    "review",
   ]);
   const feature = discovery.templates[0]!.definition;
-  expect(feature.steps.map((step) => step.label)).toEqual(["Plan", "Implement", "Review"]);
+  expect(feature.steps.map((step) => step.label)).toEqual(["Plan", "Implement", "Agent review"]);
   expect(feature.steps.every((step) => !step.halt)).toBe(true);
   expect(validateDefinition(feature)).toEqual({ errors: [], warnings: [] });
 });
@@ -414,4 +416,24 @@ test("a file without `active` is on, and a malformed one is named", () => {
   expect(Result.isSuccess(read) && read.success.active).toBe(true);
   const bad = parseChangeWorkflow(`${serializeChangeWorkflow(started())}active: sometimes\n`);
   expect(Result.isFailure(bad) && bad.failure.reasons).toContain("active: true or false");
+});
+
+test("a step saved to the catalogue reads back as the same workflow step", () => {
+  const step = {
+    label: "Review: deep",
+    kind: "user",
+    halt: true,
+    instructions: "Look hard.\n\nThen decide.",
+  } as const;
+  const read = parseWorkflowStepFile(serializeWorkflowStepFile(step));
+  expect(Result.isSuccess(read) && read.success).toEqual(step);
+  const empty = parseWorkflowStepFile(
+    serializeWorkflowStepFile({ label: "New", kind: "agent", halt: false, instructions: "" }),
+  );
+  expect(Result.isSuccess(empty) && empty.success).toEqual({
+    label: "New",
+    kind: "agent",
+    halt: false,
+    instructions: "",
+  });
 });

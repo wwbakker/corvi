@@ -396,10 +396,15 @@ export const workflowSaveAs = operation({
   name: "workflow.saveAs",
   cliPath: ["workflow", "save-as"],
   audience: { agent: "workflow" },
-  summary: "save this workflow's graph as a workflow template",
+  summary: "save this workflow's graph as a workflow template, or one of its steps as a workflow step",
   scope: "change",
   parameters: Schema.Struct({
-    id: Schema.NonEmptyString.annotate({ description: "the template's id (its file name without .yaml)" }),
+    id: Schema.NonEmptyString.annotate({
+      description: "the new file's id (its name without .yaml for a template, .md for a step)",
+    }),
+    step: Schema.optionalKey(Schema.String).annotate({
+      description: "save this step as a workflow step, instead of the whole workflow as a template",
+    }),
     scope: Schema.Literals(["global", "workspace", "repository"]).annotate({
       description: "where to save it: global, workspace (the change's own unless named) or repository",
     }),

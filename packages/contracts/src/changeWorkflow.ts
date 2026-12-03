@@ -175,8 +175,11 @@ export const WorkflowAttachRequestSchema = Schema.Struct({
 export type WorkflowAttachRequestDto = typeof WorkflowAttachRequestSchema.Type;
 
 export const WorkflowSaveAsRequestSchema = Schema.Struct({
-  /** The new template's id: its filename without `.yaml`. */
+  /** The new file's id: its filename without `.yaml` (a template) or `.md` (a step). */
   id: Schema.String,
+  /** One step of the workflow to save as a workflow step, in place of the whole graph as a
+   * workflow template. */
+  step: Schema.optionalKey(Schema.String),
   scope: Schema.Literals(["global", "workspace", "repository"]),
   /** The workspace for `workspace`; defaults to the change's own. */
   workspace: Schema.optionalKey(Schema.String),

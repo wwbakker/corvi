@@ -24,7 +24,16 @@ import {
   type Node,
   type NodeProps,
 } from "@xyflow/react";
-import { type DragEvent, type JSX, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type DragEvent,
+  type JSX,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import type {
   WorkflowDefinition,
@@ -34,7 +43,7 @@ import type {
 } from "@corvi/contracts/change-workflow";
 import { STEP_ID } from "@corvi/change-workflow/model";
 import { edgesFrom } from "@corvi/change-workflow/validate";
-import { AgentIcon, HaltIcon, UserIcon } from "../app-root/ui/icons.tsx";
+import { AgentIcon, HaltIcon, TrashIcon, UserIcon } from "../app-root/ui/icons.tsx";
 import {
   END_NODE,
   addStep,
@@ -52,6 +61,14 @@ import {
 
 /** The drag payload a toolbox entry carries: the workflow step's key. */
 const DRAG_TYPE = "application/x-corvi-workflow-step";
+
+/** The built-in empty step: first in the toolbox, as the one to start from. */
+const NEW_STEP = "builtin:new";
+
+/** Typing in a field is not deleting from the graph. */
+const isTextEntry = (target: EventTarget): boolean =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 
 type StepData = {
   readonly step: WorkflowStep;
@@ -146,7 +163,7 @@ function CommitField({
       value={draft}
       disabled={disabled}
       placeholder={placeholder}
-      rows={10}
+      rows={20}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
     />
@@ -166,7 +183,10 @@ function CommitField({
   );
 }
 
-type Selection = { kind: "step"; id: string } | { kind: "edge"; key: string } | null;
+/** What the inspector shows: a step or a connection of the graph, or a toolbox entry — the last
+ * only to read: a workflow step is added by dragging it onto the canvas. */
+type Selection =
+  { kind: "step"; id: string } | { kind: "edge"; key: string } | { kind: "tool"; key: string } | null;
 type Menu =
   { x: number; y: number; kind: "step"; id: string } | { x: number; y: number; kind: "edge"; key: string };
 /** A connection waiting for the outcome names it needs. */
@@ -186,6 +206,8 @@ export type WorkflowCanvasProps = {
    * is waiting at; without one it is an ordinary edit. */
   readonly onHalt?: (step: string, on: boolean) => void;
   readonly onJump?: (step: string) => void;
+  /** Save a step to the workflow steps catalogue; without it the menu does not offer it. */
+  readonly onSaveStep?: (step: string) => void;
   /** Under the inspector: a change's history. */
   readonly aside?: ReactNode;
 };
@@ -208,6 +230,7 @@ function CanvasInner({
   onChange,
   onHalt,
   onJump,
+  onSaveStep,
   aside,
 }: WorkflowCanvasProps): JSX.Element {
   const flow = useReactFlow<CanvasNode, Edge>();
@@ -286,6 +309,36 @@ function CanvasInner({
   // change's workflow is at (the pointer would point at nothing).
   const removable = (id: string): boolean => id !== definition.start && id !== current;
 
+  const unremovable = (id: string): string =>
+    id === current ? "the workflow is at this step: jump elsewhere first" : "the start can't be removed";
+
+  /** Every way of deleting asks first: a step carries instructions someone wrote. */
+  const deleteStep = (id: string): void => {
+    if (!removable(id)) {
+      setRefusal(`"${labelOf(id)}": ${unremovable(id)}`);
+      return;
+    }
+    if (!window.confirm(`Delete the step "${labelOf(id)}"?`)) return;
+    if (onChange(removeStep(definition, id)) !== false) setSelection(null);
+  };
+
+  const deleteEdge = (key: string): void => {
+    const edge = definition.edges.find((one) => edgeKey(one) === key);
+    const name = edge === undefined ? "this connection" : `${labelOf(edge.from)} → ${labelOf(edge.to)}`;
+    if (!window.confirm(`Delete the connection ${name}?`)) return;
+    if (onChange(removeEdge(definition, key)) !== false) setSelection(null);
+  };
+
+  /** Delete (or Backspace) removes what is selected on the graph, as the menus do. */
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (readOnly || (event.key !== "Delete" && event.key !== "Backspace") || isTextEntry(event.target))
+      return;
+    if (selection?.kind === "step") deleteStep(selection.id);
+    else if (selection?.kind === "edge") deleteEdge(selection.key);
+    else return;
+    event.preventDefault();
+  };
+
   const toggleHalt = (id: string): void => {
     const step = stepById(id);
     if (step === undefined) return;
@@ -312,10 +365,8 @@ function CanvasInner({
     startConnection(connection.source, connection.target === END_NODE ? undefined : connection.target);
   };
 
-  const add = (template: WorkflowStepTemplateDto, position?: { x: number; y: number }): void => {
-    const lowest = definition.steps.reduce((max, step) => Math.max(max, step.position.y), -140);
-    const at = position ?? { x: definition.steps[0]?.position.x ?? 0, y: lowest + 140 };
-    const added = addStep(definition, template, at);
+  const add = (template: WorkflowStepTemplateDto, position: { x: number; y: number }): void => {
+    const added = addStep(definition, template, position);
     onChange(added.definition);
     setSelection({ kind: "step", id: added.id });
   };
@@ -329,6 +380,9 @@ function CanvasInner({
   };
 
   const selectedStep = selection?.kind === "step" ? stepById(selection.id) : undefined;
+  const selectedTool =
+    selection?.kind === "tool" ? library.find((one) => one.key === selection.key) : undefined;
+  const tools = [...library].sort((a, b) => Number(b.key === NEW_STEP) - Number(a.key === NEW_STEP));
   const selectedEdge =
     selection?.kind === "edge" ? definition.edges.find((edge) => edgeKey(edge) === selection.key) : undefined;
   const labelOf = (id: string | undefined): string =>
@@ -339,19 +393,19 @@ function CanvasInner({
       {!readOnly && (
         <aside className="workflow-toolbox" aria-label="workflow steps">
           <h4>Workflow steps</h4>
-          <p className="hint">Drag one onto the canvas, or click to add it below the last step.</p>
-          {library.map((template) => (
+          <p className="hint">Drag one onto the canvas to add it; click one to see what it does.</p>
+          {tools.map((template) => (
             <button
               type="button"
               key={template.key}
-              className="workflow-tool"
+              className={`workflow-tool${selection?.kind === "tool" && selection.key === template.key ? " selected" : ""}`}
               draggable
               title={`${template.key}${template.sourceLabel ? ` (${template.sourceLabel})` : ""}`}
               onDragStart={(e) => {
                 e.dataTransfer.setData(DRAG_TYPE, template.key);
                 e.dataTransfer.effectAllowed = "copy";
               }}
-              onClick={() => add(template)}
+              onClick={() => setSelection({ kind: "tool", key: template.key })}
             >
               {template.kind === "user" ? <UserIcon title="user step" /> : <AgentIcon title="agent step" />}
               <span className="label">{template.label}</span>
@@ -362,6 +416,7 @@ function CanvasInner({
       )}
       <div
         className="workflow-canvas"
+        onKeyDown={onKeyDown}
         onDragOver={(e) => {
           if (readOnly) return;
           e.preventDefault();
@@ -444,19 +499,16 @@ function CanvasInner({
                 onJump={onJump && menu.id !== current ? () => onJump(menu.id) : undefined}
                 onStart={() => onChange({ ...definition, start: menu.id })}
                 onDuplicate={() => onChange(duplicateStep(definition, menu.id))}
+                onSave={onSaveStep ? () => onSaveStep(menu.id) : undefined}
                 onEnd={() => startConnection(menu.id, undefined)}
-                onDelete={() => {
-                  onChange(removeStep(definition, menu.id));
-                  setSelection(null);
-                }}
+                onDelete={() => deleteStep(menu.id)}
               />
             ) : (
               <button
                 type="button"
                 className="separated"
                 onClick={() => {
-                  onChange(removeEdge(definition, menu.key));
-                  setSelection(null);
+                  deleteEdge(menu.key);
                   setMenu(null);
                 }}
               >
@@ -481,12 +533,29 @@ function CanvasInner({
               if (renamed) setSelection({ kind: "step", id: renamed.id });
             }}
             onEnd={() => startConnection(selectedStep.id, undefined)}
+            onDelete={() => deleteStep(selectedStep.id)}
+            {...(removable(selectedStep.id) ? {} : { unremovable: unremovable(selectedStep.id) })}
           />
+        ) : selectedTool !== undefined ? (
+          <ToolPreview tool={selectedTool} readOnly={readOnly} />
         ) : selectedEdge !== undefined ? (
           <section>
-            <h4>
-              {labelOf(selectedEdge.from)} → {labelOf(selectedEdge.to)}
-            </h4>
+            <div className="workflow-inspector-title">
+              <h4>
+                {labelOf(selectedEdge.from)} → {labelOf(selectedEdge.to)}
+              </h4>
+              {!readOnly && (
+                <button
+                  type="button"
+                  className="icon"
+                  aria-label="Delete connection"
+                  title="Delete this connection (or press Delete)"
+                  onClick={() => deleteEdge(edgeKey(selectedEdge))}
+                >
+                  <TrashIcon title="Delete connection" />
+                </button>
+              )}
+            </div>
             <label>
               Outcome
               <CommitField
@@ -507,17 +576,6 @@ function CanvasInner({
                 }}
               />
             </label>
-            {!readOnly && (
-              <button
-                type="button"
-                onClick={() => {
-                  onChange(removeEdge(definition, edgeKey(selectedEdge)));
-                  setSelection(null);
-                }}
-              >
-                Delete connection
-              </button>
-            )}
           </section>
         ) : (
           <section>
@@ -543,8 +601,8 @@ function CanvasInner({
               />
             </label>
             <p className="hint">
-              Select a step or a connection to edit it. Drag from a step's bottom handle to another step, or
-              to End, to connect them; right-click a step for more.
+              Select a step or a connection to edit it, and press Delete to remove it. Drag from a step's
+              bottom handle to another step, or to End, to connect them; right-click a step for more.
             </p>
           </section>
         )}
@@ -579,6 +637,7 @@ function StepMenu({
   onJump,
   onStart,
   onDuplicate,
+  onSave,
   onEnd,
   onDelete,
 }: {
@@ -592,6 +651,7 @@ function StepMenu({
   onJump: (() => void) | undefined;
   onStart: () => void;
   onDuplicate: () => void;
+  onSave: (() => void) | undefined;
   onEnd: () => void;
   onDelete: () => void;
 }): JSX.Element | null {
@@ -622,13 +682,21 @@ function StepMenu({
       {!readOnly && !isStart && item("Make this the start", onStart)}
       {!readOnly && item("Connect to End", onEnd)}
       {!readOnly && item("Duplicate", onDuplicate)}
+      {onSave &&
+        item("Save to catalogue…", onSave, {
+          title: "save this step as a workflow step, which every workflow's toolbox offers",
+        })}
       {!readOnly &&
         item("Delete step", onDelete, {
           separated: true,
           disabled: !removable,
           ...(removable
             ? {}
-            : { title: isCurrent ? "the workflow is at this step" : "the start can't be removed" }),
+            : {
+                title: isCurrent
+                  ? "the workflow is at this step: jump elsewhere first"
+                  : "the start can't be removed",
+              }),
         })}
     </>
   );
@@ -642,6 +710,8 @@ function StepInspector({
   onHalt,
   onChange,
   onEnd,
+  onDelete,
+  unremovable,
 }: {
   step: WorkflowStep;
   definition: WorkflowDefinition;
@@ -650,6 +720,9 @@ function StepInspector({
   onHalt: () => void;
   onChange: (next: WorkflowDefinition) => void;
   onEnd: () => void;
+  onDelete: () => void;
+  /** Why the step cannot be deleted, when it cannot. */
+  unremovable?: string;
 }): JSX.Element {
   const [idProblem, setIdProblem] = useState<string | null>(null);
   const edit = (change: (step: WorkflowStep) => WorkflowStep): void =>
@@ -657,7 +730,21 @@ function StepInspector({
   const ways = edgesFrom(definition, step.id);
   return (
     <section>
-      <h4>{step.label}</h4>
+      <div className="workflow-inspector-title">
+        <h4>{step.label}</h4>
+        {!readOnly && (
+          <button
+            type="button"
+            className="icon"
+            aria-label="Delete step"
+            disabled={unremovable !== undefined}
+            title={unremovable ?? "Delete this step (or press Delete)"}
+            onClick={onDelete}
+          >
+            <TrashIcon title="Delete step" />
+          </button>
+        )}
+      </div>
       <label>
         Name
         <CommitField
@@ -735,6 +822,41 @@ function StepInspector({
           Add a way out that ends the workflow
         </button>
       )}
+    </section>
+  );
+}
+
+/** A toolbox entry, read before it is used: what dragging it onto the canvas would add. */
+function ToolPreview({ tool, readOnly }: { tool: WorkflowStepTemplateDto; readOnly: boolean }): JSX.Element {
+  return (
+    <section className="workflow-tool-preview">
+      <h4>{tool.label}</h4>
+      <p className="hint">
+        {tool.key}
+        {tool.sourceLabel ? ` (${tool.sourceLabel})` : ""}
+        {readOnly ? "" : " — drag it onto the canvas to add a copy, then edit the copy."}
+      </p>
+      <label>
+        Who finishes it
+        <select value={tool.kind} disabled>
+          <option value="agent">the agent or the user</option>
+          <option value="user">only the user</option>
+        </select>
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={tool.halt} disabled readOnly />
+        Halt before this step: wait for the user to say continue
+      </label>
+      <label>
+        Instructions
+        <textarea
+          aria-label="workflow step instructions"
+          value={tool.instructions}
+          rows={20}
+          disabled
+          readOnly
+        />
+      </label>
     </section>
   );
 }

@@ -93,13 +93,19 @@ export function DoneDialog({
   );
 }
 
-/** Save a change's workflow (the graph, not where it is) as a workflow template. */
+/** Save into the catalogue: a change's workflow (the graph, not where it is) as a workflow
+ * template, or one step of a graph as a workflow step. */
 export function SaveAsDialog({
+  what = "template",
   initialId,
+  workspace = true,
   onCancel,
   onConfirm,
 }: {
+  what?: "template" | "step";
   initialId: string;
+  /** Whether "this workspace" is a place it can go. */
+  workspace?: boolean;
   onCancel: () => void;
   onConfirm: (id: string, scope: "global" | "workspace") => Promise<string | null>;
 }): JSX.Element {
@@ -118,8 +124,12 @@ export function SaveAsDialog({
       }}
       onClose={onCancel}
     >
-      <h3>Save as a workflow template</h3>
-      <p className="hint">The steps and connections are saved; where this change is in them is not.</p>
+      <h3>{what === "template" ? "Save as a workflow template" : "Save to the workflow steps catalogue"}</h3>
+      <p className="hint">
+        {what === "template"
+          ? "The steps and connections are saved; where this change is in them is not."
+          : "Its name, who finishes it, its halt and its instructions are saved as a workflow step, which every workflow's toolbox then offers."}
+      </p>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -131,7 +141,7 @@ export function SaveAsDialog({
         }}
       >
         <label>
-          Template id
+          {what === "template" ? "Template id" : "Workflow step id"}
           <input autoFocus value={id} onChange={(e) => setId(e.target.value)} />
         </label>
         <label>
@@ -141,7 +151,7 @@ export function SaveAsDialog({
             onChange={(e) => setScope(e.target.value === "workspace" ? "workspace" : "global")}
           >
             <option value="global">everywhere (global)</option>
-            <option value="workspace">this workspace</option>
+            {workspace && <option value="workspace">this workspace</option>}
           </select>
         </label>
         {problem && <p className="error">{problem}</p>}

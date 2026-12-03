@@ -11,6 +11,7 @@ import {
   parseWorkflowDefinition,
   parseWorkflowStepFile,
   serializeWorkflowDefinition,
+  serializeWorkflowStepFile,
 } from "@corvi/change-workflow/model";
 import { keyOf } from "@corvi/change-workflow/discovery";
 import { validateDefinition } from "@corvi/change-workflow/validate";
@@ -22,6 +23,7 @@ import type { LeaveGuard } from "../app-root/navigation.ts";
 import { MarkdownEditor } from "../editor/client/MarkdownEditor.tsx";
 import { documentKey } from "../app-root/remember.ts";
 import { WorkflowCanvas } from "./WorkflowCanvas.tsx";
+import { SaveAsDialog } from "./WorkflowDialogs.tsx";
 
 type EditorProps = {
   file: WorkflowFileDto;
@@ -82,10 +84,11 @@ function StepEditor(props: EditorProps): JSX.Element {
   );
 }
 
-/** Every workflow step the files list, as the canvas's toolbox offers them. Builtins come last:
- * a user's own steps are what they reach for. */
-const useStepLibrary = (): readonly WorkflowStepTemplateDto[] => {
+/** Every workflow step the files list, as the canvas's toolbox offers them, and a way to read them
+ * again after one is saved. Builtins come last: a user's own steps are what they reach for. */
+const useStepLibrary = (): readonly [readonly WorkflowStepTemplateDto[], () => void] => {
   const [files, setFiles] = useState<readonly WorkflowFileDto[]>([]);
+  const [generation, setGeneration] = useState(0);
   useEffect(() => {
     let alive = true;
     apiClient.workflow.steps
@@ -95,8 +98,8 @@ const useStepLibrary = (): readonly WorkflowStepTemplateDto[] => {
     return () => {
       alive = false;
     };
-  }, []);
-  return useMemo(
+  }, [generation]);
+  const steps = useMemo(
     () =>
       files
         .flatMap((file): WorkflowStepTemplateDto[] => {
@@ -117,6 +120,7 @@ const useStepLibrary = (): readonly WorkflowStepTemplateDto[] => {
         .sort((a, b) => Number(a.source === "builtin") - Number(b.source === "builtin")),
     [files],
   );
+  return [steps, () => setGeneration((n) => n + 1)] as const;
 };
 
 function TemplateEditor({
@@ -128,8 +132,10 @@ function TemplateEditor({
   onCancel,
   onDelete,
 }: EditorProps): JSX.Element {
-  const library = useStepLibrary();
+  const [library, reloadLibrary] = useStepLibrary();
   const [source, setSource] = useState(false);
+  const [savingStep, setSavingStep] = useState<string | null>(null);
+  const [savedStep, setSavedStep] = useState<string | null>(null);
   const parsed = useMemo(() => parseWorkflowDefinition(draft, file.id), [draft, file.id]);
   const definition = Result.isSuccess(parsed) ? parsed.success : undefined;
   const problems = Result.isFailure(parsed)
@@ -144,7 +150,7 @@ function TemplateEditor({
       <header>
         <h2>{file.label ?? file.id}</h2>
         <span className="spacer" />
-        {notice && <span className="summary">{notice}</span>}
+        {(notice ?? savedStep) && <span className="summary">{notice ?? savedStep}</span>}
         <button
           type="button"
           disabled={definition === undefined}
@@ -184,6 +190,38 @@ function TemplateEditor({
           definition={definition}
           library={library}
           onChange={(next) => onDraft(serializeWorkflowDefinition(next))}
+          onSaveStep={setSavingStep}
+        />
+      )}
+      {savingStep !== null && definition !== undefined && (
+        <SaveAsDialog
+          what="step"
+          initialId={savingStep}
+          // A template of a workspace offers that workspace; any other offers only global.
+          workspace={file.scope === "workspace" && file.workspace !== undefined}
+          onCancel={() => setSavingStep(null)}
+          onConfirm={async (id, scope) => {
+            const step = definition.steps.find((one) => one.id === savingStep);
+            if (step === undefined) return `no step "${savingStep}"`;
+            try {
+              await apiClient.workflow.steps.writeFile({
+                scope,
+                ...(scope === "workspace" && file.workspace !== undefined
+                  ? { workspace: file.workspace }
+                  : {}),
+                id,
+                text: serializeWorkflowStepFile(step),
+              });
+              setSavingStep(null);
+              setSavedStep(
+                `saved workflow step ${keyOf(scope, scope === "workspace" ? file.workspace : undefined, id)}`,
+              );
+              reloadLibrary();
+              return null;
+            } catch (error) {
+              return error instanceof Error ? error.message : String(error);
+            }
+          }}
         />
       )}
     </>

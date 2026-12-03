@@ -1,7 +1,7 @@
 /** The change's current workflow step, in the title row left of its phase: where the agent is,
  * and the moves the user makes most — finish the step (by one of its ways out), continue past a
  * halt, halt before what comes next, jump to another step, turn the workflow off — without opening
- * the Workflow tab. While the workflow is off the button stays, muted, to turn it back on. */
+ * the Workflow tab. While the workflow is disabled the button stays, muted, to enable it again. */
 import { type JSX, useState } from "react";
 
 import type { ChangeWorkflow } from "@corvi/contracts/change-workflow";
@@ -42,10 +42,10 @@ export function WorkflowStepButton({
       <>
         <ActionsMenu
           className="workflow-step off"
-          label="○ Workflow off"
+          label="○ Workflow disabled"
           actions={[
             {
-              label: `Turn on (at ${label})`,
+              label: `Enable (at ${label})`,
               title: "follow the workflow again, from where it was",
               disabled: held,
               onSelect: () => void state.operate({ op: "active", on: true }),
@@ -110,7 +110,7 @@ export function WorkflowStepButton({
   }
   if (workflow.status !== "finished") {
     actions.push({
-      label: "Turn the workflow off",
+      label: "Disable the workflow",
       title: "work on this change by hand: the workflow keeps its place until you turn it on",
       separated: true,
       disabled: held,

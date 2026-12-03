@@ -109,6 +109,39 @@
   cursor: grab;
 }
 
+/* The Workflow tab's icon buttons: the glyph at a size that reads, in a button as tall as the
+   text buttons beside it. */
+.workflow-page button.icon,
+.workflow-editor button.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 9px;
+}
+
+.workflow-page button.icon svg,
+.workflow-editor button.icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+/* The inspector's heading, with what acts on the whole selection (delete) at its right. */
+.workflow-inspector-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.workflow-inspector-title h4 {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.workflow-tool.selected {
+  border-color: var(--accent);
+}
+
 .workflow-tool .label {
   flex: 1;
 }
@@ -431,6 +464,27 @@
 .sidebar .step-badge svg {
   width: 9px;
   height: 9px;
+}
+
+/* A step's handles are where connections start: big enough to grab, with a wider invisible ring
+   around each so a near miss still catches. */
+.workflow-node .react-flow__handle {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+  border-radius: 50%;
+}
+
+.workflow-node .react-flow__handle::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+}
+
+.workflow-node .react-flow__handle.source:hover,
+.workflow-node .react-flow__handle.connectingto {
+  background: var(--accent);
 }
 
 /* The right-hand handles carry the ways back up: there, but quiet until a step is hovered. */

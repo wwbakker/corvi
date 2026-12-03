@@ -142,7 +142,10 @@ export const useChangeWorkflow = (changeId: string, enabled = true): ChangeWorkf
 };
 
 /** The workflow templates and workflow steps one change can use, read once per change. */
-export const useWorkflowLibrary = (changeId: string | undefined): WorkflowLibraryDto | undefined => {
+/** The library, and a way to take the one a save answered with. */
+export const useWorkflowLibrary = (
+  changeId: string | undefined,
+): readonly [WorkflowLibraryDto | undefined, (next: WorkflowLibraryDto) => void] => {
   const client = useChangeClient();
   const available = useSourceAvailability(useSource()).status._tag === "available";
   const [library, setLibrary] = useState<WorkflowLibraryDto | undefined>(undefined);
@@ -157,5 +160,5 @@ export const useWorkflowLibrary = (changeId: string | undefined): WorkflowLibrar
       alive = false;
     };
   }, [changeId, client, available]);
-  return library;
+  return [library, setLibrary] as const;
 };

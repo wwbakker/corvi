@@ -99,12 +99,12 @@ test("an agent follows the attached workflow through the CLI; the user finishes 
   const step = await cli("workflow", "step");
   expect(step.out).toContain(`Read the change's plan (${join(tmp, "changes", CHANGE_ID, "PLAN.md")})`);
   expect((await cli("workflow", "done")).out).toContain('Current step: "Implement"');
-  expect((await cli("workflow", "done")).out).toContain('Current step: "Review"');
+  expect((await cli("workflow", "done")).out).toContain('Current step: "Agent review"');
   const vague = await cli("workflow", "done");
   expect(vague.code).not.toBe(0);
   expect(vague.err).toContain("needs an outcome: changes-requested, approved");
   const looped = await cli("workflow", "done", "changes-requested", "--note", "add a test for the halt");
-  expect(looped.out).toContain('Arrived from "Review" via changes-requested: add a test for the halt');
+  expect(looped.out).toContain('Arrived from "Agent review" via changes-requested: add a test for the halt');
   await cli("workflow", "done");
   const halted = await cli("workflow", "done", "approved");
   expect(halted.out).toContain("HALTED");
@@ -187,6 +187,19 @@ test("save as a template, list it under setup, then detach only with force", asy
   expect((await client.workflow.read(changeId)).workflow).toBeNull();
   const reattached = await cli("workflow", "attach", "mine");
   expect(reattached.out).toContain('Workflow "My feature" (from template mine)');
+
+  // One step saves to the workflow steps catalogue, and the toolbox offers it at once.
+  const savedStep = await cli("workflow", "save-as", "my-plan", "--scope", "global", "--step", "plan");
+  expect(savedStep.out).toBe("saved global:my-plan");
+  expect(
+    (await client.workflow.library(changeId)).steps.find((one) => one.key === "global:my-plan"),
+  ).toMatchObject({
+    label: "Plan",
+    kind: "agent",
+  });
+  expect((await cli("workflow", "save-as", "x", "--scope", "global", "--step", "nope")).err).toContain(
+    'no step "nope"',
+  );
 
   // The key answered is the file written, whatever wins for this change.
   const saved = await client.workflow.saveAs(changeId, { id: "mine", scope: "global" });

@@ -49,28 +49,24 @@ export const workflowStepFiles: MarkdownFileStore = makeMarkdownFiles({
     Effect.map(fileRootsFor(change, WORKFLOW_STEPS_DIR), (roots) => roots.repositories),
 });
 
-/** Write a change's workflow as a template in the scope asked for: global, the change's own
+/** Write a workflow template or a workflow step in the scope asked for: global, the change's own
  * workspace (or the one named), or one of its checkouts. */
-export const writeTemplateText = (
+export const writeWorkflowFile = (
+  files: MarkdownFileStore,
   change: Change,
   request: WorkflowSaveAsRequestDto,
   text: string,
 ): Effect.Effect<void, BadRequestError> => {
   switch (request.scope) {
     case "global":
-      return Effect.asVoid(workflowTemplateFiles.write("global", undefined, request.id, text));
+      return Effect.asVoid(files.write("global", undefined, request.id, text));
     case "workspace":
       return Effect.asVoid(
-        workflowTemplateFiles.write(
-          "workspace",
-          request.workspace ?? workspaceOf(change).id,
-          request.id,
-          text,
-        ),
+        files.write("workspace", request.workspace ?? workspaceOf(change).id, request.id, text),
       );
     case "repository":
       return request.repository === undefined
-        ? Effect.fail(new BadRequestError({ message: "name the repository to save the template in" }))
-        : Effect.asVoid(workflowTemplateFiles.writeRepository(change, request.repository, request.id, text));
+        ? Effect.fail(new BadRequestError({ message: "name the repository to save it in" }))
+        : Effect.asVoid(files.writeRepository(change, request.repository, request.id, text));
   }
 };

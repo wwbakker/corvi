@@ -4,7 +4,7 @@
  * (`<change>/workflow.yaml`), so editing it here never touches the template it came from; "Save
  * as template" goes the other way.
  *
- * Moves (finish, continue, jump, halt) are operations the server applies to the file as it is
+ * Moves (continue, jump, halt — finishing a step is the step button's) are operations the server applies to the file as it is
  * now, by the user. Edits to the graph are whole-file writes against the revision last read: an
  * agent that moved the pointer meanwhile makes the write fail, the page re-reads, and the edit is
  * made again on what is there.
@@ -21,7 +21,8 @@ import { validateDefinition } from "@corvi/change-workflow/validate";
 import { ChangeId } from "@corvi/contracts/changes";
 import { useChangeClient } from "../app-root/sources/sources.ts";
 import { WorkflowCanvas } from "./WorkflowCanvas.tsx";
-import { DoneDialog, SaveAsDialog } from "./WorkflowDialogs.tsx";
+import { OpenIcon, SaveIcon, ToggleOffIcon, ToggleOnIcon, TrashIcon } from "../app-root/ui/icons.tsx";
+import { SaveAsDialog } from "./WorkflowDialogs.tsx";
 import { useChangeWorkflow, useWorkflowLibrary } from "./useChangeWorkflow.ts";
 
 const STATUS_TEXT = { running: "running", waiting: "halted: waiting for you", finished: "finished" } as const;
@@ -76,12 +77,12 @@ export function WorkflowPage({
   readOnly?: boolean;
 }): JSX.Element {
   const state = useChangeWorkflow(changeId);
-  const library = useWorkflowLibrary(changeId);
+  const [library, setLibrary] = useWorkflowLibrary(changeId);
   const client = useChangeClient();
   const [optimistic, setOptimistic] = useState<ChangeWorkflow | null>(null);
   const [localProblem, setLocalProblem] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
-  const [savingAs, setSavingAs] = useState(false);
+  /** The save dialog: the whole workflow as a template, or one step to the steps catalogue. */
+  const [savingAs, setSavingAs] = useState<{ step?: string } | null>(null);
   const [template, setTemplate] = useState<string>("");
   const [savedAs, setSavedAs] = useState<string | null>(null);
   // The edits still on their way: the optimistic graph stands until the last of them lands.
@@ -143,11 +144,13 @@ export function WorkflowPage({
             </select>
             <button
               type="button"
-              className="primary"
+              className="icon"
+              aria-label="Open"
+              title="open this workflow template for the change: a copy, yours to change"
               disabled={chosen === "" || state.busy}
               onClick={() => void state.attach(chosen)}
             >
-              Attach
+              <OpenIcon title="Open" />
             </button>
           </div>
         )}
@@ -187,24 +190,9 @@ export function WorkflowPage({
             ? "finished"
             : workflow.active
               ? `${step?.label ?? workflow.current} · ${STATUS_TEXT[workflow.status]}`
-              : `off · at ${step?.label ?? workflow.current}`}
+              : `disabled · at ${step?.label ?? workflow.current}`}
         </span>
         <span className="spacer" />
-        {!readOnly && !finished && (
-          <button
-            type="button"
-            className={workflow.active ? undefined : "primary"}
-            disabled={state.busy}
-            title={
-              workflow.active
-                ? "work on this change by hand: the workflow keeps its place until you turn it on"
-                : "follow the workflow again, from where it was"
-            }
-            onClick={() => void state.operate({ op: "active", on: !workflow.active })}
-          >
-            {workflow.active ? "Turn off" : "Turn on"}
-          </button>
-        )}
         {!readOnly && workflow.active && workflow.status === "waiting" && (
           <button
             type="button"
@@ -215,31 +203,51 @@ export function WorkflowPage({
             Continue
           </button>
         )}
-        {!readOnly && workflow.active && workflow.status === "running" && (
-          <button type="button" disabled={state.busy} onClick={() => setDone(true)}>
-            Finish step…
+        {!readOnly && !finished && (
+          <button
+            type="button"
+            className="icon"
+            aria-label={workflow.active ? "Disable" : "Enable"}
+            aria-pressed={workflow.active}
+            disabled={state.busy}
+            title={
+              workflow.active
+                ? "Disable: work on this change by hand; the workflow keeps its place until you enable it"
+                : "Enable: follow the workflow again, from where it was"
+            }
+            onClick={() => void state.operate({ op: "active", on: !workflow.active })}
+          >
+            {workflow.active ? <ToggleOnIcon title="Disable" /> : <ToggleOffIcon title="Enable" />}
           </button>
         )}
-        <button type="button" onClick={() => setSavingAs(true)}>
-          Save as template…
+        <button
+          type="button"
+          className="icon"
+          aria-label="Save as template"
+          title="Save as template…"
+          onClick={() => setSavingAs({})}
+        >
+          <SaveIcon title="Save as template" />
         </button>
         {!readOnly && (
           <button
             type="button"
-            title="remove this change's workflow; the history goes with it"
+            className="icon"
+            aria-label="Detach"
+            title="Detach: remove this change's workflow; the history goes with it"
             onClick={() => {
               if (window.confirm(`Detach "${workflow.label}" from ${changeId}? Its history goes with it.`))
                 void state.detach();
             }}
           >
-            Detach
+            <TrashIcon title="Detach" />
           </button>
         )}
       </div>
       {!workflow.active && !finished && (
         <div className="notice">
-          This workflow is off: you are working on {changeId} without it, and agents are told not to follow
-          it. It keeps its place and history; edit it freely, and turn it on to pick it up again.
+          This workflow is disabled: you are working on {changeId} without it, and agents are told not to
+          follow it. It keeps its place and history; edit it freely, and enable it to pick it up again.
         </div>
       )}
       {(localProblem ?? state.problem) && <div className="error-banner">{localProblem ?? state.problem}</div>}
@@ -259,6 +267,7 @@ export function WorkflowPage({
         onChange={save}
         onHalt={(id, on) => void state.operate({ op: "halt", step: id, on })}
         onJump={readOnly ? undefined : (id) => void state.operate({ op: "jump", step: id })}
+        onSaveStep={(id) => setSavingAs({ step: id })}
         aside={
           <section className="workflow-history">
             <h4>History</h4>
@@ -270,29 +279,21 @@ export function WorkflowPage({
           </section>
         }
       />
-      {done && (
-        <DoneDialog
-          workflow={workflow}
-          onCancel={() => setDone(false)}
-          onConfirm={(outcome, note) => {
-            setDone(false);
-            void state.operate({
-              op: "done",
-              ...(outcome === undefined ? {} : { outcome }),
-              ...(note.trim() === "" ? {} : { note: note.trim() }),
-            });
-          }}
-        />
-      )}
-      {savingAs && (
+      {savingAs !== null && (
         <SaveAsDialog
-          initialId={workflow.template ?? "my-workflow"}
-          onCancel={() => setSavingAs(false)}
+          what={savingAs.step === undefined ? "template" : "step"}
+          initialId={savingAs.step ?? workflow.template ?? "my-workflow"}
+          onCancel={() => setSavingAs(null)}
           onConfirm={async (id, scope) => {
             try {
-              const saved = await client.workflow.saveAs(ChangeId.make(changeId), { id, scope });
-              setSavingAs(false);
+              const saved = await client.workflow.saveAs(ChangeId.make(changeId), {
+                id,
+                scope,
+                ...(savingAs.step === undefined ? {} : { step: savingAs.step }),
+              });
+              setSavingAs(null);
               setSavedAs(saved.key);
+              setLibrary(saved.library);
               return null;
             } catch (error) {
               return error instanceof Error ? error.message : String(error);
