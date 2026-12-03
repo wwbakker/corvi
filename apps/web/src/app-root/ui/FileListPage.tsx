@@ -74,6 +74,7 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
   templateFor,
   Editor,
   extension = ".md",
+  builtins = false,
 }: {
   /** The shell's leave guard slot: filled while this page is mounted (app-root/navigation.ts). */
   onGuard: (guard: LeaveGuard | null) => void;
@@ -90,6 +91,9 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
   what: string;
   templateFor: (id: string) => string;
   Editor: ComponentType<FileEditorProps<F>>;
+  /** The kind's shipped files were copied into the global folder and are not used from where they
+   * ship: the page can still show them, to copy one to global again. */
+  builtins?: boolean;
 }): JSX.Element {
   const [listing, setListing] = useState<L | null>(null);
   const [editing, setEditing] = useState<Editing<F> | null>(null);
@@ -102,6 +106,7 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
   const [repositories, setRepositories] = useState<R | null>(null);
   // The create flow's open picker and the scope it will write to.
   const [picking, setPicking] = useState<WriteTarget | null>(null);
+  const [showBuiltins, setShowBuiltins] = useState(false);
 
   /** A confirmation, while it lasts. */
   const say = (message: string): void => {
@@ -263,6 +268,33 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
   const filesOf = (scope: F["scope"], workspace?: string): F[] =>
     (listing?.files ?? []).filter((f) => f.scope === scope && f.workspace === workspace);
 
+  /** A shipped file copied to global again: a deleted copy back, or an edited one reset. */
+  const copyToGlobal = (file: F): void => {
+    const existing = filesOf("global").some((f) => f.id === file.id);
+    if (existing && !window.confirm(`Replace your global ${file.id}${extension} with the built-in one?`))
+      return;
+    api
+      .writeFile({ scope: "global", id: file.id, text: file.text })
+      .then((fresh) => {
+        setListing(fresh);
+        say(`Copied ${file.id}${extension} to global`);
+      })
+      .catch((e: Error) => complain(e.message));
+  };
+
+  const builtinRow = (file: F): JSX.Element => (
+    <p key={file.path} className="file-row">
+      <strong>{file.label ?? file.id}</strong>{" "}
+      <code>
+        {file.id}
+        {extension}
+      </code>
+      {filesOf("global").some((f) => f.id === file.id) && <span className="summary">in global</span>}
+      <span className="spacer" />
+      <button onClick={() => copyToGlobal(file)}>Copy to global</button>
+    </p>
+  );
+
   const row = (file: F, target: WriteTarget): JSX.Element => (
     <p key={file.path} className="file-row">
       <strong>{file.label ?? file.id}</strong>{" "}
@@ -325,8 +357,28 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
         <h2>{title}</h2>
         <span className="spacer" />
         {notice && <span className="summary">{notice}</span>}
+        {builtins && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={showBuiltins}
+              onChange={(e) => setShowBuiltins(e.target.checked)}
+            />
+            Show built-ins
+          </label>
+        )}
       </header>
       <p className="hint">{hint}</p>
+      {builtins && showBuiltins && (
+        <section className="widget builtins">
+          <h3>Built-in</h3>
+          <p className="hint">
+            What Corvi ships. Each was copied to Global once, where it is yours to change; these are only read
+            to copy one again — a deleted copy back, or an edited one reset.
+          </p>
+          {filesOf("builtin").map(builtinRow)}
+        </section>
+      )}
       {section("Global", filesOf("global"), { scope: "global" })}
       {(listing?.workspaces ?? []).map((workspace) =>
         section(workspace.name, filesOf("workspace", workspace.id), {

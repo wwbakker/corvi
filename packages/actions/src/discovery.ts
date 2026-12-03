@@ -65,18 +65,3 @@ export const mergeActionFiles = (files: readonly ActionFileInput[]): Discovery =
     skipped: merged.skipped,
   };
 };
-
-/** The brief's template, behind the one chain the product keeps for compatibility: a `brief.md`
- * that shadows the built-in wins whole, then the legacy `ideationPrompt` setting while it is
- * set, then the shipped body. */
-export const resolveBriefTemplate = (input: {
-  readonly actions: readonly DiscoveredAction[];
-  readonly ideationPrompt: string;
-  readonly shippedBody: string;
-}): string => {
-  // The built-in is not a shadow of itself: without a user file the chain falls through to the
-  // legacy setting and then to the shipped body.
-  const shadow = input.actions.find((a) => a.id === "brief" && a.source !== "builtin");
-  if (shadow) return shadow.action.body;
-  return input.ideationPrompt !== "" ? input.ideationPrompt : input.shippedBody;
-};

@@ -11,6 +11,7 @@
 import type { Device } from "./devices.ts";
 import type {
   HarnessProfileDefaultsDto,
+  BuiltinsCopiedDto,
   RemoteAccessDto,
   RemoteWorkspaceDto,
   ResolvedDto,
@@ -44,8 +45,8 @@ export type SettingsOverrides = {
    * app window because Electron has none of its own. A page that handles its own right-click (the
    * terminal, whose menu is the page's own) is untouched either way. See docs/manual/interface.md. */
   contextMenu?: boolean;
-  /** The text behind the built-in `brief` action, with the change's facts filled in. An empty
-   * value means that action's shipped body (packages/actions/builtins/brief.md). */
+  /** Retired: the text that used to replace the `brief` action's body. The server moves it into
+   * `brief.md` at the same scope on its next start and drops the key. */
   ideationPrompt?: string;
   /** The starting text of a new idea's PLAN.md, seeded into the wizard's plan editor: literal
    * Markdown, nothing filled in. An empty value means no template — a plan starts empty. */
@@ -130,6 +131,8 @@ export type ConfigFile = SettingsOverrides & {
   devices?: Device[];
   /** The external listener, as the file holds it; absent means off on the default port. */
   remoteAccess?: RemoteAccessDto;
+  /** The shipped files already copied into the global folder, per kind, by id. */
+  builtinsCopied?: BuiltinsCopiedDto;
   /** The contexts you switch between, as the file holds them. Decoded with the per-item
    * tolerance in `workspacesFrom`, so the schema sees them more loosely than this. */
   workspaces?: Workspace[];

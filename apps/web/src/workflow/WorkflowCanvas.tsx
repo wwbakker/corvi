@@ -41,7 +41,7 @@ import type {
   WorkflowStep,
   WorkflowStepTemplateDto,
 } from "@corvi/contracts/change-workflow";
-import { STEP_ID } from "@corvi/change-workflow/model";
+import { STEP_ID, type WorkflowStepPhase } from "@corvi/change-workflow/model";
 import { edgesFrom } from "@corvi/change-workflow/validate";
 import { AgentIcon, HaltIcon, TrashIcon, UserIcon } from "../app-root/ui/icons.tsx";
 import {
@@ -62,8 +62,9 @@ import {
 /** The drag payload a toolbox entry carries: the workflow step's key. */
 const DRAG_TYPE = "application/x-corvi-workflow-step";
 
-/** The built-in empty step: first in the toolbox, as the one to start from. */
-const NEW_STEP = "builtin:new";
+/** The empty step Corvi ships (copied into the global folder as `new`): first in the toolbox, as
+ * the one to start from. */
+const NEW_STEP = "new";
 
 /** Typing in a field is not deleting from the graph. */
 const isTextEntry = (target: EventTarget): boolean =>
@@ -382,7 +383,7 @@ function CanvasInner({
   const selectedStep = selection?.kind === "step" ? stepById(selection.id) : undefined;
   const selectedTool =
     selection?.kind === "tool" ? library.find((one) => one.key === selection.key) : undefined;
-  const tools = [...library].sort((a, b) => Number(b.key === NEW_STEP) - Number(a.key === NEW_STEP));
+  const tools = [...library].sort((a, b) => Number(b.id === NEW_STEP) - Number(a.id === NEW_STEP));
   const selectedEdge =
     selection?.kind === "edge" ? definition.edges.find((edge) => edgeKey(edge) === selection.key) : undefined;
   const labelOf = (id: string | undefined): string =>
@@ -786,6 +787,13 @@ function StepInspector({
         <input type="checkbox" checked={step.halt} disabled={readOnly} onChange={onHalt} />
         Halt before this step: wait for the user to say continue
       </label>
+      <PhaseSelect
+        value={step.phase}
+        disabled={readOnly}
+        onChange={(phase) =>
+          edit(({ phase: _old, ...one }) => (phase === undefined ? one : { ...one, phase }))
+        }
+      />
       <label>
         Instructions
         <CommitField
@@ -826,6 +834,38 @@ function StepInspector({
   );
 }
 
+const PHASES: readonly WorkflowStepPhase[] = ["Ideation", "Implementation", "Verification", "Blocked"];
+
+/** The change's phase on arriving at a step: none, or one of the working phases. */
+function PhaseSelect({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: WorkflowStepPhase | undefined;
+  disabled: boolean;
+  onChange?: (phase: WorkflowStepPhase | undefined) => void;
+}): JSX.Element {
+  return (
+    <label>
+      Change phase on arrival
+      <select
+        aria-label="change phase on arrival"
+        value={value ?? ""}
+        disabled={disabled}
+        onChange={(e) => onChange?.(PHASES.find((phase) => phase === e.target.value))}
+      >
+        <option value="">leave the phase as it is</option>
+        {PHASES.map((phase) => (
+          <option key={phase} value={phase}>
+            {phase}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 /** A toolbox entry, read before it is used: what dragging it onto the canvas would add. */
 function ToolPreview({ tool, readOnly }: { tool: WorkflowStepTemplateDto; readOnly: boolean }): JSX.Element {
   return (
@@ -847,6 +887,7 @@ function ToolPreview({ tool, readOnly }: { tool: WorkflowStepTemplateDto; readOn
         <input type="checkbox" checked={tool.halt} disabled readOnly />
         Halt before this step: wait for the user to say continue
       </label>
+      <PhaseSelect value={tool.phase} disabled />
       <label>
         Instructions
         <textarea

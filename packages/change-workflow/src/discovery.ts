@@ -93,4 +93,11 @@ export const mergeWorkflowFiles = (input: {
 export const findByKeyOrId = <T extends { readonly key: string; readonly id: string }>(
   entries: readonly T[],
   name: string,
-): T | undefined => entries.find((entry) => entry.key === name) ?? entries.find((entry) => entry.id === name);
+): T | undefined =>
+  entries.find((entry) => entry.key === name) ??
+  // A shipped file's old key (`builtin:feature`, in a setting written before the copy) names the
+  // global copy the server made of it.
+  (name.startsWith("builtin:")
+    ? entries.find((entry) => entry.key === `global:${name.slice(8)}`)
+    : undefined) ??
+  entries.find((entry) => entry.id === name);

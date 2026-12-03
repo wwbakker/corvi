@@ -171,11 +171,6 @@ export function settingsFor(
       global: config.contextMenu,
       fallback: config.contextMenu,
     }),
-    ideationPrompt: resolveSetting({
-      workspace: own?.ideationPrompt,
-      global: config.ideationPrompt,
-      fallback: config.ideationPrompt,
-    }),
     planTemplate: resolveSetting({
       workspace: own?.planTemplate,
       global: config.planTemplate,

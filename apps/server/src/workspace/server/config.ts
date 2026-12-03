@@ -12,7 +12,6 @@ import {
   type SettingsOverrides,
   type Workspace,
 } from "@corvi/configuration/config";
-import { builtinActionBody } from "@corvi/actions/node";
 import { ConfigFile, devicesFrom, remoteAccessFrom, workspacesFrom } from "./schema.ts";
 import { ENV_OVERRIDES } from "../../settings/server/legacySettings.ts";
 import { resolveSetting } from "@corvi/configuration/settings";
@@ -203,9 +202,6 @@ export function readConfig(): Config {
     ),
     notificationSound: resolveSetting({ global: file.notificationSound, fallback: true }),
     contextMenu: resolveSetting({ global: file.contextMenu, fallback: true }),
-    // An empty value means the shipped `brief` action's body: the same "empty means the
-    // default" rule the settings page shows, with the default living in one place now.
-    ideationPrompt: resolveSetting({ global: file.ideationPrompt, fallback: builtinActionBody("brief") }),
     // The plan template is literal Markdown. The shipped default is a lone `# `: a new idea opens
     // on a heading line, so the first thing typed is the change's name. An empty value is a value
     // — clearing the setting leaves new plans empty.

@@ -208,7 +208,7 @@ step button reads **○ Workflow disabled**. You can still edit it and jump it t
 The **Workflow** tab draws the steps as a graph, the current one outlined: green while it is
 worked on, yellow when the workflow is halted before it, waiting for you. The toolbox on the left
 offers the workflow steps — click one to read it in the inspector, drag it onto the canvas to add a
-copy; **New** is an empty one to fill in — and the inspector on the right edits what is selected: a step's name, id, who finishes it, its halt and its instructions, or a
+copy; **New** is an empty one to fill in — and the inspector on the right edits what is selected: a step's name, id, who finishes it, its halt, the phase it puts the change in and its instructions, or a
 connection's outcome. Dragging from a step's bottom handle to another step (or to **End**)
 connects them; **Delete** (the key, the bin at the top of the inspector, or the right-click menu)
 removes the selected step or connection, after asking. A step with more than one way out names each one (`approved`,
@@ -220,8 +220,11 @@ was finished more than once, how often. Under the inspector is the history: who
 finished which step, which way, and the note they left. Everything stays editable while the
 workflow runs; an edit made while an agent moved the workflow is refused and the tab re-reads.
 
-The step button in the title row, left of the phase, names the current step and holds the quick
-moves: finish it by one of its ways out (with a note for the next step), continue past a halt (a
+The step button in the title row, left of the phase, names the current step. Its first entry,
+**Follow the workflow**, pastes a prompt into the agent's window (starting one if there is none)
+telling it to read the workflow (`workflow show`) and its current step (`workflow step`), and to
+go on from there; it is the `workflow` action, which you can edit on the **Actions** page. Under it
+are the quick moves: finish it by one of its ways out (with a note for the next step), continue past a halt (a
 halted step is continued, not finished), halt before the next step, jump to another step, and disable the workflow. Finishing a step is
 done here, not on the **Workflow** tab.
 What the server refuses shows beside it.
@@ -232,6 +235,13 @@ on stops the workflow on arrival: the status is *waiting* until you say continue
 button, or tell the agent, which runs `workflow proceed`). Turning a halt off releases the
 workflow if it is waiting there; a jump ignores halts.
 
+A step may name a **phase** (Ideation, Implementation, Verification or Blocked). Arriving at it —
+a finished step's move, a jump, or attaching the workflow to an existing change — moves the change
+to that phase. Editing the workflow does not, so a phase you set by hand stays until the workflow
+next moves; a change created with a workflow keeps the phase you chose for it. The shipped steps
+put Plan in Ideation, Implement in Implementation, and the reviews and Commit, PR, checks in
+Verification.
+
 An agent reads the workflow through the `workflow` tool or `corvi workflow`: `show` once for the
 overview and the workflow's own instructions, `step` for the current step's instructions (with
 the note it arrived with), and `done [outcome] --note …` when it is finished. `corvi change show`
@@ -239,9 +249,10 @@ says which workflow a change has. The save button saves a change's graph as a wo
 (`corvi workflow save-as`; with `--step <id>`, one step as a workflow step); the bin detaches it,
 removing the workflow and its history (`corvi workflow detach --force`).
 
-The built-in template **Feature** is Plan → Implement → Agent review, where the review — which the
+Corvi ships these as files it copies into your global folders once (see
+[configuration](configuration.md#actions)), so they are yours to edit. The template **Feature** is Plan → Implement → Agent review, where the review — which the
 agent hands to a reviewer subagent — either sends the work back (`changes-requested`) or ends it
-(`approved`), with no halts. The built-in steps also include **Human review** (a user step),
+(`approved`), with no halts. The shipped steps also include **Human review** (a user step),
 **Commit, PR, checks**, and **New**, an empty step to fill in.
 
 ## Names, state, and ordering

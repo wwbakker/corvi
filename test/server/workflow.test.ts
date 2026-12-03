@@ -34,6 +34,11 @@ const cli = async (...argv: string[]): Promise<{ code: number; out: string; err:
 
 const changeId = ChangeId.make(CHANGE_ID);
 
+/** The change's phase, as its record on disk says. */
+const phase = async (): Promise<string> =>
+  (JSON.parse(await readFile(join(tmp, "changes", CHANGE_ID, "change.json"), "utf8")) as { state: string })
+    .state;
+
 beforeAll(async () => {
   tmp = await testTempDir("workflow-server");
   process.env.XDG_STATE_HOME = join(tmp, "state");
@@ -62,14 +67,15 @@ afterAll(async () => {
   await rm(tmp, { recursive: true, force: true });
 });
 
-test("a change without a workflow says so, and the library offers the shipped files", async () => {
+test("a change without a workflow says so, and the library offers the shipped files, copied to global", async () => {
   expect((await client.workflow.read(changeId)).workflow).toBeNull();
   const shown = await cli("workflow", "show");
   expect(shown.code).toBe(0);
   expect(shown.out).toBe("This change has no workflow.");
   const library = await cli("workflow", "library");
-  expect(library.out).toContain("builtin:feature\tFeature");
-  expect(library.out).toContain("builtin:human-review\tHuman review (user)");
+  expect(library.out).toContain("global:feature\tFeature");
+  expect(library.out).toContain("global:human-review\tHuman review (user)");
+  expect(library.out).not.toContain("builtin:");
   expect((await cli("workflow", "done")).code).not.toBe(0);
 });
 
@@ -78,6 +84,8 @@ test("an agent follows the attached workflow through the CLI; the user finishes 
   expect(attached.code).toBe(0);
   expect(attached.out).toContain('Workflow "Feature" (from template feature)');
   expect(attached.out).toContain("> plan:");
+  // Arriving at a step that names a phase moves the change there: the plan is Ideation.
+  expect(await phase()).toBe("Ideation");
   expect((await cli("workflow", "attach", "feature")).err).toContain("already has a workflow");
   // The CLI attaches as the agent; attaching again is a conflict, not a bad request.
   expect((await client.workflow.read(changeId)).workflow?.history[0]?.by).toBe("agent");
@@ -99,12 +107,20 @@ test("an agent follows the attached workflow through the CLI; the user finishes 
   const step = await cli("workflow", "step");
   expect(step.out).toContain(`Read the change's plan (${join(tmp, "changes", CHANGE_ID, "PLAN.md")})`);
   expect((await cli("workflow", "done")).out).toContain('Current step: "Implement"');
+  expect(await phase()).toBe("Implementation");
   expect((await cli("workflow", "done")).out).toContain('Current step: "Agent review"');
+  expect(await phase()).toBe("Verification");
+  // A phase set by hand stays until the workflow next arrives somewhere.
+  await client.changes.rename(changeId, { state: "Blocked" });
+  expect((await cli("workflow", "halt", "review", "on")).code).toBe(0);
+  expect((await cli("workflow", "halt", "review", "off")).code).toBe(0);
+  expect(await phase()).toBe("Blocked");
   const vague = await cli("workflow", "done");
   expect(vague.code).not.toBe(0);
   expect(vague.err).toContain("needs an outcome: changes-requested, approved");
   const looped = await cli("workflow", "done", "changes-requested", "--note", "add a test for the halt");
   expect(looped.out).toContain('Arrived from "Agent review" via changes-requested: add a test for the halt');
+  expect(await phase()).toBe("Implementation");
   await cli("workflow", "done");
   const halted = await cli("workflow", "done", "approved");
   expect(halted.out).toContain("HALTED");
@@ -166,9 +182,10 @@ test("save as a template, list it under setup, then detach only with force", asy
   expect((await cli("workflow", "save-as", "mine", "--scope", "global")).out).toBe("saved global:mine");
   const listed = await cli("setup", "workflow-templates", "list");
   expect(listed.out).toContain("global:mine\tMy feature");
-  expect(listed.out).toContain("builtin:feature\tFeature");
+  expect(listed.out).toContain("global:feature\tFeature");
+  expect(listed.out).not.toContain("builtin:");
   const steps = await cli("setup", "workflow-steps", "list");
-  expect(steps.out).toContain("builtin:commit-pr-checks\tCommit, PR, checks");
+  expect(steps.out).toContain("global:commit-pr-checks\tCommit, PR, checks");
   const badStep = await cli(
     "setup",
     "workflow-steps",

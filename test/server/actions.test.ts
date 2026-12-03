@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
 import {
@@ -11,6 +11,7 @@ import {
   writeRepositoryActionFile,
 } from "../../apps/server/src/actions/server/files.ts";
 import { listActionsFor } from "../../apps/server/src/actions/server/run.ts";
+import { copyBuiltins } from "../../apps/server/src/settings/server/builtinCopies.ts";
 import type { Change } from "@corvi/changes/record";
 import { configPath, reloadConfig } from "../../apps/server/src/workspace/server/index.ts";
 import { checkoutsOf, runEffect, testTempDir, gitRepo } from "../helpers.ts";
@@ -74,6 +75,8 @@ test("ids and scopes are policed", async () => {
 });
 
 test("an action that names its phases is offered only in them", async () => {
+  // The shipped brief runs from its global copy, as the server makes it on start.
+  await runEffect(copyBuiltins);
   await runEffect(
     writeActionFile({
       scope: "global",
@@ -103,34 +106,51 @@ test("an action that names its phases is offered only in them", async () => {
   await runEffect(deleteActionFile({ scope: "global", id: "only-ideation" }));
 });
 
-test("the built-in brief shows the text that runs, and a shadowing brief.md replaces it", async () => {
-  // The legacy `ideationPrompt` overrides the shipped body while no file shadows it — so the
-  // page shows what is actually sent, and saving that to Global preserves it.
-  await writeFile(configPath(), JSON.stringify({ ideationPrompt: "legacy briefing {id}" }));
+test("the shipped actions are copied to global once, and the legacy ideationPrompt moves into brief.md", async () => {
+  const globalBrief = join(dirname(configPath()), "actions", "brief.md");
+  const workspaceBrief = join(dirname(configPath()), "workspaces", "ws", "actions", "brief.md");
+  await rm(globalBrief, { force: true });
+  await writeFile(
+    configPath(),
+    JSON.stringify({
+      ideationPrompt: "legacy briefing {id}",
+      workspaces: [{ id: "ws", name: "Ws", settings: { ideationPrompt: "ws briefing" } }],
+    }),
+  );
+  await runEffect(copyBuiltins);
   await runEffect(reloadConfig);
-  const withLegacy = await runEffect(actionFiles());
-  expect(withLegacy.files.find((f) => f.id === "brief")?.text).toContain("legacy briefing {id}");
 
-  const shadowed = await runEffect(
+  // The prompt became the copy's body, under the shipped frontmatter; the workspace's its own file.
+  const copied = await readFile(globalBrief, "utf8");
+  expect(copied).toContain("label: Send PLAN.md instructions");
+  expect(copied).toContain("legacy briefing {id}");
+  expect(await readFile(workspaceBrief, "utf8")).toContain("ws briefing");
+  const config = JSON.parse(await readFile(configPath(), "utf8")) as Record<string, unknown>;
+  expect(config["ideationPrompt"]).toBeUndefined();
+  expect(JSON.stringify(config["workspaces"])).not.toContain("ideationPrompt");
+  expect(config["builtinsCopied"]).toMatchObject({ actions: ["brief", "workflow"] });
+  // The page lists the copy as the user's, and the shipped one apart from it.
+  const listing = await runEffect(actionFiles());
+  expect(listing.files.find((f) => f.id === "brief" && f.scope === "global")?.text).toBe(copied);
+  expect(listing.files.find((f) => f.id === "brief" && f.scope === "builtin")?.text).not.toContain(
+    "legacy briefing",
+  );
+
+  // Copied once: an edit is kept, and a deleted copy stays deleted.
+  await runEffect(
     writeActionFile({
       scope: "global",
       id: "brief",
       text: "---\nlabel: Mine\nkind: prompt\ntarget: agent\n---\nmy briefing\n",
     }),
   );
-  // Each file stays in its own section; the shadow is the global one, and the built-in no longer
-  // shows the legacy override — nothing overrides what a file of yours runs.
-  const mine = shadowed.files.find((f) => f.id === "brief" && f.scope === "global");
-  expect(mine?.text).toContain("my briefing");
-  const shipped = shadowed.files.find((f) => f.id === "brief" && f.scope === "builtin");
-  expect(shipped?.text).not.toContain("legacy briefing {id}");
+  await runEffect(copyBuiltins);
+  expect(await readFile(globalBrief, "utf8")).toContain("my briefing");
+  await runEffect(deleteActionFile({ scope: "global", id: "brief" }));
+  await runEffect(copyBuiltins);
+  await expect(readFile(globalBrief, "utf8")).rejects.toThrow();
 
-  // Deleting the shadow brings the chain back — and the page shows the running text again.
-  const restored = await runEffect(deleteActionFile({ scope: "global", id: "brief" }));
-  expect(restored.files.find((f) => f.id === "brief" && f.scope === "builtin")?.text).toContain(
-    "legacy briefing {id}",
-  );
-
+  await rm(join(dirname(configPath()), "workspaces"), { recursive: true, force: true });
   await writeFile(configPath(), "{}");
   await runEffect(reloadConfig);
 });

@@ -1,7 +1,10 @@
 /** The change's current workflow step, in the title row left of its phase: where the agent is,
  * and the moves the user makes most — finish the step (by one of its ways out), continue past a
  * halt, halt before what comes next, jump to another step, turn the workflow off — without opening
- * the Workflow tab. While the workflow is disabled the button stays, muted, to enable it again. */
+ * the Workflow tab. While the workflow is disabled the button stays, muted, to enable it again.
+ *
+ * Its first entry hands the workflow to the agent: the `workflow` action, which pastes a prompt
+ * telling the agent to read the workflow and its current step through Corvi's tools, and go on. */
 import { type JSX, useState } from "react";
 
 import type { ChangeWorkflow } from "@corvi/contracts/change-workflow";
@@ -22,11 +25,17 @@ export function WorkflowStepButton({
   changeId,
   blocked = false,
   onOpen,
+  follow,
+  onMenuOpen,
 }: {
   changeId: string;
   blocked?: boolean;
   /** Open the change's Workflow tab. */
   onOpen: () => void;
+  /** The `workflow` action, when a scope has one: running it points the agent at the workflow. */
+  follow?: { label: string; run: () => void };
+  /** The menu opened: the action list is read again, so an edited action shows. */
+  onMenuOpen?: () => void;
 }): JSX.Element | null {
   const state = useChangeWorkflow(changeId);
   const [finishing, setFinishing] = useState<{ outcome?: string } | null>(null);
@@ -67,6 +76,14 @@ export function WorkflowStepButton({
   const ways = outcomesOf(workflow).filter((way) => way.outcome !== undefined);
 
   const actions: Action[] = [];
+  if (follow !== undefined && workflow.status !== "finished") {
+    actions.push({
+      label: follow.label,
+      title: "paste a prompt into the agent's window: read the workflow and its current step, and go on",
+      disabled: blocked,
+      onSelect: follow.run,
+    });
+  }
   if (workflow.status === "waiting") {
     actions.push({
       label: `Continue into ${label}`,
@@ -118,10 +135,18 @@ export function WorkflowStepButton({
     });
   }
   actions.push({ label: "Open the workflow", separated: workflow.status === "finished", onSelect: onOpen });
+  // The hand-off is apart from the moves under it.
+  const firstMove = follow !== undefined && workflow.status !== "finished" ? actions[1] : undefined;
+  if (firstMove !== undefined) actions[1] = { ...firstMove, separated: true };
 
   return (
     <>
-      <ActionsMenu className={`workflow-step ${workflow.status}`} label={label} actions={actions} />
+      <ActionsMenu
+        className={`workflow-step ${workflow.status}`}
+        label={label}
+        actions={actions}
+        {...(onMenuOpen === undefined ? {} : { onOpen: onMenuOpen })}
+      />
       {state.problem && (
         <span className="workflow-step-problem error" role="alert" title={state.problem}>
           {state.problem}

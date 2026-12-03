@@ -1,6 +1,7 @@
 ---
 label: Plan
 kind: agent
+phase: Ideation
 ---
 Read the change's plan ({plan}) and the code it touches. Work out how to make the change: the
 parts to build, the files involved, the risks, and the open questions. Write the approach into the

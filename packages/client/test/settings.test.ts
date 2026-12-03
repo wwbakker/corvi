@@ -14,7 +14,6 @@ test("the settings view decodes, and writing it names the settings route", async
       repositoriesDirectory: "/repos",
       notificationSound: true,
       contextMenu: true,
-      ideationPrompt: "p",
       planTemplate: "# Template",
       defaultWorkflow: "",
       harnessProfileDefaults: {},

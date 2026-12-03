@@ -1,6 +1,7 @@
 ---
 label: Commit, PR, checks
 kind: agent
+phase: Verification
 ---
 Commit the work in each checkout ({repos}) with a message that says what changed and why, push the
 branch ({branch}), and open a pull request (or update the open one) describing the change.

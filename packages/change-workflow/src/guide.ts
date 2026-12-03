@@ -63,6 +63,7 @@ export const renderWorkflowOverview = (workflow: ChangeWorkflow, fill: Fill): st
       step.kind === "user" ? "user step" : "agent step",
       ...(step.id === workflow.start ? ["start"] : []),
       ...(step.halt ? ["halts before entering"] : []),
+      ...(step.phase === undefined ? [] : [`puts the change in ${step.phase}`]),
     ];
     const visits = visitsOf(workflow, step.id);
     const pointer = step.id === workflow.current ? "> " : "  ";

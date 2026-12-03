@@ -34,6 +34,7 @@ import {
   serializeWorkflowStepFile,
   WORKFLOW_FILE,
   type ChangeWorkflow,
+  type WorkflowStepTemplate,
 } from "@corvi/change-workflow/model";
 import {
   applyWorkflowOperation,
@@ -97,6 +98,7 @@ export const libraryFor = (change: Change): Effect.Effect<WorkflowLibraryDto> =>
       label: found.step.label,
       kind: found.step.kind,
       halt: found.step.halt,
+      ...(found.step.phase === undefined ? {} : { phase: found.step.phase }),
       instructions: found.step.instructions,
       source: found.source,
       ...(found.sourceLabel === undefined ? {} : { sourceLabel: found.sourceLabel }),
@@ -204,9 +206,7 @@ export const operateOn = (
     Effect.gen(function* () {
       yield* writable(change);
       const workflow = yield* existing(change);
-      let stepTemplate:
-        | { id: string; step: { label: string; kind: "agent" | "user"; halt: boolean; instructions: string } }
-        | undefined;
+      let stepTemplate: { id: string; step: WorkflowStepTemplate } | undefined;
       if (operation.op === "add") {
         const discovery = yield* discoverFor(change);
         const found = findByKeyOrId(discovery.steps, operation.template);
@@ -323,8 +323,14 @@ export const saveAsTemplate = (
       if (step === undefined) {
         return yield* Effect.fail(new BadRequestError({ message: `no step "${request.step}"` }));
       }
-      const { label, kind, halt, instructions } = step;
-      const text = serializeWorkflowStepFile({ label, kind, halt, instructions });
+      const { label, kind, halt, phase, instructions } = step;
+      const text = serializeWorkflowStepFile({
+        label,
+        kind,
+        halt,
+        ...(phase === undefined ? {} : { phase }),
+        instructions,
+      });
       yield* writeWorkflowFile(workflowStepFiles, change, request, text);
     }
     const key =

@@ -187,6 +187,10 @@ export function ChangeView({
     onNotice: setNotice,
   });
 
+  // Read once per change, so the workflow button's first entry is there before any menu opened.
+  const refreshTerminalActions = terminalActions.refresh;
+  useEffect(() => refreshTerminalActions(), [refreshTerminalActions]);
+
   // The nav the page shows, and which of its tabs is current. A URL naming an id nobody offers
   // — a tab that has gone, a typo — resolves to the plan, so the page still renders.
   const nav = changeNav(tabs ?? [], { finished });
@@ -329,7 +333,15 @@ export function ChangeView({
           height. The title row is the window's in the app; the row under it is the change's. */}
       <div className="change-chrome">
         <ChangeControls
-          step={<WorkflowStepButton changeId={id} blocked={blocked} onOpen={() => onOpenPage("workflow")} />}
+          step={
+            <WorkflowStepButton
+              changeId={id}
+              blocked={blocked}
+              onOpen={() => onOpenPage("workflow")}
+              follow={terminalActions.named("workflow")}
+              onMenuOpen={terminalActions.refresh}
+            />
+          }
           statusRef={statusRef}
           actionsRef={actionsRef}
           change={change}

@@ -3,7 +3,10 @@
  * The routes only decode, call and encode: what an operation means lives in
  * `@corvi/change-workflow`, and reading and writing the change's file in `./server/workflow.ts`.
  * Every write says the workflow changed on the stream at once, so an open page or sidebar badge
- * follows an agent's `done` without waiting for the watcher's next look. */
+ * follows an agent's `done` without waiting for the watcher's next look.
+ *
+ * A move that arrives at a step naming a phase — a finished step's move, a jump, an attach — then
+ * moves the change to that phase, through the same edit the change's phase menu makes. */
 import { Effect, Schema } from "effect";
 
 import {
@@ -16,13 +19,17 @@ import {
   WorkflowRepositoryFileWriteSchema,
   WorkflowSaveAsRequestSchema,
   WorkflowWriteRequestSchema,
+  type ChangeWorkflowResponseDto,
+  type WorkflowOperationDto,
   type WorkflowPointersDto,
 } from "@corvi/contracts/change-workflow";
-import { isFinished } from "@corvi/changes/record";
+import { isFinished, type Change } from "@corvi/changes/record";
+import { stepOf } from "@corvi/change-workflow/transitions";
 import { announce } from "../capabilities/bus.ts";
 import { runRoute } from "../capabilities/effect/run.ts";
 import type { MarkdownFileStore } from "../capabilities/markdownFiles.ts";
 import { bodyAs, guard, json, queryAs, withChange } from "../capabilities/web.ts";
+import { patchChange } from "../change/routes.ts";
 import { listChanges } from "../change/server/index.ts";
 import { workflowStepFiles, workflowTemplateFiles } from "./server/files.ts";
 import {
@@ -44,6 +51,28 @@ const announced = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<Response, E
   Effect.map(effect, (value) => {
     announce("changes");
     return json(value);
+  });
+
+/** The moves that arrive at a step. Editing a step's phase, or turning the workflow back on, is
+ * not arriving: the phase the user set by hand stays until the workflow next moves. */
+const ARRIVALS: ReadonlySet<WorkflowOperationDto["op"]> = new Set(["done", "jump"]);
+
+/** After an arrival: put the change in the phase the step names. A refused phase write (the
+ * change moved meanwhile) is logged, not the move's failure — the workflow already moved. */
+const followPhase = (
+  change: Change,
+  response: ChangeWorkflowResponseDto,
+): Effect.Effect<ChangeWorkflowResponseDto> =>
+  Effect.gen(function* () {
+    const workflow = response.workflow;
+    if (workflow === null || !workflow.active || workflow.status === "finished") return response;
+    const phase = stepOf(workflow, workflow.current)?.phase;
+    if (phase === undefined || phase === (change.state ?? "Implementation") || isFinished(change))
+      return response;
+    const moved = yield* Effect.result(patchChange(change, { state: phase }));
+    if (moved._tag === "Failure")
+      console.error(`could not move ${change.id} to ${phase} with its workflow: ${moved.failure.message}`);
+    return response;
   });
 
 /** The four routes of one file kind: the page's scopes, and one change's checkouts. */
@@ -114,7 +143,10 @@ export const changeWorkflowRoutes = guard({
       withChange(req.params.id, (change) =>
         Effect.gen(function* () {
           const body = yield* bodyAs(req, WorkflowOperationRequestSchema);
-          return yield* announced(operateOn(change, body.operation, body.by));
+          const response = yield* operateOn(change, body.operation, body.by);
+          return yield* announced(
+            ARRIVALS.has(body.operation.op) ? followPhase(change, response) : Effect.succeed(response),
+          );
         }),
       ),
   },
@@ -124,7 +156,11 @@ export const changeWorkflowRoutes = guard({
       withChange(req.params.id, (change) =>
         Effect.gen(function* () {
           const body = yield* bodyAs(req, WorkflowAttachRequestSchema);
-          return yield* announced(attachTemplate(change, body.template, body.by ?? "user"));
+          return yield* announced(
+            Effect.flatMap(attachTemplate(change, body.template, body.by ?? "user"), (response) =>
+              followPhase(change, response),
+            ),
+          );
         }),
       ),
   },

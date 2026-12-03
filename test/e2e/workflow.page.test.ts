@@ -135,6 +135,13 @@ test.skipIf(!usable)(
       await page.locator(".workflow-tool", { hasText: "Implement" }).nth(1).waitFor();
       expect(await page.locator(".workflow-page .notice").textContent()).toBe("saved as global:my-implement");
 
+      // The title row's step button hands the workflow to the agent first: the `workflow` action.
+      await page.locator("button.workflow-step").click();
+      expect(await page.locator(".menu-items button").first().textContent()).toBe("Follow the workflow");
+      if (process.env.CORVI_WORKFLOW_SHOTS)
+        await page.screenshot({ path: join(process.env.CORVI_WORKFLOW_SHOTS, "step-menu.png") });
+      await page.keyboard.press("Escape");
+
       // No finishing from here (that is the step button's); the switch disables and enables.
       expect(await page.locator(".workflow-header button", { hasText: "Finish" }).count()).toBe(0);
       await page.locator('.workflow-header button[aria-label="Disable"]').click();
@@ -146,4 +153,37 @@ test.skipIf(!usable)(
     });
   },
   budget(90_000),
+);
+
+test.skipIf(!usable)(
+  "the shipped steps are the user's global files; Show built-ins copies one back",
+  async () => {
+    await withPage(browser, async (page) => {
+      page.on("dialog", (dialog) => void dialog.accept());
+      await page.goto(`${url}/workflow-steps`);
+      const global = page
+        .locator(".workflow-steps-page .widget")
+        .filter({ has: page.locator("h3", { hasText: /^Global/ }) });
+      await global.locator(".file-row", { hasText: "Human review" }).waitFor();
+      expect(await page.locator(".widget.builtins").count()).toBe(0);
+
+      // Deleted from global, it is gone — until it is copied back from the built-ins.
+      await global
+        .locator(".file-row", { hasText: "Human review" })
+        .locator("button", { hasText: "Delete" })
+        .click();
+      await waitFor(
+        "the copy to be deleted",
+        async () => (await global.locator(".file-row", { hasText: "Human review" }).count()) === 0,
+      );
+      await page.locator("header label.check", { hasText: "Show built-ins" }).click();
+      const shipped = page.locator(".widget.builtins .file-row", { hasText: "Human review" });
+      await shipped.locator("button", { hasText: "Copy to global" }).click();
+      await global.locator(".file-row", { hasText: "Human review" }).waitFor();
+      expect(await shipped.textContent()).toContain("in global");
+      if (process.env.CORVI_WORKFLOW_SHOTS)
+        await page.screenshot({ path: join(process.env.CORVI_WORKFLOW_SHOTS, "builtins.png") });
+    });
+  },
+  budget(60_000),
 );

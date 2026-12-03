@@ -63,14 +63,9 @@ const readScope = (
     return files;
   });
 
-const readKind = (
-  builtin: string,
-  roots: WorkflowRoots,
-  extension: string,
-): Effect.Effect<readonly WorkflowFileInput[]> =>
+const readKind = (roots: WorkflowRoots, extension: string): Effect.Effect<readonly WorkflowFileInput[]> =>
   Effect.gen(function* () {
     const files: WorkflowFileInput[] = [];
-    files.push(...(yield* readScope(builtin, extension, "builtin")));
     files.push(...(yield* readScope(roots.global, extension, "global")));
     for (const workspace of roots.workspaces) {
       files.push(...(yield* readScope(workspace.dir, extension, "workspace", workspace.id, workspace.label)));
@@ -83,18 +78,16 @@ const readKind = (
     return files;
   });
 
-/** Every workflow template and workflow step a change can use: built-ins, global, its
- * workspace, its checkouts. Read per call; parsed and merged by the pure rules. */
+/** Every workflow template and workflow step a change can use: global, its workspace, its
+ * checkouts. Read per call; parsed and merged by the pure rules. The shipped files are not read
+ * here: the server copies them into the global folder once, and from then on they are the
+ * user's. */
 export const discoverWorkflowFiles = (roots: {
   readonly templates: WorkflowRoots;
   readonly steps: WorkflowRoots;
 }): Effect.Effect<WorkflowDiscovery> =>
   Effect.gen(function* () {
-    const templates = yield* readKind(
-      builtinWorkflowTemplatesDir(),
-      roots.templates,
-      WORKFLOW_TEMPLATE_EXTENSION,
-    );
-    const steps = yield* readKind(builtinWorkflowStepsDir(), roots.steps, WORKFLOW_STEP_EXTENSION);
+    const templates = yield* readKind(roots.templates, WORKFLOW_TEMPLATE_EXTENSION);
+    const steps = yield* readKind(roots.steps, WORKFLOW_STEP_EXTENSION);
     return mergeWorkflowFiles({ templates, steps });
   });

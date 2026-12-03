@@ -46,8 +46,8 @@ const settingsFields = {
   notificationSound: Schema.optional(Schema.Boolean),
   /** Whether right-clicking shows the browser's own menu. Absent means yes. */
   contextMenu: Schema.optional(Schema.Boolean),
-  /** The prompt that briefs an agent about an idea, `{id}`/`{title}`/`{plan}`/`{state}` filled
-   * in. Free text, so nothing is validated; an empty value means the default. */
+  /** Retired: the text that used to replace the `brief` action's body. The server moves it into
+   * `brief.md` at the same scope on its next start (`builtinCopies.ts`) and drops the key. */
   ideationPrompt: Schema.optional(Schema.String),
   /** The starting text of a new idea's PLAN.md, seeded into the wizard's plan editor. Literal
    * Markdown with nothing filled in — the scaffold the user edits away. An empty or absent
@@ -137,6 +137,17 @@ export const DEFAULT_REMOTE_ACCESS: RemoteAccessDto = {
   port: DEFAULT_REMOTE_ACCESS_PORT,
 };
 
+/** The kinds of file Corvi ships defaults for and copies into the global folder once. */
+export const BUILTIN_COPY_KINDS = ["actions", "workflow-templates", "workflow-steps"] as const;
+export type BuiltinCopyKind = (typeof BUILTIN_COPY_KINDS)[number];
+
+export const BuiltinsCopied = Schema.Struct({
+  actions: Schema.optional(Schema.Array(Schema.String)),
+  "workflow-templates": Schema.optional(Schema.Array(Schema.String)),
+  "workflow-steps": Schema.optional(Schema.Array(Schema.String)),
+});
+export type BuiltinsCopiedDto = typeof BuiltinsCopied.Type;
+
 /** The config file's own shape, as it is written: the settings at the top level (where they are
  * the defaults every workspace inherits) and the workspaces beside them. Everything is optional
  * — an absent value means "the default", which is what an empty file means. This is also the
@@ -153,6 +164,10 @@ export const ConfigFile = Schema.Struct({
   /** The external listener's settings. Decoded loosely and validated by `remoteAccessFrom`, so
    * a hand-mangled port falls back to the default instead of emptying the config. */
   remoteAccess: Schema.optional(Schema.Any),
+  /** Which shipped files were copied into the global folder, per kind, by id: each is copied
+   * once, so a built-in you deleted stays deleted and one a later version ships is copied then.
+   * Bookkeeping, not a setting: Corvi writes it, a settings-page save leaves it alone. */
+  builtinsCopied: Schema.optional(BuiltinsCopied),
   workspaces: Schema.optional(Schema.mutable(Schema.Array(Schema.Any))),
 });
 export type ConfigFileDto = typeof ConfigFile.Type;
@@ -169,7 +184,6 @@ export const Resolved = Schema.Struct({
   repositoriesDirectory: Schema.String,
   notificationSound: Schema.Boolean,
   contextMenu: Schema.Boolean,
-  ideationPrompt: Schema.String,
   /** The plan template in effect: literal Markdown, or the empty string for none. */
   planTemplate: Schema.String,
   /** The workflow template new changes start with, or the empty string for none. */

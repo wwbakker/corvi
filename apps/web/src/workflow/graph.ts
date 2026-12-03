@@ -36,6 +36,7 @@ export const addStep = (
     readonly label: string;
     readonly kind: WorkflowStep["kind"];
     readonly halt: boolean;
+    readonly phase?: WorkflowStep["phase"];
     readonly instructions: string;
   },
   position: { x: number; y: number },
@@ -46,6 +47,7 @@ export const addStep = (
     label: template.label,
     kind: template.kind,
     halt: template.halt,
+    ...(template.phase === undefined ? {} : { phase: template.phase }),
     instructions: template.instructions,
     position: { x: Math.round(position.x), y: Math.round(position.y) },
   };

@@ -1,6 +1,7 @@
 ---
 label: Implement
 kind: agent
+phase: Implementation
 ---
 Make the change the plan ({plan}) describes, in the change's checkouts ({repos}). Follow the
 repository's own guidelines, add or update tests for the behaviour you change, and run the

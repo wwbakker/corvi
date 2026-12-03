@@ -59,6 +59,13 @@ const STEP_FIELDS: readonly FieldDoc[] = [
       "Halt before entering: a workflow arriving here waits until the user says continue. Dropping a step copies it, so editing this file changes workflows made afterwards, not running ones.",
     values: { kind: "choices", choices: ["true", "false"] },
   },
+  {
+    name: "phase",
+    required: false,
+    about:
+      "The change's phase while the workflow is at this step: arriving here — a finished step's move, a jump, an attach — moves the change to it. Without it the phase is left alone.",
+    values: { kind: "choices", choices: ["Ideation", "Implementation", "Verification", "Blocked"] },
+  },
 ];
 
 function StepDocs({ highlight }: { highlight?: string; file: EditorFile; draft: string }): JSX.Element {
@@ -77,7 +84,7 @@ function StepEditor(props: EditorProps): JSX.Element {
     <FileEditor
       {...props}
       documentName="workflow-step"
-      placeholder="YAML frontmatter (label, kind, halt), then the step's instructions."
+      placeholder="YAML frontmatter (label, kind, halt, phase), then the step's instructions."
       docsKey="corvi:workflow-steps-docs"
       Docs={StepDocs}
     />
@@ -85,7 +92,8 @@ function StepEditor(props: EditorProps): JSX.Element {
 }
 
 /** Every workflow step the files list, as the canvas's toolbox offers them, and a way to read them
- * again after one is saved. Builtins come last: a user's own steps are what they reach for. */
+ * again after one is saved. The shipped files are not offered: their copies in the global folder
+ * are. */
 const useStepLibrary = (): readonly [readonly WorkflowStepTemplateDto[], () => void] => {
   const [files, setFiles] = useState<readonly WorkflowFileDto[]>([]);
   const [generation, setGeneration] = useState(0);
@@ -101,23 +109,22 @@ const useStepLibrary = (): readonly [readonly WorkflowStepTemplateDto[], () => v
   }, [generation]);
   const steps = useMemo(
     () =>
-      files
-        .flatMap((file): WorkflowStepTemplateDto[] => {
-          const parsed = parseWorkflowStepFile(file.text);
-          if (Result.isFailure(parsed)) return [];
-          const origin = file.scope === "repository" ? file.repository : file.workspace;
-          const sourceLabel = file.workspaceLabel ?? origin;
-          return [
-            {
-              key: keyOf(file.scope, origin, file.id),
-              id: file.id,
-              source: file.scope,
-              ...(sourceLabel === undefined ? {} : { sourceLabel }),
-              ...parsed.success,
-            },
-          ];
-        })
-        .sort((a, b) => Number(a.source === "builtin") - Number(b.source === "builtin")),
+      files.flatMap((file): WorkflowStepTemplateDto[] => {
+        if (file.scope === "builtin") return [];
+        const parsed = parseWorkflowStepFile(file.text);
+        if (Result.isFailure(parsed)) return [];
+        const origin = file.scope === "repository" ? file.repository : file.workspace;
+        const sourceLabel = file.workspaceLabel ?? origin;
+        return [
+          {
+            key: keyOf(file.scope, origin, file.id),
+            id: file.id,
+            source: file.scope,
+            ...(sourceLabel === undefined ? {} : { sourceLabel }),
+            ...parsed.success,
+          },
+        ];
+      }),
     [files],
   );
   return [steps, () => setGeneration((n) => n + 1)] as const;
@@ -248,6 +255,7 @@ export function WorkflowTemplatesPage({
   return (
     <FileListPage
       onGuard={onGuard}
+      builtins
       api={apiClient.workflow.templates}
       view="workflow-templates"
       pageClass="workflow-templates-page"
@@ -274,6 +282,7 @@ export function WorkflowStepsPage({ onGuard }: { onGuard: (guard: LeaveGuard | n
   return (
     <FileListPage
       onGuard={onGuard}
+      builtins
       api={apiClient.workflow.steps}
       view="workflow-steps"
       pageClass="workflow-steps-page"

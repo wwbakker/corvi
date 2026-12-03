@@ -19,6 +19,7 @@ import type {
   WorkflowStatus,
   WorkflowStep,
   WorkflowStepKind,
+  WorkflowStepPhase,
 } from "@corvi/contracts/change-workflow";
 import { splitFrontmatter } from "@corvi/markdown/frontmatter";
 
@@ -31,6 +32,7 @@ export type {
   WorkflowStatus,
   WorkflowStep,
   WorkflowStepKind,
+  WorkflowStepPhase,
 };
 
 /** Why a text is not a workflow (or a workflow step). Every reason names a field. */
@@ -43,6 +45,7 @@ export type WorkflowStepTemplate = {
   readonly label: string;
   readonly kind: WorkflowStepKind;
   readonly halt: boolean;
+  readonly phase?: WorkflowStepPhase;
   readonly instructions: string;
 };
 
@@ -61,6 +64,22 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isStepKind = (value: unknown): value is WorkflowStepKind => value === "agent" || value === "user";
+const PHASES: readonly WorkflowStepPhase[] = ["Ideation", "Implementation", "Verification", "Blocked"];
+
+/** An optional phase: absent is none, anything else must be one of the working phases. */
+const phaseField = (
+  fields: Record<string, unknown>,
+  where: string,
+  reasons: string[],
+): { phase?: WorkflowStepPhase } => {
+  const raw = fields["phase"];
+  if (raw === undefined || raw === null || raw === "") return {};
+  if (typeof raw === "string" && (PHASES as readonly string[]).includes(raw))
+    return { phase: raw as WorkflowStepPhase };
+  reasons.push(`${where}phase: ${PHASES.join(", ")} or none`);
+  return {};
+};
+
 const STATUSES: readonly WorkflowStatus[] = ["running", "waiting", "finished"];
 const isStatus = (value: unknown): value is WorkflowStatus =>
   typeof value === "string" && (STATUSES as readonly string[]).includes(value);
@@ -127,6 +146,7 @@ const parseStep = (raw: unknown, index: number, reasons: string[]): WorkflowStep
     label,
     kind: kind ?? "agent",
     halt: booleanField(raw, "halt", where, reasons),
+    ...phaseField(raw, where, reasons),
     instructions: textField(raw, "instructions", where, reasons).trim(),
     position: parsePosition(raw["position"], index, where, reasons),
   };
@@ -276,6 +296,7 @@ const definitionDocument = (definition: WorkflowDefinition): Record<string, unkn
     label: step.label,
     kind: step.kind,
     ...(step.halt ? { halt: true } : {}),
+    ...(step.phase === undefined ? {} : { phase: step.phase }),
     position: { x: Math.round(step.position.x), y: Math.round(step.position.y) },
     ...(step.instructions === "" ? {} : { instructions: step.instructions }),
   })),
@@ -316,10 +337,16 @@ export const definitionOfWorkflow = (workflow: ChangeWorkflow): WorkflowDefiniti
 /** A workflow step file's text: what "save to catalogue" writes for one step of a workflow. */
 export const serializeWorkflowStepFile = (step: WorkflowStepTemplate): string => {
   const body = step.instructions.trim();
-  return `---\n${toYaml({ label: step.label, kind: step.kind, ...(step.halt ? { halt: true } : {}) })}---\n${body === "" ? "" : `${body}\n`}`;
+  const fields = {
+    label: step.label,
+    kind: step.kind,
+    ...(step.halt ? { halt: true } : {}),
+    ...(step.phase === undefined ? {} : { phase: step.phase }),
+  };
+  return `---\n${toYaml(fields)}---\n${body === "" ? "" : `${body}\n`}`;
 };
 
-/** Parse a workflow step file: Markdown with `label`, `kind` and `halt` in the frontmatter and
+/** Parse a workflow step file: Markdown with `label`, `kind`, `halt` and `phase` in the frontmatter and
  * the instructions as the body. Unknown keys are tolerated, like action files. */
 export const parseWorkflowStepFile = (
   text: string,
@@ -336,6 +363,7 @@ export const parseWorkflowStepFile = (
     rawKind === undefined || rawKind === null ? "agent" : isStepKind(rawKind) ? rawKind : undefined;
   if (kind === undefined) reasons.push("kind: agent or user");
   const halt = booleanField(fields, "halt", "", reasons);
+  const phase = phaseField(fields, "", reasons);
   if (reasons.length > 0) return Result.fail({ reasons });
-  return Result.succeed({ label, kind: kind ?? "agent", halt, instructions: split.body });
+  return Result.succeed({ label, kind: kind ?? "agent", halt, ...phase, instructions: split.body });
 };

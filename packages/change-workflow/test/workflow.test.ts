@@ -22,7 +22,12 @@ import {
 } from "../src/transitions.ts";
 import { renderWorkflowOverview, renderWorkflowStep } from "../src/guide.ts";
 import { findByKeyOrId, mergeWorkflowFiles } from "../src/discovery.ts";
-import { discoverWorkflowFiles } from "../src/node/index.ts";
+import {
+  builtinWorkflowStepsDir,
+  builtinWorkflowTemplatesDir,
+  discoverWorkflowFiles,
+  type WorkflowRoots,
+} from "../src/node/index.ts";
 
 const AT = "2026-12-02T10:00:00.000Z";
 const agent: OperationContext = { by: "agent", at: AT };
@@ -268,6 +273,15 @@ test("workflow step files parse with defaults and refuse a missing label", () =>
   );
   const refused = parseWorkflowStepFile("---\nkind: user\n---\n");
   expect(Result.isFailure(refused)).toBe(true);
+
+  // A phase is optional, and one of the working phases: finishing a change is not a step's.
+  expect(parseWorkflowStepFile("---\nlabel: Build\nphase: Implementation\n---\n")).toEqual(
+    Result.succeed({ label: "Build", kind: "agent", halt: false, phase: "Implementation", instructions: "" }),
+  );
+  const completed = parseWorkflowStepFile("---\nlabel: Ship\nphase: Completed\n---\n");
+  expect(Result.isFailure(completed) && completed.failure.reasons).toEqual([
+    "phase: Ideation, Implementation, Verification, Blocked or none",
+  ]);
 });
 
 test("discovery lets a more specific scope shadow a template and skips broken files", () => {
@@ -285,11 +299,23 @@ test("discovery lets a more specific scope shadow a template and skips broken fi
   expect(discovery.skipped).toEqual([{ key: "global:broken", reasons: ['start: "b" is not a step'] }]);
   expect(findByKeyOrId(discovery.steps, "review")?.key).toBe("builtin:review");
   expect(findByKeyOrId(discovery.steps, "builtin:review")?.id).toBe("review");
+  // A `builtin:` key written before the copy names the global copy.
+  const copied = mergeWorkflowFiles({
+    templates: [{ id: "feature", source: "global", text: FEATURE }],
+    steps: [],
+  });
+  expect(findByKeyOrId(copied.templates, "builtin:feature")?.key).toBe("global:feature");
 });
 
 test("the shipped templates and steps all parse and validate", async () => {
-  const none = { global: "/nonexistent", workspaces: [], repositories: [] };
-  const discovery = await Effect.runPromise(discoverWorkflowFiles({ templates: none, steps: none }));
+  // Read as a global folder, the shipped files are what the server copies there.
+  const shipped = (global: string): WorkflowRoots => ({ global, workspaces: [], repositories: [] });
+  const discovery = await Effect.runPromise(
+    discoverWorkflowFiles({
+      templates: shipped(builtinWorkflowTemplatesDir()),
+      steps: shipped(builtinWorkflowStepsDir()),
+    }),
+  );
   expect(discovery.skipped).toEqual([]);
   expect(discovery.templates.map((one) => one.id)).toEqual(["feature"]);
   expect(discovery.steps.map((one) => one.id).sort()).toEqual([
@@ -423,6 +449,7 @@ test("a step saved to the catalogue reads back as the same workflow step", () =>
     label: "Review: deep",
     kind: "user",
     halt: true,
+    phase: "Verification",
     instructions: "Look hard.\n\nThen decide.",
   } as const;
   const read = parseWorkflowStepFile(serializeWorkflowStepFile(step));

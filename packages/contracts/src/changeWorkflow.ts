@@ -21,6 +21,11 @@ export type WorkflowActor = typeof WorkflowActor.Type;
 export const WorkflowPositionSchema = Schema.Struct({ x: Schema.Number, y: Schema.Number });
 export type WorkflowPosition = typeof WorkflowPositionSchema.Type;
 
+/** The phases a step may put the change in on arrival: the working ones. Finishing and cancelling
+ * a change are the change's own commands, never a side effect of a workflow move. */
+export const WorkflowStepPhase = Schema.Literals(["Ideation", "Implementation", "Verification", "Blocked"]);
+export type WorkflowStepPhase = typeof WorkflowStepPhase.Type;
+
 export const WorkflowStepSchema = Schema.Struct({
   /** Unique within the workflow; what edges, the pointer and the history name. */
   id: Schema.String,
@@ -28,6 +33,9 @@ export const WorkflowStepSchema = Schema.Struct({
   kind: WorkflowStepKind,
   /** Halt before entering: arriving here waits for the user to say continue. */
   halt: Schema.Boolean,
+  /** The change's phase while the workflow is at this step: arriving here (a finished step's
+   * move, a jump, an attach) moves the change to it. Absent leaves the phase alone. */
+  phase: Schema.optionalKey(WorkflowStepPhase),
   /** What to do in this step and when it is done; placeholders (`{id}`, `{plan}`, …) are filled
    * when the step is read. */
   instructions: Schema.String,
@@ -217,6 +225,7 @@ export const WorkflowStepTemplateSchema = Schema.Struct({
   label: Schema.String,
   kind: WorkflowStepKind,
   halt: Schema.Boolean,
+  phase: Schema.optionalKey(WorkflowStepPhase),
   instructions: Schema.String,
   source: WorkflowFileSource,
   sourceLabel: Schema.optionalKey(Schema.String),

@@ -9,7 +9,6 @@ at `/settings` edits the same file. This page describes current configuration na
   "changesRoot": "~/corvi/changes",
   "archiveRoot": "~/corvi/changes-archive",
   "repositoriesDirectory": "~/Repos",
-  "ideationPrompt": "",
   "extensions": ["git", "github", "jira", "azure-devops"],
   "extensionSettings": {
     "jira": {
@@ -71,10 +70,9 @@ workspace's `settings`, where it overrides the global one key by key. The settin
   It is not a confinement boundary: the browser can navigate to `/`.
 - `worktreeCopy`: directory names to copy into new worktrees; see
   [what a new worktree inherits](changes.md#what-a-new-worktree-inherits).
-- `ideationPrompt`: the text behind the built-in **Send PLAN.md instructions** action. `{id}`,
-  `{title}`, `{branch}`, `{plan}`, `{state}`, `{dir}`, and `{repos}` are substituted. An empty
-  value uses the shipped `brief` action's text; a `brief.md` action file replaces the whole
-  briefing.
+- `ideationPrompt` is retired: the **Send PLAN.md instructions** text is the `brief` action's
+  own file (`actions/brief.md`). A value left in the config file is moved into `brief.md` at the
+  same scope — global, or the workspace's — the next time Corvi starts, and the key is removed.
 - `planTemplate`: the starting text of a new idea's `PLAN.md`, seeded into the wizard's plan
   editor. Literal Markdown, nothing substituted — the scaffold you edit away. The shipped default
   is a lone `# `: a heading with no title, which the keyboard opens on. An empty value leaves new
@@ -117,17 +115,27 @@ lists them by scope and edits the ones Corvi may write:
 
 | Scope | Where | On the Actions page |
 | --- | --- | --- |
-| Built-in | shipped with Corvi | templates in the create flow — a copy lands in the scope you pick |
+| Built-in | shipped with Corvi | copied to Global once; shown with **Show built-ins** |
 | Global | `~/.config/corvi/actions/` | created, edited, deleted |
 | Workspace | `~/.config/corvi/workspaces/<id>/actions/` | created, edited, deleted |
 | Repository | `<checkout>/.corvi/actions/` | in the Repositories block — created, edited, deleted |
 
-Creating is one template picker: **Blank**, or a copy of a built-in — its text previewed, the
-id defaulting to the template's own, so the copy shadows the shipped file while it exists.
+The actions Corvi ships are copied into the global folder the first time Corvi runs with them, so
+they are yours to edit or delete. Corvi records which it copied (`builtinsCopied` in the config
+file) and copies each only once: a copy you deleted stays deleted, and an action a later version
+ships is copied when that version first runs. From then on only your files are used. **Show
+built-ins** lists the shipped ones, with **Copy to global** to bring one back or reset your copy.
+The workflow templates and workflow steps Corvi ships are copied the same way. Besides `brief`,
+Corvi ships `workflow` (**Follow the workflow**), the prompt the workflow step button's first entry
+pastes: it tells the agent to read the workflow and its current step through Corvi's tools and go
+on.
 
-More specific wins on a collision (repository > workspace > global > built-in), and a `brief.md`
-anywhere replaces the built-in briefing whole. A file that does not parse is listed with its
-reasons rather than hidden: the page is where it gets fixed.
+Creating is one template picker: **Blank**, or a copy of a built-in — its text previewed, the
+id defaulting to the template's own.
+
+More specific wins on a collision (repository > workspace > global), and a `brief.md` in a
+workspace or a checkout replaces the global briefing. A file that does not parse is listed with
+its reasons rather than hidden: the page is where it gets fixed.
 
 What the page does, the CLI does too: `corvi action profile write <id>
 --scope global|workspace|repository` and `… profile delete` write the same files (the scope is
@@ -146,13 +154,15 @@ dropping the draft.
 
 A change's [workflow](changes.md#workflows) is copied from a **workflow template**, a YAML file of
 steps and the edges between them, and its toolbox offers **workflow steps**, Markdown files with
-YAML frontmatter (`label`, `kind: agent|user`, `halt`) and the step's instructions as the body.
+YAML frontmatter (`label`, `kind: agent|user`, `halt`, `phase`) and the step's instructions as the
+body. `phase` (Ideation, Implementation, Verification or Blocked; optional) is the phase the
+change moves to when the workflow arrives at the step.
 Placeholders such as `{plan}` and `{id}` in instructions are filled when the agent reads them.
 Both live in the same scopes as actions, and the more specific wins on a collision:
 
 | Scope | Templates | Steps |
 | --- | --- | --- |
-| Built-in | shipped with Corvi | shipped with Corvi |
+| Built-in | copied to Global once (as actions are) | copied to Global once |
 | Global | `~/.config/corvi/workflow-templates/` | `~/.config/corvi/workflow-steps/` |
 | Workspace | `~/.config/corvi/workspaces/<id>/workflow-templates/` | `…/<id>/workflow-steps/` |
 | Repository | `<checkout>/.corvi/workflow-templates/` | `<checkout>/.corvi/workflow-steps/` |
@@ -163,7 +173,8 @@ tab, with its YAML a click away. The CLI writes the same files: `corvi setup wor
 list|write|delete` and `corvi setup workflow-steps list|write|delete`.
 
 `defaultWorkflow` (Settings › Ideation, global or per workspace) names the template a new change
-starts on, by id (`feature`) or key (`global:feature`). It is empty by default: a change starts
+starts on, by id (`feature`) or key (`global:feature`; a `builtin:` key written before the copy
+names the global copy). It is empty by default: a change starts
 without a workflow until you choose one.
 
 ## Harnesses and harness profiles

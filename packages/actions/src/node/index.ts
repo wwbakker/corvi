@@ -4,7 +4,6 @@
  *
  * A directory that is missing or unreadable is simply no actions from it — the three scopes a
  * user has not set up must not look like an error. */
-import { readFileSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,18 +11,10 @@ import { Effect } from "effect";
 
 import { InternalError } from "@corvi/contracts/errors";
 import { mergeActionFiles, type ActionFileInput, type Discovery } from "../discovery.ts";
-import { splitFrontmatter } from "../model.ts";
 
 /** Where the shipped default actions live: the package's own `builtins/`, read-only files in
  * the same format as user files. */
 export const builtinActionsDir = (): string => fileURLToPath(new URL("../../builtins/", import.meta.url));
-
-/** The body of a shipped action (`brief`), as the legacy `ideationPrompt` fallback chain needs
- * it. Synchronous and tiny: it is read when a setting is composed, not per request. */
-export const builtinActionBody = (id: string): string => {
-  const text = readFileSync(join(builtinActionsDir(), `${id}.md`), "utf8");
-  return splitFrontmatter(text)?.body ?? "";
-};
 
 /** Every scope a change draws from. Workspace and repository directories follow the change;
  * the global one follows the config file's directory so `CORVI_CONFIG` moves both. */
@@ -65,12 +56,12 @@ const readScope = (
     return files;
   });
 
-/** Every action a change can run: built-ins, global, its workspace, its checkouts. Read per
- * call; parsed and merged by the pure rules. */
+/** Every action a change can run: global, its workspace, its checkouts. Read per call; parsed
+ * and merged by the pure rules. The shipped actions are not read here: the server copies them
+ * into the global folder once, and from then on they are the user's files. */
 export const discoverActions = (roots: ActionRoots): Effect.Effect<Discovery> =>
   Effect.gen(function* () {
     const files: ActionFileInput[] = [];
-    files.push(...(yield* readScope(builtinActionsDir(), "builtin")));
     files.push(...(yield* readScope(roots.global, "global")));
     for (const workspace of roots.workspaces) {
       files.push(...(yield* readScope(workspace.dir, "workspace", workspace.id, workspace.label)));

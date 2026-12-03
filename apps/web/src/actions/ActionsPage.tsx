@@ -20,6 +20,7 @@ export function ActionsPage({
   return (
     <FileListPage
       onGuard={onGuard}
+      builtins
       api={apiClient.actions}
       view="actions"
       pageClass="actions-page"

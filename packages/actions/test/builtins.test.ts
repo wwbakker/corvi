@@ -3,15 +3,15 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Result } from "effect";
 
-import { builtinActionBody, builtinActionsDir } from "../src/node/index.ts";
-import { parseActionFile } from "../src/model.ts";
+import { builtinActionsDir } from "../src/node/index.ts";
+import { parseActionFile, splitFrontmatter } from "../src/model.ts";
 import { renderActionBody } from "../src/render.ts";
 
 test("every shipped action is a valid action file", () => {
   const names = readdirSync(builtinActionsDir())
     .filter((n) => n.endsWith(".md"))
     .sort();
-  expect(names).toEqual(["brief.md"]);
+  expect(names).toEqual(["brief.md", "workflow.md"]);
   for (const name of names) {
     const parsed = parseActionFile(readFileSync(join(builtinActionsDir(), name), "utf8"));
     expect(Result.isSuccess(parsed)).toBe(true);
@@ -30,7 +30,7 @@ test("the brief is the built-in its file says it is", () => {
 });
 
 test("the shipped brief names the change, its state and its plan", () => {
-  const brief = builtinActionBody("brief");
+  const brief = splitFrontmatter(readFileSync(join(builtinActionsDir(), "brief.md"), "utf8"))?.body ?? "";
   const text = renderActionBody(
     brief,
     {

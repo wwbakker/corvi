@@ -4,6 +4,7 @@ steps:
   - id: plan
     label: Plan
     kind: agent
+    phase: Ideation
     position: { x: 0, y: 0 }
     instructions: |
       Read the change's plan ({plan}) and the code it touches. Work out how to make the change: the
@@ -16,6 +17,7 @@ steps:
   - id: implement
     label: Implement
     kind: agent
+    phase: Implementation
     position: { x: 0, y: 160 }
     instructions: |
       Make the change the plan ({plan}) describes, in the change's checkouts ({repos}). Follow the
@@ -28,6 +30,7 @@ steps:
   - id: review
     label: Agent review
     kind: agent
+    phase: Verification
     position: { x: 0, y: 320 }
     instructions: |
       Have a subagent review the work done in this change, so the review comes from fresh eyes

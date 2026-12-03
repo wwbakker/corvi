@@ -332,7 +332,8 @@ test.skipIf(!usable)(
     await withPage(browser, async (page) => {
       await page.goto(`${url}/actions`, { waitUntil: "domcontentloaded" });
       await page.waitForSelector(".actions-page");
-      // The shipped actions are templates in the create flow, not rows of their own.
+      // The shipped actions are the user's global copies, and templates in the create flow; their
+      // own rows only show on asking.
       expect(await page.locator(".widget h3", { hasText: "Built-in" }).count()).toBe(0);
 
       // Blank: the id typed, the smallest file that parses.
@@ -343,9 +344,13 @@ test.skipIf(!usable)(
       await page.waitForSelector(".actions-page.editing");
       await page.getByRole("button", { name: "Cancel" }).click();
 
-      // The built-in as a template: its label and one-line description in the row, its text in
-      // the preview, and the id defaulting to the template's own.
-      await page.locator(".widget", { hasText: "Global" }).getByRole("button", { name: "New" }).click();
+      // The built-in as a template — in the workspace, since Global already holds its copy: its
+      // label and one-line description in the row, its text in the preview, and the id
+      // defaulting to the template's own.
+      await page
+        .locator(".widget", { hasText: "Default workspace" })
+        .getByRole("button", { name: "New" })
+        .click();
       await page.waitForSelector("dialog.template-picker");
       const choice = page.locator(".template-choice", { hasText: "Send PLAN.md instructions" });
       expect((await choice.textContent()) ?? "").toContain("You are helping me refine an idea");
@@ -356,11 +361,12 @@ test.skipIf(!usable)(
       await page.getByRole("button", { name: "Create" }).click();
       await page.waitForSelector(".actions-page.editing");
 
-      // The copy lands in Global with the template's id — shadowing the shipped one by
-      // precedence, which stays listed beside it.
+      // The copy lands in the workspace with the template's id, beside the global copy; the
+      // shipped one stays listed apart from both.
       const listing = (await (await fetch(`${url}/api/actions/files`)).json()) as {
         files: { id: string; scope: string }[];
       };
+      expect(listing.files.some((file) => file.id === "brief" && file.scope === "workspace")).toBe(true);
       expect(listing.files.some((file) => file.id === "brief" && file.scope === "global")).toBe(true);
       expect(listing.files.some((file) => file.id === "brief" && file.scope === "builtin")).toBe(true);
       expect(listing.files.some((file) => file.id === "blank-action" && file.scope === "global")).toBe(true);

@@ -15,13 +15,13 @@ their delivery.
 - `./render`: the one placeholder engine (`{id}`, `{title}`, `{branch}`, `{plan}`, `{state}`,
   `{dir}`, `{repos}`, `{prompt}`), plain for prompts and shell-escaped for commands. This absorbed
   `@corvi/agents/prompt`'s `fillBriefing`.
-- `./discovery`: scope precedence (repository > workspace > global > built-in), keys
-  (`repository:orders-api:test`), and the brief's compatibility chain (a shadowing `brief.md`,
-  then the legacy `ideationPrompt`, then the shipped body).
+- `./discovery`: scope precedence (repository > workspace > global > built-in) and keys
+  (`repository:orders-api:test`).
 - `./deliver`: window selection (the window you are on when it is of the right kind, else the
   leftmost of the right kind) and delivery over `@corvi/terminals`' `Sessions`.
-- `./node`: the filesystem half — the scopes' directories read per call, and the shipped
-  `builtins/*.md` (real files in the same format as user files).
+- `./node`: the filesystem half — the scopes' directories read per call, and where the shipped
+  `builtins/*.md` live (real files in the same format as user files). Discovery does not read
+  them: the server copies them into the global folder once (`apps/server/src/settings/server/builtinCopies.ts`).
 
 ## Does not own
 
@@ -35,11 +35,9 @@ ones included, is the server's (`apps/server/src/actions/server/files.ts`).
 - `@corvi/actions/model`: `Action`, `parseActionFile`, `splitFrontmatter`, `InvalidActionFile`
 - `@corvi/actions/fields`: `actionFieldDocs`, `ActionFieldDoc`, `ActionFieldValues`
 - `@corvi/actions/render`: `renderActionBody`, `shellQuote`, `ActionFacts`, `RenderMode`
-- `@corvi/actions/discovery`: `mergeActionFiles`, `keyOf`, `resolveBriefTemplate`, the file and
-  discovery types
+- `@corvi/actions/discovery`: `mergeActionFiles`, `keyOf`, the file and discovery types
 - `@corvi/actions/deliver`: `deliverAction`, `selectTargetWindow`, `CandidateWindow`, `Delivery`
-- `@corvi/actions/node`: `discoverActions`, `builtinActionsDir`, `builtinActionBody`,
-  `ActionRoots`
+- `@corvi/actions/node`: `discoverActions`, `builtinActionsDir`, `ActionRoots`
 
 ## Dependencies
 
