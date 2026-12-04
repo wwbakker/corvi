@@ -121,12 +121,14 @@ export function MarkdownEditor({
   memory.current = remember;
   const restored = useRef<{ view: EditorView; key: string } | null>(null);
   const settled = useRef<{ view: EditorView; key: string } | null>(null);
+  const interacted = useRef(false);
   useEffect(() => {
     events.current = { onChange, onBlur, onCaret };
   });
 
   useEffect(() => {
     if (!host.current) return;
+    interacted.current = false;
     const view = new EditorView({
       parent: host.current,
       state: EditorState.create({
@@ -168,6 +170,9 @@ export function MarkdownEditor({
           placeholder === undefined ? [] : placeholderExtension(placeholder),
           readOnlyCompartment.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
           EditorView.updateListener.of((update) => {
+            if ((update.docChanged || update.selectionSet || update.focusChanged) && !applying.current) {
+              interacted.current = true;
+            }
             if (update.docChanged && !applying.current) {
               events.current.onChange(update.state.doc.toString());
             }
@@ -265,6 +270,9 @@ export function MarkdownEditor({
     const view = editor.current;
     if (view === null || initialFocus === undefined || focusedView.current === view) return;
     focusedView.current = view;
+    // A writer who already clicked or typed into the editor while an async seed was in flight
+    // owns their caret: applying initialFocus now would yank it back to the heading mid-sentence.
+    if (view.hasFocus || interacted.current) return;
     const length = view.state.doc.length;
     const anchor = Math.max(0, Math.min(initialFocus.from, length));
     const head = initialFocus.to === undefined ? anchor : Math.max(anchor, Math.min(initialFocus.to, length));

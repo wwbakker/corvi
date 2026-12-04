@@ -52,8 +52,8 @@ test.skipIf(!usable)(
         ],
       }),
     );
-    const { server, url } = await startTestServer(tmp, { env: { CORVI_PORT: "0" } });
     const remote = await startFakeRemote(port, { changeId: REMOTE, terminal: true });
+    const { server, url } = await startTestServer(tmp, { env: { CORVI_PORT: "0" } });
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     try {
       await page.goto(`${url}/changes/${REMOTE}/terminals?source=remote-client`, {

@@ -153,6 +153,9 @@ beforeAll(async () => {
       upstreamSockets -= 1;
     });
     socketHeaders.push(req.headers);
+    if (req.url === "/api/greet") {
+      socket.send(JSON.stringify({ type: "reset", sessionId: "w-1" }));
+    }
     socket.on("message", (data) => socket.send(`echo:${data.toString()}`));
   });
   await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", () => resolve()));
@@ -478,6 +481,29 @@ test("a websocket upgrade bridges frames both ways with the bearer token", async
   socket.close();
   // Its upstream closes with it. A later test counts live sockets, and a close still in flight
   // would land inside that test's window and read as a leak the aborted handshake did not cause.
+  await until(async () => upstreamSockets === 0, true, 2_000);
+});
+
+test("a websocket frame sent immediately on connect is buffered and delivered", async () => {
+  for (let i = 0; i < 10; i++) {
+    const socket = new WebSocket(`ws://127.0.0.1:${local.port}/remote/remote-client/api/greet`);
+    const first = await new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error(`timed out waiting for connect frame (iteration ${i})`)),
+        3_000,
+      );
+      socket.once("message", (data) => {
+        clearTimeout(timer);
+        resolve(data.toString());
+      });
+      socket.once("error", (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+    expect(JSON.parse(first)).toEqual({ type: "reset", sessionId: "w-1" });
+    socket.close();
+  }
   await until(async () => upstreamSockets === 0, true, 2_000);
 });
 

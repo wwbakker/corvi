@@ -2449,6 +2449,52 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
+  "typing in the wizard before the template arrives keeps the caret where you are",
+  async () => {
+    await withPage(
+      browser,
+      async (page) => {
+        let releaseWizard: (() => void) | undefined;
+        let wizardHit: (() => void) | undefined;
+        const wizardRequested = new Promise<void>((resolve) => {
+          wizardHit = resolve;
+        });
+        const wizardHold = new Promise<void>((resolve) => {
+          releaseWizard = resolve;
+        });
+        await page.route("**/api/wizard**", async (route) => {
+          wizardHit?.();
+          await wizardHold;
+          await route.continue();
+        });
+
+        await page.goto(url, { waitUntil: "domcontentloaded" });
+        await page.waitForSelector(".change-card");
+        await page.locator(".sidebar .ideas-row .create").click();
+        await page.waitForSelector(".wizard");
+        await wizardRequested;
+
+        const editor = page.locator(".wizard-plan .md-editor");
+        await editor.locator(".cm-content").click();
+        await page.keyboard.type("# My early heading\n\nFirst ");
+
+        // Release `/api/wizard` mid-sentence and wait for its response to land before finishing.
+        const wizardAnswered = page.waitForResponse((res) => res.url().includes("/api/wizard"));
+        releaseWizard?.();
+        await wizardAnswered;
+        await page.keyboard.type("paragraph stays on line three.");
+
+        expect(await editorText(editor)).toBe("# My early heading\n\nFirst paragraph stays on line three.");
+        await page.getByRole("button", { name: "Discard" }).click();
+        await page.waitForSelector(".change-card");
+      },
+      VIEWPORT,
+    );
+  },
+  30_000,
+);
+
+test.skipIf(!usable)(
   "the repository browser asks where the checkout lives and which branch it uses",
   async () => {
     await withPage(

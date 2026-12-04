@@ -246,7 +246,9 @@ function App(): JSX.Element {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   // Leaving a page closes the drawer, whether it was a change, a window, a page, a workspace, or
-  // the wizard: the click that navigates leaves the destination visible, not the menu.
+  // the wizard: the click that navigates leaves the destination visible, not the menu. The
+  // `/api/pages` re-resolver below returns `current` when the view did not change, so background
+  // refreshes never trigger this effect while window switches and same-page clicks still do.
   useEffect(() => {
     setDrawerOpen(false);
   }, [view, chosen]);
@@ -461,7 +463,12 @@ function App(): JSX.Element {
       // alone would navigate home and lose the page.
       if (current.name === "ext-page" && !pagesSettled) return current;
       if (current.name !== "home" && current.name !== "ext-page") return current;
-      return viewOf(window.location.pathname + window.location.search, pages);
+      const next = viewOf(window.location.pathname + window.location.search, pages);
+      const same =
+        current.name === "ext-page" && next.name === "ext-page"
+          ? current.id === next.id && current.extension === next.extension
+          : next.name === current.name && pathOf(next) === pathOf(current);
+      return same ? current : next;
     });
   }, [pages, pagesSettled]);
 
@@ -550,16 +557,18 @@ function App(): JSX.Element {
   }, [leaderActive]);
   // A window that narrows under the mode has to give it the drawer too: the column is
   // off-screen otherwise, and its keys would be alive with nothing on screen to learn them from.
+  // Mounted once and reading `leaderActiveRef` so toggling the mode never tears down and
+  // re-attaches the MediaQueryList across a resize.
   useEffect(() => {
     const narrow = window.matchMedia("(max-width: 720px)");
     const onChange = (): void => {
-      if (!leaderActive || !narrow.matches) return;
+      if (!leaderActiveRef.current || !narrow.matches) return;
       leaderOpenedDrawer.current = leaderOpenedDrawer.current || !drawerOpenRef.current;
       setDrawerOpen(true);
     };
     narrow.addEventListener("change", onChange);
     return () => narrow.removeEventListener("change", onChange);
-  }, [leaderActive]);
+  }, []);
 
   return (
     <KittyImageShelfContext.Provider value={kittyShelf}>
