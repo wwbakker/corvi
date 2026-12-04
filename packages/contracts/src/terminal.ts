@@ -45,6 +45,9 @@ export type RawWindow = {
   subagent?: boolean;
   /** The harness its Pi environment belongs to, when the pane runs under one. */
   harness?: string;
+  /** The agent program this pane was launched directly as (e.g. `"antigravity"`, `"pi"`), so the
+   * window presents as an idle agent before its reporter publishes `@agent_status`. */
+  agent?: string;
   /** The directory the pane's shell is in now, when the host can read it. */
   cwd?: string;
   /** The same directory as the page shows it: relative to the change when the pane is inside it,

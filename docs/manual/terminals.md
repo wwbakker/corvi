@@ -131,8 +131,10 @@ through the CLI/HTTP store first and the host's OSC parse as the fallback: the s
 becomes the window's label, the status colours the icon and decides whether a notification is
 owed (the edge from working to waiting, except for a subagent — see [Attention
 notifications](#attention-notifications)), and the last sentence is the note beside the name. A
-session whose reporter has not spoken — an old plugin, a plain shell — is presented as the
-terminal it plainly is. Anything else may read the facts too (the `corvi status` endpoint): the
+window opened directly as an agent (from a harness profile or a prompt action) is presented as an
+idle agent without attention until its reporter speaks; any other session whose reporter has not
+spoken — an old plugin, a plain shell — is presented as the terminal it plainly is. Anything else
+may read the facts too (the `corvi status` endpoint): the
 protocol is stated here for the included reporters, not as an extension mechanism for Corvi.
 
 What marks each state, per reporter: pi's `agent_start` is working and `agent_settled` is waiting

@@ -93,6 +93,8 @@ type HostWindowOptions = {
   readonly metadata?: Record<string, string>;
   /** The harness profile key this pane was generated for. */
   readonly harness?: string;
+  /** The agent program this pane was launched directly as. */
+  readonly agent?: string;
 };
 
 /** What a pane's shell starts with: the generated environment and harness profile key, or the reason the
@@ -157,6 +159,7 @@ const openPane = async (
       window: windowId,
       pane: paneId,
       ...(options.harness === undefined ? {} : { harness: options.harness }),
+      ...(options.agent === undefined ? {} : { agent: options.agent }),
       ...options.metadata,
     },
   });
@@ -269,6 +272,7 @@ export const newWindowRunningAsync = (
         ...(options.envDir === undefined ? {} : { envDir: options.envDir }),
         ...(options.env === undefined ? {} : { env: options.env }),
         ...(options.harness === undefined ? {} : { harness: options.harness }),
+        ...(options.agent === undefined ? {} : { agent: options.agent }),
       },
     ),
   );

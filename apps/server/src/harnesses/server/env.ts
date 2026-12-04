@@ -279,6 +279,7 @@ export type OpenHarnessWindow = (
     readonly cwd: string;
     readonly env: Record<string, string>;
     readonly harness?: string;
+    readonly agent?: string;
     readonly envDir?: string;
     readonly intent?: "activate" | "background";
     readonly announce?: { readonly label: string; readonly notify: boolean };
@@ -323,6 +324,7 @@ export const openHarnessWindow = (
           envDir: root,
           env: launch.env,
           harness: launch.key,
+          agent: harnessProfile.harness,
           // A harness window is the user's terminal: it takes the active tab, and its label names
           // it rather than asking for attention.
           intent: "activate",

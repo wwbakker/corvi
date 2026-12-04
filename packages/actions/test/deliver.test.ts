@@ -117,7 +117,7 @@ test("an agent asked for with none running starts one and pastes into it", () =>
   );
   expect(delivery.started).toBe(true);
   expect(delivery.window?.id).toBe("w-1");
-  expect(started).toEqual([{ command: "pi", options: { keepOpen: false } }]);
+  expect(started).toEqual([{ command: "pi", options: { keepOpen: false, agent: "agent" } }]);
   expect(calls).toEqual(["new:pi", "paste:w-1:Look at it", "submit:w-1"]);
 });
 
@@ -128,7 +128,7 @@ test("a prompt into a new window uses its start, never a bare shell", () => {
       Effect.orElseSucceed(() => ({ submitted: false, started: false })),
     ),
   );
-  expect(started[0]?.command).toBe("pi");
+  expect(started).toEqual([{ command: "pi", options: { keepOpen: false, agent: "agent" } }]);
   expect(calls).toEqual(["new:pi", "paste:w-1:Look at it"]);
 });
 
