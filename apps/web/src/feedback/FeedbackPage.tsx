@@ -1,44 +1,37 @@
 /**
- * The Feedback page: log issues, improvements and ideas for the selected workspace, filter and
- * triage them, edit their details and metadata, attach screenshots, and turn an entry into an
- * idea change.
+ * The Feedback page: the selected workspace's issues, improvements and ideas — filter and triage
+ * them, write a new one ("New", the same dialog the sidebar opens), edit an entry's details,
+ * metadata and repositories, attach screenshots, and turn an entry into an idea change.
  */
-import {
-  type ClipboardEvent,
-  type DragEvent,
-  type FormEvent,
-  type JSX,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FeedbackEntryDto, FeedbackKind, FeedbackStatus } from "@corvi/contracts/feedback";
-import type { Change } from "../app-root/api.ts";
+import type { Change, Selection } from "../app-root/api.ts";
 import { useServerEvent } from "../app-root/events.ts";
 import { moment } from "../app-root/moment.ts";
 import { sourceOf, useWorkspaceClient, useWorkspaceSource } from "../app-root/sources/sources.ts";
-import { clipboardFileName } from "../terminals/client/payload.ts";
+import { ReposField } from "../wizard/fields.tsx";
+import {
+  addRepository,
+  imageFilesFrom,
+  KINDS,
+  NEW_CHANGE_BRANCH,
+  parseTags,
+  pastedImagesFrom,
+  patchRepository,
+  removeRepository,
+  selectionOf,
+  STATUSES,
+} from "./model.ts";
+import { NewFeedbackDialog } from "./NewFeedbackDialog.tsx";
 
 export type FeedbackPageProps = {
   /** The workspace id on the server that hosts it (for a remote workspace, its remote id). */
   readonly workspace?: string;
   /** The changes in the selected workspace, for the optional change picker. */
   readonly changes: readonly Change[];
-  /** Open a change (the link an entry gets after it is converted). */
+  /** Open a change: the one an entry was converted to, right after converting or later. */
   readonly onOpenChange: (source: string, changeId: string) => void;
 };
-
-type QueuedImage = {
-  readonly id: string;
-  readonly name: string;
-  readonly blob: Blob;
-  readonly previewUrl: string;
-};
-
-const KINDS: readonly FeedbackKind[] = ["issue", "improvement", "idea"];
-const STATUSES: readonly FeedbackStatus[] = ["open", "done", "dismissed"];
 
 const relativeTime = (iso: string): string => {
   const seconds = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
@@ -50,44 +43,6 @@ const relativeTime = (iso: string): string => {
   const days = Math.floor(hours / 24);
   if (days < 30) return `${days}d ago`;
   return moment(iso);
-};
-
-const parseTags = (raw: string): string[] => [
-  ...new Set(
-    raw
-      .split(",")
-      .map((tag) => tag.trim())
-      .filter((tag) => tag !== ""),
-  ),
-];
-
-const parseLines = (raw: string): string[] =>
-  raw
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line !== "");
-
-const imageFilesFrom = (list: FileList | readonly File[]): { name: string; blob: Blob }[] =>
-  Array.from(list)
-    .filter(
-      (file) => file.type.startsWith("image/") || /\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i.test(file.name),
-    )
-    .map((file) => ({
-      name: file.name || clipboardFileName(file.type || "image/png", new Date()),
-      blob: file,
-    }));
-
-const pastedImagesFrom = (event: ClipboardEvent): { name: string; blob: Blob }[] => {
-  const files: { name: string; blob: Blob }[] = [];
-  for (const item of Array.from(event.clipboardData.items)) {
-    if (item.kind !== "file" || !item.type.startsWith("image/")) continue;
-    const file = item.getAsFile();
-    if (!file) continue;
-    const name =
-      file.name && file.name !== "image.png" ? file.name : clipboardFileName(file.type, new Date());
-    files.push({ name, blob: file });
-  }
-  return files;
 };
 
 const imageUrlFor = (source: string, workspace: string | undefined, id: string, name: string): string => {
@@ -112,16 +67,8 @@ export function FeedbackPage({ workspace, changes, onOpenChange }: FeedbackPageP
   // Selected entry for the detail panel.
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  // New-entry form state.
-  const [newDescription, setNewDescription] = useState("");
-  const [newKind, setNewKind] = useState<FeedbackKind>("idea");
-  const [newDetails, setNewDetails] = useState("");
-  const [newTags, setNewTags] = useState("");
-  const [newChange, setNewChange] = useState("");
-  const [queuedImages, setQueuedImages] = useState<QueuedImage[]>([]);
-  const [formDragOver, setFormDragOver] = useState(false);
+  // The new-entry dialog, mounted while it is open.
   const [creating, setCreating] = useState(false);
-  const newFileInputRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(() => {
     client.feedback
@@ -160,73 +107,6 @@ export function FeedbackPage({ workspace, changes, onOpenChange }: FeedbackPageP
     ),
   );
 
-  // Clean up object URLs on unmount.
-  const queuedRef = useRef(queuedImages);
-  queuedRef.current = queuedImages;
-  useEffect(
-    () => () => {
-      for (const img of queuedRef.current) URL.revokeObjectURL(img.previewUrl);
-    },
-    [],
-  );
-
-  const enqueueImages = (files: readonly { name: string; blob: Blob }[]): void => {
-    if (files.length === 0) return;
-    setQueuedImages((prev) => [
-      ...prev,
-      ...files.map((file) => ({
-        id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        name: file.name,
-        blob: file.blob,
-        previewUrl: URL.createObjectURL(file.blob),
-      })),
-    ]);
-  };
-
-  const removeQueuedImage = (id: string): void => {
-    setQueuedImages((prev) => {
-      const removed = prev.find((img) => img.id === id);
-      if (removed) URL.revokeObjectURL(removed.previewUrl);
-      return prev.filter((img) => img.id !== id);
-    });
-  };
-
-  const handleCreate = async (event: FormEvent): Promise<void> => {
-    event.preventDefault();
-    const description = newDescription.trim();
-    if (!description || creating) return;
-    setCreating(true);
-    setError(null);
-    try {
-      let created = await client.feedback.create(
-        {
-          description,
-          source: "user",
-          kind: newKind,
-          ...(newDetails.trim() ? { details: newDetails.trim() } : {}),
-          ...(parseTags(newTags).length ? { tags: parseTags(newTags) } : {}),
-          ...(newChange ? { change: newChange } : {}),
-        },
-        target,
-      );
-      for (const image of queuedImages) {
-        created = await client.feedback.uploadImage(created.id, image.name, image.blob, target);
-      }
-      for (const image of queuedImages) URL.revokeObjectURL(image.previewUrl);
-      setNewDescription("");
-      setNewKind("idea");
-      setNewDetails("");
-      setNewTags("");
-      setNewChange("");
-      setQueuedImages([]);
-      setEntries((prev) => [created, ...(prev ?? []).filter((one) => one.id !== created.id)]);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setCreating(false);
-    }
-  };
-
   const allTags = useMemo(() => {
     const set = new Set<string>();
     for (const entry of entries ?? []) {
@@ -260,166 +140,62 @@ export function FeedbackPage({ workspace, changes, onOpenChange }: FeedbackPageP
     setSelectedId((prev) => (prev === id ? null : prev));
   }, []);
 
-  const onFormPaste = (event: ClipboardEvent): void => {
-    const files = pastedImagesFrom(event);
-    if (files.length === 0) return;
-    event.preventDefault();
-    enqueueImages(files);
-  };
-
-  const onFormDrop = (event: DragEvent): void => {
-    event.preventDefault();
-    setFormDragOver(false);
-    const files = imageFilesFrom(event.dataTransfer.files);
-    if (files.length > 0) enqueueImages(files);
-  };
-
   return (
     <div className="page feedback-page">
-      <section className="widget feedback-form-card">
-        <h3>New feedback</h3>
-        {error && <div className="error-banner">{error}</div>}
-        <form
-          className={`feedback-form${formDragOver ? " drag-over" : ""}`}
-          onSubmit={(e) => void handleCreate(e)}
-          onPaste={onFormPaste}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setFormDragOver(true);
-          }}
-          onDragLeave={() => setFormDragOver(false)}
-          onDrop={onFormDrop}
-        >
-          <div className="feedback-form-top">
-            <input
-              type="text"
-              className="feedback-description-input"
-              placeholder="What went wrong or could be better?"
-              aria-label="Description"
-              value={newDescription}
-              onChange={(e) => setNewDescription(e.target.value)}
-              required
-            />
-            <select
-              aria-label="Kind"
-              value={newKind}
-              onChange={(e) => setNewKind(e.target.value as FeedbackKind)}
-            >
-              {KINDS.map((kind) => (
-                <option key={kind} value={kind}>
-                  {kind}
-                </option>
-              ))}
-            </select>
-            <button type="submit" className="primary" disabled={creating || !newDescription.trim()}>
-              {creating ? "Adding…" : "Add"}
-            </button>
-          </div>
-          <textarea
-            className="feedback-details-input"
-            rows={2}
-            placeholder="Details or examples (optional Markdown — paste or drop screenshots anywhere in this form)"
-            aria-label="Details"
-            value={newDetails}
-            onChange={(e) => setNewDetails(e.target.value)}
-          />
-          <div className="feedback-form-meta">
-            <input
-              type="text"
-              placeholder="Tags (comma-separated)"
-              aria-label="Tags"
-              value={newTags}
-              onChange={(e) => setNewTags(e.target.value)}
-            />
-            <select aria-label="Change" value={newChange} onChange={(e) => setNewChange(e.target.value)}>
-              <option value="">No change</option>
-              {changes.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.title ? `${c.title} (${c.id})` : c.id}
-                </option>
-              ))}
-            </select>
-            <input
-              ref={newFileInputRef}
-              type="file"
-              accept="image/*"
-              multiple
-              hidden
-              onChange={(e) => {
-                if (e.target.files) enqueueImages(imageFilesFrom(e.target.files));
-                e.target.value = "";
-              }}
-            />
-            <button type="button" onClick={() => newFileInputRef.current?.click()}>
-              Attach image
-            </button>
-          </div>
-          {queuedImages.length > 0 && (
-            <div className="feedback-thumbs">
-              {queuedImages.map((img) => (
-                <div key={img.id} className="feedback-thumb">
-                  <img src={img.previewUrl} alt={img.name} />
-                  <span className="feedback-thumb-name">{img.name}</span>
-                  <button
-                    type="button"
-                    className="feedback-thumb-remove"
-                    aria-label={`Remove ${img.name}`}
-                    onClick={() => removeQueuedImage(img.id)}
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </form>
-      </section>
-
+      {error && <div className="error-banner">{error}</div>}
       <div className={`feedback-body${selected ? " with-detail" : ""}`}>
         <section className="widget feedback-list-card">
-          <div className="feedback-filters">
-            <div className="feedback-filter-group" role="group" aria-label="Status filter">
-              {(["open", "done", "dismissed", "all"] as const).map((status) => (
-                <button
-                  key={status}
-                  type="button"
-                  className={statusFilter === status ? "active" : undefined}
-                  onClick={() => setStatusFilter(status)}
-                >
-                  {status}
-                </button>
-              ))}
-            </div>
-            <select
-              aria-label="Filter by kind"
-              value={kindFilter}
-              onChange={(e) => setKindFilter(e.target.value as FeedbackKind | "all")}
-            >
-              <option value="all">All kinds</option>
-              {KINDS.map((kind) => (
-                <option key={kind} value={kind}>
-                  {kind}
-                </option>
-              ))}
-            </select>
-            {allTags.length > 0 && (
+          <div className="feedback-list-head">
+            <div className="feedback-filters">
+              <div className="feedback-filter-group" role="group" aria-label="Status filter">
+                {(["open", "done", "dismissed", "all"] as const).map((status) => (
+                  <button
+                    key={status}
+                    type="button"
+                    className={statusFilter === status ? "active" : undefined}
+                    onClick={() => setStatusFilter(status)}
+                  >
+                    {status}
+                  </button>
+                ))}
+              </div>
               <select
-                aria-label="Filter by tag"
-                value={tagFilter}
-                onChange={(e) => setTagFilter(e.target.value)}
+                aria-label="Filter by kind"
+                value={kindFilter}
+                onChange={(e) => setKindFilter(e.target.value as FeedbackKind | "all")}
               >
-                <option value="">All tags</option>
-                {allTags.map((tag) => (
-                  <option key={tag} value={tag}>
-                    {tag}
+                <option value="all">All kinds</option>
+                {KINDS.map((kind) => (
+                  <option key={kind} value={kind}>
+                    {kind}
                   </option>
                 ))}
               </select>
-            )}
-            <span className="spacer" />
-            <span className="summary">
-              {entries === null ? "loading…" : `${filtered.length} of ${entries.length}`}
-            </span>
+              {allTags.length > 0 && (
+                <select
+                  aria-label="Filter by tag"
+                  value={tagFilter}
+                  onChange={(e) => setTagFilter(e.target.value)}
+                >
+                  <option value="">All tags</option>
+                  {allTags.map((tag) => (
+                    <option key={tag} value={tag}>
+                      {tag}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            {/* The list's own end: how many show, and "New" — at the top right however the
+                filters wrap. */}
+            <div className="feedback-list-head-end">
+              <span className="summary">
+                {entries === null ? "loading…" : `${filtered.length} of ${entries.length}`}
+              </span>
+              <button type="button" className="primary" onClick={() => setCreating(true)}>
+                New
+              </button>
+            </div>
           </div>
 
           {entries !== null && filtered.length === 0 ? (
@@ -470,6 +246,17 @@ export function FeedbackPage({ workspace, changes, onOpenChange }: FeedbackPageP
           />
         )}
       </div>
+
+      {creating && (
+        <NewFeedbackDialog
+          workspace={workspace}
+          changes={changes}
+          // The entry may belong to another workspace (a change picked under "All work"), so the list
+          // is read again rather than added to.
+          onCreated={load}
+          onClose={() => setCreating(false)}
+        />
+      )}
     </div>
   );
 }
@@ -503,7 +290,9 @@ function FeedbackDetail({
   const [tags, setTags] = useState(entry.tags.join(", "));
   const [machine, setMachine] = useState(entry.metadata.machine ?? "");
   const [changeId, setChangeId] = useState(entry.metadata.changeId ?? "");
-  const [repositories, setRepositories] = useState(entry.metadata.repositories.join("\n"));
+  const [repositories, setRepositories] = useState<Selection[]>(() =>
+    entry.metadata.repositories.map(selectionOf),
+  );
   const [harness, setHarness] = useState(entry.metadata.harness ?? "");
   const [agent, setAgent] = useState(entry.metadata.agent ?? "");
   const [sessionName, setSessionName] = useState(entry.metadata.sessionName ?? "");
@@ -536,7 +325,7 @@ function FeedbackDetail({
           metadata: {
             machine: machine.trim() || null,
             changeId: changeId.trim() || null,
-            repositories: parseLines(repositories),
+            repositories,
             harness: harness.trim() || null,
             agent: agent.trim() || null,
             sessionName: sessionName.trim() || null,
@@ -572,9 +361,9 @@ function FeedbackDetail({
     try {
       const result = await client.feedback.convert(entry.id, target);
       onUpdated(result.entry);
+      onOpenChange(result.changeId);
     } catch (e) {
       setError((e as Error).message);
-    } finally {
       setBusy(null);
     }
   };
@@ -791,11 +580,19 @@ function FeedbackDetail({
               <input type="text" value={sessionName} onChange={(e) => setSessionName(e.target.value)} />
             </label>
           </div>
-          <label className="feedback-repos-field">
-            <span>Repositories (one path per line)</span>
-            <textarea rows={2} value={repositories} onChange={(e) => setRepositories(e.target.value)} />
-          </label>
         </details>
+
+        <div className="feedback-repos">
+          <ReposField
+            workspace={workspace}
+            client={client}
+            branchLabel={NEW_CHANGE_BRANCH}
+            repos={repositories}
+            onAdd={(path) => setRepositories((prev) => addRepository(prev, path))}
+            onRemove={(path) => setRepositories((prev) => removeRepository(prev, path))}
+            onChange={(path, patch) => setRepositories((prev) => patchRepository(prev, path, patch))}
+          />
+        </div>
 
         <div className="feedback-save-row">
           <button type="button" className="primary" disabled={busy !== null} onClick={() => void save()}>

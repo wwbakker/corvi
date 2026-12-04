@@ -12,7 +12,7 @@ workflow step (see [workflows](changes.md#workflows)), marked when the workflow 
 for you. The workspace switcher sits beside the
 **Workspace** heading, with the pages that belong to that context. A waiting
 agent shows as the change's dot in the list and on its terminal tab, not as an entry of its own.
-At the bottom sit Settings — a gear — the power control (see [Power down when
+At the bottom sit Settings — a gear — **New feedback** (see [Feedback](#feedback)), the power control (see [Power down when
 done](terminals.md#power-down-when-done)), the terminal host's restart icon, and the update icon:
 yellow when a new version of the app is waiting, grey when there is none, and absent when this run
 cannot update itself (see
@@ -55,7 +55,7 @@ data is what you see until it recovers (see
 Everything the column offers, and the controls of a change and of the wizard, can be reached from
 the keyboard without memorizing a list: press `Ctrl+Space` and each of those controls grows a small
 keycap — the column's entries along `Q W E R T Y U I O P` from the top down, the current view's
-controls along `A S D F G H J K L` from the left, and the column's bottom row on `Z X C V`. The keys
+controls along `A S D F G H J K L` from the left, and the column's bottom row on `Z X C V B`. The keys
 follow where the controls are, not what they are called, so they move with the layout and a control
 that is not there takes no key. In the column they share one lane, so the keys read as a single
 rail however far each entry reaches. Press one and it does what the control does. On the pages with
@@ -244,18 +244,29 @@ Below Leftovers in the workspace section sits **Feedback** (`/feedback`), a buil
 present for every workspace. It records issues, improvements and ideas — whether the fix belongs in
 a repository, a tool, the process, a harness or Corvi itself — so they can be triaged later.
 
-The form at the top requires only a short description; kind (defaulting to `idea` for people and
-`issue` for agents), Markdown details/examples, comma-separated tags, an optional change (which also
-fills in its repositories) and screenshots (via paste, drag-and-drop or file picker) are optional.
-The list below shows the selected workspace's entries newest first, filtered to `open` by default,
+A new entry is written in the **New feedback** dialog, opened from the feedback icon in the
+column's bottom row — which keeps the screen you are on — or from **New** at the top right of the
+page's list. Only a short description is required; kind (defaulting to `idea` for people and
+`issue` for agents), Markdown details/examples, comma-separated tags, an optional change, the
+repositories and screenshots (via paste, drag-and-drop or file picker) are optional. Opened from the
+sidebar while a change is on screen, the dialog starts with that change picked. **Add** (or
+`Ctrl+Enter`) saves the entry; **Cancel** (or `Escape`) discards it.
+
+Repositories are edited with the same repository editor as the new-change wizard, behind
+**Edit…**: each one says where a change made from the entry checks it out (a new worktree or the
+checkout in place) and which branch it uses, starts from and merges into. Picking a change fills
+them in from its repositories — each as a new worktree on the new change's own branch, keeping
+what it starts from and merges into — until you edit them yourself.
+
+The page's list shows the selected workspace's entries newest first, filtered to `open` by default,
 with filters for status (`open`, `done`, `dismissed`, `all`), kind and tag.
 
 Selecting a row opens its detail panel, where every field — including auto-filled metadata
-(machine, change, repositories, harness, agent, session) and attached images — can be edited.
+(machine, change, harness, agent, session), the repositories and attached images — can be edited.
 **Convert to change** creates a new change in **Ideation** with the entry's title, a `PLAN.md`
 containing the description, details, context and image links, the images copied into the change's
-directory and the entry's repositories carried over as checkouts; the entry is marked `done` and
-links to the new change. **Delete** removes the entry and its images permanently (use `dismissed`
+directory and the entry's repositories carried over as its checkouts, exactly as specified; the
+entry is marked `done`, links to the new change, and the new change opens. **Delete** removes the entry and its images permanently (use `dismissed`
 to keep an entry out of the default view).
 
 Entries are stored on the machine that hosts the workspace, one JSON file per entry with its images

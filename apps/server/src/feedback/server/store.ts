@@ -15,7 +15,9 @@ import { basename, isAbsolute, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { Effect, Schema } from "effect";
+import { checkoutSpecProblem } from "@corvi/changes/record";
 import { workspacesDataDir } from "@corvi/configuration/node";
+import type { CheckoutSpecDto } from "@corvi/contracts/api";
 import { BadRequestError, InternalError, NotFoundError } from "@corvi/contracts/errors";
 import {
   FeedbackEntrySchema,
@@ -65,7 +67,49 @@ const internal =
   (cause: unknown): InternalError =>
     new InternalError({ message: `${what}: ${messageOf(cause)}` });
 
-const decodeEntry = Schema.decodeUnknownOption(FeedbackEntrySchema);
+const decodeCurrent = Schema.decodeUnknownOption(FeedbackEntrySchema);
+
+/** An entry as a file holds it. Entries written before repositories were checkout specs hold a
+ * plain path per repository; such a path reads as what converting it always made of it: a new
+ * worktree on the change's own branch. The file takes the new shape on its next save. */
+const decodeEntry = (raw: unknown): ReturnType<typeof decodeCurrent> => {
+  if (typeof raw !== "object" || raw === null) return decodeCurrent(raw);
+  const metadata = (raw as { metadata?: unknown }).metadata;
+  if (typeof metadata !== "object" || metadata === null) return decodeCurrent(raw);
+  const repositories = (metadata as { repositories?: unknown }).repositories;
+  if (!Array.isArray(repositories)) return decodeCurrent(raw);
+  return decodeCurrent({
+    ...raw,
+    metadata: {
+      ...metadata,
+      repositories: repositories
+        .filter((repository: unknown) => typeof repository !== "string" || repository.trim() !== "")
+        .map((repository: unknown) =>
+          typeof repository === "string"
+            ? { path: repository.trim(), location: "new", branch: { kind: "change" } }
+            : repository,
+        ),
+    },
+  });
+};
+
+/** Repositories as an entry keeps them: trimmed paths, no empties, each path once (the last
+ * spec given for a path wins, in the place the path first appeared), and no spec a change would
+ * refuse. */
+export const cleanRepositories = (
+  specs: readonly CheckoutSpecDto[],
+): Effect.Effect<CheckoutSpecDto[], BadRequestError> =>
+  Effect.gen(function* () {
+    const byPath = new Map<string, CheckoutSpecDto>();
+    for (const spec of specs) {
+      const path = spec.path.trim();
+      if (path === "") continue;
+      const problem = checkoutSpecProblem(spec);
+      if (problem !== undefined) return yield* new BadRequestError({ message: `${path}: ${problem}` });
+      byPath.set(path, { ...spec, path });
+    }
+    return [...byPath.values()];
+  });
 
 /** Tags as people mean them: trimmed, no empties, each once, in the order given. */
 export const cleanTags = (tags: readonly string[]): string[] => [
@@ -168,6 +212,7 @@ export const createFeedback = (
     const description = draft.description.trim();
     if (description === "") return yield* new BadRequestError({ message: "feedback needs a description" });
     const directory = yield* feedbackDirectory(draft.metadata.workspace);
+    const repositories = yield* cleanRepositories(draft.metadata.repositories);
     const at = now.toISOString();
     const details = draft.details?.trim();
     const entry: FeedbackEntryDto = {
@@ -180,7 +225,7 @@ export const createFeedback = (
       ...(details ? { details } : {}),
       tags: cleanTags(draft.tags ?? []),
       images: [],
-      metadata: draft.metadata,
+      metadata: { ...draft.metadata, repositories },
       createdAt: at,
       updatedAt: at,
     };
@@ -211,9 +256,12 @@ export const updateFeedback = (
       return yield* new BadRequestError({ message: "feedback needs a description" });
     }
     const meta = patch.metadata ?? {};
+    const repositories = meta.repositories
+      ? yield* cleanRepositories(meta.repositories)
+      : [...entry.metadata.repositories];
     const metadata: FeedbackMetadataDto = {
       workspace: entry.metadata.workspace,
-      repositories: meta.repositories ? cleanTags(meta.repositories) : [...entry.metadata.repositories],
+      repositories,
       ...optional("machine", meta.machine, entry.metadata.machine),
       ...optional("changeId", meta.changeId, entry.metadata.changeId),
       ...optional("harness", meta.harness, entry.metadata.harness),

@@ -25,8 +25,16 @@ test("a prompt file parses, with the documented defaults", () => {
     phases: undefined,
     notify: false,
     keepOpen: false,
+    enabled: true,
     body: "Do the thing.",
   });
+});
+
+test("enabled: false turns an action off, and only a boolean is accepted", () => {
+  const parsed = parseActionFile(promptFile("label: A\nkind: prompt\nenabled: false"));
+  if (Result.isFailure(parsed)) throw new Error("expected the file to parse");
+  expect(parsed.success.enabled).toBe(false);
+  expect(reasonsOf(promptFile("label: A\nkind: prompt\nenabled: soon"))).toEqual(["enabled: a boolean"]);
 });
 
 test("a prompt for an agent defaults its start to pi, and phases are kept", () => {

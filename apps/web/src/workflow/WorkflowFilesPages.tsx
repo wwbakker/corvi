@@ -7,6 +7,7 @@ import { type JSX, useEffect, useMemo, useState } from "react";
 import { Result } from "effect";
 
 import type { WorkflowFileDto, WorkflowStepTemplateDto } from "@corvi/contracts/change-workflow";
+import { workflowStepFields } from "@corvi/change-workflow/fields";
 import {
   parseWorkflowDefinition,
   parseWorkflowStepFile,
@@ -18,7 +19,7 @@ import { validateDefinition } from "@corvi/change-workflow/validate";
 import { apiClient } from "../app-root/api.ts";
 import { FileEditor, type EditorFile } from "../app-root/ui/FileEditor.tsx";
 import { FileListPage } from "../app-root/ui/FileListPage.tsx";
-import { FieldDocs, type FieldDoc } from "../app-root/ui/FieldDocs.tsx";
+import { FieldDocs } from "../app-root/ui/FieldDocs.tsx";
 import type { LeaveGuard } from "../app-root/navigation.ts";
 import { MarkdownEditor } from "../editor/client/MarkdownEditor.tsx";
 import { documentKey } from "../app-root/remember.ts";
@@ -35,43 +36,10 @@ type EditorProps = {
   onDelete: () => void;
 };
 
-/** The workflow step file's fields, in the shape the shared documentation panel renders. */
-const STEP_FIELDS: readonly FieldDoc[] = [
-  {
-    name: "label",
-    required: true,
-    about: "What the step is called on the canvas, in the step button and in the agent's guide.",
-    values: { kind: "text", note: "any text" },
-  },
-  {
-    name: "kind",
-    required: false,
-    defaultValue: "agent",
-    about:
-      "Who may finish the step: the agent or the user, or only the user. The body below is the step's instructions — placeholders like {plan} and {id} are filled when the agent reads it.",
-    values: { kind: "choices", choices: ["agent", "user"] },
-  },
-  {
-    name: "halt",
-    required: false,
-    defaultValue: "false",
-    about:
-      "Halt before entering: a workflow arriving here waits until the user says continue. Dropping a step copies it, so editing this file changes workflows made afterwards, not running ones.",
-    values: { kind: "choices", choices: ["true", "false"] },
-  },
-  {
-    name: "phase",
-    required: false,
-    about:
-      "The change's phase while the workflow is at this step: arriving here — a finished step's move, a jump, an attach — moves the change to it. Without it the phase is left alone.",
-    values: { kind: "choices", choices: ["Ideation", "Implementation", "Verification", "Blocked"] },
-  },
-];
-
 function StepDocs({ highlight }: { highlight?: string; file: EditorFile; draft: string }): JSX.Element {
   return (
     <FieldDocs
-      docs={STEP_FIELDS}
+      docs={workflowStepFields}
       title="The workflow step file"
       ariaLabel="workflow step file documentation"
       highlight={highlight}
@@ -87,6 +55,7 @@ function StepEditor(props: EditorProps): JSX.Element {
       placeholder="YAML frontmatter (label, kind, halt, phase), then the step's instructions."
       docsKey="corvi:workflow-steps-docs"
       Docs={StepDocs}
+      fields={workflowStepFields}
     />
   );
 }
@@ -112,7 +81,9 @@ const useStepLibrary = (): readonly [readonly WorkflowStepTemplateDto[], () => v
       files.flatMap((file): WorkflowStepTemplateDto[] => {
         if (file.scope === "builtin") return [];
         const parsed = parseWorkflowStepFile(file.text);
-        if (Result.isFailure(parsed)) return [];
+        // A step turned off is not offered, here as in the change's own toolbox.
+        if (Result.isFailure(parsed) || parsed.success.enabled === false) return [];
+        const { enabled: _enabled, ...step } = parsed.success;
         const origin = file.scope === "repository" ? file.repository : file.workspace;
         const sourceLabel = file.workspaceLabel ?? origin;
         return [
@@ -121,7 +92,7 @@ const useStepLibrary = (): readonly [readonly WorkflowStepTemplateDto[], () => v
             id: file.id,
             source: file.scope,
             ...(sourceLabel === undefined ? {} : { sourceLabel }),
-            ...parsed.success,
+            ...step,
           },
         ];
       }),
@@ -274,6 +245,7 @@ export function WorkflowTemplatesPage({
       templateFor={templateFor}
       Editor={TemplateEditor}
       extension=".yaml"
+      toggles={false}
     />
   );
 }

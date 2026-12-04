@@ -14,8 +14,9 @@ the generator writes the files, the server decides when.
 
 ## Public entrypoints
 
-- `./subagent-profile`, `./fields`, `./subagent-profile-discovery`: subagent profiles and their
-  documentation
+- `./subagent-profile`, `./fields`, `./subagent-profile-discovery`: subagent profiles, and both
+  profile kinds' field specs (`subagentProfileFields`, `harnessProfileFields`) that the docs panel,
+  the form and the text editor's completion read
 - `./harness-profile`, `./harness-profile-fields`, `./harness-profile-discovery`: harness-profile
   vocabulary, discovery, chains and warnings
 - `./environment-generation`: the pure plan (settings, mcp, AGENTS.md, symlinks, resolved view)
@@ -32,6 +33,8 @@ the generator writes the files, the server decides when.
 - Parsing is pure and total; discovery skips a malformed file with its reasons.
 - Built-in harness-profile ids are chain ends and cannot be replaced by a user file.
 - `harness:` names the program; `basedOnHarnessProfile:` names the profile. One key, one meaning.
+- `enabled` belongs to the file, never the chain: a harness profile turned off still resolves as a
+  base, and discovery keeps off files (they still shadow their id); offering is the caller's.
 - The generated plan is the single answer the launch writes and the page shows; names and
   paths resolve against the base agent directory and `~/.agents/skills`.
 - Writes are atomic per file and symlinks are swapped by rename.

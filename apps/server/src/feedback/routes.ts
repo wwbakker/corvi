@@ -146,7 +146,7 @@ export const feedbackRoutes = guard({
             ...(body.kind ? { kind: body.kind } : {}),
             ...(body.details !== undefined ? { details: body.details } : {}),
             ...(body.tags ? { tags: body.tags } : {}),
-            metadata,
+            metadata: body.repositories ? { ...metadata, repositories: body.repositories } : metadata,
           });
           if (body.imagePaths?.length) {
             const attached = yield* Effect.gen(function* () {

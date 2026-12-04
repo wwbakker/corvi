@@ -70,6 +70,31 @@ test("a profile that names its phases is offered only in them", async () => {
   );
 });
 
+test("a profile turned off is listed as off and not offered", async () => {
+  const change = {
+    id: "PROJ-off",
+    branch: "PROJ-off",
+    checkouts: [],
+    state: "Implementation",
+    createdAt: "2026-01-01T00:00:00.000Z",
+  } as Change;
+  const listing = await runEffect(
+    writeSubagentFile({
+      scope: "global",
+      id: "resting",
+      text: "---\nlabel: Resting\nharness: pi\nenabled: false\n---\nCheck it.\n",
+    }),
+  );
+  expect(listing.files.find((file) => file.id === "resting")).toMatchObject({
+    label: "Resting",
+    enabled: false,
+  });
+  expect((await runEffect(profilesFor(change))).profiles.map((profile) => profile.key)).not.toContain(
+    "global:resting",
+  );
+  await runEffect(deleteSubagentFile({ scope: "global", id: "resting" }));
+});
+
 test("an unknown workspace is refused rather than invented", async () => {
   await expect(
     runEffect(writeSubagentFile({ scope: "workspace", workspace: "nope", id: "mine", text: mine })),

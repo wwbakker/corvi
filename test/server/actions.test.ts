@@ -10,7 +10,7 @@ import {
   writeActionFile,
   writeRepositoryActionFile,
 } from "../../apps/server/src/actions/server/files.ts";
-import { listActionsFor } from "../../apps/server/src/actions/server/run.ts";
+import { listActionsFor, runActionFor } from "../../apps/server/src/actions/server/run.ts";
 import { copyBuiltins } from "../../apps/server/src/settings/server/builtinCopies.ts";
 import { writeSettings } from "../../apps/server/src/settings/server/settings.ts";
 import type { Change } from "@corvi/changes/record";
@@ -105,6 +105,22 @@ test("an action that names its phases is offered only in them", async () => {
 
   await runEffect(deleteActionFile({ scope: "global", id: "any-phase" }));
   await runEffect(deleteActionFile({ scope: "global", id: "only-ideation" }));
+});
+
+test("an action turned off is listed as off, not offered, and refused when run", async () => {
+  const listing = await runEffect(
+    writeActionFile({
+      scope: "global",
+      id: "resting",
+      text: "---\nlabel: Resting\nkind: prompt\nenabled: false\n---\nhello\n",
+    }),
+  );
+  expect(listing.files.find((f) => f.id === "resting")).toMatchObject({ label: "Resting", enabled: false });
+  expect((await runEffect(listActionsFor(changeWith()))).map((a) => a.label)).not.toContain("Resting");
+  await expect(runEffect(runActionFor(changeWith(), "global:resting"))).rejects.toThrow(
+    '"Resting" is turned off',
+  );
+  await runEffect(deleteActionFile({ scope: "global", id: "resting" }));
 });
 
 test("the shipped actions are copied to global once, and the legacy ideationPrompt moves into brief.md", async () => {

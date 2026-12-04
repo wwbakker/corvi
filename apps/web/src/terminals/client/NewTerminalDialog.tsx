@@ -12,6 +12,7 @@ import type { Change } from "../../app-root/api.ts";
 import type { TerminalWindow } from "../../domain/terminal.ts";
 import type { CorviClient } from "@corvi/client";
 import { getPref, setPref } from "../../app-root/prefs.ts";
+import { offMark, offeredHarnessProfiles } from "../../harnesses/offered.ts";
 
 type Kind = "shell" | "harness";
 
@@ -75,10 +76,14 @@ export function NewTerminalDialog({
     ]).then(([repos, listed]) => {
       setDirectories(repos.map((repo) => ({ path: repo.checkoutLocation, label: repo.checkoutLocation })));
       if (listed === null) return;
+      // The change's own choice (or the default it falls back on) is kept even when it is turned
+      // off: it is what a window starts with. A remembered pick that is off now is not offered.
+      const fallback = listed.selection.userHarnessProfile ?? listed.selection.userDefault;
+      const offered = offeredHarnessProfiles(listed.harnessProfiles, fallback);
       setHarnesses(
-        listed.harnessProfiles.map((one) => ({
+        offered.map((one) => ({
           key: one.key,
-          label: `${one.label} (${one.harness ?? "?"})`,
+          label: `${one.label} (${one.harness ?? "?"})${offMark(one)}`,
           ...(one.problem === undefined ? {} : { problem: one.problem }),
         })),
       );
@@ -93,10 +98,9 @@ export function NewTerminalDialog({
         setDirectory("current");
       }
       const storedHarness = getPref(LAST_HARNESS);
-      const fallback = listed.selection.userHarnessProfile ?? listed.selection.userDefault;
       if (
         storedHarness === undefined ||
-        (storedHarness !== "" && !listed.harnessProfiles.some((one) => one.key === storedHarness))
+        (storedHarness !== "" && !offered.some((one) => one.key === storedHarness))
       ) {
         setHarness(fallback);
       }

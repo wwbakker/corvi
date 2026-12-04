@@ -472,7 +472,7 @@ const workflowFileList = (
         files
           .map(
             (file) =>
-              `${fileKey(file)}\t${file.label ?? ""}${file.problems === undefined ? "" : `\t${file.problems.join("; ")}`}`,
+              `${fileKey(file)}\t${file.label ?? ""}${file.enabled === false ? "\t(off)" : ""}${file.problems === undefined ? "" : `\t${file.problems.join("; ")}`}`,
           )
           .join("\n"),
       );

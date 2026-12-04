@@ -1788,14 +1788,45 @@ test.skipIf(!usable)(
   budget(60_000),
 );
 
+/** Print a URL in the terminal without the full URL appearing in the echoed command, and wait for
+ * the next prompt so the output line has settled in the buffer before measuring its cell. */
+const printUrl = async (page: Page, path: string): Promise<string> => {
+  const url = `https://example.com/${path}`;
+  await typeUntilText(page, `printf '%s%s\\n' 'https://example.com/' '${path}'`, url);
+  await awaitBracketedPaste(page);
+  return url;
+};
+
+/** Hover `url` until xterm's linkifier shows its tooltip, recomputing the cell coordinates on each
+ * attempt so a prompt line scrolling the buffer after output never leaves the pointer on the wrong
+ * row. Returns the coordinates where the tooltip appeared. */
+const hoverLink = async (
+  page: Page,
+  url: string,
+  check?: (tooltip: ReturnType<Page["locator"]>) => Promise<boolean>,
+): Promise<{ x: number; y: number }> => {
+  let lastPoint: { x: number; y: number } | null = null;
+  await waitFor(
+    "the link tooltip",
+    async () => {
+      const point = await hoverPointFor(page, url);
+      if (point === null) return false;
+      lastPoint = point;
+      await page.mouse.move(point.x, point.y);
+      const tooltip = page.locator(".terminal-link-tooltip").first();
+      if ((await tooltip.count()) === 0 || !(await tooltip.isVisible())) return false;
+      return check === undefined ? true : check(tooltip);
+    },
+    budget(15_000),
+  );
+  return lastPoint!;
+};
+
 test.skipIf(!usable)(
   "a hovered link shows its URL and the platform's open hint",
   async () => {
     const { page } = await openTerminal(id);
-    const url = "https://example.com/hover-me";
-    await typeUntilText(page, `echo ${url}`, "hover-me");
-    const point = await hoverPointFor(page, url);
-    expect(point).not.toBeNull();
+    const url = await printUrl(page, "hover-me");
     const isMac = await page.evaluate(() => /mac/i.test(navigator.platform));
     const hint = isMac ? "Cmd-click to open" : "Ctrl-click to open";
     // The linkifier registers the URL while the line is processed, and a tooltip that arrives
@@ -1804,33 +1835,26 @@ test.skipIf(!usable)(
     // already gone).
     let shownUrl = "";
     let shownHint = "";
-    await waitFor(
-      "the link's tooltip with its open hint",
-      async () => {
-        await page.mouse.move(point!.x, point!.y);
-        const tooltip = page.locator(".terminal-link-tooltip").first();
-        if ((await tooltip.count()) === 0 || !(await tooltip.isVisible())) return false;
-        // The tooltip has a span for the URL and one for the hint; compare each whole, rather
-        // than asking whether the URL is a substring of the text (any host could be before or
-        // after it).
-        shownUrl =
-          (
-            await tooltip
-              .locator(".terminal-link-tooltip-url")
-              .textContent()
-              .catch(() => "")
-          )?.trim() ?? "";
-        shownHint =
-          (
-            await tooltip
-              .locator(".terminal-link-tooltip-hint")
-              .textContent()
-              .catch(() => "")
-          )?.trim() ?? "";
-        return shownUrl === url && shownHint === hint;
-      },
-      budget(15_000),
-    );
+    await hoverLink(page, url, async (tooltip) => {
+      // The tooltip has a span for the URL and one for the hint; compare each whole, rather
+      // than asking whether the URL is a substring of the text (any host could be before or
+      // after it).
+      shownUrl =
+        (
+          await tooltip
+            .locator(".terminal-link-tooltip-url")
+            .textContent()
+            .catch(() => "")
+        )?.trim() ?? "";
+      shownHint =
+        (
+          await tooltip
+            .locator(".terminal-link-tooltip-hint")
+            .textContent()
+            .catch(() => "")
+        )?.trim() ?? "";
+      return shownUrl === url && shownHint === hint;
+    });
     expect(shownUrl).toBe(url);
     expect(shownHint).toBe(hint);
 
@@ -1850,10 +1874,7 @@ test.skipIf(!usable)(
   "a ctrl/cmd-click on a link opens it",
   async () => {
     const { page } = await openTerminal(id);
-    const url = "https://example.com/ctrl-open";
-    await typeUntilText(page, `echo ${url}`, "ctrl-open");
-    const point = await hoverPointFor(page, url);
-    expect(point).not.toBeNull();
+    const url = await printUrl(page, "ctrl-open");
     await page.evaluate(() => {
       (window as unknown as { __opened: string[] }).__opened = [];
       (window as unknown as { open: (u: string) => null }).open = (u: string) => {
@@ -1864,8 +1885,10 @@ test.skipIf(!usable)(
     // Cmd on macOS (Ctrl+click is a secondary click there), Ctrl elsewhere. This guards the
     // constructor that now also carries the tooltip callbacks.
     const chord = (await page.evaluate(() => /mac/i.test(navigator.platform))) ? "Meta" : "Control";
+    // Wait until the linkifier has registered the URL at this cell before clicking it.
+    const point = await hoverLink(page, url);
     await page.keyboard.down(chord);
-    await page.mouse.click(point!.x, point!.y);
+    await page.mouse.click(point.x, point.y);
     await page.keyboard.up(chord);
     expect(
       await until(
@@ -1883,22 +1906,8 @@ test.skipIf(!usable)(
   "opening the context menu clears the link tooltip",
   async () => {
     const { page } = await openTerminal(id);
-    const url = "https://example.com/tooltip-menu";
-    await typeUntilText(page, `echo ${url}`, "tooltip-menu");
-    const point = await hoverPointFor(page, url);
-    expect(point).not.toBeNull();
-    // The linkifier registers the URL while the line is processed; a single move that lands
-    // before it does leaves no tooltip, and the pointer never moves again. Hover until the
-    // tooltip shows rather than trusting the first move.
-    await waitFor(
-      "the link tooltip",
-      async () => {
-        await page.mouse.move(point!.x, point!.y);
-        const tooltip = page.locator(".terminal-link-tooltip");
-        return (await tooltip.count()) > 0 && (await tooltip.first().isVisible());
-      },
-      budget(15_000),
-    );
+    const url = await printUrl(page, "tooltip-menu");
+    await hoverLink(page, url);
 
     // A right click that does not move the pointer: the tooltip is cleared by the menu opening, not
     // by the pointer leaving the link.

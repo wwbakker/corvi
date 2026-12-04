@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./fields": "./src/fields.ts",
     "./frontmatter": "./src/frontmatter.ts",
     "./scoped": "./src/scoped.ts"
   },

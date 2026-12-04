@@ -2449,6 +2449,52 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
+  "typing in the wizard before the template arrives keeps the caret where you are",
+  async () => {
+    await withPage(
+      browser,
+      async (page) => {
+        let releaseWizard: (() => void) | undefined;
+        let wizardHit: (() => void) | undefined;
+        const wizardRequested = new Promise<void>((resolve) => {
+          wizardHit = resolve;
+        });
+        const wizardHold = new Promise<void>((resolve) => {
+          releaseWizard = resolve;
+        });
+        await page.route("**/api/wizard**", async (route) => {
+          wizardHit?.();
+          await wizardHold;
+          await route.continue();
+        });
+
+        await page.goto(url, { waitUntil: "domcontentloaded" });
+        await page.waitForSelector(".change-card");
+        await page.locator(".sidebar .ideas-row .create").click();
+        await page.waitForSelector(".wizard");
+        await wizardRequested;
+
+        const editor = page.locator(".wizard-plan .md-editor");
+        await editor.locator(".cm-content").click();
+        await page.keyboard.type("# My early heading\n\nFirst ");
+
+        // Release `/api/wizard` mid-sentence and wait for its response to land before finishing.
+        const wizardAnswered = page.waitForResponse((res) => res.url().includes("/api/wizard"));
+        releaseWizard?.();
+        await wizardAnswered;
+        await page.keyboard.type("paragraph stays on line three.");
+
+        expect(await editorText(editor)).toBe("# My early heading\n\nFirst paragraph stays on line three.");
+        await page.getByRole("button", { name: "Discard" }).click();
+        await page.waitForSelector(".change-card");
+      },
+      VIEWPORT,
+    );
+  },
+  30_000,
+);
+
+test.skipIf(!usable)(
   "the repository browser asks where the checkout lives and which branch it uses",
   async () => {
     await withPage(
@@ -2765,26 +2811,86 @@ test.skipIf(!usable)(
         await page.waitForURL("**/feedback");
         await page.waitForSelector(".feedback-page");
 
-        // Create a new entry with only description, kind and tag.
-        await page.getByLabel("Description", { exact: true }).fill("Improve test runner speed");
-        await page.getByLabel("Kind", { exact: true }).selectOption("improvement");
-        await page.getByLabel("Tags", { exact: true }).fill("testing, perf");
-        await page.getByRole("button", { name: "Add", exact: true }).click();
+        // "New" opens the dialog; Cancel closes it without writing anything.
+        await page.getByRole("button", { name: "New", exact: true }).click();
+        const dialog = page.getByRole("dialog", { name: "New feedback" });
+        await dialog.waitFor({ state: "visible" });
+        await dialog.getByLabel("Description", { exact: true }).fill("Discarded thought");
+        await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+        await dialog.waitFor({ state: "detached" });
+
+        // Create a new entry with only description, kind and tag. The repository editor opens
+        // over the dialog behind "Edit…": Escape and Ctrl+Enter there close the editor only.
+        await page.getByRole("button", { name: "New", exact: true }).click();
+        await dialog.getByLabel("Description", { exact: true }).fill("Improve test runner speed");
+        const editor = page.locator("dialog.wide", { hasText: "Select the repositories" });
+        await dialog.locator(".repos-field").getByRole("button", { name: "Edit…" }).click();
+        await editor.waitFor({ state: "visible" });
+        await page.keyboard.press("Escape");
+        await editor.waitFor({ state: "hidden" });
+        await dialog.locator(".repos-field").getByRole("button", { name: "Edit…" }).click();
+        await editor.waitFor({ state: "visible" });
+        await page.keyboard.press("Control+Enter");
+        await editor.waitFor({ state: "hidden" });
+        expect(await dialog.isVisible()).toBe(true);
+        expect(await dialog.getByLabel("Description", { exact: true }).inputValue()).toBe(
+          "Improve test runner speed",
+        );
+        await dialog.getByLabel("Kind", { exact: true }).selectOption("improvement");
+        await dialog.getByLabel("Tags", { exact: true }).fill("testing, perf");
+        await dialog.getByRole("button", { name: "Add", exact: true }).click();
+        await dialog.waitFor({ state: "detached", timeout: budget(5000) });
 
         const row = page.locator(".feedback-row", { hasText: "Improve test runner speed" });
         await row.waitFor({ state: "visible", timeout: budget(5000) });
+        expect(await page.locator(".feedback-row", { hasText: "Discarded thought" }).count()).toBe(0);
 
-        // Open detail panel and convert to an Ideation change.
+        // The sidebar's bottom row writes an entry without leaving the page that is open.
+        await page.getByRole("button", { name: "New feedback", exact: true }).click();
+        await dialog.getByLabel("Description", { exact: true }).fill("Written from the sidebar");
+        await dialog.getByLabel("Description", { exact: true }).press("Control+Enter");
+        await dialog.waitFor({ state: "detached", timeout: budget(5000) });
+        await page
+          .locator(".feedback-row", { hasText: "Written from the sidebar" })
+          .waitFor({ state: "visible", timeout: budget(5000) });
+        expect(new URL(page.url()).pathname).toBe("/feedback");
+
+        // The detail panel shows the repositories behind "Edit…", like the wizard.
         await row.click();
         await page.waitForSelector(".feedback-detail");
-        await page.getByRole("button", { name: "Convert to change" }).click();
+        await page.locator(".feedback-detail .repos-field").getByRole("button", { name: "Edit…" }).waitFor();
 
-        // After conversion the entry moves to done; switching filter to done shows the link.
+        // Converting opens the new change.
+        await page.getByRole("button", { name: "Convert to change" }).click();
+        await page.waitForURL("**/changes/**", { timeout: budget(5000) });
+
+        // On a change's page, the sidebar's dialog starts with that change picked, and closing it
+        // leaves the page where it was.
+        const changeUrl = page.url();
+        await page.getByRole("button", { name: "New feedback", exact: true }).click();
+        await dialog.waitFor({ state: "visible" });
+        // The id the URL names; the picker settles on it once the changes list has the new change.
+        const onScreen = decodeURIComponent(new URL(changeUrl).pathname.split("/")[2] ?? "");
+        expect(onScreen).not.toBe("");
+        const changePicker = dialog.getByLabel("Change", { exact: true });
+        const until = Date.now() + budget(5000);
+        while ((await changePicker.inputValue()) !== onScreen && Date.now() < until) {
+          await page.waitForTimeout(100);
+        }
+        expect(await changePicker.inputValue()).toBe(onScreen);
+        await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+        await dialog.waitFor({ state: "detached" });
+        expect(page.url()).toBe(changeUrl);
+
+        // Back on the page, the entry is done and links to its change.
+        await page.locator(".sidebar button.entry", { hasText: "Feedback" }).click();
+        await page.waitForURL("**/feedback");
         await page
           .getByRole("group", { name: "Status filter" })
           .getByRole("button", { name: "done" })
           .click();
         await row.waitFor({ state: "visible", timeout: budget(5000) });
+        await row.click();
         const openBtn = page.getByRole("button", { name: /Open change / });
         await openBtn.waitFor({ state: "visible", timeout: budget(5000) });
 
@@ -2795,5 +2901,5 @@ test.skipIf(!usable)(
       },
       VIEWPORT,
     ),
-  30_000,
+  45_000,
 );

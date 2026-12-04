@@ -117,3 +117,30 @@ test("the run's final summary keeps its failures under the file that ran them", 
     { file: "test/pages.test.ts", name: "the dashboard fills the window", outcome: "fail", attempt: 3 },
   ]);
 });
+
+test("failures from earlier attempts of a manually re-run workflow are attributed", () => {
+  const passed = parseTestLog(
+    logOf(
+      "##[group]test/e2e/pages.test.ts:",
+      "(pass) a half-filled idea is still there after leaving the wizard [800.00ms]",
+    ),
+  );
+  const earlier = parseTestLog(
+    logOf(
+      "##[group]test/e2e/pages.test.ts:",
+      "(fail) a half-filled idea is still there after leaving the wizard [30000.00ms]",
+    ),
+  );
+  const report = summarize([
+    { run: run({ id: 42, attempt: 2, conclusion: "success" }), events: passed, priorEvents: earlier },
+  ]);
+  expect(report.rerun.map((entry) => entry.id)).toEqual([42]);
+  expect(report.failed).toEqual([
+    {
+      file: "test/e2e/pages.test.ts",
+      name: "a half-filled idea is still there after leaving the wizard",
+      count: 1,
+      runIds: [42],
+    },
+  ]);
+});

@@ -7,7 +7,7 @@ import type {
   HarnessProfileListResponseDto,
   HarnessProfileSummaryDto,
 } from "@corvi/contracts/harness-profiles";
-import { harnessProfileFieldDocs } from "@corvi/agents/fields";
+import { harnessProfileFields } from "@corvi/agents/fields";
 
 import { useChanges } from "../app-root/state.ts";
 import { useSourceOwner } from "../app-root/sources/sources.ts";
@@ -168,7 +168,7 @@ export function HarnessProfileDocs({
         </p>
       )}
       <FieldDocs
-        docs={harnessProfileFieldDocs}
+        docs={harnessProfileFields}
         title="The harness profile file"
         ariaLabel="harness profile file documentation"
         highlight={highlight}

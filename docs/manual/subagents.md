@@ -59,6 +59,12 @@ point. `corvi subagent profile list` (the `setup` tool's `subagent.profile.list`
 explicit; a repository profile is the file `<checkout>/.corvi/subagents/<id>.md`, named with
 `--repository <name>`).
 
+A profile with `enabled: false` in its frontmatter is turned off: it stays on the Subagents page
+(dimmed, with its switch to turn it on again) but is not offered — `subagent profile list` leaves it
+out and `subagent create` refuses it. It still wins its id over less specific scopes, so turning off
+a repository's `reviewer` does not bring the global one back
+([turning a file off](configuration.md#turning-a-file-off)).
+
 ## Creating and talking to a subagent
 
 ```sh

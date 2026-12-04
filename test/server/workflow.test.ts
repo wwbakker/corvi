@@ -223,6 +223,29 @@ test("save as a template, list it under setup, then detach only with force", asy
   expect(saved.library.templates.some((one) => one.key === "global:mine")).toBe(true);
 });
 
+test("a workflow step turned off leaves the library and cannot be added, until it is turned on", async () => {
+  const off = "---\nlabel: Old review\nkind: agent\nenabled: false\n---\nLook.\n";
+  const written = await client.workflow.steps.writeFile({ scope: "global", id: "old-review", text: off });
+  // The page still lists it, marked off, so it can be turned on again.
+  expect(written.files.find((one) => one.id === "old-review")).toMatchObject({
+    label: "Old review",
+    enabled: false,
+  });
+  expect((await client.workflow.library(changeId)).steps.some((one) => one.id === "old-review")).toBe(false);
+  expect((await cli("workflow", "library")).out).not.toContain("old-review");
+  const refused = await cli("workflow", "add", "old-review");
+  expect(refused.code).not.toBe(0);
+  expect(refused.err).toContain("is turned off");
+
+  await client.workflow.steps.writeFile({
+    scope: "global",
+    id: "old-review",
+    text: off.replace("enabled: false\n", ""),
+  });
+  expect((await client.workflow.library(changeId)).steps.some((one) => one.id === "old-review")).toBe(true);
+  await client.workflow.steps.deleteFile({ scope: "global", id: "old-review" });
+});
+
 test("a change created with a workflow starts on it; an unknown template is reported, not fatal", async () => {
   const created = await fetch(`${baseUrl}/api/changes`, {
     method: "POST",

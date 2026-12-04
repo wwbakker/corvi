@@ -7,7 +7,7 @@
  * `corvi status`). Anything that cannot be found is left out.
  */
 import { hostname } from "node:os";
-import type { Change } from "@corvi/changes/record";
+import type { Change, CheckoutSpec } from "@corvi/changes/record";
 import type { FeedbackMetadataDto, FeedbackSessionDto } from "@corvi/contracts/feedback";
 import { records } from "../../terminals/server/registry.ts";
 import { statusOf } from "../../terminals/server/status.ts";
@@ -15,6 +15,18 @@ import { statusOf } from "../../terminals/server/status.ts";
 /** The harness profile key of the window holding this pane, if the change has one. */
 const harnessOf = (changeId: string, sessionId: string): string | undefined =>
   records(changeId).find((record) => record.panes.includes(sessionId))?.harness;
+
+/** What a change made from the entry does with one of the change's repositories: the same
+ * repository, starting from and merging into the same branches, as a new worktree on the new
+ * change's own branch. The checkout's own place and branch are not copied: two changes would
+ * then share one checkout or one branch. */
+export const repositoryFrom = (checkout: CheckoutSpec): CheckoutSpec => ({
+  path: checkout.path,
+  location: "new",
+  branch: { kind: "change" },
+  ...(checkout.base !== undefined ? { base: checkout.base } : {}),
+  ...(checkout.target !== undefined ? { target: checkout.target } : {}),
+});
 
 /** The metadata of a new entry in `workspace`, written from `change` (if any) by the agent in
  * `session` (if any). */
@@ -31,7 +43,7 @@ export const resolveMetadata = (input: {
     workspace,
     ...(machine ? { machine } : {}),
     ...(change ? { changeId: change.id } : {}),
-    repositories: (change?.checkouts ?? []).map((checkout) => checkout.path),
+    repositories: (change?.checkouts ?? []).map(repositoryFrom),
     ...(harness ? { harness } : {}),
     ...(status?.name ? { agent: status.name } : {}),
     ...(status?.sessionName ? { sessionName: status.sessionName } : {}),

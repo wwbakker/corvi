@@ -34,6 +34,8 @@ export type Action = {
   readonly notify: boolean;
   /** Command only: freeze the pane over its output instead of closing the window at the end. */
   readonly keepOpen: boolean;
+  /** Whether it is offered at all; `enabled: false` turns it off without deleting it. */
+  readonly enabled: boolean;
   /** The prompt text or the shell command. */
   readonly body: string;
 };
@@ -105,13 +107,18 @@ export const parseActionFile = (text: string): Result.Result<Action, InvalidActi
     rawKeepOpen === undefined ? false : typeof rawKeepOpen === "boolean" ? rawKeepOpen : undefined;
   if (keepOpen === undefined) reasons.push("keepOpen: a boolean");
 
+  const rawEnabled = fields["enabled"];
+  const enabled = rawEnabled === undefined ? true : typeof rawEnabled === "boolean" ? rawEnabled : undefined;
+  if (enabled === undefined) reasons.push("enabled: a boolean");
+
   if (
     reasons.length > 0 ||
     !kind ||
     !target ||
     submit === undefined ||
     notify === undefined ||
-    keepOpen === undefined
+    keepOpen === undefined ||
+    enabled === undefined
   ) {
     return invalid(...reasons);
   }
@@ -136,6 +143,7 @@ export const parseActionFile = (text: string): Result.Result<Action, InvalidActi
     phases,
     notify,
     keepOpen,
+    enabled,
     body: split.body,
   });
 };

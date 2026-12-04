@@ -1,13 +1,22 @@
-/** One Markdown-backed file being edited, in the frame the plan's editor takes: the source fills
- * it (the shared `MarkdownEditor`, every character visible) and the field documentation docks to
- * its right. The page owns the save; this is the editing experience. The documentation panel's
- * open/closed state is furniture and lives in a cookie pref (`prefs.ts`). */
-import { type ComponentType, type JSX, useState } from "react";
+/** One Markdown-backed file being edited, in the frame the plan's editor takes: a Form of the
+ * kind's fields or its Text (the shared `MarkdownEditor`, every character visible, with the
+ * kind's completion and lint), and the field documentation docked to the right. Both views edit
+ * the same draft, so switching loses nothing. The page owns the save; this is the editing
+ * experience. Which view, and whether the documentation panel is open, are furniture and live in
+ * cookie prefs (`prefs.ts`). */
+import { type ComponentType, type JSX, useMemo, useState } from "react";
+import type { FieldSpec } from "@corvi/markdown/fields";
 
 import { MarkdownEditor } from "../../editor/client/MarkdownEditor.tsx";
+import { frontmatterFields } from "../../editor/client/frontmatterFields.ts";
+import { FieldForm } from "./FieldForm.tsx";
 import { getPref, setPref } from "../prefs.ts";
 import { fieldAtLine } from "./caretField.ts";
 import { documentKey } from "../remember.ts";
+
+/** The cookie pref that remembers the view last used, across every kind of file. Text until Form
+ * has been chosen: the file is what the editor always opened on. */
+const VIEW_PREF = "corvi:file-editor-view";
 
 export type EditorFile = {
   readonly id: string;
@@ -31,6 +40,7 @@ export function FileEditor({
   placeholder,
   docsKey,
   Docs,
+  fields,
 }: {
   file: EditorFile;
   /** The text as written so far. */
@@ -47,15 +57,34 @@ export function FileEditor({
   /** The cookie pref that remembers whether the panel is open. */
   docsKey: string;
   Docs: ComponentType<{ highlight?: string; file: EditorFile; draft: string }>;
+  /** The kind's fields: the form's controls and the text editor's completion and lint. */
+  fields: readonly FieldSpec[];
 }): JSX.Element {
   const [caret, setCaret] = useState(1);
   const [docs, setDocs] = useState<boolean>(() => getPref(docsKey) !== "closed");
+  const [view, setView] = useState<"form" | "text">(() => (getPref(VIEW_PREF) === "form" ? "form" : "text"));
+  const [formField, setFormField] = useState<string | undefined>(undefined);
+  const textExtensions = useMemo(() => [frontmatterFields(fields)], [fields]);
+  const choose = (next: "form" | "text"): void => {
+    setView(next);
+    // A new text view's caret starts on line 1, and only a move is reported.
+    setCaret(1);
+    setPref(VIEW_PREF, next);
+  };
   return (
     <>
       <header>
         <h2>{file.id}</h2>
         <span className="spacer" />
         {notice && <span className="summary">{notice}</span>}
+        <span className="view-switch" role="group" aria-label="editor view">
+          <button aria-pressed={view === "form"} onClick={() => choose("form")}>
+            Form
+          </button>
+          <button aria-pressed={view === "text"} onClick={() => choose("text")}>
+            Text
+          </button>
+        </span>
         <button
           title={docs ? "close the field documentation" : "open the field documentation"}
           onClick={() => {
@@ -76,15 +105,26 @@ export function FileEditor({
         {file.problems && file.problems.length > 0 && <> — {file.problems.join("; ")}</>}
       </p>
       <div className="action-editor">
-        <MarkdownEditor
-          fill
-          value={draft}
-          onChange={onDraft}
-          onCaret={setCaret}
-          remember={documentKey(documentName, file.path)}
-          placeholder={placeholder}
-        />
-        {docs && <Docs highlight={fieldAtLine(draft, caret)} file={file} draft={draft} />}
+        {view === "form" ? (
+          <FieldForm specs={fields} text={draft} onText={onDraft} onField={setFormField} />
+        ) : (
+          <MarkdownEditor
+            fill
+            value={draft}
+            onChange={onDraft}
+            onCaret={setCaret}
+            remember={documentKey(documentName, file.path)}
+            placeholder={placeholder}
+            extensions={textExtensions}
+          />
+        )}
+        {docs && (
+          <Docs
+            highlight={view === "form" ? formField : fieldAtLine(draft, caret)}
+            file={file}
+            draft={draft}
+          />
+        )}
       </div>
     </>
   );

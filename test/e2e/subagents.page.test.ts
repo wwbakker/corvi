@@ -93,6 +93,7 @@ test.skipIf(!usable)(
         "packages",
         "mcp",
         "phases",
+        "enabled",
         "body",
       ]);
       // The program is the closed vocabulary; the profile it is based on is a free reference.

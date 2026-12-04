@@ -57,7 +57,7 @@ unrelated issue, build, and agent operations.
 | Owner | Owns | Does not own |
 | --- | --- | --- |
 | `contracts` | Shared IDs, decoded values, request/response/event schemas and transport declarations | Services, I/O, global state, native imports, every package's internal types |
-| `markdown` | A Markdown file's YAML frontmatter and body, parsed totally | Any document kind's fields, validation or rendering |
+| `markdown` | A Markdown file's YAML frontmatter and body, parsed totally; the field-spec shape document kinds declare their fields in, and edits of one field that keep the rest as written | Any document kind's fields, validation or rendering |
 | `configuration` | Validated configuration snapshots, workspace selection, precedence and updates | Integration execution or a mutable singleton configuration object |
 | `changes` | Change invariants, persistence, archive location and reopening, plan/notes documents, shelves and associated metadata | Git commands, terminals, provider calls, HTTP or dashboard cards |
 | `repositories` | Repository facts, branches, worktree operations, safety assessment, diffs, commits and captured work (patches) | Corvi change-directory policy, persisted changes, GitHub calls or widgets |
@@ -85,15 +85,15 @@ configuration -> contracts
 changes -> contracts
 repositories -> contracts
 terminals -> contracts
-agents -> contracts
-actions -> contracts, terminals
+agents -> contracts, markdown
+actions -> contracts, markdown, terminals
 change-workflow -> contracts, markdown
 shell -> contracts
 workflows -> contracts, configuration, changes, repositories, terminals, agents
 integrations/* -> contracts, configuration, shell, relevant capability APIs, workflows/ports
 client -> contracts
 apps/server -> workflows, capabilities, integrations, contracts, client
-apps/web -> client, contracts, changes, terminals, change-workflow
+apps/web -> client, contracts, changes, terminals, actions, agents, change-workflow, markdown
 apps/desktop -> web's public host contract, contracts, configuration
 ```
 

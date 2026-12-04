@@ -373,6 +373,9 @@ export const createSubagent = (
     if (!profile) {
       return yield* new BadRequestError({ message: `no such profile: ${input.profile}` });
     }
+    if (!profile.profile.enabled) {
+      return yield* new BadRequestError({ message: `"${profile.profile.label}" is turned off` });
+    }
     if (!profileOfferedIn(change, profile)) {
       return yield* new BadRequestError({
         message: `"${profile.profile.label}" is not offered in ${change.state ?? "Implementation"}`,

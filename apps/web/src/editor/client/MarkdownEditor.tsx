@@ -10,7 +10,7 @@ import {
   syntaxHighlighting,
 } from "@codemirror/language";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import {
   EditorView,
@@ -73,6 +73,7 @@ export function MarkdownEditor({
   remember,
   keyboardRef,
   initialFocus,
+  extensions = [],
 }: {
   /** The document; applied whenever it differs from what the editor holds. */
   value: string;
@@ -101,6 +102,9 @@ export function MarkdownEditor({
    * Taken once per view — React's development remount builds a new view and takes it again — and
    * never after that, so a writer's caret stays theirs. */
   initialFocus?: { readonly from: number; readonly to?: number };
+  /** More for this editor, taken when the view is built: a file kind's frontmatter completion
+   * and lint (`frontmatterFields.ts`). Read once, like the rest of the view's setup. */
+  extensions?: readonly Extension[];
 }): JSX.Element {
   const host = useRef<HTMLDivElement | null>(null);
   const editor = useRef<EditorView | null>(null);
@@ -121,12 +125,14 @@ export function MarkdownEditor({
   memory.current = remember;
   const restored = useRef<{ view: EditorView; key: string } | null>(null);
   const settled = useRef<{ view: EditorView; key: string } | null>(null);
+  const interacted = useRef(false);
   useEffect(() => {
     events.current = { onChange, onBlur, onCaret };
   });
 
   useEffect(() => {
     if (!host.current) return;
+    interacted.current = false;
     const view = new EditorView({
       parent: host.current,
       state: EditorState.create({
@@ -165,9 +171,13 @@ export function MarkdownEditor({
           markdown({ base: markdownLanguage, codeLanguages: fencedCodeLanguages }),
           syntaxHighlighting(markdownHighlighting),
           editorChrome,
+          ...extensions,
           placeholder === undefined ? [] : placeholderExtension(placeholder),
           readOnlyCompartment.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
           EditorView.updateListener.of((update) => {
+            if ((update.docChanged || update.selectionSet || update.focusChanged) && !applying.current) {
+              interacted.current = true;
+            }
             if (update.docChanged && !applying.current) {
               events.current.onChange(update.state.doc.toString());
             }
@@ -265,6 +275,9 @@ export function MarkdownEditor({
     const view = editor.current;
     if (view === null || initialFocus === undefined || focusedView.current === view) return;
     focusedView.current = view;
+    // A writer who already clicked or typed into the editor while an async seed was in flight
+    // owns their caret: applying initialFocus now would yank it back to the heading mid-sentence.
+    if (view.hasFocus || interacted.current) return;
     const length = view.state.doc.length;
     const anchor = Math.max(0, Math.min(initialFocus.from, length));
     const head = initialFocus.to === undefined ? anchor : Math.max(anchor, Math.min(initialFocus.to, length));

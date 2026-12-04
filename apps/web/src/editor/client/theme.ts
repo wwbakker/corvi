@@ -153,4 +153,31 @@ export const editorChrome = EditorView.theme({
   ".cm-searchMatch-selected": {
     backgroundColor: "var(--selection)",
   },
+  /* Completion and lint tooltips (a file kind's frontmatter fields): the app's raised surface and
+     its text, not the default light grey, which the app's text color would make unreadable. */
+  ".cm-tooltip": {
+    backgroundColor: "var(--surface)",
+    color: "var(--text)",
+    border: "1px solid var(--line)",
+    borderRadius: "6px",
+  },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul": {
+    fontFamily: "var(--font-mono)",
+  },
+  ".cm-tooltip-autocomplete ul li[aria-selected]": {
+    backgroundColor: "var(--selection)",
+    color: "var(--text)",
+  },
+  ".cm-completionDetail": {
+    color: "var(--muted)",
+  },
+  ".cm-completionInfo": {
+    maxWidth: "360px",
+    padding: "6px 8px",
+    lineHeight: "1.5",
+    color: "var(--muted)",
+  },
+  ".cm-diagnostic": {
+    padding: "4px 8px",
+  },
 });

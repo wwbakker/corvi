@@ -23,9 +23,11 @@ export const profileRootsFor = (change: Change): Effect.Effect<SubagentProfileRo
 export const discoveryFor = (change: Change): Effect.Effect<SubagentProfileDiscovery> =>
   Effect.flatMap(profileRootsFor(change), discoverSubagentProfiles);
 
-/** A profile that names its phases is offered only in them; one that names none in every phase. */
-const offeredIn = (phases: readonly string[] | undefined, state: string): boolean =>
-  phases === undefined || phases.some((phase) => phase === state);
+/** A profile turned off (`enabled: false`) is never offered; one that names its phases is offered
+ * only in them; one that names none in every phase. */
+const offeredIn = (found: DiscoveredSubagentProfile, state: string): boolean =>
+  found.profile.enabled &&
+  (found.profile.phases === undefined || found.profile.phases.some((phase) => phase === state));
 
 /** The state the change is in, as the phase filter reads it. */
 const stateOf = (change: Change): string => change.state ?? "Implementation";
@@ -34,7 +36,7 @@ const stateOf = (change: Change): string => change.state ?? "Implementation";
 export const listProfilesFor = (change: Change): Effect.Effect<readonly DiscoveredSubagentProfile[]> =>
   Effect.map(discoveryFor(change), (discovery) => {
     const state = stateOf(change);
-    return discovery.profiles.filter((found) => offeredIn(found.profile.phases, state));
+    return discovery.profiles.filter((found) => offeredIn(found, state));
   });
 
 /** The same answer on the wire, for the CLI: what `subagent create` accepts, keyed as it keys
@@ -42,7 +44,7 @@ export const listProfilesFor = (change: Change): Effect.Effect<readonly Discover
 export const profilesFor = (change: Change): Effect.Effect<SubagentProfilesResponseDto> =>
   Effect.map(discoveryFor(change), (discovery) => ({
     profiles: discovery.profiles
-      .filter((found) => offeredIn(found.profile.phases, stateOf(change)))
+      .filter((found) => offeredIn(found, stateOf(change)))
       .map((found) => ({
         key: found.key,
         id: found.id,
@@ -67,4 +69,4 @@ export const resolveProfileFor = (
 
 /** Whether a profile is offered in the change's current phase. */
 export const profileOfferedIn = (change: Change, profile: DiscoveredSubagentProfile): boolean =>
-  offeredIn(profile.profile.phases, stateOf(change));
+  offeredIn(profile, stateOf(change));

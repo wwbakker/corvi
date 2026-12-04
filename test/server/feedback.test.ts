@@ -176,7 +176,7 @@ test("create, list, filter, update, images and hard delete are scoped per worksp
           description: "Refined idea",
           status: "dismissed",
           details: "Some details",
-          metadata: { harness: "pi", agent: "claude", repositories: [repo] },
+          metadata: { harness: "pi", agent: "claude", repositories: checkoutsOf([repo]) },
         },
         { workspace: "ws-a" },
       );
@@ -185,7 +185,7 @@ test("create, list, filter, update, images and hard delete are scoped per worksp
       expect(updated.details).toBe("Some details");
       expect(updated.metadata.harness).toBe("pi");
       expect(updated.metadata.agent).toBe("claude");
-      expect(updated.metadata.repositories).toEqual([repo]);
+      expect(updated.metadata.repositories).toEqual(checkoutsOf([repo]));
 
       const cleared = await client.feedback.update(
         first.id,
@@ -214,7 +214,17 @@ test("agent submission auto-fills change, repositories, harness, agent and sessi
         id: "PROJ-SRC",
         workspace: "work",
         state: "Ideation",
-        checkouts: checkoutsOf([repo]),
+        // The source change works in place on an existing branch: an entry takes the repository
+        // and its branches, not the checkout itself.
+        checkouts: [
+          {
+            path: repo,
+            location: "original",
+            branch: { kind: "existing", name: "main" },
+            base: "main",
+            target: "main",
+          },
+        ],
       }),
     );
     saveWindows(sourceChange.id, [
@@ -254,7 +264,9 @@ test("agent submission auto-fills change, repositories, harness, agent and sessi
     expect(entry.images).toEqual(["shot.png"]);
     expect(entry.metadata.workspace).toBe("work");
     expect(entry.metadata.changeId).toBe("PROJ-SRC");
-    expect(entry.metadata.repositories).toEqual([repo]);
+    expect(entry.metadata.repositories).toEqual([
+      { path: repo, location: "new", branch: { kind: "change" }, base: "main", target: "main" },
+    ]);
     expect(entry.metadata.harness).toBe("agy-default");
     expect(entry.metadata.agent).toBe("agy");
     expect(entry.metadata.sessionName).toBe("Fix build scripts");
@@ -328,5 +340,106 @@ test("CLI/MCP feedback operations work inside a change and refuse calls outside 
 
     const deleteOp = operationNamed("feedback.delete");
     await perform(deleteOp, ctx, prepare(deleteOp, { id: entry.id }, MCP_SURFACE));
+  });
+});
+
+test("repositories are checkout specs: given at create, validated on update, read from old path-only entries, and used as they are by convert", async () => {
+  await withRuntimeConfig({ workspaces: [{ id: "specs", name: "Specs" }] }, async () => {
+    const target = { workspace: "specs" };
+
+    // Explicit repositories win over none; a path given twice is kept once, the last spec winning.
+    const entry = await client.feedback.create(
+      {
+        description: "Work on the checkout in place",
+        repositories: [
+          { path: repo, location: "new", branch: { kind: "change" } },
+          { path: ` ${repo} `, location: "original", branch: { kind: "current" } },
+        ],
+      },
+      target,
+    );
+    expect(entry.metadata.repositories).toEqual([
+      { path: repo, location: "original", branch: { kind: "current" } },
+    ]);
+
+    // A change's repositories are the default only: explicit ones — none, here — win.
+    const source = await runEffect(
+      createChange({
+        id: "SPECS-SRC",
+        workspace: "specs",
+        state: "Ideation",
+        checkouts: checkoutsOf([repo]),
+      }),
+    );
+    const none = await client.feedback.create(
+      { description: "Not about its repositories", change: source.id, repositories: [] },
+      target,
+    );
+    expect(none.metadata.changeId).toBe(source.id);
+    expect(none.metadata.repositories).toEqual([]);
+
+    // A spec no change could take is refused, on create as on update, and nothing changes.
+    await expect(
+      client.feedback.create(
+        {
+          description: "Bad spec",
+          repositories: [{ path: repo, location: "original", branch: { kind: "existing", name: " " } }],
+        },
+        target,
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      client.feedback.update(
+        entry.id,
+        { metadata: { repositories: [{ path: repo, location: "new", branch: { kind: "current" } }] } },
+        target,
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    expect((await client.feedback.get(entry.id, target)).metadata.repositories).toEqual([
+      { path: repo, location: "original", branch: { kind: "current" } },
+    ]);
+
+    // An entry written before repositories were specs holds plain paths: it reads as new worktrees
+    // on the change's own branch, and takes the new shape on its next save.
+    const directory = await runEffect(feedbackDirectory("specs"));
+    const writeLegacy = async (id: string, description: string): Promise<string> => {
+      const file = join(directory, `${id}.json`);
+      await writeFile(
+        file,
+        JSON.stringify({
+          id,
+          kind: "idea",
+          status: "open",
+          source: "user",
+          description,
+          tags: [],
+          images: [],
+          metadata: { workspace: "specs", repositories: [` ${repo} `, " "] },
+          createdAt: "2025-01-01T12:00:00.000Z",
+          updatedAt: "2025-01-01T12:00:00.000Z",
+        }),
+      );
+      return file;
+    };
+    const legacyId = "20250101-120000-abcd";
+    const legacyFile = await writeLegacy(legacyId, "Old entry");
+    const legacy = await client.feedback.get(legacyId, target);
+    expect(legacy.metadata.repositories).toEqual(checkoutsOf([repo]));
+    expect((await client.feedback.list(target)).entries.map((e) => e.id)).toContain(legacyId);
+    await client.feedback.update(legacyId, { tags: ["old"] }, target);
+    const rewritten = JSON.parse(await readFile(legacyFile, "utf8")) as FeedbackEntryDto;
+    expect(rewritten.metadata.repositories).toEqual(checkoutsOf([repo]));
+
+    // A legacy entry converts as it is on disk, never saved since: its paths are new worktrees on
+    // the change's branch.
+    const untouchedId = "20250101-120001-efgh";
+    await writeLegacy(untouchedId, "Old entry never edited");
+    const fromLegacy = await client.feedback.convert(untouchedId, target);
+    expect((await runEffect(readChange(fromLegacy.changeId)))!.checkouts).toEqual(checkoutsOf([repo]));
+
+    // Convert gives the change the entry's specs exactly.
+    const converted = await client.feedback.convert(entry.id, target);
+    const change = await runEffect(readChange(converted.changeId));
+    expect(change!.checkouts).toEqual([{ path: repo, location: "original", branch: { kind: "current" } }]);
   });
 });

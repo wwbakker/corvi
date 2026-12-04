@@ -58,3 +58,18 @@ test("keys name the file's place", () => {
   expect(keyOf("workspace", "personal", "test")).toBe("workspace:personal:test");
   expect(keyOf("repository", "orders-api", "test")).toBe("repository:orders-api:test");
 });
+
+test("a file turned off still shadows its id, and says it is off", () => {
+  const merged = mergeActionFiles([
+    file({ id: "test", source: "global" }),
+    file({
+      id: "test",
+      source: "repository",
+      origin: "orders-api",
+      text: "---\nlabel: Run\nkind: command\nenabled: false\n---\nbun test\n",
+    }),
+  ]);
+  expect(merged.actions.map((a) => [a.key, a.action.enabled])).toEqual([
+    ["repository:orders-api:test", false],
+  ]);
+});

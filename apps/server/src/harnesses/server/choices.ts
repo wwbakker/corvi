@@ -94,6 +94,7 @@ export const harnessProfileChoices = (
         source: found.source,
         ...(found.sourceLabel === undefined ? {} : { sourceLabel: found.sourceLabel }),
         label: found.harnessProfile.label,
+        ...(found.harnessProfile.enabled ? {} : { enabled: false as const }),
         ...(found.harnessProfile.harness === undefined ? {} : { harness: found.harnessProfile.harness }),
       };
       // The program a selector cares about is the chain's: a file based on another inherits it.

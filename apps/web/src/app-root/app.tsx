@@ -47,6 +47,7 @@ import { ActionsPage } from "../actions/ActionsPage.tsx";
 import { SubagentsPage } from "../subagents/SubagentsPage.tsx";
 import { WorkflowStepsPage, WorkflowTemplatesPage } from "../workflow/WorkflowFilesPages.tsx";
 import { FeedbackPage } from "../feedback/FeedbackPage.tsx";
+import { NewFeedbackDialog } from "../feedback/NewFeedbackDialog.tsx";
 import { HarnessProfilesPage } from "../harnesses/HarnessProfilesPage.tsx";
 import { LeaderProvider, useLeaderActive } from "./keyboard/leader.tsx";
 
@@ -207,6 +208,8 @@ function App(): JSX.Element {
   // The workspace-scoped page list is keyed by its source's generation: a retarget clears it.
   const pageSource = workspace?.remote ? workspace.id : "";
   const pageAvailability = useSourceAvailability(pageSource);
+  // The sidebar's new-feedback dialog: written in the selected workspace, over whatever is open.
+  const [newFeedback, setNewFeedback] = useState(false);
   // A new idea is created in the selected context: a remote that cannot be reached disables the
   // create controls; a local selection (or All work's local default) stays usable.
   const createSource = workspace?.remote ? workspace.id : "";
@@ -224,6 +227,8 @@ function App(): JSX.Element {
   // One context at a time: the lists, the overview and what a new change is made in. Undefined
   // until the contexts are known, which reads as "loading" rather than as "everything".
   const changes = everything && ready ? inWorkspace(everything, chosen, workspaces) : undefined;
+  // The changes a workspace-scoped page can name: those its own server holds.
+  const pageChanges = (changes ?? []).filter((c) => (c.source ?? "") === pageSource);
 
   // The idea being written: the wizard's form, owned here so that leaving `/new` does not lose
   // it. A draft is not a change — nothing is written until "Create idea" (apps/web/src/wizard/draft.ts).
@@ -246,7 +251,9 @@ function App(): JSX.Element {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   // Leaving a page closes the drawer, whether it was a change, a window, a page, a workspace, or
-  // the wizard: the click that navigates leaves the destination visible, not the menu.
+  // the wizard: the click that navigates leaves the destination visible, not the menu. The
+  // `/api/pages` re-resolver below returns `current` when the view did not change, so background
+  // refreshes never trigger this effect while window switches and same-page clicks still do.
   useEffect(() => {
     setDrawerOpen(false);
   }, [view, chosen]);
@@ -461,7 +468,12 @@ function App(): JSX.Element {
       // alone would navigate home and lose the page.
       if (current.name === "ext-page" && !pagesSettled) return current;
       if (current.name !== "home" && current.name !== "ext-page") return current;
-      return viewOf(window.location.pathname + window.location.search, pages);
+      const next = viewOf(window.location.pathname + window.location.search, pages);
+      const same =
+        current.name === "ext-page" && next.name === "ext-page"
+          ? current.id === next.id && current.extension === next.extension
+          : next.name === current.name && pathOf(next) === pathOf(current);
+      return same ? current : next;
     });
   }, [pages, pagesSettled]);
 
@@ -550,16 +562,18 @@ function App(): JSX.Element {
   }, [leaderActive]);
   // A window that narrows under the mode has to give it the drawer too: the column is
   // off-screen otherwise, and its keys would be alive with nothing on screen to learn them from.
+  // Mounted once and reading `leaderActiveRef` so toggling the mode never tears down and
+  // re-attaches the MediaQueryList across a resize.
   useEffect(() => {
     const narrow = window.matchMedia("(max-width: 720px)");
     const onChange = (): void => {
-      if (!leaderActive || !narrow.matches) return;
+      if (!leaderActiveRef.current || !narrow.matches) return;
       leaderOpenedDrawer.current = leaderOpenedDrawer.current || !drawerOpenRef.current;
       setDrawerOpen(true);
     };
     narrow.addEventListener("change", onChange);
     return () => narrow.removeEventListener("change", onChange);
-  }, [leaderActive]);
+  }, []);
 
   return (
     <KittyImageShelfContext.Provider value={kittyShelf}>
@@ -623,6 +637,14 @@ function App(): JSX.Element {
           }
           onFeedback={() => setView({ name: "feedback" })}
           feedback={view.name === "feedback"}
+          onNewFeedback={() => {
+            // The narrow window's drawer closes behind a modal, as it does for a page: its own
+            // Escape would otherwise take the dialog's.
+            setDrawerOpen(false);
+            setNewFeedback(true);
+          }}
+          newFeedbackOpen={newFeedback}
+          newFeedbackBlocked={pageAvailability.status._tag !== "available"}
           onSettings={() => setView({ name: "settings" })}
           settings={view.name === "settings"}
           update={appUpdate.status}
@@ -709,7 +731,7 @@ function App(): JSX.Element {
                 >
                   <FeedbackPage
                     workspace={pageWorkspace}
-                    changes={changes ?? []}
+                    changes={pageChanges}
                     onOpenChange={(source, id) => {
                       void reload();
                       setView({ name: "change", source, id, page: "plan" });
@@ -817,6 +839,17 @@ function App(): JSX.Element {
             onStart={appUpdate.start}
             onRestart={appUpdate.restart}
           />
+        )}
+        {newFeedback && (
+          <WorkspaceSourceContext.Provider value={pageSource}>
+            <NewFeedbackDialog
+              workspace={pageWorkspace}
+              changes={pageChanges}
+              // The change on screen, when it belongs to the workspace the entry is written in.
+              initialChange={view.name === "change" && selectedSource === pageSource ? view.id : undefined}
+              onClose={() => setNewFeedback(false)}
+            />
+          </WorkspaceSourceContext.Provider>
         )}
         {hostRestart.dialog && hostRestart.status !== null && (
           <HostRestartDialog
