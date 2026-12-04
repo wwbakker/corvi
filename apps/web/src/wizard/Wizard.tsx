@@ -15,6 +15,7 @@ import {
 } from "../app-root/keyboard/leader.tsx";
 import { isConfirmChord, modalOpen } from "../app-root/keyboard/confirmShortcut.ts";
 import { StepField, ReposField } from "./fields.tsx";
+import { offeredHarnessProfiles } from "../harnesses/offered.ts";
 
 /**
  * The "Create change" wizard: one screen, the plan on the left and everything else on the right.
@@ -206,7 +207,7 @@ export function Wizard({
         trackedRepositories: repos.filter((repo) => repo.location === "new").map((repo) => repo.path),
       })
       .then((listed) => {
-        const entries = listed.harnessProfiles
+        const entries = offeredHarnessProfiles(listed.harnessProfiles)
           .map((entry) => ({
             key: entry.key,
             label: `${entry.label} (${entry.source})`,

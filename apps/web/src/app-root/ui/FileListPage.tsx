@@ -4,6 +4,7 @@
 import { type ComponentType, type JSX, type ReactNode, useCallback, useEffect, useState } from "react";
 
 import { ChangeId } from "@corvi/contracts/changes";
+import { writeField } from "@corvi/markdown/fields";
 import { apiClient, type Change } from "../api.ts";
 import { isFinished } from "../../domain/change.ts";
 import type { LeaveGuard } from "../navigation.ts";
@@ -16,6 +17,8 @@ type FileShape = {
   readonly label?: string;
   readonly text: string;
   readonly problems?: readonly string[];
+  /** Present, and `false`, only for a file turned off. */
+  readonly enabled?: false;
   readonly scope: "builtin" | "global" | "workspace" | "repository";
   readonly workspace?: string;
 };
@@ -75,6 +78,7 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
   Editor,
   extension = ".md",
   builtins = false,
+  toggles = true,
 }: {
   /** The shell's leave guard slot: filled while this page is mounted (app-root/navigation.ts). */
   onGuard: (guard: LeaveGuard | null) => void;
@@ -94,6 +98,9 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
   /** The kind's shipped files were copied into the global folder and are not used from where they
    * ship: the page can still show them, to copy one to global again. */
   builtins?: boolean;
+  /** Whether each row has an on/off switch: the kind's files carry `enabled` in their
+   * frontmatter. Workflow templates are YAML graphs and have none. */
+  toggles?: boolean;
 }): JSX.Element {
   const [listing, setListing] = useState<L | null>(null);
   const [editing, setEditing] = useState<Editing<F> | null>(null);
@@ -265,6 +272,38 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
       .catch((e: Error) => complain(e.message));
   };
 
+  /** Turn a file on or off: its `enabled` field rewritten in place (removed when on, the
+   * default), saved through the same write as the editor's. The rest of the file is untouched. */
+  const toggle = (file: F, target: WriteTarget, on: boolean): void => {
+    const text = writeField(file.text, "enabled", on ? undefined : false);
+    if (text === undefined) {
+      complain(`${file.id}${extension}: the frontmatter is not valid YAML — fix it in the editor first`);
+      return;
+    }
+    const done = (): void => say(`${on ? "Turned on" : "Turned off"} ${file.id}${extension}`);
+    if (target.scope === "repository") {
+      api
+        .writeRepositoryFile(ChangeId.make(target.changeId), {
+          repository: target.repository,
+          id: file.id,
+          text,
+        })
+        .then((fresh) => {
+          setRepositories(fresh);
+          done();
+        })
+        .catch((e: Error) => complain(e.message));
+      return;
+    }
+    api
+      .writeFile({ ...target, id: file.id, text })
+      .then((fresh) => {
+        setListing(fresh);
+        done();
+      })
+      .catch((e: Error) => complain(e.message));
+  };
+
   const filesOf = (scope: F["scope"], workspace?: string): F[] =>
     (listing?.files ?? []).filter((f) => f.scope === scope && f.workspace === workspace);
 
@@ -296,12 +335,25 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
   );
 
   const row = (file: F, target: WriteTarget): JSX.Element => (
-    <p key={file.path} className="file-row">
+    <p key={file.path} className={file.enabled === false ? "file-row off" : "file-row"}>
+      {toggles && (
+        <label className="switch" title={file.enabled === false ? "turned off: not offered" : "on: offered"}>
+          <input
+            type="checkbox"
+            role="switch"
+            aria-label={`${file.label ?? file.id} on`}
+            checked={file.enabled !== false}
+            disabled={file.problems !== undefined && file.label === undefined}
+            onChange={(e) => toggle(file, target, e.target.checked)}
+          />
+        </label>
+      )}
       <strong>{file.label ?? file.id}</strong>{" "}
       <code>
         {file.id}
         {extension}
       </code>
+      {file.enabled === false && <span className="summary">off</span>}
       {file.problems && <span className="summary">{file.problems.join("; ")}</span>}
       <span className="spacer" />
       <button

@@ -32,15 +32,18 @@ const summaryOf = (found: DiscoveredAction): ActionSummaryDto => ({
 });
 
 /** The actions this change may run, by phase: an action that names its phases is offered only
- * in them. Everything discoverable is listed otherwise — the menu filters further by the
- * window you are on. */
+ * in them, and one turned off (`enabled: false`) is not offered at all — it still shadows the
+ * less specific files of its id. Everything else discoverable is listed; the menu filters
+ * further by the window you are on. */
 export const listActionsFor = (change: Change): Effect.Effect<readonly ActionSummaryDto[]> =>
   Effect.gen(function* () {
     const discovery = yield* actionRootsFor(change).pipe(Effect.flatMap(discoverActions));
     const state = change.state ?? "Implementation";
     return discovery.actions
       .filter(
-        (found) => found.action.phases === undefined || found.action.phases.some((phase) => phase === state),
+        (found) =>
+          found.action.enabled &&
+          (found.action.phases === undefined || found.action.phases.some((phase) => phase === state)),
       )
       .map(summaryOf);
   });
@@ -73,6 +76,9 @@ export const runActionFor = (
         ? discovery.actions.find((a) => a.id === key.slice("builtin:".length))
         : undefined);
     if (!found) return yield* new BadRequestError({ message: `no such action: ${key}` });
+    if (!found.action.enabled) {
+      return yield* new BadRequestError({ message: `"${found.action.label}" is turned off` });
+    }
     const state = change.state ?? "Implementation";
     if (found.action.phases !== undefined && !found.action.phases.some((phase) => phase === state)) {
       return yield* new BadRequestError({ message: `"${found.action.label}" is not offered in ${state}` });

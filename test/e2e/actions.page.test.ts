@@ -126,6 +126,7 @@ test.skipIf(!usable)(
         "phases",
         "notify",
         "keepOpen",
+        "enabled",
         "body",
       ]);
       // The possible values are the vocabulary's own.

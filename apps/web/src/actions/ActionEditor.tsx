@@ -1,6 +1,7 @@
 /** One action file being edited, in the shared file editor: the Markdown source, the action field
  * documentation beside it, and the page's save. */
 import { type JSX } from "react";
+import { actionFields } from "@corvi/actions/fields";
 import type { ActionFileDto } from "@corvi/contracts/actions";
 
 import { FileEditor } from "../app-root/ui/FileEditor.tsx";
@@ -36,6 +37,7 @@ export function ActionEditor({
       placeholder="YAML frontmatter for the delivery (label, kind, target, …), the body for what it says or runs."
       docsKey="corvi:actions-docs"
       Docs={ActionDocs}
+      fields={actionFields}
     />
   );
 }

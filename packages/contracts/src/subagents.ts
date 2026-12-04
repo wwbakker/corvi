@@ -42,6 +42,8 @@ export const SubagentProfileFileSchema = Schema.Struct({
   /** Frontmatter and body together, exactly as the file is on disk. */
   text: Schema.String,
   label: Schema.optional(Schema.String),
+  /** Present, and `false`, only for a file turned off (`enabled: false`). */
+  enabled: Schema.optional(Schema.Literal(false)),
   problems: Schema.optional(Schema.Array(Schema.String)),
 });
 export type SubagentProfileFileDto = typeof SubagentProfileFileSchema.Type;

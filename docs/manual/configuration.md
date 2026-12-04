@@ -109,7 +109,7 @@ say): its environment variable is a fallback rather than an override, so a store
 ## Actions
 
 Actions are files, one per action: YAML frontmatter for the delivery (`label`, `kind`,
-`target`, `start`, `submit`, `phases`, `notify`, `keepOpen`) and the body for the prompt text or
+`target`, `start`, `submit`, `phases`, `notify`, `keepOpen`, `enabled`) and the body for the prompt text or
 command. The terminal page's **Actions** menu runs them; the **Actions** page (in the sidebar)
 lists them by scope and edits the ones Corvi may write:
 
@@ -144,7 +144,38 @@ explicit; a repository file names its checkout with `--repository <name>` and th
 
 Editing one opens the file in the Markdown editor the plan uses, with the fields' documentation
 beside it — each field, what it is for, and the values it takes. The panel opens and closes from
-its button and stays where it was left; the field your caret is in is lit.
+its button and stays where it was left; the field you are editing is lit. In the text, typing a
+field name or a value offers completions, and a key the kind does not read, a value outside its
+set or a missing required field is underlined.
+
+**Form** and **Text** switch between two views of the same file: the form has one control per
+field (a menu for a closed set, a box per list entry, a checkbox for `true`/`false`) and the body
+below; the text is the file itself. Both edit the same draft, so switching loses nothing. The form
+rewrites only the field you change — your comments, the order of the keys and any key Corvi does
+not read stay as written — and choosing a field's default removes it from the file. When the
+frontmatter is not valid YAML the form steps aside until it is fixed in Text. The editor opens on
+the view you used last. The same editor, form and documentation serve actions, workflow steps,
+harness profiles and subagent profiles; each kind declares its fields once (its package's
+`fields.ts`) and every one of these surfaces reads that declaration.
+
+### Turning a file off
+
+Every action, workflow step, harness profile and subagent profile has an `enabled` field, `true`
+when absent. The switch at the start of each row on its page turns the file off or on: it writes
+`enabled: false` into the file, or takes it out, and changes nothing else. A file that is off stays
+listed, dimmed and marked **off**, so it can be turned on again; elsewhere it is not offered:
+
+| Kind | Turned off |
+| --- | --- |
+| Action | not in the Actions menu or `corvi action list`; running it is refused |
+| Workflow step | not in the toolbox or `corvi workflow library`; `workflow add` is refused, and workflows that already copied it are unaffected |
+| Harness profile | not in the selectors, unless it is the one already selected; it still works as another profile's base |
+| Subagent profile | not offered to create or in `corvi subagent profile list`; `subagent create` is refused |
+
+A file that is off still wins its id over the less specific scopes: turning off a repository's
+`test` action means the change has no `test` action, not that the global one comes back. The
+files Corvi reads in place — the built-in harness profiles and subagent profiles — have no switch;
+copy one to a scope of yours to turn it off there.
 
 Leaving the editor with unsaved edits asks first — **Save and leave**, **Discard and leave**, or
 **Stay** — as the settings page does. **Cancel** is the deliberate discard: back to the list,
@@ -154,7 +185,7 @@ dropping the draft.
 
 A change's [workflow](changes.md#workflows) is copied from a **workflow template**, a YAML file of
 steps and the edges between them, and its toolbox offers **workflow steps**, Markdown files with
-YAML frontmatter (`label`, `kind: agent|user`, `halt`, `phase`) and the step's instructions as the
+YAML frontmatter (`label`, `kind: agent|user`, `halt`, `phase`, `enabled`) and the step's instructions as the
 body. `phase` (Ideation, Implementation, Verification or Blocked; optional) is the phase the
 change moves to when the workflow arrives at the step.
 Placeholders such as `{plan}` and `{id}` in instructions are filled when the agent reads them.
@@ -192,6 +223,8 @@ harness profile, with the same scopes and precedence as actions:
 | Workspace | `~/.config/corvi/workspaces/<id>/harnesses/` | created, edited, deleted |
 | Repository | `<checkout>/.corvi/harnesses/` | in the Repositories block |
 
+`enabled: false` takes a profile out of the selectors without deleting it
+([turning a file off](#turning-a-file-off)); it is not inherited.
 `harness:` names the program; `basedOnHarnessProfile:` names the profile a file is layered on, by
 id (`pi-bare`) or key (`builtin:pi`). One key, one meaning: `harness:` never names a profile.
 Only a built-in chain end declares the program (a file that switches it is an error); every other
@@ -272,7 +305,7 @@ asks for `harness: opencode` while the default runs `pi` gets `builtin:opencode`
 error. `model` and `effort` are passed to the resolved profile and are checked loosely, because a
 model catalog changes with the harness. The rest of a profile's harness fields overlay the profile
 it is based on. `phases` limits when the profile is offered: a profile that names its phases is
-only offered in them. The body is the initial prompt; `create` sends it rendered, with the same
+only offered in them, and `enabled: false` turns it off ([turning a file off](#turning-a-file-off)). The body is the initial prompt; `create` sends it rendered, with the same
 facts as an action (`{id}`, `{title}`, `{branch}`, `{plan}`, `{state}`, `{dir}`, `{repos}`) plus
 `{prompt}`, which the delegating task text fills in — or, without it, the task is appended as a
 final `## Task` section. An absent or empty task fills `{prompt}` with "Please await your initial

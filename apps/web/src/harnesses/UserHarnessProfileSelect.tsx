@@ -4,6 +4,7 @@ import { type JSX, useEffect, useState } from "react";
 import { ChangeId } from "@corvi/contracts/changes";
 import type { CorviClient } from "@corvi/client";
 import type { HarnessProfileListResponseDto } from "@corvi/contracts/harness-profiles";
+import { offMark, offeredHarnessProfiles } from "./offered.ts";
 
 export function UserHarnessProfileSelect({
   changeId,
@@ -49,9 +50,10 @@ export function UserHarnessProfileSelect({
         onChange={(event) => void choose(event.target.value)}
       >
         <option value="">Default ({fallback})</option>
-        {(listed?.harnessProfiles ?? []).map((harness) => (
+        {offeredHarnessProfiles(listed?.harnessProfiles ?? [], stored).map((harness) => (
           <option key={harness.key} value={harness.key} disabled={harness.problem !== undefined}>
             {harness.label}
+            {offMark(harness)}
             {harness.problem === undefined ? "" : ` — ${harness.problem}`}
           </option>
         ))}

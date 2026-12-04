@@ -46,6 +46,7 @@ const prompt: Action = {
   submit: false,
   notify: false,
   keepOpen: false,
+  enabled: true,
   body: "Look at it",
 };
 
@@ -56,6 +57,7 @@ const command: Action = {
   submit: false,
   notify: true,
   keepOpen: false,
+  enabled: true,
   body: "bun test",
 };
 

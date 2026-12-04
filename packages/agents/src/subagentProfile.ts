@@ -39,6 +39,8 @@ export type SubagentProfile = HarnessProfileFields & {
   readonly basedOnHarnessProfile?: string;
   /** When the profile is offered; absent means every phase. */
   readonly phases?: readonly ChangePhase[];
+  /** Whether it is offered at all; `enabled: false` turns it off without deleting it. */
+  readonly enabled: boolean;
   /** The initial prompt, rendered with the action placeholder facts when an instance is
    * created. */
   readonly body: string;
@@ -120,12 +122,17 @@ export const parseSubagentProfileFile = (
       ? undefined
       : parsedPhases;
 
-  if (reasons.length > 0 || Result.isFailure(parsed)) return invalid(...reasons);
+  const rawEnabled = fields["enabled"];
+  const enabled = rawEnabled === undefined ? true : typeof rawEnabled === "boolean" ? rawEnabled : undefined;
+  if (enabled === undefined) reasons.push("enabled: a boolean");
+
+  if (reasons.length > 0 || Result.isFailure(parsed) || enabled === undefined) return invalid(...reasons);
 
   return Result.succeed({
     ...parsed.success,
     label,
     phases,
+    enabled,
     body: split.body,
   });
 };

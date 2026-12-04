@@ -37,6 +37,9 @@ export const BUILTIN_HARNESS_PROFILE_IDS = ["pi", "pi-bare", "opencode", "claude
 export type HarnessProfile = HarnessProfileFileFields & {
   /** How the Harness profiles page and the selectors name it. */
   readonly label: string;
+  /** Whether the selectors offer it. A profile turned off still resolves as another's base, and
+   * a selection that already names it keeps working. Not inherited: it says what this file is. */
+  readonly enabled: boolean;
 };
 
 /** Why a file is not a harness profile. Every reason names a field, so a log line is useful. */
@@ -66,6 +69,10 @@ export const parseHarnessProfileFile = (
   const parsed = parseHarnessProfileFields(fields);
   if (Result.isFailure(parsed)) reasons.push(...parsed.failure.reasons);
 
-  if (reasons.length > 0 || Result.isFailure(parsed)) return invalid(...reasons);
-  return Result.succeed({ ...parsed.success, label });
+  const rawEnabled = fields["enabled"];
+  const enabled = rawEnabled === undefined ? true : typeof rawEnabled === "boolean" ? rawEnabled : undefined;
+  if (enabled === undefined) reasons.push("enabled: a boolean");
+
+  if (reasons.length > 0 || Result.isFailure(parsed) || enabled === undefined) return invalid(...reasons);
+  return Result.succeed({ ...parsed.success, label, enabled });
 };

@@ -100,7 +100,8 @@
         "@corvi/terminals",
         "@corvi/actions",
         "@corvi/change-workflow",
-        "@corvi/agents"
+        "@corvi/agents",
+        "@corvi/markdown"
       ]
     },
     "@corvi/desktop": {

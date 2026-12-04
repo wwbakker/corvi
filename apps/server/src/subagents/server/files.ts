@@ -25,7 +25,9 @@ const files = makeMarkdownFiles({
   builtinDir: builtinSubagentProfilesDir,
   parse: (text) => {
     const parsed = parseSubagentProfileFile(text);
-    return Result.isSuccess(parsed) ? { label: parsed.success.label } : { problems: parsed.failure.reasons };
+    return Result.isSuccess(parsed)
+      ? { label: parsed.success.label, ...(parsed.success.enabled === false ? { enabled: false } : {}) }
+      : { problems: parsed.failure.reasons };
   },
   unreadable: "problem",
   empty: "list",

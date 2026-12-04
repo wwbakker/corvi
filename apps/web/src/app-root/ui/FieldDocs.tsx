@@ -1,19 +1,10 @@
 /** The documentation panel beside a file editor: every field the file vocabulary has, what it is
  * for, the values it takes and what an absent one means. The entries are the owning package's
- * (`@corvi/actions/fields`, `@corvi/agents/fields`); this renders them and lights the one the
- * caret is in, scrolling it into view. */
+ * field specs (`@corvi/actions/fields`, `@corvi/agents/fields`, `@corvi/change-workflow/fields`)
+ * — the same ones the form and the text editor's completion read; this renders them and lights
+ * the one being edited, scrolling it into view. */
 import { type JSX, useEffect, useRef } from "react";
-
-/** The shape both vocabularies' field documentation already has. */
-export type FieldDoc = {
-  readonly name: string;
-  readonly required: boolean;
-  readonly about: string;
-  readonly defaultValue?: string;
-  readonly values:
-    | { readonly kind: "choices"; readonly choices: readonly string[] }
-    | { readonly kind: "text"; readonly note: string };
-};
+import { fieldValues, type FieldSpec } from "@corvi/markdown/fields";
 
 /** One field's entry. `at` is the field the caret is in, if this one is it. */
 function FieldEntry({
@@ -21,11 +12,12 @@ function FieldEntry({
   at,
   onAt,
 }: {
-  doc: FieldDoc;
+  doc: FieldSpec;
   at: boolean;
   /** Where the lit entry is, so the panel can scroll to it. */
   onAt: (node: HTMLElement | null) => void;
 }): JSX.Element {
+  const values = fieldValues(doc.input);
   return (
     <section ref={onAt} className={at ? "field at" : "field"}>
       <h4>
@@ -36,14 +28,14 @@ function FieldEntry({
       </h4>
       <p>{doc.about}</p>
       <p className="values">
-        {doc.values.kind === "choices" ? (
+        {values.kind === "choices" ? (
           <>
-            {doc.values.choices.map((choice) => (
+            {values.choices.map((choice) => (
               <code key={choice}>{choice}</code>
             ))}
           </>
         ) : (
-          <span className="note">{doc.values.note}</span>
+          <span className="note">{values.note}</span>
         )}
       </p>
     </section>
@@ -56,7 +48,7 @@ export function FieldDocs({
   ariaLabel,
   highlight,
 }: {
-  docs: readonly FieldDoc[];
+  docs: readonly FieldSpec[];
   title: string;
   ariaLabel: string;
   highlight?: string;
@@ -70,7 +62,7 @@ export function FieldDocs({
   return (
     <aside className="action-docs" aria-label={ariaLabel}>
       <h3>{title}</h3>
-      <p className="hint">the field your caret is in is lit</p>
+      <p className="hint">the field you are editing is lit</p>
       {docs.map((doc) => (
         <FieldEntry
           key={doc.name}

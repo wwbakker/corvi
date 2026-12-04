@@ -35,6 +35,8 @@ export type MarkdownFileEntry = {
   readonly path: string;
   readonly text: string;
   readonly label?: string;
+  /** Present, and `false`, only for a file turned off (`enabled: false`). */
+  readonly enabled?: false;
   readonly problems?: readonly string[];
 };
 
@@ -57,12 +59,12 @@ export type MarkdownFilesOptions = {
   /** The files' extension, `.md` unless the kind says otherwise (workflow templates are YAML). */
   readonly extension?: string;
   readonly builtinDir: () => string;
-  /** What a well-formed file is: its label, or the reasons it is not one. */
-  /** Reads a file's text; `id` is its file name, a label to fall back on. */
+  /** What a well-formed file is: its label and whether it is turned off, or the reasons it is not
+   * one. `id` is its file name, a label to fall back on. */
   readonly parse: (
     text: string,
     id: string,
-  ) => { readonly label?: string; readonly problems?: readonly string[] };
+  ) => { readonly label?: string; readonly enabled?: false; readonly problems?: readonly string[] };
   /** A file that cannot be read: skip it (actions) or list it with that reason (profiles). */
   readonly unreadable: "skip" | "problem";
   /** Whether an empty file is skipped or listed as unparsed. */
@@ -131,6 +133,7 @@ export const makeMarkdownFiles = (options: MarkdownFilesOptions): MarkdownFileSt
       ...base,
       text,
       ...(parsed.label === undefined ? {} : { label: parsed.label }),
+      ...(parsed.enabled === false ? { enabled: false as const } : {}),
       ...(parsed.problems === undefined ? {} : { problems: parsed.problems }),
     };
   };

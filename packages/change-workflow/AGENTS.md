@@ -30,6 +30,7 @@ the roots), HTTP, locking, or the canvas.
   `replaceWorkflow`, `freshStepId`.
 - `@corvi/change-workflow/guide`: the overview and current-step text.
 - `@corvi/change-workflow/discovery`: merging scoped files by key or id.
+- `@corvi/change-workflow/fields`: the workflow step file's field specs (`workflowStepFields`).
 - `@corvi/change-workflow/node`: the built-in directories and file discovery (`node:*` only here).
 
 ## Dependencies

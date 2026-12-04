@@ -82,7 +82,8 @@ export const templatesForWorkspace = (workspace: {
       discovery.templates.map((found) => ({ key: found.key, id: found.id, label: found.definition.label })),
   );
 
-/** What the toolbox and the attach menu offer. */
+/** What the toolbox and the attach menu offer. A step turned off (`enabled: false`) is left out;
+ * it still shadows the less specific files of its id. */
 export const libraryFor = (change: Change): Effect.Effect<WorkflowLibraryDto> =>
   Effect.map(discoverFor(change), (discovery) => ({
     templates: discovery.templates.map((found) => ({
@@ -92,17 +93,19 @@ export const libraryFor = (change: Change): Effect.Effect<WorkflowLibraryDto> =>
       source: found.source,
       ...(found.sourceLabel === undefined ? {} : { sourceLabel: found.sourceLabel }),
     })),
-    steps: discovery.steps.map((found) => ({
-      key: found.key,
-      id: found.id,
-      label: found.step.label,
-      kind: found.step.kind,
-      halt: found.step.halt,
-      ...(found.step.phase === undefined ? {} : { phase: found.step.phase }),
-      instructions: found.step.instructions,
-      source: found.source,
-      ...(found.sourceLabel === undefined ? {} : { sourceLabel: found.sourceLabel }),
-    })),
+    steps: discovery.steps
+      .filter((found) => found.step.enabled !== false)
+      .map((found) => ({
+        key: found.key,
+        id: found.id,
+        label: found.step.label,
+        kind: found.step.kind,
+        halt: found.step.halt,
+        ...(found.step.phase === undefined ? {} : { phase: found.step.phase }),
+        instructions: found.step.instructions,
+        source: found.source,
+        ...(found.sourceLabel === undefined ? {} : { sourceLabel: found.sourceLabel }),
+      })),
   }));
 
 type Read = {
@@ -231,8 +234,14 @@ export const operateOn = (
         const found = findByKeyOrId(discovery.steps, operation.template);
         if (found === undefined) {
           return yield* new BadRequestError({
-            message: `no workflow step "${operation.template}": ${discovery.steps.map((one) => one.id).join(", ")}`,
+            message: `no workflow step "${operation.template}": ${discovery.steps
+              .filter((one) => one.step.enabled !== false)
+              .map((one) => one.id)
+              .join(", ")}`,
           });
+        }
+        if (found.step.enabled === false) {
+          return yield* new BadRequestError({ message: `workflow step "${found.step.label}" is turned off` });
         }
         stepTemplate = { id: found.id, step: found.step };
       }

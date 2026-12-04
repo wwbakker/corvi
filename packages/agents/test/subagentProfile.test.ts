@@ -39,6 +39,7 @@ test("a profile is parsed, and unknown frontmatter keys are tolerated", () => {
       model: "zai/glm-5.3-flash",
       effort: "high",
       phases: ["Implementation", "Verification"],
+      enabled: true,
       body: "Review {prompt}",
       extensions: { include: [], exclude: [] },
       skills: { include: [], exclude: [] },
@@ -107,6 +108,21 @@ test("an empty phases list means every phase, not none", () => {
   expect(Result.isSuccess(parsed)).toBe(true);
   if (Result.isSuccess(parsed)) expect(parsed.success.phases).toBeUndefined();
 });
+test("a profile turned off still shadows its id, and says it is off", () => {
+  const merged = mergeSubagentProfileFiles([
+    { id: "reviewer", source: "global", text: "---\nlabel: Global\nharness: pi\n---\nbody" },
+    {
+      id: "reviewer",
+      source: "repository",
+      origin: "orders-api",
+      text: "---\nlabel: Repo\nharness: pi\nenabled: false\n---\nbody",
+    },
+  ]);
+  expect(merged.profiles.map((found) => [found.key, found.profile.enabled])).toEqual([
+    ["repository:orders-api:reviewer", false],
+  ]);
+});
+
 test("a file that cannot be read, or does not parse, is skipped with its reasons", () => {
   const merged = mergeSubagentProfileFiles([
     { id: "good", source: "global", text: "---\nlabel: Good\nharness: pi\n---\nbody" },

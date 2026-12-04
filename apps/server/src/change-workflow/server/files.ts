@@ -41,7 +41,9 @@ export const workflowStepFiles: MarkdownFileStore = makeMarkdownFiles({
   builtinDir: builtinWorkflowStepsDir,
   parse: (text) => {
     const parsed = parseWorkflowStepFile(text);
-    return Result.isSuccess(parsed) ? { label: parsed.success.label } : { problems: parsed.failure.reasons };
+    return Result.isSuccess(parsed)
+      ? { label: parsed.success.label, ...(parsed.success.enabled === false ? { enabled: false } : {}) }
+      : { problems: parsed.failure.reasons };
   },
   unreadable: "problem",
   empty: "list",
