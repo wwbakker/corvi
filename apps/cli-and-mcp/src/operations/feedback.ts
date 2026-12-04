@@ -37,7 +37,9 @@ const formatEntry = (entry: FeedbackEntryDto): string => {
     `workspace=${meta.workspace}`,
     meta.machine ? `machine=${meta.machine}` : undefined,
     meta.changeId ? `change=${meta.changeId}` : undefined,
-    meta.repositories.length ? `repositories=${meta.repositories.join(",")}` : undefined,
+    meta.repositories.length
+      ? `repositories=${meta.repositories.map((spec) => spec.path).join(",")}`
+      : undefined,
     meta.harness ? `harness=${meta.harness}` : undefined,
     meta.agent ? `agent=${meta.agent}` : undefined,
     meta.sessionName ? `session=${meta.sessionName}` : undefined,

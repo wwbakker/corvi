@@ -1,4 +1,5 @@
-/* Feedback page: quick capture form at the top, filterable list and inline detail panel below. */
+/* Feedback page: a filterable list with "New" at its top right and an inline detail panel beside
+   it; a new entry is written in the new-feedback dialog. */
 
 .feedback-page {
   display: flex;
@@ -6,60 +7,26 @@
   gap: 1rem;
 }
 
-.feedback-form {
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  padding: 0.25rem;
+.feedback-dialog {
+  width: min(720px, 92vw);
+  border: 1px solid var(--line);
   transition:
     border-color 0.15s ease,
     background-color 0.15s ease;
 }
 
-.feedback-form.drag-over,
+.feedback-dialog.drag-over,
 .feedback-detail.drag-over {
   border-color: var(--accent);
   background: var(--selection);
 }
 
-.feedback-form-top {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-  flex-wrap: wrap;
+.feedback-dialog-fields .feedback-field-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
-.feedback-description-input {
-  flex: 1 1 16rem;
-  min-width: 0;
-}
-
-.feedback-details-input {
-  width: 100%;
-  box-sizing: border-box;
-  resize: vertical;
-  font-family: var(--font-mono);
-  font-size: 0.85rem;
-  background: var(--well);
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 0.45rem 0.6rem;
-}
-
-.feedback-form-meta {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-.feedback-form-meta input[type="text"],
-.feedback-form-meta select {
-  flex: 1 1 11rem;
-  min-width: 0;
+.feedback-dialog-fields .feedback-field-row:first-child {
+  grid-template-columns: minmax(0, 1fr) 9rem;
 }
 
 .feedback-body {
@@ -79,12 +46,27 @@
   }
 }
 
+.feedback-list-head {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin-bottom: 0.75rem;
+}
+
 .feedback-filters {
   display: flex;
+  flex: 1;
+  min-width: 0;
   gap: 0.5rem;
   align-items: center;
   flex-wrap: wrap;
-  margin-bottom: 0.75rem;
+}
+
+.feedback-list-head-end {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  white-space: nowrap;
 }
 
 .feedback-filter-group {
@@ -222,28 +204,50 @@
   flex-wrap: wrap;
 }
 
-.feedback-detail-fields {
+.feedback-detail-fields,
+.feedback-dialog-fields {
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
 }
 
-.feedback-detail-fields label {
+.feedback-detail-fields > label,
+.feedback-detail-fields > .feedback-field-row > label,
+.feedback-metadata-grid > label,
+.feedback-dialog-fields > label,
+.feedback-dialog-fields > .feedback-field-row > label {
   display: flex;
+  margin: 0;
   flex-direction: column;
   gap: 0.25rem;
   font-size: 0.8rem;
   color: var(--muted);
 }
 
-.feedback-detail-fields input,
-.feedback-detail-fields select,
-.feedback-detail-fields textarea {
+.feedback-detail-fields > label > input,
+.feedback-detail-fields > label > select,
+.feedback-detail-fields > label > textarea,
+.feedback-detail-fields > .feedback-field-row > label > input,
+.feedback-detail-fields > .feedback-field-row > label > select,
+.feedback-detail-fields > .feedback-field-row > label > textarea,
+.feedback-metadata-grid > label > input,
+.feedback-metadata-grid > label > select,
+.feedback-metadata-grid > label > textarea,
+.feedback-dialog-fields > label > input,
+.feedback-dialog-fields > label > select,
+.feedback-dialog-fields > label > textarea,
+.feedback-dialog-fields > .feedback-field-row > label > input,
+.feedback-dialog-fields > .feedback-field-row > label > select,
+.feedback-dialog-fields > .feedback-field-row > label > textarea {
   width: 100%;
   box-sizing: border-box;
 }
 
-.feedback-detail-fields textarea {
+.feedback-detail-fields > label > textarea,
+.feedback-detail-fields > .feedback-field-row > label > textarea,
+.feedback-metadata-grid > label > textarea,
+.feedback-dialog-fields > label > textarea,
+.feedback-dialog-fields > .feedback-field-row > label > textarea {
   font-family: var(--font-mono);
   font-size: 0.85rem;
   resize: vertical;
@@ -337,12 +341,45 @@
   gap: 0.5rem;
 }
 
-.feedback-repos-field {
-  margin-top: 0.5rem;
+/* The repositories, as the wizard shows them: what is picked, and "Edit…" for the editor. */
+.feedback-repos .field {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.feedback-repos .field .row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.feedback-repos .field .row input {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+}
+
+.feedback-repos .field .row .choose {
+  width: auto;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
+.feedback-repos input.none {
+  color: var(--faint);
+}
+
+.feedback-repos .picked-repos {
+  font-size: 0.85rem;
 }
 
 .feedback-save-row {
   display: flex;
   justify-content: flex-end;
   padding-top: 0.25rem;
+}
+
+.feedback-dialog .dialog-actions {
+  margin-top: 1rem;
 }

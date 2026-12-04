@@ -47,6 +47,7 @@ import { ActionsPage } from "../actions/ActionsPage.tsx";
 import { SubagentsPage } from "../subagents/SubagentsPage.tsx";
 import { WorkflowStepsPage, WorkflowTemplatesPage } from "../workflow/WorkflowFilesPages.tsx";
 import { FeedbackPage } from "../feedback/FeedbackPage.tsx";
+import { NewFeedbackDialog } from "../feedback/NewFeedbackDialog.tsx";
 import { HarnessProfilesPage } from "../harnesses/HarnessProfilesPage.tsx";
 import { LeaderProvider, useLeaderActive } from "./keyboard/leader.tsx";
 
@@ -207,6 +208,8 @@ function App(): JSX.Element {
   // The workspace-scoped page list is keyed by its source's generation: a retarget clears it.
   const pageSource = workspace?.remote ? workspace.id : "";
   const pageAvailability = useSourceAvailability(pageSource);
+  // The sidebar's new-feedback dialog: written in the selected workspace, over whatever is open.
+  const [newFeedback, setNewFeedback] = useState(false);
   // A new idea is created in the selected context: a remote that cannot be reached disables the
   // create controls; a local selection (or All work's local default) stays usable.
   const createSource = workspace?.remote ? workspace.id : "";
@@ -224,6 +227,8 @@ function App(): JSX.Element {
   // One context at a time: the lists, the overview and what a new change is made in. Undefined
   // until the contexts are known, which reads as "loading" rather than as "everything".
   const changes = everything && ready ? inWorkspace(everything, chosen, workspaces) : undefined;
+  // The changes a workspace-scoped page can name: those its own server holds.
+  const pageChanges = (changes ?? []).filter((c) => (c.source ?? "") === pageSource);
 
   // The idea being written: the wizard's form, owned here so that leaving `/new` does not lose
   // it. A draft is not a change — nothing is written until "Create idea" (apps/web/src/wizard/draft.ts).
@@ -632,6 +637,14 @@ function App(): JSX.Element {
           }
           onFeedback={() => setView({ name: "feedback" })}
           feedback={view.name === "feedback"}
+          onNewFeedback={() => {
+            // The narrow window's drawer closes behind a modal, as it does for a page: its own
+            // Escape would otherwise take the dialog's.
+            setDrawerOpen(false);
+            setNewFeedback(true);
+          }}
+          newFeedbackOpen={newFeedback}
+          newFeedbackBlocked={pageAvailability.status._tag !== "available"}
           onSettings={() => setView({ name: "settings" })}
           settings={view.name === "settings"}
           update={appUpdate.status}
@@ -718,7 +731,7 @@ function App(): JSX.Element {
                 >
                   <FeedbackPage
                     workspace={pageWorkspace}
-                    changes={changes ?? []}
+                    changes={pageChanges}
                     onOpenChange={(source, id) => {
                       void reload();
                       setView({ name: "change", source, id, page: "plan" });
@@ -826,6 +839,17 @@ function App(): JSX.Element {
             onStart={appUpdate.start}
             onRestart={appUpdate.restart}
           />
+        )}
+        {newFeedback && (
+          <WorkspaceSourceContext.Provider value={pageSource}>
+            <NewFeedbackDialog
+              workspace={pageWorkspace}
+              changes={pageChanges}
+              // The change on screen, when it belongs to the workspace the entry is written in.
+              initialChange={view.name === "change" && selectedSource === pageSource ? view.id : undefined}
+              onClose={() => setNewFeedback(false)}
+            />
+          </WorkspaceSourceContext.Provider>
         )}
         {hostRestart.dialog && hostRestart.status !== null && (
           <HostRestartDialog

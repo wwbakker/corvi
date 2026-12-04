@@ -73,6 +73,9 @@ export function Sidebar({
   workflowView,
   onFeedback,
   feedback,
+  onNewFeedback,
+  newFeedbackOpen,
+  newFeedbackBlocked,
   onSettings,
   settings,
   update,
@@ -128,6 +131,12 @@ export function Sidebar({
   onFeedback: () => void;
   /** Whether the Feedback page is the one open. */
   feedback: boolean;
+  /** Write a feedback entry in a dialog, without leaving the screen that is open. */
+  onNewFeedback: () => void;
+  /** Whether that dialog is open. */
+  newFeedbackOpen: boolean;
+  /** Whether the selected workspace cannot take an entry now (its server is unreachable). */
+  newFeedbackBlocked: boolean;
   onSettings: () => void;
   /** Whether the settings page is the one open. */
   settings: boolean;
@@ -182,6 +191,7 @@ export function Sidebar({
   const feedbackRef = useRef<HTMLButtonElement>(null);
   const pageRefs = useRef(new Map<string, HTMLButtonElement>());
   const settingsRef = useRef<HTMLButtonElement>(null);
+  const newFeedbackRef = useRef<HTMLButtonElement>(null);
   const powerRef = useRef<HTMLButtonElement>(null);
   const restartRef = useRef<HTMLButtonElement>(null);
   const updateRef = useRef<HTMLButtonElement>(null);
@@ -340,8 +350,9 @@ export function Sidebar({
     () => railRef.current,
   );
 
-  useLeaderGroup("bottom", "zxcv", () => [
+  useLeaderGroup("bottom", "zxcvb", () => [
     { kind: "target", element: settingsRef.current },
+    { kind: "target", element: newFeedbackRef.current },
     { kind: "target", element: powerRef.current },
     ...(hostReason === undefined ? [] : [{ kind: "target" as const, element: restartRef.current }]),
     ...(update?.eligible === true ? [{ kind: "target" as const, element: updateRef.current }] : []),
@@ -531,7 +542,7 @@ export function Sidebar({
 
       {/* At the bottom of the column, not below the list: it is where you go once in a while,
           and it should be in the same place whether you have two changes or nine. Settings is
-          the gear; the update icon sits to its right, and the terminal host's own restart stands
+          the gear; feedback and power sit beside it, the update icon to their right, and the terminal host's own restart stands
           between them, present only while the host is not the one this server would have
           started. */}
       <div className="bottom-row">
@@ -543,6 +554,16 @@ export function Sidebar({
           onClick={onSettings}
         >
           <GearIcon title="Settings" />
+        </button>
+        <button
+          ref={newFeedbackRef}
+          className={`icon-entry${newFeedbackOpen ? " current" : ""}`}
+          title="New feedback"
+          aria-label="New feedback"
+          disabled={newFeedbackBlocked}
+          onClick={onNewFeedback}
+        >
+          <FeedbackIcon title="New feedback" />
         </button>
         <button
           ref={powerRef}

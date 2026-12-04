@@ -50,7 +50,10 @@ export const planOf = (entry: FeedbackEntryDto): string => {
     ["Workspace", meta.workspace],
     ["Machine", meta.machine],
     ["Change", meta.changeId],
-    ["Repositories", meta.repositories.length ? meta.repositories.join(", ") : undefined],
+    [
+      "Repositories",
+      meta.repositories.length ? meta.repositories.map((spec) => spec.path).join(", ") : undefined,
+    ],
     ["Harness", meta.harness],
     ["Agent", meta.agent],
     ["Session", meta.sessionName],
@@ -106,11 +109,7 @@ export const convertFeedback = (
     }
     const title = titleOf(entry);
     const changeId = yield* freeChangeId(title);
-    const checkouts: CheckoutSpec[] = entry.metadata.repositories.map((path) => ({
-      path,
-      location: "new",
-      branch: { kind: "change" },
-    }));
+    const checkouts: CheckoutSpec[] = entry.metadata.repositories.map((spec) => ({ ...spec }));
     const change = yield* createChange({ id: changeId, title, workspace, state: IDEATION, checkouts }).pipe(
       Effect.mapError((error) =>
         error._tag === "ChangeAlreadyExists"

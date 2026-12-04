@@ -6,6 +6,7 @@
  * it is triaged, not when it is written down. Entries belong to a workspace and live on the
  * machine that hosts it, one file per entry. */
 import { Schema } from "effect";
+import { CheckoutSpecSchema } from "./api/changes.ts";
 
 /** What an entry is: something that went wrong, something that could work better, or a new
  * idea. */
@@ -31,8 +32,10 @@ export const FeedbackMetadataSchema = Schema.Struct({
   machine: Schema.optional(Schema.String),
   /** The change it was written from. */
   changeId: Schema.optional(Schema.String),
-  /** The source repositories of that change, by their checkout path. */
-  repositories: Schema.Array(Schema.String),
+  /** The repositories a change made from it touches, each as the change's own checkout spec:
+   * where the checkout lives and which branch it uses. Filled from the change it was written
+   * from, and editable. */
+  repositories: Schema.Array(CheckoutSpecSchema),
   /** The harness profile the agent's pane was started with. */
   harness: Schema.optional(Schema.String),
   /** The agent's own name, as its reporter says it (pi, claude, …). */
@@ -76,7 +79,8 @@ export const FeedbackSessionSchema = Schema.Struct({
 export type FeedbackSessionDto = typeof FeedbackSessionSchema.Type;
 
 /** A new entry. Only the description is required. `change` names the change it was written from
- * (an agent's always does), which also decides the workspace and the repositories; `session` is
+ * (an agent's always does), which also decides the workspace and, unless `repositories` names
+ * them, the repositories; `session` is
  * the agent's pane; `imagePaths` are files on the server's own machine that it copies in — an
  * agent's screenshots. A person's images are uploaded afterwards, one request each. */
 export const FeedbackCreateSchema = Schema.Struct({
@@ -86,6 +90,7 @@ export const FeedbackCreateSchema = Schema.Struct({
   details: Schema.optional(Schema.String),
   tags: Schema.optional(Schema.Array(Schema.String)),
   change: Schema.optional(Schema.String),
+  repositories: Schema.optional(Schema.Array(CheckoutSpecSchema)),
   session: Schema.optional(FeedbackSessionSchema),
   imagePaths: Schema.optional(Schema.Array(Schema.String)),
 });
@@ -95,7 +100,7 @@ export type FeedbackCreateDto = typeof FeedbackCreateSchema.Type;
 export const FeedbackMetadataPatchSchema = Schema.Struct({
   machine: Schema.optional(Schema.NullOr(Schema.String)),
   changeId: Schema.optional(Schema.NullOr(Schema.String)),
-  repositories: Schema.optional(Schema.Array(Schema.String)),
+  repositories: Schema.optional(Schema.Array(CheckoutSpecSchema)),
   harness: Schema.optional(Schema.NullOr(Schema.String)),
   agent: Schema.optional(Schema.NullOr(Schema.String)),
   sessionName: Schema.optional(Schema.NullOr(Schema.String)),
