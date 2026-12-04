@@ -1,6 +1,6 @@
 /**
- * The MCP tools, generated from the operation table: one tool per group (`change`, `subagent`,
- * `action`, `setup`), each a flat object with an `operation` enum and every parameter of the
+ * The MCP tools, generated from the operation table: one tool per group (`change`, `workflow`,
+ * `subagent`, `action`, `setup`), each a flat object with an `operation` enum and every parameter of the
  * group's operations as an optional property. (A union per tool would state each operation's
  * own required fields, but Claude only accepts a tool input schema that is a plain object at the
  * top level.) The chosen operation's own schema and rules are applied when the tool runs, so a
@@ -26,7 +26,7 @@ import {
   type ToolGroup,
 } from "../operations/index.ts";
 
-export const TOOL_GROUPS: readonly ToolGroup[] = ["change", "subagent", "action", "setup"];
+export const TOOL_GROUPS: readonly ToolGroup[] = ["change", "workflow", "subagent", "action", "setup"];
 
 export type ToolDefinition = {
   readonly name: ToolGroup;
@@ -66,12 +66,25 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (changeId: string | undefined) 
       "is settled; result with id and turn n for the reply. Await the turn you sent rather than polling",
       "show or result. await answers timeout after five minutes: check in, then await again.",
     ].join(" "),
+  workflow: () =>
+    [
+      "This change's own workflow: the steps it works through, where it stands, and editing this change's copy.",
+      "If this change has a workflow, call show once to learn it (its instructions apply to every step),",
+      "then step each time you arrive at a step, and follow that step's instructions. Finish a step with done",
+      "(naming the outcome when it has several ways out, with an optional note for the next step). When told",
+      "a step is halted, stop and wait for the user; when they say continue, call proceed. A user step is the",
+      "user's to finish: stop and wait. A workflow that is off is the user working without it: do not",
+      "follow it unless they ask. Reusable workflow templates and workflow steps are under setup,",
+      "not here.",
+    ].join(" "),
   action: () => "The actions this change may run: list them, then run one by its key.",
   setup: () =>
     [
       "Occasional configuration: the action, subagent and harness profile files (list, write, delete),",
       "the harness programs and profiles, and the configured workspaces. A profile file is Markdown with",
-      "frontmatter; write takes its whole text as content.",
+      "frontmatter; write takes its whole text as content. Also the reusable workflow templates (YAML)",
+      "and workflow steps (Markdown) every change's workflow is copied from — a change's own workflow is",
+      "under the workflow tool, not here.",
     ].join(" "),
 };
 
@@ -144,7 +157,7 @@ const operationLine = (group: ToolGroup, op: AnyOperation): string => {
   return `- ${operationKey(group, op)}${required.length === 0 ? "" : ` (${required.join(", ")})`}: ${op.summary}`;
 };
 
-/** The four tools, for the change the pane belongs to (named in the `change` tool). */
+/** The five tools, for the change the pane belongs to (named in the `change` tool). */
 export const toolDefinitions = (changeId: string | undefined): readonly ToolDefinition[] =>
   TOOL_GROUPS.map((group) => {
     const ops = OPERATIONS.filter((op) => op.audience !== "integration" && op.audience.agent === group);

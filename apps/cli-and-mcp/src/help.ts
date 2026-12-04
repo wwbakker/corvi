@@ -86,7 +86,17 @@ extensions/skills/packages/mcp), the body for notes. A repository profile is
 its profile; 'profile show' prints what that directory will contain. opencode takes only the model,
 and claude and antigravity the model and effort; claude cannot run a subagent yet.`,
   },
+  {
+    name: "workflow",
+    title: "this change's workflow: the steps to follow, where it is, and the graph",
+    notes: `Read 'workflow show' once for the whole workflow and 'workflow step' on arriving at each step;
+finish a step with 'workflow done [outcome] --note "…"', which moves on (or halts, if the next step
+waits for a person). Edits to the graph (add, remove, connect, disconnect, instructions) apply to
+this change's own copy, never to the template it came from. 'workflow off' sets it aside while the
+user works by hand — it keeps its place and history — and 'workflow on' picks it up again.`,
+  },
   { name: "workspace", title: "configured local and remote workspaces" },
+  { name: "setup", title: "the reusable workflow template and workflow step files" },
   {
     name: "status",
     title: "report this host session's agent status",

@@ -594,7 +594,7 @@ test.skipIf(!usable)(
       });
       // The window entry to come back to, by the id it has: both changes have a window now, and a
       // position in the column is not an identity.
-      const localWindow = page.locator(`.sidebar .entry.window[data-window-id="${localWindowId}"]`);
+      const localWindow = page.locator(`.sidebar .activity[data-window-id="${localWindowId}"]`);
       await localWindow.waitFor({ timeout: budget(20_000) });
       // ...and the page leaves for the local twin's terminal (client-side) before it arrives.
       await localWindow.click();

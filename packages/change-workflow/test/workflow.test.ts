@@ -1,0 +1,475 @@
+import { expect, test } from "bun:test";
+import { Effect, Result } from "effect";
+
+import {
+  parseChangeWorkflow,
+  parseWorkflowDefinition,
+  parseWorkflowStepFile,
+  serializeChangeWorkflow,
+  serializeWorkflowStepFile,
+  type ChangeWorkflow,
+  type WorkflowDefinition,
+} from "../src/model.ts";
+import { validateChangeWorkflow, validateDefinition } from "../src/validate.ts";
+import {
+  applyWorkflowOperation,
+  arrivalOf,
+  replaceWorkflow,
+  startWorkflow,
+  visitsOf,
+  type OperationContext,
+  type WorkflowOperation,
+} from "../src/transitions.ts";
+import { renderWorkflowOverview, renderWorkflowStep } from "../src/guide.ts";
+import { findByKeyOrId, mergeWorkflowFiles } from "../src/discovery.ts";
+import {
+  builtinWorkflowStepsDir,
+  builtinWorkflowTemplatesDir,
+  discoverWorkflowFiles,
+  type WorkflowRoots,
+} from "../src/node/index.ts";
+
+const AT = "2026-12-02T10:00:00.000Z";
+const agent: OperationContext = { by: "agent", at: AT };
+const user: OperationContext = { by: "user", at: AT };
+
+const FEATURE = `
+label: Feature
+instructions: Commit between steps.
+start: plan
+steps:
+  - { id: plan, label: Plan, instructions: "Plan {id}." }
+  - { id: implement, label: Implement }
+  - { id: review, label: Review }
+  - { id: human, label: Human review, kind: user, halt: true }
+edges:
+  - { from: plan, to: implement }
+  - { from: implement, to: review }
+  - { from: review, to: implement, outcome: changes-requested }
+  - { from: review, to: human, outcome: approved }
+  - { from: human, to: implement, outcome: changes-requested }
+  - { from: human, outcome: approved }
+`;
+
+const definition = (text = FEATURE): WorkflowDefinition => {
+  const parsed = parseWorkflowDefinition(text);
+  if (Result.isFailure(parsed)) throw new Error(parsed.failure.reasons.join("; "));
+  return parsed.success;
+};
+
+const started = (): ChangeWorkflow =>
+  startWorkflow(definition(), { template: "feature", by: "user", at: AT });
+
+const apply = (workflow: ChangeWorkflow, operation: WorkflowOperation, context = agent): ChangeWorkflow => {
+  const result = applyWorkflowOperation(workflow, operation, context);
+  if (Result.isFailure(result)) throw new Error(result.failure.message);
+  return result.success;
+};
+
+const refusal = (workflow: ChangeWorkflow, operation: WorkflowOperation, context = agent): string => {
+  const result = applyWorkflowOperation(workflow, operation, context);
+  if (Result.isSuccess(result)) throw new Error("expected a refusal");
+  return result.failure.message;
+};
+
+test("a template parses with defaults: agent steps, no halt, a column layout", () => {
+  const parsed = definition();
+  expect(parsed.start).toBe("plan");
+  expect(parsed.steps[1]).toEqual({
+    id: "implement",
+    label: "Implement",
+    kind: "agent",
+    halt: false,
+    instructions: "",
+    position: { x: 0, y: 140 },
+  });
+  expect(parsed.edges.at(-1)).toEqual({ from: "human", outcome: "approved" });
+  expect(validateDefinition(parsed)).toEqual({ errors: [], warnings: [] });
+});
+
+test("a malformed template names every field it cannot read", () => {
+  const parsed = parseWorkflowDefinition("steps:\n  - { id: 'a b', kind: robot }\nedges: nope\n");
+  expect(Result.isFailure(parsed)).toBe(true);
+  if (Result.isSuccess(parsed)) return;
+  expect(parsed.failure.reasons).toEqual([
+    'steps[0].id: "a b" is not a name Corvi can use (letters, digits, . _ -)',
+    "steps[0].kind: agent or user",
+    "edges: a list",
+  ]);
+  expect(Result.isFailure(parseWorkflowDefinition("- just a list"))).toBe(true);
+  expect(Result.isFailure(parseWorkflowDefinition("{ unclosed"))).toBe(true);
+});
+
+test("the validator refuses what cannot be followed and warns about what nothing reaches", () => {
+  const broken = definition(`
+start: nowhere
+steps: [{ id: a }, { id: b }, { id: c }]
+edges:
+  - { from: a, to: b }
+  - { from: a, to: c }
+  - { from: b, to: ghost }
+`);
+  expect(validateDefinition(broken).errors).toEqual([
+    'start: "nowhere" is not a step',
+    'an edge from "b" goes to "ghost", which is not a step',
+    '"a" has several ways out: the edge to "b" needs an outcome name',
+    '"a" has several ways out: the edge to "c" needs an outcome name',
+  ]);
+  const unreachable = definition(`
+steps: [{ id: a }, { id: b }]
+edges: []
+`);
+  expect(validateDefinition(unreachable)).toEqual({
+    errors: [],
+    warnings: ['nothing leads to "b" from the start'],
+  });
+  const duplicate = definition(`
+steps: [{ id: a }, { id: b }]
+edges: [{ from: a, to: b, outcome: x }, { from: a, outcome: x }]
+`);
+  expect(validateDefinition(duplicate).errors).toEqual(['"a" has two "x" outcomes']);
+});
+
+test("a workflow moves along its edges, halts where a step says, and ends on an ending edge", () => {
+  let workflow = started();
+  expect(workflow.current).toBe("plan");
+  expect(workflow.status).toBe("running");
+  workflow = apply(workflow, { op: "done" });
+  workflow = apply(workflow, { op: "done" });
+  expect(workflow.current).toBe("review");
+  expect(refusal(workflow, { op: "done" })).toBe('"Review" needs an outcome: changes-requested, approved');
+  expect(refusal(workflow, { op: "done", outcome: "maybe" })).toBe(
+    '"Review" has no outcome "maybe": changes-requested, approved',
+  );
+  workflow = apply(workflow, { op: "done", outcome: "changes-requested", note: "  add tests  " });
+  expect(workflow.current).toBe("implement");
+  expect(workflow.history.at(-1)).toEqual({
+    event: "done",
+    step: "review",
+    to: "implement",
+    outcome: "changes-requested",
+    note: "add tests",
+    by: "agent",
+    at: AT,
+  });
+  workflow = apply(workflow, { op: "done" });
+  workflow = apply(workflow, { op: "done", outcome: "approved" });
+  expect(workflow.current).toBe("human");
+  expect(workflow.status).toBe("waiting");
+  expect(visitsOf(workflow, "implement")).toBe(2);
+  expect(refusal(workflow, { op: "done", outcome: "approved" }, user)).toBe(
+    '"Human review" is halted: wait for the user to say continue, then proceed',
+  );
+  workflow = apply(workflow, { op: "proceed" });
+  expect(workflow.status).toBe("running");
+  expect(refusal(workflow, { op: "done", outcome: "approved" })).toBe(
+    '"Human review" is a user step: only the user can finish it',
+  );
+  workflow = apply(workflow, { op: "done", outcome: "approved" }, user);
+  expect(workflow.status).toBe("finished");
+  expect(refusal(workflow, { op: "done" }, user)).toBe("the workflow is finished");
+});
+
+test("turning off the halt the workflow waits at releases it; a jump ignores halts", () => {
+  let workflow = apply(started(), { op: "jump", step: "human" }, user);
+  expect(workflow.status).toBe("running");
+  workflow = apply(workflow, { op: "jump", step: "review" }, user);
+  workflow = apply(workflow, { op: "done", outcome: "approved" });
+  expect(workflow.status).toBe("waiting");
+  workflow = apply(workflow, { op: "halt", step: "human", on: false }, user);
+  expect(workflow.status).toBe("running");
+  expect(workflow.history.at(-1)?.event).toBe("proceed");
+  expect(workflow.steps.find((step) => step.id === "human")?.halt).toBe(false);
+  expect(refusal(workflow, { op: "jump", step: "nope" })).toBe('no step "nope"');
+});
+
+test("adding a step after one splices it into that step's way out", () => {
+  const stepTemplate = {
+    id: "review",
+    step: { label: "Second review", kind: "agent" as const, halt: true, instructions: "Look again." },
+  };
+  const workflow = apply(
+    started(),
+    { op: "add", template: "review", after: "plan" },
+    { ...agent, stepTemplate },
+  );
+  const added = workflow.steps.find((step) => step.id === "review-2");
+  expect(added).toMatchObject({ label: "Second review", halt: true, instructions: "Look again." });
+  expect(workflow.edges.filter((edge) => edge.from === "plan" || edge.from === "review-2")).toEqual([
+    { from: "plan", to: "review-2" },
+    { from: "review-2", to: "implement" },
+  ]);
+  expect(
+    refusal(started(), { op: "add", template: "review", after: "review" }, { ...agent, stepTemplate }),
+  ).toBe('"Review" has several ways out: add the step without "after" and connect it');
+});
+
+test("removing a step reconnects its ways in to its one way out, never the current step", () => {
+  let workflow = started();
+  expect(refusal(workflow, { op: "remove", step: "plan" })).toBe(
+    '"Plan" is the current step: jump elsewhere first',
+  );
+  workflow = apply(workflow, { op: "remove", step: "implement" });
+  expect(workflow.edges).toContainEqual({ from: "plan", to: "review" });
+  expect(workflow.steps.map((step) => step.id)).toEqual(["plan", "review", "human"]);
+  // Review's loop back to implement went with it; human's way back reconnects to review.
+  expect(workflow.edges).toContainEqual({ from: "human", to: "review", outcome: "changes-requested" });
+});
+
+test("connecting refuses an edge the validator would refuse", () => {
+  const workflow = started();
+  expect(refusal(workflow, { op: "connect", from: "plan", to: "review" })).toBe(
+    '"plan" has several ways out: the edge to "implement" needs an outcome name; "plan" has several ways out: the edge to "review" needs an outcome name',
+  );
+  const ended = apply(workflow, { op: "disconnect", from: "human", outcome: "approved" });
+  expect(ended.edges.some((edge) => edge.from === "human" && edge.to === undefined)).toBe(false);
+  const reconnected = apply(ended, { op: "connect", from: "human", outcome: "approved" });
+  expect(reconnected.edges.at(-1)).toEqual({ from: "human", outcome: "approved" });
+});
+
+test("a change's workflow round-trips through its file", () => {
+  const workflow = apply(apply(started(), { op: "done", note: "line one\nline two" }), {
+    op: "instructions",
+    text: "Commit.\nPush.",
+  });
+  const text = serializeChangeWorkflow(workflow);
+  const parsed = parseChangeWorkflow(text);
+  expect(Result.isSuccess(parsed)).toBe(true);
+  if (Result.isFailure(parsed)) return;
+  expect(parsed.success).toEqual(workflow);
+  expect(validateChangeWorkflow(parsed.success).errors).toEqual([]);
+});
+
+test("the guide tells the agent where it is, what to do, and how to leave", () => {
+  let workflow = apply(started(), { op: "done" });
+  workflow = apply(workflow, { op: "done" });
+  workflow = apply(workflow, { op: "done", outcome: "changes-requested", note: "missing tests" });
+  const fill = (text: string): string => text.replaceAll("{id}", "my-change");
+  const step = renderWorkflowStep(workflow, fill);
+  expect(step).toContain('Current step: "Implement" (implement, agent step)');
+  expect(step).toContain('Arrived from "Review" via changes-requested: missing tests');
+  expect(step).toContain("→ Review (review)");
+  expect(step).toContain("Workflow instructions (for every step): `workflow show`.");
+  const overview = renderWorkflowOverview(workflow, fill);
+  expect(overview).toContain("Commit between steps.");
+  expect(overview).toContain('> implement: "Implement" (agent step) — done 1×');
+  expect(overview).toContain("approved → (end of the workflow)");
+  expect(renderWorkflowStep(started(), fill)).toContain("Plan my-change.");
+  const waiting = apply(
+    apply(apply(started(), { op: "jump", step: "review" }, user), { op: "done", outcome: "approved" }),
+    {
+      op: "halt",
+      step: "plan",
+      on: true,
+    },
+  );
+  expect(renderWorkflowStep(waiting, fill)).toContain("HALTED");
+});
+
+test("workflow step files parse with defaults and refuse a missing label", () => {
+  const parsed = parseWorkflowStepFile("---\nlabel: Review\n---\nLook.\n");
+  expect(parsed).toEqual(
+    Result.succeed({ label: "Review", kind: "agent", halt: false, instructions: "Look." }),
+  );
+  const refused = parseWorkflowStepFile("---\nkind: user\n---\n");
+  expect(Result.isFailure(refused)).toBe(true);
+
+  // A phase is optional, and one of the working phases: finishing a change is not a step's.
+  expect(parseWorkflowStepFile("---\nlabel: Build\nphase: Implementation\n---\n")).toEqual(
+    Result.succeed({ label: "Build", kind: "agent", halt: false, phase: "Implementation", instructions: "" }),
+  );
+  const completed = parseWorkflowStepFile("---\nlabel: Ship\nphase: Completed\n---\n");
+  expect(Result.isFailure(completed) && completed.failure.reasons).toEqual([
+    "phase: Ideation, Implementation, Verification, Blocked or none",
+  ]);
+});
+
+test("discovery lets a more specific scope shadow a template and skips broken files", () => {
+  const discovery = mergeWorkflowFiles({
+    templates: [
+      { id: "feature", source: "builtin", text: FEATURE },
+      { id: "feature", source: "global", text: "label: Mine\nsteps: [{ id: only }]\n" },
+      { id: "broken", source: "global", text: "steps: [{ id: a }]\nstart: b\n" },
+    ],
+    steps: [{ id: "review", source: "builtin", text: "---\nlabel: Review\n---\nLook." }],
+  });
+  expect(discovery.templates.map((one) => [one.key, one.definition.label])).toEqual([
+    ["global:feature", "Mine"],
+  ]);
+  expect(discovery.skipped).toEqual([{ key: "global:broken", reasons: ['start: "b" is not a step'] }]);
+  expect(findByKeyOrId(discovery.steps, "review")?.key).toBe("builtin:review");
+  expect(findByKeyOrId(discovery.steps, "builtin:review")?.id).toBe("review");
+  // A `builtin:` key written before the copy names the global copy.
+  const copied = mergeWorkflowFiles({
+    templates: [{ id: "feature", source: "global", text: FEATURE }],
+    steps: [],
+  });
+  expect(findByKeyOrId(copied.templates, "builtin:feature")?.key).toBe("global:feature");
+  // …or the more specific file of that id that shadows the copy now.
+  const shadowed = mergeWorkflowFiles({
+    templates: [
+      { id: "feature", source: "global", text: FEATURE },
+      { id: "feature", source: "workspace", origin: "ws", text: FEATURE },
+    ],
+    steps: [],
+  });
+  expect(findByKeyOrId(shadowed.templates, "builtin:feature")?.key).toBe("workspace:ws:feature");
+});
+
+test("the shipped templates and steps all parse and validate", async () => {
+  // Read as a global folder, the shipped files are what the server copies there.
+  const shipped = (global: string): WorkflowRoots => ({ global, workspaces: [], repositories: [] });
+  const discovery = await Effect.runPromise(
+    discoverWorkflowFiles({
+      templates: shipped(builtinWorkflowTemplatesDir()),
+      steps: shipped(builtinWorkflowStepsDir()),
+    }),
+  );
+  expect(discovery.skipped).toEqual([]);
+  expect(discovery.templates.map((one) => one.id)).toEqual(["feature"]);
+  expect(discovery.steps.map((one) => one.id).sort()).toEqual([
+    "agent-review",
+    "commit-pr-checks",
+    "human-review",
+    "implement",
+    "new",
+    "plan",
+  ]);
+  const feature = discovery.templates[0]!.definition;
+  expect(feature.steps.map((step) => step.label)).toEqual(["Plan", "Implement", "Agent review"]);
+  expect(feature.steps.every((step) => !step.halt)).toBe(true);
+  expect(validateDefinition(feature)).toEqual({ errors: [], warnings: [] });
+});
+
+test("the note that brought a halted step survives the user's continue", () => {
+  let workflow = apply(started(), { op: "done" });
+  workflow = apply(workflow, { op: "done" });
+  workflow = apply(workflow, { op: "done", outcome: "approved", note: "looks good" });
+  expect(workflow.status).toBe("waiting");
+  workflow = apply(workflow, { op: "proceed" }, user);
+  expect(arrivalOf(workflow)?.note).toBe("looks good");
+  expect(renderWorkflowStep(workflow, (text) => text)).toContain("looks good");
+});
+
+test("a whole-file replace keeps the history and status, and the pointer when its step remains", () => {
+  const before = apply(started(), { op: "done", note: "planned" });
+  const edited: ChangeWorkflow = {
+    ...before,
+    label: "Relabelled",
+    history: [],
+    current: "plan",
+    status: "finished",
+  };
+  const replaced = replaceWorkflow(before, edited);
+  if (Result.isFailure(replaced)) throw new Error(replaced.failure.message);
+  expect(replaced.success.label).toBe("Relabelled");
+  expect(replaced.success.history).toEqual(before.history);
+  expect(replaced.success.current).toBe("implement");
+  expect(replaced.success.status).toBe("running");
+
+  // The current step renamed away: the file's own pointer stands.
+  const renamed: ChangeWorkflow = {
+    ...before,
+    current: "build",
+    steps: before.steps.map((step) => (step.id === "implement" ? { ...step, id: "build" } : step)),
+    edges: before.edges.map((edge) => ({
+      ...edge,
+      ...(edge.from === "implement" ? { from: "build" } : {}),
+      ...(edge.to === "implement" ? { to: "build" } : {}),
+    })),
+  };
+  const moved = replaceWorkflow(before, renamed);
+  if (Result.isFailure(moved)) throw new Error(moved.failure.message);
+  expect(moved.success.current).toBe("build");
+
+  // The current step removed, the pointer sent to a step that was there: a move, refused.
+  const removed: ChangeWorkflow = {
+    ...before,
+    current: "review",
+    steps: before.steps.filter((step) => step.id !== "implement"),
+    edges: before.edges
+      .filter((edge) => edge.from !== "implement")
+      .map((edge) => (edge.to === "implement" ? { ...edge, to: "review" } : edge)),
+  };
+  const refused = replaceWorkflow(before, removed);
+  expect(Result.isFailure(refused) && refused.failure.message).toContain("cannot be removed");
+});
+
+test("disconnecting with no target or outcome removes the step's unnamed ending edge", () => {
+  const ending = definition(`
+label: Ends
+start: a
+steps:
+  - { id: a, label: A }
+  - { id: b, label: B }
+edges:
+  - { from: a, to: b }
+  - { from: b }
+`);
+  const cut = apply(startWorkflow(ending, { by: "user", at: AT }), { op: "disconnect", from: "b" });
+  expect(cut.edges).toEqual([{ from: "a", to: "b" }]);
+  // Nothing unnamed ends at "a": its edge is named by its target.
+  expect(Result.isFailure(applyWorkflowOperation(cut, { op: "disconnect", from: "a" }, agent))).toBe(true);
+});
+
+test("a workflow turned off keeps its place, refuses to move forward, and picks up where it was", () => {
+  const halted = apply(apply(apply(started(), { op: "done" }), { op: "done" }), {
+    op: "done",
+    outcome: "approved",
+  });
+  expect(halted.status).toBe("waiting");
+  const off = apply(halted, { op: "active", on: false }, user);
+  expect(off).toMatchObject({ active: false, current: "human", status: "waiting" });
+  expect(off.history).toEqual(halted.history);
+  expect(refusal(off, { op: "proceed" }, user)).toContain("off");
+  // Editing and a hand on the pointer still work while it is off.
+  const moved = apply(
+    apply(off, { op: "halt", step: "review", on: true }, user),
+    { op: "jump", step: "plan" },
+    user,
+  );
+  expect(moved).toMatchObject({ active: false, current: "plan", status: "running" });
+  expect(refusal(moved, { op: "done" })).toContain("off");
+  // A whole-file replace keeps it off; the file says so, and reads back the same.
+  const replaced = replaceWorkflow(moved, { ...moved, active: true });
+  expect(Result.isSuccess(replaced) && replaced.success.active).toBe(false);
+  const text = serializeChangeWorkflow(moved);
+  expect(text).toContain("active: false");
+  const read = parseChangeWorkflow(text);
+  expect(Result.isSuccess(read) && read.success.active).toBe(false);
+  expect(serializeChangeWorkflow(apply(moved, { op: "active", on: true }))).not.toContain("active:");
+  // The agent is told first that the workflow is off, and is not given the step's instructions.
+  const fill = (text: string): string => text;
+  expect(renderWorkflowOverview(moved, fill)).toStartWith("THIS WORKFLOW IS OFF");
+  const step = renderWorkflowStep(moved, fill);
+  expect(step).toStartWith("THIS WORKFLOW IS OFF");
+  expect(step).not.toContain("Plan {id}.");
+});
+
+test("a file without `active` is on, and a malformed one is named", () => {
+  const read = parseChangeWorkflow(serializeChangeWorkflow(started()));
+  expect(Result.isSuccess(read) && read.success.active).toBe(true);
+  const bad = parseChangeWorkflow(`${serializeChangeWorkflow(started())}active: sometimes\n`);
+  expect(Result.isFailure(bad) && bad.failure.reasons).toContain("active: true or false");
+});
+
+test("a step saved to the catalogue reads back as the same workflow step", () => {
+  const step = {
+    label: "Review: deep",
+    kind: "user",
+    halt: true,
+    phase: "Verification",
+    instructions: "Look hard.\n\nThen decide.",
+  } as const;
+  const read = parseWorkflowStepFile(serializeWorkflowStepFile(step));
+  expect(Result.isSuccess(read) && read.success).toEqual(step);
+  const empty = parseWorkflowStepFile(
+    serializeWorkflowStepFile({ label: "New", kind: "agent", halt: false, instructions: "" }),
+  );
+  expect(Result.isSuccess(empty) && empty.success).toEqual({
+    label: "New",
+    kind: "agent",
+    halt: false,
+    instructions: "",
+  });
+});

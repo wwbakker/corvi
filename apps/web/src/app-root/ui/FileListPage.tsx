@@ -1,6 +1,6 @@
-/** A page of Markdown files by scope: the list, the editor's frame, the create flow, and one
- * change's checkout files. The action and subagent pages share it; what differs is the API, the
- * editor, the template a new file starts from and the words. */
+/** A page of files by scope: the list, the editor's frame, the create flow, and one change's
+ * checkout files. The action, subagent, harness and workflow pages share it; what differs is the
+ * API, the editor, the extension, the template a new file starts from and the words. */
 import { type ComponentType, type JSX, type ReactNode, useCallback, useEffect, useState } from "react";
 
 import { ChangeId } from "@corvi/contracts/changes";
@@ -73,11 +73,15 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
   what,
   templateFor,
   Editor,
+  extension = ".md",
+  builtins = false,
 }: {
   /** The shell's leave guard slot: filled while this page is mounted (app-root/navigation.ts). */
   onGuard: (guard: LeaveGuard | null) => void;
   api: FilesApi<F, L, R>;
-  view: "actions" | "subagents" | "harnesses";
+  view: "actions" | "subagents" | "harnesses" | "workflow-templates" | "workflow-steps";
+  /** The files' extension, as the page names them: Markdown unless said otherwise. */
+  extension?: string;
   pageClass: string;
   title: string;
   hint: ReactNode;
@@ -87,6 +91,9 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
   what: string;
   templateFor: (id: string) => string;
   Editor: ComponentType<FileEditorProps<F>>;
+  /** The kind's shipped files were copied into the global folder and are not used from where they
+   * ship: the page can still show them, to copy one to global again. */
+  builtins?: boolean;
 }): JSX.Element {
   const [listing, setListing] = useState<L | null>(null);
   const [editing, setEditing] = useState<Editing<F> | null>(null);
@@ -99,6 +106,7 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
   const [repositories, setRepositories] = useState<R | null>(null);
   // The create flow's open picker and the scope it will write to.
   const [picking, setPicking] = useState<WriteTarget | null>(null);
+  const [showBuiltins, setShowBuiltins] = useState(false);
 
   /** A confirmation, while it lasts. */
   const say = (message: string): void => {
@@ -152,7 +160,7 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
         setListing(fresh);
       }
       setEditing(null);
-      say(`Saved ${file.id}.md`);
+      say(`Saved ${file.id}${extension}`);
       return true;
     } catch (e) {
       complain(e instanceof Error ? e.message : String(e));
@@ -166,17 +174,18 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
     onGuard({
       view: { name: view },
       dirty: editing !== null && draft !== editing.file.text,
-      subject: editing === null ? `Unsaved ${subjectNoun}` : `Unsaved changes to ${editing.file.id}.md`,
+      subject:
+        editing === null ? `Unsaved ${subjectNoun}` : `Unsaved changes to ${editing.file.id}${extension}`,
       save,
     });
     return () => onGuard(null);
   }, [editing, draft, save, onGuard]);
 
   const remove = (file: F, target: WriteTarget): void => {
-    if (!window.confirm(`Delete ${file.id}.md? This cannot be undone.`)) return;
+    if (!window.confirm(`Delete ${file.id}${extension}? This cannot be undone.`)) return;
     const gone = (): void => {
       setEditing(null);
-      say(`Deleted ${file.id}.md`);
+      say(`Deleted ${file.id}${extension}`);
     };
     if (target.scope === "repository") {
       api
@@ -210,7 +219,7 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
             ?.files ?? [])
         : (listing?.files ?? []).filter((f) => f.scope === target.scope && f.workspace === target.workspace);
     if (listed.some((f) => f.id === id)) {
-      complain(`${id}.md already exists — edit it instead`);
+      complain(`${id}${extension} already exists — edit it instead`);
       return;
     }
     setPicking(null);
@@ -219,7 +228,7 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
         setEditing({ file, target });
         setDraft(file.text);
       }
-      say(`Created ${id}.md`);
+      say(`Created ${id}${extension}`);
     };
     if (target.scope === "repository") {
       api
@@ -259,9 +268,40 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
   const filesOf = (scope: F["scope"], workspace?: string): F[] =>
     (listing?.files ?? []).filter((f) => f.scope === scope && f.workspace === workspace);
 
+  /** A shipped file copied to global again: a deleted copy back, or an edited one reset. */
+  const copyToGlobal = (file: F): void => {
+    const existing = filesOf("global").some((f) => f.id === file.id);
+    if (existing && !window.confirm(`Replace your global ${file.id}${extension} with the built-in one?`))
+      return;
+    api
+      .writeFile({ scope: "global", id: file.id, text: file.text })
+      .then((fresh) => {
+        setListing(fresh);
+        say(`Copied ${file.id}${extension} to global`);
+      })
+      .catch((e: Error) => complain(e.message));
+  };
+
+  const builtinRow = (file: F): JSX.Element => (
+    <p key={file.path} className="file-row">
+      <strong>{file.label ?? file.id}</strong>{" "}
+      <code>
+        {file.id}
+        {extension}
+      </code>
+      {filesOf("global").some((f) => f.id === file.id) && <span className="summary">in global</span>}
+      <span className="spacer" />
+      <button onClick={() => copyToGlobal(file)}>Copy to global</button>
+    </p>
+  );
+
   const row = (file: F, target: WriteTarget): JSX.Element => (
     <p key={file.path} className="file-row">
-      <strong>{file.label ?? file.id}</strong> <code>{file.id}.md</code>
+      <strong>{file.label ?? file.id}</strong>{" "}
+      <code>
+        {file.id}
+        {extension}
+      </code>
       {file.problems && <span className="summary">{file.problems.join("; ")}</span>}
       <span className="spacer" />
       <button
@@ -317,8 +357,28 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
         <h2>{title}</h2>
         <span className="spacer" />
         {notice && <span className="summary">{notice}</span>}
+        {builtins && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={showBuiltins}
+              onChange={(e) => setShowBuiltins(e.target.checked)}
+            />
+            Show built-ins
+          </label>
+        )}
       </header>
       <p className="hint">{hint}</p>
+      {builtins && showBuiltins && (
+        <section className="widget builtins">
+          <h3>Built-in</h3>
+          <p className="hint">
+            What Corvi ships. Each was copied to Global once, where it is yours to change; these are only read
+            to copy one again — a deleted copy back, or an edited one reset.
+          </p>
+          {filesOf("builtin").map(builtinRow)}
+        </section>
+      )}
       {section("Global", filesOf("global"), { scope: "global" })}
       {(listing?.workspaces ?? []).map((workspace) =>
         section(workspace.name, filesOf("workspace", workspace.id), {

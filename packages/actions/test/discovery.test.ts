@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { keyOf, mergeActionFiles, resolveBriefTemplate, type ActionFileInput } from "../src/discovery.ts";
+import { keyOf, mergeActionFiles, type ActionFileInput } from "../src/discovery.ts";
 
 const file = (
   input: Partial<ActionFileInput> & { id: string; source: ActionFileInput["source"] },
@@ -9,9 +9,9 @@ const file = (
   ...input,
 });
 
-test("the shadowing and fallback chain the product keeps", () => {
-  // The whole chain, pinned: repository > workspace > global > built-in for the files, then the
-  // legacy ideationPrompt setting, then the shipped body. Two repositories are not a collision.
+test("the shadowing chain the product keeps", () => {
+  // The whole chain, pinned: repository > workspace > global > built-in. Two repositories are not
+  // a collision.
   const merged = mergeActionFiles([
     file({ id: "test", source: "builtin" }),
     file({ id: "test", source: "global" }),
@@ -28,15 +28,9 @@ test("the shadowing and fallback chain the product keeps", () => {
     "global:solo",
   ]);
   expect(merged.actions[0]?.sourceLabel).toBe("orders-api");
-
-  // Below the file chain, the brief's own text chain: with no user `brief.md`, the legacy
-  // setting is next — the built-in is not a shadow of itself.
-  expect(
-    resolveBriefTemplate({ actions: merged.actions, ideationPrompt: "legacy text", shippedBody: "shipped" }),
-  ).toBe("legacy text");
 });
 
-test("a brief.md anywhere shadows the built-in brief whole", () => {
+test("a global brief.md shadows the built-in brief whole", () => {
   const merged = mergeActionFiles([
     file({ id: "brief", source: "builtin" }),
     file({
@@ -46,28 +40,7 @@ test("a brief.md anywhere shadows the built-in brief whole", () => {
     }),
   ]);
   expect(merged.actions.map((a) => a.key)).toEqual(["global:brief"]);
-  expect(
-    resolveBriefTemplate({ actions: merged.actions, ideationPrompt: "legacy text", shippedBody: "shipped" }),
-  ).toBe("my text");
-});
-
-test("the brief chain: shadow, then the legacy setting, then the shipped body", () => {
-  const shadow = mergeActionFiles([
-    file({
-      id: "brief",
-      source: "workspace",
-      origin: "personal",
-      text: "---\nlabel: Mine\nkind: prompt\ntarget: agent\n---\nshadow\n",
-    }),
-  ]).actions;
-  expect(resolveBriefTemplate({ actions: shadow, ideationPrompt: "legacy", shippedBody: "shipped" })).toBe(
-    "shadow",
-  );
-  const none = mergeActionFiles([file({ id: "brief", source: "builtin" })]).actions;
-  expect(resolveBriefTemplate({ actions: none, ideationPrompt: "legacy", shippedBody: "shipped" })).toBe(
-    "legacy",
-  );
-  expect(resolveBriefTemplate({ actions: none, ideationPrompt: "", shippedBody: "shipped" })).toBe("shipped");
+  expect(merged.actions[0]?.action.body).toBe("my text");
 });
 
 test("a malformed file is skipped with its reasons and never takes the menu down", () => {

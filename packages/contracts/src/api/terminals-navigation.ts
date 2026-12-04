@@ -101,6 +101,13 @@ export const WizardResponseSchema = Schema.Struct({
   /** The plan template in effect for the asked workspace: the wizard's plan editor opens on
    * it. Literal Markdown; the empty string means "start empty". */
   planTemplate: Schema.String,
+  /** The workflow templates a new change here can start from, and the one picked unless the
+   * wizard says otherwise (`defaultWorkflow`; the empty string means none). Optional: a remote
+   * server from before workflows answers without them, and its wizard offers none. */
+  workflows: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ key: Schema.String, id: Schema.String, label: Schema.String })),
+  ),
+  defaultWorkflow: Schema.optionalKey(Schema.String),
 });
 export type WizardResponseDto = typeof WizardResponseSchema.Type;
 

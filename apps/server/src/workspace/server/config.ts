@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { readFileSync as readFileNodeSync } from "node:fs";
+import { existsSync, readFileSync as readFileNodeSync } from "node:fs";
 import { chmod, copyFile, mkdir } from "node:fs/promises";
 import { dirname, join, isAbsolute } from "node:path";
 import { Effect, Schema } from "effect";
@@ -12,7 +12,6 @@ import {
   type SettingsOverrides,
   type Workspace,
 } from "@corvi/configuration/config";
-import { builtinActionBody } from "@corvi/actions/node";
 import { ConfigFile, devicesFrom, remoteAccessFrom, workspacesFrom } from "./schema.ts";
 import { ENV_OVERRIDES } from "../../settings/server/legacySettings.ts";
 import { resolveSetting } from "@corvi/configuration/settings";
@@ -60,6 +59,22 @@ const decodeConfigFile = (text: string): Effect.Effect<ConfigFile> =>
     // Tolerance the manual documents: an invalid config file reads as "nothing configured".
     Effect.orElseSucceed(() => ({})),
   );
+
+/** Whether the file is what it says: a missing file is (nothing configured), one that does not
+ * parse or decode is not. The tolerant reads above treat both as `{}`; a write nobody asked for —
+ * the startup copy of the shipped files — checks this first, so it never replaces a hand-edited
+ * file it could not read with a nearly empty one. */
+export const configFileIntact = (path: string = configPath()): Effect.Effect<boolean> =>
+  existsSync(path)
+    ? Effect.gen(function* () {
+        const text = yield* Effect.try(() => readFileNodeSync(path, "utf8"));
+        yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(text).pipe(
+          Effect.map(withHarnessProfileDefaults),
+          Effect.flatMap((raw) => decodePreserving(ConfigFile, raw)),
+        );
+        return true;
+      }).pipe(Effect.orElseSucceed(() => false))
+    : Effect.succeed(true);
 
 /** The file's contents as an Effect: unreadable or undecodable means "nothing configured". */
 export const readFile = (path: string = configPath()): Effect.Effect<ConfigFile> =>
@@ -203,13 +218,12 @@ export function readConfig(): Config {
     ),
     notificationSound: resolveSetting({ global: file.notificationSound, fallback: true }),
     contextMenu: resolveSetting({ global: file.contextMenu, fallback: true }),
-    // An empty value means the shipped `brief` action's body: the same "empty means the
-    // default" rule the settings page shows, with the default living in one place now.
-    ideationPrompt: resolveSetting({ global: file.ideationPrompt, fallback: builtinActionBody("brief") }),
     // The plan template is literal Markdown. The shipped default is a lone `# `: a new idea opens
     // on a heading line, so the first thing typed is the change's name. An empty value is a value
     // — clearing the setting leaves new plans empty.
     planTemplate: resolveSetting({ global: file.planTemplate, fallback: "# " }),
+    // No workflow unless one is chosen: a change works as it always did until a template is set.
+    defaultWorkflow: resolveSetting({ global: file.defaultWorkflow, fallback: "" }),
     harnessProfileDefaults: file.harnessProfileDefaults ?? {},
     workspaces: workspaces.length ? workspaces : [DEFAULT_WORKSPACE],
     // The extensions' own settings, passed through untouched: the core does not look inside.

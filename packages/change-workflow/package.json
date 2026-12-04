@@ -1,0 +1,23 @@
+{
+  "name": "@corvi/change-workflow",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./model": "./src/model.ts",
+    "./validate": "./src/validate.ts",
+    "./transitions": "./src/transitions.ts",
+    "./guide": "./src/guide.ts",
+    "./discovery": "./src/discovery.ts",
+    "./node": "./src/node/index.ts"
+  },
+  "dependencies": {
+    "@corvi/contracts": "workspace:*",
+    "@corvi/markdown": "workspace:*",
+    "effect": "catalog:",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@corvi/test-support": "workspace:*"
+  }
+}

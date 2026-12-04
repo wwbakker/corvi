@@ -66,8 +66,8 @@ export function TemplatePicker({
     >
       <h3>New {what}</h3>
       <p className="hint">
-        Start blank, or copy a built-in. The copy lands in this scope and shadows the built-in while it
-        exists.
+        Start blank, or copy one of what Corvi ships. The copy lands in this scope, where it is yours to
+        change; a more specific scope's file wins over a more general one's of the same id.
       </p>
       <div className="template-choices">
         <button

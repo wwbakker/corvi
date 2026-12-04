@@ -62,8 +62,8 @@ window tabs, the status channel, and attaching all work the same way wherever th
 
 ## Windows and navigation
 
-Windows appear under their change in the navigation column and as tabs in the change's one tab
-row, after its views. A default label is where the shell is, named relative to the change —
+Windows appear as tabs in the change's one tab row, after its views; in the navigation column a
+change's activity icon opens the one that matters most. A default label is where the shell is, named relative to the change —
 `corvi`,
 `corvi/packages/terminals` — with the process in its foreground in brackets: `corvi (gradle)` while
 a build runs, `corvi (zsh)` at a prompt. The place is the directory the shell announces as you
@@ -95,8 +95,7 @@ be dropped or pasted in (see [Keyboard and clipboard](#keyboard-and-clipboard)).
 output that arrived while you were looking elsewhere.
 
 A window's name can be changed from its tab: right-click the tab and pick **Rename**. The name
-replaces the default label everywhere the label is shown — the tab row, the navigation column and
-notifications — and it wins over the name an action or an agent reports. A split window still says
+replaces the default label everywhere the label is shown — the tab row and notifications — and it wins over the name an action or an agent reports. A split window still says
 how many panes it holds, after the name. The tab's tooltip still says where the window is and what
 runs in it. An empty field restores the default. The name belongs to the window rather than to the
 shell in it, so a reload, a server restart and a Corvi restart keep it, while closing the window's

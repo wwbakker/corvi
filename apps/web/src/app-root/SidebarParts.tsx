@@ -1,8 +1,11 @@
 /**
- * The sidebar's width (stored, clamped to the platform's minimum) and a change row's CI/review icons.
+ * The sidebar's width (stored, clamped to the platform's minimum) and a change row's second line:
+ * its activity, its builds and its workflow step.
  */
 import { type JSX } from "react";
-import { CiIcon } from "./ui/icons.tsx";
+import { AgentIcon, CiIcon, HaltIcon, TerminalIcon } from "./ui/icons.tsx";
+import type { TerminalWindow } from "../domain/terminal.ts";
+import type { WorkflowPointerDto } from "@corvi/contracts/change-workflow";
 import { type ChangeSummary } from "../domain/change.ts";
 import { TRAFFIC_LIGHTS } from "../domain/chrome.ts";
 import { getPref } from "./prefs.ts";
@@ -37,7 +40,7 @@ export const CI_WORDS: Record<string, string> = {
 };
 
 /** What the change's builds are doing. Its own state is the coloured bar down the left of the
- * row, and its terminals are the rows underneath, so neither needs an icon here. */
+ * row, so it needs no icon here. */
 export function Icons({ summary }: { summary?: ChangeSummary }): JSX.Element {
   const ci = summary?.state ?? "none";
   return (
@@ -45,6 +48,66 @@ export function Icons({ summary }: { summary?: ChangeSummary }): JSX.Element {
       <span className={summary ? `state-${ci}` : "state-idle"}>
         <CiIcon title={CI_WORDS[ci] ?? "builds"} />
       </span>
+    </span>
+  );
+}
+
+/** Whether anything in the change is working: an agent if it has one (green while one works), a
+ * terminal otherwise (green while one runs something). Nothing when it has no windows. Clicking it
+ * opens the window it is about — a working agent first — without leaving the column's row: it is
+ * inside the change's button, so it stops the click there. */
+export function Activity({
+  windows,
+  viewing,
+  onOpen,
+}: {
+  windows: readonly TerminalWindow[];
+  /** The change's terminal is on screen: its output needs no bell. */
+  viewing: boolean;
+  onOpen: (windowId: string) => void;
+}): JSX.Element | null {
+  if (windows.length === 0) return null;
+  const agents = windows.filter((w) => w.icon === "agent");
+  const pool = agents.length > 0 ? agents : windows;
+  const working = pool.filter((w) => w.state === "ok");
+  const target = working[0] ?? pool.find((w) => w.active) ?? pool[0];
+  if (target === undefined) return null;
+  const what = agents.length > 0 ? "agent" : "terminal";
+  const title =
+    working.length > 0
+      ? `${working.length} ${what}${working.length === 1 ? "" : "s"} working — open ${target.label}`
+      : `${pool.length} ${what}${pool.length === 1 ? "" : "s"}, none working — open ${target.label}`;
+  const bell = !viewing && windows.some((w) => w.activity);
+  return (
+    <span
+      className={`activity ${working.length > 0 ? "state-ok" : "state-idle"}`}
+      data-window-id={target.id}
+      title={title}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpen(target.id);
+      }}
+    >
+      {agents.length > 0 ? <AgentIcon title={title} /> : <TerminalIcon title={title} />}
+      {bell && <span className="bell" title="new output" />}
+    </span>
+  );
+}
+
+/** Where the change's workflow is: the current step's name, marked when it waits for the user. */
+export function StepBadge({ pointer }: { pointer: WorkflowPointerDto | undefined }): JSX.Element | null {
+  if (pointer === undefined) return null;
+  const title =
+    pointer.status === "waiting"
+      ? `workflow halted before ${pointer.label}: waiting for you to continue`
+      : pointer.status === "finished"
+        ? "workflow finished"
+        : `workflow step: ${pointer.label}`;
+  return (
+    <span className={`step-badge ${pointer.status}`} title={title}>
+      {pointer.status === "waiting" && <HaltIcon title="halted" />}
+      <span className="step-label">{pointer.status === "finished" ? "done" : pointer.label}</span>
     </span>
   );
 }

@@ -18,6 +18,14 @@ test("operation names and CLI paths are unique", () => {
   expect(new Set(paths).size).toBe(paths.length);
 });
 
+test("every operation's group is a help group", () => {
+  for (const op of OPERATIONS)
+    expect({ op: op.name, group: Object.hasOwn(COMMANDS, op.cliPath[0] ?? "") }).toEqual({
+      op: op.name,
+      group: true,
+    });
+});
+
 test("every CLI command is an operation", () => {
   const groups = new Set(OPERATIONS.map((op) => op.cliPath[0]));
   for (const [group, commands] of Object.entries(COMMANDS)) {

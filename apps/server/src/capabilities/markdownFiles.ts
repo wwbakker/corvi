@@ -54,9 +54,15 @@ export type MarkdownRepositoriesPage = {
 export type MarkdownFilesOptions = {
   /** The directory under the config root and a checkout's `.corvi` ("actions", "subagents"). */
   readonly dirName: string;
+  /** The files' extension, `.md` unless the kind says otherwise (workflow templates are YAML). */
+  readonly extension?: string;
   readonly builtinDir: () => string;
   /** What a well-formed file is: its label, or the reasons it is not one. */
-  readonly parse: (text: string) => { readonly label?: string; readonly problems?: readonly string[] };
+  /** Reads a file's text; `id` is its file name, a label to fall back on. */
+  readonly parse: (
+    text: string,
+    id: string,
+  ) => { readonly label?: string; readonly problems?: readonly string[] };
   /** A file that cannot be read: skip it (actions) or list it with that reason (profiles). */
   readonly unreadable: "skip" | "problem";
   /** Whether an empty file is skipped or listed as unparsed. */
@@ -100,6 +106,7 @@ const nameProblem = (id: string): BadRequestError =>
   new BadRequestError({ message: `"${id}" is not a file name Corvi can use` });
 
 export const makeMarkdownFiles = (options: MarkdownFilesOptions): MarkdownFileStore => {
+  const extension = options.extension ?? ".md";
   const globalDir = (): string => join(dirname(configPath()), options.dirName);
   const workspaceDir = (id: string): string => join(dirname(configPath()), "workspaces", id, options.dirName);
 
@@ -119,7 +126,7 @@ export const makeMarkdownFiles = (options: MarkdownFilesOptions): MarkdownFileSt
     text: string,
     base: { readonly scope: MarkdownScope; readonly id: string; readonly path: string } & FileOrigin,
   ): MarkdownFileEntry => {
-    const parsed = options.parse(text);
+    const parsed = options.parse(text, base.id);
     return {
       ...base,
       text,
@@ -128,7 +135,7 @@ export const makeMarkdownFiles = (options: MarkdownFilesOptions): MarkdownFileSt
     };
   };
 
-  /** Every `*.md` directly in one scope's directory. */
+  /** Every file with the kind's extension directly in one scope's directory. */
   const readScope = (
     dir: string,
     scope: MarkdownScope,
@@ -140,13 +147,13 @@ export const makeMarkdownFiles = (options: MarkdownFilesOptions): MarkdownFileSt
         catch: () => new InternalError({ message: `cannot read ${dir}` }),
       }).pipe(Effect.orElseSucceed(() => [] as string[]));
       const files: MarkdownFileEntry[] = [];
-      for (const name of names.filter((one) => one.endsWith(".md")).sort()) {
+      for (const name of names.filter((one) => one.endsWith(extension)).sort()) {
         const path = join(dir, name);
         const read = yield* Effect.tryPromise({
           try: () => readFile(path, "utf8"),
           catch: () => new InternalError({ message: `cannot read ${path}` }),
         }).pipe(Effect.result);
-        const id = name.slice(0, -3);
+        const id = name.slice(0, -extension.length);
         if (read._tag === "Failure") {
           if (options.unreadable === "problem") {
             files.push({
@@ -189,7 +196,7 @@ export const makeMarkdownFiles = (options: MarkdownFilesOptions): MarkdownFileSt
   const check = (id: string, text: string): Effect.Effect<void, BadRequestError> =>
     Effect.gen(function* () {
       if (!FILE_ID.test(id)) return yield* nameProblem(id);
-      const parsed = options.parse(text);
+      const parsed = options.parse(text, id);
       if (parsed.problems !== undefined && parsed.problems.length > 0) {
         return yield* new BadRequestError({ message: parsed.problems.join("; ") });
       }
@@ -200,14 +207,14 @@ export const makeMarkdownFiles = (options: MarkdownFilesOptions): MarkdownFileSt
       try: () =>
         mkdir(dir, { recursive: true }).then(() =>
           // Owner-only, like the config file: a file here can run anything or brief an agent.
-          writeFile(join(dir, `${id}.md`), text, { mode: 0o600 }),
+          writeFile(join(dir, `${id}${extension}`), text, { mode: 0o600 }),
         ),
       catch: (error) => new BadRequestError({ message: String(error) }),
     });
 
   const removeFileAt = (dir: string, id: string): Effect.Effect<void, BadRequestError> =>
     Effect.tryPromise({
-      try: () => rm(join(dir, `${id}.md`), { force: true }),
+      try: () => rm(join(dir, `${id}${extension}`), { force: true }),
       catch: (error) => new BadRequestError({ message: String(error) }),
     });
 

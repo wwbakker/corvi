@@ -18,9 +18,11 @@ export const actionProfileList = operation({
   parameters: NoParameters,
   run: async ({ client }) => {
     const listed = await client.actions.files();
+    // The shipped files are copied to global, where they are listed as the user's own.
+    const files = listed.files.filter((file) => file.scope !== "builtin");
     return done(
-      listed,
-      listed.files
+      { ...listed, files },
+      files
         .map(
           (file) =>
             `${fileKey(file)}\t${file.label ?? ""}${file.problems === undefined ? "" : `\t${file.problems.join("; ")}`}`,

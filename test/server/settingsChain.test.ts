@@ -23,8 +23,8 @@ const globalConfig: Config = {
   repositoriesDirectory: "/global/repos",
   notificationSound: true,
   contextMenu: true,
-  ideationPrompt: "global prompt",
   planTemplate: "global template",
+  defaultWorkflow: "",
   harnessProfileDefaults: { user: "global:review", subagents: "global:worker" },
   worktreeCopy: [".global"],
   extensions: ["jira"],
@@ -44,7 +44,7 @@ const workspaceOf = (settings: SettingsOverrides | undefined): Workspace => ({
 /** Every scalar or list setting: what the workspace says wins, and what it does not say
  * inherits the global level. */
 const leafCases: {
-  key: keyof SettingsOverrides;
+  key: Exclude<keyof SettingsOverrides, "ideationPrompt">;
   global: SettingsOverrides[keyof SettingsOverrides];
   own: SettingsOverrides[keyof SettingsOverrides];
 }[] = [
@@ -53,7 +53,6 @@ const leafCases: {
   { key: "repositoriesDirectory", global: "/global/repos", own: "/ws/repos" },
   { key: "notificationSound", global: true, own: false },
   { key: "contextMenu", global: true, own: false },
-  { key: "ideationPrompt", global: "global prompt", own: "ws prompt" },
   { key: "planTemplate", global: "global template", own: "ws template" },
   { key: "worktreeCopy", global: [".global"], own: [".ws"] },
 ];
@@ -84,7 +83,7 @@ for (const { key, global, own } of leafCases) {
 test("an environment variable wins at every scope, and locks the field everywhere", () => {
   // The four keys the app names a variable for (ENV_OVERRIDES); the chain reads whatever names
   // it is handed, so this is the rule for every one of them.
-  const withEnv: [keyof SettingsOverrides, string, string][] = [
+  const withEnv: [Exclude<keyof SettingsOverrides, "ideationPrompt">, string, string][] = [
     ["changesRoot", ENV_OVERRIDES.changesRoot!, "/env/changes"],
     ["archiveRoot", ENV_OVERRIDES.archiveRoot!, "/env/archive"],
     ["repositoriesDirectory", ENV_OVERRIDES.repositoriesDirectory!, "/env/repos"],

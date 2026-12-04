@@ -9,6 +9,7 @@
  * reach into a module's server half.
  */
 export {
+  configFileIntact,
   configPath,
   expandTilde,
   readFile,

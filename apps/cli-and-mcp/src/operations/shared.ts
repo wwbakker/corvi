@@ -88,8 +88,11 @@ export type ProfileFileApi = {
   ) => Promise<unknown>;
 };
 
+const fileId = (extension: string): Schema.NonEmptyString =>
+  Schema.NonEmptyString.annotate({ description: `the file's id (its name without ${extension})` });
+
 const FileLocation = {
-  id: Schema.NonEmptyString.annotate({ description: "the file's id (its name without .md)" }),
+  id: fileId(".md"),
   scope: Schema.Literals(["global", "workspace", "repository"]).annotate({
     description: "where the file lives: global, workspace (with workspace) or repository (with repository)",
   }),
@@ -141,21 +144,34 @@ const located = (params: FileLocation): FileLocation =>
 /** The write and delete operations for one family of profile files. `noun` is how messages name
  * the file ("profile", "harness profile"). */
 export const profileFileOperations = (options: {
-  readonly family: "action" | "subagent" | "harness";
+  readonly family: "action" | "subagent" | "harness" | "workflow-templates" | "workflow-steps";
   readonly noun: string;
   readonly tool: ToolGroup;
   readonly api: (context: OperationContext) => ProfileFileApi;
+  /** The operations' name prefix and CLI words, when they are not `<family>.profile` and
+   * `<family> profile`: the workflow files live under `setup workflow-templates`. */
+  readonly prefix?: string;
+  readonly path?: readonly string[];
+  /** What the written text is, when it is not Markdown with frontmatter. */
+  readonly contentDescription?: string;
+  /** The files' extension, when it is not `.md`. */
+  readonly extension?: string;
 }): readonly [AnyOperation, AnyOperation] => {
-  const path = [options.family, "profile"] as const;
+  const location =
+    options.extension === undefined ? FileLocation : { ...FileLocation, id: fileId(options.extension) };
+  const path = options.path ?? ([options.family, "profile"] as const);
+  const prefix = options.prefix ?? `${options.family}.profile`;
   const write = operation({
-    name: `${options.family}.profile.write`,
+    name: `${prefix}.write`,
     cliPath: [...path, "write"],
     audience: { agent: options.tool },
     summary: `add or replace a ${options.noun} file`,
     scope: "change",
     parameters: Schema.Struct({
-      ...FileLocation,
-      content: Schema.String.annotate({ description: "the whole file: frontmatter and body" }),
+      ...location,
+      content: Schema.String.annotate({
+        description: options.contentDescription ?? "the whole file: frontmatter and body",
+      }),
     }),
     cli: { positionals: ["id"], text: "content" },
     check: (params, name) =>
@@ -186,12 +202,12 @@ export const profileFileOperations = (options: {
     },
   });
   const remove = operation({
-    name: `${options.family}.profile.delete`,
+    name: `${prefix}.delete`,
     cliPath: [...path, "delete"],
     audience: { agent: options.tool },
     summary: `remove a ${options.noun} file`,
     scope: "change",
-    parameters: Schema.Struct(FileLocation),
+    parameters: Schema.Struct(location),
     cli: { positionals: ["id"] },
     check: checkLocation,
     run: async (context, params) => {

@@ -22,10 +22,12 @@ import { SelectTerminalDialog } from "../../terminals/client/SelectTerminalDialo
 import { ChangeHarnessProfilesDialog } from "../../harnesses/ChangeHarnessProfilesDialog.tsx";
 import { ChangeDashboard } from "./ChangeDashboard.tsx";
 import { PlanPage } from "./PlanPage.tsx";
+import { WorkflowPage } from "../../workflow/WorkflowPage.tsx";
+import { WorkflowStepButton } from "../../workflow/WorkflowStepButton.tsx";
 import { TranscriptsPage } from "./TranscriptsPage.tsx";
 import { useTerminalActions } from "../../actions/terminalActions.ts";
 import { TabHost } from "../../integrations/client.tsx";
-import { DashboardIcon, PageIcon, PlanIcon, ReviewIcon } from "../../app-root/ui/icons.tsx";
+import { DashboardIcon, PageIcon, PlanIcon, ReviewIcon, WorkflowIcon } from "../../app-root/ui/icons.tsx";
 import { useLeaderGroup } from "../../app-root/keyboard/leader.tsx";
 import { useChangeRecord } from "./useChangeRecord.ts";
 
@@ -155,11 +157,11 @@ export function ChangeView({
 
   // Which page of the change to show, and the view to come back to: opening a change's
   // overview lands where you left it — its Plan until there is a memory. Remembered for the
-  // session and deliberately forgotten by a restart (remember.ts); a terminal is a window of
-  // the change, not one of its views, and never claims the memory.
+  // session and deliberately forgotten by a restart (remember.ts). The terminals count: coming
+  // back lands on them, at the window that was active, which the server keeps per change.
   useEffect(() => {
     const shown = resolveChangePage(page, tabs ?? [], { finished });
-    if (shown.kind !== "terminals") seeView(key, shown.kind === "tab" ? shown.tab.id : shown.kind);
+    seeView(key, shown.kind === "tab" ? shown.tab.id : shown.kind);
   }, [id, page, tabs, finished]);
 
   const actions = changeActions({
@@ -184,6 +186,13 @@ export function ChangeView({
     onRan: () => setFocusRequest((n) => n + 1),
     onNotice: setNotice,
   });
+
+  // Read once per change — and again when an unavailable workspace comes back — so the workflow
+  // button's first entry is there before any menu opened. Not while unavailable: nothing answers.
+  const refreshTerminalActions = terminalActions.refresh;
+  useEffect(() => {
+    if (!blocked) refreshTerminalActions();
+  }, [refreshTerminalActions, blocked]);
 
   // The nav the page shows, and which of its tabs is current. A URL naming an id nobody offers
   // — a tab that has gone, a typo — resolves to the plan, so the page still renders.
@@ -283,6 +292,8 @@ export function ChangeView({
                 <DashboardIcon title={tab.title} />
               ) : tab.id === "review" ? (
                 <ReviewIcon title={tab.title} />
+              ) : tab.id === "workflow" ? (
+                <WorkflowIcon title={tab.title} />
               ) : (
                 <PageIcon title={tab.title} />
               )}
@@ -325,6 +336,15 @@ export function ChangeView({
           height. The title row is the window's in the app; the row under it is the change's. */}
       <div className="change-chrome">
         <ChangeControls
+          step={
+            <WorkflowStepButton
+              changeId={id}
+              blocked={blocked || finished}
+              onOpen={() => onOpenPage("workflow")}
+              follow={terminalActions.named("workflow")}
+              onMenuOpen={terminalActions.refresh}
+            />
+          }
           statusRef={statusRef}
           actionsRef={actionsRef}
           change={change}
@@ -427,6 +447,13 @@ export function ChangeView({
                 generation={sourceGeneration}
                 readOnly={isFinished(change) || blocked}
               />
+            ) : (
+              <p className="hint">loading…</p>
+            ))}
+          {/* The steps the agent follows for this change, and where it is in them. */}
+          {active.kind === "workflow" &&
+            (change ? (
+              <WorkflowPage changeId={id} readOnly={isFinished(change) || blocked} />
             ) : (
               <p className="hint">loading…</p>
             ))}

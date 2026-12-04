@@ -19,6 +19,7 @@ import { identityRoutes } from "./app-root/identity.ts";
 import { pruneInstanceRecords, removeInstanceRecord, writeInstanceRecord } from "./app-root/instance.ts";
 import { actionsRoutes } from "./actions/routes.ts";
 import { changeRoutes } from "./change/routes.ts";
+import { changeWorkflowRoutes } from "./change-workflow/routes.ts";
 import { repositoriesRoutes } from "./change/repositories-route.ts";
 import { dashboardRoutes } from "./dashboard/routes.ts";
 import { devicesRoutes } from "./devices/routes.ts";
@@ -52,6 +53,8 @@ import { loadSnapshots } from "./terminals/server/snapshots.ts";
 import { putCliOnPath } from "./capabilities/env.ts";
 import { commandAvailable } from "./capabilities/os.ts";
 import { ID, env } from "@corvi/configuration/node";
+import { copyBuiltins } from "./settings/server/builtinCopies.ts";
+import { reloadConfig } from "./workspace/server/index.ts";
 
 // The CLI on PATH for every session this server starts (see the function's own comment). The checkout is
 // where this server's own code lives — derived from this file, not the cwd: every documented
@@ -110,6 +113,7 @@ const routes: Record<string, unknown> = {
   ...appUpdateRoutes(appUpdate),
   ...actionsRoutes,
   ...changeRoutes,
+  ...changeWorkflowRoutes,
   ...repositoriesRoutes,
   ...dashboardRoutes,
   ...devicesRoutes,
@@ -194,6 +198,10 @@ await inAppScope(
         } satisfies GatewayTimeouts,
       }),
     );
+    // The shipped actions, workflow templates and workflow steps become the user's own files
+    // the first time this version runs; the config reloads with the record of what was copied.
+    yield* copyBuiltins;
+    yield* reloadConfig;
     // Closed before the runtime is uninstalled: the last save still reads it.
     yield* Effect.addFinalizer(() => cache.save().pipe(Effect.ignore));
     // Written now and then rather than on every entry: this is a cache, and losing the last

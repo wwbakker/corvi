@@ -13,6 +13,7 @@ import { CHANGE_OPERATIONS } from "./change.ts";
 import { SETUP_OPERATIONS } from "./setup.ts";
 import { STATUS_OPERATIONS } from "./status.ts";
 import { SUBAGENT_OPERATIONS } from "./subagent.ts";
+import { WORKFLOW_FILE_OPERATIONS, WORKFLOW_OPERATIONS } from "./workflow.ts";
 import type { AnyOperation, Operation, OperationContext, Outcome, Surface } from "./types.ts";
 
 export type {
@@ -30,9 +31,11 @@ export { parameterSpecs, type ParameterSpec, type ParameterType } from "./parame
 
 export const OPERATIONS: readonly AnyOperation[] = [
   ...CHANGE_OPERATIONS,
+  ...WORKFLOW_OPERATIONS,
   ...ACTION_OPERATIONS,
   ...SUBAGENT_OPERATIONS,
   ...SETUP_OPERATIONS,
+  ...WORKFLOW_FILE_OPERATIONS,
   ...STATUS_OPERATIONS,
 ];
 

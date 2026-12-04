@@ -5,8 +5,6 @@ import { stateClass } from "./stateClass.ts";
 import {
   BoltIcon,
   ChangesIcon,
-  TerminalIcon,
-  AgentIcon,
   GearIcon,
   HarnessIcon,
   LeftoversIcon,
@@ -15,6 +13,8 @@ import {
   PowerIcon,
   RefreshIcon,
   SubagentsIcon,
+  WorkflowIcon,
+  PlanIcon,
   UpdateIcon,
 } from "./ui/icons.tsx";
 import { byWorkOrder, IDEATION, isFinished, isIdeation, type ChangeSummary } from "../domain/change.ts";
@@ -31,7 +31,8 @@ import { coloursOf } from "../domain/theme.ts";
 import { PowerDialog } from "../power/PowerDialog.tsx";
 import { usePower } from "../power/state.ts";
 import { useLeaderGroup, type LeaderTarget } from "./keyboard/leader.tsx";
-import { WIDTH_KEY, MAX, minWidth, storedWidth, Icons } from "./SidebarParts.tsx";
+import { WIDTH_KEY, MAX, minWidth, storedWidth, Icons, Activity, StepBadge } from "./SidebarParts.tsx";
+import { useWorkflowPointers } from "../workflow/usePointers.ts";
 
 /** Which page of a change is open. The dashboard is what selecting a change opens; terminals is
  * the core's own, and any other id is a tab an extension contributed — the id is the last
@@ -67,6 +68,8 @@ export function Sidebar({
   harnesses,
   onSubagents,
   subagents,
+  onWorkflowView,
+  workflowView,
   onSettings,
   settings,
   update,
@@ -114,6 +117,10 @@ export function Sidebar({
   onSubagents: () => void;
   /** Whether the Subagents page is the one open. */
   subagents: boolean;
+  /** The core's Workflow templates and Workflow steps pages: the files workflows are built from. */
+  onWorkflowView: (name: "workflow-templates" | "workflow-steps") => void;
+  /** Which of the two is open, if one is. */
+  workflowView: "workflow-templates" | "workflow-steps" | undefined;
   onSettings: () => void;
   /** Whether the settings page is the one open. */
   settings: boolean;
@@ -141,6 +148,7 @@ export function Sidebar({
   const [width, setWidth] = useState(storedWidth);
   const dragging = useRef(false);
   const [summaries, setSummaries] = useState<Record<string, ChangeSummary>>({});
+  const pointers = useWorkflowPointers(live.map((c) => c.source ?? ""));
   // The power control is self-contained here: the column already has the workspaces, and it only
   // needs the page's own event connection to keep the machines fresh.
   const power = usePower(workspaces);
@@ -235,16 +243,14 @@ export function Sidebar({
     };
   }, [width]);
 
-  /** One change in the column, with its terminals under it. Shared by the two blocks — ideas, and
-   * the work they become — so a change looks the same in both. Adding a terminal is the window
-   * tabs' job (apps/web/src/terminals/client/WindowTabs.tsx): the column is for going to the ones there
-   * are, and it says nothing about windows a change has not got. */
+  /** One change in the column: its name, and under it how it is doing. Shared by the two blocks —
+   * ideas, and the work they become — so a change looks the same in both. The terminals are the
+   * change's window tabs (apps/web/src/terminals/client/WindowTabs.tsx); the column only says
+   * whether anything in them is working. */
   const entry = (c: Change, group: "ideas" | "changes"): JSX.Element => {
     const mine = windows[changeKey(c.source ?? "", c.id)] ?? [];
     const selected = changeKey(c.source ?? "", c.id) === changeKey(current?.source ?? "", current?.id ?? "");
-    // One thing is highlighted at a time. On a terminal that thing is the window, not the
-    // change it belongs to: two highlights would be two answers to "where am I".
-    const here = selected && page !== "terminals";
+    const here = selected;
     // The pair Spaces draws beside the name; the other themes never show it (`--change-mark`).
     const colours = coloursOf(c.id, isIdeation(c));
     return (
@@ -257,43 +263,27 @@ export function Sidebar({
           style={{ "--change-a": colours.from, "--change-b": colours.to } as CSSProperties}
           onClick={() => onOpenChange(c)}
         >
-          {/* One line: the change's name, and how it is doing. The branch is the tooltip above,
-              which is where the id has gone — it is what the branch starts with, and the row has
-              room for one of the two. */}
+          {/* The change's name. The branch is the tooltip above, which is where the id has gone —
+              it is what the branch starts with, and the row has room for one of the two. */}
           <span className="top">
             <span className="swatch" aria-hidden="true" />
             <span className="subject">{c.title ?? c.branch}</span>
+          </span>
+          {/* The second line: is anything working in it (an agent before a terminal), how its
+              builds are doing, and where its workflow is. The terminals themselves are the
+              change's window tabs; the icon opens the one that matters most. */}
+          <span className="second">
+            <Activity
+              windows={mine}
+              viewing={selected && page === "terminals"}
+              onOpen={(windowId) => onSelectWindow(c, windowId)}
+            />
             <Icons
               summary={summaries[`${changeKey(c.source ?? "", c.id)}@${generationOf(c.source ?? "")}`]}
             />
+            <StepBadge pointer={pointers[changeKey(c.source ?? "", c.id)]} />
           </span>
         </button>
-
-        {/* The change's terminals, under the change they belong to. The server says what
-            each window is called and which glyph it draws; the page renders that. */}
-        {mine.map((w) => (
-          <button
-            key={w.index}
-            data-window-id={w.id}
-            className={
-              selected && page === "terminals" && w.active ? "entry sub window current" : "entry sub window"
-            }
-            title={w.detail}
-            // Focus is what a mousedown moves, and a terminal you cannot type in after
-            // clicking is useless. Preventing the default keeps it in the terminal.
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => onSelectWindow(c, w.id)}
-          >
-            <span className={w.state === "ok" ? "state-ok" : "state-idle"}>
-              {w.icon === "agent" ? <AgentIcon title={w.label} /> : <TerminalIcon title={w.label} />}
-            </span>
-            <span className="label">{w.label}</span>
-            {/* Not for the window you are looking at: you see its output already. */}
-            {w.activity && !(selected && page === "terminals" && w.active) && (
-              <span className="bell" title="new output" />
-            )}
-          </button>
-        ))}
       </div>
     );
   };
@@ -366,7 +356,11 @@ export function Sidebar({
           is in it, quietly, at the row's right. */}
       <button
         ref={changesRef}
-        className={current || extPage || actions || settings || wizard ? "entry" : "entry current"}
+        className={
+          current || extPage || actions || harnesses || subagents || workflowView || settings || wizard
+            ? "entry"
+            : "entry current"
+        }
         onClick={onHome}
       >
         <span className="ic" aria-hidden="true">
@@ -476,6 +470,24 @@ export function Sidebar({
           <SubagentsIcon title="subagents" />
         </span>
         <span className="label">Subagents</span>
+      </button>
+      <button
+        className={`entry${workflowView === "workflow-templates" ? " current" : ""}`}
+        onClick={() => onWorkflowView("workflow-templates")}
+      >
+        <span className="ic" aria-hidden="true">
+          <WorkflowIcon title="workflow templates" />
+        </span>
+        <span className="label">Workflow templates</span>
+      </button>
+      <button
+        className={`entry${workflowView === "workflow-steps" ? " current" : ""}`}
+        onClick={() => onWorkflowView("workflow-steps")}
+      >
+        <span className="ic" aria-hidden="true">
+          <PlanIcon title="workflow steps" />
+        </span>
+        <span className="label">Workflow steps</span>
       </button>
       {pages.map((p) => (
         <button

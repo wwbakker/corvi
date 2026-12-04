@@ -1,0 +1,54 @@
+# @corvi/change-workflow
+
+Named `change-workflow` beside the older `@corvi/workflows` (create/provision/complete); renaming
+that package is a separate change.
+
+## Owns
+
+A change's own workflow (`<change>/workflow.yaml`: the step graph copied from a template, the
+current step, the status and the append-only history), workflow templates
+(`workflow-templates/<id>.yaml`) and workflow steps (`workflow-steps/<id>.md`): parsing and
+serializing them, the one structural validator, the moves and edits (`applyWorkflowOperation`),
+the text an agent reads (`renderWorkflowOverview`, `renderWorkflowStep`), and discovering the files
+across scopes (repository › workspace › global). The shipped templates and steps live under
+`builtins/`; the server copies them into the global folder once (`builtinsCopied`, in
+`apps/server/src/settings/server/builtinCopies.ts`) and discovery never reads them from there. A
+legacy `builtin:<id>` key resolves to the file of that id.
+
+## Does not own
+
+Phases: a step may name one (`phase`), but moving the change to it on arrival is the server's
+(`apps/server/src/change-workflow/routes.ts`). Launching or messaging agents, placeholder
+values (the caller passes a `fill`), the file locations of a change or a scope (the server passes
+the roots), HTTP, locking, or the canvas.
+
+## Public entrypoints
+
+- `@corvi/change-workflow/model`: parse/serialize, `WORKFLOW_FILE`, `STEP_ID`, defaults.
+- `@corvi/change-workflow/validate`: `validateDefinition`, `validateChangeWorkflow`, `edgesFrom`.
+- `@corvi/change-workflow/transitions`: `startWorkflow`, `applyWorkflowOperation`,
+  `replaceWorkflow`, `freshStepId`.
+- `@corvi/change-workflow/guide`: the overview and current-step text.
+- `@corvi/change-workflow/discovery`: merging scoped files by key or id.
+- `@corvi/change-workflow/node`: the built-in directories and file discovery (`node:*` only here).
+
+## Dependencies
+
+`@corvi/contracts`, `@corvi/markdown`, `effect`, `yaml`. `node:*` imports live only under
+`src/node/`.
+
+## Invariants
+
+- Every surface (page, CLI, MCP, a hand-edited file) goes through the same validator; a workflow
+  that cannot be followed is never written.
+- The history is append-only: a whole-file replace keeps the previous history when the new text
+  leaves it out, and the current step cannot be removed.
+- A user step is finished only `by: "user"`; a halt makes arriving set `waiting`, and only
+  `proceed` (or turning that halt off, or a jump) releases it. Jumps ignore halts.
+- An edge without `to` ends the workflow; with several edges out of a step each has a distinct
+  outcome.
+
+## Verification
+
+`bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test`
+(`packages/change-workflow/test`, `test/server/workflow.test.ts`).

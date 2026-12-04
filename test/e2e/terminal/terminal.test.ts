@@ -707,18 +707,15 @@ test.skipIf(!usable)(
     await page.waitForSelector(".new-terminal-dialog[open]", { state: "detached" });
     expect(await until(() => tabs.count(), 2)).toBe(2);
 
-    // The navigation column lists the registry's windows too.
-    const entries = page.locator(".sidebar .entry.window");
-    expect(await until(() => entries.count(), 2)).toBe(2);
+    // The navigation column says the change has terminals: its activity icon opens one of the
+    // registry's windows.
+    const tabIds = await tabs.evaluateAll((all) => all.map((tab) => tab.getAttribute("data-window-id")));
+    const activity = page.locator(".sidebar .entry.change.current .activity");
+    expect(tabIds).toContain(await activity.getAttribute("data-window-id"));
 
-    // The tab strip and the column name the same window as current: the highlight agrees with the
-    // window the server made active, and the command below proves the input follows it.
-    const currentTabId = await page.locator(".window-tab.current").getAttribute("data-window-id");
-    const currentSidebarId = await page
-      .locator(".sidebar .entry.sub.window.current")
-      .getAttribute("data-window-id");
-    expect(currentTabId).toBeTruthy();
-    expect(currentSidebarId).toBe(currentTabId);
+    // The tab strip names the window the server made active; the command below proves the input
+    // follows it.
+    expect(await page.locator(".window-tab.current").getAttribute("data-window-id")).toBeTruthy();
 
     // The new window is active and is its own pty: a fresh shell without the first one's marker.
     await runCommand(
@@ -740,10 +737,6 @@ test.skipIf(!usable)(
         budget(20_000),
       ),
     ).toBe(firstWindowId);
-    // The column followed the switch to the same window the tab names.
-    expect(await page.locator(".sidebar .entry.sub.window.current").getAttribute("data-window-id")).toBe(
-      await page.locator(".window-tab.current").getAttribute("data-window-id"),
-    );
     await runCommand(
       page,
       `echo "\${TAB_MARK:-none}" > ${join(dir, "first-tab.txt")}`,
@@ -776,8 +769,6 @@ test.skipIf(!usable)(
     // place is what stays put. The navigation column says the same thing, from one server answer.
     await page.keyboard.type("sleep 8\n");
     expect(await until(label, "tmp (sleep)", budget(30_000))).toBe("tmp (sleep)");
-    const sidebar = page.locator(`.sidebar .entry.window[data-window-id="${windowId}"] .label`);
-    expect((await sidebar.innerText()).trim()).toBe("tmp (sleep)");
     expect(await until(async () => /^tmp \(\w+\)$/.test(await label()), true, budget(30_000))).toBe(true);
     // Put the shared window back where it was found: the suite reuses this change, and the later
     // tests open windows "here", which is the change's own directory for them.
@@ -799,8 +790,6 @@ test.skipIf(!usable)(
     const windowId = await tab.getAttribute("data-window-id");
     expect(windowId).toBeTruthy();
     const defaultLabel = (await tab.locator(".label").innerText()).trim();
-    const sidebarLabel = page.locator(`.sidebar .entry.window[data-window-id="${windowId}"] .label`);
-    expect((await sidebarLabel.innerText()).trim()).toBe(defaultLabel);
 
     // Right-click the tab: the strip's own menu, drawn by the page.
     await tab.click({ button: "right" });
@@ -818,14 +807,10 @@ test.skipIf(!usable)(
     await field.fill("Build logs");
     await dialog.locator("button", { hasText: "OK" }).click();
 
-    // The tab and the navigation column name the window the same way, and the tooltip says where
-    // it is and what runs in it. The name and the tooltip are separate facts, so the name need not
+    // The tab names the window, and the tooltip says where it is and what runs in it. The name and the tooltip are separate facts, so the name need not
     // appear in the tooltip; the old `ctrl-b` chord in it was never implemented.
     expect(
       await until(async () => (await tab.locator(".label").innerText()).trim(), "Build logs", budget(10_000)),
-    ).toBe("Build logs");
-    expect(
-      await until(async () => (await sidebarLabel.innerText()).trim(), "Build logs", budget(10_000)),
     ).toBe("Build logs");
     expect(await tab.getAttribute("title")).toContain(" in ");
     expect(await tab.getAttribute("title")).not.toContain("ctrl-b");
@@ -2509,7 +2494,7 @@ test.skipIf(!usable)(
     await page.keyboard.press("Control+C");
 
     // Another change's page takes the place of this one — the pane is unmounted with it — and the
-    // window is opened again from the navigation column: the app keeps the uploads, not the pane.
+    // window is opened again by going back: the app keeps the uploads, not the pane.
     await show(first);
     expect(await until(() => redPainted(page), true, budget(15_000))).toBe(true);
     await page.evaluate(() => {
@@ -2518,7 +2503,7 @@ test.skipIf(!usable)(
     });
     await page.locator(".sidebar .entry.change", { hasText: second }).first().click();
     await until(async () => new URL(page.url()).pathname.includes(kittyReturn), false, budget(20_000));
-    await page.locator(`.sidebar .entry.window[data-window-id="${first}"]`).click();
+    await page.goBack();
     await until(
       async () => (await page.locator(".terminal-screen").getAttribute("data-session")) === first,
       true,

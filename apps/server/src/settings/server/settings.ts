@@ -218,6 +218,8 @@ export const writeSettings = (next: Settings): Effect.Effect<SettingsView, BadRe
         // Devices are managed by the device API, never by a settings-page save: a page that
         // sends the masked device list back leaves what is stored untouched.
         devices: stored.devices,
+        // The record of the built-ins copied is Corvi's own bookkeeping, never the page's.
+        builtinsCopied: stored.builtinsCopied,
       }) as ConfigFile;
     });
 

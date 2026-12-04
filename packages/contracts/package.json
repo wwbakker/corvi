@@ -15,6 +15,7 @@
     "./terminal": "./src/terminal.ts",
     "./power": "./src/power.ts",
     "./actions": "./src/actions.ts",
+    "./change-workflow": "./src/changeWorkflow.ts",
     "./subagents": "./src/subagents.ts",
     "./shelves": "./src/shelves.ts",
     "./transcripts": "./src/transcripts.ts",

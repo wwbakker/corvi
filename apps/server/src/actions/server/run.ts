@@ -6,15 +6,14 @@
  * time, so the click always runs what is on disk now. */
 import { Effect } from "effect";
 
-import { builtinActionBody, discoverActions, type ActionRoots } from "@corvi/actions/node";
-import { resolveBriefTemplate, type DiscoveredAction } from "@corvi/actions/discovery";
+import { discoverActions, type ActionRoots } from "@corvi/actions/node";
+import type { DiscoveredAction } from "@corvi/actions/discovery";
 import { deliverAction, type CandidateWindow, type DeliveryFailure } from "@corvi/actions/deliver";
 import { renderActionBody } from "@corvi/actions/render";
 import type { ActionSummaryDto, RunActionResultDto } from "@corvi/contracts/actions";
 import { BadRequestError } from "@corvi/contracts/errors";
 import type { Change } from "@corvi/changes/record";
 import { changeDir, factsFor } from "../../change/server/index.ts";
-import { settingsOf, workspaceOf } from "../../workspace/server/index.ts";
 import { fileRootsFor } from "../../capabilities/fileRoots.ts";
 import { ensureActiveHostWindow, listWindows } from "../../terminals/server/index.ts";
 import { userHarnessProfileLaunch } from "../../harnesses/server/index.ts";
@@ -66,25 +65,20 @@ export const runActionFor = (
       return yield* new BadRequestError({ message: "this change is completed: its terminal is gone" });
     }
     const discovery = yield* actionRootsFor(change).pipe(Effect.flatMap(discoverActions));
-    const found = discovery.actions.find((a) => a.key === key);
+    // A shipped action's old key (`builtin:brief`) names its id: the global copy the server made,
+    // or a more specific file of that id that shadows it.
+    const found =
+      discovery.actions.find((a) => a.key === key) ??
+      (key.startsWith("builtin:")
+        ? discovery.actions.find((a) => a.id === key.slice("builtin:".length))
+        : undefined);
     if (!found) return yield* new BadRequestError({ message: `no such action: ${key}` });
     const state = change.state ?? "Implementation";
     if (found.action.phases !== undefined && !found.action.phases.some((phase) => phase === state)) {
       return yield* new BadRequestError({ message: `"${found.action.label}" is not offered in ${state}` });
     }
 
-    // The brief's text keeps its chain: a `brief.md` that shadows the built-in wins whole, then
-    // the legacy `ideationPrompt` setting while it is set, then the shipped body.
-    const template =
-      found.id === "brief"
-        ? resolveBriefTemplate({
-            actions: discovery.actions,
-            // The settings chain, in this change's scope: the workspace's `ideationPrompt` over
-            // the global one (apps/server/src/workspace/server/workspaces.ts).
-            ideationPrompt: settingsOf(workspaceOf(change)).ideationPrompt,
-            shippedBody: builtinActionBody("brief"),
-          })
-        : found.action.body;
+    const template = found.action.body;
     const text = renderActionBody(
       template,
       factsFor(change),

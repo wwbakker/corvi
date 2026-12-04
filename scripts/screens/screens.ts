@@ -445,6 +445,9 @@ const makeFixture = async (url: string): Promise<void> => {
     title: "Screenshot every page",
     branch: `${CHANGE}-x`,
     checkouts: checkoutsOf([repo]),
+    // The built-in workflow, so the Workflow tab, the step button and the sidebar badge have
+    // something to show.
+    workflow: "feature",
   });
   await create({ id: IDEA, title: "A visual check for the whole interface", state: "Ideation" });
 

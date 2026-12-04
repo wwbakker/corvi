@@ -38,6 +38,8 @@ const TOP_LEVEL_VIEWS: ReadonlyArray<{ readonly view: View["name"]; readonly rou
   { view: "actions", route: "/actions" },
   { view: "harnesses", route: "/harnesses" },
   { view: "subagents", route: "/subagents" },
+  { view: "workflow-templates", route: "/workflow-templates" },
+  { view: "workflow-steps", route: "/workflow-steps" },
   { view: "settings", route: "/settings" },
 ];
 

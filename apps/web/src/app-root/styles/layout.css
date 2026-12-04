@@ -730,6 +730,15 @@ body.drawer-open {
   border-bottom: 1px solid var(--line);
 }
 
+/* A page header's own switch ("Show built-ins"): the box beside its words, in the row's height. */
+.page header label.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+
 /* The page header's refresh control: a small square beside the title, no taller than the heading,
    so the row keeps its height. It reads what the page shows again, and its tooltip says how old
    that is. */

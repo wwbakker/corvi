@@ -45,6 +45,7 @@ import { applyChangeColours, applyStoredTheme } from "./theme.ts";
 import { applyStoredMonoFont, loadSymbolsFont } from "./monoFont.ts";
 import { ActionsPage } from "../actions/ActionsPage.tsx";
 import { SubagentsPage } from "../subagents/SubagentsPage.tsx";
+import { WorkflowStepsPage, WorkflowTemplatesPage } from "../workflow/WorkflowFilesPages.tsx";
 import { HarnessProfilesPage } from "../harnesses/HarnessProfilesPage.tsx";
 import { LeaderProvider, useLeaderActive } from "./keyboard/leader.tsx";
 
@@ -299,8 +300,9 @@ function App(): JSX.Element {
   const change = (everything ?? []).find((c) => c.id === selected && (c.source ?? "") === selectedSource);
   const onTerminal = view.name === "change" && view.page === "terminals";
   // The plan is the tab's content and takes its frame, so its page gives up the padding the
-  // way the terminal's does — the editor is the content area, exactly.
-  const onPlan = view.name === "change" && view.page === "plan";
+  // way the terminal's does — the editor is the content area, exactly. The workflow's canvas is
+  // the same kind of frame.
+  const onPlan = view.name === "change" && (view.page === "plan" || view.page === "workflow");
   // The dashboard is the page: its content column is sized so the cards can fill what the chrome
   // leaves instead of guessing the chrome's height.
   const onDashboard = view.name === "change" && view.page === "dashboard";
@@ -614,6 +616,10 @@ function App(): JSX.Element {
           harnesses={view.name === "harnesses"}
           onSubagents={() => setView({ name: "subagents" })}
           subagents={view.name === "subagents"}
+          onWorkflowView={(name) => setView({ name })}
+          workflowView={
+            view.name === "workflow-templates" || view.name === "workflow-steps" ? view.name : undefined
+          }
           onSettings={() => setView({ name: "settings" })}
           settings={view.name === "settings"}
           update={appUpdate.status}
@@ -689,6 +695,8 @@ function App(): JSX.Element {
             {view.name === "actions" && <ActionsPage onGuard={onGuard} />}
             {view.name === "harnesses" && <HarnessProfilesPage onGuard={onGuard} />}
             {view.name === "subagents" && <SubagentsPage onGuard={onGuard} />}
+            {view.name === "workflow-templates" && <WorkflowTemplatesPage onGuard={onGuard} />}
+            {view.name === "workflow-steps" && <WorkflowStepsPage onGuard={onGuard} />}
             {view.name === "settings" && (
               <SettingsPage
                 onGuard={onGuard}

@@ -360,10 +360,11 @@ test.skipIf(!usable)(
     await typeUntilText(setup, "echo SWITCH_B_MARK", "SWITCH_B_MARK");
     await setup.close();
 
-    // The page is still on A's terminal. Click B's window in the sidebar: this is a direct
-    // terminal-page to terminal-page navigation, no reload and no intermediate page.
+    // The page is still on A's terminal. Click B's activity icon in the sidebar, which opens its
+    // window: a direct terminal-page to terminal-page navigation, no reload and no intermediate
+    // page.
     const secondGroup = page.locator(".sidebar .change-entry", { hasText: secondId });
-    const secondWindow = secondGroup.locator(".entry.sub.window").first();
+    const secondWindow = secondGroup.locator(".activity");
     await secondWindow.waitFor({ timeout: budget(20_000) });
     await secondWindow.click();
     await page.waitForURL(`**/changes/${secondId}/terminals`, { timeout: budget(20_000) });
@@ -404,10 +405,11 @@ test.skipIf(!usable)(
 
     // The same change's Plan hides the terminal pane. It must keep its socket and screen rather
     // than clear the URL and reconnect when the terminal page comes back.
+    // (Through its tab: the sidebar's entry now comes back to the terminal, where it was left.)
     const group = page.locator(".sidebar .change-entry", { hasText: id });
-    await group.locator(".entry.sub.change").click();
-    await page.waitForURL(`**/changes/${id}`, { timeout: budget(20_000) });
-    await group.locator(".entry.sub.window").first().click();
+    await page.locator(".change-tabs .tab", { hasText: "Plan" }).click();
+    await page.waitForURL(new RegExp(`/changes/${id}(/plan)?$`), { timeout: budget(20_000) });
+    await group.locator(".activity").click();
     await page.waitForURL(`**/changes/${id}/terminals`, { timeout: budget(20_000) });
     await awaitAttached(page);
     expect(

@@ -146,9 +146,10 @@ five-minute horizon with nothing to report — check in on the subagents, then a
 `--change` defaults to `CORVI_CHANGE_ID` — which the app sets in every pane of a change's
 session — and then to the nearest `change.json` at or above the working directory.
 
-`corvi change create <id> --title <title> [--branch <name>] [--workspace <id>]` makes an
-`Ideation` change, with the title required; `--workspace` picks the workspace whose changes root
-the recipe's `PLAN.md` path names. Its response prints the next steps: write the change's
+`corvi change create <id> --title <title> [--branch <name>] [--workspace <id>] [--workflow <template>]`
+makes an `Ideation` change, with the title required; `--workspace` picks the workspace whose
+changes root the recipe's `PLAN.md` path names, and `--workflow` the workflow template it starts on
+(`""` for none; without it, the `defaultWorkflow` setting's). Its response prints the next steps: write the change's
 `PLAN.md`, add repositories, then `change phase Implementation`. Every `corvi` command in that
 recipe carries
 `--change <id>`, because the creating session usually belongs to a different change. `corvi change
@@ -194,13 +195,18 @@ it where it was started.
 
 An agent running in a Corvi terminal — pi, opencode, Claude Code or agy — has the change's operations
 as tools, served by `corvi mcp`: an MCP server over stdio that the harness starts as a child
-process and that ends with it. Four tools, each with an `operation` field:
+process and that ends with it. Five tools, each with an `operation` field:
 
 - `change`: the change's record, phase and repositories.
+- `workflow`: the change's workflow — `show` once for the whole of it, `step` for the step it is
+  at, `done` (with an outcome and a note) when that step is finished, `proceed` after the user
+  says continue at a halt, and the edits (`add`, `remove`, `connect`, `halt`, …). Its description
+  tells the agent how to follow it ([workflows](changes.md#workflows)).
 - `subagent`: create, send, await, read the result, open and close; its description carries the
   delegation recipe — await the turn you sent rather than polling.
 - `action`: list the change's actions and run one.
-- `setup`: the action, subagent and harness profile files, the harnesses and the workspaces.
+- `setup`: the action, subagent and harness profile files, the workflow template and workflow step
+  files, the harnesses and the workspaces.
 
 They are the command line's operations, generated from the same table, with the same checks: a
 mistake or a refusal comes back as an error result saying what went wrong, in the tools' own

@@ -32,6 +32,14 @@ export const applicableActions = (
     return a.kind === "prompt" ? kindOf(active) === "agent" : kindOf(active) === "plain";
   });
 
+/** A more specific scope's file wins over a more general one's of the same id. */
+const SCOPE_RANK: Record<ActionSummaryDto["source"], number> = {
+  builtin: 0,
+  global: 1,
+  workspace: 2,
+  repository: 3,
+};
+
 /** The notice after a run, naming the window it went to ("Pasted into orders-api — read it and
  * send it"). Pure. */
 export const noticeFor = (label: string, result: RunActionResultDto): string => {
@@ -66,7 +74,13 @@ export function useTerminalActions({
   onRan: () => void;
   /** What the page says after a run: the window it went to, or why it could not run. */
   onNotice: (message: string | null) => void;
-}): { actions: Action[]; refresh: () => void } {
+}): {
+  actions: Action[];
+  refresh: () => void;
+  /** The action with this id, as the most specific scope has it, ready to run — none when no
+   * scope has one (the user deleted it). */
+  named: (id: string) => { label: string; run: () => void } | undefined;
+} {
   const client = useChangeClient();
   const [actions, setActions] = useState<readonly ActionSummaryDto[]>([]);
   const clear = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -128,5 +142,12 @@ export function useTerminalActions({
     { label: "terminal cheat sheet", separated: true, onSelect: onOpenCheatSheet },
   ];
 
-  return { actions: entries, refresh };
+  const named = (id: string): { label: string; run: () => void } | undefined => {
+    const found = actions
+      .filter((one) => one.key.split(":").at(-1) === id)
+      .sort((a, b) => SCOPE_RANK[b.source] - SCOPE_RANK[a.source])[0];
+    return found === undefined ? undefined : { label: found.label, run: () => run(found) };
+  };
+
+  return { actions: entries, refresh, named };
 }

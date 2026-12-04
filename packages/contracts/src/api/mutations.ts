@@ -27,6 +27,9 @@ export const CreateChangeBodySchema = Schema.Struct({
   userHarnessProfile: Schema.optional(Schema.String),
   subagentHarnessProfile: Schema.optional(Schema.String),
   plan: Schema.optional(Schema.String),
+  /** The workflow template the change starts with, by id or key; the empty string is none.
+   * Absent means the workspace's `defaultWorkflow`. */
+  workflow: Schema.optional(Schema.String),
 });
 export type CreateChangeBodyDto = typeof CreateChangeBodySchema.Type;
 

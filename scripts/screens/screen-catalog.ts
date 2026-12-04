@@ -364,6 +364,24 @@ export const SURFACES: readonly Surface[] = [
     },
   },
   {
+    // The change's workflow: the fixture attaches the built-in feature template, so the canvas
+    // shows its three steps, the pointer on the first, and the history's start.
+    name: "change-workflow",
+    route: changeRoute("workflow"),
+    ready: ".workflow-page .workflow-node.current",
+  },
+  {
+    // The workflow templates page: the scopes a template can be written to.
+    name: "workflow-templates",
+    route: "/workflow-templates",
+    ready: ".workflow-templates-page .widget",
+  },
+  {
+    name: "workflow-steps",
+    route: "/workflow-steps",
+    ready: ".workflow-steps-page .widget",
+  },
+  {
     name: "change-dashboard",
     route: changeRoute("dashboard"),
     ready: DASHBOARD_READY,

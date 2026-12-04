@@ -2,12 +2,19 @@ import { type JSX, useEffect, useState } from "react";
 import type { Harness } from "@corvi/contracts/harness-profiles";
 import { isSubagentHarness } from "@corvi/contracts/subagents";
 import { apiClient } from "../../app-root/api.ts";
-import { CheckField, DirectoryField, EnvEditor, ListEditor, MarkdownField } from "./SettingsFields.tsx";
+import {
+  CheckField,
+  DirectoryField,
+  EnvEditor,
+  Field,
+  ListEditor,
+  MarkdownField,
+} from "./SettingsFields.tsx";
 import type { SettingsScope } from "./settingsScope.ts";
 
 /**
  * The core scoped sections: where changes live, what a worktree inherits, a new idea's plan
- * template, the environment variables a scope adds, and the two window behaviours.
+ * template and default workflow, the environment variables a scope adds, and the two window behaviours.
  *
  * Each draws this scope's value over the inherited placeholder and hands the decision back
  * through `scope` — the page owns the inheritance chain and the draft.
@@ -102,6 +109,14 @@ export function IdeationSection({ scope }: { scope: SettingsScope }): JSX.Elemen
         value={scope.value("planTemplate")}
         placeholder={scope.inherited("planTemplate")}
         onChange={(planTemplate) => scope.set("planTemplate", planTemplate)}
+      />
+      <Field
+        label="Default workflow"
+        hint="The workflow template a new change starts on, by id (feature) or key (global:feature); the wizard can pick another. Empty: new changes start without a workflow."
+        value={scope.value("defaultWorkflow")}
+        placeholder={scope.inherited("defaultWorkflow") || "none"}
+        locked={scope.lock("defaultWorkflow")}
+        onChange={(defaultWorkflow) => scope.set("defaultWorkflow", defaultWorkflow)}
       />
     </div>
   );

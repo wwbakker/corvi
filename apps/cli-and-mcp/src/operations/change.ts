@@ -47,6 +47,10 @@ export const changeCreate = operation({
     workspace: Schema.optionalKey(Schema.String).annotate({
       description: "the workspace it belongs to (default: the default workspace)",
     }),
+    workflow: Schema.optionalKey(Schema.String).annotate({
+      description:
+        'the workflow template it starts with, by id or key; "" for none (default: the defaultWorkflow setting)',
+    }),
   }),
   cli: { positionals: ["id"] },
   run: async ({ client, surface }, params) => {
@@ -56,6 +60,7 @@ export const changeCreate = operation({
       state: "Ideation",
       ...(params.branch === undefined || params.branch === "" ? {} : { branch: params.branch }),
       ...(params.workspace === undefined || params.workspace === "" ? {} : { workspace: params.workspace }),
+      ...(params.workflow === undefined ? {} : { workflow: params.workflow }),
     });
     const dir = created.changeDir ?? "the change's directory";
     const id = created.change.id;
@@ -67,7 +72,14 @@ export const changeCreate = operation({
     ];
     return done(
       { ...created, next },
-      [`created ${id} (Ideation)`, "next:", ...next.map((line) => `  ${line}`)].join("\n"),
+      [
+        `created ${id} (Ideation)`,
+        ...created.provision
+          .filter((entry) => entry.integration === "workflow" && !entry.ok)
+          .map((entry) => `workflow not attached: ${entry.error ?? "unknown problem"}`),
+        "next:",
+        ...next.map((line) => `  ${line}`),
+      ].join("\n"),
     );
   },
 });
@@ -81,6 +93,10 @@ export const changeShow = operation({
   parameters: NoParameters,
   run: async (context) => {
     const change = await context.client.changes.read(inChange(context));
+    // Where its workflow stands, so an agent that never looked at the workflow tool still sees
+    // there is one to follow.
+    const workflow = (await context.client.workflow.read(inChange(context))).workflow;
+    const current = workflow?.steps.find((step) => step.id === workflow.current);
     return done(
       change,
       [
@@ -89,6 +105,13 @@ export const changeShow = operation({
         `state:   ${change.state ?? "-"}`,
         `branch:  ${change.branch}`,
         `created: ${change.createdAt}`,
+        ...(workflow === null || workflow === undefined
+          ? []
+          : [
+              workflow.active
+                ? `workflow: ${current?.label ?? workflow.current} (${workflow.current}, ${workflow.status}) — see workflow show`
+                : `workflow: off (at ${current?.label ?? workflow.current}) — the user works without it`,
+            ]),
       ].join("\n"),
     );
   },
