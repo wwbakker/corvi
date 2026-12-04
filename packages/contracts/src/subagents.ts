@@ -8,19 +8,11 @@ import { Schema } from "effect";
 
 import { Harness, HarnessProfileSource } from "./harnessProfiles.ts";
 
-/** A subagent runs one harness (the program: `pi`, `opencode` or `antigravity`); the harness
- * profile it is based on decides the environment, and the record pins both. */
+/** A subagent runs one harness (the program: `pi`, `opencode`, `claude` or `antigravity`); the
+ * harness profile it is based on decides the environment, and the record pins both. Every harness
+ * has a relay that submits an inbound message as a user turn: pi's and opencode's run inside them;
+ * for claude and antigravity the server types the message into the pane. */
 export { Harness };
-
-/** The harnesses that can run as a subagent: the ones with a relay that submits an inbound
- * message as a user turn — pi's and opencode's run inside them; for antigravity the server types
- * the message into the pane. Claude Code has none yet, so a subagent that would run it is refused
- * at creation rather than opened as a window that can never reply. */
-export const SubagentHarness = Schema.Literals(["pi", "opencode", "antigravity"]);
-export type SubagentHarness = typeof SubagentHarness.Type;
-
-/** Whether a harness can run as a subagent. */
-export const isSubagentHarness: (harness: Harness) => harness is SubagentHarness = Schema.is(SubagentHarness);
 
 /** Where the profile's file was discovered. Built-in files are shipped with Corvi; repository
  * files live in one of the change's checkouts. */
@@ -175,8 +167,8 @@ export const SubagentRecordSchema = Schema.Struct({
   harnessProfileKey: Schema.optional(Schema.String),
   /** Where the pin came from, so the card and the CLI can say why this profile runs. */
   harnessProfileFrom: Schema.optional(Schema.Literals(["profile", "change"])),
-  /** The program (`pi` | `opencode` | `antigravity`), pinned always: it decides the launch command. */
-  harness: SubagentHarness,
+  /** The program (`pi` | `opencode` | `claude` | `antigravity`), pinned always: it decides the launch command. */
+  harness: Harness,
   model: Schema.optional(Schema.String),
   effort: Schema.optional(Schema.String),
   createdBy: Schema.Literals(["orchestrator", "user"]),
@@ -231,7 +223,7 @@ export const SubagentInstanceSchema = Schema.Struct({
   currentHarnessProfileFrom: Schema.optional(Schema.Literals(["profile", "change", "default"])),
   /** For an instance without a pin whose next start would be refused: why. */
   currentHarnessProfileProblem: Schema.optional(Schema.String),
-  harness: SubagentHarness,
+  harness: Harness,
   model: Schema.optional(Schema.String),
   effort: Schema.optional(Schema.String),
   createdBy: Schema.Literals(["orchestrator", "user"]),

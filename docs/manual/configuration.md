@@ -258,8 +258,8 @@ Only pi generates an environment from a profile. opencode takes only `model` (`-
 is shown as a warning and not passed. Claude Code keeps everything from `~/.claude` — your login,
 settings, `CLAUDE.md`, skills, plugins and MCP servers — and every Corvi pane adds Corvi's own
 plugin through `CLAUDE_CODE_PLUGIN_DIRS` ([terminals](terminals.md#agent-status-and-the-reporter-protocol)).
-A `claude` profile cannot run a subagent yet: the subagent selectors show it disabled, and a
-subagent that would resolve to one is refused ([subagents](subagents.md)).
+A `claude` profile runs a subagent like any other; its messages are typed into the window
+([subagents](subagents.md)).
 
 `antigravity` takes `model` and `effort` the same way (`agy --model`, `--effort`, the same five
 levels), and every other field is a warning. agy keeps everything from `~/.gemini` — your login,

@@ -75,11 +75,10 @@ test("harness names the program; a harness profile goes in basedOnHarnessProfile
   if (Result.isFailure(wrong))
     expect(wrong.failure.reasons.join("; ")).toContain("harness: pi, opencode, claude or antigravity");
 
-  // Claude Code is a harness, but not one a subagent can run yet.
+  // Claude Code runs a subagent like any other harness.
   const claude = parseSubagentProfileFile("---\nlabel: X\nharness: claude\n---\nbody");
-  expect(Result.isFailure(claude)).toBe(true);
-  if (Result.isFailure(claude))
-    expect(claude.failure.reasons.join("; ")).toContain("claude cannot run a subagent yet");
+  expect(Result.isSuccess(claude)).toBe(true);
+  if (Result.isSuccess(claude)) expect(claude.success.harness).toBe("claude");
 });
 
 test("a profile carries the harness sections too", () => {

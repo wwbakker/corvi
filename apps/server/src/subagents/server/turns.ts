@@ -42,10 +42,10 @@ export const sendToSubagent = (
   Effect.gen(function* () {
     const instance = yield* requireInstance(change, id);
     const typed = turnsTypedIntoPane(instance.harness);
-    // A typed harness's (agy's) new message waits for the turn in flight to settle, so that turn is
-    // still the one its next reply answers — unless its window is gone, when nothing will ever
-    // settle it and the new message takes its place, as for any harness. Gone means seen gone: a
-    // host that cannot be read says nothing, and leaves the claim alone.
+    // A typed harness's (claude's, agy's) new message waits for the turn in flight to settle, so
+    // that turn is still the one its next reply answers — unless its window is gone, when nothing
+    // will ever settle it and the new message takes its place, as for any harness. Gone means seen
+    // gone: a host that cannot be read says nothing, and leaves the claim alone.
     const stale = typed
       ? yield* liveSubagents(change.id).pipe(
           Effect.map((live) => claimIsStale(instance, live.get(id))),
@@ -107,7 +107,7 @@ export const recordTurn = (
         ...(input.key === undefined ? {} : { key: input.key }),
         ...(input.pane === undefined ? {} : { pane: input.pane }),
         ...(input.inReplyTo === undefined ? {} : { inReplyTo: input.inReplyTo }),
-        // agy's hook cannot know which message its turn answered; the server delivered it, and the
+        // A typed harness's hook cannot know which message its turn answered; the server delivered it, and the
         // one in flight is it.
         ...(turnsTypedIntoPane(instance.harness) ? { inReplyToInFlight: true } : {}),
       },

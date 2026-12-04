@@ -38,7 +38,6 @@ import {
   harnessProfileScopeRootsFor,
   resolvePaneHarnessProfile,
   resolveSubagentHarnessProfile,
-  subagentHarnessOf,
   type SubagentHarnessProfileDecision,
 } from "./selection.ts";
 
@@ -201,10 +200,6 @@ export const subagentHarnessProfileLaunch = (
         `harness profile "${pinned}": ${describeHarnessProfileError(decision.failure)}`,
       );
     }
-    // An unpinned subagent re-resolves the settings default at every start, and that default may
-    // since have become a harness that cannot run a subagent.
-    const subagentHarness = subagentHarnessOf(decision.success.resolved);
-    if (Result.isFailure(subagentHarness)) return yield* badHarness(subagentHarness.failure);
     if (decision.success.note !== undefined)
       console.error(`subagent "${record.label}": ${decision.success.note}`);
     // A subagent's environment is its harness profile plus the profile's overlay, so it has its

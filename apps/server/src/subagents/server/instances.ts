@@ -16,6 +16,8 @@
  * derived after a reboot, so it is written when `next` hands a message over and cleared when the
  * reply settles.
  */
+import { createHash } from "node:crypto";
+
 import { Effect, Result, Semaphore } from "effect";
 
 import { describeHarnessProfileError } from "@corvi/agents/harness-profile-discovery";
@@ -56,7 +58,6 @@ import {
   resolveSubagentHarnessProfile,
   subagentHarnessProfileDecisions,
   subagentHarnessProfileLaunch,
-  subagentHarnessOf,
   withWarningsLine,
 } from "../../harnesses/server/index.ts";
 import { renderSubagentBody } from "./prompt.ts";
@@ -154,8 +155,8 @@ export const requireInstance = (
   );
 
 /** What each unpinned record's next start runs in, by record id: the decision a start makes,
- * including its refusal of a program that cannot be a subagent, so the page and the CLI name what
- * the start will do — or why it will not. A pinned record has no entry. */
+ * including a harness profile it cannot resolve, so the page and the CLI name what the start will
+ * do — or why it will not. A pinned record has no entry. */
 const currentHarnessProfiles = (
   change: Change,
   records: readonly SubagentRecord[],
@@ -169,10 +170,7 @@ const currentHarnessProfiles = (
         if (Result.isFailure(decision)) {
           return [record.id, { problem: describeHarnessProfileError(decision.failure) }];
         }
-        const refused = subagentHarnessOf(decision.success.resolved);
-        return Result.isFailure(refused)
-          ? [record.id, { problem: refused.failure }]
-          : [record.id, { key: decision.success.resolved.key, from: decision.success.source }];
+        return [record.id, { key: decision.success.resolved.key, from: decision.success.source }];
       }),
     );
   });
@@ -245,10 +243,22 @@ export type SubagentLauncher = (
   record: SubagentRecord,
 ) => Effect.Effect<string, BadRequestError>;
 
+/** The UUID a claude subagent's session is pinned to, which claude requires: the SHA-1 of a name
+ * made from the change and the subagent, with the version and variant bits set so it reads as a
+ * UUID (not an RFC 4122 namespace UUID), so every start of the same subagent names the same
+ * session without storing it. */
+const claudeSessionId = (changeId: string, subagentId: string): string => {
+  const hash = createHash("sha1").update(`corvi-subagent\0${changeId}\0${subagentId}`).digest();
+  hash[6] = (hash[6]! & 0x0f) | 0x50;
+  hash[8] = (hash[8]! & 0x3f) | 0x80;
+  const hex = hash.subarray(0, 16).toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+};
+
 /** The argv and working directory a subagent's host window runs: the program's session pinned to
- * the subagent id (`--session-id`/`--session`), or for agy its directory's latest conversation
- * (`--continue`), in the subagent's own directory. Pure, so the resume contract a reopen depends on
- * is testable without a session. */
+ * the subagent id (`--session-id`/`--session`; for claude a UUID made from it, `claudeSessionId`),
+ * or for agy its directory's latest conversation (`--continue`), in the subagent's own directory.
+ * Pure, so the resume contract a reopen depends on is testable without a session. */
 export const subagentLaunch = (
   changeDirPath: string,
   record: SubagentRecord,
@@ -257,7 +267,7 @@ export const subagentLaunch = (
   const cwd = instanceDir(changeDirPath, record.id);
   const launch = launchOf({
     harness: record.harness,
-    sessionId: record.id,
+    sessionId: record.harness === "claude" ? claudeSessionId(record.changeId, record.id) : record.id,
     label: record.label,
     cwd,
     ...(record.model === undefined ? {} : { model: record.model }),
@@ -267,7 +277,7 @@ export const subagentLaunch = (
   return { cwd, command: [launch.command, ...launch.args] };
 };
 
-/** The message a subagent whose turns are typed (agy) starts on: its next inbound message, claimed
+/** The message a subagent whose turns are typed (claude, agy) starts on: its next inbound message, claimed
  * as `corvi subagent next` would, for the launch to pass on its command line. A message typed into
  * a program that has only just started can be lost, so the first one is never typed. Nothing for
  * any other harness, whose relay asks for its messages itself. */
@@ -382,16 +392,12 @@ export const createSubagent = (
       return yield* new BadRequestError({ message: describeHarnessProfileError(decision.failure) });
     }
     const resolvedHarnessProfile = decision.success.resolved;
-    const subagentHarness = subagentHarnessOf(resolvedHarnessProfile);
-    if (Result.isFailure(subagentHarness)) {
-      return yield* new BadRequestError({ message: subagentHarness.failure });
-    }
-    const harness = subagentHarness.success;
-    // agy takes its effort only from the command line, so its harness profile's effort is pinned
-    // like the model; pi's reaches it through the generated environment.
+    const harness = resolvedHarnessProfile.harness;
+    // claude and agy take their effort only from the command line, so their harness profile's
+    // effort is pinned like the model; pi's reaches it through the generated environment.
     const effort =
       profile.profile.effort ??
-      (harness === "antigravity" ? resolvedHarnessProfile.fields.effort : undefined);
+      (harness === "claude" || harness === "antigravity" ? resolvedHarnessProfile.fields.effort : undefined);
     const from = input.from ?? "orchestrator";
     const dir = changeDir(change);
     return yield* withCreateLock(

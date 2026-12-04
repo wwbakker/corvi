@@ -3,7 +3,6 @@
 import { type JSX, useEffect, useState } from "react";
 import type { ChangeId } from "@corvi/contracts/changes";
 import type { HarnessProfileListResponseDto } from "@corvi/contracts/harness-profiles";
-import { isSubagentHarness } from "@corvi/contracts/subagents";
 
 import type { CorviClient } from "@corvi/client";
 import { offMark, offeredHarnessProfiles } from "./offered.ts";
@@ -44,15 +43,8 @@ export function SubagentHarnessProfileSelect({
       >
         <option value="">Default ({fallback})</option>
         {offeredHarnessProfiles(listed?.harnessProfiles ?? [], value).map((harness) => (
-          <option
-            key={harness.key}
-            value={harness.key}
-            disabled={harness.harness !== undefined && !isSubagentHarness(harness.harness)}
-          >
+          <option key={harness.key} value={harness.key}>
             {harness.label} ({harness.key}){offMark(harness)}
-            {harness.harness !== undefined && !isSubagentHarness(harness.harness)
-              ? ` — ${harness.harness} cannot run a subagent yet`
-              : ""}
           </option>
         ))}
       </select>

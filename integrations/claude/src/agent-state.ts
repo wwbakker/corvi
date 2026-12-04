@@ -273,6 +273,71 @@ export const sessionTitle = (jsonl: string): string | undefined => {
   return title === undefined || title === "" ? undefined : title;
 };
 
+/** The uuid of the last transcript entry that has one: the line a turn's end was written as, so it
+ * names that turn. Undefined when the text has none. */
+export const lastEntryUuid = (jsonl: string): string | undefined => {
+  const entries = parsedLines(jsonl);
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const uuid = entries[index]?.uuid;
+    if (typeof uuid === "string" && uuid !== "") return uuid;
+  }
+  return undefined;
+};
+
+/** A subagent's settled turn, as its pane relays it: the reply, and a key that names the turn so
+ * a relay that runs twice appends one reply. */
+export type SettledTurn = { readonly answer: string; readonly key?: string };
+
+/** The turn a `Stop` or `StopFailure` settles, for a subagent to relay (`corvi subagent turn`), or
+ * undefined when the event settles none:
+ *
+ * - a `Stop` that left background work in flight has not settled: that work wakes the session,
+ *   and the turn's own last stop is the one relayed;
+ * - a `Stop` answers with `last_assistant_message`, or the transcript's last answer when the input
+ *   has none;
+ * - a `StopFailure` answers with its error: the orchestrator is not left waiting on a turn that
+ *   will never answer. The transcript's last answer is an earlier turn's, so it is not used.
+ *
+ * The key is the event, the session and the transcript's last entry: a failed turn writes no entry
+ * of its own, so a `StopFailure` after a `Stop` has the same last entry, and only the event keeps
+ * its key from repeating the `Stop`'s (a repeated key is a replay, and the failure would never
+ * settle). `transcript` is the transcript's tail. */
+export const settledTurn = (
+  event: HookEvent,
+  input: unknown,
+  transcript: string,
+): SettledTurn | undefined => {
+  if (event !== "Stop" && event !== "StopFailure") return undefined;
+  if (event === "Stop" && backgroundTasks(input).length > 0) return undefined;
+  const given = stringField(input, "last_assistant_message");
+  const error = stringField(input, "error");
+  const answer =
+    event === "Stop"
+      ? (given ?? lastAssistantText(transcript))
+      : (given ?? `(the turn failed${error === undefined || error === "" ? "" : `: ${error}`})`);
+  const session = stringField(input, "session_id");
+  const entry = lastEntryUuid(transcript);
+  return {
+    answer,
+    ...(session === undefined || entry === undefined
+      ? {}
+      : { key: `claude-${event === "Stop" ? "stop" : "failure"}-${session}-${entry}` }),
+  };
+};
+
+/** The arguments `corvi subagent turn` takes to relay a settled turn. An empty reply still settles
+ * the turn, so the orchestrator is not left waiting. */
+export const turnArgs = (subagentId: string, turn: SettledTurn): readonly string[] => [
+  "subagent",
+  "turn",
+  "--subagent",
+  subagentId,
+  ...(turn.key === undefined ? [] : ["--idempotency-key", turn.key]),
+  "--json",
+  "--",
+  turn.answer.trim() === "" ? "(the run ended without a reply)" : turn.answer,
+];
+
 /** The arguments `corvi status` takes for a state. */
 export const statusArgs = (
   state: Pick<ReportedState, "status" | "message" | "sessionName">,

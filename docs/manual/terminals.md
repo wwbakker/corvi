@@ -172,7 +172,10 @@ The reporter lives exactly as long as its `claude` process and removes its files
 nothing stops it from outside, and a reporter's start sweeps what one that died left behind. One
 gap is known: Claude Code runs no hook when you interrupt a turn with Esc, so the window keeps
 saying working until the next turn settles. That errs on the side of **Power down when done**
-waiting longer, never on powering off mid-run.
+waiting longer, never on powering off mid-run. In a subagent's window the `Stop` hook also relays
+the settled turn's answer (`corvi subagent turn`), and waits for it, up to 15 seconds; a
+`StopFailure` relays the failure, so a failed turn settles instead of leaving its orchestrator
+waiting. An Esc interrupt relays nothing ([subagents](subagents.md)).
 
 Claude Code needs nothing installed: every Corvi pane names this checkout's plugin
 (`integrations/claude`) in `CLAUDE_CODE_PLUGIN_DIRS`, which Claude Code loads like a

@@ -73,7 +73,7 @@
           {
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/hook\" Stop",
-            "timeout": 10
+            "timeout": 30
           }
         ]
       }
@@ -84,7 +84,7 @@
           {
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/hook\" StopFailure",
-            "timeout": 10
+            "timeout": 30
           }
         ]
       }

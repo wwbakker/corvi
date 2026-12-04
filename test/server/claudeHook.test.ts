@@ -6,7 +6,8 @@ import { testTempDir, until, waitFor } from "../helpers.ts";
 
 /**
  * The Claude Code plugin's hooks and reporter, run for real under a stand-in for the Claude
- * process, with a fake `corvi` on PATH that records every `corvi status` call.
+ * process, with a fake `corvi` on PATH that records every call (`corvi status`, and a subagent's
+ * `corvi subagent turn`).
  *
  * The stand-in is not a shell (as Claude is not), and it runs every hook through a wrapper shell
  * that stays alive around it (`sh -c '…; true'` cannot replace itself), so the test proves the
@@ -51,6 +52,7 @@ const lines = async (path: string): Promise<readonly string[]> =>
 const session = async (
   name: string,
   steps: readonly Step[],
+  env: Readonly<Record<string, string>> = {},
 ): Promise<{
   readonly dir: string;
   readonly published: string;
@@ -83,6 +85,7 @@ const session = async (
       CORVI_CHANGE_ID: "PROJ-9",
       CORVI_LOG: join(dir, "corvi.log"),
       CORVI_STATUS_HEARTBEAT_MS: "0",
+      ...env,
     },
     stdout: "ignore",
     stderr: "ignore",
@@ -203,6 +206,55 @@ test("a stop that left background work running stays working until the turn it w
     "status waiting --name claude --message The suite passed.",
     "status clear",
   ]);
+});
+
+test("in a subagent's pane, each settled turn is relayed once, with its answer", async () => {
+  const transcript = join(root, "subagent-transcript.jsonl");
+  await writeFile(
+    transcript,
+    JSON.stringify({ type: "assistant", uuid: "a1", message: { content: "Old." } }),
+  );
+  const run = await session(
+    "subagent",
+    [
+      { hook: "UserPromptSubmit", input: { prompt: "review it" } },
+      {
+        hook: "Stop",
+        input: {
+          session_id: "s1",
+          transcript_path: transcript,
+          last_assistant_message: "Started the suite.",
+          background_tasks: [{ id: "b1", type: "shell", status: "running", description: "Run the suite" }],
+        },
+      },
+      {
+        hook: "Stop",
+        input: { session_id: "s1", transcript_path: transcript, last_assistant_message: "Looks good." },
+      },
+      { hook: "StopFailure", input: { session_id: "s1", transcript_path: transcript, error: "rate_limit" } },
+    ],
+    { CORVI_SUBAGENT_ID: "reviewer-1" },
+  );
+  const relayed = async (): Promise<readonly string[]> =>
+    (await lines(run.published)).filter((line) => line.startsWith("subagent "));
+  for (const index of [0, 1]) {
+    await run.step(index);
+    await publishedAfter(run.published, index + 1);
+  }
+  for (const [index, count] of [
+    [2, 1],
+    [3, 2],
+  ] as const) {
+    await run.step(index);
+    await waitFor(`relay ${count}`, async () => (await relayed()).length === count);
+  }
+  await run.exit();
+  // The stop that left work running relays nothing; the last stop and the failure each relay once.
+  expect(await relayed()).toEqual([
+    "subagent turn --subagent reviewer-1 --idempotency-key claude-stop-s1-a1 --json -- Looks good.",
+    "subagent turn --subagent reviewer-1 --idempotency-key claude-failure-s1-a1 --json -- (the turn failed: rate_limit)",
+  ]);
+  expect(await readFile(join(run.dir, "corvi.log"), "utf8").catch(() => "")).toBe("");
 });
 
 test("a stopped session that a finished task wakes is working again before any hook fires", async () => {

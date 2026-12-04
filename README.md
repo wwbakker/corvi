@@ -67,7 +67,8 @@ Each has a matching `bun run extension:uninstall:<agent>`. pi picks a changed re
 `/reload` or a new session; opencode takes a restart, agy a new session. agy's plugin also carries
 Corvi's tools and relays a subagent's turns. Claude Code needs no install: every Corvi
 pane names the bundled plugin (`integrations/claude`) in `CLAUDE_CODE_PLUGIN_DIRS`, so any `claude`
-started in a Corvi terminal reports, and one started elsewhere is untouched.
+started in a Corvi terminal reports (and relays a subagent's turns), and one started elsewhere is
+untouched.
 [The terminals manual](docs/manual/terminals.md) documents the protocol the reporters speak.
 
 ## Documentation

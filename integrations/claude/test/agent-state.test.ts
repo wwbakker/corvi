@@ -9,10 +9,12 @@ import {
   numbered,
   resumedAfterPrompt,
   sessionTitle,
+  settledTurn,
   shouldPublish,
   startsTurn,
   stateAfter,
   statusArgs,
+  turnArgs,
   type ReportedState,
   type StateChange,
 } from "../src/agent-state.ts";
@@ -223,4 +225,58 @@ test("the first sentence is one line, and a long one is cut and marked", () => {
   expect(firstSentence("  Hello\n there. Rest.")).toBe("Hello there.");
   expect(firstSentence("x".repeat(300))).toHaveLength(180);
   expect(firstSentence("x".repeat(300)).endsWith("…")).toBe(true);
+});
+
+test("a subagent's stop settles its turn with the answer, keyed by the session and the last entry", () => {
+  const transcript = [
+    JSON.stringify({ type: "user", uuid: "u1", message: { content: "go" } }),
+    JSON.stringify({
+      type: "assistant",
+      uuid: "a1",
+      message: { content: [{ type: "text", text: "From the file." }] },
+    }),
+    JSON.stringify({ type: "system", uuid: "s1" }),
+  ].join("\n");
+  const input = { session_id: "abc", last_assistant_message: "Done." };
+  expect(settledTurn("Stop", input, transcript)).toEqual({ answer: "Done.", key: "claude-stop-abc-s1" });
+  // Without the answer in the input, the transcript's last answer.
+  expect(settledTurn("Stop", { session_id: "abc" }, transcript)?.answer).toBe("From the file.");
+  // No key without a session or an entry to name the turn.
+  expect(settledTurn("Stop", { last_assistant_message: "Done." }, transcript)).toEqual({ answer: "Done." });
+  expect(settledTurn("Stop", input, "")).toEqual({ answer: "Done." });
+});
+
+test("a stop that left background work has not settled, and only stops settle a turn", () => {
+  const busy = {
+    session_id: "abc",
+    last_assistant_message: "Started.",
+    background_tasks: [{ type: "shell" }],
+  };
+  expect(settledTurn("Stop", busy, "")).toBeUndefined();
+  expect(settledTurn("Notification", { session_id: "abc" }, "")).toBeUndefined();
+  expect(settledTurn("SessionEnd", { session_id: "abc" }, "")).toBeUndefined();
+});
+
+test("a failed turn settles with its error, never an earlier turn's answer", () => {
+  const earlier = JSON.stringify({ type: "assistant", uuid: "a1", message: { content: "Old answer." } });
+  expect(settledTurn("StopFailure", { session_id: "abc", error: "rate_limit" }, earlier)).toEqual({
+    answer: "(the turn failed: rate_limit)",
+    key: "claude-failure-abc-a1",
+  });
+  expect(settledTurn("StopFailure", {}, "")).toEqual({ answer: "(the turn failed)" });
+});
+
+test("corvi subagent turn is called with the key, and an empty reply still settles", () => {
+  expect(turnArgs("rev-1", { answer: "--help me", key: "k" })).toEqual([
+    "subagent",
+    "turn",
+    "--subagent",
+    "rev-1",
+    "--idempotency-key",
+    "k",
+    "--json",
+    "--",
+    "--help me",
+  ]);
+  expect(turnArgs("rev-1", { answer: "  " }).at(-1)).toBe("(the run ended without a reply)");
 });
