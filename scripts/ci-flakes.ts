@@ -113,6 +113,8 @@ const group = (
 export interface RunEvents {
   readonly run: RunInfo;
   readonly events: readonly LogEvent[];
+  /** Events from earlier failed workflow attempts (`1..run.attempt - 1`), when a run was re-run. */
+  readonly priorEvents?: readonly LogEvent[];
 }
 
 export const summarize = (runEvents: readonly RunEvents[]): FlakeReport => {
@@ -122,14 +124,19 @@ export const summarize = (runEvents: readonly RunEvents[]): FlakeReport => {
       .map((event) => ({ event, runId: run.id })),
   );
   // A test with a passing attempt in the same run recovered, even if the log also names the
-  // attempt that failed; only a test with no pass at all is a final failure.
-  const failed = runEvents.flatMap(({ run, events }) => {
+  // attempt that failed; only a test with no pass at all is a final failure. Failures from
+  // earlier workflow attempts (before a manual re-run turned the run green) are always failures.
+  const failed = runEvents.flatMap(({ run, events, priorEvents }) => {
     const passed = new Set(
       events.filter((event) => event.outcome === "pass").map((event) => `${event.file}\u0000${event.name}`),
     );
-    return events
+    const currentFailed = events
       .filter((event) => event.outcome === "fail" && !passed.has(`${event.file}\u0000${event.name}`))
       .map((event) => ({ event, runId: run.id }));
+    const earlierFailed = (priorEvents ?? [])
+      .filter((event) => event.outcome === "fail")
+      .map((event) => ({ event, runId: run.id }));
+    return [...currentFailed, ...earlierFailed];
   });
   return {
     runs: runEvents.map(({ run }) => run),
@@ -190,13 +197,26 @@ const listRuns = (limit: number): readonly RunInfo[] => {
   }));
 };
 
-const runLog = (id: number): string => {
-  // A run that is still going has no log to read yet; that is not an error.
-  const result = spawnSync("gh", ["run", "view", String(id), "--log"], {
+const runLog = (id: number, attempt?: number): string => {
+  // A run that is still going has no log to read yet; that is not an error. Earlier attempts only
+  // need `--log-failed` since we are attributing the failures that forced a manual re-run.
+  const args =
+    attempt === undefined
+      ? ["run", "view", String(id), "--log"]
+      : ["run", "view", String(id), "--attempt", String(attempt), "--log-failed"];
+  const result = spawnSync("gh", args, {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });
   return result.status === 0 ? result.stdout : "";
+};
+
+const priorRunEvents = (run: RunInfo): readonly LogEvent[] => {
+  const events: LogEvent[] = [];
+  for (let attempt = 1; attempt < run.attempt; attempt++) {
+    events.push(...parseTestLog(runLog(run.id, attempt)));
+  }
+  return events;
 };
 
 const printFlakes = (label: string, flakes: readonly TestFlake[]): void => {
@@ -233,7 +253,11 @@ const main = (): number => {
     console.log("no CI runs found");
     return 0;
   }
-  const runEvents = runs.map((run) => ({ run, events: parseTestLog(runLog(run.id)) }));
+  const runEvents = runs.map((run) => ({
+    run,
+    events: parseTestLog(runLog(run.id)),
+    priorEvents: run.attempt > 1 ? priorRunEvents(run) : [],
+  }));
   const report = summarize(runEvents);
 
   console.log(

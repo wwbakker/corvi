@@ -323,9 +323,23 @@ export const bridgeUpgrade = async (
   const upstream = new WebSocket(url, {
     headers: target.token === undefined ? {} : { authorization: `Bearer ${target.token}` },
   });
-  // A failed or terminated handshake must never be an unhandled EventEmitter error: the promise
-  // below observes it, and a later one after a successful open is the bridge's to see.
-  upstream.on("error", () => undefined);
+  const bridge: GatewayBridge = { upstream, pending: [], pendingBytes: 0, closed: false };
+  // Attach the message/close/error listeners *before* awaiting `open`: a remote that sends its
+  // first frame immediately on connect (such as a terminal's initial `reset` frame) can deliver
+  // that frame in the same TCP read as the 101 response, emitting `message` before the `await`
+  // microtask below resumes. Buffering into `bridge.pending` here guarantees it is never dropped,
+  // and the error listener also prevents an unhandled EventEmitter error during the handshake.
+  upstream.on("message", (data: RawData, isBinary: boolean) => {
+    toLocal(bridge, frameOf(data, isBinary));
+  });
+  upstream.on("close", () => {
+    bridge.closed = true;
+    bridge.local?.close();
+  });
+  upstream.on("error", () => {
+    bridge.closed = true;
+    bridge.local?.close();
+  });
   const opened = await new Promise<"open" | number | "timeout" | "cancelled">((resolve) => {
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -362,21 +376,6 @@ export const bridgeUpgrade = async (
       observation: status === 401 || status === 403 ? "authentication" : "unreachable",
     };
   }
-
-  const bridge: GatewayBridge = { upstream, pending: [], pendingBytes: 0, closed: false };
-  // The listeners are attached before the local upgrade, so a frame the remote sent on connect
-  // is buffered rather than lost.
-  upstream.on("message", (data: RawData, isBinary: boolean) => {
-    toLocal(bridge, frameOf(data, isBinary));
-  });
-  upstream.on("close", () => {
-    bridge.closed = true;
-    bridge.local?.close();
-  });
-  upstream.on("error", () => {
-    bridge.closed = true;
-    bridge.local?.close();
-  });
 
   if (
     srv.upgrade(req, {

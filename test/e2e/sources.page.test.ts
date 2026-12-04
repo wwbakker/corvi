@@ -468,6 +468,10 @@ test.skipIf(!usable)(
         // So does the deploy POST from the Azure DevOps page.
         await page.getByRole("button", { name: "Azure DevOps" }).click();
         await page.getByText("remote-svc").waitFor();
+        // Wait for the row's deployment cells to arrive before clicking Deploy…: while the row is
+        // still loading, "Promote to production" is absent and pops in to the left of Deploy… once
+        // the cells load, shifting the button under the pointer.
+        await page.getByText("20260101.1").waitFor();
         await page.getByRole("button", { name: "Deploy…" }).click();
         await page.getByRole("button", { name: /^Deploy 20260101\.1 to acceptance$/ }).click();
         await until(async () => remoteDeploys.includes("client"), true, 10_000);
