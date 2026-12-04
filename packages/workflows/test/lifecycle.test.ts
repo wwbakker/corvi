@@ -141,6 +141,7 @@ const layerFor = (state: Script): Layer.Layer<ChangeLifecycle> =>
         }),
         Layer.succeed(Repositories, {
           inspectCheckout: () => Effect.succeed(state.checkout ?? { _tag: "Missing" as const }),
+          listWorktrees: () => Effect.succeed([]),
           assessRemoval: (input) => {
             state.assessedBranches.push(input.branch);
             const assessed = typeof state.removal === "function" ? state.removal() : state.removal;

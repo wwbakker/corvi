@@ -10,6 +10,7 @@ import {
   CheckoutError,
   NotARepository,
   Repositories,
+  parseWorktreeList,
   type BranchCleanup,
   layer as repositoriesLayer,
 } from "../src/repositories.ts";
@@ -646,3 +647,37 @@ test(
     ),
   TEST_TIMEOUT_MS,
 );
+
+test("parseWorktreeList parses main, linked, detached, bare, prunable, and missing trailing newline", () => {
+  const porcelain = [
+    "worktree /repo/main",
+    "HEAD 1111111",
+    "branch refs/heads/main",
+    "",
+    "worktree /repo/wt-detached",
+    "HEAD 2222222",
+    "detached",
+    "",
+    "worktree /repo/wt-bare",
+    "bare",
+    "",
+    "worktree /repo/wt-prunable",
+    "HEAD 3333333",
+    "branch refs/heads/stale",
+    "prunable gitdir file points to non-existent location",
+  ].join("\n");
+
+  expect(parseWorktreeList(porcelain)).toEqual([
+    { path: "/repo/main", head: "1111111", branch: "main", main: true, bare: false, prunable: false },
+    { path: "/repo/wt-detached", head: "2222222", main: false, bare: false, prunable: false },
+    { path: "/repo/wt-bare", main: false, bare: true, prunable: false },
+    {
+      path: "/repo/wt-prunable",
+      head: "3333333",
+      branch: "stale",
+      main: false,
+      bare: false,
+      prunable: true,
+    },
+  ]);
+});

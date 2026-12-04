@@ -8,10 +8,11 @@
 import { BrowserWindow, Menu, Notification, app, ipcMain, nativeTheme, session, shell } from "electron";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import { TRAFFIC_LIGHTS } from "@corvi/web/chrome";
 import type { HostNotice } from "@corvi/web/host";
-import { ID, PRODUCT, env } from "@corvi/configuration/node";
+import { ID, PRODUCT, dataDir, env } from "@corvi/configuration/node";
 import { isOursUrl, opensExternally } from "./links.ts";
 import { buildMenu, menuFor } from "./menu.ts";
 import { answers, createOwnedServer, logPath, pickFreePort } from "./server-launch.ts";
@@ -222,6 +223,17 @@ const run = async (): Promise<void> => {
   });
 
   ipcMain.on(`${ID}:restart`, () => {
+    if (isLinux && resolve(app.getAppPath()) === resolve(join(dataDir(), "app"))) {
+      // Clear any CORVI_APP_ROOT exported by an older launcher so the restarted app picks up
+      // the newly installed checkout (and its Electron binary via the reinstalled launcher).
+      delete process.env[env("APP_ROOT")];
+      const launcher = join(homedir(), ".local", "bin", ID);
+      if (existsSync(launcher)) {
+        app.relaunch({ execPath: launcher, args: ["start"] });
+        app.quit();
+        return;
+      }
+    }
     app.relaunch();
     app.quit();
   });

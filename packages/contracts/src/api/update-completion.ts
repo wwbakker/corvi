@@ -13,6 +13,28 @@ export const IncomingCommitSchema = Schema.Struct({
 });
 export type IncomingCommitDto = typeof IncomingCommitSchema.Type;
 
+/** One worktree of the Corvi repository that the installed app can switch to or reinstall from. */
+export const AppWorktreeSchema = Schema.Struct({
+  path: Schema.String,
+  /** The local branch checked out in this worktree; absent for a detached HEAD. */
+  branch: Schema.optional(Schema.String),
+  /** Short or full HEAD commit sha when known. */
+  head: Schema.optional(Schema.String),
+  /** True for the repository's main checkout (the first worktree git reports). */
+  main: Schema.Boolean,
+  /** True for the worktree the running app is currently serving from. */
+  current: Schema.Boolean,
+});
+export type AppWorktreeDto = typeof AppWorktreeSchema.Type;
+
+/** Request body for `POST /api/app/update/install`: install the app from a chosen worktree. */
+export const InstallWorktreeRequestSchema = Schema.Struct({
+  path: Schema.String,
+  /** Whether to also repoint already-installed global agent extensions to this worktree. */
+  extensions: Schema.optional(Schema.Boolean),
+});
+export type InstallWorktreeRequestDto = typeof InstallWorktreeRequestSchema.Type;
+
 /** What the app knows about updating itself: whether it can, what is new, why taking the update
  * is refused right now, and where a running or stopped update got to. */
 export const AppUpdateStatusSchema = Schema.Struct({
@@ -34,6 +56,15 @@ export const AppUpdateStatusSchema = Schema.Struct({
   /** An update finished in this running app: the new code lands when the app restarts. False
    * again after the restart, however old the journal it finished is. */
   restartPending: Schema.Boolean,
+  /** Worktrees of the Corvi repository available to install from (present when running as the
+   * installed app from a git checkout with git and bun on PATH). */
+  worktrees: Schema.optional(Schema.mutable(Schema.Array(AppWorktreeSchema))),
+  /** Global agent extensions currently installed as Corvi symlinks (e.g. `opencode`, `antigravity`). */
+  installedExtensions: Schema.optional(Schema.mutable(Schema.Array(Schema.String))),
+  /** When the current or last journaled run was a worktree install, which worktree it targeted. */
+  installingWorktree: Schema.optional(Schema.String),
+  /** When the current or last journaled run was a worktree install, whether it included extensions. */
+  installingExtensions: Schema.optional(Schema.Boolean),
 });
 export type AppUpdateStatusDto = typeof AppUpdateStatusSchema.Type;
 

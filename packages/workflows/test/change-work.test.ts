@@ -132,6 +132,7 @@ const layerFor = (state: Script): Layer.Layer<ChangeWork> =>
             );
           },
           assessRemoval: () => Effect.succeed({ _tag: "Safe" as const }),
+          listWorktrees: () => Effect.succeed([]),
           removeBranchIfIntegrated: () => Effect.succeed("deleted" as const),
           // The update-only facts are not this workflow's subject: called by mistake, they fail
           // visibly rather than answering an empty success.

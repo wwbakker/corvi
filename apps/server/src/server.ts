@@ -47,6 +47,7 @@ import { watchWaitingSubagents } from "./subagents/server/typed.ts";
 import { terminalsRoutes } from "./terminals/routes.ts";
 import { workspaceRoutes } from "./workspace/routes.ts";
 import { appUpdateRoutes } from "./app-update/routes.ts";
+import { defaultExtensionDirs } from "./app-update/extensions.ts";
 import { closeInterruptedUpdate, updateChecksLoop, type AppUpdateOptions } from "./app-update/update.ts";
 import { terminalSockets, type TerminalSocket } from "./terminals/server/terminal-socket.ts";
 import { closeAttachments, flushScreens } from "./terminals/server/session.ts";
@@ -102,6 +103,7 @@ const appBundle = process.env[env("APP_BUNDLE")]?.trim();
 const appUpdate: AppUpdateOptions = {
   root: resolve("."),
   app: process.env[env("APP_KIND")] === "app",
+  extensionDirs: defaultExtensionDirs(),
   // The window says where the app it serves is installed, so the update can replace that bundle
   // in place rather than quit the app it is running in (apps/server/src/app-update/update.ts).
   ...(appBundle ? { bundle: appBundle } : {}),

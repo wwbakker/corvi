@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { mkdir, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
 
@@ -12,6 +12,7 @@ import {
   commitUrl,
   comparePage,
   startUpdate,
+  startWorktreeInstall,
   updateStatus,
   webBase,
   type AppUpdateOptions,
@@ -366,4 +367,179 @@ test("an interrupted run is closed at startup and says so", async () => {
   expect(record?.steps[1]?.detail).toBe("the update was interrupted");
   expect(record?.error).toBe("the update was interrupted");
   expect(record?.finishedAt).toBeDefined();
+});
+
+test("worktrees are listed on both main and linked worktrees, even when off the default branch", async () => {
+  await clearJournal();
+  const f = await fixture("worktrees-list");
+  const linked = join(f.tmp, "wt-feature");
+  await git(["worktree", "add", "-q", "-b", "feature-x", linked], f.app);
+
+  // From main checkout: eligible for auto-update and both worktrees listed.
+  const fromMain = await run(fakeShell(), updateStatus(options(f)));
+  expect(fromMain.eligible).toBe(true);
+  expect(fromMain.worktrees?.length).toBe(2);
+  expect(fromMain.worktrees?.[0]).toMatchObject({ branch: "main", main: true, current: true });
+  expect(fromMain.worktrees?.[1]).toMatchObject({ branch: "feature-x", main: false, current: false });
+
+  // From linked worktree: not eligible for auto-update, but worktrees are still listed so the user
+  // can switch back to main or another worktree.
+  const fromLinked = await run(fakeShell(), updateStatus({ root: linked, app: true }));
+  expect(fromLinked.eligible).toBe(false);
+  expect(fromLinked.reason).toBe("not on the main branch");
+  expect(fromLinked.worktrees?.length).toBe(2);
+  expect(fromLinked.worktrees?.[0]).toMatchObject({ branch: "main", main: true, current: false });
+  expect(fromLinked.worktrees?.[1]).toMatchObject({ branch: "feature-x", main: false, current: true });
+});
+
+test("install from another worktree runs bun install and app:install there, without git pull", async () => {
+  await clearJournal();
+  const f = await fixture("worktree-install");
+  const linked = join(f.tmp, "wt-feature");
+  await git(["worktree", "add", "-q", "-b", "feature-y", linked], f.app);
+
+  const shell = fakeShell();
+  const opened = await run(shell, startWorktreeInstall(options(f), { path: linked, extensions: false }));
+  expect(opened.progress?.steps.map((s) => [s.id, s.state])).toEqual([
+    ["install", "waiting"],
+    ["reinstall", "waiting"],
+  ]);
+  const record = await settled();
+  expect(record.steps.map((s) => [s.id, s.state])).toEqual([
+    ["install", "done"],
+    ["reinstall", "done"],
+  ]);
+  expect(record.error).toBeUndefined();
+  expect(shell.calls.map((c) => c.cmd)).toEqual([
+    ["bun", "install"],
+    ["bun", "run", "app:install"],
+  ]);
+  expect(shell.calls.every((c) => c.cwd?.endsWith("wt-feature"))).toBe(true);
+  const status = await run(fakeShell(), updateStatus(options(f)));
+  expect(status.restartPending).toBe(true);
+  expect(status.installingWorktree).toBeDefined();
+});
+
+test("worktree install optionally repoints already-installed global extensions", async () => {
+  await clearJournal();
+  const f = await fixture("worktree-ext");
+  const linked = join(f.tmp, "wt-ext");
+  await git(["worktree", "add", "-q", "-b", "feature-ext", linked], f.app);
+
+  const opencodeDir = join(f.tmp, "opencode-plugins");
+  const antigravityDir = join(f.tmp, "agy-plugins");
+  const agyTarget = join(f.app, "integrations/antigravity/plugin");
+  await mkdir(opencodeDir, { recursive: true });
+  await mkdir(antigravityDir, { recursive: true });
+  await mkdir(agyTarget, { recursive: true });
+  await symlink(join(f.app, "integrations/opencode/src/index.ts"), join(opencodeDir, "corvi.ts"));
+  await symlink(agyTarget, join(antigravityDir, "corvi"));
+
+  const opts: AppUpdateOptions = {
+    ...options(f),
+    extensionDirs: { opencode: opencodeDir, antigravity: antigravityDir },
+  };
+  const status = await run(fakeShell(), updateStatus(opts));
+  expect(status.installedExtensions).toEqual(["opencode", "antigravity"]);
+
+  const shell = fakeShell();
+  await run(shell, startWorktreeInstall(opts, { path: linked, extensions: true }));
+  const record = await settled();
+  expect(record.steps.map((s) => [s.id, s.state])).toEqual([
+    ["install", "done"],
+    ["reinstall", "done"],
+    ["extensions", "done"],
+  ]);
+  expect(shell.calls.map((c) => c.cmd)).toEqual([
+    ["bun", "install"],
+    ["bun", "run", "app:install"],
+    ["bun", "scripts/extension.ts", "install:opencode"],
+    ["bun", "scripts/extension.ts", "install:antigravity"],
+  ]);
+});
+
+test("worktree install with bundle replaces that bundle in place (macOS)", async () => {
+  await clearJournal();
+  const f = await fixture("worktree-bundle");
+  const linked = join(f.tmp, "wt-mac");
+  await git(["worktree", "add", "-q", "-b", "feature-mac", linked], f.app);
+
+  const shell = fakeShell();
+  const bundle = "/tmp/Corvi Sandbox.app";
+  await run(shell, startWorktreeInstall({ ...options(f), bundle }, { path: linked, extensions: false }));
+  const record = await settled();
+  expect(record.steps.map((s) => s.state)).toEqual(["done", "done"]);
+  expect(shell.calls.map((c) => c.cmd)).toEqual([
+    ["bun", "install"],
+    ["bun", "apps/desktop/src/install.ts", "install", "--in-place", bundle],
+  ]);
+});
+
+test("Update now after a failed worktree install starts fresh instead of reusing worktree steps", async () => {
+  await clearJournal();
+  const f = await fixture("worktree-then-update");
+  await advance(f, "second");
+
+  const failing = fakeShell((cmd) =>
+    cmd.join(" ") === "bun run app:install" ? { code: 1, stderr: "wt fail" } : undefined,
+  );
+  await run(failing, startWorktreeInstall(options(f), { path: f.app, extensions: false }));
+  const failed = await settled();
+  expect(failed.error).toContain("wt fail");
+
+  // Starting a normal upstream update does not reuse the failed worktree journal's steps.
+  const shell = fakeShell();
+  const start = await run(shell, startUpdate(options(f)));
+  expect(start._tag).toBe("Started");
+  expect(start.status.progress?.steps.map((s) => [s.id, s.state])).toEqual([
+    ["pull", "waiting"],
+    ["install", "waiting"],
+    ["reinstall", "waiting"],
+  ]);
+  const record = await settled();
+  expect(record.steps.map((s) => [s.id, s.state])).toEqual([
+    ["pull", "done"],
+    ["install", "done"],
+    ["reinstall", "done"],
+  ]);
+  expect(shell.calls.map((c) => c.cmd)).toEqual([
+    ["bun", "install"],
+    ["bun", "run", "app:install"],
+  ]);
+});
+
+test("worktree install refuses paths outside the repository and resumes failed steps on retry", async () => {
+  await clearJournal();
+  const f = await fixture("worktree-guard");
+  const outside = join(f.tmp, "not-a-worktree");
+  await mkdir(outside, { recursive: true });
+
+  const refused = await run(
+    fakeShell(),
+    Effect.result(startWorktreeInstall(options(f), { path: outside, extensions: false })),
+  );
+  expect(refused._tag).toBe("Failure");
+  if (refused._tag === "Failure") {
+    expect(refused.failure._tag).toBe("UpdateRefused");
+  }
+
+  // Reinstalling the current worktree is allowed and resumes from the failed step on retry.
+  const failing = fakeShell((cmd) =>
+    cmd.join(" ") === "bun run app:install" ? { code: 1, stderr: "pack boom" } : undefined,
+  );
+  await run(failing, startWorktreeInstall(options(f), { path: f.app, extensions: false }));
+  let record = await settled();
+  expect(record.steps.map((s) => [s.id, s.state])).toEqual([
+    ["install", "done"],
+    ["reinstall", "failed"],
+  ]);
+
+  const retryShell = fakeShell();
+  await run(retryShell, startWorktreeInstall(options(f), { path: f.app, extensions: false }));
+  record = await settled();
+  expect(record.steps.map((s) => [s.id, s.state])).toEqual([
+    ["install", "done"],
+    ["reinstall", "done"],
+  ]);
+  expect(retryShell.calls.map((c) => c.cmd)).toEqual([["bun", "run", "app:install"]]);
 });

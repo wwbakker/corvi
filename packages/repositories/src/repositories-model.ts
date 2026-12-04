@@ -14,8 +14,22 @@ export type CheckoutInspection =
   | { readonly _tag: "Present"; readonly branch?: string; readonly head?: string };
 
 /** Branch-resolution, incoming-commit and changed-path facts owned by the Git adapter. */
-export type { IncomingCommit, ExistingBranch, ChangedPath, PathChange, StatusEntry } from "./git.ts";
-export { parseWorktrees, parseStatus, type ParsedWorktree, type ParsedStatus } from "./porcelain.ts";
+export type {
+  IncomingCommit,
+  ExistingBranch,
+  ChangedPath,
+  PathChange,
+  StatusEntry,
+  WorktreeInfo,
+} from "./git.ts";
+export {
+  parseWorktrees,
+  parseWorktreeList,
+  parseStatus,
+  type ParsedWorktree,
+  type WorktreeRecord,
+  type ParsedStatus,
+} from "./porcelain.ts";
 
 /** A checkout's uncommitted work, path by path in git's own vocabulary, and how it stands
  * against its upstream: `ahead` is absent when there is none, which is not "0 ahead". */
@@ -121,6 +135,10 @@ export class CheckoutError extends Schema.TaggedError<CheckoutError>()("Checkout
 
 export interface Interface {
   readonly inspectCheckout: (directory: AbsolutePath) => Effect.Effect<CheckoutInspection, CheckoutError>;
+  /** Every worktree attached to the repository, main checkout first. */
+  readonly listWorktrees: (
+    directory: AbsolutePath,
+  ) => Effect.Effect<readonly Git.WorktreeInfo[], NotARepository | CheckoutError>;
   /** Fetches the remote, so the upstream facts read after it are current. */
   readonly fetchRemote: (
     directory: AbsolutePath,

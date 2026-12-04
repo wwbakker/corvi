@@ -202,10 +202,11 @@ esac
 mkdir -p "$LOG_DIR"
 
 # The window is the app: it picks its own fresh port, starts the server on it
-# and stops it again when it closes. It is told where the code lives through
-# the environment, which a desktop entry alone would not give it.
+# and stops it again when it closes. The installed checkout lives in $APP/package.json
+# (corviRoot), so normal launches do not pin CORVI_APP_ROOT in the environment — that way
+# switching worktrees and restarting reads the newly installed root. An explicit
+# CORVI_APP_ROOT set by the caller still passes through.
 if [ -x "$ELECTRON" ] && [ -f "$APP/main.cjs" ]; then
-    export CORVI_APP_ROOT="$ROOT"
     exec "$ELECTRON" "$APP"
 fi
 

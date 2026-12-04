@@ -35,6 +35,7 @@ export type AppUpdateView = {
   readonly dismissNotice: () => void;
   readonly check: () => void;
   readonly start: () => void;
+  readonly installWorktree: (path: string, extensions: boolean) => void;
   /** Restart the app to finish an update. Absent in a real browser: there is no host to ask. */
   readonly restart: () => void;
   readonly canRestart: boolean;
@@ -118,6 +119,22 @@ export function useAppUpdate(): AppUpdateView {
       .finally(() => setStarting(false));
   }, [load]);
 
+  const installWorktree = useCallback(
+    (path: string, extensions: boolean): void => {
+      setStarting(true);
+      setError(null);
+      apiClient.update
+        .installWorktree({ path, extensions })
+        .then(setStatus)
+        .catch((cause: unknown) => {
+          setError(cause instanceof Error ? cause.message : String(cause));
+          load();
+        })
+        .finally(() => setStarting(false));
+    },
+    [load],
+  );
+
   return {
     status,
     dialog,
@@ -130,6 +147,7 @@ export function useAppUpdate(): AppUpdateView {
     dismissNotice: () => answered(notified),
     check,
     start,
+    installWorktree,
     restart: () => hostOf()?.restart(),
     canRestart: hostOf() !== undefined,
   };

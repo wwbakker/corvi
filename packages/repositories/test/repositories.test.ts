@@ -96,6 +96,7 @@ const layerFor = (script: GitScript): Layer.Layer<Repositories> =>
           switchToBranch: script.switchToBranch ?? (() => Effect.void),
         },
         worktree: {
+          list: () => Effect.succeed([]),
           add: script.addWorktree ?? (() => Effect.succeed(repository)),
           remove: script.remove ?? (() => Effect.void),
           discardChanges:

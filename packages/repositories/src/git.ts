@@ -105,6 +105,15 @@ export type IncomingCommit = {
   readonly subject: string;
 };
 
+export type WorktreeInfo = {
+  readonly path: AbsolutePath;
+  readonly branch?: string;
+  readonly head?: string;
+  readonly main: boolean;
+  readonly bare: boolean;
+  readonly prunable: boolean;
+};
+
 export interface Interface {
   readonly repo: {
     readonly discover: (directory: AbsolutePath) => Effect.Effect<Repository | undefined, OperationError>;
@@ -247,6 +256,8 @@ export interface Interface {
     ) => Effect.Effect<void, OperationError>;
   };
   readonly worktree: {
+    /** Every worktree attached to the repository (`git worktree list --porcelain`), main checkout first. */
+    readonly list: (repository: Repository) => Effect.Effect<readonly WorktreeInfo[], OperationError>;
     readonly remove: (input: {
       readonly repository: Repository;
       readonly directory: AbsolutePath;
