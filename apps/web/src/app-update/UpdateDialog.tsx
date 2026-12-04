@@ -1,14 +1,22 @@
-import { type JSX, useEffect, useRef } from "react";
+import { type JSX, useEffect, useRef, useState } from "react";
 
 import { StepPlan } from "../app-root/ui/StepPlan.tsx";
-import type { AppUpdateStatus } from "./model.ts";
+import type { AppUpdateStatus, AppWorktree } from "./model.ts";
+
+const worktreeLabel = (wt: AppWorktree): string => {
+  const name = wt.branch ?? (wt.head ? `detached (${wt.head.slice(0, 7)})` : "detached HEAD");
+  const tags: string[] = [];
+  if (wt.main) tags.push("main checkout");
+  if (wt.current) tags.push("current");
+  return tags.length > 0 ? `${name} (${tags.join(", ")})` : name;
+};
 
 /**
- * The update dialog: what is new, and the one button that takes it — or the reason in its place
- * (apps/web/src/app-update/update.ts decides which). While an update runs it shows the same step
- * plan a completion does, read from the journal, so a reload or a dialog reopened later lands on
- * the same truth; when one finishes, "Restart now" is the last thing it offers, because the
- * running app is the old code until then.
+ * The update dialog: what is new, the button that takes it — or the reason in its place — and a
+ * worktree switcher so the installed app can be rebuilt and installed from any worktree or the
+ * main checkout. While an update or install runs it shows the shared step plan read from the
+ * journal, so a reload or a dialog reopened later lands on the same truth; when one finishes,
+ * "Restart now" is the last thing it offers, because the running app is the old code until then.
  */
 export function UpdateDialog({
   status,
@@ -19,10 +27,11 @@ export function UpdateDialog({
   onClose,
   onCheck,
   onStart,
+  onInstallWorktree,
   onRestart,
 }: {
   status: AppUpdateStatus | null;
-  /** The update is running: no answer can be taken while it decides. */
+  /** The update or install is running: no answer can be taken while it decides. */
   busy: boolean;
   checking: boolean;
   /** The last action's own failure, when it never reached the journal. */
@@ -31,6 +40,7 @@ export function UpdateDialog({
   onClose: () => void;
   onCheck: () => void;
   onStart: () => void;
+  onInstallWorktree: (path: string, extensions: boolean) => void;
   onRestart: () => void;
 }): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
@@ -40,6 +50,24 @@ export function UpdateDialog({
     if (dialog && !dialog.open) dialog.showModal();
   }, []);
 
+  const worktrees = status?.worktrees ?? [];
+  const installedExtensions = status?.installedExtensions ?? [];
+  const currentWorktree = worktrees.find((wt) => wt.current);
+  const [selectedPath, setSelectedPath] = useState<string>(
+    () => currentWorktree?.path ?? worktrees[0]?.path ?? "",
+  );
+  const [withExtensions, setWithExtensions] = useState(true);
+
+  useEffect(() => {
+    if (worktrees.length === 0) return;
+    if (!worktrees.some((wt) => wt.path === selectedPath)) {
+      setSelectedPath(currentWorktree?.path ?? worktrees[0]?.path ?? "");
+    }
+  }, [worktrees, currentWorktree, selectedPath]);
+
+  const selectedWorktree = worktrees.find((wt) => wt.path === selectedPath) ?? worktrees[0];
+
+  const eligible = status?.eligible === true;
   const progress = status?.progress ?? null;
   const behind = status?.behind ?? 0;
   const running = busy || (progress !== null && progress.finishedAt === undefined);
@@ -50,10 +78,24 @@ export function UpdateDialog({
   const title = updated
     ? "Updated"
     : running
-      ? "Updating Corvi"
-      : behind > 0
-        ? `Update available — ${behind} commit${behind === 1 ? "" : "s"} behind`
-        : "Corvi is up to date";
+      ? status?.installingWorktree
+        ? "Installing Corvi"
+        : "Updating Corvi"
+      : !eligible
+        ? currentWorktree?.branch
+          ? `Running from ${currentWorktree.branch}`
+          : "Install from worktree"
+        : behind > 0
+          ? `Update available — ${behind} commit${behind === 1 ? "" : "s"} behind`
+          : "Corvi is up to date";
+
+  const handleRetry = (): void => {
+    if (status?.installingWorktree) {
+      onInstallWorktree(status.installingWorktree, status.installingExtensions ?? false);
+    } else {
+      onStart();
+    }
+  };
 
   return (
     <dialog
@@ -67,7 +109,11 @@ export function UpdateDialog({
     >
       <h3>{title}</h3>
 
-      {behind > 0 && status && (
+      {!eligible && !running && !updated && status?.reason && (
+        <p className="hint">Auto-update is unavailable: {status.reason}.</p>
+      )}
+
+      {eligible && behind > 0 && status && (
         <ul className="commits">
           {status.commits.map((commit) => (
             <li key={commit.sha}>
@@ -83,7 +129,7 @@ export function UpdateDialog({
           ))}
         </ul>
       )}
-      {behind > 0 && status?.compareUrl && (
+      {eligible && behind > 0 && status?.compareUrl && (
         <p className="hint">
           <a href={status.compareUrl} target="_blank" rel="noreferrer">
             compare on GitHub
@@ -113,26 +159,70 @@ export function UpdateDialog({
           {canRestart ? "." : ", or close and reopen the app."}
         </p>
       )}
-      {!running && !updated && behind > 0 && status?.refusal && <p className="hint">{status.refusal}</p>}
+      {eligible && !running && !updated && behind > 0 && status?.refusal && (
+        <p className="hint">{status.refusal}</p>
+      )}
       {error && <p className="hint error">{error}</p>}
+
+      {!running && !updated && worktrees.length > 0 && selectedWorktree && (
+        <div className="update-worktree">
+          <label htmlFor="update-worktree-select">Install from worktree</label>
+          <div className="update-worktree-row">
+            <select
+              id="update-worktree-select"
+              value={selectedWorktree.path}
+              onChange={(e) => setSelectedPath(e.target.value)}
+              disabled={busy}
+            >
+              {worktrees.map((wt) => (
+                <option key={wt.path} value={wt.path}>
+                  {worktreeLabel(wt)}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className={selectedWorktree.current ? undefined : "primary"}
+              onClick={() =>
+                onInstallWorktree(selectedWorktree.path, installedExtensions.length > 0 && withExtensions)
+              }
+              disabled={busy}
+            >
+              {selectedWorktree.current ? "Reinstall" : "Install"}
+            </button>
+          </div>
+          <p className="hint update-worktree-path">{selectedWorktree.path}</p>
+          {installedExtensions.length > 0 && (
+            <label className="ack">
+              <input
+                type="checkbox"
+                checked={withExtensions}
+                onChange={(e) => setWithExtensions(e.target.checked)}
+                disabled={busy}
+              />
+              Also update installed extensions ({installedExtensions.join(", ")})
+            </label>
+          )}
+        </div>
+      )}
 
       <div className="dialog-actions">
         <button type="button" onClick={onClose}>
           Close
         </button>
-        {!running && !updated && behind > 0 && !status?.refusal && (
+        {eligible && !running && !updated && behind > 0 && !status?.refusal && (
           <button type="button" className="primary" onClick={onStart} disabled={busy}>
             {busy ? "Updating…" : "Update now"}
           </button>
         )}
-        {!running && !updated && behind === 0 && (
+        {eligible && !running && !updated && behind === 0 && (
           <button type="button" className="primary" onClick={onCheck} disabled={checking}>
             {checking ? "Checking…" : "Check again"}
           </button>
         )}
         {failed && !running && (
-          <button type="button" className="primary" onClick={onStart} disabled={busy}>
-            {busy ? "Updating…" : "Try again"}
+          <button type="button" className="primary" onClick={handleRetry} disabled={busy}>
+            {busy ? (status?.installingWorktree ? "Installing…" : "Updating…") : "Try again"}
           </button>
         )}
         {updated && canRestart && (

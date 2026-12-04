@@ -9,14 +9,16 @@
  */
 import { Effect } from "effect";
 
+import { InstallWorktreeRequestSchema } from "@corvi/contracts/api";
 import { BadRequestError, ConflictError, type CorviError } from "@corvi/contracts/errors";
 import { layer as repositoriesLayer } from "@corvi/repositories/node";
 import type { Repositories } from "@corvi/repositories";
 import { runRoute } from "../capabilities/effect/run.ts";
-import { guard, json } from "../capabilities/web.ts";
+import { bodyAs, guard, json } from "../capabilities/web.ts";
 import { asCorviError as asCorviErrorBase } from "../capabilities/effect/http.ts";
 import {
   startUpdate,
+  startWorktreeInstall,
   updateStatus,
   checkUpdate,
   UpdateBusy,
@@ -50,5 +52,14 @@ export const appUpdateRoutes = (options: AppUpdateOptions): ReturnType<typeof gu
     },
     "/api/app/update/check": {
       POST: () => respond(checkUpdate(options), json),
+    },
+    "/api/app/update/install": {
+      POST: (req: Request) =>
+        respond(
+          Effect.flatMap(bodyAs(req, InstallWorktreeRequestSchema), (body) =>
+            startWorktreeInstall(options, body),
+          ),
+          (status) => json(status, 202),
+        ),
     },
   });

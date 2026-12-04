@@ -13,6 +13,8 @@
  * capability (a fast-forward exactly, never a merge), and the two Bun commands through the app's
  * shell, which is also the seam a test scripts them at.
  */
+import { realpath } from "node:fs/promises";
+import { resolve } from "node:path";
 import { errorDetail } from "../capabilities/effect/support.ts";
 import { Effect, Exit, Schedule, Schema } from "effect";
 
@@ -26,7 +28,9 @@ import {
 } from "@corvi/repositories";
 import type {
   AppUpdateStatusDto,
+  AppWorktreeDto,
   IncomingCommitDto,
+  InstallWorktreeRequestDto,
   OperationProgressDto,
   OperationStepDto,
 } from "@corvi/contracts/api";
@@ -34,7 +38,8 @@ import { shOrThrow } from "../capabilities/shell.ts";
 import { commandAvailable } from "../capabilities/os.ts";
 import { announce } from "../capabilities/bus.ts";
 import { layer as repositoriesLayer } from "@corvi/repositories/node";
-import { readJournal, writeJournal, type UpdateJournalError } from "./journal.ts";
+import { detectInstalledExtensions, type ExtensionDirs, type GlobalExtensionName } from "./extensions.ts";
+import { readJournal, writeJournal, type UpdateJournalError, type UpdateJournalRecord } from "./journal.ts";
 
 /** Where the running app's checkout is, whether this run is the installed app's own, and — where
  * the platform installs the app as one bundle — which bundle that is. Read once at the
@@ -46,6 +51,9 @@ export type AppUpdateOptions = {
    * (`CORVI_APP_BUNDLE`, macOS). Its presence is what makes the reinstall replace that bundle
    * in place instead of quitting the app it runs in. */
   readonly bundle?: string;
+  /** Global agent extension directories, captured once at the composition root so operations
+   * never read `process.env` directly. */
+  readonly extensionDirs?: ExtensionDirs;
 };
 
 /** The update is refused right now; `reason` is what the dialog shows in place of the button. */
@@ -112,12 +120,33 @@ export const comparePage = (remoteUrl: string | undefined, from: string, to: str
   return base === undefined ? undefined : `${base}/compare/${from}...${to}`;
 };
 
+type StepDef = { readonly id: string; readonly label: string };
+
 /** The update plan, in the order it runs, as the journal shows it. */
-const STEP_PLAN: readonly { readonly id: string; readonly label: string }[] = [
+const STEP_PLAN: readonly StepDef[] = [
   { id: "pull", label: "pull the latest code" },
   { id: "install", label: "install dependencies" },
   { id: "reinstall", label: "rebuild and reinstall the app" },
 ];
+
+/** The worktree-install plan: install dependencies, rebuild/reinstall the app, and optionally
+ * repoint already-installed global agent extensions. Never runs `git pull`. */
+const worktreeStepPlan = (includeExtensions: boolean): readonly StepDef[] =>
+  includeExtensions
+    ? [
+        { id: "install", label: "install dependencies" },
+        { id: "reinstall", label: "rebuild and reinstall the app" },
+        { id: "extensions", label: "update agent extensions" },
+      ]
+    : [
+        { id: "install", label: "install dependencies" },
+        { id: "reinstall", label: "rebuild and reinstall the app" },
+      ];
+
+/** Canonical filesystem path for comparing worktree entries against the running root (resolves
+ * symlinks like `/var` -> `/private/var` on macOS, falling back to `path.resolve`). */
+const canonical = (path: string): Effect.Effect<string> =>
+  Effect.promise(() => realpath(path).catch(() => resolve(path)));
 
 /** How long the two Bun steps may take. The shared CLI bound is for a `git status`; a rebuild
  * downloads Electron after an upgrade and packs a 200 MB bundle, so it names its own. Ten
@@ -143,24 +172,26 @@ const runStep = (
   options: AppUpdateOptions,
   root: AbsolutePath,
   id: string,
+  extensions: readonly GlobalExtensionName[] = [],
 ): Effect.Effect<unknown, CliError | CheckoutError | NotARepository, Repositories> => {
   if (id === "pull")
     return Effect.flatMap(Repositories, (repositories) => repositories.pullFastForward(root));
   if (id === "install") return shOrThrow(["bun", "install"], root, STEP_LIMITS);
+  if (id === "extensions")
+    return Effect.forEach(extensions, (name) =>
+      shOrThrow(["bun", "scripts/extension.ts", `install:${name}`], root, STEP_LIMITS),
+    );
   return shOrThrow(reinstallCommand(options.bundle), root, STEP_LIMITS);
 };
 
 /** The journal with one step's state; the plan is written whole before anything runs, so a step
  * is always an update in place. */
 // Pure and synchronous: nothing for an Effect to wrap.
-const withStep = (progress: OperationProgressDto, step: OperationStepDto): OperationProgressDto => ({
+const withStep = (progress: UpdateJournalRecord, step: OperationStepDto): UpdateJournalRecord => ({
   ...progress,
   steps: progress.steps.map((existing) => (existing.id === step.id ? step : existing)),
 });
 
-/** The sentence a failed step records: the error's own when it has one, and never empty — an
- * empty error would leave a failed update saying nothing at all. */
-// Pure and synchronous: nothing for an Effect to wrap.
 /** What an update decides on: eligibility and what is new. The upstream tip rides along
  * internally — it is the identity one "new version" notice is announced once per. */
 type Snapshot = {
@@ -171,10 +202,41 @@ type Snapshot = {
   readonly compareUrl?: string;
   readonly refusal?: string;
   readonly tip?: string;
+  readonly worktrees?: AppWorktreeDto[];
+  readonly installedExtensions?: string[];
 };
 
 // Pure and synchronous: nothing for an Effect to wrap.
-const ineligible = (reason: string): Snapshot => ({ eligible: false, reason, behind: 0, commits: [] });
+const ineligible = (
+  reason: string,
+  extra?: { readonly worktrees?: AppWorktreeDto[]; readonly installedExtensions?: string[] },
+): Snapshot => ({
+  eligible: false,
+  reason,
+  behind: 0,
+  commits: [],
+  ...(extra?.worktrees !== undefined ? { worktrees: extra.worktrees } : {}),
+  ...(extra?.installedExtensions !== undefined ? { installedExtensions: extra.installedExtensions } : {}),
+});
+
+/** List usable (non-bare, non-prunable) worktrees of the repository at `root`, marking which one
+ * is currently running. */
+const listAppWorktrees = (root: AbsolutePath): Effect.Effect<AppWorktreeDto[], never, Repositories> =>
+  Effect.gen(function* () {
+    const repositories = yield* Repositories;
+    const raw = yield* repositories.listWorktrees(root).pipe(Effect.catch(() => Effect.succeed([])));
+    const currentRoot = yield* canonical(root);
+    const usable = raw.filter((wt) => !wt.bare && !wt.prunable);
+    return yield* Effect.forEach(usable, (wt) =>
+      Effect.map(canonical(wt.path), (resolved): AppWorktreeDto => ({
+        path: wt.path,
+        ...(wt.branch !== undefined ? { branch: wt.branch } : {}),
+        ...(wt.head !== undefined ? { head: wt.head } : {}),
+        main: wt.main,
+        current: resolved === currentRoot,
+      })),
+    );
+  });
 
 /** The facts, gathered live: every read failure becomes a reason, never a defect — a status the
  * page can show is the point, and "could not read the checkout" is one. With `fresh`, the remote
@@ -189,15 +251,25 @@ const assess = (options: AppUpdateOptions, fresh: boolean): Effect.Effect<Snapsh
     if (!tooling) return yield* Effect.succeed(ineligible("git and bun must be on PATH"));
     const repositories = yield* Repositories;
     const root = AbsolutePath.make(options.root);
+    // Worktrees and installed extensions are independent of upstream/branch health: gather them
+    // outside the upstream check so a broken remote or upstream read never hides the switcher.
+    const worktrees = yield* listAppWorktrees(root);
+    const installedExtensions =
+      worktrees.length > 0 ? [...(yield* detectInstalledExtensions(options.extensionDirs))] : undefined;
+    const shared =
+      worktrees.length > 0
+        ? { worktrees, ...(installedExtensions !== undefined ? { installedExtensions } : {}) }
+        : undefined;
     const facts = yield* Effect.result(
       Effect.gen(function* () {
         const checkout = yield* repositories.inspectCheckout(root);
         if (checkout._tag === "Missing") return ineligible("the app is not running from a git repository");
-        if (checkout.branch === undefined) return ineligible("the checkout is on a detached HEAD");
+        if (checkout.branch === undefined) return ineligible("the checkout is on a detached HEAD", shared);
         const defaultBranch = yield* repositories.defaultRemoteBranch(root);
         if (defaultBranch === undefined)
-          return ineligible("the checkout has no remote default branch to update from");
-        if (checkout.branch !== defaultBranch) return ineligible(`not on the ${defaultBranch} branch`);
+          return ineligible("the checkout has no remote default branch to update from", shared);
+        if (checkout.branch !== defaultBranch)
+          return ineligible(`not on the ${defaultBranch} branch`, shared);
 
         // A fetch that fails is not a dead check: the remote-tracking refs still say what was
         // new last time, and the update itself refuses with the reason below.
@@ -236,13 +308,25 @@ const assess = (options: AppUpdateOptions, fresh: boolean): Effect.Effect<Snapsh
             : {}),
           ...(refusal !== undefined ? { refusal } : {}),
           ...(upstream.tip !== undefined ? { tip: upstream.tip } : {}),
+          ...(shared ?? {}),
         } satisfies Snapshot;
       }),
     );
     return facts._tag === "Failure"
-      ? ineligible(`could not read the checkout: ${errorDetail(facts.failure, "the update failed")}`)
+      ? ineligible(`could not read the checkout: ${errorDetail(facts.failure, "the update failed")}`, shared)
       : facts.success;
   });
+
+/** Strip journal-only metadata so `progress` on the wire stays a clean `OperationProgressDto`. */
+const toProgress = (journal: UpdateJournalRecord | null): OperationProgressDto | null =>
+  journal === null
+    ? null
+    : {
+        startedAt: journal.startedAt,
+        ...(journal.finishedAt !== undefined ? { finishedAt: journal.finishedAt } : {}),
+        steps: journal.steps,
+        ...(journal.error !== undefined ? { error: journal.error } : {}),
+      };
 
 /** Whether an update finished in this running app: the journal keeps its record across restarts,
  * but the restart it asks for is only pending until the app has done it. */
@@ -256,19 +340,28 @@ const restartPending = (progress: OperationProgressDto | null): boolean =>
 // Pure and synchronous: nothing for an Effect to wrap.
 const statusFrom = (
   snapshot: Snapshot,
-  progress: OperationProgressDto | null,
+  journal: UpdateJournalRecord | null,
   checkedAt: string | undefined,
-): AppUpdateStatusDto => ({
-  eligible: snapshot.eligible,
-  ...(snapshot.reason !== undefined ? { reason: snapshot.reason } : {}),
-  ...(checkedAt !== undefined ? { checkedAt } : {}),
-  behind: snapshot.behind,
-  commits: snapshot.commits,
-  ...(snapshot.compareUrl !== undefined ? { compareUrl: snapshot.compareUrl } : {}),
-  ...(snapshot.refusal !== undefined ? { refusal: snapshot.refusal } : {}),
-  progress,
-  restartPending: restartPending(progress),
-});
+): AppUpdateStatusDto => {
+  const progress = toProgress(journal);
+  return {
+    eligible: snapshot.eligible,
+    ...(snapshot.reason !== undefined ? { reason: snapshot.reason } : {}),
+    ...(checkedAt !== undefined ? { checkedAt } : {}),
+    behind: snapshot.behind,
+    commits: snapshot.commits,
+    ...(snapshot.compareUrl !== undefined ? { compareUrl: snapshot.compareUrl } : {}),
+    ...(snapshot.refusal !== undefined ? { refusal: snapshot.refusal } : {}),
+    progress,
+    restartPending: restartPending(progress),
+    ...(snapshot.worktrees !== undefined ? { worktrees: snapshot.worktrees } : {}),
+    ...(snapshot.installedExtensions !== undefined
+      ? { installedExtensions: snapshot.installedExtensions }
+      : {}),
+    ...(journal?.worktree !== undefined ? { installingWorktree: journal.worktree } : {}),
+    ...(journal?.extensions !== undefined ? { installingExtensions: journal.extensions } : {}),
+  };
+};
 
 /** What the app knows about updating itself, from the last check and the journal: local reads
  * only, so a page may ask as often as it likes. */
@@ -364,7 +457,7 @@ export const startUpdate = (
     }
     // The run owns the guard from here to its own end, and says so in the journal as it goes.
     yield* Effect.forkDetach(
-      runSteps(options).pipe(
+      runSteps(options, AbsolutePath.make(options.root), STEP_PLAN, []).pipe(
         Effect.catch((error) =>
           Effect.sync(() => console.error("the update stopped:", errorDetail(error, "the update failed"))),
         ),
@@ -372,6 +465,99 @@ export const startUpdate = (
       ),
     );
     return opening;
+  });
+
+/**
+ * Build and install the app from a chosen worktree of this repository (including the main
+ * checkout or the currently running checkout), optionally repointing already-installed global
+ * agent extensions to that worktree. Never runs `git pull`, and refuses any path that is not
+ * listed as a usable worktree of the running checkout's repository.
+ */
+export const startWorktreeInstall = (
+  options: AppUpdateOptions,
+  request: InstallWorktreeRequestDto,
+): Effect.Effect<AppUpdateStatusDto, UpdateRefused | UpdateBusy | UpdateJournalError, Repositories> =>
+  Effect.gen(function* () {
+    if (!(yield* takeGuard())) return yield* new UpdateBusy({ reason: "an update is already running" });
+    const opened = yield* openWorktreeInstall(options, request).pipe(
+      Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : releaseGuard())),
+    );
+    yield* Effect.forkDetach(
+      runSteps(options, opened.targetRoot, opened.plan, opened.extensions).pipe(
+        Effect.catch((error) =>
+          Effect.sync(() => console.error("the install stopped:", errorDetail(error, "the install failed"))),
+        ),
+        Effect.ensuring(releaseGuard()),
+      ),
+    );
+    return opened.status;
+  });
+
+const openWorktreeInstall = (
+  options: AppUpdateOptions,
+  request: InstallWorktreeRequestDto,
+): Effect.Effect<
+  {
+    readonly targetRoot: AbsolutePath;
+    readonly plan: readonly StepDef[];
+    readonly extensions: readonly GlobalExtensionName[];
+    readonly status: AppUpdateStatusDto;
+  },
+  UpdateRefused | UpdateJournalError,
+  Repositories
+> =>
+  Effect.gen(function* () {
+    if (!options.app) return yield* new UpdateRefused({ reason: "not running as the installed app" });
+    const tooling = yield* Effect.sync(() => commandAvailable("git") && commandAvailable("bun"));
+    if (!tooling) return yield* new UpdateRefused({ reason: "git and bun must be on PATH" });
+    const root = AbsolutePath.make(options.root);
+    const worktrees = yield* listAppWorktrees(root);
+    if (worktrees.length === 0)
+      return yield* new UpdateRefused({
+        reason: "the app is not running from a git repository",
+      });
+    const wanted = yield* canonical(request.path);
+    const worktreeCanonicals = yield* Effect.forEach(worktrees, (wt) =>
+      Effect.map(canonical(wt.path), (resolved) => ({ wt, resolved })),
+    );
+    const target = worktreeCanonicals.find((entry) => entry.resolved === wanted)?.wt;
+    if (target === undefined)
+      return yield* new UpdateRefused({
+        reason: "the selected path is not a worktree of this repository",
+      });
+
+    const installed = yield* detectInstalledExtensions(options.extensionDirs);
+    const includeExtensions = request.extensions === true && installed.length > 0;
+    const plan = worktreeStepPlan(includeExtensions);
+    const previous = yield* readJournal();
+    const prevWorktreeCanonical =
+      previous?.worktree !== undefined ? yield* canonical(previous.worktree) : undefined;
+    const continuing =
+      previous !== null &&
+      (previous.finishedAt === undefined || previous.error !== undefined) &&
+      prevWorktreeCanonical === wanted &&
+      Boolean(previous.extensions) === includeExtensions;
+    const kept = new Set(
+      continuing && previous !== null
+        ? previous.steps.filter((step) => step.state === "done").map((step) => step.id)
+        : [],
+    );
+    const progress: UpdateJournalRecord = {
+      startedAt: new Date().toISOString(),
+      steps: plan.map((step) =>
+        kept.has(step.id) ? { ...step, state: "done" as const } : { ...step, state: "waiting" as const },
+      ),
+      worktree: target.path,
+      extensions: includeExtensions,
+    };
+    yield* writeJournal(progress);
+    const snapshot = yield* assess(options, false);
+    return {
+      targetRoot: AbsolutePath.make(target.path),
+      plan,
+      extensions: includeExtensions ? installed : [],
+      status: statusFrom(snapshot, progress, lastChecked),
+    };
   });
 
 /** The opening: read the facts fresh, decide, and journal the plan the run starts from. A
@@ -386,7 +572,9 @@ const openUpdate = (
     lastChecked = new Date().toISOString();
     const previous = yield* readJournal();
     const continuing =
-      previous !== null && (previous.finishedAt === undefined || previous.error !== undefined);
+      previous !== null &&
+      previous.worktree === undefined &&
+      (previous.finishedAt === undefined || previous.error !== undefined);
     if (!snapshot.eligible)
       return yield* new UpdateRefused({ reason: snapshot.reason ?? "the app cannot update itself" });
     if (!continuing) {
@@ -402,7 +590,7 @@ const openUpdate = (
         ? previous.steps.filter((step) => step.state === "done").map((step) => step.id)
         : [],
     );
-    const progress: OperationProgressDto = {
+    const progress: UpdateJournalRecord = {
       startedAt: new Date().toISOString(),
       steps: STEP_PLAN.map((step) =>
         kept.has(step.id) ? { ...step, state: "done" as const } : { ...step, state: "waiting" as const },
@@ -417,17 +605,19 @@ const openUpdate = (
  * rather than a plan that is still "running" for ever. */
 const runSteps = (
   options: AppUpdateOptions,
+  root: AbsolutePath,
+  plan: readonly StepDef[],
+  extensions: readonly GlobalExtensionName[],
 ): Effect.Effect<void, UpdateJournalError | CliError | CheckoutError | NotARepository, Repositories> =>
   Effect.gen(function* () {
-    const root = AbsolutePath.make(options.root);
     const opened = yield* readJournal();
     if (opened === null) return;
     let progress = opened;
-    for (const step of STEP_PLAN) {
+    for (const step of plan) {
       if (progress.steps.find((existing) => existing.id === step.id)?.state === "done") continue;
       progress = withStep(progress, { ...step, state: "running" });
       yield* writeJournal(progress);
-      const outcome = yield* Effect.result(runStep(options, root, step.id));
+      const outcome = yield* Effect.result(runStep(options, root, step.id, extensions));
       if (outcome._tag === "Failure") {
         const message = errorDetail(outcome.failure, "the update failed");
         progress = {

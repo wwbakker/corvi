@@ -20,6 +20,7 @@ export const inspectionOperations = (
 ): Pick<
   Interface,
   | "inspectCheckout"
+  | "listWorktrees"
   | "resolveExistingBranch"
   | "fetchRemote"
   | "inspectUpstream"
@@ -46,6 +47,11 @@ export const inspectionOperations = (
     );
     const [branch, head] = observed;
     return { _tag: "Present", branch, head } satisfies CheckoutInspection;
+  });
+
+  const listWorktrees = Effect.fn("Repositories.listWorktrees")(function* (directory: AbsolutePath) {
+    const repository = yield* discover(directory, "inspect");
+    return yield* inspect(git.worktree.list(repository), directory);
   });
 
   const resolveExistingBranch = Effect.fn("Repositories.resolveExistingBranch")(function* (
@@ -166,6 +172,7 @@ export const inspectionOperations = (
 
   return {
     inspectCheckout,
+    listWorktrees,
     resolveExistingBranch,
     fetchRemote,
     inspectUpstream,

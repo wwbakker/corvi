@@ -115,10 +115,11 @@ const updated = (): StubStatus => ({
   restartPending: true,
 });
 
-/** The stub's state: what `GET` serves next, and what the two POSTs counted. */
+/** The stub's state: what `GET` serves next, and what the POSTs counted. */
 let status: StubStatus = available();
 let starts = 0;
 let checks = 0;
+let installs: { path: string; extensions?: boolean }[] = [];
 
 /** A token's value in the form `getComputedStyle` reports colours, resolved in the page: the
  * assertion is that the control wears the theme's token, not which shade the default theme uses. */
@@ -142,6 +143,42 @@ const serve = async (page: Page): Promise<void> => {
       if (request.method() === "POST" && request.url().endsWith("/check")) {
         checks += 1;
         await answer(status);
+        return;
+      }
+      if (request.method() === "POST" && request.url().endsWith("/install")) {
+        const body = (await request.postDataJSON()) as { path: string; extensions?: boolean };
+        installs.push(body);
+        status = {
+          ...status,
+          progress: {
+            startedAt: new Date().toISOString(),
+            finishedAt: new Date().toISOString(),
+            steps: [
+              { id: "install", label: "install dependencies", state: "done" },
+              { id: "reinstall", label: "rebuild and reinstall the app", state: "done" },
+              ...(body.extensions
+                ? [{ id: "extensions", label: "update agent extensions", state: "done" }]
+                : []),
+            ],
+          },
+          restartPending: true,
+          installingWorktree: body.path,
+          installingExtensions: Boolean(body.extensions),
+        };
+        await answer(
+          {
+            ...status,
+            restartPending: false,
+            progress: {
+              startedAt: new Date().toISOString(),
+              steps: [
+                { id: "install", label: "install dependencies", state: "running" },
+                { id: "reinstall", label: "rebuild and reinstall the app", state: "waiting" },
+              ],
+            },
+          },
+          202,
+        );
         return;
       }
       if (request.method() === "POST") {
@@ -278,6 +315,60 @@ test.skipIf(!usable)(
         await dialog.getByRole("button", { name: "Check again" }).click();
         for (let i = 0; i < 100 && checks === 0; i++) await Bun.sleep(50);
         expect(checks).toBe(1);
+      },
+      VIEWPORT,
+    );
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a running worktree shows the update icon and lets the user switch back to main with extensions",
+  async () => {
+    installs = [];
+    status = {
+      eligible: false,
+      reason: "not on the main branch",
+      behind: 0,
+      commits: [],
+      progress: null,
+      restartPending: false,
+      worktrees: [
+        { path: "/repo/corvi", branch: "main", main: true, current: false },
+        { path: "/repo/changes/feat/corvi", branch: "feat", main: false, current: true },
+      ],
+      installedExtensions: ["opencode", "antigravity"],
+    };
+    return withPage(
+      browser,
+      async (page) => {
+        await serve(page);
+        await page.goto(url, { waitUntil: "domcontentloaded" });
+
+        const icon = page.locator(".sidebar .icon-entry.update");
+        await icon.waitFor();
+        await icon.click();
+
+        const dialog = page.locator("dialog");
+        await dialog.waitFor();
+        expect(await dialog.locator("h3").textContent()).toBe("Running from feat");
+        // Current worktree is selected by default -> Reinstall button.
+        await dialog.getByRole("button", { name: "Reinstall" }).waitFor();
+
+        // Switch selection to main checkout -> Install button.
+        await dialog.getByLabel("Install from worktree").selectOption("/repo/corvi");
+        const installBtn = dialog.getByRole("button", { name: "Install" });
+        await installBtn.waitFor();
+        expect(await dialog.textContent()).toContain(
+          "Also update installed extensions (opencode, antigravity)",
+        );
+
+        await installBtn.click();
+        await dialog.getByRole("button", { name: "Restart now" }).waitFor();
+        expect(installs).toEqual([{ path: "/repo/corvi", extensions: true }]);
+
+        await dialog.getByRole("button", { name: "Restart now" }).click();
+        expect(await page.evaluate(() => (window as unknown as { restarts: number }).restarts)).toBe(1);
       },
       VIEWPORT,
     );

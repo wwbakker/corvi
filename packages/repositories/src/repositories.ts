@@ -14,6 +14,7 @@ export {
   Repositories,
   parseStatus,
   parseWorktrees,
+  parseWorktreeList,
   type ApplyOutcome,
   type BranchCleanup,
   type CapturedWork,
@@ -33,6 +34,8 @@ export {
   type RemovalReason,
   type StatusEntry,
   type UpstreamFacts,
+  type WorktreeInfo,
+  type WorktreeRecord,
 } from "./repositories-model.ts";
 
 export const layer = Layer.effect(

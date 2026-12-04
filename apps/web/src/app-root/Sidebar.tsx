@@ -585,11 +585,19 @@ export function Sidebar({
             <RefreshIcon title="Restart the terminal host" />
           </button>
         )}
-        {update?.eligible && (
+        {(update?.eligible || (update?.worktrees?.length ?? 0) > 0) && (
           <button
             ref={updateRef}
-            className={`icon-entry update${update.behind > 0 ? " available" : ""}`}
-            title={update.behind > 0 ? "New version available" : "No updates"}
+            className={`icon-entry update${update?.eligible && update.behind > 0 ? " available" : ""}`}
+            title={
+              !update?.eligible
+                ? update?.reason
+                  ? `${update.reason} — switch worktree`
+                  : "Switch worktree"
+                : update.behind > 0
+                  ? "New version available"
+                  : "No updates"
+            }
             aria-label="Update"
             onClick={onUpdate}
           >

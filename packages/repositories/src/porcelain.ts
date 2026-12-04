@@ -6,6 +6,63 @@ export type ParsedWorktree = {
   readonly branch: string;
 };
 
+/** Full worktree record from `git worktree list --porcelain`, including detached, bare, and
+ * prunable entries. The first entry git prints is always the main checkout (`main: true`). */
+export type WorktreeRecord = {
+  readonly path: string;
+  readonly branch?: string;
+  readonly head?: string;
+  readonly main: boolean;
+  readonly bare: boolean;
+  readonly prunable: boolean;
+};
+
+/** Parse every worktree block from `git worktree list --porcelain`. */
+export function parseWorktreeList(porcelain: string): WorktreeRecord[] {
+  const found: WorktreeRecord[] = [];
+  let path: string | undefined;
+  let branch: string | undefined;
+  let head: string | undefined;
+  let bare = false;
+  let prunable = false;
+
+  const flush = (): void => {
+    if (path === undefined) return;
+    found.push({
+      path,
+      ...(branch !== undefined ? { branch } : {}),
+      ...(head !== undefined ? { head } : {}),
+      main: found.length === 0,
+      bare,
+      prunable,
+    });
+    path = undefined;
+    branch = undefined;
+    head = undefined;
+    bare = false;
+    prunable = false;
+  };
+
+  for (const line of porcelain.split("\n")) {
+    if (line.trim() === "") {
+      flush();
+    } else if (line.startsWith("worktree ")) {
+      flush();
+      path = line.slice("worktree ".length);
+    } else if (line.startsWith("HEAD ")) {
+      head = line.slice("HEAD ".length);
+    } else if (line.startsWith("branch refs/heads/")) {
+      branch = line.slice("branch refs/heads/".length);
+    } else if (line === "bare") {
+      bare = true;
+    } else if (line === "prunable" || line.startsWith("prunable ")) {
+      prunable = true;
+    }
+  }
+  flush();
+  return found;
+}
+
 /** Where each worktree of a repository is, and which branch it holds. Detached worktrees have
  * no branch line and are omitted. */
 export function parseWorktrees(porcelain: string): ParsedWorktree[] {

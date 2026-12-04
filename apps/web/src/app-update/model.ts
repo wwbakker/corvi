@@ -2,6 +2,7 @@
  * imports one module for it. */
 export type {
   AppUpdateStatusDto as AppUpdateStatus,
+  AppWorktreeDto as AppWorktree,
   IncomingCommitDto as IncomingCommit,
   OperationProgressDto as OperationProgress,
   OperationStepDto as OperationStep,

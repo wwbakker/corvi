@@ -242,11 +242,11 @@ profile exclude it, and the profile view warns that it did.
 
 ## Updates
 
-The installed app updates itself from its own checkout. Only when it runs as the installed app,
-from a git repository on the remote's default branch — a development server, the browser-fallback
-launcher, or a feature branch never sees the feature. On every start, and every two hours after
-that, Corvi checks the remote. When a new version is there, the update icon at the bottom of the
-navigation column turns yellow and a **New version available** notice appears: click it to open
+The installed app updates itself from its own checkout. Automatic update checks run only when Corvi
+runs as the installed app from a git repository on the remote's default branch — a development
+server or the browser-fallback launcher never sees the feature. On every start, and every two hours
+after that, Corvi checks the remote. When a new version is there, the update icon at the bottom of
+the navigation column turns yellow and a **New version available** notice appears: click it to open
 the update dialog, or click it away — the same version never asks twice.
 
 The dialog lists the commits since the current version, each linking to its page on GitHub, and
@@ -261,6 +261,21 @@ with; when that is no longer what the server runs, the restart icon in the botto
 replace it, and asks first (see [terminals](terminals.md#sessions-and-attachment)). The pi and
 opencode extensions are symlinks into the
 checkout and follow the update; see [the manual](terminals.md) for their protocols.
+
+### Installing from another worktree
+
+From the same update dialog, you can switch the installed app to any worktree of the Corvi
+repository — including a feature branch worktree, the main checkout, or reinstalling the currently
+running checkout after local edits. Pick the worktree in **Install from worktree** and click
+**Install** (or **Reinstall** for the current checkout). Corvi runs `bun install` and reinstalls
+the app from that worktree without running `git pull`. If global agent extensions (`opencode`,
+`antigravity`) are already installed as symlinks, a checkbox lets you repoint them to the chosen
+worktree in the same step plan.
+
+While running from a non-default branch or worktree, automatic update checks are disabled, but the
+update icon stays visible in the bottom row so you can always open the dialog and switch back to
+the main checkout. On Linux, upgrading from a Corvi install created before worktree switching was
+added requires one manual quit and relaunch so the updated launcher and restart handler take effect.
 
 ## Browser use
 

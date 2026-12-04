@@ -12,6 +12,7 @@ import { AbsolutePath } from "@corvi/contracts/paths";
 import * as Git from "../git.ts";
 import { Command, type CommandResult } from "./command.ts";
 import { parseBranchStatus } from "./status.ts";
+import { parseWorktreeList } from "../porcelain.ts";
 
 const resolvePath = (cwd: string, value: string): AbsolutePath => {
   const normalized = value.replace(/[\r\n]+$/, "");
@@ -723,6 +724,19 @@ export const layer: Layer.Layer<Git.Service, never, Command> = Layer.effect(
       yield* expectOk(result, "checkout", repository.worktree, "git switch failed");
     });
 
+    const listWorktrees = Effect.fn("Git.worktree.list")(function* (repository: Git.Repository) {
+      const result = yield* run("discover", repository.worktree, ["worktree", "list", "--porcelain"]);
+      yield* expectOk(result, "discover", repository.worktree, "git worktree list failed");
+      return parseWorktreeList(result.stdout).map((entry): Git.WorktreeInfo => ({
+        path: resolvePath(repository.worktree, entry.path),
+        ...(entry.branch !== undefined ? { branch: entry.branch } : {}),
+        ...(entry.head !== undefined ? { head: entry.head } : {}),
+        main: entry.main,
+        bare: entry.bare,
+        prunable: entry.prunable,
+      }));
+    });
+
     const remove = Effect.fn("Git.worktree.remove")(function* (input: {
       readonly repository: Git.Repository;
       readonly directory: AbsolutePath;
@@ -800,7 +814,7 @@ export const layer: Layer.Layer<Git.Service, never, Command> = Layer.effect(
       patch: { write: writePatch, applies: patchApplies, apply: applyPatch },
       integration: { proven: integrationProven },
       sync: { deleteBranch, fetchRemote, push, pullFastForward, mergeFastForwardOnly, switchToBranch },
-      worktree: { remove, add: addWorktree, discardChanges },
+      worktree: { list: listWorktrees, remove, add: addWorktree, discardChanges },
     };
   }),
 );

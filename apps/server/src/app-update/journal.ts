@@ -13,10 +13,18 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { isNotFound } from "@corvi/changes/node";
-import { OperationProgressSchema, type OperationProgressDto } from "@corvi/contracts/api";
+import { OperationProgressSchema } from "@corvi/contracts/api";
 import { stateDir } from "@corvi/configuration/node";
 
 const FILE = "app-update.json";
+
+/** The app-update journal record: the shared operation-progress shape, plus optional target
+ * metadata when the run is installing from a chosen worktree rather than pulling upstream. */
+const UpdateJournalSchema = Schema.fieldsAssign({
+  worktree: Schema.optional(Schema.String),
+  extensions: Schema.optional(Schema.Boolean),
+})(OperationProgressSchema);
+export type UpdateJournalRecord = typeof UpdateJournalSchema.Type;
 
 export class UpdateJournalError extends Schema.TaggedError<UpdateJournalError>()("UpdateJournalError", {
   message: Schema.String,
@@ -28,7 +36,7 @@ export class UpdateJournalError extends Schema.TaggedError<UpdateJournalError>()
 const path = (): string => join(stateDir(), FILE);
 
 /** The journal as it stands, or null when there is none to read. */
-export const readJournal = (): Effect.Effect<OperationProgressDto | null, UpdateJournalError> =>
+export const readJournal = (): Effect.Effect<UpdateJournalRecord | null, UpdateJournalError> =>
   Effect.gen(function* () {
     const text = yield* Effect.tryPromise({
       try: () => readFile(path(), "utf8"),
@@ -39,12 +47,12 @@ export const readJournal = (): Effect.Effect<OperationProgressDto | null, Update
       ),
     );
     if (text === null) return null;
-    return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(OperationProgressSchema))(text).pipe(
+    return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(UpdateJournalSchema))(text).pipe(
       Effect.orElseSucceed(() => null),
     );
   });
 
-export const writeJournal = (progress: OperationProgressDto): Effect.Effect<void, UpdateJournalError> =>
+export const writeJournal = (progress: UpdateJournalRecord): Effect.Effect<void, UpdateJournalError> =>
   Effect.tryPromise({
     try: async () => {
       const target = path();

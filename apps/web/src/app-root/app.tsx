@@ -837,6 +837,7 @@ function App(): JSX.Element {
             onClose={appUpdate.close}
             onCheck={appUpdate.check}
             onStart={appUpdate.start}
+            onInstallWorktree={appUpdate.installWorktree}
             onRestart={appUpdate.restart}
           />
         )}
