@@ -2,7 +2,8 @@
 
 ## Owns
 
-Claude Code's agent-state reporter and Corvi's MCP server registration, as a Claude Code plugin:
+Claude Code's agent-state reporter, a subagent's turn relay, and Corvi's MCP server registration,
+as a Claude Code plugin:
 `.claude-plugin/plugin.json`, `hooks/hooks.json`, `.mcp.json` (Corvi's tools: `corvi mcp`, from the
 pane's `PATH`), the hook shim `bin/hook`, and the TypeScript behind it. It runs
 inside Claude Code, not inside Corvi. Nothing is installed: every Corvi pane names this folder in
@@ -15,8 +16,14 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
 - `src/node/hook.ts` (run by `bin/hook <HookEvent>` for every subscribed event): turns the event
   into the state it implies (`src/agent-state.ts`'s `stateAfter`), writes it to the session's state
   file under its lock, and starts the reporter when none is running. On `Stop` and `SessionStart` it reads the transcript's tail
-  for the session's title (and for the answer when the input has none). It never publishes and
-  never fails Claude: errors go to the Corvi log.
+  for the session's title (and for the answer when the input has none). In a subagent's pane
+  (`CORVI_SUBAGENT_ID`), a `Stop` with nothing in the background or a `StopFailure` is a settled
+  turn (`settledTurn`): the hook relays it with `corvi subagent turn` and waits for it, up to 15
+  seconds, inside the hook's 30-second timeout (`test/server/claudePlugin.test.ts` pins the two).
+  The idempotency key is the event, the session and the transcript's last entry: a `StopFailure`
+  writes no entry, and without the event its key would repeat the `Stop` before it, and be
+  dropped as a replay. Claude Code runs no hook on an Esc interrupt, so such a turn never settles:
+  closing the window and opening it again lets Continue take it over. It never publishes and never fails Claude: errors go to the Corvi log.
 - `src/node/reporter.ts`: one detached process per Claude process — the only publisher, so states
   go out in the order they were written — publishing each new state and the heartbeat while
   working through `corvi status … --name claude`. While a turn is blocked on a prompt it watches
@@ -58,14 +65,16 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
 ## Does not own
 
 Corvi's reader for the protocol (`@corvi/agents/presenter`), the vocabulary (docs/manual/
-terminals.md), the pane environment that loads the plugin (apps/server), or a subagent relay:
-Claude Code cannot be a subagent yet, and the server refuses one.
+terminals.md), the pane environment that loads the plugin (apps/server), or a subagent's message
+delivery: the server types each message into the pane (`apps/server/src/subagents/server/typed.ts`),
+and the first one is the launch's prompt argument (`@corvi/agents/harness`'s `launchOf`).
 
 ## Public entrypoints
 
 - `@corvi/claude/agent-state`: the pure event semantics and publish decisions (`stateAfter`,
   `numbered`, `shouldPublish`, `resumedAfterPrompt`, `statusArgs`, `firstSentence`,
-  `lastAssistantText`, `sessionTitle`).
+  `lastAssistantText`, `sessionTitle`, `lastEntryUuid`, `settledTurn` and its `SettledTurn`,
+  `turnArgs`).
 - `@corvi/claude/node/state`: the reporter's files.
 - `bin/hook`: what `hooks/hooks.json` runs; it exits at once outside a Corvi terminal and otherwise
   runs `src/node/hook.ts` with Node (type stripping) or Bun, like the `corvi` CLI's shim.
@@ -80,5 +89,5 @@ enums, namespaces or parameter properties, and `.ts` import extensions.
 
 `bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test` (`test/server/claudeHook.test.ts`
 runs the real hook and reporter under a stand-in Claude — order, title, an approved prompt, hooks
-at once; `test/server/claudePlugin.test.ts` pins the
+at once, a subagent's relayed turns; `test/server/claudePlugin.test.ts` pins the
 plugin's files to the events the reporter knows, and its MCP server to `corvi mcp`).

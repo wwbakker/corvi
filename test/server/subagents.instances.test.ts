@@ -179,20 +179,18 @@ test("create pins the harness profile the change selects, and records where it c
   expect(created.harness).toBe("pi");
 });
 
-test("create refuses a subagent that would run Claude Code, which has no relay yet", async () => {
+test("create runs Claude Code when the change selects it", async () => {
   // A profile that names no program takes the change's selection, here Claude Code.
   await mkdir(join(dirname(configPath()), "subagents"), { recursive: true });
   await writeFile(
     join(dirname(configPath()), "subagents", "any-harness.md"),
-    "---\nlabel: Any harness\n---\nDo it.\n",
+    "---\nlabel: Any harness\neffort: high\n---\nDo it.\n",
   );
   const selected = { ...change, subagentHarnessProfile: "builtin:claude" } as Change;
-  await expect(
-    run(createSubagent(selected, { profile: "global:any-harness" }, fakeLauncher)),
-  ).rejects.toThrow(/runs claude, which cannot run as a subagent yet/);
-  // Nothing was made: no record is left behind for the refused create.
-  const listed = await run(listSubagents(selected));
-  expect(listed.some((instance) => instance.profile === "global:any-harness")).toBe(false);
+  const created = await run(createSubagent(selected, { profile: "global:any-harness" }, fakeLauncher));
+  expect(created.harness).toBe("claude");
+  expect(created.harnessProfileKey).toBe("builtin:claude");
+  expect(created.effort).toBe("high");
 });
 
 test("create refuses a profile that is not offered in the change's phase", async () => {
@@ -837,6 +835,14 @@ test("closing and reopening a subagent resumes the same pinned harness session",
   const opencode = subagentLaunch(changeDir(own), { ...record, harness: "opencode" });
   expect(opencode.cwd).toBe(launch.cwd);
   expect(opencode.command[opencode.command.indexOf("--session") + 1]).toBe(created.id);
+  // claude takes only a UUID: one made from the change and the subagent, the same at every start.
+  const claude = subagentLaunch(changeDir(own), { ...record, harness: "claude" });
+  const uuid = claude.command[4];
+  expect(uuid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  expect(subagentLaunch(changeDir(own), { ...record, harness: "claude" }).command[4]).toBe(uuid);
+  expect(subagentLaunch(changeDir(own), { ...record, id: "other", harness: "claude" }).command[4]).not.toBe(
+    uuid,
+  );
 
   // Close it: the host session dies and discovery forgets it.
   await run(closeSubagent(own, created.id));
@@ -1229,6 +1235,27 @@ test("an agy subagent pins its harness profile's effort: agy takes it only on it
   const created = await run(createSubagent(change, { profile: "global:agy-profile" }, fakeLauncher));
   expect(created.harness).toBe("antigravity");
   expect(created.effort).toBe("xhigh");
+});
+
+test("a claude subagent pins its harness profile's effort: claude takes it only on its command line", async () => {
+  const base = dirname(configPath());
+  await mkdir(join(base, "harnesses"), { recursive: true });
+  await mkdir(join(base, "subagents"), { recursive: true });
+  await writeFile(
+    join(base, "harnesses", "claude-env.md"),
+    "---\nlabel: claude environment\nbasedOnHarnessProfile: claude\neffort: max\n---\n",
+  );
+  await writeFile(
+    join(base, "subagents", "claude-profile.md"),
+    "---\nlabel: claude profile\nbasedOnHarnessProfile: claude-env\n---\nDo it.\n",
+  );
+  const created = await run(createSubagent(change, { profile: "global:claude-profile" }, fakeLauncher));
+  expect(created.harness).toBe("claude");
+  expect(created.effort).toBe("max");
+  // And the launch passes it.
+  const record = (await run(readInstance(changeDir(change), created.id)))!;
+  const { command } = subagentLaunch(changeDir(change), record);
+  expect(command[command.indexOf("--effort") + 1]).toBe("max");
 });
 
 test("a claim that never reached the harness is released: its message is pending again", async () => {

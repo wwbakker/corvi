@@ -84,7 +84,7 @@ for it (harness, basedOnHarnessProfile, model, effort, enabledModels, instructio
 extensions/skills/packages/mcp), the body for notes. A repository profile is
 <checkout>/.corvi/harnesses/<id>.md. Every Corvi pane starts Pi with a generated agent directory for
 its profile; 'profile show' prints what that directory will contain. opencode takes only the model,
-and claude and antigravity the model and effort; claude cannot run a subagent yet.`,
+and claude and antigravity the model and effort.`,
   },
   {
     name: "workflow",

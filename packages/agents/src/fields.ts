@@ -18,7 +18,6 @@ import type { SubagentProfile } from "./subagentProfile.ts";
 import { SUBAGENT_EFFORTS } from "./subagentProfile.ts";
 import type { HarnessProfile } from "./harnessProfileFile.ts";
 import { Harness } from "@corvi/contracts/harness-profiles";
-import { SubagentHarness } from "@corvi/contracts/subagents";
 import { ChangePhase } from "@corvi/contracts/changes";
 
 /** What a field accepts: the vocabulary's own literal values, or words that say what to type. */
@@ -45,7 +44,6 @@ export type ProfileFieldDoc = ProfileFieldEntry & {
 };
 
 const harnesses: readonly string[] = Harness.literals;
-const subagentHarnesses: readonly string[] = SubagentHarness.literals;
 const phases: readonly string[] = ChangePhase.literals;
 
 /** The entries both file kinds share. The subagent page and the Harness profiles page render the
@@ -117,8 +115,8 @@ const documented = {
   harness: {
     required: false,
     about:
-      "The program this subagent runs: `pi`, `opencode` or `antigravity` (Claude Code cannot run a subagent yet). It must agree with the harness profile it is based on; a value that disagrees is an error.",
-    values: { kind: "choices", choices: subagentHarnesses },
+      "The program this subagent runs: `pi`, `opencode`, `claude` or `antigravity`. It must agree with the harness profile it is based on; a value that disagrees is an error.",
+    values: { kind: "choices", choices: harnesses },
     defaultValue: "the harness profile's own program",
   },
   basedOnHarnessProfile: {

@@ -1,11 +1,13 @@
 /**
  * The one command every hook in `hooks/hooks.json` runs (through `bin/hook`): it turns a Claude
  * Code hook event into the state the event implies, writes it for the session's reporter, makes
- * sure that reporter is running. (Corvi's tools and their guidance come from the plugin's MCP
- * server, `.mcp.json`, not from a hook.)
+ * sure that reporter is running, and — in a subagent's pane, when a turn has settled — relays the
+ * turn's answer to Corvi (`corvi subagent turn`). (Corvi's tools and their guidance come from the
+ * plugin's MCP server, `.mcp.json`, not from a hook.)
  *
- * It must never get in Claude's way: it only reads and writes small files, starts the reporter
- * detached, and exits 0 whatever happens. Its own failures go to the Corvi log, not the pane.
+ * It must never get in Claude's way: it reads and writes small files, starts the reporter
+ * detached, waits for the relay at most `RELAY_TIMEOUT_MS`, and exits 0 whatever happens. Its own
+ * failures go to the Corvi log, not the pane.
  *
  * The Claude process is the nearest ancestor that is not a shell (`hookOwner`): Claude runs the
  * hook through a shell, and `bin/hook` replaces its own with this runtime. That pid keys the
@@ -13,7 +15,7 @@
  *
  *   bin/hook <HookEvent>   (hook input JSON on stdin)
  */
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -23,7 +25,9 @@ import {
   isHookEvent,
   lastAssistantText,
   sessionTitle,
+  settledTurn,
   stateAfter,
+  turnArgs,
   type HookEvent,
   type StateChange,
 } from "../agent-state.ts";
@@ -34,6 +38,9 @@ import { reporterDir, reporterFiles, reporterRunning, updateState } from "./stat
 /** How much of a transcript's end is read for the last answer and the title: enough for any one
  * message, and never the whole of a long session. */
 const TRANSCRIPT_TAIL_BYTES = 512 * 1024;
+
+/** How long relaying a turn may take: well inside the `Stop` hook's own timeout (hooks/hooks.json). */
+const RELAY_TIMEOUT_MS = 15_000;
 
 const readStdin = async (): Promise<string> => {
   if (process.stdin.isTTY) return "";
@@ -52,7 +59,9 @@ const parse = (text: string): unknown => {
 
 /** The end of a file, cut at the first whole line, with the byte offset it starts at; undefined
  * when it cannot be read. */
-const tail = (path: string, bytes: number): { readonly text: string; readonly start: number } | undefined => {
+type TranscriptTail = { readonly text: string; readonly start: number };
+
+const tail = (path: string, bytes: number): TranscriptTail | undefined => {
   try {
     const fd = openSync(path, "r");
     try {
@@ -83,13 +92,18 @@ const transcriptPathOf = (input: unknown): string | undefined => {
  * ended waiting — where to watch for it going on without a hook (a finished background task or a
  * scheduled wake-up starts a turn, and no hook says so): from just after the turn's last answer,
  * so a new turn written before this hook read the file still counts. */
-const fromTranscript = (event: HookEvent, input: unknown, change: StateChange): StateChange => {
+const fromTranscript = (
+  event: HookEvent,
+  input: unknown,
+  change: StateChange,
+  transcriptTail: () => TranscriptTail | undefined,
+): StateChange => {
   const named = event === "Stop" || event === "SessionStart";
   const watched = (event === "Stop" || event === "StopFailure") && change.status === "waiting";
   if (!named && !watched) return change;
   const transcript = transcriptPathOf(input);
   if (transcript === undefined) return change;
-  const end = tail(transcript, TRANSCRIPT_TAIL_BYTES);
+  const end = transcriptTail();
   const text = end?.text ?? "";
   const sessionName = named ? sessionTitle(text) : undefined;
   const message =
@@ -108,6 +122,17 @@ const fromTranscript = (event: HookEvent, input: unknown, change: StateChange): 
     ...(resumeWatch === undefined ? {} : { resumeWatch }),
   };
 };
+
+/** Relay a subagent's settled turn: `corvi subagent turn`, awaited, so the reply is recorded
+ * before Claude reads its next input. A failure is logged; the orchestrator still sees the
+ * subagent waiting and can look at its pane. */
+const relayTurn = (args: readonly string[]): Promise<void> =>
+  new Promise((resolve) => {
+    execFile("corvi", [...args], { timeout: RELAY_TIMEOUT_MS }, (error, _stdout, stderr) => {
+      if (error !== null) logLine(`claude hook: relaying the turn failed: ${stderr.trim() || error.message}`);
+      resolve();
+    });
+  });
 
 /** Start the session's reporter, detached, in this same runtime: it outlives this hook. */
 const startReporter = (sessionId: string, claudePid: number): void => {
@@ -128,18 +153,34 @@ const main = async (): Promise<void> => {
   if (!isHookEvent(event) || sessionId === undefined || sessionId === "") return;
   const input = parse(await readStdin());
   const claudePid = hookOwner(process.ppid);
+  // The transcript's tail, read at most once: a stop needs it for its state and for the relay.
+  let transcriptTail: { readonly value: TranscriptTail | undefined } | undefined;
+  const readTail = (): TranscriptTail | undefined => {
+    if (transcriptTail === undefined) {
+      const path = transcriptPathOf(input);
+      transcriptTail = { value: path === undefined ? undefined : tail(path, TRANSCRIPT_TAIL_BYTES) };
+    }
+    return transcriptTail.value;
+  };
   const files = reporterFiles(reporterDir(process.env), sessionId, claudePid);
 
   updateState(
     files,
     (previous) => {
       const change = stateAfter(event, input, previous);
-      return change === undefined ? undefined : fromTranscript(event, input, change);
+      return change === undefined ? undefined : fromTranscript(event, input, change, readTail);
     },
     // A session that starts or ends is a new one: the old name is not its name.
     { keepName: event !== "SessionStart" && event !== "SessionEnd" },
   );
   if (!reporterRunning(files.pid)) startReporter(sessionId, claudePid);
+
+  const subagentId = process.env.CORVI_SUBAGENT_ID?.trim();
+  if (subagentId === undefined || subagentId === "") return;
+  // Only a stop can settle a turn: no other event reads the transcript for the relay.
+  if (event !== "Stop" && event !== "StopFailure") return;
+  const turn = settledTurn(event, input, readTail()?.text ?? "");
+  if (turn !== undefined) await relayTurn(turnArgs(subagentId, turn));
 };
 
 main().catch((error: unknown) => {

@@ -97,7 +97,7 @@ opaque to it and is how the server re-associates windows after a restart.
   cleared when the session exits.
 - `action-sessions.ts` — host-backed action delivery (open a window running a command, bracketed
   paste, submit).
-- `typing.ts` — a subagent whose harness has no relay inside (agy) gets each message typed into its
+- `typing.ts` — a subagent whose harness has no relay inside (claude, agy) gets each message typed into its
   pane: a paste, then the return.
 - `presenter.ts` — merges registry windows + status into the `PresentedWindow` shape, using the
   real agent/command presenters; a user-given title is the label those presenters do not override.
@@ -138,8 +138,11 @@ host-side fallback. Reporter code lives in `integrations/pi`, `integrations/open
 
 `apps/server/src/subagents/server/instances.ts` opens a subagent as a host session: cwd is the
 subagent's own directory (which, with the harness's pinned `--session-id`/`--session`, is what
-resumes the same harness session), metadata carries `subagentId`, and the env carries
-`CORVI_SUBAGENT_ID`. The relay is `corvi subagent next`/`turn`; the orchestrator drives it with
+resumes the same harness session; claude resumes a UUID made from the subagent, or makes the
+session when there is none, and agy continues its directory's latest conversation), metadata
+carries `subagentId`, and the env carries `CORVI_SUBAGENT_ID`. The relay is `corvi subagent
+next`/`turn` (for claude and agy, the server types each message and their `Stop` hook calls
+`turn`); the orchestrator drives it with
 `corvi subagent create|send|wait|result|open|close`, and the dashboard's `SubagentsCard.tsx` lists a
 change's instances through `client.subagents` so a closed one can be reopened from the page.
 

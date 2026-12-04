@@ -100,6 +100,7 @@ test.skipIf(!usable)(
       expect(await harness.locator(".values code").allTextContents()).toEqual([
         "pi",
         "opencode",
+        "claude",
         "antigravity",
       ]);
       const based = page.locator(".action-docs .field").filter({ hasText: /^basedOnHarnessProfile/ });

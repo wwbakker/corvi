@@ -1,6 +1,5 @@
 import { type JSX, useEffect, useState } from "react";
 import type { Harness } from "@corvi/contracts/harness-profiles";
-import { isSubagentHarness } from "@corvi/contracts/subagents";
 import { apiClient } from "../../app-root/api.ts";
 import {
   CheckField,
@@ -248,20 +247,12 @@ export function HarnessProfileDefaultsSection({
           {value !== undefined && !files.some((file) => file.key === value) && (
             <option value={value}>{value} (not available in this scope)</option>
           )}
-          {files.map((file) => {
-            // A subagent needs a harness with a relay: Claude Code has none yet.
-            const problem =
-              file.problem ??
-              (kind === "subagents" && file.harness !== undefined && !isSubagentHarness(file.harness)
-                ? `${file.harness} cannot run a subagent yet`
-                : undefined);
-            return (
-              <option key={file.key} value={file.key} disabled={problem !== undefined}>
-                {file.label}
-                {problem === undefined ? "" : ` — ${problem}`}
-              </option>
-            );
-          })}
+          {files.map((file) => (
+            <option key={file.key} value={file.key} disabled={file.problem !== undefined}>
+              {file.label}
+              {file.problem === undefined ? "" : ` — ${file.problem}`}
+            </option>
+          ))}
         </select>
         <span className="hint">
           {hint}

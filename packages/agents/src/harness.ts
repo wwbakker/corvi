@@ -5,9 +5,13 @@
  * `--thinking`; `opencode` uses `--session` and `--model`, and has no thinking-level flag, so
  * `effort` is ignored there. `antigravity` (agy) cannot be given an id — `--conversation` only
  * resumes one that exists — so it runs `--continue`: the latest conversation of the working
- * directory, a new one the first time. The window's working directory is the subagent's
- * directory, which is what keys a harness's own session storage. */
-import type { SubagentHarness } from "@corvi/contracts/subagents";
+ * directory, a new one the first time. `claude` takes a UUID (`sessionId`), and has no flag that
+ * resumes a session or makes it when it is missing: `--resume` refuses one not yet made,
+ * `--session-id` one already in use, and `--continue` exits when the directory has none. So it
+ * runs `--resume`, and `--session-id` only when that fails: a first start makes the session, a
+ * reopen resumes it, and a reopen after a crash cannot fork a second one. The window's working
+ * directory is the subagent's directory, which is what keys a harness's own session storage. */
+import type { Harness } from "@corvi/contracts/harness-profiles";
 
 /** The effort levels `claude --effort` accepts. Corvi's own vocabulary also has `off` and
  * `minimal`, which Claude Code ignores with a warning of its own, so they are reported on the
@@ -57,14 +61,16 @@ export type HarnessLaunch = {
 };
 
 export type HarnessInput = {
-  readonly harness: SubagentHarness;
+  readonly harness: Harness;
+  /** The id the session is pinned to: a UUID for claude, which accepts nothing else. */
   readonly sessionId: string;
   readonly label: string;
   /** The window's working directory: the subagent's own directory. */
   readonly cwd: string;
   readonly model?: string;
   readonly effort?: string;
-  /** The message to start on, for a harness that takes it on its command line (agy's `-i`): a
+  /** The message to start on, for a harness that takes it on its command line (agy's `-i`,
+   * claude's prompt argument): a
    * message typed into a program that has only just started can be lost before it reads input, so
    * the first one goes in at launch and only later ones are typed. Ignored by the others, whose
    * relays ask for their messages. */
@@ -75,59 +81,89 @@ export type HarnessInput = {
 const pastable = (text: string): string =>
   text.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "");
 
+/** The shell script a claude subagent runs, given the session id and then claude's other
+ * arguments: resume the session, or make it when there is none to resume. A resumed session that
+ * later exits with a failure makes nothing: its id is in use, and `--session-id` refuses it. */
+const CLAUDE_RESUME_OR_START =
+  'id=$1; shift; claude --resume "$id" "$@" || exec claude --session-id "$id" "$@"';
+
 /** The command and arguments that start (or resume) a subagent session. */
 export const launchOf = (input: HarnessInput): HarnessLaunch => {
-  if (input.harness === "pi") {
-    return {
-      command: "pi",
-      args: [
-        "--session-id",
-        input.sessionId,
-        "--name",
-        input.label,
-        ...(input.model === undefined ? [] : ["--model", input.model]),
-        ...(input.effort === undefined ? [] : ["--thinking", input.effort]),
-      ],
-    };
+  switch (input.harness) {
+    case "pi":
+      return {
+        command: "pi",
+        args: [
+          "--session-id",
+          input.sessionId,
+          "--name",
+          input.label,
+          ...(input.model === undefined ? [] : ["--model", input.model]),
+          ...(input.effort === undefined ? [] : ["--thinking", input.effort]),
+        ],
+      };
+    case "claude":
+      return {
+        command: "sh",
+        args: [
+          "-c",
+          CLAUDE_RESUME_OR_START,
+          "claude",
+          input.sessionId,
+          ...(input.model === undefined ? [] : ["--model", input.model]),
+          // A level claude does not accept is a warning on the profile, and is not passed.
+          ...(input.effort === undefined || !isClaudeEffort(input.effort) ? [] : ["--effort", input.effort]),
+          // The message to start on, as the interactive session's first prompt. `--` so a message
+          // that begins with `-` is not read as a flag.
+          ...(input.prompt === undefined ? [] : ["--", pastable(input.prompt)]),
+        ],
+      };
+    case "antigravity":
+      return {
+        command: "agy",
+        args: [
+          ...antigravityArgs({
+            cwd: input.cwd,
+            ...(input.model === undefined ? {} : { model: input.model }),
+            ...(input.effort === undefined ? {} : { effort: input.effort }),
+          }),
+          // The subagent's directory holds its conversation and nothing else's: the latest one there
+          // is its own, and the first start begins it.
+          "--continue",
+          // Run the message first, then stay interactive in the same conversation.
+          ...(input.prompt === undefined ? [] : ["-i", pastable(input.prompt)]),
+        ],
+      };
+    case "opencode":
+      return {
+        command: "opencode",
+        args: [
+          ...OPENCODE_PANE_FLAGS,
+          "--session",
+          input.sessionId,
+          ...(input.model === undefined ? [] : ["--model", input.model]),
+          // opencode has no thinking-level flag; `effort` is not passed.
+        ],
+      };
+    default: {
+      // Every harness has its own launch: a new one fails to compile here, rather than running as
+      // another program.
+      const unknown: never = input.harness;
+      throw new Error(`no subagent launch for harness ${String(unknown)}`);
+    }
   }
-  if (input.harness === "antigravity") {
-    return {
-      command: "agy",
-      args: [
-        ...antigravityArgs({
-          cwd: input.cwd,
-          ...(input.model === undefined ? {} : { model: input.model }),
-          ...(input.effort === undefined ? {} : { effort: input.effort }),
-        }),
-        // The subagent's directory holds its conversation and nothing else's: the latest one there
-        // is its own, and the first start begins it.
-        "--continue",
-        // Run the message first, then stay interactive in the same conversation.
-        ...(input.prompt === undefined ? [] : ["-i", pastable(input.prompt)]),
-      ],
-    };
-  }
-  return {
-    command: "opencode",
-    args: [
-      ...OPENCODE_PANE_FLAGS,
-      "--session",
-      input.sessionId,
-      ...(input.model === undefined ? [] : ["--model", input.model]),
-      // opencode has no thinking-level flag; `effort` is not passed.
-    ],
-  };
 };
 
 /** Whether a subagent's turns are typed into its pane by the server rather than submitted by a
- * relay inside the harness: agy has no in-process API that could submit one, only hooks. Its
- * `Stop` hook relays the settled turn back (`corvi subagent turn`), as pi's and opencode's relays
- * do. */
-export const turnsTypedIntoPane = (harness: SubagentHarness): boolean => harness === "antigravity";
+ * relay inside the harness: claude and agy have no in-process API that could submit one, only
+ * hooks. Their `Stop` hook relays the settled turn back (`corvi subagent turn`), as pi's and
+ * opencode's relays do. */
+export const turnsTypedIntoPane = (harness: Harness): boolean =>
+  harness === "claude" || harness === "antigravity";
 
 /** What typing an inbound message into a subagent's pane writes, for a harness whose relay is the
- * pane itself (agy, which has no way to submit a turn from inside). Two writes, so the program has
- * read the paste before the return arrives:
+ * pane itself (claude and agy, which have no way to submit a turn from inside). Two writes, so the
+ * program has read the paste before the return arrives:
  *
  * - `paste`: Ctrl+U to clear whatever is in the input line (a half-typed draft is lost, by
  *   decision), then the message as one bracketed paste, so its newlines, `/` and `@` stay text;

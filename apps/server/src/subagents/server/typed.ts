@@ -1,12 +1,13 @@
 /**
- * Turn delivery for a subagent whose relay is its pane (`turnsTypedIntoPane`: agy). pi's and
- * opencode's relays run inside the harness and ask for the next message (`corvi subagent next`);
- * agy has no in-process API, so the server is that half of the relay: it claims the next inbound
- * message exactly as `next` would, and types it into the pane. The other half is agy's `Stop` hook,
- * which relays the settled turn back (`corvi subagent turn`), and so wakes the next delivery.
+ * Turn delivery for a subagent whose relay is its pane (`turnsTypedIntoPane`: claude and agy). pi's
+ * and opencode's relays run inside the harness and ask for the next message (`corvi subagent next`);
+ * claude and agy have no in-process API, so the server is that half of the relay: it claims the
+ * next inbound message exactly as `next` would, and types it into the pane. The other half is the
+ * harness's `Stop` hook, which relays the settled turn back (`corvi subagent turn`), and so wakes
+ * the next delivery.
  *
  * Only one message is ever in flight: the claim refuses while one is, and only a relayed reply (or
- * a claim that never reached agy, released) clears it, so two deliveries cannot type over each
+ * a claim that never reached the program, released) clears it, so two deliveries cannot type over each
  * other. A launch takes the first message on its command line (`launchPrompt`), because a program
  * that has only just started can lose what is typed before it reads input; after that, every
  * moment something may have become deliverable calls `deliverTyped`: a message sent, a turn
@@ -51,7 +52,9 @@ const logged =
     Effect.sync(() => console.error(`subagent ${id}: ${what} failed: ${failure.message}`));
 
 /** How long after its window opened a subagent that has not reported is taken to be ready for
- * typing. agy reads input well within it (measured with agy 1.5.22: under half a second). */
+ * typing. agy reads input well within it (measured with agy 1.5.22: under half a second), and
+ * claude keeps what is typed while it starts (measured with claude 2.1.337: a message typed 0.3
+ * seconds after launch). */
 const STARTUP_MS = 2_000;
 
 /** How long a window that opened at `openedAt` is still starting, at `now`: 0 once it is not. */
@@ -62,7 +65,7 @@ export const startingFor = (openedAt: string | undefined, now: number): number =
 
 /** Type the subagent's next inbound message into its pane, when it runs a harness whose turns are
  * typed, its window is live, it is not working, and a message is waiting. `settled` says the call
- * comes from a turn that just settled: agy is running and reading, whatever the reporter last
+ * comes from a turn that just settled: the program is running and reading, whatever the reporter last
  * said. */
 export const deliverTyped = (
   change: Change,
@@ -101,7 +104,7 @@ export const deliverTyped = (
     );
   }).pipe(Effect.catch(logged(id, "typing the next message")));
 
-/** The settle the server just recorded, marked on the window: agy is idle at its prompt. */
+/** The settle the server just recorded, marked on the window: the program is idle at its prompt. */
 export const markSettled = (change: Change, id: string): Effect.Effect<void> =>
   Effect.gen(function* () {
     const live = (yield* liveSubagents(change.id)).get(id);

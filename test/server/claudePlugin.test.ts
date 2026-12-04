@@ -19,13 +19,23 @@ test("the plugin folder is a Claude Code plugin whose hooks are the events the r
   };
   expect(manifest.name).toBe("corvi");
   const hooks = JSON.parse(await readFile(join(dir, "hooks", "hooks.json"), "utf8")) as {
-    hooks: Record<string, { hooks: { type: string; command: string }[] }[]>;
+    hooks: Record<string, { hooks: { type: string; command: string; timeout: number }[] }[]>;
   };
   expect(Object.keys(hooks.hooks).sort()).toEqual([...HOOK_EVENTS].sort());
   for (const [event, groups] of Object.entries(hooks.hooks)) {
     expect(groups.flatMap((group) => group.hooks.map((hook) => hook.command))).toEqual([
       `sh "\${CLAUDE_PLUGIN_ROOT}/bin/hook" ${event}`,
     ]);
+  }
+  // A stop relays a subagent's turn and waits for it: its hook outlives the relay's own timeout
+  // with room to spare, or Claude would kill a relay still in flight.
+  // The hook's source is read, not imported: importing it runs the hook.
+  const hookSource = await readFile(join(dir, "src", "node", "hook.ts"), "utf8");
+  const relayMs = Number(/const RELAY_TIMEOUT_MS = ([\d_]+);/.exec(hookSource)?.[1]?.replaceAll("_", ""));
+  expect(relayMs).toBeGreaterThan(0);
+  for (const event of ["Stop", "StopFailure"]) {
+    const [timeout] = hooks.hooks[event]!.flatMap((group) => group.hooks.map((hook) => hook.timeout));
+    expect(timeout! * 1000).toBeGreaterThanOrEqual(relayMs * 2);
   }
   await access(join(dir, "bin", "hook"));
   // Executable as committed, so a direct run works too; the hooks call it through `sh` anyway.
