@@ -10,7 +10,7 @@
  * own shape before it touches a path, as an image name is reduced to one path segment.
  */
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { randomBytes } from "node:crypto";
+import { randomInt } from "node:crypto";
 import { basename, isAbsolute, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -53,7 +53,7 @@ export const newFeedbackId = (now: Date): string => {
   const date = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
   const time = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
   const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
-  const suffix = [...randomBytes(4)].map((byte) => alphabet[byte % alphabet.length]).join("");
+  const suffix = Array.from({ length: 4 }, () => alphabet[randomInt(alphabet.length)]).join("");
   return `${date}-${time}-${suffix}`;
 };
 
