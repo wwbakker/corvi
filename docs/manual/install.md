@@ -195,7 +195,7 @@ it where it was started.
 
 An agent running in a Corvi terminal — pi, opencode, Claude Code or agy — has the change's operations
 as tools, served by `corvi mcp`: an MCP server over stdio that the harness starts as a child
-process and that ends with it. Five tools, each with an `operation` field:
+process and that ends with it. Six tools, each with an `operation` field:
 
 - `change`: the change's record, phase and repositories.
 - `workflow`: the change's workflow — `show` once for the whole of it, `step` for the step it is
@@ -207,6 +207,11 @@ process and that ends with it. Five tools, each with an `operation` field:
 - `action`: list the change's actions and run one.
 - `setup`: the action, subagent and harness profile files, the workflow template and workflow step
   files, the harnesses and the workspaces.
+- `feedback`: create, list, inspect, update, set status, delete and convert workspace feedback
+  entries (also on the command line as `corvi feedback <create|list|get|update|set-status|delete|convert>`).
+  Requires a change context (`CORVI_CHANGE_ID`, `--change` or a `change.json`); context metadata
+  (workspace, machine, change, repositories, harness, agent, session) is filled in by the server,
+  and local image paths are copied into the entry.
 
 They are the command line's operations, generated from the same table, with the same checks: a
 mistake or a refusal comes back as an error result saying what went wrong, in the tools' own

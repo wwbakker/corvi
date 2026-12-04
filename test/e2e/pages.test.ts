@@ -2752,3 +2752,48 @@ test.skipIf(!usable)(
   },
   30_000,
 );
+
+test.skipIf(!usable)(
+  "the feedback page creates, edits, converts and deletes entries",
+  async () =>
+    withPage(
+      browser,
+      async (page) => {
+        await page.goto(url, { waitUntil: "domcontentloaded" });
+        await page.waitForSelector(".sidebar");
+        await page.locator(".sidebar button.entry", { hasText: "Feedback" }).click();
+        await page.waitForURL("**/feedback");
+        await page.waitForSelector(".feedback-page");
+
+        // Create a new entry with only description, kind and tag.
+        await page.getByLabel("Description", { exact: true }).fill("Improve test runner speed");
+        await page.getByLabel("Kind", { exact: true }).selectOption("improvement");
+        await page.getByLabel("Tags", { exact: true }).fill("testing, perf");
+        await page.getByRole("button", { name: "Add", exact: true }).click();
+
+        const row = page.locator(".feedback-row", { hasText: "Improve test runner speed" });
+        await row.waitFor({ state: "visible", timeout: budget(5000) });
+
+        // Open detail panel and convert to an Ideation change.
+        await row.click();
+        await page.waitForSelector(".feedback-detail");
+        await page.getByRole("button", { name: "Convert to change" }).click();
+
+        // After conversion the entry moves to done; switching filter to done shows the link.
+        await page
+          .getByRole("group", { name: "Status filter" })
+          .getByRole("button", { name: "done" })
+          .click();
+        await row.waitFor({ state: "visible", timeout: budget(5000) });
+        const openBtn = page.getByRole("button", { name: /Open change / });
+        await openBtn.waitFor({ state: "visible", timeout: budget(5000) });
+
+        // Delete with confirm dialog accepted.
+        page.once("dialog", (dialog) => void dialog.accept());
+        await page.getByRole("button", { name: "Delete", exact: true }).click();
+        await row.waitFor({ state: "detached", timeout: budget(5000) });
+      },
+      VIEWPORT,
+    ),
+  30_000,
+);

@@ -364,6 +364,27 @@ export function LeftoversIcon({ title }: { title: string }): JSX.Element {
   );
 }
 
+/** Feedback: issues, improvements and ideas logged for this workspace. */
+export function FeedbackIcon({ title }: { title: string }): JSX.Element {
+  return (
+    <svg
+      {...size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      role="img"
+      aria-label={title}
+    >
+      <title>{title}</title>
+      <path d="M2.5 3.5h11a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H6.5l-3 2.5v-2.5h-1a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z" />
+      <path d="M5.5 7h5" />
+      <path d="M5.5 9.2h3" />
+    </svg>
+  );
+}
+
 /** Any other page an extension contributes. */
 export function PageIcon({ title }: { title: string }): JSX.Element {
   return (

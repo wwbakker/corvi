@@ -46,6 +46,7 @@ import { applyStoredMonoFont, loadSymbolsFont } from "./monoFont.ts";
 import { ActionsPage } from "../actions/ActionsPage.tsx";
 import { SubagentsPage } from "../subagents/SubagentsPage.tsx";
 import { WorkflowStepsPage, WorkflowTemplatesPage } from "../workflow/WorkflowFilesPages.tsx";
+import { FeedbackPage } from "../feedback/FeedbackPage.tsx";
 import { HarnessProfilesPage } from "../harnesses/HarnessProfilesPage.tsx";
 import { LeaderProvider, useLeaderActive } from "./keyboard/leader.tsx";
 
@@ -620,6 +621,8 @@ function App(): JSX.Element {
           workflowView={
             view.name === "workflow-templates" || view.name === "workflow-steps" ? view.name : undefined
           }
+          onFeedback={() => setView({ name: "feedback" })}
+          feedback={view.name === "feedback"}
           onSettings={() => setView({ name: "settings" })}
           settings={view.name === "settings"}
           update={appUpdate.status}
@@ -697,6 +700,24 @@ function App(): JSX.Element {
             {view.name === "subagents" && <SubagentsPage onGuard={onGuard} />}
             {view.name === "workflow-templates" && <WorkflowTemplatesPage onGuard={onGuard} />}
             {view.name === "workflow-steps" && <WorkflowStepsPage onGuard={onGuard} />}
+            {view.name === "feedback" && (
+              <WorkspaceSourceContext.Provider value={pageSource}>
+                <fieldset
+                  key={`${pageSource}\u0000${pageAvailability.generation}\u0000${pageWorkspace ?? ""}\u0000feedback`}
+                  className="widgets-fieldset"
+                  disabled={pageAvailability.status._tag !== "available"}
+                >
+                  <FeedbackPage
+                    workspace={pageWorkspace}
+                    changes={changes ?? []}
+                    onOpenChange={(source, id) => {
+                      void reload();
+                      setView({ name: "change", source, id, page: "plan" });
+                    }}
+                  />
+                </fieldset>
+              </WorkspaceSourceContext.Provider>
+            )}
             {view.name === "settings" && (
               <SettingsPage
                 onGuard={onGuard}

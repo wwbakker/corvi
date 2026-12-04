@@ -5,6 +5,7 @@ import { stateClass } from "./stateClass.ts";
 import {
   BoltIcon,
   ChangesIcon,
+  FeedbackIcon,
   GearIcon,
   HarnessIcon,
   LeftoversIcon,
@@ -70,6 +71,8 @@ export function Sidebar({
   subagents,
   onWorkflowView,
   workflowView,
+  onFeedback,
+  feedback,
   onSettings,
   settings,
   update,
@@ -121,6 +124,10 @@ export function Sidebar({
   onWorkflowView: (name: "workflow-templates" | "workflow-steps") => void;
   /** Which of the two is open, if one is. */
   workflowView: "workflow-templates" | "workflow-steps" | undefined;
+  /** The core's own Feedback page: issues, improvements and ideas for this workspace. */
+  onFeedback: () => void;
+  /** Whether the Feedback page is the one open. */
+  feedback: boolean;
   onSettings: () => void;
   /** Whether the settings page is the one open. */
   settings: boolean;
@@ -172,6 +179,7 @@ export function Sidebar({
   const actionsRef = useRef<HTMLButtonElement>(null);
   const harnessProfilesRef = useRef<HTMLButtonElement>(null);
   const subagentsRef = useRef<HTMLButtonElement>(null);
+  const feedbackRef = useRef<HTMLButtonElement>(null);
   const pageRefs = useRef(new Map<string, HTMLButtonElement>());
   const settingsRef = useRef<HTMLButtonElement>(null);
   const powerRef = useRef<HTMLButtonElement>(null);
@@ -327,6 +335,7 @@ export function Sidebar({
         element: pageRefs.current.get(p.id) ?? null,
         align: "rail" as const,
       })),
+      { kind: "target", element: feedbackRef.current, align: "rail" },
     ],
     () => railRef.current,
   );
@@ -357,7 +366,15 @@ export function Sidebar({
       <button
         ref={changesRef}
         className={
-          current || extPage || actions || harnesses || subagents || workflowView || settings || wizard
+          current ||
+          extPage ||
+          actions ||
+          harnesses ||
+          subagents ||
+          workflowView ||
+          feedback ||
+          settings ||
+          wizard
             ? "entry"
             : "entry current"
         }
@@ -505,6 +522,12 @@ export function Sidebar({
           <span className="label">{p.title}</span>
         </button>
       ))}
+      <button ref={feedbackRef} className={`entry${feedback ? " current" : ""}`} onClick={onFeedback}>
+        <span className="ic" aria-hidden="true">
+          <FeedbackIcon title="feedback" />
+        </span>
+        <span className="label">Feedback</span>
+      </button>
 
       {/* At the bottom of the column, not below the list: it is where you go once in a while,
           and it should be in the same place whether you have two changes or nine. Settings is

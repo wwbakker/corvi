@@ -314,6 +314,14 @@ export const SURFACES: readonly Surface[] = [
     },
   },
   {
+    name: "feedback",
+    route: "/feedback",
+    ready: ".feedback-page",
+    setup: async (page: Page, context: SurfaceContext): Promise<void> => {
+      await listLoaded(page, context, ".feedback-page", "/api/feedback");
+    },
+  },
+  {
     name: "settings",
     route: "/settings",
     ready: ".settings-tree",

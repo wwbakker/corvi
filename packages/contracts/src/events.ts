@@ -9,7 +9,14 @@
 import { Schema } from "effect";
 
 /** One event name a Corvi server broadcasts. */
-export const EventNameSchema = Schema.Literals(["changes", "windows", "notify", "update", "power"]);
+export const EventNameSchema = Schema.Literals([
+  "changes",
+  "windows",
+  "notify",
+  "update",
+  "power",
+  "feedback",
+]);
 export type EventNameDto = typeof EventNameSchema.Type;
 
 /** A remote workspace's event as the local page receives it. */

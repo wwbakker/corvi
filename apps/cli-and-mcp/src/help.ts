@@ -97,6 +97,7 @@ user works by hand — it keeps its place and history — and 'workflow on' pick
   },
   { name: "workspace", title: "configured local and remote workspaces" },
   { name: "setup", title: "the reusable workflow template and workflow step files" },
+  { name: "feedback", title: "issues, improvements and ideas for this workspace" },
   {
     name: "status",
     title: "report this host session's agent status",

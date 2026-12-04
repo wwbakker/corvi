@@ -49,8 +49,11 @@ const codeOf = (cause: unknown): unknown =>
 const isExists = (cause: unknown): boolean => codeOf(cause) === "EEXIST";
 
 /** Create the first free name in `dir`, exclusively, so two uploads of the same name cannot write
- * into one file. */
-const createFree = async (dir: string, name: string): Promise<{ path: string; handle: FileHandle }> => {
+ * into one file. Also what a feedback entry's images are stored through. */
+export const createFreeFile = async (
+  dir: string,
+  name: string,
+): Promise<{ path: string; handle: FileHandle }> => {
   for (let n = 0; n <= MAX_SUFFIX; n++) {
     const path = join(dir, numberedName(name, n));
     try {
@@ -99,7 +102,7 @@ export const storeAttachment = (
     });
     return yield* Effect.tryPromise({
       try: async (signal) => {
-        const { path, handle } = await createFree(dir, name);
+        const { path, handle } = await createFreeFile(dir, name);
         try {
           await pipeline(Readable.fromWeb(body as never), handle.createWriteStream(), { signal });
         } catch (cause) {

@@ -16,6 +16,7 @@ export type View =
   | { name: "subagents" }
   | { name: "workflow-templates" }
   | { name: "workflow-steps" }
+  | { name: "feedback" }
   | { name: "ext-page"; id: string; extension: string }
   | { name: "settings" }
   | { name: "change"; source: string; id: string; page: Page; provision?: ProvisionResult[] };
@@ -40,6 +41,7 @@ export function viewOf(location: string, pages: { id: string; extension: string 
   if (path === "/subagents") return { name: "subagents" };
   if (path === "/workflow-templates") return { name: "workflow-templates" };
   if (path === "/workflow-steps") return { name: "workflow-steps" };
+  if (path === "/feedback") return { name: "feedback" };
   if (path === "/settings") return { name: "settings" };
   const m = /^\/changes\/([^/]+)(?:\/([^/]+))?/.exec(path);
   if (!m) {
@@ -76,13 +78,15 @@ const pathOfOther = (view: View): string =>
           ? "/harnesses"
           : view.name === "subagents"
             ? "/subagents"
-            : view.name === "settings"
-              ? "/settings"
-              : view.name === "change"
-                ? `/changes/${encodeURIComponent(view.id)}${view.page === "plan" ? "" : `/${view.page}`}${
-                    view.source === "" ? "" : `?source=${encodeURIComponent(view.source)}`
-                  }`
-                : "/";
+            : view.name === "feedback"
+              ? "/feedback"
+              : view.name === "settings"
+                ? "/settings"
+                : view.name === "change"
+                  ? `/changes/${encodeURIComponent(view.id)}${view.page === "plan" ? "" : `/${view.page}`}${
+                      view.source === "" ? "" : `?source=${encodeURIComponent(view.source)}`
+                    }`
+                  : "/";
 
 /**
  * A page's leave guard: the view it guards, what it has unsaved, and the one save that ends it.

@@ -17,6 +17,7 @@
     "./actions": "./src/actions.ts",
     "./change-workflow": "./src/changeWorkflow.ts",
     "./subagents": "./src/subagents.ts",
+    "./feedback": "./src/feedback.ts",
     "./shelves": "./src/shelves.ts",
     "./transcripts": "./src/transcripts.ts",
     "./errors": "./src/errors.ts",

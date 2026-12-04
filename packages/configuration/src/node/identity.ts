@@ -31,6 +31,12 @@ export const stateDir = (): string =>
 export const dataDir = (): string =>
   join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"), ID);
 
+/** What this machine keeps for each workspace it hosts (its feedback entries), one directory per
+ * workspace id: `~/.local/share/corvi/workspaces`. `CORVI_WORKSPACES_DATA` names another one — a
+ * test's own tree. Not a setting: the data belongs to the machine, not to a configured root. */
+export const workspacesDataDir = (): string =>
+  process.env[env("WORKSPACES_DATA")]?.trim() || join(dataDir(), "workspaces");
+
 /** One directory per change, under the product's own home by default. */
 export const defaultChangesRoot = (): string => join(homedir(), ID, "changes");
 /** Completed changes: a setting of its own, not a child of the changes root. */

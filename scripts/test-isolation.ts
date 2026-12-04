@@ -31,6 +31,8 @@ const ISOLATED = [
   "CORVI_ROOT",
   "CORVI_ARCHIVE_ROOT",
   "XDG_STATE_HOME",
+  // What this machine keeps per workspace (feedback entries), else under ~/.local/share/corvi.
+  "CORVI_WORKSPACES_DATA",
   // The agents' own session stores, which archiving a change reads: pi's agent directory and
   // opencode's database, each by the harness's own variable.
   "PI_CODING_AGENT_DIR",
@@ -57,6 +59,7 @@ if (missing) {
   isolated("CORVI_ROOT", join(root, "changes"));
   isolated("CORVI_ARCHIVE_ROOT", join(root, "changes-archive"));
   isolated("XDG_STATE_HOME", join(root, "state"));
+  isolated("CORVI_WORKSPACES_DATA", join(root, "workspaces-data"));
   isolated("PI_CODING_AGENT_DIR", join(root, "pi-agent"));
   isolated("OPENCODE_DB", join(root, "opencode", "opencode.db"));
   // The empty config file a machine would not have: reads as "nothing configured", which is
