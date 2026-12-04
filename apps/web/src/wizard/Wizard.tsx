@@ -84,6 +84,14 @@ export function Wizard({
     readonly list: readonly { readonly key: string; readonly id: string; readonly label: string }[];
     readonly fallback: string;
   }>({ list: [], fallback: "" });
+  /** The workspace's `defaultWorkflow`, named by key or id — a legacy `builtin:<id>` names the id,
+   * as the server resolves it. */
+  const isFallback = (entry: { readonly key: string; readonly id: string }): boolean => {
+    const fallback = workflows.fallback.startsWith("builtin:")
+      ? workflows.fallback.slice("builtin:".length)
+      : workflows.fallback;
+    return fallback !== "" && (entry.key === fallback || entry.id === fallback);
+  };
   useEffect(() => {
     // A checking/unavailable workspace is not asked; the recovery/generation deps re-run this,
     // and the banner (not a red error) says why nothing is here yet.
@@ -425,20 +433,14 @@ export function Wizard({
               Workflow
               <select
                 aria-label="new change workflow"
-                value={
-                  draft.workflow ??
-                  workflows.list.find(
-                    (entry) => entry.key === workflows.fallback || entry.id === workflows.fallback,
-                  )?.key ??
-                  ""
-                }
+                value={draft.workflow ?? workflows.list.find((entry) => isFallback(entry))?.key ?? ""}
                 onChange={(e) => onChange({ workflow: e.target.value })}
               >
                 <option value="">None</option>
                 {workflows.list.map((entry) => (
                   <option key={entry.key} value={entry.key}>
                     {entry.label}
-                    {entry.id === workflows.fallback || entry.key === workflows.fallback ? " (default)" : ""}
+                    {isFallback(entry) ? " (default)" : ""}
                   </option>
                 ))}
               </select>

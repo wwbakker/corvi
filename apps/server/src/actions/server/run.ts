@@ -65,11 +65,12 @@ export const runActionFor = (
       return yield* new BadRequestError({ message: "this change is completed: its terminal is gone" });
     }
     const discovery = yield* actionRootsFor(change).pipe(Effect.flatMap(discoverActions));
-    // A shipped action's old key (`builtin:brief`) names the global copy the server made of it.
+    // A shipped action's old key (`builtin:brief`) names its id: the global copy the server made,
+    // or a more specific file of that id that shadows it.
     const found =
       discovery.actions.find((a) => a.key === key) ??
       (key.startsWith("builtin:")
-        ? discovery.actions.find((a) => a.key === `global:${key.slice("builtin:".length)}`)
+        ? discovery.actions.find((a) => a.id === key.slice("builtin:".length))
         : undefined);
     if (!found) return yield* new BadRequestError({ message: `no such action: ${key}` });
     const state = change.state ?? "Implementation";

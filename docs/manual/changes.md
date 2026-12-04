@@ -188,9 +188,9 @@ Repository menus can open the relevant checkout in the file manager or IntelliJ 
 A change can have a **workflow**: the steps an agent follows for it — plan, implement, review —
 with the ways from one to the next, where it is in them, and what happened so far. It is the
 change's own copy (`<change>/workflow.yaml`), made from a **workflow template** when the change is
-created or later, so changing it never touches the template. Workflows are separate from a
-change's phase: moving the phase does not move the workflow, and a step's instructions can say to
-move the phase when that is wanted.
+created or later, so changing it never touches the template. Moving the phase by hand does not
+move the workflow; a step can name the phase the change moves to when the workflow begins it (see
+below).
 
 A new change starts on the `defaultWorkflow` setting's template (none unless set; see
 [configuration](configuration.md#workflow-templates-and-workflow-steps)); the wizard's
@@ -235,9 +235,10 @@ on stops the workflow on arrival: the status is *waiting* until you say continue
 button, or tell the agent, which runs `workflow proceed`). Turning a halt off releases the
 workflow if it is waiting there; a jump ignores halts.
 
-A step may name a **phase** (Ideation, Implementation, Verification or Blocked). Arriving at it —
-a finished step's move, a jump, or attaching the workflow to an existing change — moves the change
-to that phase. Editing the workflow does not, so a phase you set by hand stays until the workflow
+A step may name a **phase** (Ideation, Implementation, Verification or Blocked). Beginning it —
+a finished step's move, a jump, continuing past its halt, or attaching the workflow to an
+existing change — moves the change to that phase; arriving at a step halted before waits for the
+continue, the phase with it. Editing the workflow does not, so a phase you set by hand stays until the workflow
 next moves; a change created with a workflow keeps the phase you chose for it. The shipped steps
 put Plan in Ideation, Implement in Implementation, and the reviews and Commit, PR, checks in
 Verification.

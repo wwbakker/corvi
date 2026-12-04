@@ -16,7 +16,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import { builtinActionsDir } from "@corvi/actions/node";
 import {
@@ -27,10 +27,10 @@ import {
   WORKFLOW_TEMPLATE_EXTENSION,
   WORKFLOW_TEMPLATES_DIR,
 } from "@corvi/change-workflow/node";
-import type { BuiltinCopyKind, BuiltinsCopiedDto } from "@corvi/contracts/config";
+import { WorkspaceId, type BuiltinCopyKind, type BuiltinsCopiedDto } from "@corvi/contracts/config";
 import type { ConfigFile } from "@corvi/configuration/config";
 import { splitFrontmatter } from "@corvi/actions/model";
-import { configPath, updateConfigFile } from "../../workspace/server/index.ts";
+import { configFileIntact, configPath, updateConfigFile } from "../../workspace/server/index.ts";
 
 type Kind = {
   readonly kind: BuiltinCopyKind;
@@ -120,14 +120,23 @@ export const withBuiltinsCopied = (current: ConfigFile, configDir: string): Conf
     }
   }
 
-  // The legacy prompt, at the global scope and in each workspace that set its own.
-  const workspaces = current.workspaces?.map((workspace) => {
-    const prompt = workspace.settings?.ideationPrompt;
-    if (prompt === undefined) return workspace;
-    retirePrompt(prompt, join(configDir, "workspaces", workspace.id, "actions", "brief.md"));
+  // The legacy prompt, at the global scope and in each workspace that set its own. The entries
+  // are decoded loosely (one mangled entry must not cost the file), so each is checked here: only
+  // a workspace with a usable id and settings gets a file written under its folder.
+  const workspaces = current.workspaces?.map((workspace: unknown) => {
+    if (typeof workspace !== "object" || workspace === null) return workspace;
+    const entry = workspace as { id?: unknown; settings?: unknown };
+    const settings = entry.settings;
+    if (typeof settings !== "object" || settings === null || !("ideationPrompt" in settings))
+      return workspace;
+    const { ideationPrompt: prompt, ...rest } = settings as { ideationPrompt?: unknown };
+    if (typeof prompt === "string" && Schema.is(WorkspaceId)(entry.id)) {
+      retirePrompt(prompt, join(configDir, "workspaces", entry.id, "actions", "brief.md"));
+    }
     changed = true;
-    const { ideationPrompt: _retired, ...settings } = workspace.settings ?? {};
-    return { ...workspace, settings };
+    // Settings that held only the prompt go with it, rather than staying behind as `{}`.
+    const { settings: _settings, ...without } = workspace as Record<string, unknown>;
+    return Object.keys(rest).length === 0 ? without : { ...without, settings: rest };
   });
   if (current.ideationPrompt !== undefined) {
     retirePrompt(current.ideationPrompt, join(configDir, "actions", "brief.md"));
@@ -137,10 +146,19 @@ export const withBuiltinsCopied = (current: ConfigFile, configDir: string): Conf
   if (!changed) return current;
   const { ideationPrompt: _retired, ...rest } = current;
   const builtinsCopied: BuiltinsCopiedDto = copied;
-  return { ...rest, ...(workspaces === undefined ? {} : { workspaces }), builtinsCopied };
+  // The entries go back as they came (mangled ones untouched): the type is the decoder's promise,
+  // not what a hand-edited file holds.
+  const kept = workspaces as ConfigFile["workspaces"];
+  return { ...rest, ...(kept === undefined ? {} : { workspaces: kept }), builtinsCopied };
 };
 
-/** Copy what ships and is not copied yet, and record it. */
-export const copyBuiltins: Effect.Effect<void> = updateConfigFile((current) =>
-  withBuiltinsCopied(current, dirname(configPath())),
-);
+/** Copy what ships and is not copied yet, and record it. A config file that does not read is
+ * left alone — copying would rewrite it as one that records only the copy — and said so; the
+ * copy runs on the first start after it is fixed. */
+export const copyBuiltins: Effect.Effect<void> = Effect.gen(function* () {
+  if (!(yield* configFileIntact())) {
+    console.error(`${configPath()} does not read: the shipped actions and workflow files were not copied`);
+    return;
+  }
+  yield* updateConfigFile((current) => withBuiltinsCopied(current, dirname(configPath())));
+});

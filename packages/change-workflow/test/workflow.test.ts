@@ -305,6 +305,15 @@ test("discovery lets a more specific scope shadow a template and skips broken fi
     steps: [],
   });
   expect(findByKeyOrId(copied.templates, "builtin:feature")?.key).toBe("global:feature");
+  // …or the more specific file of that id that shadows the copy now.
+  const shadowed = mergeWorkflowFiles({
+    templates: [
+      { id: "feature", source: "global", text: FEATURE },
+      { id: "feature", source: "workspace", origin: "ws", text: FEATURE },
+    ],
+    steps: [],
+  });
+  expect(findByKeyOrId(shadowed.templates, "builtin:feature")?.key).toBe("workspace:ws:feature");
 });
 
 test("the shipped templates and steps all parse and validate", async () => {

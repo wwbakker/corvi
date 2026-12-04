@@ -157,11 +157,11 @@ export function ChangeView({
 
   // Which page of the change to show, and the view to come back to: opening a change's
   // overview lands where you left it — its Plan until there is a memory. Remembered for the
-  // session and deliberately forgotten by a restart (remember.ts); a terminal is a window of
-  // the change, not one of its views, and never claims the memory.
+  // session and deliberately forgotten by a restart (remember.ts). The terminals count: coming
+  // back lands on them, at the window that was active, which the server keeps per change.
   useEffect(() => {
     const shown = resolveChangePage(page, tabs ?? [], { finished });
-    if (shown.kind !== "terminals") seeView(key, shown.kind === "tab" ? shown.tab.id : shown.kind);
+    seeView(key, shown.kind === "tab" ? shown.tab.id : shown.kind);
   }, [id, page, tabs, finished]);
 
   const actions = changeActions({
@@ -187,9 +187,12 @@ export function ChangeView({
     onNotice: setNotice,
   });
 
-  // Read once per change, so the workflow button's first entry is there before any menu opened.
+  // Read once per change — and again when an unavailable workspace comes back — so the workflow
+  // button's first entry is there before any menu opened. Not while unavailable: nothing answers.
   const refreshTerminalActions = terminalActions.refresh;
-  useEffect(() => refreshTerminalActions(), [refreshTerminalActions]);
+  useEffect(() => {
+    if (!blocked) refreshTerminalActions();
+  }, [refreshTerminalActions, blocked]);
 
   // The nav the page shows, and which of its tabs is current. A URL naming an id nobody offers
   // — a tab that has gone, a typo — resolves to the plan, so the page still renders.
@@ -336,7 +339,7 @@ export function ChangeView({
           step={
             <WorkflowStepButton
               changeId={id}
-              blocked={blocked}
+              blocked={blocked || finished}
               onOpen={() => onOpenPage("workflow")}
               follow={terminalActions.named("workflow")}
               onMenuOpen={terminalActions.refresh}

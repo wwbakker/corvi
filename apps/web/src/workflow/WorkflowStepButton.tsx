@@ -46,7 +46,8 @@ export function WorkflowStepButton({
   const label = workflow.status === "finished" ? "Workflow finished" : (step?.label ?? workflow.current);
   const held = blocked || state.busy;
 
-  if (!workflow.active) {
+  // A finished workflow is a record: whether it is followed no longer matters, as on its tab.
+  if (!workflow.active && workflow.status !== "finished") {
     return (
       <>
         <ActionsMenu

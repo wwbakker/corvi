@@ -21,8 +21,8 @@ export type DocumentKey = string & { readonly document: "document" };
 export const documentKey = (name: string, changeId: string): DocumentKey =>
   `${changeId}\u0000${name}` as DocumentKey;
 
-/** Change id → the last view of its own that was showing (never `terminals`: a terminal is a
- * window of the change, not one of its views). Plan until there is a memory. */
+/** Change id → the last view of its own that was showing, `terminals` included (which window
+ * is the server's: it keeps each change's active one). Plan until there is a memory. */
 const views = new Map<string, string>();
 
 /** Where opening this change's overview lands: its last view, or its Plan the first time. */

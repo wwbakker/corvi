@@ -2638,6 +2638,14 @@ test.skipIf(!usable)(
       await page.locator(".change-card", { hasText: `${other}-x` }).click();
       await page.waitForURL(`**/changes/${other}/dashboard`);
       expect((await page.locator(".change-tabs .tab.current").innerText()).trim()).toBe("Dashboard");
+
+      // The terminals are remembered too: coming back lands on them, not on the last view.
+      await page.goto(`${url}/changes/${other}/terminals`, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector(".change-tabs");
+      await page.locator(".sidebar > button.entry", { hasText: "Changes" }).click();
+      await page.waitForSelector(".change-card");
+      await page.locator(".change-card", { hasText: `${other}-x` }).click();
+      await page.waitForURL(`**/changes/${other}/terminals`);
     });
   },
   30_000,

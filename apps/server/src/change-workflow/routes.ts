@@ -5,8 +5,9 @@
  * Every write says the workflow changed on the stream at once, so an open page or sidebar badge
  * follows an agent's `done` without waiting for the watcher's next look.
  *
- * A move that arrives at a step naming a phase — a finished step's move, a jump, an attach — then
- * moves the change to that phase, through the same edit the change's phase menu makes. */
+ * A move that begins work on a step naming a phase — a finished step's move, a jump, continuing past
+ * a halt, an attach — then moves the change to that phase, through the same edit the change's
+ * phase menu makes. Arriving at a step halted before is not beginning it: the phase waits too. */
 import { Effect, Schema } from "effect";
 
 import {
@@ -20,7 +21,6 @@ import {
   WorkflowSaveAsRequestSchema,
   WorkflowWriteRequestSchema,
   type ChangeWorkflowResponseDto,
-  type WorkflowOperationDto,
   type WorkflowPointersDto,
 } from "@corvi/contracts/change-workflow";
 import { isFinished, type Change } from "@corvi/changes/record";
@@ -30,7 +30,7 @@ import { runRoute } from "../capabilities/effect/run.ts";
 import type { MarkdownFileStore } from "../capabilities/markdownFiles.ts";
 import { bodyAs, guard, json, queryAs, withChange } from "../capabilities/web.ts";
 import { patchChange } from "../change/routes.ts";
-import { listChanges } from "../change/server/index.ts";
+import { listChanges, readChange } from "../change/server/index.ts";
 import { workflowStepFiles, workflowTemplateFiles } from "./server/files.ts";
 import {
   attachTemplate,
@@ -53,23 +53,22 @@ const announced = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<Response, E
     return json(value);
   });
 
-/** The moves that arrive at a step. Editing a step's phase, or turning the workflow back on, is
- * not arriving: the phase the user set by hand stays until the workflow next moves. */
-const ARRIVALS: ReadonlySet<WorkflowOperationDto["op"]> = new Set(["done", "jump"]);
-
-/** After an arrival: put the change in the phase the step names. A refused phase write (the
- * change moved meanwhile) is logged, not the move's failure — the workflow already moved. */
+/** After an arrival: put the change in the phase the step names. The record is read again
+ * first — the one the route started from may be older than the workflow write — and a refused
+ * phase write is logged, not the move's failure: the workflow already moved. Editing the
+ * workflow is never an arrival, so a phase set by hand stays until the workflow next moves. */
 const followPhase = (
   change: Change,
   response: ChangeWorkflowResponseDto,
 ): Effect.Effect<ChangeWorkflowResponseDto> =>
   Effect.gen(function* () {
     const workflow = response.workflow;
-    if (workflow === null || !workflow.active || workflow.status === "finished") return response;
+    if (workflow === null || !workflow.active || workflow.status !== "running") return response;
     const phase = stepOf(workflow, workflow.current)?.phase;
-    if (phase === undefined || phase === (change.state ?? "Implementation") || isFinished(change))
-      return response;
-    const moved = yield* Effect.result(patchChange(change, { state: phase }));
+    if (phase === undefined) return response;
+    const fresh = yield* readChange(change.id).pipe(Effect.orElseSucceed(() => null));
+    if (fresh === null || isFinished(fresh) || phase === (fresh.state ?? "Implementation")) return response;
+    const moved = yield* Effect.result(patchChange(fresh, { state: phase }));
     if (moved._tag === "Failure")
       console.error(`could not move ${change.id} to ${phase} with its workflow: ${moved.failure.message}`);
     return response;
@@ -143,10 +142,8 @@ export const changeWorkflowRoutes = guard({
       withChange(req.params.id, (change) =>
         Effect.gen(function* () {
           const body = yield* bodyAs(req, WorkflowOperationRequestSchema);
-          const response = yield* operateOn(change, body.operation, body.by);
-          return yield* announced(
-            ARRIVALS.has(body.operation.op) ? followPhase(change, response) : Effect.succeed(response),
-          );
+          const { response, arrived } = yield* operateOn(change, body.operation, body.by);
+          return yield* announced(arrived ? followPhase(change, response) : Effect.succeed(response));
         }),
       ),
   },

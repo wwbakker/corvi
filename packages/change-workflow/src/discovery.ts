@@ -95,9 +95,6 @@ export const findByKeyOrId = <T extends { readonly key: string; readonly id: str
   name: string,
 ): T | undefined =>
   entries.find((entry) => entry.key === name) ??
-  // A shipped file's old key (`builtin:feature`, in a setting written before the copy) names the
-  // global copy the server made of it.
-  (name.startsWith("builtin:")
-    ? entries.find((entry) => entry.key === `global:${name.slice(8)}`)
-    : undefined) ??
-  entries.find((entry) => entry.id === name);
+  // A shipped file's old key (`builtin:feature`, in a setting written before the copy) names its
+  // id: the copy the server made, or whatever more specific file of that id shadows it now.
+  entries.find((entry) => entry.id === (name.startsWith("builtin:") ? name.slice("builtin:".length) : name));

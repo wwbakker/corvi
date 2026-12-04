@@ -12,6 +12,7 @@ import {
 } from "../../apps/server/src/actions/server/files.ts";
 import { listActionsFor } from "../../apps/server/src/actions/server/run.ts";
 import { copyBuiltins } from "../../apps/server/src/settings/server/builtinCopies.ts";
+import { writeSettings } from "../../apps/server/src/settings/server/settings.ts";
 import type { Change } from "@corvi/changes/record";
 import { configPath, reloadConfig } from "../../apps/server/src/workspace/server/index.ts";
 import { checkoutsOf, runEffect, testTempDir, gitRepo } from "../helpers.ts";
@@ -151,6 +152,52 @@ test("the shipped actions are copied to global once, and the legacy ideationProm
   await expect(readFile(globalBrief, "utf8")).rejects.toThrow();
 
   await rm(join(dirname(configPath()), "workspaces"), { recursive: true, force: true });
+  await writeFile(configPath(), "{}");
+  await runEffect(reloadConfig);
+});
+
+test("the copy keeps what it recorded through a settings save, and never rewrites a config it cannot read", async () => {
+  const dir = dirname(configPath());
+  const step = join(dir, "workflow-steps", "plan.md");
+  const brief = join(dir, "actions", "brief.md");
+  await writeFile(configPath(), "{}");
+  await runEffect(copyBuiltins);
+  expect(await readFile(step, "utf8")).toContain("phase: Ideation");
+
+  // A settings save keeps the record, so a deleted workflow step stays deleted.
+  await runEffect(writeSettings({ notificationSound: false }));
+  const saved = JSON.parse(await readFile(configPath(), "utf8")) as Record<string, unknown>;
+  // (Read, not matched: bun's toMatchObject writes its matcher into the object it was given.)
+  expect((saved["builtinsCopied"] as Record<string, readonly string[]>)["workflow-steps"]).toContain("plan");
+  await rm(step);
+  await runEffect(copyBuiltins);
+  await expect(readFile(step, "utf8")).rejects.toThrow();
+
+  // A brief the user already edited is theirs: the legacy prompt does not replace it. A mangled
+  // workspace entry is passed over, and settings that held only the prompt go with it.
+  await writeFile(brief, "---\nlabel: Mine\nkind: prompt\ntarget: agent\n---\nmy own\n");
+  const withPrompt = {
+    ...saved,
+    ideationPrompt: "legacy",
+    workspaces: [
+      null,
+      { name: "No id", settings: { ideationPrompt: "x" } },
+      { id: "w2", name: "W2", settings: { ideationPrompt: "w2 prompt" } },
+    ],
+  };
+  await writeFile(configPath(), JSON.stringify(withPrompt));
+  await runEffect(copyBuiltins);
+  expect(await readFile(brief, "utf8")).toContain("my own");
+  expect(await readFile(join(dir, "workspaces", "w2", "actions", "brief.md"), "utf8")).toContain("w2 prompt");
+  const retired = JSON.parse(await readFile(configPath(), "utf8")) as { workspaces: unknown[] };
+  expect(retired.workspaces).toEqual([null, { name: "No id" }, { id: "w2", name: "W2" }]);
+
+  // A config file that does not read is left exactly as it is, whatever the copy would do.
+  await writeFile(configPath(), '{ "workspaces": [ oops');
+  await runEffect(copyBuiltins);
+  expect(await readFile(configPath(), "utf8")).toBe('{ "workspaces": [ oops');
+
+  await rm(join(dir, "workspaces"), { recursive: true, force: true });
   await writeFile(configPath(), "{}");
   await runEffect(reloadConfig);
 });

@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { readFileSync as readFileNodeSync } from "node:fs";
+import { existsSync, readFileSync as readFileNodeSync } from "node:fs";
 import { chmod, copyFile, mkdir } from "node:fs/promises";
 import { dirname, join, isAbsolute } from "node:path";
 import { Effect, Schema } from "effect";
@@ -59,6 +59,22 @@ const decodeConfigFile = (text: string): Effect.Effect<ConfigFile> =>
     // Tolerance the manual documents: an invalid config file reads as "nothing configured".
     Effect.orElseSucceed(() => ({})),
   );
+
+/** Whether the file is what it says: a missing file is (nothing configured), one that does not
+ * parse or decode is not. The tolerant reads above treat both as `{}`; a write nobody asked for —
+ * the startup copy of the shipped files — checks this first, so it never replaces a hand-edited
+ * file it could not read with a nearly empty one. */
+export const configFileIntact = (path: string = configPath()): Effect.Effect<boolean> =>
+  existsSync(path)
+    ? Effect.gen(function* () {
+        const text = yield* Effect.try(() => readFileNodeSync(path, "utf8"));
+        yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(text).pipe(
+          Effect.map(withHarnessProfileDefaults),
+          Effect.flatMap((raw) => decodePreserving(ConfigFile, raw)),
+        );
+        return true;
+      }).pipe(Effect.orElseSucceed(() => false))
+    : Effect.succeed(true);
 
 /** The file's contents as an Effect: unreadable or undecodable means "nothing configured". */
 export const readFile = (path: string = configPath()): Effect.Effect<ConfigFile> =>

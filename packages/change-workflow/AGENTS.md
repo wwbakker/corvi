@@ -10,12 +10,15 @@ current step, the status and the append-only history), workflow templates
 (`workflow-templates/<id>.yaml`) and workflow steps (`workflow-steps/<id>.md`): parsing and
 serializing them, the one structural validator, the moves and edits (`applyWorkflowOperation`),
 the text an agent reads (`renderWorkflowOverview`, `renderWorkflowStep`), and discovering the files
-across scopes (repository › workspace › global › built-in). The built-in templates and steps ship
-under `builtins/`.
+across scopes (repository › workspace › global). The shipped templates and steps live under
+`builtins/`; the server copies them into the global folder once (`builtinsCopied`, in
+`apps/server/src/settings/server/builtinCopies.ts`) and discovery never reads them from there. A
+legacy `builtin:<id>` key resolves to the file of that id.
 
 ## Does not own
 
-Phases (a workflow is separate from a change's state), launching or messaging agents, placeholder
+Phases: a step may name one (`phase`), but moving the change to it on arrival is the server's
+(`apps/server/src/change-workflow/routes.ts`). Launching or messaging agents, placeholder
 values (the caller passes a `fill`), the file locations of a change or a scope (the server passes
 the roots), HTTP, locking, or the canvas.
 

@@ -195,13 +195,32 @@ const existing = (change: Change): Effect.Effect<ChangeWorkflow, BadRequestError
     return Effect.succeed(read.workflow);
   });
 
+/** Whether a move began work on a step: the pointer moved to it (a finished step's move, a jump)
+ * or a halt before it was released, and it is running — a step halted before is not started yet.
+ * Read from the history the move itself added, so an edit is never an arrival. */
+const arrivedIn = (before: ChangeWorkflow, after: ChangeWorkflow): boolean => {
+  if (after.history.length <= before.history.length || after.status !== "running" || !after.active)
+    return false;
+  const entry = after.history.at(-1);
+  return (
+    entry !== undefined &&
+    (entry.event === "jump" ||
+      entry.event === "proceed" ||
+      (entry.event === "done" && entry.to !== undefined))
+  );
+};
+
 /** Apply one operation to the file as it is now. `add` resolves its workflow step here, from the
- * change's own scopes, so the copy is whatever the file says at this moment. */
+ * change's own scopes, so the copy is whatever the file says at this moment. `arrived` says the
+ * operation began work on the current step (see `arrivedIn`): what a step's phase follows. */
 export const operateOn = (
   change: Change,
   operation: WorkflowOperationDto,
   by: WorkflowActor,
-): Effect.Effect<ChangeWorkflowResponseDto, BadRequestError | ConflictError | InternalError> =>
+): Effect.Effect<
+  { readonly response: ChangeWorkflowResponseDto; readonly arrived: boolean },
+  BadRequestError | ConflictError | InternalError
+> =>
   lock.withPermits(1)(
     Effect.gen(function* () {
       yield* writable(change);
@@ -223,7 +242,8 @@ export const operateOn = (
         ...(stepTemplate === undefined ? {} : { stepTemplate }),
       });
       if (Result.isFailure(next)) return yield* new BadRequestError({ message: next.failure.message });
-      return yield* store(change, next.success);
+      const response = yield* store(change, next.success);
+      return { response, arrived: arrivedIn(workflow, next.success) };
     }),
   );
 

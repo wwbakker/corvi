@@ -323,11 +323,12 @@ function CanvasInner({
     if (onChange(removeStep(definition, id)) !== false) setSelection(null);
   };
 
-  const deleteEdge = (key: string): void => {
+  /** Every connection delete asks first. From a step's "Ways out" the step stays selected. */
+  const deleteEdge = (key: string, keepSelection = false): void => {
     const edge = definition.edges.find((one) => edgeKey(one) === key);
     const name = edge === undefined ? "this connection" : `${labelOf(edge.from)} → ${labelOf(edge.to)}`;
     if (!window.confirm(`Delete the connection ${name}?`)) return;
-    if (onChange(removeEdge(definition, key)) !== false) setSelection(null);
+    if (onChange(removeEdge(definition, key)) !== false && !keepSelection) setSelection(null);
   };
 
   /** Delete (or Backspace) removes what is selected on the graph, as the menus do. */
@@ -502,15 +503,19 @@ function CanvasInner({
                 onDuplicate={() => onChange(duplicateStep(definition, menu.id))}
                 onSave={onSaveStep ? () => onSaveStep(menu.id) : undefined}
                 onEnd={() => startConnection(menu.id, undefined)}
-                onDelete={() => deleteStep(menu.id)}
+                onDelete={() => {
+                  setMenu(null);
+                  deleteStep(menu.id);
+                }}
               />
             ) : (
               <button
                 type="button"
                 className="separated"
                 onClick={() => {
-                  deleteEdge(menu.key);
+                  // The menu closes first, so it is not left open behind the question.
                   setMenu(null);
+                  deleteEdge(menu.key);
                 }}
               >
                 Delete connection
@@ -535,6 +540,7 @@ function CanvasInner({
             }}
             onEnd={() => startConnection(selectedStep.id, undefined)}
             onDelete={() => deleteStep(selectedStep.id)}
+            onDeleteEdge={(key) => deleteEdge(key, true)}
             {...(removable(selectedStep.id) ? {} : { unremovable: unremovable(selectedStep.id) })}
           />
         ) : selectedTool !== undefined ? (
@@ -712,6 +718,7 @@ function StepInspector({
   onChange,
   onEnd,
   onDelete,
+  onDeleteEdge,
   unremovable,
 }: {
   step: WorkflowStep;
@@ -722,6 +729,8 @@ function StepInspector({
   onChange: (next: WorkflowDefinition) => void;
   onEnd: () => void;
   onDelete: () => void;
+  /** Delete one of its ways out, after asking. */
+  onDeleteEdge: (key: string) => void;
   /** Why the step cannot be deleted, when it cannot. */
   unremovable?: string;
 }): JSX.Element {
@@ -817,7 +826,7 @@ function StepInspector({
               <button
                 type="button"
                 title="delete this connection"
-                onClick={() => onChange(removeEdge(definition, edgeKey(edge)))}
+                onClick={() => onDeleteEdge(edgeKey(edge))}
               >
                 ✕
               </button>

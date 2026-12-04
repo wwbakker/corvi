@@ -35,9 +35,8 @@ const cli = async (...argv: string[]): Promise<{ code: number; out: string; err:
 const changeId = ChangeId.make(CHANGE_ID);
 
 /** The change's phase, as its record on disk says. */
-const phase = async (): Promise<string> =>
-  (JSON.parse(await readFile(join(tmp, "changes", CHANGE_ID, "change.json"), "utf8")) as { state: string })
-    .state;
+const phase = async (id: string = CHANGE_ID): Promise<string> =>
+  (JSON.parse(await readFile(join(tmp, "changes", id, "change.json"), "utf8")) as { state: string }).state;
 
 beforeAll(async () => {
   tmp = await testTempDir("workflow-server");
@@ -287,4 +286,63 @@ test("change create takes the workflow to start on, or none", async () => {
   const unknown = await cli("change", "create", "WF-ODD", "--title", "Odd", "--workflow", "nope");
   expect(unknown.code).toBe(0);
   expect(unknown.out).toContain('workflow not attached: no workflow template "nope"');
+});
+
+test("a step's phase follows the work: not before a halt is continued, and not when the change is made", async () => {
+  // Created in a phase of your choosing, the change keeps it, whatever the start step names.
+  const template = [
+    "label: Review first",
+    "start: look",
+    "steps:",
+    "  - { id: look, label: Look, phase: Verification }",
+    "  - { id: plan, label: Plan, phase: Ideation }",
+    "  - { id: implement, label: Implement, phase: Implementation }",
+    "  - { id: review, label: Review, phase: Verification }",
+    "edges:",
+    "  - { from: look, to: plan }",
+    "  - { from: plan, to: implement }",
+    "  - { from: implement, to: review }",
+    "  - { from: review, outcome: approved }",
+    "  - { from: review, to: implement, outcome: changes-requested }",
+    "",
+  ].join("\n");
+  const wrote = await fetch(`${baseUrl}/api/workflow-templates/files`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ scope: "global", id: "review-first", text: template }),
+  });
+  expect(wrote.ok).toBe(true);
+  const created = await fetch(`${baseUrl}/api/changes`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id: "WF-PHASE", state: "Ideation", workflow: "review-first" }),
+  });
+  expect(created.status).toBe(201);
+  const id = ChangeId.make("WF-PHASE");
+  expect((await client.workflow.read(id)).workflow?.current).toBe("look");
+  expect(await phase("WF-PHASE")).toBe("Ideation");
+
+  // A jump begins the step it lands on: Implementation needs no checkout to be moved to.
+  await client.workflow.operate(id, { op: "jump", step: "review" }, "user");
+  expect(await phase("WF-PHASE")).toBe("Verification");
+
+  // A jump begins the step it lands on.
+  await client.workflow.operate(id, { op: "jump", step: "plan" }, "user");
+  expect(await phase("WF-PHASE")).toBe("Ideation");
+
+  // Arriving at a step halted before is not beginning it: the phase waits for the continue.
+  await client.workflow.operate(id, { op: "halt", step: "implement", on: true }, "user");
+  const halted = await client.workflow.operate(id, { op: "done" }, "agent");
+  expect(halted.workflow?.status).toBe("waiting");
+  expect(await phase("WF-PHASE")).toBe("Ideation");
+  await client.workflow.operate(id, { op: "proceed" }, "user");
+  expect(await phase("WF-PHASE")).toBe("Implementation");
+
+  // Finishing the last step ends the workflow where it was: no phase of its own.
+  await client.workflow.operate(id, { op: "jump", step: "review" }, "user");
+  expect(await phase("WF-PHASE")).toBe("Verification");
+  await client.changes.rename(id, { state: "Blocked" });
+  const finished = await client.workflow.operate(id, { op: "done", outcome: "approved" }, "agent");
+  expect(finished.workflow?.status).toBe("finished");
+  expect(await phase("WF-PHASE")).toBe("Blocked");
 });

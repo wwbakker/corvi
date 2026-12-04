@@ -128,7 +128,7 @@ export function SaveAsDialog({
       <p className="hint">
         {what === "template"
           ? "The steps and connections are saved; where this change is in them is not."
-          : "Its name, who finishes it, its halt and its instructions are saved as a workflow step, which every workflow's toolbox then offers."}
+          : "Its name, who finishes it, its halt, its phase and its instructions are saved as a workflow step, which every workflow's toolbox then offers."}
       </p>
       <form
         onSubmit={(e) => {

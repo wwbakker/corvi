@@ -405,9 +405,10 @@ test.skipIf(!usable)(
 
     // The same change's Plan hides the terminal pane. It must keep its socket and screen rather
     // than clear the URL and reconnect when the terminal page comes back.
+    // (Through its tab: the sidebar's entry now comes back to the terminal, where it was left.)
     const group = page.locator(".sidebar .change-entry", { hasText: id });
-    await group.locator(".entry.sub.change").click();
-    await page.waitForURL(`**/changes/${id}`, { timeout: budget(20_000) });
+    await page.locator(".change-tabs .tab", { hasText: "Plan" }).click();
+    await page.waitForURL(new RegExp(`/changes/${id}(/plan)?$`), { timeout: budget(20_000) });
     await group.locator(".activity").click();
     await page.waitForURL(`**/changes/${id}/terminals`, { timeout: budget(20_000) });
     await awaitAttached(page);
