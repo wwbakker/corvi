@@ -18,8 +18,11 @@ const at = (
   readonly labels: readonly string[];
   readonly options: readonly FieldCompletion[];
 } | null => {
+  // Exactly one caret: the text is what stands around it.
   const pos = marked.indexOf("|");
-  const result = fieldCompletions(actionFields, marked.replace("|", ""), pos, explicit);
+  if (pos < 0 || marked.indexOf("|", pos + 1) >= 0) throw new Error(`one | marks the caret: ${marked}`);
+  const text = marked.slice(0, pos) + marked.slice(pos + 1);
+  const result = fieldCompletions(actionFields, text, pos, explicit);
   if (result === null) return null;
   return { from: result.from, labels: result.options.map((one) => one.label), options: result.options };
 };
