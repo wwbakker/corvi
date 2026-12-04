@@ -42,6 +42,7 @@ import { powerRoutes } from "./power/routes.ts";
 import { powerMonitorLoop } from "./power/server/index.ts";
 import { harnessProfileRoutes } from "./harnesses/routes.ts";
 import { subagentsRoutes } from "./subagents/routes.ts";
+import { feedbackRoutes } from "./feedback/routes.ts";
 import { watchWaitingSubagents } from "./subagents/server/typed.ts";
 import { terminalsRoutes } from "./terminals/routes.ts";
 import { workspaceRoutes } from "./workspace/routes.ts";
@@ -125,6 +126,7 @@ const routes: Record<string, unknown> = {
   ...settingsRoutes,
   ...harnessProfileRoutes,
   ...subagentsRoutes,
+  ...feedbackRoutes,
   ...tailscaleRoutes,
   ...terminalsRoutes,
   ...workspaceRoutes,

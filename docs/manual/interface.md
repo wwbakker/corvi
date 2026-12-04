@@ -238,6 +238,30 @@ The overview and navigation show facts such as active pipelines, active terminal
 review threads waiting on you. Colored indicators summarize status; the change's lifecycle state
 is a separate choice, not inferred from those tools.
 
+## Feedback
+
+Below Leftovers in the workspace section sits **Feedback** (`/feedback`), a built-in page always
+present for every workspace. It records issues, improvements and ideas — whether the fix belongs in
+a repository, a tool, the process, a harness or Corvi itself — so they can be triaged later.
+
+The form at the top requires only a short description; kind (defaulting to `idea` for people and
+`issue` for agents), Markdown details/examples, comma-separated tags, an optional change (which also
+fills in its repositories) and screenshots (via paste, drag-and-drop or file picker) are optional.
+The list below shows the selected workspace's entries newest first, filtered to `open` by default,
+with filters for status (`open`, `done`, `dismissed`, `all`), kind and tag.
+
+Selecting a row opens its detail panel, where every field — including auto-filled metadata
+(machine, change, repositories, harness, agent, session) and attached images — can be edited.
+**Convert to change** creates a new change in **Ideation** with the entry's title, a `PLAN.md`
+containing the description, details, context and image links, the images copied into the change's
+directory and the entry's repositories carried over as checkouts; the entry is marked `done` and
+links to the new change. **Delete** removes the entry and its images permanently (use `dismissed`
+to keep an entry out of the default view).
+
+Entries are stored on the machine that hosts the workspace, one JSON file per entry with its images
+in a sibling directory: `~/.local/share/corvi/workspaces/<workspace-id>/feedback/<id>.json` (and
+`<id>/`). A remote workspace's feedback lives on, and is served by, that remote server.
+
 ## Desktop and browser
 
 The desktop application uses the same page as a browser, with native window controls,

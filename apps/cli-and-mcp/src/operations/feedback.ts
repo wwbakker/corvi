@@ -1,0 +1,247 @@
+/** Feedback entries for this change's workspace: create, list, read, edit, change status,
+ * delete, and turn into an idea change. Every operation requires a change context — feedback
+ * is only accepted inside Corvi. */
+import { resolve } from "node:path";
+import { Schema } from "effect";
+
+import {
+  FeedbackKind,
+  FeedbackStatus,
+  type FeedbackEntryDto,
+  type FeedbackSessionDto,
+} from "@corvi/contracts/feedback";
+
+import { done, inChange } from "./shared.ts";
+import { operation } from "./types.ts";
+
+const sessionFrom = (env: Readonly<Record<string, string | undefined>>): FeedbackSessionDto | undefined => {
+  const sessionId = env.CORVI_SESSION_ID;
+  const raw = env.CORVI_SESSION_INCARNATION;
+  const incarnation = raw === undefined ? NaN : Number(raw);
+  if (!sessionId || !Number.isInteger(incarnation) || incarnation < 0) return undefined;
+  return { sessionId, incarnation };
+};
+
+const summaryLine = (entry: FeedbackEntryDto): string => {
+  const tags = entry.tags.length ? ` [${entry.tags.join(", ")}]` : "";
+  const converted = entry.convertedTo ? ` -> ${entry.convertedTo}` : "";
+  return `${entry.id}\t${entry.status}\t${entry.kind}\t${entry.source}\t${entry.description}${tags}${converted}`;
+};
+
+const formatEntry = (entry: FeedbackEntryDto): string => {
+  const meta = entry.metadata;
+  const lines = [`${entry.id} (${entry.kind}, ${entry.status}, ${entry.source})`, entry.description];
+  if (entry.details) lines.push("", entry.details);
+  if (entry.tags.length) lines.push("", `tags: ${entry.tags.join(", ")}`);
+  const context = [
+    `workspace=${meta.workspace}`,
+    meta.machine ? `machine=${meta.machine}` : undefined,
+    meta.changeId ? `change=${meta.changeId}` : undefined,
+    meta.repositories.length ? `repositories=${meta.repositories.join(",")}` : undefined,
+    meta.harness ? `harness=${meta.harness}` : undefined,
+    meta.agent ? `agent=${meta.agent}` : undefined,
+    meta.sessionName ? `session=${meta.sessionName}` : undefined,
+  ].filter((part): part is string => part !== undefined);
+  lines.push("", `context: ${context.join(" ")}`);
+  if (entry.images.length) lines.push(`images: ${entry.images.join(", ")}`);
+  if (entry.convertedTo) lines.push(`converted to: ${entry.convertedTo}`);
+  return lines.join("\n");
+};
+
+export const feedbackCreate = operation({
+  name: "feedback.create",
+  cliPath: ["feedback", "create"],
+  audience: { agent: "feedback" },
+  summary: "log an issue, improvement or idea for this workspace",
+  scope: "change",
+  parameters: Schema.Struct({
+    description: Schema.NonEmptyString.annotate({ description: "a short statement of the issue or idea" }),
+    kind: Schema.optionalKey(FeedbackKind).annotate({
+      description: "issue, improvement or idea (default: issue)",
+    }),
+    details: Schema.optionalKey(Schema.String).annotate({
+      description: "optional Markdown: examples, failing commands, error output or snippets",
+    }),
+    tags: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+      description: "optional free-form tags",
+    }),
+    images: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+      description: "optional local file paths of screenshots or images to copy in",
+    }),
+  }),
+  cli: { positionals: ["description"] },
+  run: async (context, params) => {
+    const changeId = inChange(context);
+    const session = sessionFrom(context.env);
+    const imagePaths = params.images?.map((path) => resolve(context.cwd, path));
+    const entry = await context.client.feedback.create(
+      {
+        description: params.description,
+        source: "agent",
+        change: changeId,
+        ...(params.kind === undefined ? {} : { kind: params.kind }),
+        ...(params.details === undefined ? {} : { details: params.details }),
+        ...(params.tags === undefined ? {} : { tags: params.tags }),
+        ...(session === undefined ? {} : { session }),
+        ...(imagePaths === undefined ? {} : { imagePaths }),
+      },
+      { change: changeId },
+    );
+    return done(entry, `created feedback ${entry.id} (${entry.kind})`);
+  },
+});
+
+export const feedbackList = operation({
+  name: "feedback.list",
+  cliPath: ["feedback", "list"],
+  audience: { agent: "feedback" },
+  summary: "list feedback entries in this workspace, newest first",
+  scope: "change",
+  parameters: Schema.Struct({
+    status: Schema.optionalKey(FeedbackStatus).annotate({
+      description: "filter by status: open, done or dismissed",
+    }),
+    kind: Schema.optionalKey(FeedbackKind).annotate({
+      description: "filter by kind: issue, improvement or idea",
+    }),
+    tag: Schema.optionalKey(Schema.String).annotate({
+      description: "filter to entries carrying this tag",
+    }),
+  }),
+  run: async (context, params) => {
+    const changeId = inChange(context);
+    const { entries } = await context.client.feedback.list(
+      { change: changeId },
+      {
+        ...(params.status === undefined ? {} : { status: params.status }),
+        ...(params.kind === undefined ? {} : { kind: params.kind }),
+        ...(params.tag === undefined ? {} : { tag: params.tag }),
+      },
+    );
+    return done(entries, entries.length ? entries.map(summaryLine).join("\n") : "no feedback entries");
+  },
+});
+
+export const feedbackGet = operation({
+  name: "feedback.get",
+  cliPath: ["feedback", "get"],
+  audience: { agent: "feedback" },
+  summary: "show one feedback entry in full",
+  scope: "change",
+  parameters: Schema.Struct({
+    id: Schema.NonEmptyString.annotate({ description: "the feedback entry's id" }),
+  }),
+  cli: { positionals: ["id"] },
+  run: async (context, params) => {
+    const changeId = inChange(context);
+    const entry = await context.client.feedback.get(params.id, { change: changeId });
+    return done(entry, formatEntry(entry));
+  },
+});
+
+export const feedbackUpdate = operation({
+  name: "feedback.update",
+  cliPath: ["feedback", "update"],
+  audience: { agent: "feedback" },
+  summary: "edit a feedback entry's description, kind, details or tags",
+  scope: "change",
+  parameters: Schema.Struct({
+    id: Schema.NonEmptyString.annotate({ description: "the feedback entry's id" }),
+    description: Schema.optionalKey(Schema.String).annotate({ description: "the updated short statement" }),
+    kind: Schema.optionalKey(FeedbackKind).annotate({ description: "issue, improvement or idea" }),
+    details: Schema.optionalKey(Schema.String).annotate({
+      description: "the updated Markdown details (empty string clears)",
+    }),
+    tags: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+      description: "the updated list of tags",
+    }),
+  }),
+  cli: { positionals: ["id"] },
+  check: (params, name) =>
+    params.description === undefined &&
+    params.kind === undefined &&
+    params.details === undefined &&
+    params.tags === undefined
+      ? `nothing to update — pass at least one of ${name("description")}, ${name("kind")}, ${name("details")} or ${name("tags")}`
+      : undefined,
+  run: async (context, params) => {
+    const changeId = inChange(context);
+    const entry = await context.client.feedback.update(
+      params.id,
+      {
+        ...(params.description === undefined ? {} : { description: params.description }),
+        ...(params.kind === undefined ? {} : { kind: params.kind }),
+        ...(params.details === undefined ? {} : { details: params.details === "" ? null : params.details }),
+        ...(params.tags === undefined ? {} : { tags: params.tags }),
+      },
+      { change: changeId },
+    );
+    return done(entry, `updated feedback ${entry.id}`);
+  },
+});
+
+export const feedbackSetStatus = operation({
+  name: "feedback.set-status",
+  cliPath: ["feedback", "set-status"],
+  audience: { agent: "feedback" },
+  summary: "change a feedback entry's status (open, done or dismissed)",
+  scope: "change",
+  parameters: Schema.Struct({
+    id: Schema.NonEmptyString.annotate({ description: "the feedback entry's id" }),
+    status: FeedbackStatus.annotate({ description: "the new status: open, done or dismissed" }),
+  }),
+  cli: { positionals: ["id", "status"] },
+  run: async (context, params) => {
+    const changeId = inChange(context);
+    const entry = await context.client.feedback.update(
+      params.id,
+      { status: params.status },
+      { change: changeId },
+    );
+    return done(entry, `${entry.id}: ${entry.status}`);
+  },
+});
+
+export const feedbackDelete = operation({
+  name: "feedback.delete",
+  cliPath: ["feedback", "delete"],
+  audience: { agent: "feedback" },
+  summary: "permanently delete a feedback entry and its images",
+  scope: "change",
+  parameters: Schema.Struct({
+    id: Schema.NonEmptyString.annotate({ description: "the feedback entry's id" }),
+  }),
+  cli: { positionals: ["id"] },
+  run: async (context, params) => {
+    const changeId = inChange(context);
+    const result = await context.client.feedback.delete(params.id, { change: changeId });
+    return done(result, `deleted feedback ${result.deleted}`);
+  },
+});
+
+export const feedbackConvert = operation({
+  name: "feedback.convert",
+  cliPath: ["feedback", "convert"],
+  audience: { agent: "feedback" },
+  summary: "turn a feedback entry into an idea change and mark it done",
+  scope: "change",
+  parameters: Schema.Struct({
+    id: Schema.NonEmptyString.annotate({ description: "the feedback entry's id" }),
+  }),
+  cli: { positionals: ["id"] },
+  run: async (context, params) => {
+    const changeId = inChange(context);
+    const result = await context.client.feedback.convert(params.id, { change: changeId });
+    return done(result, `converted ${params.id} to change ${result.changeId}`);
+  },
+});
+
+export const FEEDBACK_OPERATIONS = [
+  feedbackCreate,
+  feedbackList,
+  feedbackGet,
+  feedbackUpdate,
+  feedbackSetStatus,
+  feedbackDelete,
+  feedbackConvert,
+] as const;

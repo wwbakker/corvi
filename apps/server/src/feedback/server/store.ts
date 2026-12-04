@@ -1,0 +1,389 @@
+/**
+ * Feedback entries on disk: one JSON file per entry, its images in a directory beside it.
+ *
+ *     <workspaces data>/<workspace>/feedback/<id>.json
+ *     <workspaces data>/<workspace>/feedback/<id>/<image>
+ *
+ * One file per entry, so two agents writing at the same moment never write into one file, and a
+ * file that does not parse costs that entry only (it is skipped, not a failed list). The id is
+ * minted here and is the only name a request may address an entry by: it is checked against its
+ * own shape before it touches a path, as an image name is reduced to one path segment.
+ */
+import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { randomInt } from "node:crypto";
+import { basename, isAbsolute, join } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { Effect, Schema } from "effect";
+import { workspacesDataDir } from "@corvi/configuration/node";
+import { BadRequestError, InternalError, NotFoundError } from "@corvi/contracts/errors";
+import {
+  FeedbackEntrySchema,
+  type FeedbackEntryDto,
+  type FeedbackKind,
+  type FeedbackMetadataDto,
+  type FeedbackSource,
+  type FeedbackUpdateDto,
+} from "@corvi/contracts/feedback";
+import { messageOf } from "../../capabilities/effect/support.ts";
+import { attachmentName, createFreeFile } from "../../terminals/server/attachments.ts";
+
+/** An entry id: when it was written (sortable) and four random characters. */
+const ID_SHAPE = /^\d{8}-\d{6}-[a-z0-9]{4}$/;
+
+/** A workspace id is one path segment. Ids are checked when the config is saved; this is the
+ * store's own guard, because a path is built from it. */
+const isSegment = (name: string): boolean =>
+  name !== "" && name !== "." && name !== ".." && !/[/\\\u0000]/.test(name);
+
+/** The directory a workspace's entries live in. */
+export const feedbackDirectory = (workspace: string): Effect.Effect<string, BadRequestError> =>
+  isSegment(workspace)
+    ? Effect.succeed(join(workspacesDataDir(), workspace, "feedback"))
+    : Effect.fail(new BadRequestError({ message: `not a workspace id: ${workspace}` }));
+
+const checkId = (id: string): Effect.Effect<string, NotFoundError> =>
+  ID_SHAPE.test(id)
+    ? Effect.succeed(id)
+    : Effect.fail(new NotFoundError({ message: `no feedback entry ${id}` }));
+
+/** A fresh id for an entry written at `now`. */
+export const newFeedbackId = (now: Date): string => {
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  const date = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
+  const time = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+  const suffix = Array.from({ length: 4 }, () => alphabet[randomInt(alphabet.length)]).join("");
+  return `${date}-${time}-${suffix}`;
+};
+
+const codeOf = (cause: unknown): unknown =>
+  typeof cause === "object" && cause !== null ? (cause as { code?: unknown }).code : undefined;
+
+const internal =
+  (what: string) =>
+  (cause: unknown): InternalError =>
+    new InternalError({ message: `${what}: ${messageOf(cause)}` });
+
+const decodeEntry = Schema.decodeUnknownOption(FeedbackEntrySchema);
+
+/** Tags as people mean them: trimmed, no empties, each once, in the order given. */
+export const cleanTags = (tags: readonly string[]): string[] => [
+  ...new Set(tags.map((tag) => tag.trim()).filter((tag) => tag !== "")),
+];
+
+/** Write the entry through a temporary file and a rename, so a reader never sees half of one. */
+const save = (directory: string, entry: FeedbackEntryDto): Effect.Effect<FeedbackEntryDto, InternalError> =>
+  Effect.tryPromise({
+    try: async () => {
+      await mkdir(directory, { recursive: true });
+      const path = join(directory, `${entry.id}.json`);
+      const temporary = `${path}.${process.pid}.tmp`;
+      await writeFile(temporary, `${JSON.stringify(entry, null, 2)}\n`);
+      await rename(temporary, path);
+      return entry;
+    },
+    catch: internal(`could not save feedback ${entry.id}`),
+  });
+
+/** Every entry of the workspace, newest first. A file that does not read as an entry is skipped. */
+export const listFeedback = (
+  workspace: string,
+): Effect.Effect<FeedbackEntryDto[], BadRequestError | InternalError> =>
+  Effect.gen(function* () {
+    const directory = yield* feedbackDirectory(workspace);
+    return yield* Effect.tryPromise({
+      try: async () => {
+        let names: string[];
+        try {
+          names = await readdir(directory);
+        } catch (cause) {
+          if (codeOf(cause) === "ENOENT") return [];
+          throw cause;
+        }
+        const entries: FeedbackEntryDto[] = [];
+        for (const name of names) {
+          if (!name.endsWith(".json") || !ID_SHAPE.test(name.slice(0, -5))) continue;
+          const text = await readFile(join(directory, name), "utf8").catch(() => undefined);
+          if (text === undefined) continue;
+          let raw: unknown;
+          try {
+            raw = JSON.parse(text);
+          } catch {
+            continue;
+          }
+          const decoded = decodeEntry(raw);
+          if (decoded._tag === "Some") entries.push(decoded.value);
+        }
+        return entries.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+      },
+      catch: internal("could not list feedback"),
+    });
+  });
+
+/** One entry, or a 404. */
+export const readFeedback = (
+  workspace: string,
+  id: string,
+): Effect.Effect<FeedbackEntryDto, BadRequestError | NotFoundError | InternalError> =>
+  Effect.gen(function* () {
+    const directory = yield* feedbackDirectory(workspace);
+    yield* checkId(id);
+    const text = yield* Effect.tryPromise({
+      try: () => readFile(join(directory, `${id}.json`), "utf8"),
+      catch: (cause) =>
+        codeOf(cause) === "ENOENT"
+          ? new NotFoundError({ message: `no feedback entry ${id}` })
+          : internal(`could not read feedback ${id}`)(cause),
+    });
+    const decoded = (() => {
+      try {
+        return decodeEntry(JSON.parse(text));
+      } catch {
+        return undefined;
+      }
+    })();
+    if (decoded?._tag !== "Some") {
+      return yield* new InternalError({ message: `feedback ${id} is not a readable entry` });
+    }
+    return decoded.value;
+  });
+
+/** What a new entry is made of, before it has an id. */
+export type FeedbackDraft = {
+  readonly description: string;
+  readonly source: FeedbackSource;
+  readonly kind?: FeedbackKind;
+  readonly details?: string;
+  readonly tags?: readonly string[];
+  readonly metadata: FeedbackMetadataDto;
+};
+
+/** Write a new entry. The description is required and is all that is. */
+export const createFeedback = (
+  draft: FeedbackDraft,
+  now: Date = new Date(),
+): Effect.Effect<FeedbackEntryDto, BadRequestError | InternalError> =>
+  Effect.gen(function* () {
+    const description = draft.description.trim();
+    if (description === "") return yield* new BadRequestError({ message: "feedback needs a description" });
+    const directory = yield* feedbackDirectory(draft.metadata.workspace);
+    const at = now.toISOString();
+    const details = draft.details?.trim();
+    const entry: FeedbackEntryDto = {
+      id: newFeedbackId(now),
+      // An agent reports what went wrong; a person more often has an idea.
+      kind: draft.kind ?? (draft.source === "agent" ? "issue" : "idea"),
+      status: "open",
+      source: draft.source,
+      description,
+      ...(details ? { details } : {}),
+      tags: cleanTags(draft.tags ?? []),
+      images: [],
+      metadata: draft.metadata,
+      createdAt: at,
+      updatedAt: at,
+    };
+    return yield* save(directory, entry);
+  });
+
+/** `value` applied to an optional field: absent keeps, null (or blank) clears. */
+const optional = <K extends string>(
+  key: K,
+  value: string | null | undefined,
+  current: string | undefined,
+): { [P in K]?: string } => {
+  const next = value === undefined ? current : value === null ? undefined : value.trim() || undefined;
+  return (next === undefined ? {} : { [key]: next }) as { [P in K]?: string };
+};
+
+/** Apply an edit. Only what the edit names changes; the workspace never does. */
+export const updateFeedback = (
+  workspace: string,
+  id: string,
+  patch: FeedbackUpdateDto,
+  now: Date = new Date(),
+): Effect.Effect<FeedbackEntryDto, BadRequestError | NotFoundError | InternalError> =>
+  Effect.gen(function* () {
+    const entry = yield* readFeedback(workspace, id);
+    const description = patch.description?.trim();
+    if (patch.description !== undefined && !description) {
+      return yield* new BadRequestError({ message: "feedback needs a description" });
+    }
+    const meta = patch.metadata ?? {};
+    const metadata: FeedbackMetadataDto = {
+      workspace: entry.metadata.workspace,
+      repositories: meta.repositories ? cleanTags(meta.repositories) : [...entry.metadata.repositories],
+      ...optional("machine", meta.machine, entry.metadata.machine),
+      ...optional("changeId", meta.changeId, entry.metadata.changeId),
+      ...optional("harness", meta.harness, entry.metadata.harness),
+      ...optional("agent", meta.agent, entry.metadata.agent),
+      ...optional("sessionName", meta.sessionName, entry.metadata.sessionName),
+    };
+    const { details: _details, ...rest } = entry;
+    const next: FeedbackEntryDto = {
+      ...rest,
+      ...(description ? { description } : {}),
+      ...(patch.kind ? { kind: patch.kind } : {}),
+      ...(patch.status ? { status: patch.status } : {}),
+      ...optional("details", patch.details, entry.details),
+      tags: patch.tags ? cleanTags(patch.tags) : [...entry.tags],
+      metadata,
+      updatedAt: now.toISOString(),
+    };
+    return yield* save(yield* feedbackDirectory(workspace), next);
+  });
+
+/** Record that the entry became a change: done, and pointing at it. */
+export const markConverted = (
+  workspace: string,
+  id: string,
+  changeId: string,
+  now: Date = new Date(),
+): Effect.Effect<FeedbackEntryDto, BadRequestError | NotFoundError | InternalError> =>
+  Effect.gen(function* () {
+    const entry = yield* readFeedback(workspace, id);
+    return yield* save(yield* feedbackDirectory(workspace), {
+      ...entry,
+      status: "done",
+      convertedTo: changeId,
+      updatedAt: now.toISOString(),
+    });
+  });
+
+/** Delete an entry for good: its file and its images. `dismissed` is how one is kept but hidden. */
+export const deleteFeedback = (
+  workspace: string,
+  id: string,
+): Effect.Effect<void, BadRequestError | NotFoundError | InternalError> =>
+  Effect.gen(function* () {
+    yield* readFeedback(workspace, id);
+    const directory = yield* feedbackDirectory(workspace);
+    yield* Effect.tryPromise({
+      try: async () => {
+        await rm(join(directory, id), { recursive: true, force: true });
+        await rm(join(directory, `${id}.json`), { force: true });
+      },
+      catch: internal(`could not delete feedback ${id}`),
+    });
+  });
+
+/** The directory an entry's images are in. */
+export const imagesDirectory = (
+  workspace: string,
+  id: string,
+): Effect.Effect<string, BadRequestError | NotFoundError> =>
+  Effect.gen(function* () {
+    yield* checkId(id);
+    return join(yield* feedbackDirectory(workspace), id);
+  });
+
+/** Add a stored image's name to the entry. */
+const withImage = (
+  workspace: string,
+  id: string,
+  name: string,
+): Effect.Effect<FeedbackEntryDto, BadRequestError | NotFoundError | InternalError> =>
+  Effect.gen(function* () {
+    const entry = yield* readFeedback(workspace, id);
+    return yield* save(yield* feedbackDirectory(workspace), {
+      ...entry,
+      images: [...entry.images.filter((one) => one !== name), name],
+      updatedAt: new Date().toISOString(),
+    });
+  });
+
+/** Store an uploaded image under the entry, streamed and never held in memory. A name already
+ * taken is numbered rather than overwritten; a failed upload leaves no partial file. */
+export const addUploadedImage = (
+  workspace: string,
+  id: string,
+  rawName: string,
+  body: ReadableStream<Uint8Array> | null,
+): Effect.Effect<FeedbackEntryDto, BadRequestError | NotFoundError | InternalError> =>
+  Effect.gen(function* () {
+    if (body === null) return yield* new BadRequestError({ message: "an image needs a body" });
+    yield* readFeedback(workspace, id);
+    const directory = yield* imagesDirectory(workspace, id);
+    const name = attachmentName(rawName);
+    const stored = yield* Effect.tryPromise({
+      try: async (signal) => {
+        await mkdir(directory, { recursive: true });
+        const { path, handle } = await createFreeFile(directory, name);
+        try {
+          await pipeline(Readable.fromWeb(body as never), handle.createWriteStream(), { signal });
+        } catch (cause) {
+          await handle.close().catch(() => undefined);
+          await rm(path, { force: true });
+          throw cause;
+        }
+        return basename(path);
+      },
+      catch: internal(`could not store ${name}`),
+    });
+    return yield* withImage(workspace, id, stored);
+  });
+
+/** Copy a file on this machine into the entry: an agent's screenshot, named by its path. */
+export const addImageFromPath = (
+  workspace: string,
+  id: string,
+  source: string,
+): Effect.Effect<FeedbackEntryDto, BadRequestError | NotFoundError | InternalError> =>
+  Effect.gen(function* () {
+    if (!isAbsolute(source)) {
+      return yield* new BadRequestError({ message: `an image path must be absolute: ${source}` });
+    }
+    const isFile = yield* Effect.tryPromise({
+      try: async () => (await stat(source)).isFile(),
+      catch: () => new BadRequestError({ message: `no such file: ${source}` }),
+    });
+    if (!isFile) return yield* new BadRequestError({ message: `not a file: ${source}` });
+    yield* readFeedback(workspace, id);
+    const directory = yield* imagesDirectory(workspace, id);
+    const stored = yield* Effect.tryPromise({
+      try: async () => {
+        await mkdir(directory, { recursive: true });
+        const { path, handle } = await createFreeFile(directory, attachmentName(source));
+        await handle.close();
+        await copyFile(source, path);
+        return basename(path);
+      },
+      catch: internal(`could not copy ${source}`),
+    });
+    return yield* withImage(workspace, id, stored);
+  });
+
+/** Where one of the entry's images is, when the entry names it. */
+export const imagePath = (
+  workspace: string,
+  id: string,
+  name: string,
+): Effect.Effect<string, BadRequestError | NotFoundError | InternalError> =>
+  Effect.gen(function* () {
+    const entry = yield* readFeedback(workspace, id);
+    if (!entry.images.includes(name) || attachmentName(name) !== name) {
+      return yield* new NotFoundError({ message: `feedback ${id} has no image ${name}` });
+    }
+    return join(yield* imagesDirectory(workspace, id), name);
+  });
+
+/** Remove one image from the entry and from disk. */
+export const removeImage = (
+  workspace: string,
+  id: string,
+  name: string,
+): Effect.Effect<FeedbackEntryDto, BadRequestError | NotFoundError | InternalError> =>
+  Effect.gen(function* () {
+    const path = yield* imagePath(workspace, id, name);
+    yield* Effect.tryPromise({
+      try: () => rm(path, { force: true }),
+      catch: internal(`could not remove ${name}`),
+    });
+    const entry = yield* readFeedback(workspace, id);
+    return yield* save(yield* feedbackDirectory(workspace), {
+      ...entry,
+      images: entry.images.filter((one) => one !== name),
+      updatedAt: new Date().toISOString(),
+    });
+  });

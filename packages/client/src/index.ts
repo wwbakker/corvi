@@ -9,6 +9,7 @@ import { makeActionsApi, type ActionsApi } from "./actions.ts";
 import { makeChangesApi, type ChangesApi } from "./changes.ts";
 import { makeDashboardApi, type DashboardApi } from "./dashboard.ts";
 import { makeDevicesApi, type DevicesApi } from "./devices.ts";
+import { makeFeedbackApi, type FeedbackApi } from "./feedback.ts";
 import { makeHarnessProfilesApi, type HarnessProfilesApi } from "./harnessProfiles.ts";
 import { makePowerApi, type PowerApi } from "./power.ts";
 import { makeRemotesApi, type RemotesApi } from "./remotes.ts";
@@ -28,6 +29,7 @@ export interface CorviClient {
   readonly changes: ChangesApi;
   readonly dashboard: DashboardApi;
   readonly devices: DevicesApi;
+  readonly feedback: FeedbackApi;
   readonly power: PowerApi;
   readonly remotes: RemotesApi;
   readonly terminals: TerminalsApi;
@@ -50,6 +52,7 @@ export const makeCorviClient = (options: ClientOptions): CorviClient => {
     changes: makeChangesApi(send),
     dashboard: makeDashboardApi(send),
     devices: makeDevicesApi(send),
+    feedback: makeFeedbackApi(send),
     power: makePowerApi(send),
     remotes: makeRemotesApi(send),
     terminals: makeTerminalsApi(send),

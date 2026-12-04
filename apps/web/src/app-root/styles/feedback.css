@@ -1,0 +1,348 @@
+/* Feedback page: quick capture form at the top, filterable list and inline detail panel below. */
+
+.feedback-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.feedback-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 0.25rem;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.feedback-form.drag-over,
+.feedback-detail.drag-over {
+  border-color: var(--accent);
+  background: var(--selection);
+}
+
+.feedback-form-top {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.feedback-description-input {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.feedback-details-input {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  background: var(--well);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.45rem 0.6rem;
+}
+
+.feedback-form-meta {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.feedback-form-meta input[type="text"],
+.feedback-form-meta select {
+  flex: 1 1 11rem;
+  min-width: 0;
+}
+
+.feedback-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.feedback-body.with-detail {
+  grid-template-columns: minmax(0, 1.1fr) minmax(20rem, 1fr);
+}
+
+@media (max-width: 960px) {
+  .feedback-body.with-detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.feedback-filters {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+}
+
+.feedback-filter-group {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.feedback-filter-group button {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0.3rem 0.65rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.feedback-filter-group button + button {
+  border-left: 1px solid var(--line);
+}
+
+.feedback-filter-group button.active {
+  background: var(--selection);
+  color: var(--text);
+}
+
+.feedback-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.feedback-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.55rem 0.7rem;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--raise);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.feedback-row:hover {
+  background: var(--hover);
+}
+
+.feedback-row.current {
+  border-color: var(--accent);
+  background: var(--selection);
+}
+
+.feedback-row-desc {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feedback-row-tags {
+  display: flex;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.feedback-kind-issue {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.feedback-kind-improvement {
+  border-color: var(--info);
+  color: var(--info);
+}
+
+.feedback-kind-idea {
+  border-color: var(--ideation);
+  color: var(--ideation);
+}
+
+.feedback-converted-tag {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.feedback-source {
+  font-size: 0.75rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.feedback-time {
+  font-size: 0.75rem;
+  color: var(--faint);
+  white-space: nowrap;
+}
+
+.feedback-empty {
+  padding: 0.75rem 0;
+}
+
+.feedback-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.feedback-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.feedback-detail-head h3 {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+}
+
+.feedback-detail-actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.feedback-detail-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.feedback-detail-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.feedback-detail-fields input,
+.feedback-detail-fields select,
+.feedback-detail-fields textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.feedback-detail-fields textarea {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  resize: vertical;
+  background: var(--well);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.45rem 0.6rem;
+}
+
+.feedback-field-row {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  gap: 0.6rem;
+}
+
+.feedback-images-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.feedback-images-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.feedback-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.feedback-thumb {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  width: 7.5rem;
+  padding: 0.3rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--raise);
+}
+
+.feedback-thumb img {
+  width: 100%;
+  height: 4.5rem;
+  object-fit: cover;
+  border-radius: 4px;
+  display: block;
+}
+
+.feedback-thumb-name {
+  font-size: 0.7rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feedback-thumb-remove {
+  position: absolute;
+  top: 0.15rem;
+  right: 0.15rem;
+  width: 1.35rem;
+  height: 1.35rem;
+  padding: 0;
+  line-height: 1;
+  border-radius: 999px;
+}
+
+.feedback-metadata {
+  border-top: 1px solid var(--line);
+  padding-top: 0.6rem;
+}
+
+.feedback-metadata summary {
+  cursor: pointer;
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-bottom: 0.5rem;
+}
+
+.feedback-metadata-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.feedback-repos-field {
+  margin-top: 0.5rem;
+}
+
+.feedback-save-row {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 0.25rem;
+}

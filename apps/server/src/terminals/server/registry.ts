@@ -125,6 +125,7 @@ export const parseRecords = (records: unknown): WindowRecord[] => {
       activePane,
       ...(typeof record.label === "string" ? { label: record.label } : {}),
       ...(title === "" ? {} : { title }),
+      ...(typeof record.harness === "string" ? { harness: record.harness } : {}),
       ...(typeof record.command === "string" ? { command: record.command } : {}),
       ...(record.keepOpen === true ? { keepOpen: true } : {}),
       ...(record.notify === true ? { notify: true } : {}),

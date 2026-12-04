@@ -26,7 +26,14 @@ import {
   type ToolGroup,
 } from "../operations/index.ts";
 
-export const TOOL_GROUPS: readonly ToolGroup[] = ["change", "workflow", "subagent", "action", "setup"];
+export const TOOL_GROUPS: readonly ToolGroup[] = [
+  "change",
+  "workflow",
+  "subagent",
+  "action",
+  "setup",
+  "feedback",
+];
 
 export type ToolDefinition = {
   readonly name: ToolGroup;
@@ -85,6 +92,13 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (changeId: string | undefined) 
       "frontmatter; write takes its whole text as content. Also the reusable workflow templates (YAML)",
       "and workflow steps (Markdown) every change's workflow is copied from — a change's own workflow is",
       "under the workflow tool, not here.",
+    ].join(" "),
+  feedback: () =>
+    [
+      "Issues, improvements and ideas for this workspace (about a repository, a tool, the process,",
+      "a harness or Corvi itself). Use when the user asks to log, inspect, edit, triage or convert",
+      "feedback. Context (workspace, machine, change, repositories, harness, agent, session) is",
+      "filled in automatically by the server; only description is required for create.",
     ].join(" "),
 };
 

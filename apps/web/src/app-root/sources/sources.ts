@@ -213,3 +213,13 @@ export const useWorkspaceWireClient = (): WireClient => {
   const tick = useRecoveryTick(source);
   return useMemo(() => ({ request: base.request }), [base, tick]);
 };
+
+/** The typed client for a workspace-scoped built-in page (Feedback), through the same gate and
+ * recovery tick as `useWorkspaceWireClient`. */
+export const useWorkspaceClient = (): CorviClient => {
+  const owner = useSourceOwner();
+  const source = useWorkspaceSource();
+  const base = owner.clientFor(source);
+  const tick = useRecoveryTick(source);
+  return useMemo(() => ({ ...base }), [base, tick]);
+};

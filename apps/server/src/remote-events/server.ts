@@ -36,8 +36,8 @@ import {
 } from "./model.ts";
 
 /** The remote event names the fan-in forwards. `open` and anything unknown are ignored. */
-const EVENT_NAMES = new Set(["changes", "windows", "notify", "update", "power"]);
-type Forwarded = "changes" | "windows" | "notify" | "update" | "power";
+const EVENT_NAMES = new Set(["changes", "windows", "notify", "update", "power", "feedback"]);
+type Forwarded = "changes" | "windows" | "notify" | "update" | "power" | "feedback";
 
 export type RemoteEvents = {
   /** Start, stop or restart subscriptions to match `runtimeConfig().workspaces`. */

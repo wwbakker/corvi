@@ -20,7 +20,8 @@ import { useEffect } from "react";
  */
 
 /** The events a page can hear. */
-export type ServerEvent = "changes" | "windows" | "notify" | "update" | "power" | "source" | "availability";
+export type ServerEvent =
+  "changes" | "windows" | "notify" | "update" | "power" | "feedback" | "source" | "availability";
 
 type Listener = (data: string) => void;
 
@@ -40,6 +41,7 @@ function connect(): EventSource {
     "notify",
     "update",
     "power",
+    "feedback",
     "source",
     "availability",
   ] as const) {
