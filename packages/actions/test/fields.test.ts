@@ -9,7 +9,9 @@
 import { expect, test } from "bun:test";
 import { Result } from "effect";
 
-import { actionFieldDocs, type ActionFieldDoc } from "../src/fields.ts";
+import { fieldValues, type FieldSpec } from "@corvi/markdown/fields";
+
+import { actionFields } from "../src/fields.ts";
 import { parseActionFile, type Action } from "../src/model.ts";
 
 const promptFile = (frontmatter: string): string => `---\n${frontmatter}\n---\nDo the thing.\n`;
@@ -26,8 +28,8 @@ const parsedRight = (text: string): Action => {
   return parsed.success;
 };
 
-const docsOf = (name: string): ActionFieldDoc => {
-  const found = actionFieldDocs.find((doc) => doc.name === name);
+const docsOf = (name: string): FieldSpec => {
+  const found = actionFields.find((doc) => doc.name === name);
   if (found === undefined) throw new Error(`undocumented field: ${name}`);
   return found;
 };
@@ -46,8 +48,9 @@ test("every documented field is one the parser validates, by name", () => {
     phases: `${base}\nphases: 3`,
     notify: "label: A\nkind: command\nnotify: 3",
     keepOpen: "label: A\nkind: command\nkeepOpen: 3",
+    enabled: `${base}\nenabled: 3`,
   };
-  for (const doc of actionFieldDocs) {
+  for (const doc of actionFields) {
     if (doc.name === "body") continue;
     const probe = probes[doc.name];
     if (probe === undefined) throw new Error(`no probe for ${doc.name} — the vocabulary grew?`);
@@ -60,8 +63,8 @@ test("every documented field is one the parser validates, by name", () => {
 });
 
 test("the documented values are the ones the parser accepts, and no others", () => {
-  for (const name of ["kind", "target", "submit", "phases", "notify", "keepOpen"]) {
-    const { values } = docsOf(name);
+  for (const name of ["kind", "target", "submit", "phases", "notify", "keepOpen", "enabled"]) {
+    const values = fieldValues(docsOf(name).input);
     if (values.kind !== "choices") throw new Error(`${name} should offer choices`);
     for (const choice of values.choices) {
       // Each choice stands in a file valid for it: a prompt for kind/submit/target, a command
@@ -108,4 +111,5 @@ test("the documented defaults are what an absent field means", () => {
   expect(docsOf("phases").defaultValue).toBe("every phase");
   expect(docsOf("notify").defaultValue).toBe(String(plain.notify));
   expect(docsOf("keepOpen").defaultValue).toBe(String(plain.keepOpen));
+  expect(docsOf("enabled").defaultValue).toBe(String(plain.enabled));
 });

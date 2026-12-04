@@ -128,6 +128,57 @@
   overflow-wrap: anywhere;
 }
 
+/* A file turned off (`enabled: false`): still listed, to be turned on again, but quiet — it is
+   not offered anywhere. */
+.widget .file-row.off > strong,
+.widget .file-row.off > code {
+  opacity: 0.55;
+}
+
+/* The row's on/off switch: a checkbox drawn as a small track with a knob. */
+.widget .file-row label.switch {
+  display: inline-flex;
+  flex: none;
+}
+.widget .file-row label.switch input {
+  appearance: none;
+  position: relative;
+  width: 28px;
+  height: 16px;
+  margin: 0;
+  border-radius: 8px;
+  background: var(--well);
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+.widget .file-row label.switch input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: left 120ms ease;
+}
+.widget .file-row label.switch input:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.widget .file-row label.switch input:checked::after {
+  left: 14px;
+  background: var(--surface);
+}
+.widget .file-row label.switch input:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.widget .file-row label.switch input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* A summary beside a widget's title, inside the heading: smaller than the title, and with no
    margins of its own. A margin here is part of the flex line, so it would make the heading —
    and with it the whole card — grow the moment the text appears. */

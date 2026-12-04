@@ -572,6 +572,33 @@ test("the wizard's choices include a chosen repository's harnesses, and summarie
   expect(listed.harnessProfiles.every((harness) => harness.view === undefined)).toBe(true);
 });
 
+test("a harness profile turned off is marked off in every list, and still resolves as a base", async () => {
+  await writeFile(
+    join(ownerDir(), "harnesses", "resting-base.md"),
+    "---\nlabel: Resting base\nbasedOnHarnessProfile: pi\nenabled: false\n---\n",
+  );
+  await writeFile(
+    join(ownerDir(), "harnesses", "on-top.md"),
+    "---\nlabel: On top\nbasedOnHarnessProfile: resting-base\n---\n",
+  );
+  const choices = await runEffect(harnessProfileChoices({ repositories: [] }));
+  const resting = choices.harnessProfiles.find((harness) => harness.key === "global:resting-base");
+  expect(resting).toMatchObject({ enabled: false, harness: "pi" });
+  expect(resting?.problem).toBeUndefined();
+  // The profile built on it resolves through it, and is on.
+  const onTop = choices.harnessProfiles.find((harness) => harness.key === "global:on-top");
+  expect(onTop?.problem).toBeUndefined();
+  expect(onTop?.enabled).toBeUndefined();
+
+  reloadConfigSync();
+  const listed = await runEffect(harnessProfilesListWithViews(change, false));
+  expect(listed.harnessProfiles.find((harness) => harness.key === "global:resting-base")?.enabled).toBe(
+    false,
+  );
+  await rm(join(ownerDir(), "harnesses", "resting-base.md"));
+  await rm(join(ownerDir(), "harnesses", "on-top.md"));
+});
+
 test("the harness window route translates sentinels and runs the harness's own agent", async () => {
   reloadConfigSync();
   await runEffect(

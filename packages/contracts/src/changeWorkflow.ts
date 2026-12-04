@@ -261,6 +261,8 @@ export const WorkflowFileSchema = Schema.Struct({
   path: Schema.String,
   text: Schema.String,
   label: Schema.optional(Schema.String),
+  /** Present, and `false`, only for a file turned off (`enabled: false`). */
+  enabled: Schema.optional(Schema.Literal(false)),
   problems: Schema.optional(Schema.Array(Schema.String)),
 });
 export type WorkflowFileDto = typeof WorkflowFileSchema.Type;

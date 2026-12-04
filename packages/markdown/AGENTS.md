@@ -2,17 +2,23 @@
 
 ## Owns
 
-The Markdown-as-a-document vocabulary the action and subagent-profile files share: a YAML
-frontmatter block and the body below it, parsed totally (`splitFrontmatter`).
+The Markdown-as-a-document vocabulary the action, harness-profile, subagent-profile and workflow
+step files share: a YAML
+frontmatter block and the body below it, parsed totally (`splitFrontmatter`); and the shape a
+kind declares its fields in (`FieldSpec`), from which the documentation panel, the form and the
+text editor's completion and lint are all built, with the edits that change one field of a file's
+text and keep the rest as written (`writeField`, `writeBody`).
 
 ## Does not own
 
-The fields a particular document kind knows, its validation, or its rendering. `@corvi/actions`
-and `@corvi/agents` own their vocabularies; this package only splits the file.
+The fields a particular document kind knows, its validation, or its rendering. `@corvi/actions`,
+`@corvi/agents` and `@corvi/change-workflow` own their vocabularies (and declare their specs); this package only splits and edits the file.
 
 ## Public entrypoints
 
 - `@corvi/markdown/frontmatter`: `splitFrontmatter`, `Frontmatter`
+- `@corvi/markdown/fields`: `FieldSpec`, `FieldEntry`, `FieldInput`, `fieldSpecs`, `fieldValues`,
+  `fieldChoices`, `frontmatterRange`, `writeField`, `writeBody`, `fieldProblems`
 
 ## Dependencies
 

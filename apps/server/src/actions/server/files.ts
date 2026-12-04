@@ -23,7 +23,9 @@ const files = makeMarkdownFiles({
   builtinDir: builtinActionsDir,
   parse: (text) => {
     const parsed = parseActionFile(text);
-    return Result.isSuccess(parsed) ? { label: parsed.success.label } : { problems: parsed.failure.reasons };
+    return Result.isSuccess(parsed)
+      ? { label: parsed.success.label, ...(parsed.success.enabled === false ? { enabled: false } : {}) }
+      : { problems: parsed.failure.reasons };
   },
   unreadable: "skip",
   empty: "skip",

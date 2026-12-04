@@ -11,6 +11,7 @@ import {
   MarkdownField,
 } from "./SettingsFields.tsx";
 import type { SettingsScope } from "./settingsScope.ts";
+import { offMark, offeredHarnessProfiles } from "../../harnesses/offered.ts";
 
 /**
  * The core scoped sections: where changes live, what a worktree inherits, a new idea's plan
@@ -200,7 +201,7 @@ export function HarnessProfileDefaultsSection({
   workspaceId?: string;
 }): JSX.Element {
   const [files, setFiles] = useState<
-    readonly { key: string; label: string; problem?: string; harness?: Harness }[]
+    readonly { key: string; label: string; problem?: string; harness?: Harness; enabled?: false }[]
   >([]);
   const [available, setAvailable] = useState(false);
   useEffect(() => {
@@ -214,6 +215,7 @@ export function HarnessProfileDefaultsSection({
           listed.harnessProfiles
             .map((harness) => ({
               key: harness.key,
+              ...(harness.enabled === false ? { enabled: false as const } : {}),
               label: `${harness.label} (${harness.source === "workspace" ? "workspace" : harness.source})`,
               ...(harness.problem === undefined ? {} : { problem: harness.problem }),
               ...(harness.harness === undefined ? {} : { harness: harness.harness }),
@@ -235,6 +237,8 @@ export function HarnessProfileDefaultsSection({
   };
   const field = (kind: "user" | "subagents", label: string, hint: string): JSX.Element => {
     const value = own[kind];
+    // A default turned off since it was chosen stays chosen, and shows as off.
+    const offered = offeredHarnessProfiles(files, value);
     return (
       <label className="harness-default">
         <span>{label}</span>
@@ -245,10 +249,10 @@ export function HarnessProfileDefaultsSection({
           onChange={(event) => pick(kind, event.target.value)}
         >
           <option value="">Default ({inherited[kind] ?? "builtin:pi"})</option>
-          {value !== undefined && !files.some((file) => file.key === value) && (
+          {value !== undefined && !offered.some((file) => file.key === value) && (
             <option value={value}>{value} (not available in this scope)</option>
           )}
-          {files.map((file) => {
+          {offered.map((file) => {
             // A subagent needs a harness with a relay: Claude Code has none yet.
             const problem =
               file.problem ??
@@ -258,6 +262,7 @@ export function HarnessProfileDefaultsSection({
             return (
               <option key={file.key} value={file.key} disabled={problem !== undefined}>
                 {file.label}
+                {offMark(file)}
                 {problem === undefined ? "" : ` — ${problem}`}
               </option>
             );

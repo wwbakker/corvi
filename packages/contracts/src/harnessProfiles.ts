@@ -53,6 +53,8 @@ export const HarnessProfileFileSchema = Schema.Struct({
   /** Frontmatter and body together, exactly as the file is on disk. */
   text: Schema.String,
   label: Schema.optional(Schema.String),
+  /** Present, and `false`, only for a file turned off (`enabled: false`). */
+  enabled: Schema.optional(Schema.Literal(false)),
   problems: Schema.optional(Schema.Array(Schema.String)),
 });
 export type HarnessProfileFileDto = typeof HarnessProfileFileSchema.Type;
@@ -193,6 +195,9 @@ export const HarnessProfileSummarySchema = Schema.Struct({
   harness: Schema.optional(Harness),
   model: Schema.optional(Schema.String),
   effort: Schema.optional(Schema.String),
+  /** Present, and `false`, only for a profile turned off: selectors leave it out unless it is
+   * the one already selected. */
+  enabled: Schema.optional(Schema.Literal(false)),
   view: Schema.optional(HarnessProfileViewSchema),
   problem: Schema.optional(Schema.String),
 });

@@ -124,16 +124,17 @@ export const harnessProfilesFor = (
           source: found.source,
           ...(found.sourceLabel === undefined ? {} : { sourceLabel: found.sourceLabel }),
           label: found.harnessProfile.label,
+          ...(found.harnessProfile.enabled ? {} : { enabled: false as const }),
           ...(found.harnessProfile.harness === undefined ? {} : { harness: found.harnessProfile.harness }),
           problem: harnessProfileErrorText(resolved.failure),
         });
         continue;
       }
-      profiles.push(
+      const summary =
         options.views === false
           ? summaryBase(resolved.success)
-          : yield* summaryOf(change, resolved.success, harnessProfileScopeRoot(resolved.success, roots)),
-      );
+          : yield* summaryOf(change, resolved.success, harnessProfileScopeRoot(resolved.success, roots));
+      profiles.push(found.harnessProfile.enabled ? summary : { ...summary, enabled: false });
     }
     return {
       harnessProfiles: profiles,

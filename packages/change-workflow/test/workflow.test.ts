@@ -278,9 +278,36 @@ test("workflow step files parse with defaults and refuse a missing label", () =>
   expect(parseWorkflowStepFile("---\nlabel: Build\nphase: Implementation\n---\n")).toEqual(
     Result.succeed({ label: "Build", kind: "agent", halt: false, phase: "Implementation", instructions: "" }),
   );
+  // `enabled: false` turns a step off; only a boolean is accepted.
+  expect(parseWorkflowStepFile("---\nlabel: Old\nenabled: false\n---\n")).toEqual(
+    Result.succeed({ label: "Old", kind: "agent", halt: false, enabled: false, instructions: "" }),
+  );
+  expect(parseWorkflowStepFile("---\nlabel: Old\nenabled: true\n---\n")).toEqual(
+    Result.succeed({ label: "Old", kind: "agent", halt: false, instructions: "" }),
+  );
+  const notBoolean = parseWorkflowStepFile("---\nlabel: Old\nenabled: soon\n---\n");
+  expect(Result.isFailure(notBoolean) && notBoolean.failure.reasons).toEqual(["enabled: a boolean"]);
   const completed = parseWorkflowStepFile("---\nlabel: Ship\nphase: Completed\n---\n");
   expect(Result.isFailure(completed) && completed.failure.reasons).toEqual([
     "phase: Ideation, Implementation, Verification, Blocked or none",
+  ]);
+});
+
+test("a workflow step turned off still shadows its id, and says it is off", () => {
+  const discovery = mergeWorkflowFiles({
+    templates: [],
+    steps: [
+      { id: "review", source: "global", text: "---\nlabel: Review\n---\nLook." },
+      {
+        id: "review",
+        source: "workspace",
+        origin: "personal",
+        text: "---\nlabel: Mine\nenabled: false\n---\n",
+      },
+    ],
+  });
+  expect(discovery.steps.map((one) => [one.key, one.step.enabled])).toEqual([
+    ["workspace:personal:review", false],
   ]);
 });
 
@@ -459,6 +486,7 @@ test("a step saved to the catalogue reads back as the same workflow step", () =>
     kind: "user",
     halt: true,
     phase: "Verification",
+    enabled: false,
     instructions: "Look hard.\n\nThen decide.",
   } as const;
   const read = parseWorkflowStepFile(serializeWorkflowStepFile(step));

@@ -206,6 +206,17 @@ test("create refuses a profile that is not offered in the change's phase", async
   );
 });
 
+test("create refuses a profile that is turned off", async () => {
+  await mkdir(join(dirname(configPath()), "subagents"), { recursive: true });
+  await writeFile(
+    join(dirname(configPath()), "subagents", "turned-off.md"),
+    "---\nlabel: Turned off\nharness: pi\nenabled: false\n---\nDo it.\n",
+  );
+  await expect(run(createSubagent(change, { profile: "global:turned-off" }, fakeLauncher))).rejects.toThrow(
+    /"Turned off" is turned off/,
+  );
+});
+
 test("create refuses an unknown profile", async () => {
   await expect(run(createSubagent(change, { profile: "global:nope" }, fakeLauncher))).rejects.toThrow(
     /no such profile/,

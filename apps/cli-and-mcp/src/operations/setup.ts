@@ -25,7 +25,7 @@ export const actionProfileList = operation({
       files
         .map(
           (file) =>
-            `${fileKey(file)}\t${file.label ?? ""}${file.problems === undefined ? "" : `\t${file.problems.join("; ")}`}`,
+            `${fileKey(file)}\t${file.label ?? ""}${file.enabled === false ? "\t(off)" : ""}${file.problems === undefined ? "" : `\t${file.problems.join("; ")}`}`,
         )
         .join("\n"),
     );
@@ -90,8 +90,8 @@ export const harnessProfileList = operation({
         .map(
           (harness) =>
             `${harness.key}\t${harness.harness ?? "?"}\t${harness.label}${
-              harness.problem === undefined ? "" : `\t(${harness.problem})`
-            }`,
+              harness.enabled === false ? "\t(off)" : ""
+            }${harness.problem === undefined ? "" : `\t(${harness.problem})`}`,
         )
         .join("\n"),
     );

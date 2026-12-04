@@ -9,7 +9,8 @@
     "./transitions": "./src/transitions.ts",
     "./guide": "./src/guide.ts",
     "./discovery": "./src/discovery.ts",
-    "./node": "./src/node/index.ts"
+    "./node": "./src/node/index.ts",
+    "./fields": "./src/fields.ts"
   },
   "dependencies": {
     "@corvi/contracts": "workspace:*",

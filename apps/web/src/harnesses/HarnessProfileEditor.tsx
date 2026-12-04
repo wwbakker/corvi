@@ -1,6 +1,7 @@
 /** One harness profile file being edited: the Markdown source, its field documentation, and the resolved
  * environment for a change beside it. */
 import { type JSX } from "react";
+import { harnessProfileFields } from "@corvi/agents/fields";
 import type { HarnessProfileFileDto } from "@corvi/contracts/harness-profiles";
 
 import { FileEditor } from "../app-root/ui/FileEditor.tsx";
@@ -36,6 +37,7 @@ export function HarnessProfileEditor({
       placeholder="YAML frontmatter for the environment (label, harness, basedOnHarnessProfile, model, effort, instructions, sections), the body for notes."
       docsKey="corvi:harnesses-docs"
       Docs={HarnessProfileDocs}
+      fields={harnessProfileFields}
     />
   );
 }

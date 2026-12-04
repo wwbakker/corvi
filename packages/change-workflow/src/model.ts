@@ -46,6 +46,8 @@ export type WorkflowStepTemplate = {
   readonly kind: WorkflowStepKind;
   readonly halt: boolean;
   readonly phase?: WorkflowStepPhase;
+  /** Present, and `false`, only for a step turned off: the library leaves it out. Absent is on. */
+  readonly enabled?: false;
   readonly instructions: string;
 };
 
@@ -342,11 +344,12 @@ export const serializeWorkflowStepFile = (step: WorkflowStepTemplate): string =>
     kind: step.kind,
     ...(step.halt ? { halt: true } : {}),
     ...(step.phase === undefined ? {} : { phase: step.phase }),
+    ...(step.enabled === false ? { enabled: false } : {}),
   };
   return `---\n${toYaml(fields)}---\n${body === "" ? "" : `${body}\n`}`;
 };
 
-/** Parse a workflow step file: Markdown with `label`, `kind`, `halt` and `phase` in the frontmatter and
+/** Parse a workflow step file: Markdown with `label`, `kind`, `halt`, `phase` and `enabled` in the frontmatter and
  * the instructions as the body. Unknown keys are tolerated, like action files. */
 export const parseWorkflowStepFile = (
   text: string,
@@ -364,6 +367,15 @@ export const parseWorkflowStepFile = (
   if (kind === undefined) reasons.push("kind: agent or user");
   const halt = booleanField(fields, "halt", "", reasons);
   const phase = phaseField(fields, "", reasons);
+  const rawEnabled = fields["enabled"];
+  if (rawEnabled !== undefined && typeof rawEnabled !== "boolean") reasons.push("enabled: a boolean");
   if (reasons.length > 0) return Result.fail({ reasons });
-  return Result.succeed({ label, kind: kind ?? "agent", halt, ...phase, instructions: split.body });
+  return Result.succeed({
+    label,
+    kind: kind ?? "agent",
+    halt,
+    ...phase,
+    ...(rawEnabled === false ? { enabled: false as const } : {}),
+    instructions: split.body,
+  });
 };
