@@ -322,6 +322,18 @@ export const SURFACES: readonly Surface[] = [
     },
   },
   {
+    // The new-feedback dialog the page's "New" (and the sidebar's feedback icon) opens: the
+    // entry's fields, the repositories behind "Edit…", and Cancel beside Add.
+    name: "feedback-new",
+    route: "/feedback",
+    ready: ".feedback-page",
+    setup: async (page: Page, context: SurfaceContext): Promise<void> => {
+      await listLoaded(page, context, ".feedback-page", "/api/feedback");
+      await page.getByRole("button", { name: "New", exact: true }).click();
+      await page.waitForSelector("dialog.feedback-dialog");
+    },
+  },
+  {
     name: "settings",
     route: "/settings",
     ready: ".settings-tree",

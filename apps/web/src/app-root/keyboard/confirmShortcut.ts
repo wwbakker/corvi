@@ -44,6 +44,10 @@ export function useConfirmShortcut(
     if (!open || element === null) return;
     const onKey = (event: KeyboardEvent): void => {
       if (!isConfirmChord(event)) return;
+      // A dialog opened from inside this one (a field's "Edit…") is its own answer: the key
+      // confirms the innermost dialog only.
+      const target = event.target instanceof Element ? event.target.closest("dialog") : null;
+      if (target !== null && target !== element) return;
       event.preventDefault();
       event.stopPropagation();
       latest.current();
