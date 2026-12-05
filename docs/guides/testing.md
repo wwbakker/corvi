@@ -56,8 +56,12 @@ any change to them or to what they import. It holds:
 - `helpers.ts`: their fixtures.
 
 It is flagged `"integration": true` in `architecture.json`, so its tests may import the files of a
-workspace they declare, and `scripts/`, by relative path. The flag also lets them reach a declared
-workspace by path without a runtime edge.
+workspace they declare, and the repository's files outside every workspace (`scripts/`, not
+prose), by relative path. The flag also lets them reach a declared workspace by path without a
+runtime edge; an integration workspace declares no runtime edges, since its devDependencies are
+what select it. Boundaries does not read the root files it imports, so a workspace one of them
+imports is not checked against the declaration: that holds today because the workspace declares
+every application and integration, and would need checking for a narrower one.
 A UI package (`packages/ui-*`) tests its components in the browser on a test page of its own,
 without the Corvi server: `packages/ui-terminal/test/page/` bundles the pane with `Bun.build` and
 serves it from a small Node server that drives the real terminal host and socket bridge;
@@ -114,8 +118,10 @@ mechanical, not a guess about what a change might touch:
   `architecture.json`) do not select: they say what the running application reaches, and the
   server serving the web bundle does not make every server test depend on the UI. A test that
   really reaches another workspace by path — starts its process, serves its build, runs its bin —
-  belongs with the integration tests (`tests/integration/`). `bun run boundaries` checks both
-  kinds of edge, a test's path references included; `bun run graph` draws them
+  belongs with the integration tests (`tests/integration/`). A test may still name a path its own
+  sources produce (a PATH the server builds); what it does with the path is for review, since
+  `bun run boundaries` cannot tell naming from running. Boundaries checks both kinds of edge, a
+  test's path references included (an edge only a test names is stale); `bun run graph` draws them
   ([the actual graph](architecture.md#the-actual-graph)).
 - A test file runs when its own workspace is selected. The integration tests
   (`tests/integration/`) declare every application and integration, so they run whenever any
@@ -181,7 +187,7 @@ Every `bun test` run is isolated from the real config and change directories eit
 configuration and state directory — and the agents' session stores archiving reads
 (`PI_CODING_AGENT_DIR`, `OPENCODE_DB`) — with a per-run temp root whenever the wrapper has not
 already: the same names the wrapper exports, and no more (sockets and caches stay the fixtures'
-job). So a lone `bun test test/foo.test.ts` cannot write `~/.config/corvi/config.json` or read
+job). So a lone `bun test apps/server/test/foo.test.ts` cannot write `~/.config/corvi/config.json` or read
 someone's agent sessions (`apps/server/test/isolation.test.ts` is the tripwire). What a bare run still lacks is the wrapper's shared
 per-run root and its cleanup trap.
 

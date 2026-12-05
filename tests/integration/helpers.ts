@@ -1,6 +1,6 @@
 /**
- * The fixtures of the tests that still sit outside every workspace: the page tests against the
- * real server and the tests of `scripts/`. The server's fixtures are its own
+ * The fixtures of the integration workspace: the page tests against the real server, the
+ * application's cross-workspace tests and the tests of `scripts/`. The server's fixtures are its own
  * (`apps/server/test/helpers.ts`, re-exported here, isolated roots included); what any workspace's
  * tests share is `@corvi/test-support`. Here are only the page-test pieces that need the
  * assembled app: the fresh-bundle tripwire, the browser launch that applies it, and the app's

@@ -103,15 +103,15 @@ export const claimRunPidFile = (base: string, token: string, pid: number): void 
   write();
 };
 
-/** Whether this process has written the run's pid-file yet. */
-let announced = false;
+/** The run whose pid-file this process last claimed. */
+let announced: string | undefined;
 
 /** The token that names this run. The suite's own script sets `CORVI_TEST_RUN`; a lone
  * `bun test <file>` gets one from its pid and the clock. It is written into every temp dir's name
  * and into `<test temp base>/corvi-<token>.pid`, which is what lets the cleaner tell one run's
  * resources from another's, and a live run from a crashed one.
  *
- * The pid-file is claimed once per process: the wrapper's pid is left in place while it lives, a
+ * The pid-file is claimed once per process and token: the wrapper's pid is left in place while it lives, a
  * file naming a dead pid is taken over. A lone `bun test` has no wrapper, so its own pid stands in
  * — under `--parallel`, the first *worker's* pid, and that worker is gone before the run is. */
 export const testRun = (): string => {
@@ -130,8 +130,8 @@ export const testRun = (): string => {
       ? fromEnv
       : `${Date.now().toString(36)}.${process.pid.toString(36)}`;
   process.env.CORVI_TEST_RUN = token;
-  if (!announced) {
-    announced = true;
+  if (announced !== token) {
+    announced = token;
     claimRunPidFile(testTempBase(), token, process.pid);
   }
   return token;

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "devDependencies": {
+    "@corvi/agents": "workspace:*",
     "@corvi/antigravity": "workspace:*",
     "@corvi/azure-devops": "workspace:*",
     "@corvi/changes": "workspace:*",

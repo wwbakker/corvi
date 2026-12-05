@@ -498,11 +498,15 @@ test("a package test may not import another package's files by relative path", a
 });
 
 /** An integration workspace (`@corvi/integration`) declaring the contracts package and not changes,
- * with one test file in `e2e/` holding `test`. */
-const integrationFixture = (label: string, contents: string): Promise<string> =>
+ * with one test file in `e2e/` holding `contents`. */
+const integrationFixture = (
+  label: string,
+  contents: string,
+  rule: FixtureGraph["packages"][string] = { dependsOn: [], integration: true },
+): Promise<string> =>
   writeFixture(
     label,
-    { packages: { ...graph.packages, "@corvi/integration": { dependsOn: [], integration: true } } },
+    { packages: { ...graph.packages, "@corvi/integration": rule } },
     [
       contractsPackage({ "changes.ts": "export const x = 1;\n" }),
       changesPackage({ "index.ts": "export const y = 1;\n" }),
@@ -552,7 +556,94 @@ test("an integration test may not reach an undeclared workspace, or prose", asyn
     "packages/integration/e2e/run.test.ts:2: relative import reaches prose or outside the repository: ../../../docs/notes.ts",
   );
   expect(problems).toContain(
-    "packages/integration/e2e/run.test.ts:3: reaches @corvi/changes by path without a runtime edge",
+    "packages/integration/e2e/run.test.ts:3: reaches @corvi/changes by path without declaring it in @corvi/integration's devDependencies",
+  );
+});
+
+test("an integration workspace may not declare runtime edges: --affected does not follow them", async () => {
+  const root = await integrationFixture(
+    "integration-runtime",
+    'export const dist = "packages/changes/dist";\n',
+    {
+      dependsOn: [],
+      integration: true,
+      runtime: { "@corvi/changes": "reads its build" },
+    },
+  );
+  const problems = problemsOf(root);
+  expect(problems).toContain(
+    "architecture.json: @corvi/integration is an integration workspace: declare what its tests reach in its devDependencies, not as runtime edges",
+  );
+  expect(problems).toContain(
+    "reaches @corvi/changes by path without declaring it in @corvi/integration's devDependencies",
+  );
+});
+
+test("a test naming a path does not keep a runtime edge alive", async () => {
+  const root = await writeFixture(
+    "runtime-test-only",
+    runtimeGraph({ "@corvi/contracts": "runs its tool" }),
+    [
+      contractsPackage({ "changes.ts": "export const x = 1;\n" }),
+      changesPackage({ "index.ts": "export const y = 1;\n" }),
+      {
+        ...serverPackage({ "index.ts": "export const z = 1;\n" }),
+        tests: { "runs.test.ts": 'export const bin = "packages/contracts/bin/tool";\n' },
+      },
+    ],
+  );
+  expect(problemsOf(root)).toContain(
+    "@corvi/server's runtime edge to @corvi/contracts has no path reference left",
+  );
+});
+
+test("a path belongs to the deepest workspace that holds it", async () => {
+  // contracts/tools is a workspace of its own inside contracts: declaring contracts does not
+  // declare it, as --affected assigns its files to it.
+  const root = await writeFixture(
+    "integration-nested",
+    {
+      packages: {
+        ...graph.packages,
+        "@corvi/tools": { dependsOn: [] },
+        "@corvi/integration": { dependsOn: [], integration: true },
+      },
+    },
+    [
+      contractsPackage({ "changes.ts": "export const x = 1;\n" }),
+      changesPackage({ "index.ts": "export const y = 1;\n" }),
+      {
+        dir: "integration",
+        manifest: {
+          name: "@corvi/integration",
+          version: "0.0.0",
+          devDependencies: { "@corvi/contracts": "workspace:*" },
+        },
+        files: {},
+        elsewhere: {
+          "e2e/run.test.ts":
+            'import { t } from "../../contracts/tools/src/index.ts";\nexport const used = [t, "packages/contracts/tools/bin"];\n',
+        },
+      },
+    ],
+    {
+      "package.json":
+        JSON.stringify({
+          name: "fixture",
+          private: true,
+          workspaces: ["packages/*", "packages/contracts/tools"],
+        }) + "\n",
+      "packages/contracts/tools/package.json":
+        JSON.stringify({ name: "@corvi/tools", version: "0.0.0" }) + "\n",
+      "packages/contracts/tools/src/index.ts": "export const t = 1;\n",
+    },
+  );
+  const problems = problemsOf(root);
+  expect(problems).toContain(
+    "packages/integration/e2e/run.test.ts:1: relative import into undeclared workspace @corvi/tools: ../../contracts/tools/src/index.ts",
+  );
+  expect(problems).toContain(
+    "packages/integration/e2e/run.test.ts:2: reaches @corvi/tools by path without declaring it in @corvi/integration's devDependencies",
   );
 });
 

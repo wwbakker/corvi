@@ -196,6 +196,7 @@ const GROUPS = [
   ["apps", "Applications"],
   ["packages", "Capabilities"],
   ["integrations", "Integrations"],
+  ["tests", "Tests"],
 ] as const;
 
 /** The graph as a Mermaid flowchart: workspaces grouped by kind, import edges solid (transitively

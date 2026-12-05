@@ -6,8 +6,9 @@ import { isStale, presentStatus, type AgentStatus } from "../src/terminals/serve
 import { checkoutsOf, runSh, testTempDir, waitFor, startTestServer, stopTestServer } from "./helpers.ts";
 
 /**
- * The agent-status channel end to end: the endpoint, its validation, the presenter that reads the
- * store, and the `corvi status` CLI. The server and the terminal host run on Node.
+ * The agent-status channel end to end: the endpoint, its validation, and the presenter that reads
+ * the store. The `corvi status` CLI against this server is an integration test
+ * (`tests/integration/app/cliStatus.test.ts`). The server and the terminal host run on Node.
  */
 let tmp: string;
 let url: string;
@@ -127,113 +128,12 @@ test("a dead session's status is not presented, and a reused id starts clean", a
   );
 }, 40_000);
 
-test("the corvi status CLI reports from the pty environment and fails without it", async () => {
-  const { sessionId, incarnation } = await openWindow();
-  const cli = Bun.spawn(
-    ["bun", "apps/cli-and-mcp/src/main.ts", "--json", "status", "working", "--name", "pi", "--server", url],
-    {
-      env: { ...process.env, CORVI_SESSION_ID: sessionId, CORVI_SESSION_INCARNATION: String(incarnation) },
-      stdout: "pipe",
-      stderr: "pipe",
-    },
-  );
-  const [out, code] = await Promise.all([new Response(cli.stdout).text(), cli.exited]);
-  expect(code).toBe(0);
-  expect(JSON.parse(out.trim())).toMatchObject({ ok: true, status: "working" });
-  const window = (await windowsOf())[id]?.find((entry) => entry.id === sessionId);
-  expect(window?.icon).toBe("agent");
-  expect(window?.busy).toBe(true);
-
-  // No session id: a clear failure, not a silent no-op.
-  const bare = Bun.spawn(["bun", "apps/cli-and-mcp/src/main.ts", "status", "working", "--server", url], {
-    env: { ...process.env, CORVI_SESSION_ID: "", CORVI_SESSION_INCARNATION: "" },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const [err, bareCode] = await Promise.all([new Response(bare.stderr).text(), bare.exited]);
-  expect(bareCode).not.toBe(0);
-  expect(err).toContain("no Corvi session");
-}, 40_000);
-
 test("a plain shell is a terminal, not an agent", async () => {
   const { sessionId } = await openWindow();
   const window = (await windowsOf())[id]?.find((entry) => entry.id === sessionId);
   expect(window?.icon).toBe("terminal");
   expect(window?.attention).toBe(false);
 }, 40_000);
-
-test("a reporter inside the pty updates the window and fires the notify edge once", async () => {
-  const controller = new AbortController();
-  const events: Record<string, unknown>[] = [];
-  const stream = fetch(`${url}/api/events`, { signal: controller.signal })
-    .then(async (response) => {
-      const reader = response.body?.getReader();
-      if (reader === undefined) return;
-      const decoder = new TextDecoder();
-      let buffer = "";
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        let at = buffer.indexOf("\n\n");
-        while (at !== -1) {
-          const block = buffer.slice(0, at);
-          buffer = buffer.slice(at + 2);
-          const line = block.split("\n").find((entry) => entry.startsWith("data: "));
-          if (line !== undefined) {
-            try {
-              events.push(JSON.parse(line.slice(6)) as Record<string, unknown>);
-            } catch {
-              // a frame this test does not read
-            }
-          }
-          at = buffer.indexOf("\n\n");
-        }
-      }
-    })
-    .catch(() => undefined);
-  try {
-    await waitFor(
-      "the server to watch for pages",
-      async () =>
-        (
-          (await fetch(`${url}/api/events/listeners`).then((response) => response.json())) as {
-            watching: boolean;
-          }
-        ).watching === true,
-      15_000,
-    );
-    const { sessionId } = await openWindow();
-    const client = await hostClient();
-    // The reporter, run inside the pty: a bare `corvi` resolves through the PATH the host seeded,
-    // reads the session id and incarnation from the environment, and reaches this server. Exactly
-    // as pi's extension invokes it.
-    client.write(sessionId, "corvi status working --name pi --session-name 'Fix login'\n");
-    await waitFor(
-      "the working agent window",
-      async () => (await windowsOf())[id]?.find((entry) => entry.id === sessionId)?.label === "Fix login",
-      20_000,
-    );
-    // Let the watcher observe the working state (attention false) before the edge to waiting.
-    await Bun.sleep(2500);
-    client.write(sessionId, "corvi status waiting --name pi --session-name 'Fix login'\n");
-    await waitFor(
-      "the waiting window",
-      async () => (await windowsOf())[id]?.find((entry) => entry.id === sessionId)?.attention === true,
-      20_000,
-    );
-    await Bun.sleep(2500);
-    const notifies = events.filter((event) => event["label"] === "Fix login");
-    expect(notifies).toHaveLength(1);
-    // A repeated waiting is not a new edge: still exactly one notification.
-    client.write(sessionId, "corvi status waiting --name pi --session-name 'Fix login'\n");
-    await Bun.sleep(3000);
-    expect(events.filter((event) => event["label"] === "Fix login")).toHaveLength(1);
-  } finally {
-    controller.abort();
-    await stream;
-  }
-}, 60_000);
 
 test("a status emitted as OSC presents through the presenter, and clear suppresses it", async () => {
   const { sessionId, incarnation } = await openWindow();

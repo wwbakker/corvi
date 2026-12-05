@@ -9,7 +9,7 @@ import { usePageHarness } from "./page/harness.ts";
 /**
  * The Remote access settings section: the enable toggle and port ride the draft and are written by
  * Save; the Tailscale status is a separate read whose failure the section shows. That a save
- * starts or stops the listener is the server's (`tests/integration/app/externalListener.test.ts`).
+ * starts or stops the listener is the server's (`apps/server/test/remoteAccess.test.ts`).
  */
 const { usable, open, fake } = await usePageHarness("remote-access");
 

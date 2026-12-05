@@ -50,7 +50,7 @@ import {
 /**
  * The cards' server half: the GitHub tree and the Azure DevOps tree the dashboard draws, the
  * azure-devops routes its page fetches, and the orchestration that runs a contributed effect.
- * Everything here is driven through the fake Shell (test/helpers.ts) or through in-memory
+ * Everything here is driven through the fake Shell (./helpers.ts) or through in-memory
  * Card/extension stubs, so no `az`, `gh` or `git` process is ever started.
  */
 

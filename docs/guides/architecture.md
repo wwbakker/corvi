@@ -150,6 +150,9 @@ flowchart LR
     opencode["@corvi/opencode"]
     pi["@corvi/pi"]
   end
+  subgraph tests["Tests"]
+    integration_tests["@corvi/integration-tests"]
+  end
   cli_and_mcp --> client
   cli_and_mcp --> configuration
   desktop --> web

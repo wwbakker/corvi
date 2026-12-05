@@ -545,7 +545,7 @@ const main = async (): Promise<number> => {
   const token = process.env.CORVI_TEST_RUN || `${Math.floor(Date.now() / 1000)}.${process.pid}`;
   process.env.CORVI_TEST_RUN = token;
   const tmp = testTempBase();
-  // Claimed through the shared rule (scripts/clean-test.ts): a stale file naming a dead pid is
+  // Claimed through the shared rule (`claimRunPidFile`, @corvi/test-support/temp): a stale file naming a dead pid is
   // taken over — a caller may export a token a crashed run used — while a live run's file and any
   // symlink planted in the shared temp base are left alone. Left alone, the run simply has no
   // pid-file of its own (stale or foreign), which only weakens the default purge's liveness guess;

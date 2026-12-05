@@ -4,7 +4,7 @@
  * The product resolves its writable locations as "an environment variable, else the user's real
  * one" (`CORVI_CONFIG` else `~/.config/corvi/config.json`, `CORVI_ROOT` else the configured
  * changes root, ...). That is right for the product and wrong for a test: a lone
- * `bun test test/foo.test.ts` — or an IDE's run button — would otherwise write the real config
+ * `bun test apps/server/test/foo.test.ts` — or an IDE's run button — would otherwise write the real config
  * and change directories. It once did.
  *
  * `bun run test`'s wrapper already sets all of these to a per-run root and cleans it up. This

@@ -6,7 +6,7 @@ import { bundledSourceDirs } from "@corvi/web/build";
 import { requireFreshWebBundle, testTempDir } from "../helpers.ts";
 
 /**
- * The stale-bundle tripwire, pinned both ways (test/helpers.ts): the page tests serve the built
+ * The stale-bundle tripwire, pinned both ways (../helpers.ts): the page tests serve the built
  * bundle, so one older than the sources means every page assertion reads yesterday's UI. A
  * check that never refuses is not evidence — the fixture trees here are a built-then-edited
  * web directory, a freshly built one, and one never built at all.

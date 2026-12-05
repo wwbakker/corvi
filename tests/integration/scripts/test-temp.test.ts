@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testRoots } from "../../../scripts/clean-test.ts";
-import { discoverTestFiles } from "../../../scripts/test-run.ts";
 import { testTempBase, testTempBaseFor } from "@corvi/test-support/temp";
 
 /**
@@ -29,9 +29,14 @@ const darwinTemp = "/var/folders/xx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/T";
  * call: the scan would read this comment as a label. */
 const shippedLabels = (): string[] => {
   const labels: string[] = [];
-  // Every test file in the repository, whichever workspace it sits in: the runner's own discovery.
+  // Every TypeScript file the repository tracks: tests, their helpers (a sandbox, the screens
+  // tool) and anything else that names a fixture.
   const root = join(import.meta.dir, "..", "..", "..");
-  for (const file of discoverTestFiles(root)) {
+  const tracked = execFileSync("git", ["ls-files", "-z", "--", "*.ts", "*.tsx"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  for (const file of tracked.split("\0").filter((path) => path !== "")) {
     const source = readFileSync(join(root, file), "utf8");
     for (const match of source.matchAll(/testTempDir\("([^"]+)"\)/g)) labels.push(match[1]!);
   }

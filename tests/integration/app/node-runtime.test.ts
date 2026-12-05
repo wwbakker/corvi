@@ -73,7 +73,7 @@ beforeAll(async () => {
     stderr: "pipe",
   });
   try {
-    // Shared with the other server-spawning tests (test/helpers.ts). The trailing slash the
+    // Shared with the other server-spawning tests (apps/server/test/helpers.ts). The trailing slash the
     // server reports is dropped there, so it is restored for the page assertions below.
     url = `${await waitForUrl(server)}/`;
   } catch (e) {

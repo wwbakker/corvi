@@ -66,6 +66,37 @@ test("a hand-set token the cleaner cannot read is refused; a temp dir carries th
   }
 });
 
+test("a lone test process claims its run's pid-file, and a new token's when the token changes", async () => {
+  // A process of its own, with its own temp base: this run's pid-file is already claimed, and the
+  // claim is made once per process and token.
+  const base = await testTempDir("temp-claim");
+  try {
+    const script = [
+      'import { testRun, testTempBase } from "@corvi/test-support/temp";',
+      "const first = testRun();",
+      "process.env.CORVI_TEST_RUN = `${first}0`;",
+      "const second = testRun();",
+      "console.log(JSON.stringify({ base: testTempBase(), first, second, pid: process.pid }));",
+    ].join("\n");
+    const out = execFileSync("bun", ["-e", script], {
+      cwd: join(import.meta.dir, ".."),
+      env: { ...process.env, CORVI_TEST_RUN: "", TMPDIR: base },
+      encoding: "utf8",
+    });
+    const run = JSON.parse(out.trim()) as { base: string; first: string; second: string; pid: number };
+    try {
+      expect(run.first).not.toBe(run.second);
+      for (const token of [run.first, run.second])
+        expect(readFileSync(runPidPath(run.base, token), "utf8").trim()).toBe(String(run.pid));
+    } finally {
+      // On macOS the base is /tmp, not TMPDIR: take back exactly what the process wrote.
+      for (const token of [run.first, run.second]) await rm(runPidPath(run.base, token), { force: true });
+    }
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
 /** A pid no process holds: past the range this system assigns, and checked rather than assumed. */
 const deadPid = (): number => {
   for (let pid = 999_999; pid > 999_000; pid--) if (!pidAlive(pid)) return pid;
