@@ -24,6 +24,9 @@ the generator writes the files, the server decides when.
   session-only trust, claude's resume-else-create — `--resume`, then `--session-id` only when that
   fails, so a crash cannot fork a second session — and the bytes that type a turn into a pane whose
   harness has no relay inside) and derived state
+- `./claude-trust`: which directories a claude Corvi starts is trusted for in Claude Code's
+  configuration (the changes root, and a repository root under it) and which entries under the
+  changes root are forgotten; `./node`'s `trustClaudeDirectory` reads and writes the file
 - `./node`: profile readers, the instance store, transcripts and the generator's I/O, and where
   Corvi's Claude Code plugin is (`corviClaudePluginDir`, `claudePluginDirs` for the pane's
   `CLAUDE_CODE_PLUGIN_DIRS`)
@@ -38,6 +41,8 @@ the generator writes the files, the server decides when.
 - The generated plan is the single answer the launch writes and the page shows; names and
   paths resolve against the base agent directory and `~/.agents/skills`.
 - Writes are atomic per file and symlinks are swapped by rename.
+- Claude Code's configuration is only ever changed under the changes root, only when an entry
+  differs, and never replaced when it is not a JSON object.
 
 ## Verification
 

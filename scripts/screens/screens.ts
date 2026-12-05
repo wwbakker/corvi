@@ -176,10 +176,10 @@ const liveOnly = SURFACES.map((surface, index) => ({ surface, index })).filter(
   ({ surface }) => surface.live === true && (only === undefined || surface.name.includes(only)),
 );
 
-/** The shared spawn-and-wait helpers (`test/helpers.ts`). Imported here rather than at the top of
- * the file, because the module makes its own root from the run token as it loads. */
+/** The server's spawn-and-wait helpers (`apps/server/test/helpers.ts`). Imported here rather than at
+ * the top of the file, because the module makes its own root from the run token as it loads. */
 const { checkoutsOf, startTestServer, stopTestServer, testRun, testTempDir } =
-  await import("../../test/helpers.ts");
+  await import("../../apps/server/test/helpers.ts");
 
 /** The services the Azure DevOps page draws, in the shapes its own routes answer with: the list,
  * then each row's environments and newest main build. One settled environment behind main's
@@ -507,7 +507,7 @@ const killHostByPid = async (tmp: string): Promise<void> => {
   }
 };
 
-/** Take away what importing `test/helpers.ts` makes before anything else runs — the process's own
+/** Take away what importing `apps/server/test/helpers.ts` makes before anything else runs — the process's own
  * root (named for the run, and recorded in `CORVI_ROOT`) and the run's pid-file. A run refused the
  * lock owns neither, and a refusal that left a temp dir behind would be the same leak it exists to
  * prevent. Only this process's own root is removed: it is identified by the environment the import
@@ -1329,7 +1329,7 @@ const main = async (): Promise<void> => {
     // Coverage: what the server says it offers, against what the catalog captures. Asked of the
     // server this run started — for both changes, so a tab only an idea offers is seen too — so an
     // extension added without an entry is a failed run, not a silently missing picture. A core
-    // view is not in `/api/pages` at all; `test/server/screenCatalog.test.ts` pins those.
+    // view is not in `/api/pages` at all; `tests/integration/scripts/screenCatalog.test.ts` pins those.
     const routes = new Set(SURFACES.map((surface) => surface.route));
     for (const page of pages) {
       if (routes.has(`/${page.id}`)) continue;

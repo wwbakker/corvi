@@ -187,6 +187,18 @@ variable is kept after Corvi's. The plugin's hooks need Node (22.6 or later, wit
 or Bun on `PATH`, the same runtime the `corvi` CLI uses. `claude plugin list` in a pane shows it as
 `corvi@inline`.
 
+A `claude` that Corvi starts (a harness window or a subagent) does not ask "Do you trust this
+folder?" for a directory in a change. Claude Code has no flag for that, so before the window opens
+Corvi marks the workspace's changes root trusted in Claude Code's configuration (`~/.claude.json`,
+or `.claude.json` in `CLAUDE_CONFIG_DIR`): once, and again only after the changes root moves.
+That covers the change and subagent directories under it, but not a git repository in a change,
+where Claude Code stops looking at the repository's root, so a `claude` started inside a
+repository worktree also trusts that worktree's root. Entries under the changes root whose
+directory is gone (a change completed or cancelled) are removed at the same time. A directory
+outside the changes root is never trusted for you: `claude` asks there as it always does. A
+wrapper that sets `CLAUDE_CONFIG_DIR` only when it runs `claude` (another account's
+configuration) points it at a file Corvi does not see, and that `claude` still asks once.
+
 agy has hooks too, and its reporter works the same way (`~/.local/state/corvi/antigravity-reporter/`,
 one reporter per running `agy`, which publishes `clear` when it ends — agy has no hook for its own
 exit). agy loads plugins only from its own folder and cannot be given one per session, so its

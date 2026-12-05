@@ -3,7 +3,7 @@
  * terminal; it shows the props the change page handed it, so a test can read what the UI asked the
  * terminal for, and it records the cheat sheet the same way.
  */
-import { type JSX, StrictMode } from "react";
+import { type JSX, StrictMode, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { CorviApp, preparePage } from "../../src/app-root/app.tsx";
 import type { CheatSheetProps, TerminalPaneProps, TerminalSlot } from "../../src/terminalSlot.ts";
@@ -27,12 +27,18 @@ function StubPane(props: TerminalPaneProps): JSX.Element {
   );
 }
 
+/** Modal while open, as the real sheet is, with Close as its first control: what the page does
+ * around a modal dialog (the focus it takes, the keys it keeps) is the UI's to get right. */
 function StubCheatSheet({ open, onClose }: CheatSheetProps): JSX.Element | null {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (open && ref.current?.open === false) ref.current.showModal();
+  }, [open]);
   if (!open) return null;
   return (
-    <div className="stub-cheat-sheet" role="dialog">
-      stub cheat sheet <button onClick={onClose}>close</button>
-    </div>
+    <dialog ref={ref} className="stub-cheat-sheet" onCancel={onClose}>
+      <button onClick={onClose}>Close</button> stub cheat sheet
+    </dialog>
   );
 }
 

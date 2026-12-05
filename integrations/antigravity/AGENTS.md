@@ -23,7 +23,7 @@ as `integrations/claude`'s:
   answer with `corvi subagent turn`, keyed by the conversation and its last step (or, when the
   transcript names no step, by a nonce made up for that stop). The turn goes to the subagent's
   outbox first and is retried inside the hook's budget (`src/node/turn-outbox.ts`); one Corvi
-  did not take by then stays there for the reporter. `test/server/antigravityPlugin.test.ts` pins
+  did not take by then stays there for the reporter. `test/antigravityPlugin.test.ts` pins
   the `Stop` timeout above the budget. It never fails agy: errors go to the Corvi log.
 - `src/node/reporter.ts`: one detached process per agy process — the only publisher, so states go
   out in the order they were written — publishing each new state and the heartbeat while working
@@ -36,12 +36,12 @@ as `integrations/claude`'s:
   it. A run of failed publishes is logged once, and once more when one lands.
 - `src/node/turn-outbox.ts`: the turn outbox (`$XDG_STATE_HOME/corvi/antigravity-reporter/outbox/
   <subagent>/<key>.json`), byte-for-byte the same as `integrations/claude`'s
-  (`test/server/relayParity.test.ts`).
+  (`tests/integration/app/relayParity.test.ts`).
 - `src/node/state.ts`, `src/node/processes.ts`: the shared files
   (`$XDG_STATE_HOME/corvi/antigravity-reporter/<session>-<pid>.{json,lock,pid}`) and the process
   lookups, adapted from `integrations/claude`, with its rule for a pid file's holder.
 - `firstSentence` and `./node/log` are deliberately duplicated from the other integrations and
-  pinned equal by `test/server/reporterProtocol.test.ts` and `test/server/integrationLog.test.ts`.
+  pinned equal by `tests/integration/app/reporterProtocol.test.ts` and `tests/integration/app/integrationLog.test.ts`.
 
 The other half of a subagent's relay is the server's: agy has no way to submit a turn from inside,
 so `apps/server` delivers each inbound message — the first on agy's command line (`-i`, from
@@ -86,6 +86,6 @@ parameter properties, and `.ts` import extensions.
 ## Verification
 
 `bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test`
-(`test/server/antigravityHook.test.ts` runs the real hook and reporter under a stand-in agy;
-`test/server/antigravityPlugin.test.ts` pins the plugin's files to the events the reporter knows,
+(`test/antigravityHook.test.ts` runs the real hook and reporter under a stand-in agy;
+`test/antigravityPlugin.test.ts` pins the plugin's files to the events the reporter knows,
 its MCP server to `corvi mcp`, and runs `agy plugin validate --strict` when `agy` is installed).

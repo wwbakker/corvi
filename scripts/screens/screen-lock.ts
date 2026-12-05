@@ -8,7 +8,8 @@
  */
 import { link, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { leftoversOf, pidAlive } from "../clean-test.ts";
+import { pidAlive } from "@corvi/test-support/temp";
+import { leftoversOf } from "../clean-test.ts";
 
 /** The run a lock names: its token, and the pid that wrote the file. */
 export type LockHolder = {

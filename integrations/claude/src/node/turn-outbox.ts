@@ -18,7 +18,7 @@
  * reply is moot.
  *
  * The Claude and antigravity integrations each carry this file, byte for byte
- * (`test/server/relayParity.test.ts` pins them equal): each is loaded outside Corvi's module graph.
+ * (`tests/integration/app/relayParity.test.ts` pins them equal): each is loaded outside Corvi's module graph.
  */
 import { execFile } from "node:child_process";
 import {

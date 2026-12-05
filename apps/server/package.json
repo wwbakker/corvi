@@ -24,5 +24,8 @@
     "@corvi/workflows": "workspace:*",
     "effect": "catalog:",
     "ws": "^8.22.2"
+  },
+  "devDependencies": {
+    "@corvi/test-support": "workspace:*"
   }
 }

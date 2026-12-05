@@ -98,7 +98,7 @@ const readJson = async (path: string): Promise<Record<string, unknown>> =>
 
 const cleanup = (f: Fixture): Promise<void> => rm(f.tmp, { recursive: true, force: true });
 
-test("the defaults are the server's agent directory and this checkout's extension", async () => {
+test("the defaults are the server's agent directory and this checkout's extension", () => {
   const previous = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = "/tmp/agent-dir";
   try {
@@ -107,8 +107,8 @@ test("the defaults are the server's agent directory and this checkout's extensio
     if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = previous;
   }
+  // That it is pi's extension on disk is an integration test (tests/integration/app/piExtension.test.ts).
   expect(corviExtensionDir().endsWith("/integrations/pi/src")).toBe(true);
-  expect((await lstat(join(corviExtensionDir(), "index.ts"))).isFile()).toBe(true);
 });
 
 test("a generated agent directory carries merged settings, MCP, AGENTS.md and shared state", async () => {

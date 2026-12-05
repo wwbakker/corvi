@@ -21,7 +21,7 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
   turn (`settledTurn`): the hook relays it with `corvi subagent turn` and waits for it. The turn
   goes to the subagent's outbox first and is retried inside the hook's budget
   (`src/node/turn-outbox.ts`, 15 seconds), well inside the hook's 30-second timeout
-  (`test/server/claudePlugin.test.ts` pins the two); one Corvi did not take by then stays there for
+  (`test/claudePlugin.test.ts` pins the two); one Corvi did not take by then stays there for
   the reporter, and one Corvi refuses for good (an unknown subagent) is dropped with a log line.
   The idempotency key is the event, the session and the transcript's last entry (a turn without
   them gets a nonce made up for that stop): a `StopFailure`
@@ -46,7 +46,7 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
 - `src/node/turn-outbox.ts`: the turn outbox (`$XDG_STATE_HOME/corvi/claude-reporter/outbox/
   <subagent>/<key>.json`), one file per turn, belonging to the subagent so a later Claude in the
   pane drains what an earlier one left. Duplicated byte for byte in `integrations/antigravity` and
-  pinned by `test/server/relayParity.test.ts`.
+  pinned by `tests/integration/app/relayParity.test.ts`.
 
 - `src/node/state.ts`: the shared files (`$XDG_STATE_HOME/corvi/claude-reporter/<session>-<pid>.
   {json,lock,pid}`): locked, numbered state writes; the pid-file claim (hard link, so exactly one
@@ -59,14 +59,14 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
   shell or wrapper) and Claude's children through `ps`; a pid's command line from `/proc` where it
   exists (no process started, so it holds up under load), else `ps`.
 - `firstSentence` is deliberately duplicated in `integrations/pi` and `integrations/opencode` and
-  pinned equal by `test/server/reporterProtocol.test.ts`.
+  pinned equal by `tests/integration/app/reporterProtocol.test.ts`.
 - `./node/log`: the extension log sink, duplicated likewise and pinned by
-  `test/server/integrationLog.test.ts`.
+  `tests/integration/app/integrationLog.test.ts`.
 
 ## Invariants
 
 - The Claude process is the hook's nearest non-shell ancestor. Verified against `claude` 2.1.333
-  (it runs a hook through a shell that replaces itself); `test/server/claudeHook.test.ts` runs hooks
+  (it runs a hook through a shell that replaces itself); `test/claudeHook.test.ts` runs hooks
   through a wrapper shell that stays alive, so a change in that shape is caught.
 - Blocked on a prompt reads `waiting` (nothing is happening, so a power-off may proceed); anything
   that shows the turn going on reads `working`. A false `working` (an Esc interrupt) is accepted; a
@@ -104,7 +104,7 @@ enums, namespaces or parameter properties, and `.ts` import extensions.
 
 ## Verification
 
-`bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test` (`test/server/claudeHook.test.ts`
+`bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test` (`test/claudeHook.test.ts`
 runs the real hook and reporter under a stand-in Claude — order, title, an approved prompt, hooks
-at once, a subagent's relayed turns; `test/server/claudePlugin.test.ts` pins the
+at once, a subagent's relayed turns; `test/claudePlugin.test.ts` pins the
 plugin's files to the events the reporter knows, and its MCP server to `corvi mcp`).

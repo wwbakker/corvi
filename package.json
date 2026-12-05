@@ -13,7 +13,8 @@
     "packages": [
       "apps/*",
       "packages/*",
-      "integrations/*"
+      "integrations/*",
+      "tests/*"
     ],
     "catalog": {
       "effect": "4.1.4"

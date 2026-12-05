@@ -30,7 +30,7 @@
  *
  *   - the server in `--corvi-test-run=<token>`;
  *   - and the run itself in `<test temp base>/corvi-<token>.pid`, written by `testRun()`
- *     (test/helpers.ts) and holding its pid for as long as it lives.
+ *     (@corvi/test-support/temp) and holding its pid for as long as it lives.
  *
  * So the default `--kill` trusts one pid-file per run and ends the processes of runs it reads as
  * gone — including a run whose file names a worker that finished before `--parallel` did. That
@@ -44,21 +44,12 @@
  * leaks them. Getting a misread run's processes ended stays a residual risk; deleting a live
  * run's directories does not.
  */
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  lstatSync,
-  openSync,
-  readFileSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { readFileSync } from "node:fs";
 import { readdir, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sh } from "./sh.ts";
-import { testTempBase } from "@corvi/test-support/temp";
+import { pidAlive, RUN_TOKEN_PATTERN, runPidPath, testTempBase } from "@corvi/test-support/temp";
 
 /** The roots a test directory can hide under: the test temp base (`/tmp` on macOS, `tmpdir()`
  * elsewhere — @corvi/test-support/temp, so a host's unix socket fits a `sun_path`) and `tmpdir()`
@@ -77,20 +68,11 @@ export const testRoots = async (): Promise<string[]> => {
 const normalize = (path: string): string => path.replace(/\/{2,}/g, "/");
 
 /** Whether a command line belongs to a test run: only the marker every test server carries.
- * Pure and exported, so test/server/clean.test.ts can pin the shapes this must never confuse: a test's
+ * Pure and exported, so tests/integration/scripts/clean.test.ts can pin the shapes this must never confuse: a test's
  * server, the app's (`electron apps/server/src/server.ts`), and a dev server (`node apps/server/src/server.ts`). */
 export const isTestCommand = (command: string): boolean => command.includes("--corvi-test-run");
 
-/** A run token: two base36 words joined by a dot. The dot is what makes it recognisable in a
- * path that also carries a human label, and what keeps `corvi-term-abc` (label `term`) from being
- * read as run `term`. */
-const TOKEN = "[0-9a-z]+\\.[0-9a-z]+";
-
-/** Whether a string is a run token in full. The parsers below match a token as a prefix, because
- * they read it out of a longer path or command line; test/helpers.ts refuses a hand-set
- * `CORVI_TEST_RUN` that is not one, since the cleaner would otherwise leave that run's servers
- * behind as unattributable. */
-export const isRunToken = (value: string): boolean => new RegExp(`^${TOKEN}$`).test(value);
+const TOKEN = RUN_TOKEN_PATTERN;
 
 /** The token a test process carries, or undefined: a resource with no token is one this tool
  * cannot attribute to a run (the app's dev server, or a leftover from before tokens), and is
@@ -106,60 +88,10 @@ export const tokenFromPath = (path: string): string | undefined =>
   new RegExp(`(?:^|[\\\\/])corvi-(${TOKEN})(?=[-/]|$)`).exec(normalize(path))?.[1];
 
 /** The token a pid-file name carries (`corvi-<token>.pid`), for pruning. Pure and exported, so
- * test/server/clean.test.ts can pin that only this parser reads a pid-file's token (tokenFromPath
+ * tests/integration/scripts/clean.test.ts can pin that only this parser reads a pid-file's token (tokenFromPath
  * requires the token be followed by `-` or `/`, which a `.pid` name is not). */
 export const tokenFromPidFile = (name: string): string | undefined =>
   new RegExp(`^corvi-(${TOKEN})\\.pid$`).exec(name)?.[1];
-
-/** Where a run writes its liveness: `<test temp base>/corvi-<token>.pid`. The token names all of
- * a run's temp dirs, so one file answers for all of them. */
-export const runPidPath = (root: string, token: string): string => join(root, `corvi-${token}.pid`);
-
-/** Make `<base>/corvi-<token>.pid` name this run, or leave the file when it already names a live
- * one. The file lives in a shared temp base and the token is not unique — a caller may export a
- * token a crashed run used — so a stale file naming a dead pid is claimed, or the default purge
- * would read this live run as gone and end its servers.
- *
- * Only ever created with "wx": a symlink planted at the path is never written through. An existing
- * entry that is not a regular file is left untouched; a regular file is read without following a
- * link (`O_NOFOLLOW`), left alone when its pid is alive, and removed before a fresh "wx" claim
- * when it is dead (the sticky bit lets us remove only a file of our own — exactly that case).
- * Anything that fails leaves the file as it was: a stale liveness guess, never a lost one. */
-export const claimRunPidFile = (base: string, token: string, pid: number): void => {
-  const path = runPidPath(base, token);
-  const write = (): boolean => {
-    try {
-      writeFileSync(path, String(pid), { flag: "wx" });
-      return true;
-    } catch {
-      return false; // someone else's file, or a directory in the way
-    }
-  };
-  if (write()) return;
-
-  let fd: number | undefined;
-  try {
-    // The lstat check refuses a link, a fifo or a directory without following it. O_NOFOLLOW
-    // closes the symlink window that opens before the read; O_NONBLOCK keeps a fifo swapped in
-    // between from blocking this O_RDONLY open — it returns at once and fstat rejects it.
-    if (!lstatSync(path).isFile()) return;
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    if (!fstatSync(fd).isFile()) return;
-    const existing = Number(readFileSync(fd, "utf8").trim());
-    if (pidAlive(existing)) return;
-  } catch {
-    return; // unreadable or unclaimable: leave it
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
-
-  try {
-    unlinkSync(path);
-  } catch {
-    return; // the sticky bit says someone else owns it: leave it
-  }
-  write();
-};
 
 type Proc = { pid: number; command: string };
 
@@ -229,21 +161,6 @@ const isKillable = (command: string): boolean => /(?:^|\/)(?:bun|node)(?: |$).*s
  * not — a server. */
 const looksLikeApp = (command: string): boolean =>
   /(?:^|\/)(?:bun|node)(?: |$).*src\/server\.ts/.test(command);
-
-/** Whether a run's pid is still running. `process.kill(pid, 0)` throws `ESRCH` when the process
- * is gone and `EPERM` when it exists but belongs to another user — so anything but `ESRCH` is
- * alive. Reading a foreign run as gone would put its servers in the "chosen" verdict; the kill
- * then fails, but the report would be wrong. Exported so the test harness's machine lock asks the
- * same question the cleaner does. */
-export const pidAlive = (pid: number): boolean => {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== "ESRCH";
-  }
-};
 
 /** What a purge covers, by run. Only explicit intent removes paths: `--all` is every run's, and
  * `--run=<token>` is exactly that run's — the wrapper's exit trap names its own run to clean up

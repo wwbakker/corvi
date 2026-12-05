@@ -155,7 +155,7 @@ jobs:
       - run: test "${{ needs.e2e-shard.result }}" = success
 
   e2e-terminal:
-    # The terminal browser end-to-end files (test/e2e/terminal/) on their own. Same setup,
+    # The terminal browser end-to-end files (tests/integration/e2e/terminal/) on their own. Same setup,
     # waits and no retry as `e2e`, and its own artifact name — upload-artifact@v4 rejects a
     # duplicate name within a single run. It must be a required status check alongside `e2e` in
     # branch protection, or a terminal-only failure will not block a merge.

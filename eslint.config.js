@@ -46,12 +46,13 @@ export default tseslint.config(
   {
     files: [
       "apps/server/src/**/*.{ts,tsx}",
+      "apps/server/test/**/*.{ts,tsx}",
       "apps/web/**/*.{ts,tsx}",
       "apps/desktop/**/*.{ts,tsx}",
       "apps/cli-and-mcp/**/*.{ts,tsx}",
       "integrations/**/*.{ts,tsx}",
       "scripts/**/*.ts",
-      "test/**/*.{ts,tsx}",
+      "tests/**/*.{ts,tsx}",
       "packages/**/*.{ts,tsx}",
     ],
     languageOptions: {

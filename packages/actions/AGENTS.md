@@ -47,4 +47,4 @@ over), `yaml` (frontmatter), `effect`. Node access stays in `./node`.
 ## Verification
 
 `bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test` (the package's unit
-tests live in `test/` here; the terminal behaviour is exercised in the root `test/e2e/terminal/terminal.test.ts`).
+tests live in `test/` here; the terminal behaviour is exercised in `tests/integration/e2e/terminal/terminal.test.ts`).

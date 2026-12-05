@@ -14,7 +14,7 @@ import { shell } from "@codemirror/legacy-modes/mode/shell";
  * The languages a fenced code block may name, for the editor to highlight inside the fence: the
  * ones plans actually fence — data formats, web, the JVM's, scripts and shell.
  *
- * The page is one bundle with no runtime imports (`test/server/bundle.test.ts`), so every language here
+ * The page is one bundle with no runtime imports (`apps/web/test/bundle.test.ts`), so every language here
  * is statically bundled and this list is the bundle's weight: add to it deliberately. A fence
  * naming anything else, or nothing, stays one plain tone. `@codemirror/language-data` is
  * avoided: its lazy loaders would all land in the one bundle anyway.
