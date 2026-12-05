@@ -41,6 +41,7 @@ for (const [index, step] of steps.entries()) {
   else if (step.child) child = Bun.spawn(["sleep", "30"]);
   else if (step.endChild) { child?.kill(); await child?.exited; }
   else if (step.together) await Promise.all(step.together.map((one, inner) => run(one, index + "-" + inner)));
+  await Bun.write(dir + "/done-" + index, "");
 }
 await go("exit");
 `;
@@ -54,6 +55,9 @@ const session = async (
   steps: readonly Step[],
   env: Readonly<Record<string, string>> = {},
 ): Promise<{
+  readonly name: string;
+  /** The stand-in's pid: the pid its reporter is started for. */
+  readonly pid: number;
   readonly dir: string;
   readonly published: string;
   readonly state: string;
@@ -91,6 +95,8 @@ const session = async (
     stderr: "ignore",
   });
   return {
+    name,
+    pid: claude.pid,
     dir,
     published,
     state,
@@ -100,6 +106,26 @@ const session = async (
       await claude.exited;
     },
   };
+};
+
+/** The pids of the reporters running for one stand-in session, read from `ps` by their command
+ * line: the reporter, the session id and the stand-in's pid it was started for, so only this
+ * run's reporters for this test are counted. */
+const reportersOf = async (run: {
+  readonly name: string;
+  readonly pid: number;
+}): Promise<readonly number[]> => {
+  const ps = Bun.spawn(["ps", "-Aww", "-o", "pid=,command="], { stdout: "pipe" });
+  const text = await new Response(ps.stdout).text();
+  await ps.exited;
+  return text.split("\n").flatMap((line) => {
+    const match = /^\s*(\d+)\s+(.*)$/.exec(line);
+    return match !== null &&
+      match[2]?.includes("reporter.ts") &&
+      match[2].endsWith(` w-${run.name} ${run.pid}`)
+      ? [Number(match[1])]
+      : [];
+  });
 };
 
 /** Wait until `count` statuses have been published, and answer them. */
@@ -328,8 +354,78 @@ test("hooks that run at once each get their own state: none is lost", async () =
     };
     return written.seq === count;
   });
+  // Every hook found no reporter and started one: exactly one claimed the pid file, and the rest
+  // stepped aside.
+  await waitFor("every hook to finish", async () => Bun.file(join(run.dir, "done-0")).exists());
+  await until(async () => (await reportersOf(run)).length, 1);
+  const pidFile = join(state, (await readdir(state)).find((name) => name.endsWith(".pid")) ?? "");
+  expect(await reportersOf(run)).toEqual([Number(await readFile(pidFile, "utf8"))]);
   await run.exit();
   await waitFor("the reporter's files to go", async () => (await readdir(state)).length === 0);
+});
+
+test("a reporter whose pid file another reporter took steps aside, leaving the files to it", async () => {
+  const run = await session("displaced", [{ hook: "UserPromptSubmit", input: { prompt: "go" } }]);
+  await run.step(0);
+  expect(await publishedAfter(run.published, 1)).toEqual(["status working --name claude"]);
+  const state = join(run.state, "corvi", "claude-reporter");
+  const pidFile = join(state, (await readdir(state)).find((name) => name.endsWith(".pid")) ?? "");
+  const reporter = Number(await readFile(pidFile, "utf8"));
+  expect(await reportersOf(run)).toEqual([reporter]);
+
+  // A pid file briefly gone (a takeover between its remove and its link) is not a takeover: the
+  // reporter keeps running past several ticks.
+  await rm(pidFile);
+  await Bun.sleep(1_000);
+  expect(await reportersOf(run)).toEqual([reporter]);
+
+  // Another pid owns the file now, as after a takeover that wrongly judged this reporter dead.
+  const successor = reporter + 1;
+  await writeFile(pidFile, String(successor));
+  await waitFor("the displaced reporter to exit", async () => (await reportersOf(run)).length === 0);
+  expect(await lines(join(run.dir, "corvi.log"))).toEqual([
+    expect.stringContaining(`claude reporter: reporter ${successor} took over Claude`),
+  ]);
+  // It published nothing more (no `clear` over its successor's state) and removed nothing.
+  expect(await lines(run.published)).toEqual(["status working --name claude"]);
+  expect(await readFile(pidFile, "utf8")).toBe(String(successor));
+  expect((await readdir(state)).some((name) => name.endsWith(".json"))).toBe(true);
+  await run.exit();
+});
+
+test("a run of failed publishes is logged once, and once more when a publish lands again", async () => {
+  const run = await session("failing", [{ hook: "UserPromptSubmit", input: { prompt: "go" } }], {
+    CORVI_STATUS_HEARTBEAT_MS: "50",
+  });
+  // The fake `corvi` fails each call while the `fail` file exists, as the CLI does when no Corvi
+  // server answers, recording it as failed; otherwise it records it as published. Each call is
+  // recorded only once its outcome is settled, so no call counts as both.
+  const fail = join(run.dir, "fail");
+  const failures = join(run.dir, "failed.log");
+  await writeFile(fail, "");
+  await writeFile(
+    join(run.dir, "bin", "corvi"),
+    `#!/bin/sh\nif [ -e '${fail}' ]; then printf '%s\\n' "$*" >> '${failures}'; ` +
+      `echo 'no Corvi server answered' >&2; exit 1; fi\nprintf '%s\\n' "$*" >> '${run.published}'\n`,
+  );
+  const log = join(run.dir, "corvi.log");
+  await run.step(0);
+  // The first state and several heartbeats, every one failed.
+  await until(async () => Math.min((await lines(failures)).length, 5), 5);
+  expect(await lines(log)).toEqual([
+    expect.stringContaining("claude reporter: status working failed: no Corvi server answered"),
+  ]);
+
+  const failed = (await lines(failures)).length;
+  await rm(fail);
+  await waitFor("the recovery line", async () => (await lines(log)).length === 2);
+  const recovered = /claude reporter: status published again after (\d+) failed$/.exec(
+    (await lines(log))[1] ?? "",
+  );
+  expect(Number(recovered?.[1])).toBeGreaterThanOrEqual(failed);
+  await run.exit();
+  await waitFor("the reporter's clear", async () => (await lines(run.published)).at(-1) === "status clear");
+  expect(await lines(log)).toHaveLength(2);
 });
 
 test("outside a Corvi terminal the hook prints nothing and writes nothing", async () => {

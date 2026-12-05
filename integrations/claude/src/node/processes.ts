@@ -1,9 +1,10 @@
 /**
  * The processes the plugin reasons about, read from `ps` (the same columns on Linux and macOS):
  * which process is the Claude a hook runs for, whether a pid is still the reporter that wrote it,
- * and which children Claude has.
+ * and which children Claude has. A pid's command line is read from `/proc` where it exists.
  */
 import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 
 type ProcessRow = { readonly pid: number; readonly ppid: number; readonly name: string };
@@ -46,8 +47,19 @@ export const childrenOf = (pid: number): readonly number[] =>
     .filter((row) => row.ppid === pid)
     .map((row) => row.pid);
 
-/** A process's command line, or undefined when it is gone. */
+/** A process's command line, or undefined when it cannot be read: the process is gone, or the
+ * lookup failed. Where `/proc` exists (Linux) it is read from there — no process is started, so it
+ * does not fail when the machine is short of processes or memory the way `ps` can. */
 export const commandOf = (pid: number): string | undefined => {
-  const command = ps(["-o", "command=", "-p", String(pid)]).trim();
+  if (existsSync("/proc/self/cmdline")) {
+    try {
+      const command = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").join(" ").trim();
+      return command === "" ? undefined : command;
+    } catch {
+      return undefined;
+    }
+  }
+  // `-ww`: never cut to the terminal's width, which could cut off the reporter's own file name.
+  const command = ps(["-ww", "-o", "command=", "-p", String(pid)]).trim();
   return command === "" ? undefined : command;
 };

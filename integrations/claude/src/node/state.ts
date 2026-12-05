@@ -149,26 +149,47 @@ export const isAlive = (pid: number): boolean => {
   }
 };
 
-const readPid = (path: string): number | undefined => {
+const pidIn = (text: string): number | undefined => {
+  const pid = Number(text.trim());
+  return Number.isInteger(pid) && pid > 0 ? pid : undefined;
+};
+
+/** The pid a pid file names, or undefined when there is none (or it cannot be read). */
+export const pidFileOwner = (path: string): number | undefined => {
   try {
-    const pid = Number(readFileSync(path, "utf8").trim());
-    return Number.isInteger(pid) && pid > 0 ? pid : undefined;
+    return pidIn(readFileSync(path, "utf8"));
   } catch {
     return undefined;
   }
 };
 
-/** Whether this pid file's holder is a reporter that is still running: alive, and still a
- * reporter — a pid file that survived a reboot may name a pid some other process now has. */
-export const reporterRunning = (path: string): boolean => {
-  const pid = readPid(path);
-  return pid !== undefined && isAlive(pid) && (commandOf(pid)?.includes(REPORTER_MARK) ?? false);
+/** What holds a pid file: a reporter that is still `running` (alive, and still a reporter), none
+ * (`stopped`: no pid, a dead one, or one some other process now has — a pid file that survived a
+ * reboot), or `unknown`: the pid file is there but cannot be read, or its pid is alive but its
+ * command line cannot be read. Only `stopped` may be acted on. A lookup that failed is not a dead reporter: treating it as one is how a second
+ * reporter starts beside a live one, and under load every failed lookup adds another. */
+export type ReporterHolder = "running" | "stopped" | "unknown";
+
+export const reporterHolder = (path: string): ReporterHolder => {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    // Only a missing file is no holder: one that is there but cannot be read (out of file
+    // descriptors, say) may well name a live reporter.
+    return (error as { code?: unknown }).code === "ENOENT" ? "stopped" : "unknown";
+  }
+  const pid = pidIn(text);
+  if (pid === undefined || !isAlive(pid)) return "stopped";
+  const command = commandOf(pid);
+  if (command === undefined) return "unknown";
+  return command.includes(REPORTER_MARK) ? "running" : "stopped";
 };
 
 /** Take the pid file for `pid`. The pid is written to a file of its own and then hard-linked into
  * place, which fails when the file exists: of two reporters started at once exactly one wins, and
- * nobody ever reads a pid file before its pid is in it. A file whose holder is no longer a running
- * reporter is taken over. */
+ * nobody ever reads a pid file before its pid is in it. A file whose holder is known to be no
+ * longer a running reporter is taken over; one whose holder cannot be told is left alone. */
 export const claimPidFile = (path: string, pid: number): boolean => {
   mkdirSync(join(path, ".."), { recursive: true });
   const own = `${path}.${pid}.tmp`;
@@ -180,7 +201,7 @@ export const claimPidFile = (path: string, pid: number): boolean => {
         return true;
       } catch (error) {
         if ((error as { code?: unknown }).code !== "EEXIST") throw error;
-        if (reporterRunning(path)) return false;
+        if (reporterHolder(path) !== "stopped") return false;
         rmSync(path, { force: true });
       }
     }
@@ -190,9 +211,12 @@ export const claimPidFile = (path: string, pid: number): boolean => {
   }
 };
 
-/** Remove this reporter's files, the pid file only while it is still this reporter's. */
+/** Remove this reporter's files — none of them once another reporter has taken the pid file: they
+ * are that reporter's then. */
 export const releaseFiles = (files: ReporterFiles, pid: number): void => {
-  if (readPid(files.pid) === pid) rmSync(files.pid, { force: true });
+  const owner = pidFileOwner(files.pid);
+  if (owner !== undefined && owner !== pid) return;
+  if (owner === pid) rmSync(files.pid, { force: true });
   rmSync(files.state, { force: true });
   rmSync(files.lock, { force: true });
 };
@@ -218,7 +242,7 @@ export const sweepLeftovers = (dir: string, own: ReporterFiles, now: number = Da
       lock: join(dir, `${key}.lock`),
       pid: join(dir, `${key}.pid`),
     };
-    if (files.state === own.state || reporterRunning(files.pid)) continue;
+    if (files.state === own.state || reporterHolder(files.pid) !== "stopped") continue;
     const touched = names
       .filter((name) => name.startsWith(`${key}.`))
       .map((name) => {
