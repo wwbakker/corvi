@@ -14,7 +14,7 @@
       "dependsOn": ["@corvi/contracts"]
     },
     "@corvi/terminals": {
-      "dependsOn": ["@corvi/contracts"]
+      "dependsOn": ["@corvi/contracts", "@corvi/configuration"]
     },
     "@corvi/agents": {
       "dependsOn": ["@corvi/contracts", "@corvi/markdown"],

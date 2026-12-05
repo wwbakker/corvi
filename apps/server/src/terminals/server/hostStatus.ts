@@ -7,9 +7,9 @@
  */
 import type { HostStatusDto } from "@corvi/contracts/api";
 
-import { hostClient, hostOptions, hostRunning } from "./host.ts";
-import { identityOfOptions, liveHostOwner } from "../host/client.ts";
-import { identityOf, mismatches } from "../host/identity.ts";
+import { hostClient, hostOptions, hostRunning } from "@corvi/terminals/node/host-connection";
+import { identityOfOptions, liveHostOwner } from "@corvi/terminals/node/host-client";
+import { identityOf, mismatches } from "@corvi/terminals/node/host-identity";
 import { presentStatus, statusOf } from "./status.ts";
 
 const notRunning: HostStatusDto = { running: false, identity: null, stale: [] };

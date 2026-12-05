@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./temp": "./src/node/temp.ts"
+    "./temp": "./src/node/temp.ts",
+    "./wait": "./src/node/wait.ts"
   }
 }

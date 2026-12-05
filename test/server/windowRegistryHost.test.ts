@@ -4,7 +4,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect, Fiber } from "effect";
 
-import { closeHostClient, hostClient } from "../../apps/server/src/terminals/server/host.ts";
+import { closeHostClient, hostClient } from "@corvi/terminals/node/host-connection";
 import * as registry from "../../apps/server/src/terminals/server/registry.ts";
 import {
   closePaneAsync,
@@ -519,8 +519,8 @@ test("the socket resolves the pane it names, not the active one", async () => {
   const secondPane = record.panes[1]!;
   expect(record.activePane).toBe(secondPane); // the split is focused
 
-  const { openSession, closeAttachments, flushScreens } =
-    await import("../../apps/server/src/terminals/server/session.ts");
+  const { closeAttachments, flushScreens } = await import("@corvi/terminals/node/session");
+  const { openSession } = await import("../../apps/server/src/terminals/server/window-session.ts");
   // The page names the first pane; the session it gets is that pane's, not the active one.
   const session = await openSession(changeId, { cols: 80, rows: 24 }, firstPane);
   expect(session.sessionId).toBe(firstPane);
@@ -534,8 +534,8 @@ test("a named pane that is gone is refused; no other session is attached or crea
   const before = await (await hostClient()).list();
   const beforeIds = new Set(before.map((session) => session.id));
 
-  const { openSession, closeAttachments, flushScreens } =
-    await import("../../apps/server/src/terminals/server/session.ts");
+  const { closeAttachments, flushScreens } = await import("@corvi/terminals/node/session");
+  const { openSession } = await import("../../apps/server/src/terminals/server/window-session.ts");
   // An explicitly named pane that no longer exists fails closed: it must not attach the active
   // window and must not start a shell.
   await expect(openSession(staleChange, { cols: 80, rows: 24 }, "w-gone-pane")).rejects.toThrow(

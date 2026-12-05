@@ -14,8 +14,8 @@ import { Effect } from "effect";
 import type { CommandFailure, NewWindowOptions } from "@corvi/terminals/model";
 import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
 import { announce } from "../../capabilities/bus.ts";
-import { hostClient, hostRunning } from "./host.ts";
-import { ensureScreen } from "./session.ts";
+import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
+import { ensureScreen } from "@corvi/terminals/node/session";
 import { presentStatus, statusOf } from "./status.ts";
 import { type PresentedWindow } from "./presenter.ts";
 import { rebuild, remove as removeRecords, save, withRegistryLock, type WindowRecord } from "./registry.ts";
@@ -31,7 +31,14 @@ import {
   whereOf,
 } from "./window-env.ts";
 
-import { allWindowsAsync, asFailure, liveFor, listWindowsAsync, type RecordExtra } from "./window-reads.ts";
+import {
+  allWindowsAsync,
+  asFailure,
+  isKeptOpen,
+  liveFor,
+  listWindowsAsync,
+  type RecordExtra,
+} from "./window-reads.ts";
 
 export { placeOf, terminalSocketPath, whereOf };
 
@@ -166,7 +173,7 @@ const openPane = async (
   // The screen exists for the pane's whole life, not only while a page is attached: a pane opened
   // with no page (a subagent, a command) is fed from the start, so a page attaching later gets a
   // serialize-and-send rather than a rebuild from the ring tail.
-  await ensureScreen(changeId, paneId, incarnation, size).catch(() => undefined);
+  await ensureScreen(changeId, paneId, incarnation, size, isKeptOpen).catch(() => undefined);
 };
 
 const listRecords = async (changeId: string): Promise<WindowRecord[]> => {

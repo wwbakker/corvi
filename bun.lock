@@ -83,10 +83,7 @@
         "@corvi/shell": "workspace:*",
         "@corvi/terminals": "workspace:*",
         "@corvi/workflows": "workspace:*",
-        "@xterm/addon-serialize": "0.14.0",
-        "@xterm/headless": "6.0.0",
         "effect": "catalog:",
-        "node-pty": "1.2.0-beta.18",
         "ws": "^8.22.2",
       },
     },
@@ -283,7 +280,14 @@
       "name": "@corvi/terminals",
       "version": "0.0.0",
       "dependencies": {
+        "@corvi/configuration": "workspace:*",
         "@corvi/contracts": "workspace:*",
+        "@xterm/addon-serialize": "0.14.0",
+        "@xterm/headless": "6.0.0",
+        "node-pty": "1.2.0-beta.18",
+      },
+      "devDependencies": {
+        "@corvi/test-support": "workspace:*",
       },
     },
     "packages/test-support": {

@@ -17,7 +17,7 @@ import { Effect } from "effect";
 import { env, stateDir } from "@corvi/configuration/node";
 import { childEnv } from "../../capabilities/env.ts";
 import { changeDir, readChange } from "../../change/server/index.ts";
-import type { SessionInfo } from "./host.ts";
+import type { SessionInfo } from "@corvi/terminals/node/host-connection";
 import { closedIds, saveClosed, type WindowRecord } from "./registry.ts";
 import type { AgentStatus } from "./status.ts";
 

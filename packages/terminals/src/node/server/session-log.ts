@@ -1,6 +1,6 @@
 /** Terminal session logging, wall-time tracing, timing env overrides, and runtime availability. */
 import { appendFileSync } from "node:fs";
-import { envNumber } from "../../capabilities/effect/support.ts";
+import { envNumber } from "../env.ts";
 
 export const SNAPSHOT_CADENCE_MS = 5000;
 export const MAX_BATCH_BYTES = 256 * 1024;

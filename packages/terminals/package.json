@@ -7,9 +7,24 @@
     "./model": "./src/model.ts",
     "./presenter": "./src/presenter.ts",
     "./protocol": "./src/protocol.ts",
-    "./node": "./src/node/index.ts"
+    "./node": "./src/node/index.ts",
+    "./node/host-client": "./src/node/host-client.ts",
+    "./node/host-identity": "./src/node/host-identity.ts",
+    "./node/session": "./src/node/server/session.ts",
+    "./node/screen": "./src/node/server/screen.ts",
+    "./node/snapshots": "./src/node/server/snapshots.ts",
+    "./node/terminal-socket": "./src/node/server/terminal-socket.ts",
+    "./node/host-connection": "./src/node/server/host-connection.ts",
+    "./node/hub-stats": "./src/node/server/hub-stats.ts"
   },
   "dependencies": {
-    "@corvi/contracts": "workspace:*"
+    "@corvi/configuration": "workspace:*",
+    "@corvi/contracts": "workspace:*",
+    "@xterm/addon-serialize": "0.14.0",
+    "@xterm/headless": "6.0.0",
+    "node-pty": "1.2.0-beta.18"
+  },
+  "devDependencies": {
+    "@corvi/test-support": "workspace:*"
   }
 }

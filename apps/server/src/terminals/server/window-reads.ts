@@ -10,9 +10,9 @@ import { Effect } from "effect";
 import type { CommandFailure } from "@corvi/terminals/model";
 import type { RawWindow } from "../../integrations/types.ts";
 import { listChanges } from "../../change/server/index.ts";
-import { hostClient, hostRunning, type SessionInfo } from "./host.ts";
+import { hostClient, hostRunning, type SessionInfo } from "@corvi/terminals/node/host-connection";
 import { clearStatus, presentStatus, pruneStatuses, statusOf, type AgentStatus } from "./status.ts";
-import { pruneSnapshots, snapshotKey } from "./snapshots.ts";
+import { pruneSnapshots, snapshotKey } from "@corvi/terminals/node/snapshots";
 import { presentWindow, type PresentedWindow } from "./presenter.ts";
 import {
   prune as pruneRegistry,

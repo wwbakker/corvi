@@ -1,16 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   ensureHost,
   HostClient,
   restartHost,
   type EnsureOptions,
   type SessionInfo,
-} from "../../apps/server/src/terminals/host/client.ts";
-import { hostBuildId, mismatches } from "../../apps/server/src/terminals/host/identity.ts";
+} from "../src/node/host-client.ts";
+import { hostBuildId, hostModules, mismatches } from "../src/node/host-identity.ts";
 import {
   OSC_INTRO,
   OSC_ST,
@@ -21,15 +22,11 @@ import {
   sanitizeStatus,
   scanTerminal,
   TITLE_CAP,
-} from "../../apps/server/src/terminals/host/osc.ts";
-import { parseJobs } from "../../apps/server/src/terminals/host/jobs.ts";
-import {
-  PROTOCOL,
-  parseRequest,
-  requestIdFrom,
-  requestTypeOf,
-} from "../../apps/server/src/terminals/host/protocol.ts";
-import { runSh, testTempDir, until, waitFor } from "../helpers.ts";
+} from "../src/node/osc.ts";
+import { parseJobs } from "../src/node/host/jobs.ts";
+import { PROTOCOL, parseRequest, requestIdFrom, requestTypeOf } from "../src/protocol.ts";
+import { testTempDir } from "@corvi/test-support/temp";
+import { until, waitFor } from "@corvi/test-support/wait";
 
 /**
  * The terminal host's own suite. Protocol and OSC parsing are pure, so they run under Bun with the
@@ -404,20 +401,110 @@ describe("terminal host identity", () => {
     ]);
   });
 
-  test("is a content hash of the host's own modules", async () => {
+  test("covers exactly the modules the host process runs, and not the server's client", () => {
+    const root = fileURLToPath(new URL("../src/", import.meta.url));
+    expect(hostModules().map((path) => path.slice(root.length))).toEqual([
+      "node/env.ts",
+      "node/host/host.ts",
+      "node/host/jobs.ts",
+      "node/host/main.ts",
+      "node/osc.ts",
+      "protocol.ts",
+    ]);
+    expect(hostBuildId()).toMatch(/^[0-9a-f]{12}$/);
+  });
+
+  /** A small host tree with every import form the scan has to follow, and the ones it must not. */
+  const writeHostTree = (dir: string): string => {
+    mkdirSync(join(dir, "host"));
+    writeFileSync(
+      join(dir, "host", "main.ts"),
+      [
+        "/**",
+        ' * Not an import: export { gone } from "./gone.ts"',
+        " */",
+        '// import { old } from "./old.ts";',
+        "import {",
+        "  startHost,",
+        "  type Options,",
+        '} from "./host.ts";',
+        'export const DOT = Buffer.from(".");',
+        'export const SLASH = Buffer.from("./not-a-module.ts");',
+        "",
+      ].join("\n"),
+    );
+    writeFileSync(
+      join(dir, "host", "host.ts"),
+      [
+        'export * from "../shared.ts";',
+        'export type { X } from "./types.ts";',
+        'import "./side-effect.ts";',
+        "",
+      ].join("\n"),
+    );
+    writeFileSync(join(dir, "host", "types.ts"), "export type X = 1;\n");
+    writeFileSync(join(dir, "host", "side-effect.ts"), "// runs on import\n");
+    writeFileSync(
+      join(dir, "shared.ts"),
+      ['// const later = () => import("./never.ts");', 'const lazy = () => import("./lazy.ts");', ""].join(
+        "\n",
+      ),
+    );
+    writeFileSync(join(dir, "lazy.ts"), "// loaded on demand\n");
+    writeFileSync(join(dir, "client.ts"), "// the server's side, which the host never imports\n");
+    return join(dir, "host", "main.ts");
+  };
+
+  test("is a content hash of the entry's import closure, and nothing else", async () => {
     const dir = await testTempDir("host-identity");
     try {
-      for (const module of ["main.ts", "host.ts", "protocol.ts", "osc.ts", "jobs.ts"])
-        writeFileSync(join(dir, module), `// ${module}\n`);
-      const first = hostBuildId(dir);
+      const entry = writeHostTree(dir);
+      // Comments and `Buffer.from(…)` are not imports; a multi-line import, a type-only re-export, a
+      // side-effect import and a dynamic import are.
+      expect(hostModules(entry).map((path) => path.slice(dir.length + 1))).toEqual([
+        "host/host.ts",
+        "host/main.ts",
+        "host/side-effect.ts",
+        "host/types.ts",
+        "lazy.ts",
+        "shared.ts",
+      ]);
+      const first = hostBuildId(entry);
       expect(first).toMatch(/^[0-9a-f]{12}$/);
-      expect(hostBuildId(dir)).toBe(first);
-      // The server's client sits beside the host's modules in the real tree; it is not part of the
-      // host, so changing it must not ask for a host restart.
-      writeFileSync(join(dir, "client.ts"), "// the server's side\n");
-      expect(hostBuildId(dir)).toBe(first);
-      writeFileSync(join(dir, "host.ts"), "// the host's own code, changed\n");
-      expect(hostBuildId(dir)).not.toBe(first);
+      expect(hostBuildId(entry)).toBe(first);
+      // A module beside the host that it does not import is not part of it: changing the server's
+      // client must not ask for a host restart.
+      writeFileSync(join(dir, "client.ts"), "// changed\n");
+      expect(hostBuildId(entry)).toBe(first);
+      // A module it reaches only through a re-export and a dynamic import is.
+      writeFileSync(join(dir, "lazy.ts"), "// changed\n");
+      const second = hostBuildId(entry);
+      expect(second).not.toBe(first);
+      writeFileSync(join(dir, "host", "types.ts"), "export type X = 2;\n");
+      expect(hostBuildId(entry)).not.toBe(second);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("is the same for the same code in another checkout", async () => {
+    const one = await testTempDir("host-identity-one");
+    const two = await testTempDir("host-identity-two");
+    try {
+      expect(hostBuildId(writeHostTree(one))).toBe(hostBuildId(writeHostTree(two)));
+    } finally {
+      await rm(one, { recursive: true, force: true });
+      await rm(two, { recursive: true, force: true });
+    }
+  });
+
+  test("follows a workspace package import into that package's source", async () => {
+    const dir = await testTempDir("host-identity-workspace");
+    try {
+      const entry = join(dir, "main.ts");
+      writeFileSync(entry, 'import { PROTOCOL } from "@corvi/terminals/protocol";\n');
+      const protocol = fileURLToPath(new URL("../src/protocol.ts", import.meta.url));
+      expect(hostModules(entry)).toEqual([entry, protocol].sort());
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -426,7 +513,7 @@ describe("terminal host identity", () => {
 
 // --- integration under Node ------------------------------------------------------------------------
 
-const usable = (await runSh(["which", "node"])).code === 0;
+const usable = Bun.which("node") !== null;
 
 test("the terminal-host integration requires node on PATH", () => {
   // Without Node the pty half cannot run, and a silent skip would hide that. Fail loudly instead.
@@ -733,6 +820,86 @@ describe.skipIf(!usable)("terminal host under Node", () => {
       }
     } finally {
       await closeHost(fixture);
+    }
+  }, 30_000);
+
+  /** A process whose command line is a host's from before the move, for a given socket: what
+   * the restart's signal path inspects. It only sleeps. */
+  const preMoveHost = (dir: string, forSocket: string): ReturnType<typeof Bun.spawn> =>
+    Bun.spawn(
+      [
+        "node",
+        "-e",
+        "setInterval(() => {}, 1000)",
+        join(dir, "old-checkout", "src", "terminals", "host", "main.ts"),
+        "--socket",
+        forSocket,
+      ],
+      { stdio: ["ignore", "ignore", "ignore"] },
+    );
+
+  /** The owner record a host writes beside its socket, naming `pid`. */
+  const writeOwner = (socket: string, pid: number): void =>
+    writeFileSync(
+      `${socket}.owner.json`,
+      JSON.stringify({
+        pid,
+        socket,
+        checkout: "/an/older/checkout",
+        buildId: "pre-move",
+        protocol: PROTOCOL,
+        startedAt: new Date(Date.now() - 60_000).toISOString(),
+        node: process.versions.node,
+        electron: undefined,
+        bun: undefined,
+      }),
+    );
+
+  test("restarting stops a host started before the move", async () => {
+    // A host from before the host moved into this package runs `…/src/terminals/host/main.ts`. It
+    // has stopped answering (no socket to connect to), so the restart's only hand is the signal,
+    // which it gives a pid only when the command line is a host entry for this socket.
+    const dir = await testTempDir("host-legacy");
+    const socket = join(dir, "host.sock");
+    const old = preMoveHost(dir, socket);
+    try {
+      writeOwner(socket, old.pid);
+      const restarted = await restartHost({ socket, checkout: dir, buildId: "test", runtime: "node" });
+      try {
+        await waitFor("the pre-move host to be stopped", async () => !alive(old.pid));
+        expect((await restarted.client.info()).pid).not.toBe(old.pid);
+      } finally {
+        await restarted.client.shutdown().catch(() => undefined);
+        restarted.client.close();
+      }
+    } finally {
+      old.kill();
+      await old.exited;
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  test("restarting never signals a host that serves another socket, whatever the record says", async () => {
+    // A stale owner record can name a pid that is now another state directory's host. The entry
+    // alone says "a host"; only the socket in its command line says "ours".
+    const dir = await testTempDir("host-other-socket");
+    const socket = join(dir, "host.sock");
+    const other = preMoveHost(dir, join(dir, "elsewhere", "host.sock"));
+    try {
+      writeOwner(socket, other.pid);
+      const restarted = await restartHost({ socket, checkout: dir, buildId: "test", runtime: "node" });
+      try {
+        const pid = (await restarted.client.info()).pid;
+        expect(pid).not.toBe(other.pid);
+        expect(alive(other.pid)).toBe(true);
+      } finally {
+        await restarted.client.shutdown().catch(() => undefined);
+        restarted.client.close();
+      }
+    } finally {
+      other.kill();
+      await other.exited;
+      await rm(dir, { recursive: true, force: true });
     }
   }, 30_000);
 

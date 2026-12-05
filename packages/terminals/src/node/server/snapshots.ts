@@ -15,7 +15,7 @@
 import { appendFileSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { stateDir } from "@corvi/configuration/node";
-import { writeAtomicSync } from "../../capabilities/files.ts";
+import { writeAtomicSync } from "../files.ts";
 
 export type Snapshot = {
   /** The serialized screen, replayed into a headless xterm (or a page) to reconstruct it. */

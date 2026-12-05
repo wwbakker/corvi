@@ -17,6 +17,7 @@ import {
   claimRunPidFile,
   coversRun,
   coversUnnamed,
+  isHostCommand,
   isRunToken,
   isTestCommand,
   mayRemovePaths,
@@ -210,4 +211,15 @@ test("a run's pid-file is claimed only when its pid is dead, and never written t
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("recognises a terminal host by its entry, wherever the host was started from", () => {
+  const socket = "--socket /tmp/corvi-mabc.1x-hub-AbC123/state/corvi/host.sock";
+  // Where the host lives now, run by Node as the server starts it.
+  expect(isHostCommand(`/usr/bin/node /repo/packages/terminals/src/node/host/main.ts ${socket}`)).toBe(true);
+  // A host started before the move into the package is still a run's host to clean up.
+  expect(isHostCommand(`node /repo/apps/server/src/terminals/host/main.ts ${socket}`)).toBe(true);
+  // The server, or an editor holding the file open, is not a host.
+  expect(isHostCommand("node /repo/apps/server/src/server.ts")).toBe(false);
+  expect(isHostCommand("vim /repo/packages/terminals/src/node/host/main.ts")).toBe(false);
 });

@@ -27,18 +27,21 @@
  *
  * The socket protocol is `./terminal-socket.ts`'s; persistence is `./screen-persistence.ts`'s.
  */
-import type { HostClient } from "../host/client.ts";
-import { hostClient } from "./host.ts";
+import type { HostClient } from "../host-client.ts";
+import { hostClient } from "./host-connection.ts";
 import { makeScreen } from "./screen.ts";
 import { MAX_BATCH_BYTES, SWEEP_TICK_MS, logFailure, terminalUnavailable, trace } from "./session-log.ts";
 import { snapshotOf } from "./snapshots.ts";
-import { activeHostPane } from "./windows.ts";
-import { isKeptOpen } from "./window-reads.ts";
 import { counters, hubs, resetCounters, type DataListener, type Hub, type Subscriber } from "./hub.ts";
 import { byteLength, persistScreen, resetSweepTrace, sweepScreens } from "./screen-persistence.ts";
 import type { TerminalSession } from "./terminal-socket.ts";
 
 export { terminalUnavailable };
+
+/** Whether a window wants its screen kept after its session ends (a kept-open command window
+ * whose frozen output stays for a later look). The window registry decides; the application
+ * passes its answer in when it creates a screen, so this module knows sessions, not windows. */
+export type KeptOpen = (changeId: string, sessionId: string) => boolean;
 export { flushScreens } from "./screen-persistence.ts";
 
 /** The persistence sweep's timer. It runs exactly while hubs exist — started by the first hub,
@@ -83,6 +86,7 @@ const hubFor = (
   id: string,
   incarnation: number,
   size: { readonly cols: number; readonly rows: number },
+  keptOpen: KeptOpen,
 ): Hub => {
   const key = `${id}#${incarnation}`;
   const existing = hubs.get(key);
@@ -92,6 +96,7 @@ const hubFor = (
     changeId,
     id,
     incarnation,
+    keptOpen: () => keptOpen(changeId, id),
     screen: makeScreen(size),
     desiredCols: size.cols,
     desiredRows: size.rows,
@@ -139,7 +144,7 @@ const finish = (hub: Hub): void => {
   const subscribers = [...hub.subscribers];
   hub.subscribers.clear();
   release(hub);
-  if (!isKeptOpen(hub.changeId, hub.id)) {
+  if (!hub.keptOpen()) {
     hub.disposed = true;
     hub.screen.dispose();
     removeHub(hub.key);
@@ -153,7 +158,7 @@ const onSessionExit = (hub: Hub) => (): void => {
   if (hub.exited) return;
   hub.exited = true;
   watchExitOff(hub);
-  const kept = isKeptOpen(hub.changeId, hub.id);
+  const kept = hub.keptOpen();
   // The session's last screen is worth keeping before the hub lets go: a kept-open window's frozen
   // output survives a restart through it, and an ordinary screen simply gets its last state.
   persistScreen(hub);
@@ -453,9 +458,10 @@ export const ensureScreen = async (
   sessionId: string,
   incarnation: number,
   size: { readonly cols: number; readonly rows: number },
+  keptOpen: KeptOpen,
 ): Promise<void> => {
   const client = await hostClient();
-  const hub = hubFor(changeId, sessionId, incarnation, size);
+  const hub = hubFor(changeId, sessionId, incarnation, size, keptOpen);
   hub.desiredCols = size.cols;
   hub.desiredRows = size.rows;
   hub.screen.resize(size.cols, size.rows);
@@ -465,19 +471,18 @@ export const ensureScreen = async (
   await ensureAttached(hub);
 };
 
-/** Hand back a session the socket drives, for a window the change already has. Async so the host
- * can be reached before the upgrade. */
+/** Hand back a session the socket drives, for a host session of a window the change already has.
+ * Which session that is (the pane the page named, or the active window's active pane) is the
+ * application's question; it resolves it, refusing a pane that is gone, before calling this. Async
+ * so the host can be reached before the upgrade. */
 export const openSession = async (
   changeId: string,
+  sessionId: string,
   size: { readonly cols: number; readonly rows: number },
-  paneSessionId?: string,
+  keptOpen: KeptOpen,
 ): Promise<TerminalSession> => {
   const unavailable = terminalUnavailable();
   if (unavailable !== undefined) throw new Error(unavailable);
-  // `paneSessionId` names the pane the page wants to attach to; absent means the active window's
-  // active pane. A named pane that is gone is refused, and a change with no window is refused
-  // too: neither may fall through to, or start, a shell.
-  const sessionId = await activeHostPane(changeId, paneSessionId);
   const client = await hostClient();
   // A window created before a page attached (a new tab, a subagent window) was opened at a
   // default size. Set the pty to the size the page actually has before anything is drawn into it,
@@ -487,8 +492,8 @@ export const openSession = async (
   const incarnation = entry?.incarnation ?? 0;
   // Idempotent: the screen already exists for a window `windows.ts` opened (and is attached); it
   // is created here only for a window this route started itself.
-  await ensureScreen(changeId, sessionId, incarnation, size);
-  const hub = hubFor(changeId, sessionId, incarnation, size);
+  await ensureScreen(changeId, sessionId, incarnation, size, keptOpen);
+  const hub = hubFor(changeId, sessionId, incarnation, size, keptOpen);
   let subscriber: Subscriber | undefined;
   return {
     sessionId,
