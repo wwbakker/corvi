@@ -1,9 +1,10 @@
 import { existsSync, mkdtempSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import type { AddressInfo } from "node:net";
-import { mkdir, mkdtemp, realpath, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath } from "node:fs/promises";
 import { join } from "node:path";
-import { chromium, type Browser, type Page } from "playwright";
+import { bundledSourceDirs } from "@corvi/web/build";
+import type { Browser, Page } from "playwright";
 import { claimRunPidFile, isRunToken } from "../scripts/clean-test.ts";
 import { testTempBase } from "@corvi/test-support/temp";
 import { Effect, Exit, Layer, Result, Schema, Scope } from "effect";
@@ -26,7 +27,6 @@ import type { Capabilities } from "../apps/server/src/integrations/api/capabilit
 import { setRepos } from "../apps/server/src/change/provisioning.ts";
 import { sh, type ShellResult } from "../apps/server/src/capabilities/shell.ts";
 import { hostBuildId } from "@corvi/terminals/node/host-identity";
-import { env } from "@corvi/configuration/node";
 import { Shell } from "@corvi/shell";
 import { Workspace as WorkspaceTag } from "@corvi/contracts/workspace";
 import {
@@ -333,168 +333,15 @@ export { budget, settleLayout } from "../scripts/timing.ts";
  * duration it guessed. */
 export { until, waitFor } from "@corvi/test-support/wait";
 
-/** The console and page errors of each watched page. A failure is often explained by what the
- * page said before the expect, and `page` reads nothing from the past unless it listened. */
-const consoleLines = new WeakMap<Page, string[]>();
-
-/** Start recording a page's console errors and page errors for the failure record. Idempotent, so
- * every creation path can call it without knowing whether another already did. */
-export const watchPage = (page: Page): Page => {
-  if (consoleLines.has(page)) return page;
-  const lines: string[] = [];
-  consoleLines.set(page, lines);
-  page.on("console", (message) => {
-    if (message.type() === "error" || message.type() === "warning") {
-      if (lines.length < 200) lines.push(`${message.type()}: ${message.text()}`);
-    }
-  });
-  page.on("pageerror", (error) => {
-    if (lines.length < 200) lines.push(`pageerror: ${error.message}`);
-  });
-  return page;
-};
-
-/** One artifact's file-system stem: the page's path, made safe and recognisable. */
-const artifactStem = (label: string, page: Page): string => {
-  let path: string;
-  try {
-    const url = new URL(page.url());
-    path = url.protocol === "http:" || url.protocol === "https:" ? url.pathname : "";
-  } catch {
-    path = "";
-  }
-  const slug = `${label}-${path}`
-    .replace(/[^a-z0-9]+/gi, "-")
-    .replace(/^-+|-+$/g, "")
-    .toLowerCase()
-    .slice(0, 80);
-  return slug === "" ? "page" : slug;
-};
-
-/** What a page looked like: the measurements a failing layout expect would otherwise have to
- * restate, and the metrics that say which box is overflowing which. Computed styles are read for
- * the properties the shell's flex chain depends on. */
-const pageRecord = async (page: Page): Promise<Record<string, unknown>> => {
-  const selectors = [
-    ".app",
-    ".app-body",
-    ".content",
-    ".page",
-    ".change-chrome",
-    ".change-tabs",
-    ".window-tabs",
-    ".widgets",
-    ".column",
-    ".widget",
-    ".md-editor",
-  ];
-  const layout = await page
-    .evaluate((wanted: string[]) => {
-      const boxOf = (element: Element): Record<string, unknown> => {
-        const box = element.getBoundingClientRect();
-        const style = getComputedStyle(element);
-        return {
-          tag: element.tagName.toLowerCase(),
-          class: element.className,
-          x: box.x,
-          y: box.y,
-          width: box.width,
-          height: box.height,
-          scrollWidth: (element as HTMLElement).scrollWidth,
-          scrollHeight: (element as HTMLElement).scrollHeight,
-          clientWidth: (element as HTMLElement).clientWidth,
-          clientHeight: (element as HTMLElement).clientHeight,
-          display: style.display,
-          position: style.position,
-          overflowY: style.overflowY,
-          minHeight: style.minHeight,
-          heightStyle: style.height,
-          flex: style.flex,
-        };
-      };
-      return wanted.map((selector) => {
-        const element = document.querySelector(selector);
-        return element === null
-          ? { selector, present: false }
-          : { selector, present: true, ...boxOf(element) };
-      });
-    }, selectors as string[])
-    .catch(() => []);
-
-  return {
-    url: page.url(),
-    viewport: page.viewportSize(),
-    document: await page
-      .evaluate(() => ({
-        innerWidth: window.innerWidth,
-        innerHeight: window.innerHeight,
-        scrollWidth: document.documentElement.scrollWidth,
-        scrollHeight: document.documentElement.scrollHeight,
-        scrollX: window.scrollX,
-        scrollY: window.scrollY,
-        contentScrollTop: document.querySelector<HTMLElement>(".content")?.scrollTop ?? null,
-        activeElement:
-          document.activeElement === null
-            ? null
-            : `${document.activeElement.tagName.toLowerCase()}.${document.activeElement.className}`,
-      }))
-      .catch(() => null),
-    layout,
-    console: consoleLines.get(page) ?? [],
-  };
-};
-
-/** Write the screenshot, the DOM and the measurements under `CORVI_TEST_ARTIFACTS`, where CI
- * uploads them on a failed run. Used both for a page a test threw on and for the pages left open
- * at the end of a file. */
-const recordPage = async (page: Page, stem: string): Promise<void> => {
-  const directory = process.env.CORVI_TEST_ARTIFACTS;
-  if (directory === undefined) return;
-  const base = join(directory, stem);
-  const record = await pageRecord(page).catch(() => ({
-    url: page.url(),
-    console: consoleLines.get(page) ?? [],
-  }));
-  await writeFile(`${base}.json`, JSON.stringify(record, null, 2)).catch(() => undefined);
-  await page.screenshot({ path: `${base}.png` }).catch(() => undefined);
-  await page
-    .content()
-    .then((html) => writeFile(`${base}.html`, html))
-    .catch(() => undefined);
-};
-
-/** Leave evidence for a page a test threw on, without replacing that test's own failure. */
-export const capturePageFailure = async (page: Page, error: unknown): Promise<void> => {
-  const directory = process.env.CORVI_TEST_ARTIFACTS;
-  if (directory === undefined) return;
-  try {
-    await mkdir(directory, { recursive: true });
-    const stem = `${artifactStem("failure", page)}-${Date.now()}`;
-    await recordPage(page, stem);
-    const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
-    await writeFile(join(directory, `${stem}-error.txt`), `${message}\n`).catch(() => undefined);
-  } catch {
-    // Evidence must never replace the failure it is evidence of.
-  }
-};
-
-/** Close every page the browser still has open — and record each one first when
- * `CORVI_TEST_ARTIFACTS` names a directory (CI uploads it on failure), so a failed test leaves
- * what it saw behind it rather than only what its expects could say. A test that fails mid-way
- * often skips its own `page.close()`: the pages still open at this moment are exactly the ones
- * worth keeping and closing, because a page left open keeps its pty attached and the next
- * test's client-count gates could never be satisfied. */
-export const closePages = async (browser: Browser | undefined, label: string): Promise<void> => {
-  const directory = process.env.CORVI_TEST_ARTIFACTS;
-  const pages = (browser?.contexts() ?? []).flatMap((context) => context.pages());
-  if (directory !== undefined && pages.length > 0) {
-    await mkdir(directory, { recursive: true });
-    for (const [index, page] of pages.entries()) {
-      await recordPage(page, `${artifactStem(label, page)}-${Date.now()}-${index}`);
-    }
-  }
-  for (const page of pages) await page.close().catch(() => undefined);
-};
+export {
+  browserAvailable,
+  capturePageFailure,
+  closePages,
+  headlessFor,
+  launchBrowser,
+  watchPage,
+} from "@corvi/test-support/browser";
+import { browserAvailable, capturePageFailure, launchBrowser, watchPage } from "@corvi/test-support/browser";
 
 /** The newest mtime among the files under a directory; 0 when there is nothing there. */
 const newestFile = (dir: string): number => {
@@ -517,14 +364,19 @@ const newestFile = (dir: string): number => {
  * page assertion then reads yesterday's UI with nothing to say so
  * (docs/guides/testing.md). This is the tripwire: before a page is driven, a bundle older than
  * the newest source is refused, and the message names the build that fixes it. `bun run test`
- * builds first and cannot trip it. The web directory is a parameter so a fixture can pin the
- * rule (test/server/webBundle.test.ts). */
-export const requireFreshWebBundle = (webDir: string = join(import.meta.dir, "..", "apps", "web")): void => {
-  const sources = newestFile(join(webDir, "src"));
+ * builds first and cannot trip it. The bundle also carries the UI packages it composes
+ * (`packages/ui-*`), so their sources count too. The directories are parameters so a fixture can
+ * pin the rule (test/server/webBundle.test.ts). */
+export const requireFreshWebBundle = (
+  webDir: string = join(import.meta.dir, "..", "apps", "web"),
+  bundledSources: readonly string[] = bundledSourceDirs(),
+): void => {
+  const sources = Math.max(newestFile(join(webDir, "src")), ...bundledSources.map(newestFile));
   const built = newestFile(join(webDir, "dist"));
   if (built === 0 || sources > built) {
     throw new Error(
-      "apps/web/dist is stale — older than apps/web/src, so the page tests would serve old UI. " +
+      "apps/web/dist is stale — older than its sources (apps/web/src, packages/ui-*), " +
+        "so the page tests would serve old UI. " +
         "Run `bun run build:web` first (or `bun run test`, which builds).",
     );
   }
@@ -541,32 +393,6 @@ export const reservePort = async (): Promise<number> => {
 
 /** The viewport the page tests drive, and the numbers a layout assertion reads. */
 export const VIEWPORT = { width: 1280, height: 900 } as const;
-
-/** Whether the browser is installed on this machine. A missing browser is a skip, not a failure:
- * the rest of Corvi works without one, so a red suite would only report the machine. */
-export const browserAvailable = async (): Promise<boolean> => {
-  try {
-    return await Bun.file(chromium.executablePath()).exists();
-  } catch {
-    return false;
-  }
-};
-
-/** Whether a run shows the browser window, read from the environment it is given. `CORVI_HEADED`
- * set to anything opens it — `bun run test:e2e:headed`, and `scripts/shot.ts`, which reads the same
- * name the same way. Headless otherwise, because CI has no display and that is the run the suite is
- * judged in. Pure and exported so a unit test can pin the switch without starting a browser. */
-export const headlessFor = (environ: Readonly<Record<string, string | undefined>>): boolean =>
-  !environ[env("HEADED")];
-
-/** The browser a page test drives: Chromium, because the app's window is Electron and Electron is
- * Chromium. The flags keep a window that other windows cover compositing, so a watched run shows
- * the page the test reads rather than a frame from whenever it last painted. */
-export const launchBrowser = (): Promise<Browser> =>
-  chromium.launch({
-    headless: headlessFor(process.env),
-    args: ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"],
-  });
 
 /** Fill the caller's `let browser: Browser` with the browser a page test drives, and say whether
  * there was one to fill it with. A browser that is not installed is a skip: the rest of Corvi works

@@ -87,6 +87,7 @@
     "@corvi/shell": "workspace:*",
     "@corvi/terminals": "workspace:*",
     "@corvi/test-support": "workspace:*",
+    "@corvi/ui-terminal": "workspace:*",
     "@corvi/web": "workspace:*"
   },
   "devDependencies": {

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { shouldKeepSocket } from "../../apps/web/src/terminals/client/socketTarget.ts";
+import { shouldKeepSocket } from "../src/socketTarget.ts";
 
 /**
  * The pane's socket-target guard. The page has one socket; when the pane it names changes it must

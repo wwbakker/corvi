@@ -17,7 +17,7 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { csiuFor, type Platform } from "@corvi/terminals/model";
 import type { RemoteAvailabilityReasonDto } from "@corvi/contracts/availability";
 import { shouldKeepSocket } from "./socketTarget.ts";
-import { monoFontStack, loadSymbolsFont } from "../../app-root/monoFont.ts";
+import type { TerminalPage } from "./page.ts";
 import type { TerminalUpload } from "./payload.ts";
 import { KittyImageShelf, KittyImageShelfContext } from "./kittyImages.ts";
 import {
@@ -40,7 +40,7 @@ import { TerminalPostScreenOverlays, TerminalPreScreenOverlays } from "./Termina
 
 /**
  * The change's terminal: a pty owned by the terminal host, rendered by xterm.js in the page
- * itself.
+ * itself. The page that mounts it passes its fonts and preferences (`page.ts`).
  *
  * Which window you are in, and how to get to another, is the navigation column's job. This is the
  * terminal and the focus. The server owns the screen (a headless xterm fed
@@ -61,6 +61,7 @@ export function TerminalPane({
   focusRequest,
   platform,
   attach,
+  page,
 }: {
   changeId: string;
   url: string | null;
@@ -81,6 +82,8 @@ export function TerminalPane({
   platform: Platform;
   /** Store a dropped or pasted file where the change's ptys run, answering its path there. */
   attach: (upload: TerminalUpload) => Promise<string>;
+  /** The page's fonts and preferences. The font stack is read when the terminal is created. */
+  page: TerminalPage;
 }): JSX.Element {
   const host = useRef<HTMLDivElement>(null);
   const terminal = useRef<Terminal | null>(null);
@@ -92,6 +95,10 @@ export function TerminalPane({
   const shelf = appShelf ?? (ownShelf.current ??= new KittyImageShelf());
   const shelfRef = useRef(shelf);
   shelfRef.current = shelf;
+  /** The page's fonts and preferences, current: the terminal is created once per platform, and a
+   * font-size change writes through the page that is mounted now. */
+  const pageRef = useRef(page);
+  pageRef.current = page;
   /** The session whose screen the xterm shows, as `url#session#incarnation` — the same id on
    * another workspace, or reused by a new incarnation, is another screen. Its kitty uploads are
    * kept under it when the xterm is reset. */
@@ -138,7 +145,7 @@ export function TerminalPane({
   /** Bumped when the terminal instance is recreated, so the socket effect reconnects after its
    * cleanup closed the old connection (a platform change, if one ever comes). */
   const [generation, setGeneration] = useState(0);
-  const [fontSize, setFontSize] = useState<number>(readFontSize);
+  const [fontSize, setFontSize] = useState<number>(() => readFontSize(page));
   const [findOpen, setFindOpen] = useState(false);
   const [findText, setFindText] = useState("");
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -194,10 +201,10 @@ export function TerminalPane({
     const term = new Terminal({
       // xterm owns the screen now: the scrollback is real, and the scrollbar comes with it.
       scrollback: SCROLLBACK,
-      fontSize: readFontSize(),
+      fontSize: readFontSize(pageRef.current),
       // The page's monospace stack, resolved: xterm takes a string rather than CSS. A face chosen
       // in Settings → Appearance is in it, since that page unmounts every terminal.
-      fontFamily: monoFontStack(),
+      fontFamily: pageRef.current.fontFamily(),
       // A cursor you can find: xterm draws an outline when the terminal is not focused and takes
       // the cursor colour from the foreground, which disappears over a like-coloured cell. A
       // filled block in both states, in the sheet's text colour with the well under it, is visible
@@ -263,7 +270,7 @@ export function TerminalPane({
     // arrived is cached as a box: redraw once it has. A build without the font never redraws, and
     // the terminal is usable all the same.
     let disposed = false;
-    void loadSymbolsFont().then((loaded) => {
+    void pageRef.current.loadSymbolsFont().then((loaded) => {
       if (loaded && !disposed) term.clearTextureAtlas();
     });
     // Input goes out through whatever socket is open, so a reconnected pane keeps typing.
@@ -363,7 +370,7 @@ export function TerminalPane({
       // the pty directly or the shell keeps wrapping at the old width.
       if (term.cols !== before.cols || term.rows !== before.rows) sendSize(term);
     }
-    saveFontSize(fontSize);
+    saveFontSize(pageRef.current, fontSize);
   }, [fontSize, sendSize]);
 
   // One socket, when the terminal is first shown and the URL is known. The fit happens before

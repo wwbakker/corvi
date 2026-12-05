@@ -10,7 +10,7 @@
  * `bun run build:web` runs this once; `--watch` rebuilds when a source file changes.
  */
 import { build } from "esbuild";
-import { existsSync, watch } from "node:fs";
+import { existsSync, readFileSync, realpathSync, watch } from "node:fs";
 import { cp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -79,10 +79,22 @@ async function copyFonts(outDir: string): Promise<void> {
   await cp(fontsDir, target, { recursive: true });
 }
 
+/** The source directories of the UI packages the page composes (`@corvi/ui-*` in this
+ * workspace's dependencies): they are bundled in, so a change there makes the bundle stale. */
+export const bundledSourceDirs = (): readonly string[] => {
+  const webDir = fileURLToPath(new URL("../..", import.meta.url));
+  const manifest = JSON.parse(readFileSync(join(webDir, "package.json"), "utf8")) as {
+    dependencies?: Record<string, string>;
+  };
+  return Object.keys(manifest.dependencies ?? {})
+    .filter((name) => name.startsWith("@corvi/ui-"))
+    .map((name) => join(realpathSync(join(webDir, "node_modules", name)), "src"));
+};
+
 /** Build once, then rebuild whenever a source file changes. */
 async function watchWeb(outDir: string): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  watch(sourceDir, { recursive: true }, () => {
+  const rebuild = (): void => {
     clearTimeout(timer);
     timer = setTimeout(() => {
       void buildWeb({ outDir }).then(
@@ -90,8 +102,11 @@ async function watchWeb(outDir: string): Promise<void> {
         (e: unknown) => console.error(`web: rebuild failed — ${e instanceof Error ? e.message : String(e)}`),
       );
     }, 100);
-  });
-  console.log(`web: watching ${sourceDir}`);
+  };
+  for (const dir of [sourceDir, ...bundledSourceDirs()]) {
+    watch(dir, { recursive: true }, rebuild);
+    console.log(`web: watching ${dir}`);
+  }
 }
 
 if (import.meta.main) {

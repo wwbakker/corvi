@@ -27,6 +27,7 @@ packages/
   shell/                  subprocess execution capability
   workflows/              application operations and their required provider ports
   client/                 typed network operations for browser consumers
+  ui-terminal/            the terminal pane: the page's xterm over a terminal socket
 integrations/
   github/                 pull requests, issues, checks and stacks
   jira/                   Jira issues and transitions
@@ -68,6 +69,7 @@ unrelated issue, build, and agent operations.
 | `workflows` | Create/provision/complete/cancel, multi-repository operations, overview aggregation and action orchestration | Vendor CLI/HTTP encoding, storage primitives, JSX or HTTP responses |
 | `integrations/*` | External authentication, transport, decoding and provider-specific operations | Change lifecycle policy, HTTP handlers for Corvi, or rendering cards |
 | `client` | Named network operations, decoding, cancellation and transport failures | Backend implementation imports or application startup |
+| `ui-terminal` | The terminal pane in the page: the xterm on a session's socket, its gestures (keys, mouse, clipboard, drops, menu, find, links), kitty images, the overlays and the cheat sheet | Windows and tabs, which session a page shows, where an upload is stored, the app's fonts and preferences (the page passes them in) |
 | Applications | Concrete wiring, hosting, native capabilities and presentation | Duplicated domain rules |
 
 Configuration receives integration setting definitions through composition; it does not import
@@ -93,7 +95,8 @@ workflows -> contracts, configuration, changes, repositories, terminals, agents
 integrations/* -> contracts, configuration, shell, relevant capability APIs, workflows/ports
 client -> contracts
 apps/server -> workflows, capabilities, integrations, contracts, client
-apps/web -> client, contracts, changes, terminals, actions, agents, change-workflow, markdown
+ui-* -> contracts, client, its own capability's browser entrypoints, React
+apps/web -> client, contracts, changes, terminals, actions, agents, change-workflow, markdown, ui-*
 apps/desktop -> web's public host contract, contracts, configuration
 ```
 
@@ -131,6 +134,7 @@ flowchart LR
     shell["@corvi/shell"]
     terminals["@corvi/terminals"]
     test_support["@corvi/test-support"]
+    ui_terminal["@corvi/ui-terminal"]
     workflows["@corvi/workflows"]
   end
   subgraph integrations["Integrations"]
@@ -156,6 +160,7 @@ flowchart LR
   web --> change_workflow
   web --> changes
   web --> client
+  web --> ui_terminal
   azure_devops --> configuration
   azure_devops --> github
   github --> shell
@@ -178,6 +183,7 @@ flowchart LR
   shell --> contracts
   terminals --> configuration
   terminals --> test_support
+  ui_terminal --> terminals
   workflows --> agents
   workflows --> changes
   workflows --> repositories
@@ -358,6 +364,15 @@ sits in the like-named directory under `apps/server/src` where the feature has o
 `dashboard/server`, `workspace/server` — and `change-page` and the wizard are answered by the
 change capability (`apps/server/src/change/server`) instead. Add a deeper group once a
 feature's browser half grows a second distinct concept, the way a package does above.
+A browser feature that stands on its own moves into a UI package, `packages/ui-<feature>`
+(today `ui-terminal`, the terminal pane). A UI package is browser-only: no Node built-in in its
+sources (`src/`) and no other workspace's Node entrypoint (`"browser": true` in
+`architecture.json`, which `bun run boundaries` enforces and requires of every `packages/ui-*`).
+Its test page's server may use Node. It may depend on React, its own capability package's browser
+entrypoints, `contracts` and `client`; never on `apps/web` or another application, which compose
+it. What it needs from the page around it (fonts, preferences, where a file goes) comes in as
+props. It has a test page of its own, so its browser tests run without the Corvi server and only
+when it or what it depends on changes ([testing](testing.md)).
 `app-root` is the page's composition root and holds the pieces every feature draws from —
 navigation, icons, action menus. `domain` holds the pure vocabulary shared between features:
 no I/O, no Effect, no ambient process. `integrations` holds the included integrations'

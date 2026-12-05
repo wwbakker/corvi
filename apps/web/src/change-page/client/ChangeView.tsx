@@ -6,8 +6,9 @@ import { FORMAT_VERSION, isFinished } from "../../domain/change.ts";
 import type { RemoteAvailabilityReasonDto } from "@corvi/contracts/availability";
 import { useChangeClient } from "../../app-root/sources/sources.ts";
 import { LifecycleFailures } from "../../app-root/ui/LifecycleFailures.tsx";
-import { TerminalPane } from "../../terminals/client/TerminalPane.tsx";
-import { CheatSheet } from "../../terminals/client/CheatSheet.tsx";
+import { TerminalPane } from "@corvi/ui-terminal/pane";
+import { CheatSheet } from "@corvi/ui-terminal/cheat-sheet";
+import { terminalPage } from "../../app-root/terminalPage.ts";
 import type { Platform } from "@corvi/terminals/model";
 import { CompleteAnywayDialog } from "./CompleteAnywayDialog.tsx";
 import { CancelDialog } from "./CancelDialog.tsx";
@@ -149,7 +150,7 @@ export function ChangeView({
   const [terminalOpened, setTerminalOpened] = useState(page === "terminals");
   const [cheatSheet, setCheatSheet] = useState(false);
   // Bumped when the cheat sheet closes: it is a modal dialog, so the browser moves the focus into it
-  // and nothing puts it back (apps/web/src/terminals/client/TerminalPane.tsx).
+  // and nothing puts it back (packages/ui-terminal/src/TerminalPane.tsx).
   const [focusRequest, setFocusRequest] = useState(0);
   useEffect(() => {
     if (page === "terminals") setTerminalOpened(true);
@@ -489,6 +490,7 @@ export function ChangeView({
             attach={async (upload) =>
               (await client.terminals.attach(ChangeId.make(id), upload.name, upload.blob)).path
             }
+            page={terminalPage}
           />
         </div>
       )}

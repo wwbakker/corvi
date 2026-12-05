@@ -30,19 +30,27 @@ For a focused run, the wrapper's modes are available as scripts:
 bun run test:unit         # the non-browser files, across workers
 bun run test:e2e          # every browser end-to-end file, one at a time
 bun run test:e2e:headed   # the same, with a browser window you can watch
-bun run test:e2e:terminal # the browser end-to-end files under test/e2e/terminal/
+bun run test:e2e:terminal # the terminal's browser files: test/e2e/terminal/ and packages/ui-terminal/test/
 bun run test:e2e:rest     # every other browser end-to-end file
 ```
 
 `test:e2e:terminal` and `test:e2e:rest` partition `test:e2e`, so together they cover exactly the
-same files. The terminal group is a directory convention, not a semantic one: browser files that
-merely drive terminal UI (pages, the subagent change page) stay in the rest group.
+same files. The terminal group is a directory convention, not a semantic one: the browser files
+under `test/e2e/terminal/` and `packages/ui-terminal/test/`, which run a terminal host. Browser
+files that merely drive terminal UI (pages, the subagent change page) stay in the rest group.
 
 Where a test lives: a package's or integration's own unit tests sit in its `test/` directory
 (`packages/*/test`, `integrations/*/test`); the application's non-browser tests in `test/server/`;
 the browser end-to-end files in `test/e2e/`, the terminal group in `test/e2e/terminal/`. The shared
 fixtures (`test/helpers.ts`, `test/fakeRemote.ts`, `test/fixtures/`) stay at the top of `test/`.
-Whether a file runs as a browser file is still decided by what it imports, not where it sits. A named group
+A UI package (`packages/ui-*`) tests its components in the browser on a test page of its own,
+without the Corvi server: `packages/ui-terminal/test/page/` bundles the pane with `Bun.build` and
+serves it from a small Node server that drives the real terminal host and socket bridge. Those
+tests run when the package or what it depends on changes; what needs the whole app (windows,
+tabs, the dashboard, server restarts) stays in `test/e2e/terminal/`. The browser launch and
+failure-evidence helpers they share with the root suite are `@corvi/test-support/browser`.
+Whether a file runs as a browser file is still decided by what it imports (Playwright, or a launch
+helper from `test/helpers.ts` or `@corvi/test-support/browser`), not where it sits. A named group
 whose files are all missing fails with exit 3 rather than falling through to the whole suite.
 
 Add `--repeat=N` to the runner to run the same mode N times without rebuilding, stopping at the

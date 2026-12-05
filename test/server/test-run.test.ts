@@ -112,6 +112,14 @@ test("classification is the line-oriented Playwright import or a shared launch h
     classify("test/e2e/terminal/terminal.test.ts", 'import { launchBrowser } from "./helpers.ts";'),
   ).toBe("e2e-terminal");
   expect(classify("test/e2e/terminal/terminal.test.ts", "// no browser import")).toBe("unit");
+  // A package's page tests launch through test-support's browser helpers; the terminal pane's run
+  // a host, so they are in the terminal group, and any other package's in the rest.
+  const packageLaunch = 'import { browserAvailable, launchBrowser } from "@corvi/test-support/browser";';
+  expect(importsBrowserAtRuntime(packageLaunch)).toBe(true);
+  expect(importsBrowserAtRuntime('import { watchPage } from "@corvi/test-support/browser";')).toBe(false);
+  expect(classify("packages/ui-terminal/test/pane.test.ts", packageLaunch)).toBe("e2e-terminal");
+  expect(classify("packages/ui-terminal/test/socketTarget.test.ts", "// no browser import")).toBe("unit");
+  expect(classify("packages/ui-other/test/page.test.ts", packageLaunch)).toBe("e2e-rest");
 });
 
 test("a temp fixture: a single-line import is e2e, multi-line and type-only are unit", () => {

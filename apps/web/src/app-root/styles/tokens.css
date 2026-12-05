@@ -1,4 +1,4 @@
-@import "@xterm/xterm/css/xterm.css";
+@import "@corvi/ui-terminal/xterm.css";
 
 /* Registered so that switching changes in Spaces glides from one pair to the next. The initial
    value is only what a colour is before the sheet's own pair below applies: @property cannot read

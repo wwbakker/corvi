@@ -1,0 +1,31 @@
+{
+  "name": "@corvi/ui-terminal",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./pane": "./src/TerminalPane.tsx",
+    "./page": "./src/page.ts",
+    "./cheat-sheet": "./src/CheatSheet.tsx",
+    "./kitty-images": "./src/kittyImages.ts",
+    "./payload": "./src/payload.ts",
+    "./xterm.css": "./src/xterm.css"
+  },
+  "dependencies": {
+    "@corvi/contracts": "workspace:*",
+    "@corvi/terminals": "workspace:*",
+    "@xterm/addon-clipboard": "0.3.0-beta.337",
+    "@xterm/addon-image": "0.10.0-beta.334",
+    "@xterm/addon-search": "0.17.0-beta.333",
+    "@xterm/addon-web-links": "0.13.0-beta.333",
+    "@xterm/addon-webgl": "0.20.0-beta.332",
+    "@xterm/xterm": "6.1.0-beta.339",
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "@corvi/test-support": "workspace:*",
+    "@types/ws": "^8.18.2",
+    "react-dom": "^19.3.1",
+    "ws": "^8.22.2"
+  }
+}

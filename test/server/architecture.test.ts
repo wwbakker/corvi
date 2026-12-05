@@ -20,6 +20,7 @@ interface FixtureGraph {
         readonly dependsOn: readonly string[];
         readonly external?: readonly string[];
         readonly node?: boolean;
+        readonly browser?: boolean;
         readonly runtime?: Readonly<Record<string, string>>;
       }
     >
@@ -222,6 +223,63 @@ test("an application without the node rule still keeps Node in its adapter", asy
     },
   ]);
   expect(problemsOf(root)).toContain("Node built-in imports belong in the node adapter entrypoint: node:fs");
+});
+
+const uiPackage = (files: Record<string, string>): FixturePackage => ({
+  dir: "ui-pane",
+  manifest: {
+    name: "@corvi/ui-pane",
+    version: "0.0.0",
+    exports: { ".": "./src/index.ts" },
+    dependencies: { "@corvi/changes": "workspace:*" },
+  },
+  files,
+});
+
+const browserGraph: FixtureGraph = {
+  packages: {
+    ...graph.packages,
+    "@corvi/ui-pane": { dependsOn: ["@corvi/changes"], browser: true },
+  },
+};
+
+test("a ui-* package must be a browser package", async () => {
+  const root = await writeFixture(
+    "ui-without-browser",
+    { packages: { ...browserGraph.packages, "@corvi/ui-pane": { dependsOn: ["@corvi/changes"] } } },
+    [
+      contractsPackage({ "changes.ts": "export const x = 1;\n" }),
+      changesPackage({ "index.ts": "export const y = 1;\n" }),
+      uiPackage({ "index.ts": "export const z = 1;\n" }),
+    ],
+  );
+  expect(problemsOf(root)).toContain('@corvi/ui-pane is a UI package (ui-pane) without "browser": true');
+});
+
+test("a browser package may not import a Node built-in, even under src/node", async () => {
+  const root = await writeFixture("browser-builtin", browserGraph, [
+    contractsPackage({ "changes.ts": "export const x = 1;\n" }),
+    changesPackage({ "index.ts": "export const y = 1;\n" }),
+    uiPackage({ "index.ts": "export const z = 1;\n", "node/adapter.ts": 'import "node:fs";\n' }),
+  ]);
+  expect(problemsOf(root)).toContain("a browser package may not import a Node built-in: node:fs");
+});
+
+test("a browser package may not import another workspace's Node entrypoint", async () => {
+  const root = await writeFixture("browser-node-entry", browserGraph, [
+    contractsPackage({ "changes.ts": "export const x = 1;\n" }),
+    changesPackage(
+      { "index.ts": "export const y = 1;\n", "node/index.ts": "export const n = 1;\n" },
+      { exports: { ".": "./src/index.ts", "./node": "./src/node/index.ts" } },
+    ),
+    uiPackage({
+      "index.ts": 'import { y } from "@corvi/changes";\nimport { n } from "@corvi/changes/node";\n',
+    }),
+  ]);
+  const problems = problemsOf(root);
+  expect(problems).toContain("a browser package may not import a Node entrypoint: @corvi/changes/node");
+  expect(problems).not.toContain("@corvi/changes:");
+  expect(problems.split("\n")).toHaveLength(1);
 });
 
 test("contracts may not import an external outside its allowlist", async () => {

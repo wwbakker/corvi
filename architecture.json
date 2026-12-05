@@ -101,6 +101,19 @@
         "@corvi/desktop": "runs its installer (install.ts) to apply an update"
       }
     },
+    "@corvi/ui-terminal": {
+      "dependsOn": ["@corvi/contracts", "@corvi/terminals"],
+      "browser": true,
+      "external": [
+        "react",
+        "@xterm/xterm",
+        "@xterm/addon-clipboard",
+        "@xterm/addon-image",
+        "@xterm/addon-search",
+        "@xterm/addon-web-links",
+        "@xterm/addon-webgl"
+      ]
+    },
     "@corvi/web": {
       "dependsOn": [
         "@corvi/client",
@@ -110,7 +123,8 @@
         "@corvi/actions",
         "@corvi/change-workflow",
         "@corvi/agents",
-        "@corvi/markdown"
+        "@corvi/markdown",
+        "@corvi/ui-terminal"
       ]
     },
     "@corvi/desktop": {
@@ -127,7 +141,7 @@
     },
     "@corvi/test-support": {
       "dependsOn": [],
-      "external": ["node:fs/promises", "node:os", "node:path"]
+      "external": ["node:fs/promises", "node:os", "node:path", "playwright"]
     }
   }
 }
