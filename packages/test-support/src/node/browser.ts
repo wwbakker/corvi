@@ -38,7 +38,9 @@ const artifactStem = (label: string, page: Page): string => {
   }
   const slug = `${label}-${path}`
     .replace(/[^a-z0-9]+/gi, "-")
-    .replace(/^-+|-+$/g, "")
+    // The line above leaves at most one dash in a row, so one at each end is all there is to trim
+    // (and a single-dash pattern cannot backtrack on a long run of them).
+    .replace(/^-|-$/g, "")
     .toLowerCase()
     .slice(0, 80);
   return slug === "" ? "page" : slug;

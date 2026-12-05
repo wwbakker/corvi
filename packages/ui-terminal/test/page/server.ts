@@ -88,7 +88,9 @@ const server = createServer((request, response) => {
     }
     json(response, 404, { error: `no route for ${request.method} ${url.pathname}` });
   })().catch((error: unknown) => {
-    json(response, 500, { error: error instanceof Error ? error.message : String(error) });
+    // The cause goes to stderr, which the test quotes when it fails; the page only learns it failed.
+    console.error(error);
+    json(response, 500, { error: "internal error" });
   });
 });
 
@@ -133,8 +135,8 @@ server.on("upgrade", (request, socket, head) => {
       });
     },
     (error: unknown) => {
-      const message = error instanceof Error ? error.message : String(error);
-      socket.end(`HTTP/1.1 500 Internal Server Error\r\ncontent-type: text/plain\r\n\r\n${message}`);
+      console.error(error);
+      socket.end("HTTP/1.1 500 Internal Server Error\r\ncontent-length: 0\r\n\r\n");
     },
   );
 });
