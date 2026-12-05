@@ -19,7 +19,7 @@ import {
   serializeWorkflowStepFile,
   type WorkflowStepTemplate,
 } from "@corvi/change-workflow/model";
-import { keyOf, resolveTemplate } from "@corvi/change-workflow/discovery";
+import { hidesSavedStep, keyOf, resolveTemplate } from "@corvi/change-workflow/discovery";
 import { validateDefinition } from "@corvi/change-workflow/validate";
 import { apiClient } from "../app-root/api.ts";
 import { FileEditor, type EditorFile } from "../app-root/ui/FileEditor.tsx";
@@ -360,8 +360,7 @@ function TemplateEditor({
             // The dialog asked before saving over a file in that place. A more specific file this
             // template reads instead would hide the one saved: the step would not say what was saved.
             const reads = lookup(id);
-            const target = scope === "workspace" ? file.workspace : undefined;
-            if (reads !== undefined && (reads.file.scope !== scope || reads.file.workspace !== target))
+            if (reads !== undefined && hidesSavedStep(reads.file.scope, scope))
               return `this template reads the workflow step "${id}" from ${reads.file.path}: pick another id, or change that file with Edit step file`;
             try {
               await apiClient.workflow.steps.writeFile({

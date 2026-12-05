@@ -111,6 +111,12 @@ export const checkTemplateText = (
   return check.errors.length > 0 ? { reasons: check.errors } : { value: resolved.value };
 };
 
+/** Whether a step file a template reads now, found in scope `found`, would hide one saved in
+ * `target`: only a more specific file does — saving under it would leave the template reading the
+ * other. A save to the same or a more specific scope is what the template reads next. */
+export const hidesSavedStep = (found: WorkflowFileSource, target: WorkflowFileSource): boolean =>
+  SCOPE_RANK[found] > SCOPE_RANK[target];
+
 /** A step file that parsed, before precedence: what a template's reference is looked up in. */
 type ParsedStepFile = { readonly file: WorkflowFileInput; readonly step: WorkflowStepTemplate };
 

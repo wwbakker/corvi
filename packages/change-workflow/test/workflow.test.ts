@@ -25,6 +25,7 @@ import { renderWorkflowOverview, renderWorkflowStep } from "../src/guide.ts";
 import {
   checkTemplateText,
   findByKeyOrId,
+  hidesSavedStep,
   matchesStepFile,
   mergeWorkflowFiles,
   resolveTemplate,
@@ -431,6 +432,16 @@ test("a reference that names no step file is a reason, and the rest of the templ
     ["a", "Plan", "plan"],
     ["b", "gone", "gone"],
   ]);
+});
+
+test("only a more specific step file hides one saved for a template to point to", () => {
+  // A workspace template saving to its workspace over a global file: the new file wins.
+  expect(hidesSavedStep("global", "workspace")).toBe(false);
+  // The same place: what the overwrite question is for.
+  expect(hidesSavedStep("workspace", "workspace")).toBe(false);
+  expect(hidesSavedStep("global", "global")).toBe(false);
+  // Saving globally under a workspace file the template reads: it would keep reading that one.
+  expect(hidesSavedStep("workspace", "global")).toBe(true);
 });
 
 test("a reference takes nothing but its id and position from the template", () => {
