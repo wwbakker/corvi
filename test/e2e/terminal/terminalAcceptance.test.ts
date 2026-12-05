@@ -73,6 +73,13 @@ beforeAll(async () => {
   await writeFile(fakePi, "#!/bin/sh\nexec /bin/sh\n");
   await chmod(fakePi, 0o755);
   fakePath = `${fakeBin}:${process.env.PATH ?? ""}`;
+  // A reviewer profile that is turned on: the shipped one is copied to Global turned off, and the
+  // server leaves a global file of that id alone.
+  await mkdir(join(tmp, "subagents"), { recursive: true });
+  await writeFile(
+    join(tmp, "subagents", "reviewer.md"),
+    "---\nlabel: Reviewer\nharness: pi\n---\nReview it.\n",
+  );
   ({ server, url } = await startTestServer(tmp, { env: { PATH: fakePath } }));
   browser = await launchBrowser();
 }, budget(120_000));
@@ -429,7 +436,7 @@ test.skipIf(!usable)(
     await createChange(id);
     const created = await fetch(`${url}/api/changes/${id}/subagents`, {
       method: "POST",
-      body: JSON.stringify({ profile: "builtin:reviewer", prompt: "geometry" }),
+      body: JSON.stringify({ profile: "global:reviewer", prompt: "geometry" }),
     });
     expect(created.status).toBe(201);
 

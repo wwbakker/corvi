@@ -174,8 +174,8 @@ listed, dimmed and marked **off**, so it can be turned on again; elsewhere it is
 
 A file that is off still wins its id over the less specific scopes: turning off a repository's
 `test` action means the change has no `test` action, not that the global one comes back. The
-files Corvi reads in place — the built-in harness profiles and subagent profiles — have no switch;
-copy one to a scope of yours to turn it off there.
+files Corvi reads in place — the built-in harness profiles — have no switch; copy one to a scope
+of yours to turn it off there.
 
 Leaving the editor with unsaved edits asks first — **Save and leave**, **Discard and leave**, or
 **Stay** — as the settings page does. **Cancel** is the deliberate discard: back to the list,
@@ -307,10 +307,17 @@ them the same way:
 
 | Scope | Where | On the Subagents page |
 | --- | --- | --- |
-| Built-in | shipped with Corvi | templates in the create flow — a copy lands in the scope you pick |
+| Built-in | shipped with Corvi | copied to Global once, turned off; shown with **Show built-ins** |
 | Global | `~/.config/corvi/subagents/` | created, edited, deleted |
 | Workspace | `~/.config/corvi/workspaces/<id>/subagents/` | created, edited, deleted |
 | Repository | `<checkout>/.corvi/subagents/` | in the Repositories block — created, edited, deleted |
+
+The profiles Corvi ships (`reviewer`) are copied into the global folder once, as actions are, but
+turned off: no agent runs one until you switch it on, and only the profiles you have turned on are
+offered — `subagent create` never reaches the shipped files. **Show built-ins** lists them, with
+**Copy to global** to bring one back or reset your copy (still off), and they are the templates
+of the create flow, where a new file made from one starts on. An old `builtin:<id>` key names the
+profile of that id, so `builtin:reviewer` is the global copy — refused while it is off.
 
 What the page does, the CLI does too: `corvi subagent profile write <id>
 --scope global|workspace|repository` and `… profile delete` write the same files (the scope is
