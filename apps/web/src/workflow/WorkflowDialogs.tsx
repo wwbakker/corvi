@@ -2,7 +2,7 @@
  * next one) and saving a change's workflow as a template. */
 import { type JSX, useEffect, useRef, useState } from "react";
 
-import type { ChangeWorkflow } from "@corvi/contracts/change-workflow";
+import type { ChangeWorkflow, WorkflowFileDto } from "@corvi/contracts/change-workflow";
 import { edgesFrom } from "@corvi/change-workflow/validate";
 
 const useModal = (): React.RefObject<HTMLDialogElement | null> => {
@@ -93,12 +93,70 @@ export function DoneDialog({
   );
 }
 
+/** A file already where a save can go: picking it reuses its id, and saving over it asks first. */
+export type ExistingWorkflowFile = {
+  readonly id: string;
+  readonly label?: string;
+  readonly scope: "global" | "workspace";
+};
+
+/** What the save dialog knows of the files already where it can save: still being read, read, or
+ * not readable — which is not the same as there being none. */
+export type ExistingWorkflowFiles =
+  | { readonly status: "reading" }
+  | { readonly status: "read"; readonly files: readonly ExistingWorkflowFile[] }
+  | { readonly status: "failed"; readonly problem: string };
+
+/** The files a save into the global folder or one workspace would replace, from a files listing.
+ * The shipped files are not among them: a global save of the same id copies over them. */
+const existingIn = (
+  files: readonly WorkflowFileDto[],
+  workspace: string | undefined,
+): readonly ExistingWorkflowFile[] =>
+  files.flatMap((file): ExistingWorkflowFile[] => {
+    const label = file.label === undefined ? {} : { label: file.label };
+    if (file.scope === "global") return [{ id: file.id, scope: "global", ...label }];
+    if (file.scope === "workspace" && workspace !== undefined && file.workspace === workspace) {
+      return [{ id: file.id, scope: "workspace", ...label }];
+    }
+    return [];
+  });
+
+/** The files a save would replace, read afresh each time `load` is given (the dialog opening) and
+ * again when the workspace becomes known. `null` while the dialog is closed. */
+export const useExistingWorkflowFiles = (
+  load: (() => Promise<{ readonly files: readonly WorkflowFileDto[] }>) | null,
+  workspace: string | undefined,
+): ExistingWorkflowFiles => {
+  const [existing, setExisting] = useState<ExistingWorkflowFiles>({ status: "reading" });
+  useEffect(() => {
+    setExisting({ status: "reading" });
+    if (load === null) return;
+    let alive = true;
+    load()
+      .then(
+        (listing) => alive && setExisting({ status: "read", files: existingIn(listing.files, workspace) }),
+      )
+      .catch(
+        (error: unknown) =>
+          alive &&
+          setExisting({ status: "failed", problem: error instanceof Error ? error.message : String(error) }),
+      );
+    return () => {
+      alive = false;
+    };
+  }, [load, workspace]);
+  return existing;
+};
+
 /** Save into the catalogue: a change's workflow (the graph, not where it is) as a workflow
- * template, or one step of a graph as a workflow step. */
+ * template, or one step of a graph as a workflow step. The files already in the chosen place are
+ * listed to pick from; saving over one asks first. */
 export function SaveAsDialog({
   what = "template",
   initialId,
   workspace = true,
+  existing,
   onCancel,
   onConfirm,
 }: {
@@ -106,6 +164,8 @@ export function SaveAsDialog({
   initialId: string;
   /** Whether "this workspace" is a place it can go. */
   workspace?: boolean;
+  /** The files already in the places it can go. */
+  existing: ExistingWorkflowFiles;
   onCancel: () => void;
   onConfirm: (id: string, scope: "global" | "workspace") => Promise<string | null>;
 }): JSX.Element {
@@ -114,6 +174,11 @@ export function SaveAsDialog({
   const [scope, setScope] = useState<"global" | "workspace">("global");
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const here = existing.status === "read" ? existing.files.filter((file) => file.scope === scope) : [];
+  const chosen = id.trim();
+  const replaces = here.find((file) => file.id === chosen);
+  const place = scope === "global" ? "the global folder" : "this workspace";
+  const noun = what === "template" ? "workflow template" : "workflow step";
   return (
     <dialog
       ref={ref}
@@ -133,17 +198,23 @@ export function SaveAsDialog({
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          // Nothing is saved before what it would replace is known; when that cannot be read, every
+          // save asks.
+          if (existing.status === "reading") return;
+          const question =
+            replaces !== undefined
+              ? `Overwrite the ${noun} "${replaces.label ?? replaces.id}" (${replaces.id}) in ${place}? What it holds now is replaced.`
+              : existing.status === "failed"
+                ? `Could not check whether ${place} already has a ${noun} "${chosen}". Save anyway? One that is there is replaced.`
+                : null;
+          if (question !== null && !window.confirm(question)) return;
           setBusy(true);
-          void onConfirm(id.trim(), scope).then((failure) => {
+          void onConfirm(chosen, scope).then((failure) => {
             setBusy(false);
             setProblem(failure);
           });
         }}
       >
-        <label>
-          {what === "template" ? "Template id" : "Workflow step id"}
-          <input autoFocus value={id} onChange={(e) => setId(e.target.value)} />
-        </label>
         <label>
           Where
           <select
@@ -154,13 +225,46 @@ export function SaveAsDialog({
             {workspace && <option value="workspace">this workspace</option>}
           </select>
         </label>
+        <label>
+          {what === "template" ? "Template id" : "Workflow step id"}
+          <input autoFocus value={id} onChange={(e) => setId(e.target.value)} />
+        </label>
+        {replaces !== undefined && (
+          <p className="hint warn">
+            A {noun} with this id is already in {place}: saving replaces it.
+          </p>
+        )}
+        <fieldset className="workflow-save-existing">
+          <legend>Or replace one already in {place}</legend>
+          {existing.status === "reading" ? (
+            <p className="hint">reading…</p>
+          ) : existing.status === "failed" ? (
+            <p className="error">Could not read them: {existing.problem}</p>
+          ) : here.length === 0 ? (
+            <p className="hint">None yet.</p>
+          ) : (
+            <ul aria-label={`${noun}s in ${place}`}>
+              {here.map((file) => (
+                <li key={file.id}>
+                  <button type="button" aria-pressed={file.id === chosen} onClick={() => setId(file.id)}>
+                    {file.label ?? file.id} <code>{file.id}</code>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </fieldset>
         {problem && <p className="error">{problem}</p>}
         <div className="dialog-actions">
           <button type="button" onClick={onCancel} disabled={busy}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || id.trim() === ""}>
-            Save
+          <button
+            type="submit"
+            className="primary"
+            disabled={busy || chosen === "" || existing.status === "reading"}
+          >
+            {replaces !== undefined ? "Overwrite…" : existing.status === "failed" ? "Save…" : "Save"}
           </button>
         </div>
       </form>

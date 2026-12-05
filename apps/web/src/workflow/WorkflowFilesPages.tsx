@@ -24,7 +24,7 @@ import type { LeaveGuard } from "../app-root/navigation.ts";
 import { MarkdownEditor } from "../editor/client/MarkdownEditor.tsx";
 import { documentKey } from "../app-root/remember.ts";
 import { WorkflowCanvas } from "./WorkflowCanvas.tsx";
-import { SaveAsDialog } from "./WorkflowDialogs.tsx";
+import { SaveAsDialog, useExistingWorkflowFiles } from "./WorkflowDialogs.tsx";
 
 type EditorProps = {
   file: WorkflowFileDto;
@@ -114,6 +114,11 @@ function TemplateEditor({
   const [source, setSource] = useState(false);
   const [savingStep, setSavingStep] = useState<string | null>(null);
   const [savedStep, setSavedStep] = useState<string | null>(null);
+  // The steps a save would replace, read afresh each time the dialog opens.
+  const existingSteps = useExistingWorkflowFiles(
+    savingStep === null ? null : apiClient.workflow.steps.files,
+    file.scope === "workspace" ? file.workspace : undefined,
+  );
   const parsed = useMemo(() => parseWorkflowDefinition(draft, file.id), [draft, file.id]);
   const definition = Result.isSuccess(parsed) ? parsed.success : undefined;
   const problems = Result.isFailure(parsed)
@@ -175,6 +180,7 @@ function TemplateEditor({
         <SaveAsDialog
           what="step"
           initialId={savingStep}
+          existing={existingSteps}
           // A template of a workspace offers that workspace; any other offers only global.
           workspace={file.scope === "workspace" && file.workspace !== undefined}
           onCancel={() => setSavingStep(null)}

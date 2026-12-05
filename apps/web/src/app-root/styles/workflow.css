@@ -382,6 +382,36 @@
   border-radius: 8px;
 }
 
+/* The save dialog's files already in the chosen place: a short list, scrolled past a few. */
+.workflow-save-existing {
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.workflow-save-existing ul {
+  display: grid;
+  gap: 2px;
+  max-height: 12rem;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.workflow-save-existing button {
+  width: 100%;
+  text-align: left;
+}
+
+.workflow-save-existing button[aria-pressed="true"] {
+  border-color: var(--warn);
+}
+
+.workflow-save-existing code {
+  color: var(--muted);
+}
+
 /* The title row's step button: where the agent is, beside the phase. */
 .change-bar .menu > button.workflow-step {
   border-color: var(--ok);
