@@ -46,6 +46,28 @@ for (const [index, step] of steps.entries()) {
 await go("exit");
 `;
 
+/** The fake `corvi`: records every call it takes in `published`. While the session's `down` file
+ * exists it refuses `subagent` calls as an unreachable server does (recorded in `refused.log`):
+ * `always`, or as many times as the file says. While `status-down` exists it refuses every
+ * `status` call likewise. */
+const fakeCorvi = (dir: string, published: string): string => `#!/bin/sh
+if [ "$1" = status ] && [ -e '${dir}/status-down' ]; then
+  printf '%s\\n' "$*" >> '${dir}/refused.log'
+  echo '{"error":"no Corvi server answered","exitCode":3}' >&2
+  exit 3
+fi
+if [ "$1" = subagent ] && [ -e '${dir}/down' ]; then
+  left=$(cat '${dir}/down')
+  if [ "$left" != always ]; then
+    if [ "$left" -le 1 ]; then rm -f '${dir}/down'; else echo $((left - 1)) > '${dir}/down'; fi
+  fi
+  printf '%s\\n' "$*" >> '${dir}/refused.log'
+  echo '{"error":"no Corvi server answered","exitCode":3}' >&2
+  exit 3
+fi
+printf '%s\\n' "$*" >> '${published}'
+`;
+
 const lines = async (path: string): Promise<readonly string[]> =>
   (await readFile(path, "utf8").catch(() => "")).split("\n").filter((line) => line !== "");
 
@@ -68,7 +90,7 @@ const session = async (
   const bin = join(dir, "bin");
   await mkdir(bin, { recursive: true });
   const published = join(dir, "published.log");
-  await writeFile(join(bin, "corvi"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${published}'\n`);
+  await writeFile(join(bin, "corvi"), fakeCorvi(dir, published));
   await chmod(join(bin, "corvi"), 0o755);
   await writeFile(join(dir, "steps.json"), JSON.stringify(steps));
   for (const [index, step] of steps.entries()) {
@@ -281,6 +303,136 @@ test("in a subagent's pane, each settled turn is relayed once, with its answer",
     "subagent turn --subagent reviewer-1 --idempotency-key claude-failure-s1-a1 --json -- (the turn failed: rate_limit)",
   ]);
   expect(await readFile(join(run.dir, "corvi.log"), "utf8").catch(() => "")).toBe("");
+});
+
+test("a status Corvi did not take is published again once Corvi answers", async () => {
+  const run = await session("status-retry", [
+    { hook: "UserPromptSubmit", input: { prompt: "go" } },
+    { hook: "Stop", input: { last_assistant_message: "Done." } },
+  ]);
+  await run.step(0);
+  await publishedAfter(run.published, 1);
+  await writeFile(join(run.dir, "status-down"), "");
+  await run.step(1);
+  // A `waiting` has no heartbeat: without a retry Corvi would never hear it.
+  await waitFor("the refused waiting", async () =>
+    (await lines(join(run.dir, "refused.log"))).some((line) => line.startsWith("status waiting")),
+  );
+  await rm(join(run.dir, "status-down"));
+  expect(await publishedAfter(run.published, 2)).toEqual([
+    "status working --name claude",
+    "status waiting --name claude --message Done.",
+  ]);
+  await run.exit();
+  await waitFor("the reporter's clear", async () => (await lines(run.published)).at(-1) === "status clear");
+});
+
+/** A subagent session whose turns stop with these answers, one `Stop` per answer. */
+const subagentSession = async (
+  name: string,
+  answers: readonly string[],
+  env: Readonly<Record<string, string>> = {},
+): Promise<
+  Awaited<ReturnType<typeof session>> & {
+    readonly transcript: string;
+    readonly relayed: () => Promise<readonly string[]>;
+  }
+> => {
+  const transcript = join(root, `${name}-transcript.jsonl`);
+  await writeFile(
+    transcript,
+    JSON.stringify({ type: "assistant", uuid: "a1", message: { content: "Old." } }),
+  );
+  const run = await session(
+    name,
+    answers.flatMap((answer, index) => [
+      { hook: "UserPromptSubmit", input: { prompt: `turn ${index}` } },
+      {
+        hook: "Stop",
+        input: { session_id: `s-${name}`, transcript_path: transcript, last_assistant_message: answer },
+      },
+    ]),
+    { CORVI_SUBAGENT_ID: "reviewer-1", ...env },
+  );
+  return {
+    ...run,
+    transcript,
+    relayed: async () => (await lines(run.published)).filter((line) => line.startsWith("subagent ")),
+  };
+};
+
+const outboxOf = (run: { readonly state: string }): string =>
+  join(run.state, "corvi", "claude-reporter", "outbox", "reviewer-1");
+
+const queuedTurns = async (run: { readonly state: string }): Promise<readonly string[]> =>
+  (await readdir(outboxOf(run)).catch(() => [])).filter((name) => name.endsWith(".json"));
+
+test("a turn Corvi refuses at first is retried by the hook until it is recorded", async () => {
+  const run = await subagentSession("relay-retry", ["Looks good."]);
+  await writeFile(join(run.dir, "down"), "2");
+  await run.step(0);
+  await publishedAfter(run.published, 1);
+  await run.step(1);
+  await waitFor("the relayed turn", async () => (await run.relayed()).length === 1);
+  await run.exit();
+  expect(await lines(join(run.dir, "refused.log"))).toHaveLength(2);
+  expect(await run.relayed()).toEqual([
+    "subagent turn --subagent reviewer-1 --idempotency-key claude-stop-s-relay-retry-a1 --json -- Looks good.",
+  ]);
+  expect(await queuedTurns(run)).toEqual([]);
+});
+
+test("a turn the hook cannot deliver in its budget waits in the outbox, and the reporter delivers it in order", async () => {
+  const run = await subagentSession("relay-queued", ["First answer.", "Second answer."], {
+    CORVI_RELAY_BUDGET_MS: "0",
+  });
+  await writeFile(join(run.dir, "down"), "always");
+  await run.step(0);
+  await publishedAfter(run.published, 1);
+  await run.step(1);
+  await waitFor("the first turn queued", async () => (await queuedTurns(run)).length === 1);
+  // The second turn writes its own entry, so it is named apart from the first.
+  await appendFile(
+    run.transcript,
+    `\n${JSON.stringify({ type: "assistant", uuid: "a2", message: { content: "Second answer." } })}`,
+  );
+  await run.step(2);
+  await run.step(3);
+  await waitFor("the second turn queued", async () => (await queuedTurns(run)).length === 2);
+  // The second turn queued behind the first without an attempt of its own: the hook only tried
+  // the first, and the reporter only ever sends the oldest.
+  const refused = await lines(join(run.dir, "refused.log"));
+  expect(refused.every((line) => line.endsWith("-- First answer."))).toBe(true);
+  expect(await readFile(join(run.dir, "corvi.log"), "utf8")).toContain("queued for the reporter");
+
+  await rm(join(run.dir, "down"));
+  await waitFor("both turns relayed", async () => (await run.relayed()).length === 2);
+  expect(await run.relayed()).toEqual([
+    "subagent turn --subagent reviewer-1 --idempotency-key claude-stop-s-relay-queued-a1 --json -- First answer.",
+    "subagent turn --subagent reviewer-1 --idempotency-key claude-stop-s-relay-queued-a2 --json -- Second answer.",
+  ]);
+  await waitFor("the outbox emptied", async () => (await queuedTurns(run)).length === 0);
+  await run.exit();
+});
+
+test("a reporter whose Claude is gone still delivers a queued turn within its grace period", async () => {
+  const run = await subagentSession("relay-grace", ["Last words."], {
+    CORVI_RELAY_BUDGET_MS: "0",
+    CORVI_RELAY_GRACE_MS: "60000",
+  });
+  await writeFile(join(run.dir, "down"), "always");
+  await run.step(0);
+  await publishedAfter(run.published, 1);
+  await run.step(1);
+  await waitFor("the turn queued", async () => (await queuedTurns(run)).length === 1);
+  await run.exit();
+  await waitFor("the reporter's clear", async () => (await lines(run.published)).includes("status clear"));
+  await rm(join(run.dir, "down"));
+  await waitFor("the queued turn relayed", async () => (await run.relayed()).length === 1);
+  expect(await run.relayed()).toEqual([
+    "subagent turn --subagent reviewer-1 --idempotency-key claude-stop-s-relay-grace-a1 --json -- Last words.",
+  ]);
+  await waitFor("the outbox emptied", async () => (await queuedTurns(run)).length === 0);
 });
 
 test("a stopped session that a finished task wakes is working again before any hook fires", async () => {

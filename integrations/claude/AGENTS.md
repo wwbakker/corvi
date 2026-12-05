@@ -18,24 +18,35 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
   file under its lock, and starts the reporter when none is known to be running. On `Stop` and `SessionStart` it reads the transcript's tail
   for the session's title (and for the answer when the input has none). In a subagent's pane
   (`CORVI_SUBAGENT_ID`), a `Stop` with nothing in the background or a `StopFailure` is a settled
-  turn (`settledTurn`): the hook relays it with `corvi subagent turn` and waits for it, up to 15
-  seconds, inside the hook's 30-second timeout (`test/server/claudePlugin.test.ts` pins the two).
-  The idempotency key is the event, the session and the transcript's last entry: a `StopFailure`
+  turn (`settledTurn`): the hook relays it with `corvi subagent turn` and waits for it. The turn
+  goes to the subagent's outbox first and is retried inside the hook's budget
+  (`src/node/turn-outbox.ts`, 15 seconds), well inside the hook's 30-second timeout
+  (`test/server/claudePlugin.test.ts` pins the two); one Corvi did not take by then stays there for
+  the reporter, and one Corvi refuses for good (an unknown subagent) is dropped with a log line.
+  The idempotency key is the event, the session and the transcript's last entry (a turn without
+  them gets a nonce made up for that stop): a `StopFailure`
   writes no entry, and without the event its key would repeat the `Stop` before it, and be
   dropped as a replay. Claude Code runs no hook on an Esc interrupt, so such a turn never settles:
   closing the window and opening it again lets Continue take it over. It never publishes and never fails Claude: errors go to the Corvi log.
 - `src/node/reporter.ts`: one detached process per Claude process — the only publisher, so states
   go out in the order they were written — publishing each new state and the heartbeat while
-  working through `corvi status … --name claude`. While a turn is blocked on a prompt it watches
+  working through `corvi status … --name claude`, trying a state Corvi did not take again after a
+  backoff. In a subagent's pane it also delivers what waits in the outbox, oldest first, until
+  Corvi takes it. While a turn is blocked on a prompt it watches
   Claude's children: a new one is the approved command, and turns the state back to working (no
   hook fires on approval). After a turn stops it watches the transcript from just after the
   turn's last answer: a `user` entry that opens a turn (`turnPosition`) is a session woken without
   a hook (a finished background task, a scheduled wake-up), and turns the state back to working.
   It lives as long as its Claude process, then publishes `clear`
-  if the session did not, removes its files and exits; on start it sweeps leftovers of reporters
-  that died. Nothing stops it from outside, but it re-reads its pid file every tick: when another
-  reporter has taken it, it exits at once, publishing nothing and leaving the files to that one. A
-  run of failed publishes is logged once, and once more when one lands.
+  if the session did not, removes its files, keeps delivering queued turns for a grace period and
+  exits; on start it sweeps leftovers of reporters that died, and turns nobody delivered for a day.
+  Nothing stops it from outside, but it re-reads its pid file every tick: when another reporter
+  has taken it, it exits at once, publishing nothing and leaving the files (and the outbox) to that
+  one. A run of failed publishes is logged once, and once more when one lands.
+- `src/node/turn-outbox.ts`: the turn outbox (`$XDG_STATE_HOME/corvi/claude-reporter/outbox/
+  <subagent>/<key>.json`), one file per turn, belonging to the subagent so a later Claude in the
+  pane drains what an earlier one left. Duplicated byte for byte in `integrations/antigravity` and
+  pinned by `test/server/relayParity.test.ts`.
 
 - `src/node/state.ts`: the shared files (`$XDG_STATE_HOME/corvi/claude-reporter/<session>-<pid>.
   {json,lock,pid}`): locked, numbered state writes; the pid-file claim (hard link, so exactly one

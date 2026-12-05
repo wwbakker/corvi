@@ -34,6 +34,8 @@ export const errorDetail = (error: unknown, fallback: string): string => {
  * every bounded wait and size, so an invalid or empty value falls back instead of disabling the
  * bound. */
 export const envNumber = (name: string, fallback: number, min = 1): number => {
-  const value = Number(process.env[name]);
+  const raw = process.env[name];
+  // `Number("")` is 0: an empty value is unset, not zero.
+  const value = raw === undefined || raw.trim() === "" ? NaN : Number(raw);
   return Number.isFinite(value) && value >= min ? value : fallback;
 };

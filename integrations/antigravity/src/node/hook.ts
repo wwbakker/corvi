@@ -7,15 +7,16 @@
  * It must never get in agy's way: it answers `{}` before anything else (agy reads the answer from
  * stdout, and `{}` changes nothing for these events), only reads and writes small files, starts the
  * reporter detached, and exits 0 whatever happens. Its own failures go to the Corvi log, not the
- * pane. agy runs hooks synchronously, so the one call it waits for — relaying a turn — has a
- * timeout well inside the hook's own.
+ * pane. agy runs hooks synchronously, so the one call it waits for — relaying a turn — is retried
+ * only for as long as fits well inside the hook's own timeout (`relayBudgetMs`); a turn Corvi did
+ * not take by then waits in the subagent's outbox for the reporter (`./turn-outbox.ts`).
  *
  * The agy process is the nearest ancestor that is not a shell (`hookOwner`). That pid keys the
  * reporter, which lives as long as it does.
  *
  *   plugin/bin/hook <HookEvent>   (hook input JSON on stdin)
  */
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -31,12 +32,14 @@ import {
   stoppedIdle,
   transcriptPathOf,
   turnArgs,
+  turnKey,
   type HookEvent,
   type StateChange,
 } from "../agent-state.ts";
 import { logLine } from "./log.ts";
 import { hookOwner } from "./processes.ts";
 import { reporterDir, reporterFiles, reporterHolder, updateState } from "./state.ts";
+import { deliverTurn, outboxDir, relayBudgetMs, stopNonce } from "./turn-outbox.ts";
 
 /** How much of a transcript's end is read for the last answer: enough for any one answer, and
  * never the whole of a long session. */
@@ -44,9 +47,6 @@ const TRANSCRIPT_TAIL_BYTES = 512 * 1024;
 
 /** How much of a transcript's start is read for the title: the first request. */
 const TRANSCRIPT_HEAD_BYTES = 256 * 1024;
-
-/** How long relaying a turn may take: well inside the `Stop` hook's own timeout (plugin/hooks.json). */
-const RELAY_TIMEOUT_MS = 15_000;
 
 const readStdin = async (): Promise<string> => {
   if (process.stdin.isTTY) return "";
@@ -120,16 +120,26 @@ const startReporter = (sessionId: string, agyPid: number): void => {
   child.unref();
 };
 
-/** Relay a subagent's settled turn: `corvi subagent turn`, awaited. A failure is logged; the
- * orchestrator still sees the subagent waiting and can look at its pane. */
-const relayTurn = (args: readonly string[]): Promise<void> =>
-  new Promise((resolve) => {
-    execFile("corvi", [...args], { timeout: RELAY_TIMEOUT_MS }, (error, _stdout, stderr) => {
-      if (error !== null)
-        logLine(`antigravity hook: relaying the turn failed: ${stderr.trim() || error.message}`);
-      resolve();
-    });
-  });
+/** Relay a subagent's settled turn (`deliverTurn`): written to the subagent's outbox first,
+ * retried inside the hook's budget, and left there for the reporter when Corvi did not take it by
+ * then. The orchestrator sees the subagent waiting meanwhile. */
+const relayTurn = async (
+  subagentId: string,
+  turn: { readonly key: string; readonly args: readonly string[] },
+  ensureReporter: () => void,
+): Promise<void> => {
+  const outbox = outboxDir(reporterDir(process.env), subagentId);
+  const outcome = await deliverTurn(outbox, turn, relayBudgetMs(process.env));
+  if (outcome.status === "delivered") return;
+  if (outcome.status === "refused") {
+    logLine(`antigravity hook: Corvi refused the turn: ${outcome.detail}`);
+    return;
+  }
+  logLine(
+    `antigravity hook: relaying the turn failed (${outcome.attempts} attempt(s)): ${outcome.detail}; queued for the reporter`,
+  );
+  ensureReporter();
+};
 
 const main = async (): Promise<void> => {
   // agy's answer first: whatever happens below, the hook has said "nothing to change".
@@ -158,20 +168,21 @@ const main = async (): Promise<void> => {
     // A new conversation is a new session: the old name is not its name.
     { keepName: event !== "SessionStart" },
   );
-  // Only when the reporter is known to be gone: a lookup that failed is not a dead reporter.
-  if (reporterHolder(files.pid) === "stopped") startReporter(sessionId, agyPid);
+  const ensureReporter = (): void => {
+    // Only when the reporter is known to be gone: a lookup that failed is not a dead reporter.
+    if (reporterHolder(files.pid) === "stopped") startReporter(sessionId, agyPid);
+  };
+  ensureReporter();
 
   const subagentId = process.env.CORVI_SUBAGENT_ID?.trim();
   const conversationId = conversationIdOf(input);
   if (settled && subagentId !== undefined && subagentId !== "" && conversationId !== undefined) {
-    await relayTurn(
-      turnArgs({
-        subagentId,
-        conversationId,
-        stepIndex: tail === undefined ? undefined : lastStepIndex(tail),
-        answer,
-      }),
-    );
+    const stepIndex = tail === undefined ? undefined : lastStepIndex(tail);
+    // A turn the transcript does not name gets a key made up for this stop, so its retries and the
+    // reporter's are recorded once.
+    const named = { subagentId, conversationId, stepIndex, answer, nonce: stopNonce() };
+    const key = turnKey(named);
+    if (key !== undefined) await relayTurn(subagentId, { key, args: turnArgs(named) }, ensureReporter);
   }
 };
 

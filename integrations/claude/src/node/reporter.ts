@@ -16,6 +16,11 @@
  * scheduled wake-up starts a new turn with no hook to say so, and the new turn's entry in the
  * transcript (`startsTurn`) is what turns the state back to working.
  *
+ * In a subagent's pane it also delivers the turns its hooks could not (`./turn-outbox.ts`): each
+ * tick it sends the oldest turn waiting in the subagent's outbox, backing off while Corvi does not
+ * answer, so a reply outlives a server that was briefly unreachable. On its way out it keeps
+ * delivering them for a grace period (`relayGraceMs`), after its files are released.
+ *
  * It is never stopped from outside. When its Claude process is gone it publishes a last `clear`
  * (unless the session already said so), removes its files and exits. On start it sweeps the files
  * reporters that died without cleaning up left behind.
@@ -48,6 +53,7 @@ import {
   sweepLeftovers,
   updateState,
 } from "./state.ts";
+import { createOutboxDrain, outboxDir, relayGraceMs, retryDelayMs, sweepOutboxes } from "./turn-outbox.ts";
 
 /** How often the reporter looks at the state file: a stat-sized read, so a quick tick is cheap
  * and a status reaches the window tab promptly. */
@@ -99,8 +105,8 @@ const appendedLines = (
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** One `corvi status` call, awaited, so the next one starts only after this one landed. Answers
- * why it failed, or undefined when it landed. A failure is not retried: the heartbeat repeats a
- * `working`, and the next state replaces the rest. */
+ * why it failed, or undefined when it landed. The caller tries a state that failed again after a
+ * backoff: a `waiting` has no heartbeat to repeat it, and the server would never hear it. */
 const publish = (
   state: Pick<ReportedState, "status" | "message" | "sessionName">,
 ): Promise<string | undefined> =>
@@ -140,10 +146,20 @@ const main = async (): Promise<void> => {
   const files = reporterFiles(dir, sessionId, claudePid);
   if (!claimPidFile(files.pid, process.pid)) return;
   sweepLeftovers(dir, files);
+  sweepOutboxes(dir);
+  const subagentId = process.env.CORVI_SUBAGENT_ID?.trim();
+  const outbox =
+    subagentId === undefined || subagentId === ""
+      ? undefined
+      : createOutboxDrain(outboxDir(dir, subagentId), "claude reporter");
   const beat = heartbeatMs(process.env);
   const logged = publishLog();
-  const send = async (state: Pick<ReportedState, "status" | "message" | "sessionName">): Promise<void> =>
-    logged(state.status, await publish(state));
+  /** Publish a state and log how it went; answers whether Corvi took it. */
+  const send = async (state: Pick<ReportedState, "status" | "message" | "sessionName">): Promise<boolean> => {
+    const failure = await publish(state);
+    logged(state.status, failure);
+    return failure === undefined;
+  };
   /** Set when another reporter has taken the pid file: the files are that reporter's from then on. */
   let displaced = false;
   /** Whether another reporter has taken the pid file: a reporter started beside this one (a
@@ -161,6 +177,10 @@ const main = async (): Promise<void> => {
     return true;
   };
   let memory: ReporterMemory = { publishedSeq: 0, publishedAt: 0 };
+  /** Failed publishes in a row, and when the next try is due: after a backoff, and never later
+   * than the heartbeat would have published again. */
+  let failures = 0;
+  let retryAt = 0;
   let last: ReportedState["status"] | undefined;
   /** The blocked state being watched, with Claude's children when it was published. */
   let prompt: { readonly seq: number; readonly children: ReadonlySet<number>; checkedAt: number } | undefined;
@@ -170,10 +190,17 @@ const main = async (): Promise<void> => {
     for (;;) {
       if (displacedNow()) break;
       const state = readState(files.state);
-      if (state !== undefined && shouldPublish(state, memory, Date.now(), beat)) {
-        await send(state);
-        memory = { publishedSeq: state.seq, publishedAt: Date.now() };
-        last = state.status;
+      if (state !== undefined && Date.now() >= retryAt && shouldPublish(state, memory, Date.now(), beat)) {
+        if (await send(state)) {
+          memory = { publishedSeq: state.seq, publishedAt: Date.now() };
+          // What Corvi last heard: a `clear` it did not take still needs the one on the way out.
+          last = state.status;
+          failures = 0;
+          retryAt = 0;
+        } else {
+          retryAt = Date.now() + Math.min(retryDelayMs(failures), beat > 0 ? beat : Number.POSITIVE_INFINITY);
+          failures += 1;
+        }
         if (state.blocked === true && prompt?.seq !== state.seq) {
           prompt = { seq: state.seq, children: new Set(childrenOf(claudePid)), checkedAt: Date.now() };
         }
@@ -212,6 +239,7 @@ const main = async (): Promise<void> => {
           }
         }
       }
+      await outbox?.tick();
       // Checked after the publish, so the last state a dying session wrote (its `SessionEnd`)
       // still goes out first.
       if (!isAlive(claudePid)) break;
@@ -224,6 +252,11 @@ const main = async (): Promise<void> => {
   } finally {
     if (!displaced) releaseFiles(files, process.pid);
   }
+  // A reply still queued is the orchestrator's answer: try a while longer before giving up the
+  // outbox to the next reporter in this pane. After the files are released, so a hook that queues
+  // a turn meanwhile starts a reporter of its own rather than count on this one. A reporter that
+  // stepped aside leaves the outbox to the one that took over.
+  if (!displaced) await outbox?.drainUntil(Date.now() + relayGraceMs(process.env));
 };
 
 main().catch((error: unknown) => {

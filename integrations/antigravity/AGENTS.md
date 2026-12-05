@@ -20,14 +20,23 @@ as `integrations/claude`'s:
   under its lock, and starts the reporter when none is known to be running. On `Stop` it reads the transcript
   (`transcriptPath`) for the title (the first request's first sentence) and the answer. In a
   subagent's pane (`CORVI_SUBAGENT_ID`), a `Stop` with nothing left in flight relays the whole
-  answer with `corvi subagent turn`, keyed by the conversation and its last step. It never fails
-  agy: errors go to the Corvi log.
+  answer with `corvi subagent turn`, keyed by the conversation and its last step (or, when the
+  transcript names no step, by a nonce made up for that stop). The turn goes to the subagent's
+  outbox first and is retried inside the hook's budget (`src/node/turn-outbox.ts`); one Corvi
+  did not take by then stays there for the reporter. `test/server/antigravityPlugin.test.ts` pins
+  the `Stop` timeout above the budget. It never fails agy: errors go to the Corvi log.
 - `src/node/reporter.ts`: one detached process per agy process — the only publisher, so states go
   out in the order they were written — publishing each new state and the heartbeat while working
-  through `corvi status … --name antigravity`. It lives as long as its agy process, then
-  publishes `clear`, removes its files and exits; on start it sweeps leftovers of reporters that
-  died. A reporter whose pid file another reporter has taken exits at once, publishing nothing and
-  leaving the files to it. A run of failed publishes is logged once, and once more when one lands.
+  through `corvi status … --name antigravity`, and trying a state Corvi did not take again after a
+  backoff. In a subagent's pane it also delivers what waits in the outbox, oldest first, until
+  Corvi takes it. It lives as long as its agy process, then publishes `clear`, removes its files,
+  keeps delivering queued turns for a grace period and exits; on start it sweeps leftovers of
+  reporters that died, and turns nobody delivered for a day. A reporter whose pid file another
+  reporter has taken exits at once, publishing nothing and leaving the files (and the outbox) to
+  it. A run of failed publishes is logged once, and once more when one lands.
+- `src/node/turn-outbox.ts`: the turn outbox (`$XDG_STATE_HOME/corvi/antigravity-reporter/outbox/
+  <subagent>/<key>.json`), byte-for-byte the same as `integrations/claude`'s
+  (`test/server/relayParity.test.ts`).
 - `src/node/state.ts`, `src/node/processes.ts`: the shared files
   (`$XDG_STATE_HOME/corvi/antigravity-reporter/<session>-<pid>.{json,lock,pid}`) and the process
   lookups, adapted from `integrations/claude`, with its rule for a pid file's holder.

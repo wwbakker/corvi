@@ -4,6 +4,7 @@ import { Result } from "effect";
 import {
   answeredThrough,
   awaitDecisionOf,
+  replyOverdueOf,
   latestInboundNumber,
   latestMessage,
   messageFileOf,
@@ -374,4 +375,22 @@ test("pendingInbound is the lowest undelivered inbound message", () => {
   ).toBeUndefined();
   // A reply is never pending inbound work, however new it is.
   expect(pendingInbound({ ...record, messages: [message(1, "subagent")] })).toBeUndefined();
+});
+
+test("replyOverdueOf names a turn in flight whose pane has been waiting since after it was sent, past the grace", () => {
+  const now = Date.parse("2026-12-05T14:40:00Z");
+  const sent = { number: 3, role: "orchestrator" as const, body: "Review it", at: "2026-12-05T14:20:00Z" };
+  const inFlight = { inFlight: 3, messages: [sent] };
+  const waiting = { attached: true, agentStatus: "waiting" as const, agentStatusAt: "2026-12-05T14:29:22Z" };
+  expect(replyOverdueOf(inFlight, waiting, now)).toEqual({ turn: 3, waitingSince: "2026-12-05T14:29:22Z" });
+  // Inside the grace, settled, working, detached, or with no time to judge by: not overdue.
+  expect(replyOverdueOf(inFlight, waiting, now, 60 * 60_000)).toBeUndefined();
+  expect(replyOverdueOf({ messages: [sent] }, waiting, now)).toBeUndefined();
+  expect(replyOverdueOf(inFlight, { ...waiting, agentStatus: "working" }, now)).toBeUndefined();
+  expect(replyOverdueOf(inFlight, { ...waiting, attached: false }, now)).toBeUndefined();
+  expect(replyOverdueOf(inFlight, { attached: true, agentStatus: "waiting" }, now)).toBeUndefined();
+  // A `waiting` from before the turn was sent is the previous turn's: the new one has just begun.
+  expect(
+    replyOverdueOf(inFlight, { ...waiting, agentStatusAt: "2026-12-05T14:00:00Z" }, now),
+  ).toBeUndefined();
 });
