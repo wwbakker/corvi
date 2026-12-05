@@ -22,8 +22,8 @@ import {
 } from "../../helpers.ts";
 
 import { csiuFor } from "@corvi/terminals/model";
-import { ensureHost } from "../../../apps/server/src/terminals/host/client.ts";
-import { HOST_DIR, hostBuildId } from "../../../apps/server/src/terminals/host/identity.ts";
+import { ensureHost } from "@corvi/terminals/node/host-client";
+import { hostBuildId } from "@corvi/terminals/node/host-identity";
 
 /**
  * The terminal through a real browser. The pty is owned by the terminal host: the page's xterm
@@ -494,7 +494,7 @@ const hostSessionsOf = async (change: string): Promise<string[]> => {
   const host = await ensureHost({
     socket: join(tmp, "state", "corvi", "host.sock"),
     checkout: process.cwd(),
-    buildId: hostBuildId(HOST_DIR),
+    buildId: hostBuildId(),
     runtime: "node",
   });
   const live = (await host.client.list()).filter((entry) => entry.metadata?.change === change && entry.alive);
@@ -523,7 +523,7 @@ test("the keys a terminal cannot encode are sent as CSI u", () => {
 });
 
 test("a Bun server says it has no terminal rather than opening a silent socket", async () => {
-  const { terminalUnavailable } = await import("../../../apps/server/src/terminals/server/session.ts");
+  const { terminalUnavailable } = await import("@corvi/terminals/node/session");
   expect(terminalUnavailable()).toContain("needs Node");
 });
 
@@ -604,7 +604,7 @@ test.skipIf(!usable)(
     const host = await ensureHost({
       socket: join(tmp, "state", "corvi", "host.sock"),
       checkout: process.cwd(),
-      buildId: hostBuildId(HOST_DIR),
+      buildId: hostBuildId(),
       runtime: "node",
     });
     const replay = await host.client.attach(pane, 0);

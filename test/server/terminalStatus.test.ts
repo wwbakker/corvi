@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { ensureHost, type HostClient } from "../../apps/server/src/terminals/host/client.ts";
+import { ensureHost, type HostClient } from "@corvi/terminals/node/host-client";
 import { isStale, presentStatus, type AgentStatus } from "../../apps/server/src/terminals/server/status.ts";
 import { checkoutsOf, runSh, testTempDir, waitFor, startTestServer, stopTestServer } from "../helpers.ts";
 

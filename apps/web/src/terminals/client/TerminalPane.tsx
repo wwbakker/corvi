@@ -44,7 +44,7 @@ import { TerminalPostScreenOverlays, TerminalPreScreenOverlays } from "./Termina
  *
  * Which window you are in, and how to get to another, is the navigation column's job. This is the
  * terminal and the focus. The server owns the screen (a headless xterm fed
- * every host byte, `apps/server/src/terminals/server/screen.ts`); this xterm is its renderer — the
+ * every host byte, `packages/terminals/src/node/server/screen.ts`); this xterm is its renderer — the
  * scrollback, selection, scrollbar, find and links are drawn here, and a connect replays the
  * server's snapshot before the live bytes.
  *

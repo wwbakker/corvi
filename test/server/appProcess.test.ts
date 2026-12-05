@@ -21,7 +21,7 @@ describe("the app's own process", () => {
     expect(isAppProcess(`${app} apps/server/src/server.ts`, app)).toBe(false);
     expect(
       isAppProcess(
-        `${app} /Users/me/corvi/apps/server/src/terminals/host/main.ts --socket /tmp/host.sock`,
+        `${app} /Users/me/corvi/packages/terminals/src/node/host/main.ts --socket /tmp/host.sock`,
         app,
       ),
     ).toBe(false);

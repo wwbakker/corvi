@@ -24,11 +24,12 @@ import {
   storeAttachment,
   terminalSocketPath,
 } from "./server/index.ts";
-import { openSession, terminalUnavailable } from "./server/session.ts";
-import { type TerminalSocket, type TerminalSession } from "./server/terminal-socket.ts";
+import { terminalUnavailable } from "@corvi/terminals/node/session";
+import { openSession } from "./server/window-session.ts";
+import { type TerminalSocket, type TerminalSession } from "@corvi/terminals/node/terminal-socket";
 import { applyStatus } from "./server/status.ts";
 import { hostStatus } from "./server/hostStatus.ts";
-import { restartHostClient } from "./server/host.ts";
+import { restartHostClient } from "@corvi/terminals/node/host-connection";
 import { bodyAs, json, withChange } from "../capabilities/web.ts";
 
 /** A window action: what to do, with the ids and (for a drag) the positions it needs. */

@@ -20,8 +20,8 @@ import { dirname } from "node:path";
 import { connect, type Socket } from "node:net";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { PROTOCOL, type Owner, type SessionInfo } from "./protocol.ts";
-import { identityOf, mismatches, type HostIdentity, type HostMismatch } from "./identity.ts";
+import { PROTOCOL, type Owner, type SessionInfo } from "../protocol.ts";
+import { identityOf, mismatches, type HostIdentity, type HostMismatch } from "./host-identity.ts";
 
 export { PROTOCOL };
 export type HostOwner = Owner;
@@ -370,7 +370,17 @@ const connectAndInfo = async (socketPath: string): Promise<{ client: HostClient;
   }
 };
 
-const hostScript = fileURLToPath(new URL("./main.ts", import.meta.url));
+const hostScript = fileURLToPath(new URL("./host/main.ts", import.meta.url));
+
+/** The host entry as a command line names it: this package's `host/main.ts`, from whichever
+ * checkout started it, and the server's `src/terminals/host/main.ts` from before the host moved
+ * into this package. A host started from either is a host: it speaks the same protocol and the
+ * server adopts it through its socket. The proof that a pid is *our* host is the socket path in
+ * the same command line; the entry only says the process is a host at all. Accepting any of them
+ * keeps a host that is briefly unresponsive from reading as unverified, having its records
+ * removed, and being orphaned beside a second host. The second entry is a migration: remove it
+ * once no host started before the move can still be running. */
+const HOST_ENTRIES = ["/terminals/src/node/host/main.ts", "/src/terminals/host/main.ts"] as const;
 
 /** Read the owner record, whether or not the process is still there. */
 const readOwner = (socketPath: string): HostOwner | undefined => {
@@ -401,7 +411,7 @@ const verifiedHostPid = (owner: HostOwner, socketPath: string): boolean => {
   if (process.platform === "linux") {
     try {
       const cmdline = readFileSync(`/proc/${owner.pid}/cmdline`, "utf8");
-      return cmdline.includes(hostScript) && cmdline.includes(socketPath);
+      return HOST_ENTRIES.some((entry) => cmdline.includes(entry)) && cmdline.includes(socketPath);
     } catch {
       return false;
     }

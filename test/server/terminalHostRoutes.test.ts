@@ -4,8 +4,8 @@ import { join } from "node:path";
 
 import type { HostStatusDto } from "@corvi/contracts/api";
 
-import { ensureHost, type HostClient } from "../../apps/server/src/terminals/host/client.ts";
-import { HOST_DIR, hostBuildId } from "../../apps/server/src/terminals/host/identity.ts";
+import { ensureHost, type HostClient } from "@corvi/terminals/node/host-client";
+import { hostBuildId } from "@corvi/terminals/node/host-identity";
 import { startTestServer, stopTestServer, testTempDir, waitFor } from "../helpers.ts";
 
 /**
@@ -72,7 +72,7 @@ test("describes a host from another checkout, and leaves it alone", async () => 
     socket: hostSocket(),
     checkout: other,
     // The build id the server itself runs, so the only difference is the checkout.
-    buildId: hostBuildId(HOST_DIR),
+    buildId: hostBuildId(),
     runtime: "node",
   });
   host = started.client;
@@ -82,7 +82,7 @@ test("describes a host from another checkout, and leaves it alone", async () => 
   const seen = await status();
   expect(seen.running).toBe(true);
   expect(seen.identity?.checkout).toBe(other);
-  expect(seen.identity?.buildId).toBe(hostBuildId(HOST_DIR));
+  expect(seen.identity?.buildId).toBe(hostBuildId());
   expect(seen.stale).toEqual([{ kind: "checkout", theirs: other, ours: process.cwd() }]);
   expect(seen.sessions).toEqual({ live: 1, working: 0 });
   // The read is a read: the host it describes is still running with its shell.
@@ -106,7 +106,7 @@ test("an update never ends a shell: another build is reported, not replaced", as
   const seen = await status();
   expect(seen.running).toBe(true);
   expect(seen.identity?.buildId).toBe("oldercode");
-  expect(seen.stale).toEqual([{ kind: "build", theirs: "oldercode", ours: hostBuildId(HOST_DIR) }]);
+  expect(seen.stale).toEqual([{ kind: "build", theirs: "oldercode", ours: hostBuildId() }]);
   // Counted through the server's own client, so the server is talking to the host it kept.
   expect(seen.sessions).toEqual({ live: 1, working: 0 });
   expect(alive(pid)).toBe(true);
@@ -122,7 +122,7 @@ test("restart ends the old host and answers with the one that replaced it", asyn
   // Ours now: the same checkout the server runs from, and the identity is the code identity this
   // server computes, not a version string.
   expect(restarted.identity?.checkout).toBe(process.cwd());
-  expect(restarted.identity?.buildId).toBe(hostBuildId(HOST_DIR));
+  expect(restarted.identity?.buildId).toBe(hostBuildId());
   expect(restarted.sessions).toBeUndefined();
   // Only the click ends a host: the shell the stale one held is gone with it.
   await waitFor("the old host to be retired", async () => !alive(pid));

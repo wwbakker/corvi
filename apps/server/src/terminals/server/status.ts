@@ -11,9 +11,9 @@
  * The trust model is the reporter's: any process inside the pty can name its own session id. A
  * later slice's per-window token is the extension point, not this one.
  */
-import type { SessionStatus } from "../host/protocol.ts";
+import type { SessionStatus } from "@corvi/terminals/protocol";
 import { envNumber } from "../../capabilities/effect/support.ts";
-import { hostClient, hostRunning } from "./host.ts";
+import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
 
 export type AgentStatus = SessionStatus;
 

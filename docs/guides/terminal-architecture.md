@@ -11,14 +11,14 @@ a proposal.
 | --- | --- | --- |
 | Page | Electron/Chromium renderer | The rendering: xterm buffer, scrollback, selection, context menu, find, links, reconnect |
 | Server | `apps/server/src/server.ts` (Node) | The product: change ↔ window ↔ session registry, the screen per session, labels, agent status, notifications, HTTP/WS |
-| Host | `apps/server/src/terminals/host/main.ts` (Node, detached) | The ptys: session lifetime, byte replay, exit state, idle shutdown |
+| Host | `packages/terminals/src/node/host/main.ts` (Node, detached) | The ptys: session lifetime, byte replay, exit state, idle shutdown |
 
 The host survives the server and the app; the page reconnects to a surviving shell.
 
 ```
   page                                    server                                terminal host
   ────                                    ──────                                ─────────────
-  TerminalPane ──WS──► routes.ts ──► session.ts hub ──► host.ts client ──unix──► host.ts ──► node-pty
+  TerminalPane ──WS──► routes.ts ──► session.ts hub ──► host-connection ──unix──► host.ts ──► node-pty
   WindowTabs   ◄──── windows.ts + registry.ts (window ↔ session ↔ change)         sessions + replay
   renderer     ◄──── session.ts hub ◄── screen.ts (headless xterm)               incarnation + seq
                                           └────► snapshots.ts (persisted store)
@@ -26,36 +26,47 @@ The host survives the server and the app; the page reconnects to a surviving she
   SubagentsCard◄──── subagents/server/instances.ts (a subagent is a host session)
 ```
 
-## The terminal host — `apps/server/src/terminals/host/`
+## The terminal host — `packages/terminals/src/node/`
 
-- `main.ts` — the process boundary: argv (`--socket`, `--checkout`, `--build-id`), signals, and
+The host process runs from `host/`; the server's end of the socket sits beside it, outside that
+folder, because the host never imports it.
+
+- `host/main.ts` — the process boundary: argv (`--socket`, `--checkout`, `--build-id`), signals, and
   the `onClosed` exit. Run under Node (`node …/main.ts`); Bun never delivers pty output.
-- `host.ts` — the daemon. A Unix socket with a 0600 token, a pid record and an owner record
+- `host/host.ts` — the daemon. A Unix socket with a 0600 token, a pid record and an owner record
   (checkout + build id), written only after `listen`. Sessions are keyed by a product id and hold
   the pty, an incarnation, byte `seq` offsets, a **4 MiB** replay buffer (per live session,
   overridable with `CORVI_HOST_REPLAY_BYTES` for tests), exit code/signal, status, and
   `cwd`/`createdAt`. Idle shutdown when no client is connected and no session is alive.
-- `client.ts` — the server-side `ensureHost` (spawn or adopt) with an exclusive lock, and
+- `host-client.ts` — the server-side `ensureHost` (spawn or adopt) with an exclusive lock, and
   `HostClient` (`open/attach/write/resize/kill/list/info/shutdown`). A host whose identity differs
   is **adopted** and reported, not replaced: checkout and build are provenance, `protocol` is the
   compatibility contract, and replacing a host ends every pty inside it. A transient failure is
   retried, never signalled. `restartHost` is the only path that retires a host on purpose, and its
   one caller is the user.
-- `identity.ts` — what a host is (checkout, build, protocol), the pure comparison, and the build id:
-  a content hash of the host's own modules. A hash rather than a commit id, because the host runs
-  from source, so a docs-only update does not ask for a restart the way a host change does.
-- `protocol.ts` — the request grammar and shared shapes; `osc.ts` — OSC-1337 status parsing.
+- `host-identity.ts` — what a host is (checkout, build, protocol), the pure comparison, and the
+  build id: a content hash of the modules the host process runs — `host/main.ts` and everything it
+  imports, followed through relative and `@corvi/*` imports. A hash rather than a commit id,
+  because the host runs from source, so a docs-only update does not ask for a restart the way a
+  host change does; and the import closure rather than a list, so a module the host starts
+  importing is covered without anyone remembering to add it. A change to `host-client.ts` or the
+  server does not change it.
+- `host/jobs.ts` — the foreground job sampler; `osc.ts` — OSC-1337 status parsing;
+  `../protocol.ts` (`@corvi/terminals/protocol`) — the request grammar and shared shapes.
 
 Its contract: it knows session ids, not changes. Metadata (`change`, `window`, `subagentId`) is
 opaque to it and is how the server re-associates windows after a restart.
 
-## The server terminal module — `apps/server/src/terminals/server/`
+## The session bridge — `packages/terminals/src/node/server/`
 
-- `host.ts` — one `HostClient` for the server, re-ensured when the host dies, plus the restart the
+What a page's socket needs from a host session, and nothing about windows or changes: it knows
+host sessions by id. Which session a page means, and whether a window keeps its screen after its
+session ends, are the application's answers, passed in (`apps/server/src/terminals/server/window-session.ts`
+composes them). So this half can be tested against a real host without the Corvi server
+(`packages/terminals/test/hub.test.ts`).
+
+- `host-connection.ts` — one `HostClient` for the server, re-ensured when the host dies, plus the restart the
   user asks for.
-- `hostStatus.ts` — what the running host is versus what this server would have started, read from
-  the owner record (`GET /api/terminals/host`); it asks the host how many sessions it holds only
-  while the answer is `stale`, because that count is what the restart warning is about.
 - `session.ts` — the WebSocket bridge and hub. The screen is **warm for the life of its session**:
   one host attach from window open, whether or not a page is looking, and no timed release. It
   seeds from the store, feeds every host byte to the headless screen, and serves a page the
@@ -71,11 +82,24 @@ opaque to it and is how the server re-associates windows after a restart.
   snapshot and hold drain, streams its bytes to the page, and never gates the view on output
   going quiet. It is best-effort, not a repair guarantee. If the host connection dies, the sweep
   persists the last screen, tells attached pages the session ended, and reaps the hub unless a
-  kept-open window still needs its frozen screen. `CORVI_TERMINAL_TRACE=1` adds attach/serve/
+  kept-open window still needs its frozen screen (the application says which, as `KeptOpen`,
+  when it creates a screen). `CORVI_TERMINAL_TRACE=1` adds attach/serve/
   reprint timings and a periodic per-hub size/cadence line.
 - `screen.ts` — the headless screen: a `@xterm/headless` terminal per `(sessionId, incarnation)`
   at the page's grid with 5,000 rows of scrollback, the serialize addon, a monotonic applied host
   offset, `seed(data, offset)` for a stored screen, and a 1 MiB serialization trim.
+- `snapshots.ts` — the persisted server screens, keyed by `(sessionId, incarnation)`, 1 MiB each,
+  loaded on start and pruned to live + kept incarnations.
+- `hub.ts`, `hub-stats.ts`, `screen-persistence.ts`, `session-log.ts`, `terminal-socket.ts` — the
+  hub's state and counters, the persistence sweep, the trace log, and the socket protocol.
+
+## The windows — `apps/server/src/terminals/server/`
+
+- `window-session.ts` — a page's socket for a window: resolves the pane the page named (or the
+  active window's active pane) and opens the bridge's session on it.
+- `hostStatus.ts` — what the running host is versus what this server would have started, read from
+  the owner record (`GET /api/terminals/host`); it asks the host how many sessions it holds only
+  while the answer is `stale`, because that count is what the restart warning is about.
 - `registry.ts` + `windows.ts` — the persisted registry (`stateDir()/terminal-windows.json`): a
   **window** is an opaque id holding an ordered list of **panes** (host session ids) and an active
   pane, plus a label, a user-given title, the active flag, order and activity. `label` marks a window
@@ -91,8 +115,6 @@ opaque to it and is how the server re-associates windows after a restart.
   (`ensureActiveHostWindow`); attaching never creates one. Every creation announces the `windows`
   event from `openHostWindow`/`splitPaneAsync`, so a window that comes and goes between two of the
   watcher's looks is still heard.
-- `snapshots.ts` — the persisted server screens, keyed by `(sessionId, incarnation)`, 1 MiB each,
-  loaded on start and pruned to live + kept incarnations.
 - `status.ts` — the agent-status store: `working`/`waiting`/`clear`, validated, incarnation-keyed,
   cleared when the session exits.
 - `action-sessions.ts` — host-backed action delivery (open a window running a command, bracketed

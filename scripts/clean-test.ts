@@ -198,8 +198,7 @@ export const leftoversOf = async (token: string): Promise<RunLeftovers> => {
   const running = (await processes()).filter(
     (process_) =>
       (isKillable(process_.command) && tokenOf(process_.command) === token) ||
-      (/(?:^|\/)(?:bun|node)(?: |$).*terminals\/host\/main\.ts/.test(process_.command) &&
-        tokenFromPath(process_.command) === token),
+      (isHostCommand(process_.command) && tokenFromPath(process_.command) === token),
   );
   const roots = await testRoots();
   const unique = [...new Set(await Promise.all(roots.map((root) => realpath(root).catch(() => root))))];
@@ -218,6 +217,12 @@ export const leftoversOf = async (token: string): Promise<RunLeftovers> => {
 };
 
 /** The only processes this tool is ever allowed to end: the runtimes a test server can be. */
+/** A terminal host process: Node or Bun running the host's entry, which lives at
+ * `packages/terminals/src/node/host/main.ts` (and, for a host started before the move, at the
+ * server's `src/terminals/host/main.ts`). Its run is read from the socket path in its arguments. */
+export const isHostCommand = (command: string): boolean =>
+  /(?:^|\/)(?:bun|node)(?: |$).*terminals\/(?:src\/node\/)?host\/main\.ts/.test(command);
+
 const isKillable = (command: string): boolean => /(?:^|\/)(?:bun|node)(?: |$).*src\/server\.ts/.test(command);
 
 /** What the report lists as left alone: the things this tool could plausibly have ended and did

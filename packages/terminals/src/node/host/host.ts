@@ -45,7 +45,6 @@
  * labels, the agent-status registry, and re-association after a restart.
  */
 import { randomBytes } from "node:crypto";
-import { envNumber } from "../../capabilities/effect/support.ts";
 import { chmodSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { spawn, type IPty } from "node-pty";
@@ -57,9 +56,10 @@ import {
   type HostRequest,
   type Owner,
   type SessionInfo,
-} from "./protocol.ts";
-import { parseOsc, scanTerminal } from "./osc.ts";
+} from "../../protocol.ts";
+import { parseOsc, scanTerminal } from "../osc.ts";
 import { makeJobSampler, type JobSample } from "./jobs.ts";
+import { envNumber } from "../env.ts";
 
 const DEFAULT_MAX_BUFFER_BYTES = 4 * 1024 * 1024;
 

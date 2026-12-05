@@ -24,7 +24,7 @@ import {
   sendToSubagent,
   awaitReady,
 } from "../../apps/server/src/subagents/server/turns.ts";
-import { closeHostClient, hostClient } from "../../apps/server/src/terminals/server/host.ts";
+import { closeHostClient, hostClient } from "@corvi/terminals/node/host-connection";
 import { liveSubagents, newSubagentWindow } from "../../apps/server/src/terminals/server/index.ts";
 import { applyStatus, setStatus } from "../../apps/server/src/terminals/server/status.ts";
 import { listWindowsAsync } from "../../apps/server/src/terminals/server/window-reads.ts";

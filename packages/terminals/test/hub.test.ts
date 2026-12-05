@@ -1,16 +1,17 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
-
-import { hostClient, closeHostClient } from "../../apps/server/src/terminals/server/host.ts";
-import { closeAttachments, openSession } from "../../apps/server/src/terminals/server/session.ts";
-import { hubStats } from "../../apps/server/src/terminals/server/hub-stats.ts";
-import { newWindowAsync } from "../../apps/server/src/terminals/server/windows.ts";
-import { testTempDir, waitFor } from "../helpers.ts";
+import { join } from "node:path";
+import { testTempDir } from "@corvi/test-support/temp";
+import { waitFor } from "@corvi/test-support/wait";
+import { hostClient, closeHostClient } from "../src/node/server/host-connection.ts";
+import { closeAttachments, openSession as openHostSession } from "../src/node/server/session.ts";
+import { hubStats } from "../src/node/server/hub-stats.ts";
 
 /**
  * The WebSocket hub and its server-owned screen, against a real host session. The host must run
- * on Node, so the server's host client is pointed at `node`; the host is shut down when the file
- * ends.
+ * on Node, so the host client is pointed at `node`; its state (the socket, the screen store) is
+ * this file's own temp tree, and the host is shut down when the file ends. No windows: a change's
+ * shell here is one host session, which is all the hub knows about.
  *
  * These pin the properties the pivot depends on: the screen is fed while no page is attached, a
  * page gets the snapshot and then every byte after it, detach-never-kill keeps the screen,
@@ -20,6 +21,7 @@ import { testTempDir, waitFor } from "../helpers.ts";
 // files of a run in one process).
 const savedEnv = {
   CORVI_HOST_RUNTIME: process.env.CORVI_HOST_RUNTIME,
+  XDG_STATE_HOME: process.env.XDG_STATE_HOME,
 };
 const restoreEnv = (): void => {
   for (const [key, value] of Object.entries(savedEnv)) {
@@ -29,6 +31,10 @@ const restoreEnv = (): void => {
 };
 process.env.CORVI_HOST_RUNTIME = "node";
 const dir = await testTempDir("hub");
+process.env.XDG_STATE_HOME = join(dir, "state");
+// The host connection is one per process, and in a single-process run an earlier file may have
+// left one open on its own state directory: drop it, so this file's host is this file's.
+await closeHostClient();
 
 type SnapshotFrame = { readonly data: string; readonly offset: number };
 type Collector = {
@@ -52,13 +58,25 @@ const collector = (): Collector => {
     onStop: (reason) => stops.push(reason),
   };
 };
-/** The change's first window, opened explicitly, and a page's session on it: a session attaches to
- * a window, and only an explicit open creates one. */
+/** The host session of each change's shell: what the application's window registry would answer
+ * for the change's active pane. */
+const shells = new Map<string, string>();
+
+/** A page's session on the change's shell. No window keeps its screen after the session ends. */
+const openSession = (
+  change: string,
+  size: { readonly cols: number; readonly rows: number },
+): ReturnType<typeof openHostSession> => openHostSession(change, shells.get(change)!, size, () => false);
+
+/** The change's shell, opened explicitly on the host, and a page's session on it: a page attaches
+ * to a session that exists, and only an explicit open creates one. */
 const openShell = async (
   change: string,
   size: { cols: number; rows: number } = { cols: 80, rows: 24 },
 ): Promise<Awaited<ReturnType<typeof openSession>>> => {
-  await newWindowAsync(change, dir, size);
+  const id = `${change.toLowerCase()}-shell`;
+  await (await hostClient()).open(id, { cwd: dir, command: ["sh", "-i"], ...size, metadata: { change } });
+  shells.set(change, id);
   return openSession(change, size);
 };
 

@@ -2,20 +2,18 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-import { closeHostClient, hostClient } from "../../apps/server/src/terminals/server/host.ts";
+import { closeHostClient, hostClient } from "@corvi/terminals/node/host-connection";
 import {
   applyCutoffForTest,
   holdChunkForTest,
   hubGrid,
   hubStats,
   setReceivedForTest,
-} from "../../apps/server/src/terminals/server/hub-stats.ts";
-import { closeAttachments, openSession } from "../../apps/server/src/terminals/server/session.ts";
-import {
-  terminalSockets,
-  type TerminalSession,
-} from "../../apps/server/src/terminals/server/terminal-socket.ts";
-import { clearSnapshots, setSnapshot, snapshotOf } from "../../apps/server/src/terminals/server/snapshots.ts";
+} from "@corvi/terminals/node/hub-stats";
+import { closeAttachments } from "@corvi/terminals/node/session";
+import { openSession } from "../../apps/server/src/terminals/server/window-session.ts";
+import { terminalSockets, type TerminalSession } from "@corvi/terminals/node/terminal-socket";
+import { clearSnapshots, setSnapshot, snapshotOf } from "@corvi/terminals/node/snapshots";
 import { newSubagentWindowAsync, newWindowAsync } from "../../apps/server/src/terminals/server/windows.ts";
 import * as registry from "../../apps/server/src/terminals/server/registry.ts";
 import { testTempDir, waitFor } from "../helpers.ts";

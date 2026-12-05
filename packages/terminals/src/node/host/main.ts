@@ -1,5 +1,5 @@
 /**
- * The spawnable terminal host entry point: `node apps/server/src/terminals/host/main.ts
+ * The spawnable terminal host entry point: `node packages/terminals/src/node/host/main.ts
  * --socket <path> [--checkout <path>] [--build-id <id>] [--idle-ms <n>]`.
  *
  * It parses the arguments, starts the host, and translates signals into a clean close. The host

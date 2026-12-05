@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import { claimRunPidFile, isRunToken } from "../scripts/clean-test.ts";
 import { testTempBase } from "@corvi/test-support/temp";
-import { budget } from "../scripts/timing.ts";
 import { Effect, Exit, Layer, Result, Schema, Scope } from "effect";
 import { TestClock, TestConsole } from "effect/testing";
 import type { Workspace } from "../apps/server/src/workspace/server/index.ts";
@@ -26,7 +25,7 @@ import { capabilitiesLayer } from "../apps/server/src/integrations/services.ts";
 import type { Capabilities } from "../apps/server/src/integrations/api/capabilities.ts";
 import { setRepos } from "../apps/server/src/change/provisioning.ts";
 import { sh, type ShellResult } from "../apps/server/src/capabilities/shell.ts";
-import { HOST_DIR, hostBuildId } from "../apps/server/src/terminals/host/identity.ts";
+import { hostBuildId } from "@corvi/terminals/node/host-identity";
 import { env } from "@corvi/configuration/node";
 import { Shell } from "@corvi/shell";
 import { Workspace as WorkspaceTag } from "@corvi/contracts/workspace";
@@ -205,11 +204,11 @@ export type RuntimeConfigPatch = Partial<Config>;
 export const stopRunHost = async (tmp: string): Promise<void> => {
   const socket = join(tmp, "state", "corvi", "host.sock");
   if (!existsSync(socket)) return;
-  const { ensureHost } = await import("../apps/server/src/terminals/host/client.ts");
+  const { ensureHost } = await import("@corvi/terminals/node/host-client");
   const client = await ensureHost({
     socket,
     checkout: process.cwd(),
-    buildId: hostBuildId(HOST_DIR),
+    buildId: hostBuildId(),
     runtime: "node",
   })
     .then((result) => result.client)
@@ -329,39 +328,10 @@ export const stopTestServer = async (
  * side effects; here they stay importable from the one barrel the suite already uses. */
 export { budget, settleLayout } from "../scripts/timing.ts";
 
-/** Poll until a value is what it should be. Waiting is condition-driven throughout: a test
- * never sleeps for a duration it guessed — a shell starting, a strip refreshing and a file
- * appearing each happen when they happen, so the tests wait for the fact. The 200ms step between
- * reads is the one timer, shared by every wait rather than repeated in each test; `budgetMs` is
- * a failure deadline (`budget(...)`, scaled for slow machines), never a guess at when the fact
- * arrives. The last value read comes back, so the expect after it can say what it saw. */
-export const until = async <T>(
-  read: () => Promise<T>,
-  want: T,
-  budgetMs = budget(30_000),
-  stepMs = 200,
-): Promise<T> => {
-  const deadline = Date.now() + budgetMs;
-  let last = await read();
-  while (last !== want && Date.now() < deadline) {
-    await Bun.sleep(stepMs);
-    last = await read();
-  }
-  return last;
-};
-
-/** Wait for a condition that is a gate rather than an assertion: on a timeout it names what
- * never happened and how long it waited for it, where the expect after it could only say "the
- * file was missing". */
-export const waitFor = async (
-  what: string,
-  read: () => Promise<boolean>,
-  budgetMs = budget(30_000),
-): Promise<void> => {
-  if (!(await until(read, true, budgetMs))) {
-    throw new Error(`timed out waiting for ${what} (after ${budgetMs}ms)`);
-  }
-};
+/** Condition waits (`until`, `waitFor`): shared with the package tests, so a wait means the same
+ * thing wherever a test lives. Waiting is condition-driven throughout — a test never sleeps for a
+ * duration it guessed. */
+export { until, waitFor } from "@corvi/test-support/wait";
 
 /** The console and page errors of each watched page. A failure is often explained by what the
  * page said before the expect, and `page` reads nothing from the past unless it listened. */

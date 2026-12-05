@@ -4,8 +4,7 @@
  * One host per server state directory, adopted across restarts: `ensureHost` starts it if it is
  * not running and reuses the one that is, whether or not that host is the one this server would
  * have started. A host from another build or checkout is reported (`hostStatus`), not replaced:
- * replacing it would end every shell and agent inside it. The one replacement that is free — a
- * host of this checkout running other code with nothing alive in it — the client does itself.
+ * replacing it would end every shell and agent inside it. Only the user's restart replaces one.
  *
  * The host must run on Node (Bun never delivers pty output). The server is Node, so the runtime is
  * the server's own `process.execPath`; `CORVI_HOST_RUNTIME` overrides it for a test that runs under
@@ -20,17 +19,30 @@ import {
   type EnsureOptions,
   type HostClient,
   type SessionInfo,
-} from "../host/client.ts";
-import { HOST_DIR, hostBuildId } from "../host/identity.ts";
+} from "../host-client.ts";
+import { hostBuildId } from "../host-identity.ts";
+import { logFailure } from "./session-log.ts";
 
 export type { HostClient, EnsureOptions, SessionInfo };
 
 const socketPath = (): string => join(stateDir(), "host.sock");
 
-/** The identity of the host code this server runs: a hash of the host's own modules. Cached, so a
- * `hostClient` call on every window tick does not re-read them. */
+/** The identity of the host code this server runs: a hash of the modules the host process runs.
+ * Cached, so a `hostClient` call on every window tick does not re-read them. */
 let buildId: string | undefined;
-const buildIdOf = (): string => (buildId ??= hostBuildId(HOST_DIR));
+const buildIdOf = (): string => {
+  if (buildId !== undefined) return buildId;
+  try {
+    buildId = hostBuildId();
+  } catch (error) {
+    // The build id is provenance, never compatibility: a host whose id differs is kept and
+    // reported. So a scan that fails (a module it could not read) must not take every terminal
+    // down with it; the host is described as an unknown build instead, which reads as a notice.
+    logFailure("terminal host build id", error);
+    buildId = "unknown";
+  }
+  return buildId;
+};
 
 /** What this server asks a host to be. One definition, so the client and the status read cannot
  * disagree about which host they are describing. */

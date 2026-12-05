@@ -4,18 +4,12 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { stateDir } from "@corvi/configuration/node";
 
-import { hostClient, closeHostClient } from "../../apps/server/src/terminals/server/host.ts";
-import {
-  closeAttachments,
-  flushScreens,
-  openSession,
-} from "../../apps/server/src/terminals/server/session.ts";
-import { hubStats, screenForTest } from "../../apps/server/src/terminals/server/hub-stats.ts";
-import {
-  terminalSockets,
-  type TerminalSession,
-} from "../../apps/server/src/terminals/server/terminal-socket.ts";
-import { makeScreen, SCREEN_SCROLLBACK } from "../../apps/server/src/terminals/server/screen.ts";
+import { hostClient, closeHostClient } from "@corvi/terminals/node/host-connection";
+import { closeAttachments, flushScreens } from "@corvi/terminals/node/session";
+import { openSession } from "../../apps/server/src/terminals/server/window-session.ts";
+import { hubStats, screenForTest } from "@corvi/terminals/node/hub-stats";
+import { terminalSockets, type TerminalSession } from "@corvi/terminals/node/terminal-socket";
+import { makeScreen, SCREEN_SCROLLBACK } from "@corvi/terminals/node/screen";
 import { keptOpenPanes, liveSnapshotKeys } from "../../apps/server/src/terminals/server/window-reads.ts";
 import { newWindowAsync, newWindowRunningAsync } from "../../apps/server/src/terminals/server/windows.ts";
 import {
@@ -26,9 +20,9 @@ import {
   setSnapshot,
   snapshotOf,
   snapshotStats,
-} from "../../apps/server/src/terminals/server/snapshots.ts";
+} from "@corvi/terminals/node/snapshots";
 import type { WindowRecord } from "../../apps/server/src/terminals/server/registry.ts";
-import type { SessionInfo } from "../../apps/server/src/terminals/server/host.ts";
+import type { SessionInfo } from "@corvi/terminals/node/host-connection";
 import { budget, testTempDir, until, waitFor } from "../helpers.ts";
 
 /**
