@@ -53,9 +53,13 @@ folder, because the host never imports it.
   server does not change it.
 - `host/jobs.ts` — the foreground job sampler; `osc.ts` — OSC-1337 status parsing;
   `../protocol.ts` (`@corvi/terminals/protocol`) — the request grammar and shared shapes.
+- `GET /api/orchestrator/:workspace/terminal/socket?cols&rows&session`
+  (`apps/server/src/orchestrator/routes.ts`) — the same socket for the orchestrator's pane, beside
+  `GET|POST|DELETE /api/orchestrator/pane?workspace=` (read, start, stop).
 
 Its contract: it knows session ids, not changes. Metadata (`change`, `window`, `subagentId`) is
-opaque to it and is how the server re-associates windows after a restart.
+opaque to it and is how the server re-associates windows after a restart. `change` holds the
+window's owner key (`owner.ts`): a change's id, or `orchestrator/<workspace>`.
 
 ## The session bridge — `packages/terminals/src/node/server/`
 
@@ -115,6 +119,14 @@ composes them). So this half can be tested against a real host without the Corvi
   (`ensureActiveHostWindow`); attaching never creates one. Every creation announces the `windows`
   event from `openHostWindow`/`splitPaneAsync`, so a window that comes and goes between two of the
   watcher's looks is still heard.
+- `owner.ts` — who a window belongs to, by role: `{ role: "change", changeId }` or
+  `{ role: "orchestrator", workspace }` (the feedback orchestrator's one window, which no change
+  owns). Every window function takes the owner; the registry file and the host's metadata hold its
+  key, a change's id or `orchestrator/<workspace>` (no change id holds a `/`), so records written
+  before owners existed read unchanged. The pane's environment follows the role (`window-env.ts`:
+  `CORVI_CHANGE_ID` and `CORVI_CHANGE_DIR`, or `CORVI_ORCHESTRATOR_WORKSPACE`), and the sweep of
+  records whose change is gone leaves an orchestrator's alone. `GET /api/terminals` lists changes
+  only.
 - `status.ts` — the agent-status store: `working`/`waiting`/`clear`, validated, incarnation-keyed,
   cleared when the session exits.
 - `action-sessions.ts` — host-backed action delivery (open a window running a command, bracketed

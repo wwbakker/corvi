@@ -37,17 +37,33 @@ export const mcpEnvironment = (env: Record<string, string | undefined>): Record<
     ),
   );
 
+const set = (value: string | undefined): value is string => value !== undefined && value !== "";
+
+/** What the server is for in this pane: a workspace's feedback orchestrator, or a change. The
+ * orchestrator's pane names its workspace and no change (`corvi mcp` reads the same variables,
+ * in the same order). Undefined outside a Corvi pane. */
+const paneDescription = (env: Record<string, string | undefined>): string | undefined => {
+  const workspace = env.CORVI_ORCHESTRATOR_WORKSPACE;
+  if (set(workspace)) {
+    return `Corvi feedback orchestrator of the workspace ${workspace}: the pickup queue, the changes it started, and feedback`;
+  }
+  const changeId = env.CORVI_CHANGE_ID;
+  return set(changeId)
+    ? `Corvi change ${changeId}: its record, subagents, actions and configuration`
+    : undefined;
+};
+
 /** The registration inside a Corvi pane, and none outside. */
 export const mcpRegistration = (env: Record<string, string | undefined>): McpRegistration | undefined => {
-  const changeId = env.CORVI_CHANGE_ID;
-  if (changeId === undefined || changeId === "") return undefined;
+  const description = paneDescription(env);
+  if (description === undefined) return undefined;
   return {
     command: "corvi",
     args: ["mcp"],
     env: mcpEnvironment(env),
     exposure: "direct",
     timeout: MCP_TIMEOUT_SECONDS,
-    description: `Corvi change ${changeId}: its record, subagents, actions and configuration`,
+    description,
   };
 };
 

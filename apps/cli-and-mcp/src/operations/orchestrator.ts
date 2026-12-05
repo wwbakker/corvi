@@ -1,0 +1,134 @@
+/** The feedback orchestrator's own operations: the queue of entries marked for automated pickup,
+ * the changes it started, starting one more, and waiting for something to change.
+ *
+ * They act on a workspace, not on a change: the orchestrator's pane names its own, and a person
+ * in a shell names one with `--workspace` (or gets the default workspace). */
+import { Schema } from "effect";
+
+import type { FeedbackEntryDto } from "@corvi/contracts/feedback";
+import type { OrchestratorStatusDto } from "@corvi/contracts/orchestrator";
+
+import { EXIT } from "../errors.ts";
+import { done } from "./shared.ts";
+import { operation, type OperationContext } from "./types.ts";
+
+const WorkspaceParameter = Schema.optionalKey(Schema.String).annotate({
+  description: "the workspace's id (default: the orchestrator pane's own, else the default workspace)",
+});
+
+/** The workspace an operation acts on: the one named, else the orchestrator pane's own. Absent
+ * lets the server answer for its default workspace. */
+const workspaceOf = (
+  context: Pick<OperationContext, "role">,
+  named: string | undefined,
+): string | undefined =>
+  named !== undefined && named !== ""
+    ? named
+    : context.role.role === "orchestrator"
+      ? context.role.workspace
+      : undefined;
+
+const queueLine = (entry: FeedbackEntryDto): string => {
+  const repositories = entry.metadata.repositories.map((spec) => spec.path).join(",");
+  const tags = entry.tags.length ? ` [${entry.tags.join(", ")}]` : "";
+  return `${entry.id}\t${entry.kind}\tworkflow=${entry.pickup?.workflow ?? ""}\trepositories=${repositories}\t${entry.description}${tags}`;
+};
+
+const slotsLine = (status: OrchestratorStatusDto): string =>
+  `${status.active} of ${status.maxActive} working, ${status.freeSlots} free; ${status.queue.length} queued (revision ${status.revision})`;
+
+const statusText = (status: OrchestratorStatusDto): string =>
+  [
+    slotsLine(status),
+    ...status.changes.map((change) => `${change.changeId}\t${change.state}\t${change.title}`),
+  ].join("\n");
+
+export const orchestratorQueue = operation({
+  name: "orchestrator.queue",
+  cliPath: ["orchestrator", "queue"],
+  audience: { agent: "orchestrator" },
+  summary: "the entries marked for automated pickup that are still waiting, oldest first",
+  scope: "global",
+  parameters: Schema.Struct({ workspace: WorkspaceParameter }),
+  run: async (context, params) => {
+    const status = await context.client.orchestrator.status(workspaceOf(context, params.workspace));
+    return done(
+      { queue: status.queue, freeSlots: status.freeSlots, revision: status.revision },
+      status.queue.length === 0 ? "the queue is empty" : status.queue.map(queueLine).join("\n"),
+    );
+  },
+});
+
+export const orchestratorStatus = operation({
+  name: "orchestrator.status",
+  cliPath: ["orchestrator", "status"],
+  audience: { agent: "orchestrator" },
+  summary: "the changes the orchestrator started (working or waiting), the cap and the free slots",
+  scope: "global",
+  parameters: Schema.Struct({ workspace: WorkspaceParameter }),
+  run: async (context, params) => {
+    const status = await context.client.orchestrator.status(workspaceOf(context, params.workspace));
+    return done(status, statusText(status));
+  },
+});
+
+export const orchestratorStart = operation({
+  name: "orchestrator.start",
+  cliPath: ["orchestrator", "start"],
+  audience: { agent: "orchestrator" },
+  summary:
+    "turn one queued entry into a change with its workflow and start an agent on it; refused when no slot is free",
+  scope: "global",
+  parameters: Schema.Struct({
+    entry: Schema.NonEmptyString.annotate({ description: "the feedback entry's id, as queue prints it" }),
+    workspace: WorkspaceParameter,
+  }),
+  cli: { positionals: ["entry"] },
+  run: async (context, params) => {
+    const result = await context.client.orchestrator.start(
+      params.entry,
+      workspaceOf(context, params.workspace),
+    );
+    return result.started
+      ? done(result, `started ${result.changeId} from ${result.entryId}`)
+      : done(
+          result,
+          `made ${result.changeId} from ${result.entryId}, but its agent was not started: ${result.problem ?? "unknown"} — it holds no slot and is the user's to start`,
+          EXIT.failure,
+        );
+  },
+});
+
+export const orchestratorAwait = operation({
+  name: "orchestrator.await",
+  cliPath: ["orchestrator", "await"],
+  audience: { agent: "orchestrator" },
+  summary:
+    "block until the status changes (a slot frees, a change settles, the queue changes); answers timeout after five minutes",
+  scope: "global",
+  parameters: Schema.Struct({
+    since: Schema.optionalKey(Schema.String).annotate({
+      description:
+        "the revision of the status you last read: answers at once when it is already different (default: wait for a change from now)",
+    }),
+    workspace: WorkspaceParameter,
+  }),
+  run: async (context, params) => {
+    const result = await context.client.orchestrator.await(
+      params.since,
+      workspaceOf(context, params.workspace),
+    );
+    return done(
+      result,
+      `${result.outcome}\n${statusText(result.status)}`,
+      result.outcome === "timeout" ? EXIT.timeout : EXIT.ok,
+    );
+  },
+});
+
+export const ORCHESTRATOR_OPERATIONS = [
+  orchestratorQueue,
+  orchestratorStatus,
+  orchestratorStart,
+  orchestratorAwait,
+] as const;

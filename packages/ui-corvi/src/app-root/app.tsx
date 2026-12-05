@@ -726,6 +726,7 @@ function App(): JSX.Element {
                 <FeedbackPage
                   workspace={pageWorkspace}
                   changes={pageChanges}
+                  platform={platform}
                   onOpenChange={(source, id) => {
                     void reload();
                     setView({ name: "change", source, id, page: "plan" });

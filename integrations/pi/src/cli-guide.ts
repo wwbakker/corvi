@@ -12,6 +12,10 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 export const guideText = (changeId: string): string =>
   `This pane belongs to Corvi change ${changeId} (\`--change\` defaults to it). The \`corvi\` CLI is the change's control plane: \`corvi change\`, \`corvi action\`, and \`corvi subagent\` each print their own usage.`;
 
+/** The guide text in the feedback orchestrator's pane, which belongs to a workspace and no change. */
+export const orchestratorGuideText = (workspace: string): string =>
+  `This pane is the feedback orchestrator of the Corvi workspace ${workspace}; it belongs to no change. The \`corvi\` CLI is its control plane: \`corvi orchestrator\` and \`corvi feedback\` each print their own usage.`;
+
 /** The system-prompt section the guide rides in. */
 export const GUIDE_SECTION = "corvi_cli";
 
@@ -21,8 +25,11 @@ export const applyGuide = (
   event: { systemPromptOptions: { sections: Record<string, string | undefined> } },
   env: Record<string, string | undefined>,
 ): void => {
+  const workspace = env.CORVI_ORCHESTRATOR_WORKSPACE;
   const changeId = env.CORVI_CHANGE_ID;
-  if (changeId !== undefined && changeId !== "") {
+  if (workspace !== undefined && workspace !== "") {
+    event.systemPromptOptions.sections[GUIDE_SECTION] = orchestratorGuideText(workspace);
+  } else if (changeId !== undefined && changeId !== "") {
     event.systemPromptOptions.sections[GUIDE_SECTION] = guideText(changeId);
   } else {
     delete event.systemPromptOptions.sections[GUIDE_SECTION];

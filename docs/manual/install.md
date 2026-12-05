@@ -213,6 +213,14 @@ process and that ends with it. Six tools, each with an `operation` field:
   (workspace, machine, change, repositories, harness, agent, session) is filled in by the server,
   and local image paths are copied into the entry.
 
+The [feedback orchestrator](interface.md#automated-pickup-and-the-orchestrator)'s pane is not a
+change's, and is offered a different, smaller set: `orchestrator` (`queue`, `status`, `start`,
+`await`; its description carries the loop), `feedback` for its workspace without `convert` and
+`delete`, and `change` with `list` and `show` only. The pane's environment says which it is:
+`CORVI_ORCHESTRATOR_WORKSPACE` there, `CORVI_CHANGE_ID` in a change's pane. On the command line
+`corvi orchestrator <queue|status|start|await>` works from any shell (`--workspace <id>` names the
+workspace); `start` exits `4` when no slot is free, and `await` exits `6` at its five-minute horizon.
+
 They are the command line's operations, generated from the same table, with the same checks: a
 mistake or a refusal comes back as an error result saying what went wrong, in the tools' own
 names (`branchName`, `force: true`). An operation acts on the pane's change unless the call names

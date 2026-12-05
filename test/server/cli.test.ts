@@ -26,11 +26,7 @@ import {
 import { parseArgs } from "../../apps/cli-and-mcp/src/args.ts";
 import { CLI_SURFACE } from "../../apps/cli-and-mcp/src/command.ts";
 import { EXIT } from "../../apps/cli-and-mcp/src/errors.ts";
-import {
-  changeIdFromDirectory,
-  changeIdIn,
-  resolveChangeId,
-} from "../../apps/cli-and-mcp/src/change-context.ts";
+import { changeIdFromDirectory, changeIdIn, resolveRole } from "../../apps/cli-and-mcp/src/change-context.ts";
 import {
   PROBE_TIMEOUT_LIVE_MS,
   instanceRecords,
@@ -81,9 +77,21 @@ test("a change is found by walking up from the working directory", async () => {
     expect(await changeIdFromDirectory(join(dir, "a", "b"))).toBe("PROJ-UP");
     expect(await changeIdFromDirectory("/")).toBeUndefined();
     // The flag and the environment beat the directory.
-    expect(await resolveChangeId({ flag: "FLAG", env: "ENV", cwd: dir })).toBe("FLAG");
-    expect(await resolveChangeId({ env: "ENV", cwd: dir })).toBe("ENV");
-    expect(await resolveChangeId({ cwd: dir })).toBe("PROJ-UP");
+    const env = { CORVI_CHANGE_ID: "ENV" };
+    expect(await resolveRole({ flag: "FLAG", env, cwd: dir })).toEqual({ role: "change", changeId: "FLAG" });
+    expect(await resolveRole({ env, cwd: dir })).toEqual({ role: "change", changeId: "ENV" });
+    expect(await resolveRole({ env: {}, cwd: dir })).toEqual({ role: "change", changeId: "PROJ-UP" });
+    expect(await resolveRole({ env: {}, cwd: "/" })).toEqual({ role: "none" });
+    // The orchestrator's pane names a workspace and no change; naming a change still acts on it.
+    const orchestrator = { CORVI_ORCHESTRATOR_WORKSPACE: "personal" };
+    expect(await resolveRole({ env: orchestrator, cwd: "/" })).toEqual({
+      role: "orchestrator",
+      workspace: "personal",
+    });
+    expect(await resolveRole({ flag: "FLAG", env: orchestrator, cwd: "/" })).toEqual({
+      role: "change",
+      changeId: "FLAG",
+    });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

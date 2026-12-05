@@ -14,10 +14,11 @@ import { basename, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Effect } from "effect";
 
-import { env, stateDir } from "@corvi/configuration/node";
+import { env, stateDir, workspacesDataDir } from "@corvi/configuration/node";
 import { childEnv } from "../../capabilities/env.ts";
 import { changeDir, readChange } from "../../change/server/index.ts";
 import type { SessionInfo } from "@corvi/terminals/node/host-connection";
+import type { TerminalOwner } from "./owner.ts";
 import { closedIds, saveClosed, type WindowRecord } from "./registry.ts";
 import type { AgentStatus } from "./status.ts";
 
@@ -33,11 +34,18 @@ export const terminalSocketPath = (id: string): string =>
 const cliBinDir = (): string =>
   join(fileURLToPath(new URL("../../../../../", import.meta.url)), "apps", "cli-and-mcp", "bin");
 
-/** The change's context for a host window: scrubbed env + Corvi vars + checkout CLI on PATH. */
-export const changeEnv = (changeId: string, dir: string): Record<string, string> => {
+/** The variables that say whose pane this is. A change agent's pane names its change and where
+ * the change lives; the orchestrator's names its workspace and no change at all, which is how the
+ * CLI and the MCP server tell the two roles apart. */
+const ownerVariables = (owner: TerminalOwner, dir: string): Record<string, string> =>
+  owner.role === "change"
+    ? { [env("CHANGE_ID")]: owner.changeId, [env("CHANGE_DIR")]: dir }
+    : { [env("ORCHESTRATOR_WORKSPACE")]: owner.workspace };
+
+/** The owner's context for a host window: scrubbed env + Corvi vars + checkout CLI on PATH. */
+export const paneEnv = (owner: TerminalOwner, dir: string): Record<string, string> => {
   const child = childEnv(process.env, {
-    [env("CHANGE_ID")]: changeId,
-    [env("CHANGE_DIR")]: dir,
+    ...ownerVariables(owner, dir),
     [env("LOG")]: join(stateDir(), "log"),
   });
   delete child.TMUX;
@@ -52,8 +60,18 @@ export const changeEnv = (changeId: string, dir: string): Record<string, string>
   return child;
 };
 
-export const dirOf = async (changeId: string): Promise<string> => {
-  const change = await Effect.runPromise(Effect.catch(readChange(changeId), () => Effect.succeed(null)));
+/** Where a workspace's orchestrator runs: a directory of its own beside the workspace's other
+ * data, so its harness keeps one conversation there and no change's files are under it. */
+export const orchestratorDirectory = (workspace: string): string =>
+  join(workspacesDataDir(), workspace, "orchestrator");
+
+/** The directory an owner's windows are described against: the change's own, or the
+ * orchestrator's. */
+export const dirOf = async (owner: TerminalOwner): Promise<string> => {
+  if (owner.role === "orchestrator") return orchestratorDirectory(owner.workspace);
+  const change = await Effect.runPromise(
+    Effect.catch(readChange(owner.changeId), () => Effect.succeed(null)),
+  );
   return change === null ? process.cwd() : changeDir(change);
 };
 

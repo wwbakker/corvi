@@ -71,6 +71,7 @@ import {
 import { renderSubagentBody } from "./prompt.ts";
 import { LAUNCHING } from "./typed.ts";
 import { notify } from "./waiters.ts";
+import { changeOwner } from "../../terminals/server/owner.ts";
 
 export const now = (): string => new Date().toISOString();
 
@@ -92,7 +93,7 @@ export type Live = LiveSubagent;
 /** The live subagent host sessions of a change, keyed by subagent id. A host that is not running
  * is an empty map: presence is best-effort, never a request failure. */
 export const liveBySubagent = (changeId: string): Effect.Effect<Map<string, Live>> =>
-  liveSubagents(changeId).pipe(Effect.catch(() => Effect.succeed(new Map<string, Live>())));
+  liveSubagents(changeOwner(changeId)).pipe(Effect.catch(() => Effect.succeed(new Map<string, Live>())));
 
 /** The `viewOf` input for a live entry (or its absence): one projection, so `toDto` and
  * `awaitReady` cannot disagree about presence or the reporter's status. */
@@ -235,7 +236,7 @@ export const listSubagentsStrict = (
 ): Effect.Effect<readonly SubagentInstanceDto[], SubagentStoreError | CommandFailure> =>
   Effect.gen(function* () {
     const records = yield* listInstancesStrict(changeDir(change));
-    const live = yield* liveSubagents(change.id);
+    const live = yield* liveSubagents(changeOwner(change.id));
     return records.map((record) => toDto(record, live.get(record.id)));
   });
 
@@ -334,7 +335,7 @@ const startWindow: SubagentLauncher = (change, record) =>
     const harness = yield* subagentHarnessProfileLaunch(change, record);
     const prompt = yield* launchPrompt(changeDirPath, record);
     const { cwd, command } = subagentLaunch(changeDirPath, record, prompt?.body);
-    const window = yield* newSubagentWindow(change.id, {
+    const window = yield* newSubagentWindow(changeOwner(change.id), {
       changeDir: changeDirPath,
       cwd,
       subagentId: record.id,
@@ -504,7 +505,7 @@ export const openSubagent = (
         // stable window id, not a position another read computed. Creation (`createSubagent`)
         // runs in the background and leaves the current terminal selected. A selection failure is
         // reported: the caller asked for something that did not happen.
-        yield* selectWindowById(change.id, existing.windowId).pipe(
+        yield* selectWindowById(changeOwner(change.id), existing.windowId).pipe(
           Effect.mapError((failure) => new BadRequestError({ message: failure.message })),
         );
         return yield* viewDto(change, record, existing);
@@ -512,7 +513,7 @@ export const openSubagent = (
       const window = yield* launcher(change, record);
       yield* opened(change, id, window);
       // The launcher returned the window's registration id; select exactly it.
-      yield* selectWindowById(change.id, window).pipe(
+      yield* selectWindowById(changeOwner(change.id), window).pipe(
         Effect.mapError((failure) => new BadRequestError({ message: failure.message })),
       );
       // The registry said the window exists when it opened it; this says the selection that just
@@ -531,7 +532,7 @@ export const closeSubagent = (
   Effect.gen(function* () {
     const record = yield* requireInstance(change, id);
     if (record.window !== undefined) {
-      yield* killHostWindow(change.id, record.window).pipe(Effect.catch(() => Effect.void));
+      yield* killHostWindow(changeOwner(change.id), record.window).pipe(Effect.catch(() => Effect.void));
     }
     yield* mutateRecord(changeDir(change), id, (current) => ({
       write: true,

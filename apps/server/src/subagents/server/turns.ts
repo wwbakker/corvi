@@ -24,6 +24,7 @@ import { claimIsStale, deliverTyped, markSettled } from "./typed.ts";
 import { liveSubagents } from "../../terminals/server/index.ts";
 import { notify, subscribe } from "./waiters.ts";
 import { now, liveBySubagent, viewInputOf, notFound, replyOverdueFor, requireInstance } from "./instances.ts";
+import { changeOwner } from "../../terminals/server/owner.ts";
 
 /** How long an `await`/`next` parks before answering "nothing yet" — the check-in horizon for
  * `await`. The caller re-issues. Read per call, so a test can shorten it. */
@@ -47,7 +48,7 @@ export const sendToSubagent = (
     // will ever settle it and the new message takes its place, as for any harness. Gone means seen
     // gone: a host that cannot be read says nothing, and leaves the claim alone.
     const stale = typed
-      ? yield* liveSubagents(change.id).pipe(
+      ? yield* liveSubagents(changeOwner(change.id)).pipe(
           Effect.map((live) => claimIsStale(instance, live.get(id))),
           Effect.orElseSucceed(() => false),
         )

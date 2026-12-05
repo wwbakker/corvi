@@ -26,6 +26,7 @@ import { harnessProfilesFor } from "./server/views.ts";
 import { openHarnessWindow } from "./server/env.ts";
 import { listWindows } from "../terminals/server/index.ts";
 import { harnessProfileChoices } from "./server/choices.ts";
+import { changeOwner } from "../terminals/server/owner.ts";
 
 export const harnessProfileRoutes = guard({
   "/api/harness-profiles": {
@@ -118,7 +119,7 @@ export const harnessProfileRoutes = guard({
           const opened = yield* openHarnessWindow(change, body);
           // The answer is the change's windows, like every other create: the page applies it instead
           // of reading the list back, so there is no moment where it knows the change has nothing.
-          const windows = yield* listWindows(change.id);
+          const windows = yield* listWindows(changeOwner(change.id));
           return json({ ...opened, windows }, 201);
         }),
       ),

@@ -228,6 +228,10 @@ starts on, by id (`feature`) or key (`global:feature`; a `builtin:` key written 
 names the global copy). It is empty by default: a change starts
 without a workflow until you choose one.
 
+`orchestratorMaxActive` (Settings › Ideation, global or per workspace) is how many of the changes
+the [feedback orchestrator](interface.md#automated-pickup-and-the-orchestrator) started may have an
+agent working at the same time: a whole number, 1 or more, 3 by default.
+
 ## Harnesses and harness profiles
 
 A **harness** is the program a pane runs: `pi`, `opencode`, `claude` (Claude Code) or `antigravity` (the Antigravity

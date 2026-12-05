@@ -259,7 +259,8 @@ them in from its repositories — each as a new worktree on the new change's own
 what it starts from and merges into — until you edit them yourself.
 
 The page's list shows the selected workspace's entries newest first, filtered to `open` by default,
-with filters for status (`open`, `done`, `dismissed`, `all`), kind and tag.
+with filters for status (`open`, `done`, `dismissed`, `all`), kind and tag, and a checkbox that
+keeps only the entries marked for automated pickup.
 
 Selecting a row opens its detail panel, where every field — including auto-filled metadata
 (machine, change, harness, agent, session), the repositories and attached images — can be edited.
@@ -268,6 +269,37 @@ containing the description, details, context and image links, the images copied 
 directory and the entry's repositories carried over as its checkouts, exactly as specified; the
 entry is marked `done`, links to the new change, and the new change opens. **Delete** removes the entry and its images permanently (use `dismissed`
 to keep an entry out of the default view).
+
+### Automated pickup and the orchestrator
+
+An entry that is clear enough to be worked without you can be marked **Automated pickup** in its
+detail panel. The mark names the workflow template the entry's change will follow — it is required
+— and needs at least one repository, because the change's agent works in its checkout; **Save
+changes** applies it. Marked entries carry a `pickup` tag in the list. **Convert to change** on a
+marked entry is you taking it yourself: the mark goes, and the change is not the orchestrator's. Once
+the orchestrator has turned an entry into a change, its mark is fixed.
+
+The page's second tab, **Orchestrator**, is the agent that picks them up. **Start** runs the
+workspace's default harness profile in a pane of its own, which belongs to the workspace rather than
+to a change; **Stop** ends it, and the changes it started keep running. The orchestrator reads the
+queue of marked entries, oldest first, and for each one it starts: the entry becomes a change (as
+**Convert to change** makes it), the change gets the entry's workflow, and an agent is started in it
+on the "Follow the workflow" action's prompt, with the change's own harness profile. The
+orchestrator decides the order, holds back entries that would edit the same code, and runs a large
+refactor alone.
+
+At most `orchestratorMaxActive` of those changes (3 unless set, see
+[configuration](configuration.md#workflow-templates-and-workflow-steps)) have an agent working at once;
+the server refuses a start beyond that. A change whose agent waits — for an answer, a permission,
+at a workflow halt, or with its work finished — holds no slot, so the next entry can start. The tab
+shows the count (`1 of 3 working · 2 queued`) and the changes the orchestrator started with their
+state; selecting one opens it. The orchestrator does not reach into a running change: a change that
+waits is yours to answer. Its own agent is not counted by
+[Power down when done](terminals.md#power-down-when-done); the agents it started are.
+
+The orchestrator's tools are its own: `orchestrator` (`queue`, `status`, `start`, `await`), the
+workspace's `feedback`, and `change` to list and show. They are on the command line as
+`corvi orchestrator …` ([install](install.md)).
 
 Entries are stored on the machine that hosts the workspace, one JSON file per entry with its images
 in a sibling directory: `~/.local/share/corvi/workspaces/<workspace-id>/feedback/<id>.json` (and

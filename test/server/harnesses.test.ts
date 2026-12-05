@@ -683,6 +683,32 @@ test("a harness window runs its agent, with opencode's model and claude's model 
   ).toBe("exec claude");
 });
 
+test("a harness window started on a prompt takes it on its command line, quoted as one word", () => {
+  const prompt = "Follow the change's workflow.\r\nRead it first.\u0007";
+  // A carriage return becomes a newline and a control character is dropped; an apostrophe is quoted.
+  const word = `'Follow the change'\\''s workflow.\nRead it first.'`;
+  expect(harnessWindowCommand({ harness: "pi", fields: {} as never }, undefined, "/w", prompt)).toBe(
+    `exec pi -- ${word}`,
+  );
+  expect(harnessWindowCommand({ harness: "pi", fields: {} as never }, "a warning", "/w", prompt)).toBe(
+    `printf '%s\\n' 'a warning'; exec pi -- ${word}`,
+  );
+  expect(
+    harnessWindowCommand({ harness: "claude", fields: { model: "opus" } as never }, undefined, "/w", prompt),
+  ).toBe(`exec claude --model 'opus' -- ${word}`);
+  expect(harnessWindowCommand({ harness: "antigravity", fields: {} as never }, undefined, "/w", prompt)).toBe(
+    `exec agy '--settings' '{"trustedWorkspaces":["/w"]}' -i ${word}`,
+  );
+  const opencode = harnessWindowCommand(
+    { harness: "opencode", fields: {} as never },
+    undefined,
+    "/w",
+    prompt,
+  );
+  expect(opencode.startsWith("exec opencode ")).toBe(true);
+  expect(opencode.endsWith(` --prompt ${word}`)).toBe(true);
+});
+
 test("an antigravity window runs agy with the window's directory trusted for the session", () => {
   // The directory is quoted for the shell like every other word, apostrophes included.
   expect(harnessWindowCommand({ harness: "antigravity", fields: {} as never }, undefined, "/work/it's")).toBe(

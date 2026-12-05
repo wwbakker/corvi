@@ -10,9 +10,8 @@
  * them, so what a tool says and does is testable without a transport.
  */
 import { ClientError, makeCorviClient } from "@corvi/client";
-import { ChangeId } from "@corvi/contracts/changes";
 
-import { resolveChangeId } from "../change-context.ts";
+import { resolveRole, type Role } from "../change-context.ts";
 import { clientProbe, resolveServer, serverCandidates } from "../discovery.ts";
 import { CliFailure } from "../errors.ts";
 import {
@@ -26,7 +25,9 @@ import {
   type ToolGroup,
 } from "../operations/index.ts";
 
-export const TOOL_GROUPS: readonly ToolGroup[] = [
+/** The tools a change agent's pane is offered (and a pane outside any change: the same tools,
+ * each naming its change). */
+export const CHANGE_TOOL_GROUPS: readonly ToolGroup[] = [
   "change",
   "workflow",
   "subagent",
@@ -34,6 +35,36 @@ export const TOOL_GROUPS: readonly ToolGroup[] = [
   "setup",
   "feedback",
 ];
+
+/** The tools the orchestrator's pane is offered: its own, the workspace's feedback, and a look at
+ * the changes. */
+export const ORCHESTRATOR_TOOL_GROUPS: readonly ToolGroup[] = ["orchestrator", "feedback", "change"];
+
+/** The operations the orchestrator's pane is offered, by name. It starts changes and watches
+ * them; it does not work inside one, so a change's workflow, subagents, actions, repositories
+ * and lifecycle are not its to drive, and an entry becomes a change only through `start` (which
+ * also holds the cap), never through `convert`. */
+const ORCHESTRATOR_OPERATION_NAMES: ReadonlySet<string> = new Set([
+  "orchestrator.queue",
+  "orchestrator.status",
+  "orchestrator.start",
+  "orchestrator.await",
+  "feedback.create",
+  "feedback.list",
+  "feedback.get",
+  "feedback.update",
+  "feedback.set-status",
+  "change.list",
+  "change.show",
+]);
+
+/** The tool groups a pane of this role is offered. */
+export const toolGroupsFor = (role: Role): readonly ToolGroup[] =>
+  role.role === "orchestrator" ? ORCHESTRATOR_TOOL_GROUPS : CHANGE_TOOL_GROUPS;
+
+/** Whether a pane of this role is offered the operation as a tool. The CLI offers everything. */
+const offered = (role: Role, op: AnyOperation): boolean =>
+  role.role !== "orchestrator" || ORCHESTRATOR_OPERATION_NAMES.has(op.name);
 
 export type ToolDefinition = {
   readonly name: ToolGroup;
@@ -57,13 +88,39 @@ export type ToolResult = {
 
 /** The guidance each tool carries. Every harness shows a tool's description to the model (pi
  * does not show server instructions for tools it declares directly), so the workflow lives here. */
-const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (changeId: string | undefined) => string>> = {
-  change: (changeId) =>
+const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role) => string>> = {
+  change: (role) => {
+    switch (role.role) {
+      case "orchestrator":
+        return "The Corvi changes on this server: list them, or show one by its id as change.";
+      case "change":
+        return [
+          `The Corvi change this pane works on (${role.changeId}): its record, phase and repositories.`,
+          "Operations act on this change unless given another's id as change.",
+        ].join(" ");
+      case "none":
+        return [
+          "The Corvi change this pane works on: its record, phase and repositories.",
+          "Operations act on this change unless given another's id as change.",
+        ].join(" ");
+    }
+  },
+  orchestrator: () =>
     [
-      changeId === undefined
-        ? "The Corvi change this pane works on: its record, phase and repositories."
-        : `The Corvi change this pane works on (${changeId}): its record, phase and repositories.`,
-      "Operations act on this change unless given another's id as change.",
+      "You are this workspace's feedback orchestrator. Feedback entries the user marked for automated",
+      "pickup wait in a queue; each becomes a change that follows its workflow, worked by an agent of its",
+      "own. Only a few may be working at once (the cap), and the server refuses a start beyond it.",
+      "The loop: status (the cap, the free slots, the changes you started) and queue (what waits, with",
+      "repositories and details); while a slot is free and something is queued, choose an entry and",
+      "start it; then await with the revision status gave you, and look again when it answers.",
+      "You choose which entry and when. Prefer the oldest unless there is a reason not to. Do not",
+      "run two entries together that would edit the same code: they would conflict when merged, so let",
+      "the first finish (its change leaves status) before starting the second. A large refactor",
+      "runs alone: start nothing else until it is done. A change that is waiting holds no slot: it wants",
+      "its user, or its work is finished and awaits a merge; that is theirs to act on, not yours.",
+      "A start that answers started false made the change but not its agent: note it and go on.",
+      "await answers timeout after five minutes: check status and await again. When the queue is",
+      "empty and nothing you started is working, say what was started and stop.",
     ].join(" "),
   subagent: () =>
     [
@@ -95,13 +152,19 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (changeId: string | undefined) 
       "its label, kind, halt, phase and instructions from that file; a step without `step` is written",
       "out in full. A change's own workflow is under the workflow tool, not here.",
     ].join(" "),
-  feedback: () =>
-    [
-      "Issues, improvements and ideas for this workspace (about a repository, a tool, the process,",
-      "a harness or Corvi itself). Use when the user asks to log, inspect, edit, triage or convert",
-      "feedback. Context (workspace, machine, change, repositories, harness, agent, session) is",
-      "filled in automatically by the server; only description is required for create.",
-    ].join(" "),
+  feedback: (role) =>
+    role.role === "orchestrator"
+      ? [
+          "Issues, improvements and ideas for this workspace. Use it to read an entry in full before",
+          "starting it, to note on an entry why you held it back, to set one aside, or to log what did",
+          "not work. An entry becomes a change only through the orchestrator tool's start.",
+        ].join(" ")
+      : [
+          "Issues, improvements and ideas for this workspace (about a repository, a tool, the process,",
+          "a harness or Corvi itself). Use when the user asks to log, inspect, edit, triage or convert",
+          "feedback. Context (workspace, machine, change, repositories, harness, agent, session) is",
+          "filled in automatically by the server; only description is required for create.",
+        ].join(" "),
 };
 
 /** The name the `operation` field takes: the operation's name without its tool's prefix
@@ -129,6 +192,18 @@ export const MCP_SURFACE: Surface = {
       ? `corvi ${op.cliPath.join(" ")}`
       : `${tool} ${JSON.stringify({ operation: operationKey(tool, op), ...params })}`;
   },
+};
+
+/** How the `change` property reads for a pane of this role. */
+const changePropertyDescription = (role: Role): string => {
+  switch (role.role) {
+    case "change":
+      return `the change to act on, by id (default: this pane's change, ${role.changeId})`;
+    case "orchestrator":
+      return "the change to act on, by id";
+    case "none":
+      return "the change to act on, by id (default: the change of the working directory)";
+  }
 };
 
 /** The property every tool with a change-scoped operation takes: the change to act on. */
@@ -173,10 +248,13 @@ const operationLine = (group: ToolGroup, op: AnyOperation): string => {
   return `- ${operationKey(group, op)}${required.length === 0 ? "" : ` (${required.join(", ")})`}: ${op.summary}`;
 };
 
-/** The five tools, for the change the pane belongs to (named in the `change` tool). */
-export const toolDefinitions = (changeId: string | undefined): readonly ToolDefinition[] =>
-  TOOL_GROUPS.map((group) => {
-    const ops = OPERATIONS.filter((op) => op.audience !== "integration" && op.audience.agent === group);
+/** The tools a pane of this role is offered: a change agent's name its change (in the `change`
+ * tool), the orchestrator's are its own smaller set. */
+export const toolDefinitions = (role: Role): readonly ToolDefinition[] =>
+  toolGroupsFor(role).map((group) => {
+    const ops = OPERATIONS.filter(
+      (op) => op.audience !== "integration" && op.audience.agent === group && offered(role, op),
+    );
     const byKey = new Map<string, { op: AnyOperation; spec: ParameterSpec }[]>();
     for (const op of ops) {
       for (const spec of parameterSpecs(op)) {
@@ -187,23 +265,17 @@ export const toolDefinitions = (changeId: string | undefined): readonly ToolDefi
     }
     const operations = new Map(ops.map((op) => [operationKey(group, op), op]));
     if (byKey.has(CHANGE_PROPERTY)) throw new Error(`tool ${group}: a parameter is named ${CHANGE_PROPERTY}`);
-    const changeProperty: Readonly<Record<string, Readonly<Record<string, unknown>>>> = ops.some(
-      (op) => op.scope === "change",
-    )
-      ? {
-          [CHANGE_PROPERTY]: {
-            type: "string",
-            description:
-              changeId === undefined
-                ? "the change to act on, by id (default: the change of the working directory)"
-                : `the change to act on, by id (default: this pane's change, ${changeId})`,
-          },
-        }
+    // The orchestrator's feedback is its workspace's, whatever change an entry came from: its
+    // feedback tool takes no change.
+    const takesChange =
+      ops.some((op) => op.scope === "change") && !(role.role === "orchestrator" && group === "feedback");
+    const changeProperty: Readonly<Record<string, Readonly<Record<string, unknown>>>> = takesChange
+      ? { [CHANGE_PROPERTY]: { type: "string", description: changePropertyDescription(role) } }
       : {};
     return {
       name: group,
       description: [
-        GROUP_GUIDANCE[group](changeId),
+        GROUP_GUIDANCE[group](role),
         "",
         "Operations (required fields in parentheses):",
         ...ops.map((op) => operationLine(group, op)),
@@ -272,15 +344,15 @@ export const callTool = async (
   }
   try {
     const params = prepare(op, given, MCP_SURFACE);
-    const changeId = await resolveChangeId({
-      flag: changeGiven ? (change as string) : undefined,
-      env: context.env.CORVI_CHANGE_ID,
+    const role = await resolveRole({
+      ...(changeGiven ? { flag: change as string } : {}),
+      env: context.env,
       cwd: context.cwd,
     });
     const candidates = await serverCandidates({ envUrl: context.env.CORVI_URL, env: context.env });
     const server = await resolveServer({
       candidates,
-      changeId: op.scope === "change" ? changeId : undefined,
+      changeId: op.scope === "change" && role.role === "change" ? role.changeId : undefined,
       probe: clientProbe(),
     });
     const signal = context.signal;
@@ -301,7 +373,7 @@ export const callTool = async (
       op,
       {
         client,
-        changeId: changeId === undefined ? undefined : ChangeId.make(changeId),
+        role,
         env: context.env,
         cwd: context.cwd,
         surface: MCP_SURFACE,
@@ -321,10 +393,17 @@ export const callTool = async (
 };
 
 /** The server's instructions: the shortened guidance, for the harnesses that show them. */
-export const serverInstructions = (changeId: string | undefined): string =>
-  [
-    changeId === undefined
-      ? "Corvi's control plane for a change: its record, subagents, actions and configuration."
-      : `This pane belongs to Corvi change ${changeId}. These tools are its control plane: the change's record, subagents, actions and configuration.`,
+export const serverInstructions = (role: Role): string => {
+  if (role.role === "orchestrator") {
+    return [
+      `This pane is the feedback orchestrator of the Corvi workspace ${role.workspace}; it belongs to no change.`,
+      "Use the orchestrator tool to read the queue and the status, start entries while slots are free, and await the next change: its description carries the steps.",
+    ].join(" ");
+  }
+  return [
+    role.role === "change"
+      ? `This pane belongs to Corvi change ${role.changeId}. These tools are its control plane: the change's record, subagents, actions and configuration.`
+      : "Corvi's control plane for a change: its record, subagents, actions and configuration.",
     "To delegate work, use the subagent tool: create or send, then await the turn you sent, then read its result.",
   ].join(" ");
+};

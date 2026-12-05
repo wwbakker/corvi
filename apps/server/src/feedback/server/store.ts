@@ -24,6 +24,7 @@ import {
   type FeedbackEntryDto,
   type FeedbackKind,
   type FeedbackMetadataDto,
+  type FeedbackPickupDto,
   type FeedbackSource,
   type FeedbackUpdateDto,
 } from "@corvi/contracts/feedback";
@@ -242,6 +243,38 @@ const optional = <K extends string>(
   return (next === undefined ? {} : { [key]: next }) as { [P in K]?: string };
 };
 
+/** The entry's pickup mark after an edit: absent keeps it, `null` takes it off. A new mark names
+ * a workflow and needs a repository (a change with no checkout gives its agent nothing to work
+ * in), and an entry that already became a change cannot be marked: nothing would pick it up. */
+const pickupAfter = (
+  entry: FeedbackEntryDto,
+  patch: FeedbackUpdateDto,
+  repositories: readonly CheckoutSpecDto[],
+): Effect.Effect<FeedbackPickupDto | undefined, BadRequestError> =>
+  Effect.gen(function* () {
+    // An entry the orchestrator turned into a change keeps the mark it was picked up with: the
+    // mark is how that change is known as the orchestrator's, so neither a new mark nor taking
+    // it off is an edit any more.
+    if (entry.convertedTo !== undefined) {
+      if (patch.pickup === undefined) return entry.pickup;
+      return yield* new BadRequestError({
+        message: `feedback ${entry.id} is already the change ${entry.convertedTo}`,
+      });
+    }
+    if (patch.pickup === null) return undefined;
+    const workflow = patch.pickup === undefined ? entry.pickup?.workflow : patch.pickup.workflow.trim();
+    if (workflow === undefined) return undefined;
+    if (workflow === "") {
+      return yield* new BadRequestError({ message: "automated pickup needs a workflow" });
+    }
+    // Checked on every edit of a marked entry, not only the one that marks it: taking the last
+    // repository off would leave a queued entry no start could take.
+    if (repositories.length === 0) {
+      return yield* new BadRequestError({ message: "automated pickup needs a repository" });
+    }
+    return { workflow };
+  });
+
 /** Apply an edit. Only what the edit names changes; the workspace never does. */
 export const updateFeedback = (
   workspace: string,
@@ -268,9 +301,11 @@ export const updateFeedback = (
       ...optional("agent", meta.agent, entry.metadata.agent),
       ...optional("sessionName", meta.sessionName, entry.metadata.sessionName),
     };
-    const { details: _details, ...rest } = entry;
+    const pickup = yield* pickupAfter(entry, patch, repositories);
+    const { details: _details, pickup: _pickup, ...rest } = entry;
     const next: FeedbackEntryDto = {
       ...rest,
+      ...(pickup === undefined ? {} : { pickup }),
       ...(description ? { description } : {}),
       ...(patch.kind ? { kind: patch.kind } : {}),
       ...(patch.status ? { status: patch.status } : {}),
@@ -282,17 +317,25 @@ export const updateFeedback = (
     return yield* save(yield* feedbackDirectory(workspace), next);
   });
 
-/** Record that the entry became a change: done, and pointing at it. */
+/** Who turned an entry into a change: a person (the page, a change's agent), or the orchestrator
+ * picking it up. */
+export type ConvertedBy = "user" | "orchestrator";
+
+/** Record that the entry became a change: done, and pointing at it. The pickup mark stays only
+ * when the orchestrator did it — a marked and converted entry is how its change is known as one
+ * the orchestrator started, so an entry converted by hand gives its mark up. */
 export const markConverted = (
   workspace: string,
   id: string,
   changeId: string,
+  by: ConvertedBy,
   now: Date = new Date(),
 ): Effect.Effect<FeedbackEntryDto, BadRequestError | NotFoundError | InternalError> =>
   Effect.gen(function* () {
-    const entry = yield* readFeedback(workspace, id);
+    const { pickup, ...entry } = yield* readFeedback(workspace, id);
     return yield* save(yield* feedbackDirectory(workspace), {
       ...entry,
+      ...(by === "orchestrator" && pickup !== undefined ? { pickup } : {}),
       status: "done",
       convertedTo: changeId,
       updatedAt: now.toISOString(),

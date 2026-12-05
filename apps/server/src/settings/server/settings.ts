@@ -24,7 +24,7 @@ import { keepStoredSecrets, redactSecrets } from "./secrets.ts";
 import { redactDeviceHashes } from "./deviceSecrets.ts";
 import { keepStoredRemoteTokens, redactRemoteTokens } from "./remoteSecrets.ts";
 import { BadRequestError } from "@corvi/contracts/errors";
-import { RemoteAccess } from "@corvi/contracts/config";
+import { OrchestratorMaxActive, RemoteAccess } from "@corvi/contracts/config";
 import {
   runtimeCache,
   runtimeReconcileRemoteAccess,
@@ -111,6 +111,13 @@ export function problems(next: Settings): string[] {
     }
     const duplicates = names.filter((name, i, all) => all.indexOf(name) !== i);
     if (duplicates.length) at(`"${duplicates[0]}" is named twice`);
+
+    if (
+      scope.orchestratorMaxActive !== undefined &&
+      !Schema.is(OrchestratorMaxActive)(scope.orchestratorMaxActive)
+    ) {
+      at("orchestratorMaxActive must be a whole number, at least 1");
+    }
 
     // Hand-edited defaults: each kind is a discovery key (`global:review-env`), or absent.
     const defaults: unknown = scope.harnessProfileDefaults;

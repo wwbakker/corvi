@@ -51,7 +51,8 @@ export function useTerminalUploads(options: {
   readonly socket: MutableRefObject<WebSocket | null>;
   readonly shownTarget: string;
   readonly receiving: boolean;
-  readonly attach: (file: TerminalUpload) => Promise<string>;
+  /** Where a file goes; undefined for a terminal that takes none (text still pastes and drops). */
+  readonly attach: ((file: TerminalUpload) => Promise<string>) | undefined;
 }): TerminalUploadsController {
   const { terminal, socket, shownTarget, receiving, attach } = options;
   const [dragging, setDragging] = useState(false);
@@ -94,7 +95,9 @@ export function useTerminalUploads(options: {
       setUploading((count) => count + files.length);
       try {
         const paths: string[] = [];
-        for (const file of files) paths.push(await attachRef.current(file));
+        const store = attachRef.current;
+        if (store === undefined) throw new Error("this terminal takes no files");
+        for (const file of files) paths.push(await store(file));
         if (pastesInto(target)) terminal.current?.paste(pastedPaths(paths));
         else notify({ kind: "unpasted", text: pastedPaths(paths).trimEnd(), count: paths.length });
       } catch (error) {
@@ -122,6 +125,10 @@ export function useTerminalUploads(options: {
           kind: "failed",
           message: `${payload.name} is a folder: only files can be dropped into the terminal.`,
         });
+        return;
+      }
+      if (attachRef.current === undefined) {
+        notify({ kind: "failed", message: "This terminal takes no files." });
         return;
       }
       const large = largeUpload(payload.files);

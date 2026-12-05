@@ -7,9 +7,8 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { ClientError, makeCorviClient } from "@corvi/client";
-import { ChangeId } from "@corvi/contracts/changes";
 import { boolFlag, isKnownFlag, parseArgs, stringFlag } from "./args.ts";
-import { resolveChangeId } from "./change-context.ts";
+import { resolveRole } from "./change-context.ts";
 import { CLI_SURFACE, commandFor, textCheck, TEXT_FLAG, withText } from "./command.ts";
 import { clientProbe, resolveServer, serverCandidates } from "./discovery.ts";
 import { CliFailure, EXIT } from "./errors.ts";
@@ -116,9 +115,9 @@ export const run = async (
       prepare(parsed.operation, { ...parsed.raw, [textKey]: "(not read yet)" }, CLI_SURFACE);
     const command = await withText(parsed, from);
     const params = prepare(command.operation, command.raw, CLI_SURFACE);
-    const changeId = await resolveChangeId({
+    const role = await resolveRole({
       flag: stringFlag(args, "change"),
-      env: env.CORVI_CHANGE_ID,
+      env,
       cwd: options.cwd ?? process.cwd(),
     });
     const candidates = await serverCandidates({
@@ -128,14 +127,14 @@ export const run = async (
     });
     const server = await resolveServer({
       candidates,
-      changeId: needsChange(args.positionals) ? changeId : undefined,
+      changeId: needsChange(args.positionals) && role.role === "change" ? role.changeId : undefined,
       probe: clientProbe(),
     });
     const outcome = await perform(
       command.operation,
       {
         client: makeCorviClient({ baseUrl: server.url }),
-        changeId: changeId === undefined ? undefined : ChangeId.make(changeId),
+        role,
         env,
         cwd: options.cwd ?? process.cwd(),
         surface: CLI_SURFACE,

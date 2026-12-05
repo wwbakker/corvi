@@ -49,6 +49,7 @@ import { runtimeCache } from "../capabilities/runtime.ts";
 import { runtimeConfig } from "../workspace/server/index.ts";
 import { repositoriesOverShell } from "./repositories-layer.ts";
 import { readChange } from "./server/store.ts";
+import { changeOwner } from "../terminals/server/owner.ts";
 
 /** Build the wire/record view of a change when its on-disk record is unavailable (e.g. tests). */
 const recordFromDomain = (change: CorviChange, links: readonly Repository[]): ChangeRecord => ({
@@ -237,7 +238,7 @@ export const terminalSessionsLayer: Layer.Layer<TerminalSessions> = Layer.succee
     // Every terminal is a host session now (interactive shells, action runs and subagents), so
     // one stop ends them all; a completed change keeps no shell running.
     Effect.tryPromise({
-      try: () => stopHostTerminals(changeId),
+      try: () => stopHostTerminals(changeOwner(changeId)),
       catch: (error) => new TerminalError({ changeId, message: messageOf(error), cause: error }),
     }),
 });

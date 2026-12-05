@@ -479,7 +479,12 @@ export function ChangeView({
           hidden={active.kind !== "terminals"}
         >
           <TerminalPane
-            changeId={id}
+            owner={{
+              role: "change",
+              changeId: id,
+              attach: async (upload) =>
+                (await client.terminals.attach(ChangeId.make(id), upload.name, upload.blob)).path,
+            }}
             url={terminal.url}
             sessionId={activePaneId}
             error={terminal.error}
@@ -487,9 +492,6 @@ export function ChangeView({
             visible={active.kind === "terminals"}
             focusRequest={focusRequest}
             platform={platform}
-            attach={async (upload) =>
-              (await client.terminals.attach(ChangeId.make(id), upload.name, upload.blob)).path
-            }
             page={terminalPage}
           />
         </div>

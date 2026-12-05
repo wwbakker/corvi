@@ -5,8 +5,17 @@ import { fileURLToPath } from "node:url";
 import type { Browser, Page } from "playwright";
 import { browserAvailable, closePages, launchBrowser, watchPage } from "@corvi/test-support/browser";
 import { testTempDir } from "@corvi/test-support/temp";
-import { budget } from "@corvi/test-support/wait";
-import { CHANGE, TERMINAL_URL, WINDOW, startFakeCorvi, type FakeCorvi } from "./page/server.ts";
+import { budget, until } from "@corvi/test-support/wait";
+import {
+  CHANGE,
+  FEEDBACK,
+  ORCHESTRATOR,
+  TERMINAL_URL,
+  WINDOW,
+  WORKFLOW,
+  startFakeCorvi,
+  type FakeCorvi,
+} from "./page/server.ts";
 
 /**
  * The Corvi UI through a real browser, on its own test page: the whole UI with a stub in its
@@ -85,6 +94,7 @@ test.skipIf(!usable)(
     const page = await open(`/changes/${CHANGE.id}/terminals`);
     const pane = page.locator(".stub-terminal");
     await pane.waitFor({ timeout: budget(15_000) });
+    expect(await pane.getAttribute("data-role")).toBe("change");
     expect(await pane.getAttribute("data-change")).toBe(CHANGE.id);
     expect(await pane.getAttribute("data-url")).toBe(TERMINAL_URL);
     expect(await pane.getAttribute("data-session")).toBe(WINDOW.pane);
@@ -131,6 +141,77 @@ test.skipIf(!usable)(
     await page
       .locator(`.stub-terminal[data-focus-request="${before + 1}"]`)
       .waitFor({ timeout: budget(5_000) });
+  },
+  budget(60_000),
+);
+
+test.skipIf(!usable)(
+  "an entry is marked for automated pickup with a workflow, which the save requires",
+  async () => {
+    const page = await open("/feedback");
+    await page.locator(".feedback-row", { hasText: FEEDBACK.description }).click();
+    const detail = page.getByRole("region", { name: "Feedback details" });
+    await detail.getByLabel("Automated pickup").check();
+    // The mark names a workflow: a save without one is refused on the page and nothing is sent.
+    await detail.getByRole("button", { name: "Save changes" }).click();
+    await detail.getByText("Automated pickup needs a workflow").waitFor({ timeout: budget(5_000) });
+    expect(fake.feedbackEdits).toEqual([]);
+
+    await detail.getByLabel("Pickup workflow").selectOption(WORKFLOW.key);
+    await detail.getByRole("button", { name: "Save changes" }).click();
+    // The list marks the entry, and the filter keeps it.
+    const marked = page.locator(".feedback-row .feedback-pickup-tag");
+    await marked.waitFor({ timeout: budget(5_000) });
+    expect(fake.feedbackEdits).toHaveLength(1);
+    expect(fake.feedbackEdits[0]).toMatchObject({ pickup: { workflow: WORKFLOW.key } });
+    await page.locator(".feedback-pickup-filter input").check();
+    expect(await page.locator(".feedback-row").count()).toBe(1);
+
+    // A save that leaves the mark as it is does not send it again; taking it off sends null.
+    await detail.getByRole("button", { name: "Save changes" }).click();
+    expect(await until(async () => fake.feedbackEdits.length, 2, budget(5_000), 50)).toBe(2);
+    expect(fake.feedbackEdits[1]).not.toHaveProperty("pickup");
+    await detail.getByLabel("Automated pickup").uncheck();
+    await detail.getByRole("button", { name: "Save changes" }).click();
+    await marked.waitFor({ state: "detached", timeout: budget(5_000) });
+    expect(fake.feedbackEdits[2]).toMatchObject({ pickup: null });
+  },
+  budget(60_000),
+);
+
+test.skipIf(!usable)(
+  "the Orchestrator tab starts the workspace's orchestrator and shows its pane, owned by the workspace",
+  async () => {
+    const page = await open("/feedback");
+    await page.locator(".feedback-tabs .tab", { hasText: "Orchestrator" }).click();
+    const panel = page.getByRole("region", { name: "Feedback orchestrator" });
+    await panel.getByText("0 of 3 working · 0 queued").waitFor({ timeout: budget(15_000) });
+    // Not running: nothing to attach to, and no pane is mounted.
+    expect(await page.locator(".stub-terminal").count()).toBe(0);
+
+    await panel.getByRole("button", { name: "Start" }).click();
+    const pane = page.locator(".stub-terminal");
+    await pane.waitFor({ timeout: budget(5_000) });
+    expect(await pane.getAttribute("data-role")).toBe("orchestrator");
+    expect(await pane.getAttribute("data-workspace")).toBe("default");
+    expect(await pane.getAttribute("data-change")).toBe("");
+    expect(await pane.getAttribute("data-url")).toBe(ORCHESTRATOR.socket);
+    expect(await pane.getAttribute("data-session")).toBe(ORCHESTRATOR.session);
+    expect(await pane.getAttribute("data-visible")).toBe("true");
+
+    // The entries stay a tab away; the pane keeps its attachment, hidden, while they show.
+    await page.locator(".feedback-tabs .tab", { hasText: "Entries" }).click();
+    await page
+      .locator(".feedback-row", { hasText: FEEDBACK.description })
+      .waitFor({ timeout: budget(5_000) });
+    await page
+      .locator('.stub-terminal[data-visible="false"]')
+      .waitFor({ state: "attached", timeout: budget(5_000) });
+
+    await page.locator(".feedback-tabs .tab", { hasText: "Orchestrator" }).click();
+    await panel.getByRole("button", { name: "Stop" }).click();
+    await pane.waitFor({ state: "detached", timeout: budget(5_000) });
+    await panel.getByRole("button", { name: "Start" }).waitFor({ timeout: budget(5_000) });
   },
   budget(60_000),
 );

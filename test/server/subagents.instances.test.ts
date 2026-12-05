@@ -54,6 +54,7 @@ import type { Change } from "@corvi/changes/record";
 import { testTempDir, waitFor } from "../helpers.ts";
 import { configPath } from "../../apps/server/src/workspace/server/index.ts";
 import { builtinSubagentProfilesDir } from "@corvi/agents/node";
+import { changeOwner } from "../../apps/server/src/terminals/server/owner.ts";
 
 /** A launcher that returns a fake window id, so create/open work without a host or a harness. The
  * caller persists the id and the `opened` entry under the lock. */
@@ -62,7 +63,7 @@ const fakeLauncher: SubagentLauncher = () => Effect.succeed("@fake");
 /** A launcher that opens a real host session running `sleep` in the subagent's directory, with
  * the metadata and env the server's own subagent launcher sets. */
 const hostLauncher: SubagentLauncher = (change, record: SubagentRecord) =>
-  newSubagentWindow(change.id, {
+  newSubagentWindow(changeOwner(change.id), {
     changeDir: changeDir(change),
     cwd: instanceDir(changeDir(change), record.id),
     subagentId: record.id,
@@ -138,7 +139,7 @@ const closeAndWait = async (own: Change, id: string): Promise<void> => {
   await run(closeSubagent(own, id));
   await waitFor(
     "the subagent's host session to die",
-    async () => !(await Effect.runPromise(liveSubagents(own.id))).has(id),
+    async () => !(await Effect.runPromise(liveSubagents(changeOwner(own.id)))).has(id),
     15_000,
   );
 };
@@ -885,7 +886,7 @@ test("closing and reopening a subagent resumes the same pinned harness session",
   await run(closeSubagent(own, created.id));
   await waitFor(
     "the subagent's host session to die",
-    async () => !(await Effect.runPromise(liveSubagents(own.id))).has(created.id),
+    async () => !(await Effect.runPromise(liveSubagents(changeOwner(own.id)))).has(created.id),
     15_000,
   );
 
@@ -895,7 +896,7 @@ test("closing and reopening a subagent resumes the same pinned harness session",
   expect(reopened.presence).toBe("attached");
   const reread = (await run(readInstance(changeDir(own), created.id)))!;
   expect(subagentLaunch(changeDir(own), reread)).toEqual(launch);
-  const entry = (await Effect.runPromise(liveSubagents(own.id))).get(created.id);
+  const entry = (await Effect.runPromise(liveSubagents(changeOwner(own.id)))).get(created.id);
   const session = (await (await hostClient()).list()).find((candidate) => candidate.id === entry?.window);
   expect(session?.cwd).toBe(instanceDir(changeDir(own), created.id));
   expect(session?.metadata?.subagentId).toBe(created.id);
@@ -904,22 +905,24 @@ test("closing and reopening a subagent resumes the same pinned harness session",
 test("explicit open selects the subagent's window; create leaves the current one alone", async () => {
   const own = await isolatedChange();
   // An interactive shell the user is looking at before any subagent exists.
-  const shell = await newWindowAsync(own.id, changeDir(own));
+  const shell = await newWindowAsync(changeOwner(own.id), changeDir(own));
   const created = await run(
     createSubagent(own, { profile: "global:reviewer", prompt: "Review it" }, hostLauncher),
   );
   expect(created.presence).toBe("attached");
   // Creation is background work: it must not steal the active terminal from the shell.
-  expect((await listWindowsAsync(own.id)).find((window) => window.active)?.id).toBe(shell.id);
+  expect((await listWindowsAsync(changeOwner(own.id))).find((window) => window.active)?.id).toBe(shell.id);
 
   await run(closeSubagent(own, created.id));
   // Explicit open is the user asking for this terminal: it becomes the active one.
   const reopened = await run(openSubagent(own, created.id, hostLauncher));
   expect(reopened.presence).toBe("attached");
-  const live = await Effect.runPromise(liveSubagents(own.id));
+  const live = await Effect.runPromise(liveSubagents(changeOwner(own.id)));
   const reopenedWindow = live.get(created.id)?.window;
   expect(reopenedWindow).toBeDefined();
-  expect((await listWindowsAsync(own.id)).find((window) => window.active)?.id).toBe(reopenedWindow);
+  expect((await listWindowsAsync(changeOwner(own.id))).find((window) => window.active)?.id).toBe(
+    reopenedWindow,
+  );
 }, 60_000);
 
 test("a subagent on a host session is discovered, presented, relays, and closes", async () => {
@@ -930,7 +933,7 @@ test("a subagent on a host session is discovered, presented, relays, and closes"
   expect(created.presence).toBe("attached");
 
   // Discovery is the host session's metadata, keyed by subagent id.
-  const live = await Effect.runPromise(liveSubagents(own.id));
+  const live = await Effect.runPromise(liveSubagents(changeOwner(own.id)));
   const entry = live.get(created.id);
   expect(entry).toBeDefined();
   const session = (await (await hostClient()).list()).find((candidate) => candidate.id === entry?.window);
@@ -947,7 +950,7 @@ test("a subagent on a host session is discovered, presented, relays, and closes"
     message: "Please review",
     at: new Date().toISOString(),
   });
-  const shown = (await listWindowsAsync(own.id)).find((window) => window.id === entry!.window);
+  const shown = (await listWindowsAsync(changeOwner(own.id))).find((window) => window.id === entry!.window);
   expect(shown?.icon).toBe("agent");
   expect(shown?.label).toBe("Review session");
   expect(shown?.note).toBe("Please review");
@@ -976,7 +979,7 @@ test("a subagent on a host session is discovered, presented, relays, and closes"
   await run(closeSubagent(own, created.id));
   await waitFor(
     "the subagent's host session to die",
-    async () => !(await Effect.runPromise(liveSubagents(own.id))).has(created.id),
+    async () => !(await Effect.runPromise(liveSubagents(changeOwner(own.id)))).has(created.id),
     15_000,
   );
 }, 30_000);
@@ -1020,7 +1023,7 @@ test("an attributed reply for turn 1 does not settle the claimed turn 3", async 
     await run(closeSubagent(own, created.id));
     await waitFor(
       "the subagent's host session to die",
-      async () => !(await Effect.runPromise(liveSubagents(own.id))).has(created.id),
+      async () => !(await Effect.runPromise(liveSubagents(changeOwner(own.id)))).has(created.id),
       15_000,
     );
   }
@@ -1037,7 +1040,7 @@ test("await times out, never ready, while a claimed turn's reporter is still wai
     process.env.CORVI_SUBAGENT_POLL_MS = "60";
     // The relay claims the message, leaving `inFlight`, before the reporter has caught up.
     await run(nextForSubagent(own, created.id));
-    const entry = (await Effect.runPromise(liveSubagents(own.id))).get(created.id);
+    const entry = (await Effect.runPromise(liveSubagents(changeOwner(own.id)))).get(created.id);
     expect(entry).toBeDefined();
     const session = (await (await hostClient()).list()).find((candidate) => candidate.id === entry?.window);
     expect(session).toBeDefined();
@@ -1063,7 +1066,7 @@ test("await times out, never ready, while a claimed turn's reporter is still wai
     await run(closeSubagent(own, created.id));
     await waitFor(
       "the subagent's host session to die",
-      async () => !(await Effect.runPromise(liveSubagents(own.id))).has(created.id),
+      async () => !(await Effect.runPromise(liveSubagents(changeOwner(own.id)))).has(created.id),
       15_000,
     );
   }
@@ -1082,7 +1085,7 @@ test("a turn whose pane has long been waiting without a reply is named overdue b
     process.env.CORVI_SUBAGENT_POLL_MS = "60";
     process.env.CORVI_REPLY_OVERDUE_MS = "50";
     await run(nextForSubagent(own, created.id)); // claim #1
-    const entry = (await Effect.runPromise(liveSubagents(own.id))).get(created.id);
+    const entry = (await Effect.runPromise(liveSubagents(changeOwner(own.id)))).get(created.id);
     const session = (await (await hostClient()).list()).find((candidate) => candidate.id === entry?.window);
     expect(session).toBeDefined();
     const setWaiting = (at: string): void =>
@@ -1120,7 +1123,7 @@ test("a turn whose pane has long been waiting without a reply is named overdue b
     await run(closeSubagent(own, created.id));
     await waitFor(
       "the subagent's host session to die",
-      async () => !(await Effect.runPromise(liveSubagents(own.id))).has(created.id),
+      async () => !(await Effect.runPromise(liveSubagents(changeOwner(own.id)))).has(created.id),
       15_000,
     );
   }
@@ -1136,7 +1139,7 @@ const typingRecorder =
     Effect.gen(function* () {
       const prompt = yield* launchPrompt(changeDir(own), record);
       yield* Effect.promise(() => writeFile(`${file}.prompt`, prompt?.body ?? ""));
-      return yield* newSubagentWindow(own.id, {
+      return yield* newSubagentWindow(changeOwner(own.id), {
         changeDir: changeDir(own),
         cwd: instanceDir(changeDir(own), record.id),
         subagentId: record.id,
@@ -1166,7 +1169,7 @@ test("an antigravity subagent starts on its first message and has the rest typed
   await waitFor("the recording pane to be raw", () => Bun.file(`${typed}.ready`).exists());
 
   // While its reporter says working, a new message waits for the turn to settle.
-  const entry = (await Effect.runPromise(liveSubagents(own.id))).get(created.id)!;
+  const entry = (await Effect.runPromise(liveSubagents(changeOwner(own.id)))).get(created.id)!;
   const session = (await (await hostClient()).list()).find((candidate) => candidate.id === entry.window)!;
   setStatus(entry.window, session.incarnation, {
     state: "working",
@@ -1241,7 +1244,7 @@ const sessionOf = async (
   own: Change,
   id: string,
 ): Promise<{ readonly window: string; readonly incarnation: number }> => {
-  const entry = (await Effect.runPromise(liveSubagents(own.id))).get(id)!;
+  const entry = (await Effect.runPromise(liveSubagents(changeOwner(own.id)))).get(id)!;
   const session = (await (await hostClient()).list()).find((candidate) => candidate.id === entry.window)!;
   return { window: entry.window, incarnation: session.incarnation };
 };

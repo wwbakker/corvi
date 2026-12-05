@@ -1,6 +1,6 @@
-/** Feedback entries for this change's workspace: create, list, read, edit, change status,
- * delete, and turn into an idea change. Every operation requires a change context — feedback
- * is only accepted inside Corvi. */
+/** Feedback entries for a workspace: create, list, read, edit, change status, delete, and turn
+ * into an idea change. The workspace is the change's own, or the orchestrator's; with neither
+ * there is no workspace to act in — feedback is only accepted inside Corvi. */
 import { resolve } from "node:path";
 import { Schema } from "effect";
 
@@ -11,8 +11,27 @@ import {
   type FeedbackSessionDto,
 } from "@corvi/contracts/feedback";
 
-import { done, inChange } from "./shared.ts";
-import { operation } from "./types.ts";
+import type { FeedbackTarget } from "@corvi/client";
+
+import { CliFailure, EXIT } from "../errors.ts";
+import { done } from "./shared.ts";
+import { operation, type OperationContext } from "./types.ts";
+
+/** Whose feedback an operation reaches: the workspace of the change in scope, or the
+ * orchestrator's own workspace. */
+const feedbackTarget = (context: Pick<OperationContext, "role" | "surface">): FeedbackTarget => {
+  switch (context.role.role) {
+    case "change":
+      return { change: context.role.changeId };
+    case "orchestrator":
+      return { workspace: context.role.workspace };
+    case "none":
+      throw new CliFailure(
+        `no change given — pass ${context.surface.change}, or run inside a change directory`,
+        EXIT.usage,
+      );
+  }
+};
 
 const sessionFrom = (env: Readonly<Record<string, string | undefined>>): FeedbackSessionDto | undefined => {
   const sessionId = env.CORVI_SESSION_ID;
@@ -73,21 +92,23 @@ export const feedbackCreate = operation({
   }),
   cli: { positionals: ["description"] },
   run: async (context, params) => {
-    const changeId = inChange(context);
+    const target = feedbackTarget(context);
     const session = sessionFrom(context.env);
     const imagePaths = params.images?.map((path) => resolve(context.cwd, path));
     const entry = await context.client.feedback.create(
       {
         description: params.description,
         source: "agent",
-        change: changeId,
+        // A change's agent writes from its change, which fills the entry's context in; the
+        // orchestrator writes for its workspace and from no change.
+        ...(context.role.role === "change" ? { change: context.role.changeId } : {}),
         ...(params.kind === undefined ? {} : { kind: params.kind }),
         ...(params.details === undefined ? {} : { details: params.details }),
         ...(params.tags === undefined ? {} : { tags: params.tags }),
         ...(session === undefined ? {} : { session }),
         ...(imagePaths === undefined ? {} : { imagePaths }),
       },
-      { change: changeId },
+      target,
     );
     return done(entry, `created feedback ${entry.id} (${entry.kind})`);
   },
@@ -111,15 +132,12 @@ export const feedbackList = operation({
     }),
   }),
   run: async (context, params) => {
-    const changeId = inChange(context);
-    const { entries } = await context.client.feedback.list(
-      { change: changeId },
-      {
-        ...(params.status === undefined ? {} : { status: params.status }),
-        ...(params.kind === undefined ? {} : { kind: params.kind }),
-        ...(params.tag === undefined ? {} : { tag: params.tag }),
-      },
-    );
+    const target = feedbackTarget(context);
+    const { entries } = await context.client.feedback.list(target, {
+      ...(params.status === undefined ? {} : { status: params.status }),
+      ...(params.kind === undefined ? {} : { kind: params.kind }),
+      ...(params.tag === undefined ? {} : { tag: params.tag }),
+    });
     return done(entries, entries.length ? entries.map(summaryLine).join("\n") : "no feedback entries");
   },
 });
@@ -135,8 +153,8 @@ export const feedbackGet = operation({
   }),
   cli: { positionals: ["id"] },
   run: async (context, params) => {
-    const changeId = inChange(context);
-    const entry = await context.client.feedback.get(params.id, { change: changeId });
+    const target = feedbackTarget(context);
+    const entry = await context.client.feedback.get(params.id, target);
     return done(entry, formatEntry(entry));
   },
 });
@@ -167,7 +185,7 @@ export const feedbackUpdate = operation({
       ? `nothing to update — pass at least one of ${name("description")}, ${name("kind")}, ${name("details")} or ${name("tags")}`
       : undefined,
   run: async (context, params) => {
-    const changeId = inChange(context);
+    const target = feedbackTarget(context);
     const entry = await context.client.feedback.update(
       params.id,
       {
@@ -176,7 +194,7 @@ export const feedbackUpdate = operation({
         ...(params.details === undefined ? {} : { details: params.details === "" ? null : params.details }),
         ...(params.tags === undefined ? {} : { tags: params.tags }),
       },
-      { change: changeId },
+      target,
     );
     return done(entry, `updated feedback ${entry.id}`);
   },
@@ -194,12 +212,8 @@ export const feedbackSetStatus = operation({
   }),
   cli: { positionals: ["id", "status"] },
   run: async (context, params) => {
-    const changeId = inChange(context);
-    const entry = await context.client.feedback.update(
-      params.id,
-      { status: params.status },
-      { change: changeId },
-    );
+    const target = feedbackTarget(context);
+    const entry = await context.client.feedback.update(params.id, { status: params.status }, target);
     return done(entry, `${entry.id}: ${entry.status}`);
   },
 });
@@ -215,8 +229,8 @@ export const feedbackDelete = operation({
   }),
   cli: { positionals: ["id"] },
   run: async (context, params) => {
-    const changeId = inChange(context);
-    const result = await context.client.feedback.delete(params.id, { change: changeId });
+    const target = feedbackTarget(context);
+    const result = await context.client.feedback.delete(params.id, target);
     return done(result, `deleted feedback ${result.deleted}`);
   },
 });
@@ -232,8 +246,8 @@ export const feedbackConvert = operation({
   }),
   cli: { positionals: ["id"] },
   run: async (context, params) => {
-    const changeId = inChange(context);
-    const result = await context.client.feedback.convert(params.id, { change: changeId });
+    const target = feedbackTarget(context);
+    const result = await context.client.feedback.convert(params.id, target);
     return done(result, `converted ${params.id} to change ${result.changeId}`);
   },
 });

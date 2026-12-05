@@ -1,0 +1,74 @@
+/** The feedback orchestrator: its status, starting a queued entry, the wait, and its own pane.
+ *
+ * Every operation names the workspace it acts on by id; the server that hosts the workspace
+ * answers (the local server, or a remote workspace's through its gateway prefix). */
+import {
+  OrchestratorAwaitResultSchema,
+  OrchestratorPaneSchema,
+  OrchestratorStartResultSchema,
+  OrchestratorStatusSchema,
+  type OrchestratorAwaitResultDto,
+  type OrchestratorPaneDto,
+  type OrchestratorStartResultDto,
+  type OrchestratorStatusDto,
+} from "@corvi/contracts/orchestrator";
+
+import { request, type RequestOptions, type Send } from "./transport.ts";
+
+const query = (workspace: string | undefined, extra?: Record<string, string | undefined>): string => {
+  const params = new URLSearchParams();
+  if (workspace) params.set("workspace", workspace);
+  for (const [key, value] of Object.entries(extra ?? {})) {
+    if (value) params.set(key, value);
+  }
+  const encoded = params.toString();
+  return encoded ? `?${encoded}` : "";
+};
+
+export interface OrchestratorApi {
+  /** The queue, the changes the orchestrator started, and the free slots. */
+  readonly status: (workspace?: string, options?: RequestOptions) => Promise<OrchestratorStatusDto>;
+  /** Turn one queued entry into a change and start its agent. Refused when no slot is free. */
+  readonly start: (
+    entry: string,
+    workspace?: string,
+    options?: RequestOptions,
+  ) => Promise<OrchestratorStartResultDto>;
+  /** Park until the status differs from the one `since` names (or from the one at the call), or
+   * the horizon passes. Live, not replayable: an interrupted wait is simply asked again. */
+  readonly await: (
+    since?: string,
+    workspace?: string,
+    options?: RequestOptions,
+  ) => Promise<OrchestratorAwaitResultDto>;
+  /** The orchestrator's own pane: whether it runs, and where its terminal attaches. */
+  readonly pane: (workspace?: string, options?: RequestOptions) => Promise<OrchestratorPaneDto>;
+  /** Start the orchestrator's harness; one already running is answered as it is. */
+  readonly startPane: (workspace?: string, options?: RequestOptions) => Promise<OrchestratorPaneDto>;
+  /** Stop the orchestrator's harness. The changes it started keep running. */
+  readonly stopPane: (workspace?: string, options?: RequestOptions) => Promise<OrchestratorPaneDto>;
+}
+
+export const makeOrchestratorApi = (send: Send): OrchestratorApi => ({
+  status: (workspace, options) =>
+    request(send, "GET", `/orchestrator/status${query(workspace)}`, OrchestratorStatusSchema, options),
+  start: (entry, workspace, options) =>
+    request(send, "POST", `/orchestrator/start${query(workspace)}`, OrchestratorStartResultSchema, {
+      ...options,
+      body: { entry },
+    }),
+  await: (since, workspace, options) =>
+    request(
+      send,
+      "GET",
+      `/orchestrator/await${query(workspace, { since })}`,
+      OrchestratorAwaitResultSchema,
+      options,
+    ),
+  pane: (workspace, options) =>
+    request(send, "GET", `/orchestrator/pane${query(workspace)}`, OrchestratorPaneSchema, options),
+  startPane: (workspace, options) =>
+    request(send, "POST", `/orchestrator/pane${query(workspace)}`, OrchestratorPaneSchema, options),
+  stopPane: (workspace, options) =>
+    request(send, "DELETE", `/orchestrator/pane${query(workspace)}`, OrchestratorPaneSchema, options),
+});

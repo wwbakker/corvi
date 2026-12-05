@@ -9,12 +9,13 @@
 import type { Schema } from "effect";
 
 import type { CorviClient } from "@corvi/client";
-import type { ChangeId } from "@corvi/contracts/changes";
+
+import type { Role } from "../change-context.ts";
 
 /** The MCP tool an agent-facing operation is grouped under. Most operations are rare, so the
  * model sees a few grouped tools and picks the operation inside one; `setup` gathers the
  * occasional configuration (profile files, harness and workspace listings). */
-export type ToolGroup = "change" | "workflow" | "subagent" | "action" | "setup" | "feedback";
+export type ToolGroup = "change" | "workflow" | "subagent" | "action" | "setup" | "feedback" | "orchestrator";
 
 /** Who calls an operation. `integration` operations (agent status, the subagent relay) are the
  * harness integrations' own protocol: on the CLI, never offered to a model as a tool. */
@@ -24,8 +25,9 @@ export type Audience = { readonly agent: ToolGroup } | "integration";
  * one, so an operation never discovers anything itself. */
 export type OperationContext = {
   readonly client: CorviClient;
-  /** The change in scope: always set for an operation whose `scope` is `change`. */
-  readonly changeId: ChangeId | undefined;
+  /** What the command acts as: a change, a workspace's orchestrator, or neither
+   * (`../change-context.ts`). An operation that needs a change takes it with `inChange`. */
+  readonly role: Role;
   /** The caller's environment: the pane's session identity comes from here. */
   readonly env: Readonly<Record<string, string | undefined>>;
   /** The caller's working directory: relative paths resolve against it. */

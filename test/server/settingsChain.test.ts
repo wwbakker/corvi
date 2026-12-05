@@ -26,6 +26,7 @@ const globalConfig: Config = {
   planTemplate: "global template",
   defaultWorkflow: "",
   harnessProfileDefaults: { user: "global:review", subagents: "global:worker" },
+  orchestratorMaxActive: 3,
   worktreeCopy: [".global"],
   extensions: ["jira"],
   extensionSettings: { jira: { project: "GLOBAL" } },

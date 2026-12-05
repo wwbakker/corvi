@@ -57,6 +57,9 @@ export type SettingsOverrides = {
   /** The harness user panes and new subagents start when a change names none, at each scope. Keys
    * merge per field: a workspace naming only `user` keeps the global `subagents`. */
   harnessProfileDefaults?: HarnessProfileDefaults;
+  /** How many of the changes the feedback orchestrator started may have an agent working at
+   * once. */
+  orchestratorMaxActive?: number;
   /** IDE and build-tool directories copied from the repository into a new worktree, with the
    * paths inside them rewritten. Empty disables it. See `apps/server/src/capabilities/os.ts`. */
   worktreeCopy?: string[];

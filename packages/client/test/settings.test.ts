@@ -17,6 +17,7 @@ test("the settings view decodes, and writing it names the settings route", async
       planTemplate: "# Template",
       defaultWorkflow: "",
       harnessProfileDefaults: {},
+      orchestratorMaxActive: 3,
       workspaces: [],
       worktreeCopy: [],
       env: {},

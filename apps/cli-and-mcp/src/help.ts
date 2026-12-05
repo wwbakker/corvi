@@ -102,6 +102,17 @@ user works by hand — it keeps its place and history — and 'workflow on' pick
   { name: "setup", title: "the reusable workflow template and workflow step files" },
   { name: "feedback", title: "issues, improvements and ideas for this workspace" },
   {
+    name: "orchestrator",
+    title: "the feedback orchestrator: the pickup queue, the changes it started, and the cap",
+    notes: `The orchestrator is an agent started from the Feedback page; these are the operations it works
+with, and they work from any shell. An entry is queued by marking it for automated pickup on the
+Feedback page, which names the workflow its change follows. start turns one into a change, attaches
+that workflow and starts an agent on it, and is refused (exit 4) when no slot is free: at most
+orchestratorMaxActive (a setting, 3 unless set) of the changes it started may have an agent working.
+await answers timeout (exit 6) after five minutes; pass --since the revision status printed, so a
+change between the two is not missed.`,
+  },
+  {
     name: "status",
     title: "report this host session's agent status",
     notes: `The session id and incarnation come from the environment (CORVI_SESSION_ID,

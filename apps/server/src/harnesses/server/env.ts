@@ -22,7 +22,7 @@ import {
   resolveOverlayPaths,
 } from "@corvi/agents/environment-generation";
 import { antigravityArgs, isClaudeEffort, OPENCODE_PANE_FLAGS } from "@corvi/agents/harness";
-import { discoverSubagentProfiles, generateEnvironment } from "@corvi/agents/node";
+import { discoverHarnessProfiles, discoverSubagentProfiles, generateEnvironment } from "@corvi/agents/node";
 import { harnessProfileFieldsOf } from "@corvi/agents/subagent-profile";
 import type { SubagentRecord } from "@corvi/agents/instance";
 import type { OpenHarnessWindowDto } from "@corvi/contracts/harness-profiles";
@@ -30,9 +30,11 @@ import { BadRequestError } from "@corvi/contracts/errors";
 import type { Change } from "@corvi/changes/record";
 import { stateDir } from "@corvi/configuration/node";
 import { changeDir } from "../../change/server/index.ts";
-import { fileRootsFor } from "../../capabilities/fileRoots.ts";
+import { fileRootsFor, workspaceFileRoots } from "../../capabilities/fileRoots.ts";
+import { settingsOf, type Workspace } from "../../workspace/server/index.ts";
 import { currentPaneDirectory, newWindowRunningAsync } from "../../terminals/server/windows.ts";
 import {
+  DEFAULT_HARNESS_PROFILE_KEY,
   harnessProfileDiscoveryFor,
   harnessProfileScopeBaseFor,
   harnessProfileScopeRootsFor,
@@ -40,6 +42,7 @@ import {
   resolveSubagentHarnessProfile,
   type SubagentHarnessProfileDecision,
 } from "./selection.ts";
+import { changeOwner, type TerminalOwner } from "../../terminals/server/owner.ts";
 
 /** One pane's generated environment. A non-Pi harness has no generated directory and an empty
  * environment: opencode, claude and antigravity run as they are, with only their flags applied. */
@@ -72,8 +75,27 @@ const logWarnings = (label: string, warnings: readonly HarnessProfileWarning[]):
     if (line !== undefined) console.error(line);
   });
 
+/** Whose environment is generated: the name its state is kept under, and where the profile's
+ * relative paths resolve from. */
+type EnvironmentSubject = {
+  readonly stateId: string;
+  readonly scopeBase: (resolved: ResolvedHarnessProfile) => Effect.Effect<string | undefined>;
+};
+
+const changeSubject = (change: Change): EnvironmentSubject => ({
+  stateId: change.id,
+  scopeBase: (resolved) => harnessProfileScopeBaseFor(change, resolved),
+});
+
 const generated = (
   change: Change,
+  resolved: ResolvedHarnessProfile,
+  options: { readonly dir?: string },
+): Effect.Effect<EnvironmentLaunch, BadRequestError> =>
+  generatedFor(changeSubject(change), resolved, options);
+
+const generatedFor = (
+  subject: EnvironmentSubject,
   resolved: ResolvedHarnessProfile,
   options: { readonly dir?: string },
 ): Effect.Effect<EnvironmentLaunch, BadRequestError> =>
@@ -93,10 +115,10 @@ const generated = (
           : { warningsLine: warningsLineOf(resolved.label, resolved.warnings) }),
       };
     }
-    const scopeBase = yield* harnessProfileScopeBaseFor(change, resolved);
+    const scopeBase = yield* subject.scopeBase(resolved);
     const generatedEnvironment = yield* generateEnvironment({
       stateDir: stateDir(),
-      changeId: change.id,
+      changeId: subject.stateId,
       harnessProfile: resolved,
       ...(scopeBase === undefined ? {} : { scopeBase }),
       ...(options.dir === undefined ? {} : { dir: options.dir }),
@@ -123,6 +145,38 @@ export const userHarnessProfileLaunch = (change: Change): Effect.Effect<Environm
       );
     }
     return yield* generated(change, selection.resolved.success, {});
+  });
+
+/** A harness profile resolved for a pane, with the environment generated for it. */
+export type HarnessProfileLaunch = {
+  readonly profile: ResolvedHarnessProfile;
+  readonly launch: EnvironmentLaunch;
+};
+
+/** The harness a workspace's orchestrator runs: the workspace's default user harness profile,
+ * from the global and workspace scopes. No change is involved, so there is no change selector
+ * and no repository scope. `stateId` names where its generated environment is kept. */
+export const workspaceHarnessProfileLaunch = (
+  workspace: Workspace,
+  stateId: string,
+): Effect.Effect<HarnessProfileLaunch, BadRequestError> =>
+  Effect.gen(function* () {
+    const roots = workspaceFileRoots(workspace, "harnesses");
+    const discovery = yield* discoverHarnessProfiles(roots);
+    const key = settingsOf(workspace).harnessProfileDefaults?.user ?? DEFAULT_HARNESS_PROFILE_KEY;
+    const resolved = resolveHarnessProfileByKey(discovery, key);
+    if (Result.isFailure(resolved)) {
+      return yield* badHarness(`harness profile "${key}": ${describeHarnessProfileError(resolved.failure)}`);
+    }
+    const launch = yield* generatedFor(
+      {
+        stateId,
+        scopeBase: (profile) => Effect.succeed(harnessProfileScopeRoot(profile, roots.bases)),
+      },
+      resolved.success,
+      {},
+    );
+    return { profile: resolved.success, launch };
   });
 
 /** The environment for a named harness key, as the new-terminal dialog selects one. */
@@ -226,9 +280,18 @@ const shell = (): string => process.env.SHELL ?? "/bin/sh";
 /** A shell word, quoted for `/bin/sh -c`. */
 const shellWord = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
 
-/** The command a harness window runs: the warning line (if any) before Pi, then Pi itself. */
-export const piCommand = (warningsLine?: string): string =>
-  warningsLine === undefined ? "exec pi" : `printf '%s\\n' ${shellWord(warningsLine)}; exec pi`;
+/** A first message as a harness takes it on its command line, where a newline and a tab are text
+ * and no other control character belongs. */
+const firstMessageWord = (prompt: string): string =>
+  shellWord(prompt.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ""));
+
+/** The command a harness window runs: the warning line (if any) before Pi, then Pi itself, on
+ * `prompt` when there is one. */
+export const piCommand = (warningsLine?: string, prompt?: string): string => {
+  // `--` so a message that begins with `-` is not read as a flag.
+  const program = prompt === undefined ? "exec pi" : `exec pi -- ${firstMessageWord(prompt)}`;
+  return warningsLine === undefined ? program : `printf '%s\\n' ${shellWord(warningsLine)}; ${program}`;
+};
 
 /** Run a command through a shell, printing the warning line first when there is one. */
 export const withWarningsLine = (command: readonly string[], warningsLine?: string): readonly string[] =>
@@ -240,13 +303,17 @@ export const withWarningsLine = (command: readonly string[], warningsLine?: stri
  * its own private server and its model, claude its model and effort, agy its model, effort and the
  * pane's directory trusted for the session — and the warning line before it. Claude's Corvi plugin
  * comes from the pane's environment (`CLAUDE_CODE_PLUGIN_DIRS`), agy's from the plugin
- * `bun run extension:install:antigravity` links; neither is a flag here. `directory` is the window's working directory. */
+ * `bun run extension:install:antigravity` links; neither is a flag here. `directory` is the window's working directory.
+ *
+ * `prompt` is the message the harness starts on. Every harness takes it on its command line, so
+ * it is never typed into a program that has only just started and may not be reading yet. */
 export const harnessWindowCommand = (
   harnessProfile: Pick<ResolvedHarnessProfile, "harness" | "fields">,
   warningsLine: string | undefined,
   directory: string,
+  prompt?: string,
 ): string => {
-  if (harnessProfile.harness === "pi") return piCommand(warningsLine);
+  if (harnessProfile.harness === "pi") return piCommand(warningsLine, prompt);
   const { model, effort } = harnessProfile.fields;
   const program = harnessProfile.harness === "antigravity" ? "agy" : harnessProfile.harness;
   const flags =
@@ -263,16 +330,25 @@ export const harnessWindowCommand = (
             ...(effort === undefined ? {} : { effort }),
           }).map(shellWord)
         : [...OPENCODE_PANE_FLAGS, ...(model === undefined ? [] : [`--model ${shellWord(model)}`])];
+  const firstMessage =
+    prompt === undefined
+      ? []
+      : harnessProfile.harness === "claude"
+        ? ["--", firstMessageWord(prompt)]
+        : harnessProfile.harness === "antigravity"
+          ? ["-i", firstMessageWord(prompt)]
+          : ["--prompt", firstMessageWord(prompt)];
   return [
     ...(warningsLine === undefined ? [] : [`printf '%s\\n' ${shellWord(warningsLine)};`]),
     `exec ${program}`,
     ...flags,
+    ...firstMessage,
   ].join(" ");
 };
 
 /** What opens a window: the real host, or a test's capture. */
 export type OpenHarnessWindow = (
-  changeId: string,
+  owner: TerminalOwner,
   directory: string,
   command: string,
   options: {
@@ -286,6 +362,15 @@ export type OpenHarnessWindow = (
   },
 ) => Promise<string>;
 
+/** How a harness window starts: whether it takes the active tab (the user opened it) or stays in
+ * the background (work started for them), and the message the harness starts on, if any. */
+export type HarnessWindowStart = {
+  readonly intent: "activate" | "background";
+  readonly prompt?: string;
+};
+
+const USER_OPENED: HarnessWindowStart = { intent: "activate" };
+
 /** Open the new-terminal dialog's harness window: the profile's program, in the chosen directory (the
  * change root for the `change`/`current` sentinels), named after the harness. Returns the
  * registry window id. */
@@ -293,6 +378,7 @@ export const openHarnessWindow = (
   change: Change,
   input: OpenHarnessWindowDto,
   open: OpenHarnessWindow = newWindowRunningAsync,
+  start: HarnessWindowStart = USER_OPENED,
 ): Effect.Effect<{ readonly window: string }, BadRequestError> =>
   Effect.gen(function* () {
     const discovery = yield* harnessProfileDiscoveryFor(change);
@@ -312,22 +398,22 @@ export const openHarnessWindow = (
     // (and an absent value) is the change root. `envDir` is always the root.
     const directory =
       input.directory === "current"
-        ? yield* Effect.promise(() => currentPaneDirectory(change.id, root))
+        ? yield* Effect.promise(() => currentPaneDirectory(changeOwner(change.id), root))
         : input.directory === undefined || input.directory === "change"
           ? root
           : input.directory;
-    const command = harnessWindowCommand(harnessProfile, launch.warningsLine, directory);
+    const command = harnessWindowCommand(harnessProfile, launch.warningsLine, directory, start.prompt);
     const window = yield* Effect.tryPromise({
       try: () =>
-        open(change.id, directory, command, {
+        open(changeOwner(change.id), directory, command, {
           cwd: directory,
           envDir: root,
           env: launch.env,
           harness: launch.key,
           agent: harnessProfile.harness,
-          // A harness window is the user's terminal: it takes the active tab, and its label names
-          // it rather than asking for attention.
-          intent: "activate",
+          // A harness window the user opened is their terminal: it takes the active tab. Its label
+          // names it rather than asking for attention either way.
+          intent: start.intent,
           announce: { label: launch.label, notify: false },
         }),
       catch: (error) => badHarness(error instanceof Error ? error.message : String(error)),

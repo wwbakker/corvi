@@ -29,23 +29,34 @@ export type TerminalPaneUpload = {
   readonly blob: Blob;
 };
 
-/** The change's terminal pane: one session's socket, shown while `visible`. */
+/** Whose terminal the pane shows: a change's, or a workspace's feedback orchestrator's. Told
+ * apart by role: a change's owner always names its change (and takes the files dropped into its
+ * pane), the orchestrator's its workspace. */
+export type TerminalPaneOwner =
+  | {
+      readonly role: "change";
+      readonly changeId: string;
+      /** Store an upload with the change, where its ptys run, and answer its path there. */
+      readonly attach: (upload: TerminalPaneUpload) => Promise<string>;
+    }
+  /** The orchestrator's pane takes no files: it has no directory of a change to keep them in. */
+  | { readonly role: "orchestrator"; readonly workspace: string };
+
+/** A terminal pane: one session's socket, shown while `visible`. */
 export type TerminalPaneProps = {
-  readonly changeId: string;
+  readonly owner: TerminalPaneOwner;
   /** The terminal socket's URL, or null while it is not known. */
   readonly url: string | null;
   /** The window's session to attach to. */
   readonly sessionId?: string | null;
   readonly error: string | null;
-  /** Why the change's workspace cannot be reached, when it cannot. */
+  /** Why the owner's workspace cannot be reached, when it cannot. */
   readonly unavailable?: RemoteAvailabilityReasonDto | null;
   readonly visible: boolean;
   /** Bumped to ask the pane to take the focus back. */
   readonly focusRequest?: number;
   /** The server's platform: its key chords. */
   readonly platform: Platform;
-  /** Store an upload with the change and answer its path there. */
-  readonly attach: (upload: TerminalPaneUpload) => Promise<string>;
   readonly page: TerminalPaneHost;
 };
 

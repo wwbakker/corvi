@@ -17,10 +17,11 @@ import { announce } from "../../capabilities/bus.ts";
 import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
 import { ensureScreen } from "@corvi/terminals/node/session";
 import { presentStatus, statusOf } from "./status.ts";
+import { describeOwner, ownerKey, type TerminalOwner } from "./owner.ts";
 import { type PresentedWindow } from "./presenter.ts";
 import { rebuild, remove as removeRecords, save, withRegistryLock, type WindowRecord } from "./registry.ts";
 import {
-  changeEnv,
+  paneEnv,
   dirOf,
   freshId,
   isClosedSession,
@@ -55,13 +56,13 @@ export type WindowIntent = "activate" | "background";
  * a subagent — is news about a window you did not open and must not displace the ones you
  * arranged. Caller holds the registry lock. */
 const persistWindow = async (
-  changeId: string,
+  owner: TerminalOwner,
   id: string,
   intent: WindowIntent,
   patch: Partial<WindowRecord> = {},
 ): Promise<WindowRecord[]> => {
-  const { live } = await liveFor(changeId);
-  const base = rebuild(changeId, live);
+  const { live } = await liveFor(ownerKey(owner));
+  const base = rebuild(ownerKey(owner), live);
   const present = base.some((record) => record.id === id)
     ? base
     : [
@@ -83,8 +84,8 @@ const persistWindow = async (
       ? { ...record, ...patch, active: true, activity: false }
       : { ...record, ...patch };
   });
-  if (intent !== "activate") return save(changeId, patched);
-  return save(changeId, [
+  if (intent !== "activate") return save(ownerKey(owner), patched);
+  return save(ownerKey(owner), [
     ...patched.filter((record) => record.id === id),
     ...patched.filter((record) => record.id !== id),
   ]);
@@ -120,7 +121,7 @@ export type EnvironmentPaneProvider = () => Promise<EnvironmentPane>;
 /** Open a host window running `command` (or a shell). `intent` decides whether it takes the
  * active flag or leaves it. Caller holds the registry lock. */
 const openHostWindow = async (
-  changeId: string,
+  owner: TerminalOwner,
   dir: string,
   command: readonly string[],
   size: { readonly cols: number; readonly rows: number },
@@ -132,8 +133,8 @@ const openHostWindow = async (
   // The first pane's session id is the window id: that pane's session stays stable across a
   // restart, so the registry rebuild re-associates the window by its first pane, and a split
   // pane gets its own id.
-  await openPane(changeId, id, id, dir, command, size, options);
-  await persistWindow(changeId, id, intent, extra);
+  await openPane(owner, id, id, dir, command, size, options);
+  await persistWindow(owner, id, intent, extra);
   // A window that appears is said out loud, here rather than at the routes that open one: the
   // watcher compares sampled states, so a window created and gone inside one of its intervals
   // would never be mentioned and the pages would keep a tab for it. Announcing clears the
@@ -146,7 +147,7 @@ const openHostWindow = async (
  * names both the window and the pane, so the registry rebuild re-associates it and a split's
  * pane is not mistaken for a window of its own. */
 const openPane = async (
-  changeId: string,
+  owner: TerminalOwner,
   windowId: string,
   paneId: string,
   dir: string,
@@ -160,9 +161,9 @@ const openPane = async (
     command: [...command],
     cols: size.cols,
     rows: size.rows,
-    env: { ...changeEnv(changeId, options.envDir ?? dir), ...options.env },
+    env: { ...paneEnv(owner, options.envDir ?? dir), ...options.env },
     metadata: {
-      change: changeId,
+      change: ownerKey(owner),
       window: windowId,
       pane: paneId,
       ...(options.harness === undefined ? {} : { harness: options.harness }),
@@ -173,12 +174,12 @@ const openPane = async (
   // The screen exists for the pane's whole life, not only while a page is attached: a pane opened
   // with no page (a subagent, a command) is fed from the start, so a page attaching later gets a
   // serialize-and-send rather than a rebuild from the ring tail.
-  await ensureScreen(changeId, paneId, incarnation, size, isKeptOpen).catch(() => undefined);
+  await ensureScreen(ownerKey(owner), paneId, incarnation, size, isKeptOpen).catch(() => undefined);
 };
 
-const listRecords = async (changeId: string): Promise<WindowRecord[]> => {
-  const { live } = await liveFor(changeId);
-  return rebuild(changeId, live);
+const listRecords = async (owner: TerminalOwner): Promise<WindowRecord[]> => {
+  const { live } = await liveFor(ownerKey(owner));
+  return rebuild(ownerKey(owner), live);
 };
 
 /** A new interactive shell window. Returns the new record. */
@@ -187,7 +188,7 @@ const listRecords = async (changeId: string): Promise<WindowRecord[]> => {
  * change's own: the change env is still seeded from `changeRoot`, because the CLI finds its change
  * by that, whatever directory the shell is sitting in. */
 const openShellWindow = async (
-  changeId: string,
+  owner: TerminalOwner,
   changeRoot: string,
   size: { readonly cols: number; readonly rows: number },
   here?: string,
@@ -195,7 +196,7 @@ const openShellWindow = async (
 ): Promise<WindowRecord> => {
   const resolved = pane === undefined ? {} : await pane();
   const id = await openHostWindow(
-    changeId,
+    owner,
     changeRoot,
     [shell()],
     size,
@@ -207,7 +208,7 @@ const openShellWindow = async (
       ...(resolved.harness === undefined ? {} : { harness: resolved.harness }),
     },
   );
-  const records = await listRecords(changeId);
+  const records = await listRecords(owner);
   const created = records.find((record) => record.id === id);
   if (created === undefined) throw new Error(`the new window ${id} vanished from the registry`);
   return created;
@@ -215,21 +216,21 @@ const openShellWindow = async (
 
 /** A new interactive shell window in `dir`. Returns the new record. */
 export const newWindowAsync = (
-  changeId: string,
+  owner: TerminalOwner,
   dir: string,
   size: { readonly cols: number; readonly rows: number } = { cols: 80, rows: 24 },
   pane?: EnvironmentPaneProvider,
   changeRoot?: string,
 ): Promise<WindowRecord> =>
   withRegistryLock(() =>
-    openShellWindow(changeId, changeRoot ?? dir, size, changeRoot === undefined ? undefined : dir, pane),
+    openShellWindow(owner, changeRoot ?? dir, size, changeRoot === undefined ? undefined : dir, pane),
   );
 
 /** The directory the change's active pane is in: where its shell announced it is, else where that
  * pane was opened, else the change's own. The caller holds the registry lock. */
-const hereIn = async (changeId: string, fallbackDir: string): Promise<string> => {
-  const { live, host } = await liveFor(changeId);
-  const active = rebuild(changeId, live).find((record) => record.active);
+const hereIn = async (owner: TerminalOwner, fallbackDir: string): Promise<string> => {
+  const { live, host } = await liveFor(ownerKey(owner));
+  const active = rebuild(ownerKey(owner), live).find((record) => record.active);
   if (active === undefined) return fallbackDir;
   const session = host.get(active.activePane) ?? host.get(active.panes[0] ?? "");
   return session?.workingDirectory ?? session?.cwd ?? fallbackDir;
@@ -237,32 +238,32 @@ const hereIn = async (changeId: string, fallbackDir: string): Promise<string> =>
 
 /** Where the change's active pane is now, for a caller outside the registry lock (a harness
  * window's "current pane" directory). */
-export const currentPaneDirectory = async (changeId: string, fallbackDir: string): Promise<string> =>
-  withRegistryLock(() => hereIn(changeId, fallbackDir));
+export const currentPaneDirectory = async (owner: TerminalOwner, fallbackDir: string): Promise<string> =>
+  withRegistryLock(() => hereIn(owner, fallbackDir));
 
 /** A new interactive shell where the active window is now, which is what "new terminal here"
  * means: a shell that has `cd`-ed somewhere gets its next one there, and a change with no window
  * yet gets `fallbackDir`. */
 export const newWindowHereAsync = (
-  changeId: string,
+  owner: TerminalOwner,
   fallbackDir: string,
   size: { readonly cols: number; readonly rows: number } = { cols: 80, rows: 24 },
   pane?: EnvironmentPaneProvider,
 ): Promise<WindowRecord> =>
   withRegistryLock(async () =>
-    openShellWindow(changeId, fallbackDir, size, await hereIn(changeId, fallbackDir), pane),
+    openShellWindow(owner, fallbackDir, size, await hereIn(owner, fallbackDir), pane),
   );
 
 /** A host window running one command — the window a command action gets. Returns its id. */
 export const newWindowRunningAsync = (
-  changeId: string,
+  owner: TerminalOwner,
   dir: string,
   command: string,
   options: NewWindowOptions,
 ): Promise<string> =>
   withRegistryLock(() =>
     openHostWindow(
-      changeId,
+      owner,
       options.cwd ?? dir,
       [shell(), "-c", command],
       { cols: 100, rows: 30 },
@@ -289,7 +290,7 @@ export const newWindowRunningAsync = (
  * carries `CORVI_SUBAGENT_ID` so the relay can identify itself, and the metadata carries
  * `subagentId` so the host list discovers it. */
 export const newSubagentWindowAsync = (
-  changeId: string,
+  owner: TerminalOwner,
   args: {
     readonly changeDir: string;
     readonly cwd: string;
@@ -302,7 +303,7 @@ export const newSubagentWindowAsync = (
 ): Promise<string> =>
   withRegistryLock(() =>
     openHostWindow(
-      changeId,
+      owner,
       args.changeDir,
       args.command,
       { cols: 100, rows: 30 },
@@ -323,26 +324,29 @@ export const newSubagentWindowAsync = (
   );
 
 export const newSubagentWindow = (
-  changeId: string,
+  owner: TerminalOwner,
   args: Parameters<typeof newSubagentWindowAsync>[1],
 ): Effect.Effect<string, CommandFailure> =>
-  Effect.tryPromise({ try: () => newSubagentWindowAsync(changeId, args), catch: asFailure });
+  Effect.tryPromise({ try: () => newSubagentWindowAsync(owner, args), catch: asFailure });
 
 /** Kill a subagent's host session and drop its pane, or the window if it was the last pane. */
-const killHostWindowAsync = async (changeId: string, sessionId: string): Promise<void> =>
+const killHostWindowAsync = async (owner: TerminalOwner, sessionId: string): Promise<void> =>
   withRegistryLock(async () => {
-    const records = await listRecords(changeId);
+    const records = await listRecords(owner);
     const record = records.find((r) => r.panes.includes(sessionId));
     if (record === undefined) {
       markClosed(sessionId);
       if (hostRunning()) await (await hostClient()).kill(sessionId).catch(() => undefined);
       return;
     }
-    await closePaneUnlocked(changeId, record.id, sessionId);
+    await closePaneUnlocked(owner, record.id, sessionId);
   });
 
-export const killHostWindow = (changeId: string, sessionId: string): Effect.Effect<void, CommandFailure> =>
-  Effect.tryPromise({ try: () => killHostWindowAsync(changeId, sessionId), catch: asFailure });
+export const killHostWindow = (
+  owner: TerminalOwner,
+  sessionId: string,
+): Effect.Effect<void, CommandFailure> =>
+  Effect.tryPromise({ try: () => killHostWindowAsync(owner, sessionId), catch: asFailure });
 
 /** A live subagent host session, as the subagent store sees it: the pane session id the page
  * renders (stable identity), the registry window id it focuses, the registry index when the
@@ -363,16 +367,16 @@ export type LiveSubagent = {
 /** The live subagent host sessions of a change, keyed by subagent id. A host that is not running
  * has none; presence is best-effort, never a request failure. Status comes from the CLI/HTTP
  * store first, then the host's own OSC parse. */
-const liveSubagentsAsync = async (changeId: string): Promise<Map<string, LiveSubagent>> => {
+const liveSubagentsAsync = async (owner: TerminalOwner): Promise<Map<string, LiveSubagent>> => {
   const map = new Map<string, LiveSubagent>();
   if (!hostRunning()) return map;
   const sessions = await (await hostClient()).list();
   // The index is the page's own: it comes from the same locked rebuild `listWindowsAsync` gives the
   // window strip, not from the raw persisted records (which a concurrent open could leave stale).
-  const windows = await listWindowsAsync(changeId);
+  const windows = await listWindowsAsync(owner);
   const indexOf = new Map(windows.map((window, index) => [window.id, index]));
   for (const session of sessions) {
-    if (!session.alive || session.metadata?.change !== changeId) continue;
+    if (!session.alive || session.metadata?.change !== ownerKey(owner)) continue;
     // A pane the user closed whose pty still lingers is not a live subagent: the window strip has
     // already dropped it (hostLive tombstones it), and this must agree with the strip.
     if (isClosedSession(session.id)) continue;
@@ -395,21 +399,23 @@ const liveSubagentsAsync = async (changeId: string): Promise<Map<string, LiveSub
   return map;
 };
 
-export const liveSubagents = (changeId: string): Effect.Effect<Map<string, LiveSubagent>, CommandFailure> =>
-  Effect.tryPromise({ try: () => liveSubagentsAsync(changeId), catch: asFailure });
+export const liveSubagents = (
+  owner: TerminalOwner,
+): Effect.Effect<Map<string, LiveSubagent>, CommandFailure> =>
+  Effect.tryPromise({ try: () => liveSubagentsAsync(owner), catch: asFailure });
 
 /** Bring the window named by id to the front, under the registry lock. A window id is stable
  * across a reorder, so a caller that knows it (an explicit open) does not have to rely on a
  * position another read computed. A missing window is a failure, not a silent no-op: the caller
  * asked for something that is not there. */
-export const selectWindowByIdAsync = (changeId: string, windowId: string): Promise<void> =>
+export const selectWindowByIdAsync = (owner: TerminalOwner, windowId: string): Promise<void> =>
   withRegistryLock(async () => {
-    const records = await listRecords(changeId);
+    const records = await listRecords(owner);
     if (!records.some((record) => record.id === windowId)) {
-      throw new Error(`no window ${windowId} in change ${changeId}`);
+      throw new Error(`no window ${windowId} in ${describeOwner(owner)}`);
     }
     save(
-      changeId,
+      ownerKey(owner),
       records.map((record) => ({
         ...record,
         active: record.id === windowId,
@@ -418,28 +424,28 @@ export const selectWindowByIdAsync = (changeId: string, windowId: string): Promi
     );
   });
 
-export const moveWindowAsync = (changeId: string, from: number, to: number): Promise<void> =>
+export const moveWindowAsync = (owner: TerminalOwner, from: number, to: number): Promise<void> =>
   withRegistryLock(async () => {
-    const records = [...(await listRecords(changeId))];
+    const records = [...(await listRecords(owner))];
     if (from < 0 || from >= records.length || to < 0 || to >= records.length || from === to) return;
     const [moved] = records.splice(from, 1);
     if (moved !== undefined) records.splice(to, 0, moved);
-    save(changeId, records);
+    save(ownerKey(owner), records);
   });
 
 /** Name a window, or clear the name back to the default. The name belongs to the window (the
  * registry's record), not to the shell backing it; a blank name is "use the default again". The
  * writer caps as the reader does, so a caller that skips the route cannot store a name the next
  * read would silently shrink. */
-export const renameWindowAsync = (changeId: string, windowId: string, title: string): Promise<void> =>
+export const renameWindowAsync = (owner: TerminalOwner, windowId: string, title: string): Promise<void> =>
   withRegistryLock(async () => {
-    const records = await listRecords(changeId);
+    const records = await listRecords(owner);
     if (!records.some((record) => record.id === windowId)) {
-      throw new Error(`no window ${windowId} in change ${changeId}`);
+      throw new Error(`no window ${windowId} in ${describeOwner(owner)}`);
     }
     const trimmed = title.trim().slice(0, WINDOW_TITLE_MAX);
     save(
-      changeId,
+      ownerKey(owner),
       records.map((record) => {
         if (record.id !== windowId) return record;
         // `undefined` is dropped by the JSON writer, so a clear leaves no dead key in the file.
@@ -451,14 +457,14 @@ export const renameWindowAsync = (changeId: string, windowId: string, title: str
 /** Split the window: a new pane in the active pane's directory, focused. `direction` is the
  * page's to compose (5b); the server records the pane and focuses it. Caller holds the lock. */
 export const splitPaneAsync = (
-  changeId: string,
+  owner: TerminalOwner,
   windowId: string,
   direction: "right" | "down",
   pane?: EnvironmentPaneProvider,
 ): Promise<string> =>
   withRegistryLock(async () => {
     void direction;
-    const records = await listRecords(changeId);
+    const records = await listRecords(owner);
     const record = records.find((entry) => entry.id === windowId);
     if (record === undefined || record.activePane === "") return "";
     const sessions = hostRunning() ? await (await hostClient()).list() : [];
@@ -466,14 +472,14 @@ export const splitPaneAsync = (
     // A split opens where the shell is now, as the manual says: the announced cwd when it has one,
     // the directory the pane was opened in otherwise. The change env is seeded from the change's
     // own directory either way.
-    const changeRoot = await dirOf(changeId);
+    const changeRoot = await dirOf(owner);
     const cwd = active?.workingDirectory ?? active?.cwd ?? changeRoot;
     const paneId = freshId();
     const resolved = pane === undefined ? {} : await pane();
     // The pane's metadata names the window, so a rebuild adopts it the moment its session exists:
     // a crash between opening it and the focus save cannot orphan it.
     await openPane(
-      changeId,
+      owner,
       windowId,
       paneId,
       cwd,
@@ -486,9 +492,9 @@ export const splitPaneAsync = (
       },
     );
     try {
-      const after = await listRecords(changeId);
+      const after = await listRecords(owner);
       save(
-        changeId,
+        ownerKey(owner),
         after.map((entry) => {
           if (entry.id !== windowId) return { ...entry, active: false };
           const panes = entry.panes.includes(paneId) ? entry.panes : [...entry.panes, paneId];
@@ -511,7 +517,7 @@ export const splitPaneAsync = (
 /** Kill a pane and drop it from its window; the window goes too when it was the last pane. The
  * caller holds the registry lock (this is the shared half of close-pane and subagent close). */
 const closePaneUnlocked = async (
-  changeId: string,
+  owner: TerminalOwner,
   windowId: string,
   paneSessionId: string,
 ): Promise<void> => {
@@ -519,36 +525,43 @@ const closePaneUnlocked = async (
   // rebuild must not re-adopt it in the meantime.
   markClosed(paneSessionId);
   if (hostRunning()) await (await hostClient()).kill(paneSessionId).catch(() => undefined);
-  const records = await listRecords(changeId);
+  const records = await listRecords(owner);
   const record = records.find((entry) => entry.id === windowId);
   if (record === undefined) return;
   const panes = record.panes.filter((pane) => pane !== paneSessionId);
   if (panes.length === 0) {
     save(
-      changeId,
+      ownerKey(owner),
       records.filter((entry) => entry.id !== windowId),
     );
     return;
   }
   const activePane = record.activePane === paneSessionId ? panes[0]! : record.activePane;
   save(
-    changeId,
+    ownerKey(owner),
     records.map((entry) => (entry.id === windowId ? { ...entry, panes, activePane } : entry)),
   );
 };
 
 /** Close one pane; the window survives if it has another. */
-export const closePaneAsync = (changeId: string, windowId: string, paneSessionId: string): Promise<void> =>
-  withRegistryLock(() => closePaneUnlocked(changeId, windowId, paneSessionId));
+export const closePaneAsync = (
+  owner: TerminalOwner,
+  windowId: string,
+  paneSessionId: string,
+): Promise<void> => withRegistryLock(() => closePaneUnlocked(owner, windowId, paneSessionId));
 
 /** Focus one pane of a window, and bring its window to the front. */
-export const focusPaneAsync = (changeId: string, windowId: string, paneSessionId: string): Promise<void> =>
+export const focusPaneAsync = (
+  owner: TerminalOwner,
+  windowId: string,
+  paneSessionId: string,
+): Promise<void> =>
   withRegistryLock(async () => {
-    const records = await listRecords(changeId);
+    const records = await listRecords(owner);
     const record = records.find((entry) => entry.id === windowId);
     if (record === undefined || !record.panes.includes(paneSessionId)) return;
     save(
-      changeId,
+      ownerKey(owner),
       records.map((entry) =>
         entry.id === windowId
           ? { ...entry, active: true, activity: false, activePane: paneSessionId }
@@ -566,16 +579,16 @@ export class NoTerminalWindowError extends Error {}
  * keystrokes into an unrelated session. A caller that names no pane gets the active window's active
  * pane, and a change with no window at all is refused: a window is created only by an explicit
  * open, and a page arriving at a terminal is not one. */
-export const activeHostPane = (changeId: string, sessionId?: string): Promise<string> =>
+export const activeHostPane = (owner: TerminalOwner, sessionId?: string): Promise<string> =>
   withRegistryLock(async () => {
-    const records = await listRecords(changeId);
+    const records = await listRecords(owner);
     if (sessionId !== undefined) {
       if (records.some((record) => record.panes.includes(sessionId))) return sessionId;
-      throw new Error(`no live pane ${sessionId} in change ${changeId}`);
+      throw new Error(`no live pane ${sessionId} in ${describeOwner(owner)}`);
     }
     const active = records.find((record) => record.active) ?? records[0];
     if (active !== undefined && active.activePane !== "") return active.activePane;
-    throw new NoTerminalWindowError("no terminal window in this change");
+    throw new NoTerminalWindowError(`no terminal window in ${describeOwner(owner)}`);
   });
 
 /** The change's active pane, opening a shell window when the change has none. Finding and opening
@@ -583,18 +596,18 @@ export const activeHostPane = (changeId: string, sessionId?: string): Promise<st
  * the first's window and takes it. This is the one entry point that opens a window nobody asked
  * for, and it is for background work that needs somewhere to deliver — never for attaching. */
 export const ensureActiveHostWindowAsync = (
-  changeId: string,
+  owner: TerminalOwner,
   dir: string,
   size: { readonly cols: number; readonly rows: number },
   pane?: EnvironmentPaneProvider,
 ): Promise<string> =>
   withRegistryLock(async () => {
-    const records = await listRecords(changeId);
+    const records = await listRecords(owner);
     const active = records.find((record) => record.active) ?? records[0];
     if (active !== undefined && active.activePane !== "") return active.activePane;
     const resolved = pane === undefined ? {} : await pane();
     return openHostWindow(
-      changeId,
+      owner,
       dir,
       [shell()],
       size,
@@ -627,90 +640,97 @@ export const writeToHostWindow = async (sessionId: string, data: string): Promis
 
 /** Kill every host session of a change and forget its registry entry — a completed or cancelled
  * change has no terminals. */
-export const stopHostTerminals = (changeId: string): Promise<void> =>
+export const stopHostTerminals = (owner: TerminalOwner): Promise<void> =>
   withRegistryLock(async () => {
     if (hostRunning()) {
       const client = await hostClient();
       for (const session of await client.list()) {
-        if (session.metadata?.change !== changeId) continue;
+        if (session.metadata?.change !== ownerKey(owner)) continue;
         markClosed(session.id);
         await client.kill(session.id).catch(() => undefined);
       }
     }
-    removeRecords(changeId);
+    removeRecords(ownerKey(owner));
   });
 
 // --- Effect wrappers for the routes --------------------------------------------------------------
 
-export const listWindows = (changeId: string): Effect.Effect<PresentedWindow[], CommandFailure> =>
-  Effect.tryPromise({ try: () => listWindowsAsync(changeId), catch: asFailure });
+export const listWindows = (owner: TerminalOwner): Effect.Effect<PresentedWindow[], CommandFailure> =>
+  Effect.tryPromise({ try: () => listWindowsAsync(owner), catch: asFailure });
 
 export const allWindows = (): Effect.Effect<Record<string, PresentedWindow[]>, CommandFailure> =>
   Effect.tryPromise({ try: () => allWindowsAsync(), catch: asFailure });
 
 export const newWindow = (
-  changeId: string,
+  owner: TerminalOwner,
   dir: string,
   pane?: EnvironmentPaneProvider,
   changeRoot?: string,
 ): Effect.Effect<string, CommandFailure> =>
   Effect.tryPromise({
-    try: async () => (await newWindowAsync(changeId, dir, undefined, pane, changeRoot)).activePane,
+    try: async () => (await newWindowAsync(owner, dir, undefined, pane, changeRoot)).activePane,
     catch: asFailure,
   });
 
 export const newWindowHere = (
-  changeId: string,
+  owner: TerminalOwner,
   dir: string,
   pane?: EnvironmentPaneProvider,
 ): Effect.Effect<string, CommandFailure> =>
   Effect.tryPromise({
-    try: async () => (await newWindowHereAsync(changeId, dir, undefined, pane)).activePane,
+    try: async () => (await newWindowHereAsync(owner, dir, undefined, pane)).activePane,
     catch: asFailure,
   });
 
 export const ensureActiveHostWindow = (
-  changeId: string,
+  owner: TerminalOwner,
   dir: string,
   size: { readonly cols: number; readonly rows: number },
   pane?: EnvironmentPaneProvider,
 ): Effect.Effect<string, CommandFailure> =>
-  Effect.tryPromise({ try: () => ensureActiveHostWindowAsync(changeId, dir, size, pane), catch: asFailure });
+  Effect.tryPromise({ try: () => ensureActiveHostWindowAsync(owner, dir, size, pane), catch: asFailure });
 
-export const selectWindowById = (changeId: string, windowId: string): Effect.Effect<void, CommandFailure> =>
-  Effect.tryPromise({ try: () => selectWindowByIdAsync(changeId, windowId), catch: asFailure });
+export const selectWindowById = (
+  owner: TerminalOwner,
+  windowId: string,
+): Effect.Effect<void, CommandFailure> =>
+  Effect.tryPromise({ try: () => selectWindowByIdAsync(owner, windowId), catch: asFailure });
 
-export const moveWindow = (changeId: string, from: number, to: number): Effect.Effect<void, CommandFailure> =>
-  Effect.tryPromise({ try: () => moveWindowAsync(changeId, from, to), catch: asFailure });
+export const moveWindow = (
+  owner: TerminalOwner,
+  from: number,
+  to: number,
+): Effect.Effect<void, CommandFailure> =>
+  Effect.tryPromise({ try: () => moveWindowAsync(owner, from, to), catch: asFailure });
 
 export const renameWindow = (
-  changeId: string,
+  owner: TerminalOwner,
   windowId: string,
   title: string,
 ): Effect.Effect<void, CommandFailure> =>
-  Effect.tryPromise({ try: () => renameWindowAsync(changeId, windowId, title), catch: asFailure });
+  Effect.tryPromise({ try: () => renameWindowAsync(owner, windowId, title), catch: asFailure });
 
 export const splitPane = (
-  changeId: string,
+  owner: TerminalOwner,
   windowId: string,
   direction: "right" | "down",
   pane?: EnvironmentPaneProvider,
 ): Effect.Effect<string, CommandFailure> =>
   Effect.tryPromise({
-    try: () => splitPaneAsync(changeId, windowId, direction, pane),
+    try: () => splitPaneAsync(owner, windowId, direction, pane),
     catch: asFailure,
   });
 
 export const closePane = (
-  changeId: string,
+  owner: TerminalOwner,
   windowId: string,
   paneSessionId: string,
 ): Effect.Effect<void, CommandFailure> =>
-  Effect.tryPromise({ try: () => closePaneAsync(changeId, windowId, paneSessionId), catch: asFailure });
+  Effect.tryPromise({ try: () => closePaneAsync(owner, windowId, paneSessionId), catch: asFailure });
 
 export const focusPane = (
-  changeId: string,
+  owner: TerminalOwner,
   windowId: string,
   paneSessionId: string,
 ): Effect.Effect<void, CommandFailure> =>
-  Effect.tryPromise({ try: () => focusPaneAsync(changeId, windowId, paneSessionId), catch: asFailure });
+  Effect.tryPromise({ try: () => focusPaneAsync(owner, windowId, paneSessionId), catch: asFailure });

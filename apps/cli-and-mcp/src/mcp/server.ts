@@ -10,7 +10,7 @@
 import { Cause, Context, Effect, Exit, Layer, PlatformError, Schedule, Sink, Stdio, Stream } from "effect";
 import { McpProtocol, McpSchema, McpServer } from "effect/ai";
 
-import { resolveChangeId } from "../change-context.ts";
+import { resolveRole } from "../change-context.ts";
 import { EXIT } from "../errors.ts";
 import {
   callTool,
@@ -122,10 +122,12 @@ export const runMcpServer = async (options: {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly cwd: string;
 }): Promise<number> => {
-  const changeId = await resolveChangeId({ env: options.env.CORVI_CHANGE_ID, cwd: options.cwd });
+  // The pane's own role: a tool call that names a change acts on that change, but which tools
+  // are offered is decided by whose pane this is.
+  const role = await resolveRole({ env: options.env, cwd: options.cwd });
   const context = { env: options.env, cwd: options.cwd };
   const registrations = Layer.effectDiscard(
-    Effect.forEach(toolDefinitions(changeId), (definition) => registerTool(definition, context), {
+    Effect.forEach(toolDefinitions(role), (definition) => registerTool(definition, context), {
       discard: true,
     }),
   );
@@ -134,7 +136,7 @@ export const runMcpServer = async (options: {
   const serverLayer = McpServer.layerStdio({
     name: "corvi",
     version: "1.0.0",
-    instructions: serverInstructions(changeId),
+    instructions: serverInstructions(role),
     protocols: PROTOCOLS,
     registrations,
   }).pipe(Layer.provide(nodeStdio()));

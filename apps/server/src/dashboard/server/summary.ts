@@ -6,6 +6,7 @@ import { listWindows } from "../../terminals/server/index.ts";
 import { includedSummaryContributors } from "../../integrations/overview.ts";
 import { capabilitiesLayer } from "../../integrations/services.ts";
 import { workspaceOf } from "../../workspace/server/index.ts";
+import { changeOwner } from "../../terminals/server/owner.ts";
 
 export type { ChangeSummary };
 
@@ -23,7 +24,7 @@ export const summaryOf = (change: Change): Effect.Effect<ChangeSummary, unknown>
   Effect.gen(function* () {
     // The core's own fact: windows stay core, and busy is a presented fact — the merge in
     // terminals/server/presenter.ts says which windows are work.
-    const windows = yield* listWindows(change.id);
+    const windows = yield* listWindows(changeOwner(change.id));
     const busy = windows.filter((w) => w.busy).length;
     const terminals: SummaryFactDto = {
       id: "terminals",

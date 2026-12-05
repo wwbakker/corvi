@@ -24,6 +24,7 @@ import {
 import type { WindowRecord } from "../../apps/server/src/terminals/server/registry.ts";
 import type { SessionInfo } from "@corvi/terminals/node/host-connection";
 import { budget, testTempDir, until, waitFor } from "../helpers.ts";
+import { changeOwner } from "../../apps/server/src/terminals/server/owner.ts";
 
 /**
  * The server-owned screen and the hub's snapshot handshake, plus the (still-unused) snapshot
@@ -210,8 +211,8 @@ const openShell = async (
   at: string,
   size: { cols: number; rows: number } = { cols: 80, rows: 24 },
 ): Promise<Awaited<ReturnType<typeof openSession>>> => {
-  await newWindowAsync(change, at, size);
-  return openSession(change, size);
+  await newWindowAsync(changeOwner(change), at, size);
+  return openSession(changeOwner(change), size);
 };
 
 const text = (frames: (string | Uint8Array)[]): string =>
@@ -358,7 +359,7 @@ test(
 
     // A second socket over the same session supersedes the first with a frame that says so, then
     // closes it. The page reads that as "take it back", not as the session ending.
-    const second = await openSession("SNAP-DETACHED", { cols: 80, rows: 24 });
+    const second = await openSession(changeOwner("SNAP-DETACHED"), { cols: 80, rows: 24 });
     const two = fakeSocket(second);
     terminalSockets.open(two);
     await waitFor(
@@ -398,7 +399,7 @@ test(
     await mkdir(changeDir, { recursive: true });
     // A kept-open command window whose pty has already exited: opening its terminal must show what
     // it printed, which now comes from the hub's screen replay of the host ring.
-    const id = await newWindowRunningAsync(change, changeDir, "echo DEAD_$(( 0 + 1 ))_MARK", {
+    const id = await newWindowRunningAsync(changeOwner(change), changeDir, "echo DEAD_$(( 0 + 1 ))_MARK", {
       keepOpen: true,
       announce: { label: "Dead", notify: true },
     });
@@ -408,7 +409,7 @@ test(
       budget(15_000),
     );
 
-    const session = await openSession(change, { cols: 80, rows: 24 }, id);
+    const session = await openSession(changeOwner(change), { cols: 80, rows: 24 }, id);
     const ws = fakeSocket(session);
     terminalSockets.open(ws);
     await waitFor(
@@ -436,7 +437,7 @@ test(
     const changeDir = join(process.env.CORVI_ROOT ?? dir, change);
     await mkdir(changeDir, { recursive: true });
     const id = await newWindowRunningAsync(
-      change,
+      changeOwner(change),
       changeDir,
       "echo RING-TAIL; head -c 320000 /dev/zero | tr '\\0' X; echo GAP-DONE",
       { keepOpen: true, announce: { label: "Gap", notify: true } },
@@ -460,7 +461,7 @@ test(
     seed.dispose();
     setSnapshot(id, incarnation, seeded.data, 0);
 
-    const session = await openSession(change, { cols: 80, rows: 24 }, id);
+    const session = await openSession(changeOwner(change), { cols: 80, rows: 24 }, id);
     const ws = fakeSocket(session);
     terminalSockets.open(ws);
     await waitFor(
@@ -572,7 +573,7 @@ test(
     const changeDir = join(process.env.CORVI_ROOT ?? dir, change);
     await mkdir(changeDir, { recursive: true });
     const id = await newWindowRunningAsync(
-      change,
+      changeOwner(change),
       changeDir,
       "echo DEEP-AT-H; head -c 320000 /dev/zero | tr '\\0' X; echo RING-END",
       { keepOpen: true, announce: { label: "Mono", notify: true } },
@@ -597,7 +598,7 @@ test(
     seed.dispose();
     setSnapshot(id, incarnation, seeded.data, emitted);
 
-    const session = await openSession(change, { cols: 80, rows: 24 }, id);
+    const session = await openSession(changeOwner(change), { cols: 80, rows: 24 }, id);
     const snapshots: { data: string; offset: number }[] = [];
     session.attach(
       () => undefined,
@@ -670,7 +671,7 @@ test(
     // more than the host ring holds. Only the screen created when the window opened can keep the
     // base once the ring has evicted it.
     const id = await newWindowRunningAsync(
-      change,
+      changeOwner(change),
       changeDir,
       "printf 'NO-PAGE-BASE-MARK\\n'; sleep 0.5; head -c 320000 /dev/zero | tr '\\0' X; echo NO-PAGE-TAIL",
       { keepOpen: true, announce: { label: "NoPage", notify: true } },
@@ -680,7 +681,7 @@ test(
       async () => (await (await hostClient()).list()).some((entry) => entry.id === id && !entry.alive),
       budget(15_000),
     );
-    const session = await openSession(change, { cols: 80, rows: 24 }, id);
+    const session = await openSession(changeOwner(change), { cols: 80, rows: 24 }, id);
     const ws = fakeSocket(session);
     terminalSockets.open(ws);
     await waitFor(

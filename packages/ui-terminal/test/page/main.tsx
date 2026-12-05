@@ -37,13 +37,12 @@ const attach = async (upload: TerminalUpload): Promise<string> => {
 
 createRoot(document.getElementById("root")!).render(
   <TerminalPane
-    changeId="pane-test"
+    owner={{ role: "change", changeId: "pane-test", attach }}
     url="/terminal/socket"
     sessionId={session}
     error={null}
     visible
     platform={platform}
-    attach={attach}
     page={page}
   />,
 );
