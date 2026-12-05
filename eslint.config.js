@@ -46,7 +46,7 @@ export default tseslint.config(
   {
     files: [
       "apps/server/src/**/*.{ts,tsx}",
-      "apps/web/src/**/*.{ts,tsx}",
+      "apps/web/**/*.{ts,tsx}",
       "apps/desktop/**/*.{ts,tsx}",
       "apps/cli-and-mcp/**/*.{ts,tsx}",
       "integrations/**/*.{ts,tsx}",
@@ -81,7 +81,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["apps/web/src/domain/**/*.{ts,tsx}"],
+    files: ["packages/ui-corvi/src/domain/**/*.{ts,tsx}"],
     languageOptions: { parser: tseslint.parser },
     rules: {
       "no-restricted-imports": pureBoundary(["**/effect/errors.ts"]),
@@ -93,7 +93,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["apps/server/src/**/model.ts", "apps/web/src/**/model.ts"],
+    files: ["apps/server/src/**/model.ts", "packages/ui-corvi/src/**/model.ts"],
     languageOptions: { parser: tseslint.parser },
     rules: {
       "no-restricted-imports": pureBoundary(),

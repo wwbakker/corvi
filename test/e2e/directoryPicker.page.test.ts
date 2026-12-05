@@ -10,7 +10,7 @@ import {
   stopTestServer,
   withPage,
 } from "../helpers.ts";
-import type { Listing } from "../../apps/web/src/app-root/api.ts";
+import type { Listing } from "../../packages/ui-corvi/src/app-root/api.ts";
 
 /**
  * The directory browser's routes and the settings picker that drives them.

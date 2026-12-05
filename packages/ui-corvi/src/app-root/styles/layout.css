@@ -1,0 +1,1028 @@
+/* The backdrop, and the hills sitting on it. Both are fixed, so the sky does not scroll with the
+   page, and behind the content, so every translucent surface has something to be translucent
+   over. The layer is a little larger than the window: the sky's own shift must never show an
+   edge. */
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  pointer-events: none;
+}
+
+body::before {
+  inset: -40px;
+  background: var(--backdrop);
+  transform: translate(var(--sky-x, 0px), var(--sky-y, 0px));
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+body::after {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 180px;
+  background: var(--hills, none);
+  clip-path: polygon(
+    0 60%,
+    10% 35%,
+    22% 52%,
+    35% 20%,
+    48% 45%,
+    60% 30%,
+    72% 50%,
+    85% 25%,
+    100% 45%,
+    100% 100%,
+    0 100%
+  );
+  opacity: 0.85;
+}
+
+/* The materials: a surface takes its translucency from `--surface` and its blur from
+   `--surface-blur`. The navigation column is its own material (`--nav`), because a theme may
+   make it a solid block. The terminal's screen is deliberately absent: its well is opaque in
+   every theme, and a full-window blur does not belong behind it. */
+.page > header,
+.wizard > header,
+.change-chrome,
+.widget,
+.change-card,
+.table,
+.browser,
+dialog,
+.local .files,
+.local .diff-pane,
+.transcripts .sessions,
+.transcripts .conversation,
+.settings .workspace-card,
+.action-docs,
+.harness-docs,
+.menu-items,
+.toast,
+.theme-choice {
+  -webkit-backdrop-filter: var(--surface-blur);
+  backdrop-filter: var(--surface-blur);
+}
+
+button,
+select {
+  font: inherit;
+  color: var(--text);
+  background: var(--raise);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled),
+select:hover {
+  background: var(--hover);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* A control never sizes itself from what it shows. What it holds — a path, a branch, a change's
+   title — is text we did not write, and it can be longer than the row, the card or the dialog the
+   control sits in: a select that took its width from its longest option would widen all three
+   until something scrolled sideways. So a control takes the width it is given, and a select
+   truncates its closed label; the open list still shows every option whole. The terminal's helper
+   textarea is left out: xterm carries every keystroke through that box and reads it back, and a
+   width clamped there loses typed input. */
+select,
+input,
+textarea:not(.xterm-helper-textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+select {
+  text-overflow: ellipsis;
+}
+
+/* The grids those controls sit in: an auto track is as wide as its widest item, which hands the
+   sizing back to the untruncated text and undoes the rule above. A track that is allowed to
+   shrink is what lets the control be narrower than its longest value. */
+.form,
+.form label,
+dialog label,
+.harness-docs-head label,
+.harness-select,
+.harness-default,
+.change-harness {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Text inputs fill their field; a checkbox is a checkbox and wants none of this. */
+input:not([type="checkbox"]):not([type="radio"]) {
+  font: inherit;
+  color: var(--text);
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+  width: 100%;
+}
+
+input[type="checkbox"] {
+  accent-color: var(--accent);
+  margin: 0;
+}
+
+a {
+  color: var(--info);
+}
+
+/* The navigation column and the page beside it, from the top of the window down. */
+.app {
+  display: flex;
+  align-items: stretch;
+  /* The window owns the height. Without a definite height a content-sized app lets taller chrome
+     or wider font metrics grow the document past the viewport — the page then scrolls as a whole
+     instead of the region that should. The sidebar and the content scroll inside this box. */
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+  /* The column is `.app-body` now: without this a long page (the plan editor fills its height)
+     refuses to shrink below its content and pushes past the viewport instead of scrolling. */
+  min-height: 0;
+  padding: 16px 24px 48px;
+  /* The document no longer scrolls: a normal page scrolls here, and a flush frame or the
+     dashboard hands that job to the region that should have it (their rules below). */
+  overflow-y: auto;
+}
+
+/* A page whose first row is the chrome — the page's header, the wizard's, or the change's two
+   rows — gives its top padding to that row. The chrome is sticky, and a sticky box's margin edge
+   is clamped to the scrollport: a negative top margin is discarded there rather than lifting the
+   row, so the padding is what has to go for the row's own top edge to be the window's, level with
+   the column's brand row. A page that opens with something else (a list still loading, a page
+   with no chrome row of its own) keeps the padding. An extension page is the one page the shell
+   wraps in a fieldset, between it and the content. */
+.content:not(.flush):has(> .page > :is(header, .change-chrome):first-child),
+.content:not(.flush):has(> .wizard > header:first-child),
+.content:not(.flush):has(> .widgets-fieldset > .page > header:first-child) {
+  padding-top: 0;
+}
+
+/* The banner and the page, sharing the space beside the navigation column: the banner is a row
+   above the content, never a column of the app's own row layout. */
+.app-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* A flush frame (the terminal's, the plan's) fills the window, so the column becomes exactly the
+   window's height: the banner is a row that takes its share, and the frame fills what is left.
+   Without a definite height here the frame's basis-0 flex has nothing to resolve against and its
+   internal scroll-past-end padding grows it past the viewport. A normal page scrolls in
+   `.content`; this rule only pins the frame's column. */
+.app-body:has(> .content.flush) {
+  height: 100dvh;
+  overflow: hidden;
+}
+
+/* The one navigation element: changes, the pages of the one you picked, its terminals. */
+.sidebar {
+  /* Width is set in the markup, because you can drag it. */
+  flex: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 12px 10px 10px;
+  font-size: 13.5px;
+  /* The column's own material: a theme may make it solid (Ultramarine), pure black (Raven), glass
+     over the sky (Dusk) or tinted by the change's colour (Spaces). */
+  background: var(--nav);
+  -webkit-backdrop-filter: var(--nav-blur);
+  backdrop-filter: var(--nav-blur);
+  /* Stays put while the page scrolls: it is where you are, not part of what you are reading. */
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  height: 100vh;
+  /* Only up and down: a long branch name or a wide entry must shorten, not push the column
+     sideways and hang a scrollbar along the bottom. */
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* The column's line: one edge from the top of the window to the bottom of it, the window's own
+   row included — the column and the page beside it are two surfaces, and the line is what says
+   where one ends. Drawn rather than a border, because the resize handle shares the edge. */
+.sidebar::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--nav-line);
+  /* The resize handle is on the same edge: the line is not something to aim at. */
+  pointer-events: none;
+}
+
+.sidebar .entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 9px;
+  color: var(--nav-text);
+  text-align: left;
+}
+
+/* An entry's glyph sits before its name and takes the column's quiet tone: the name is what you
+   read, the glyph is what you aim at. */
+.sidebar .entry .ic {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--nav-muted);
+}
+
+.sidebar .entry .ic svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.sidebar .entry.current .ic {
+  color: inherit;
+}
+
+/* How much is in the list, at its right: a number, not a badge — it is a size, not an alarm. */
+.sidebar .entry .count {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 11.5px;
+  color: var(--nav-muted);
+}
+
+.sidebar .entry:hover {
+  background: var(--nav-hover);
+}
+
+/* The row you are on is a chip: lifted by a light top edge and a hairline around it, so it reads
+   as sitting on the column rather than as a flat band of colour. */
+.sidebar .entry.current,
+.sidebar .entry.current:hover {
+  background: var(--nav-current);
+  color: var(--nav-current-text);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.18),
+    inset 0 0 0 1px rgb(255 255 255 / 0.1);
+}
+
+/* The changes, and the terminals: children of the entry above them. */
+.sidebar .entry.sub {
+  padding: 4px 9px 4px 30px;
+  font-size: 12.5px;
+  color: var(--nav-muted);
+}
+
+/* A change and its terminals: one group, with a little air between groups. */
+.sidebar .change-entry {
+  margin-bottom: 6px;
+}
+
+/* A change is one line: its name, and how the tools are doing. Its state is a short bar inside the
+   row's left edge — a colour along the whole row reads from further away than a dot, and a bar the
+   row can round into a chip is what the current row needs. */
+.sidebar .entry.change {
+  position: relative;
+  display: block;
+  padding: 6px 9px 6px 18px;
+  border-radius: 8px;
+}
+
+.sidebar .entry.change::before {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--state-colour, var(--nav-faint));
+}
+
+.sidebar .entry.change.state-implementation {
+  --state-colour: var(--warn);
+}
+
+.sidebar .entry.change.state-blocked {
+  --state-colour: var(--purple);
+}
+
+.sidebar .entry.change.state-ideation {
+  --state-colour: var(--ideation);
+}
+
+.sidebar .entry.change.state-verification {
+  --state-colour: var(--info);
+}
+
+.sidebar .entry.change.state-cancelled {
+  --state-colour: var(--nav-faint);
+}
+
+.state-completed {
+  border-left-color: var(--ok);
+}
+
+.sidebar .entry.change .top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The change's name, in the place the id used to hold: an entry says one thing now, and the branch
+   that starts with the id is its tooltip. It keeps full-strength text — it is what you pick a
+   change by — and truncates rather than widening the column, which is what the `min-width` below
+   lets a flex child do. */
+.sidebar .entry.change .subject {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--nav-text);
+}
+
+/* A change's own colour pair, beside its name: drawn only in Spaces, where the pair is the
+   change's. In the other themes `--change-mark` is `none` and the row keeps its line. */
+.sidebar .entry.change .swatch {
+  display: var(--change-mark, none);
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: linear-gradient(135deg, var(--change-a), var(--change-b));
+}
+
+/* The state icons: the shape says which thing, the colour says how it is doing. */
+.sidebar .icons {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+}
+
+.sidebar .icons svg,
+.sidebar .entry.window svg {
+  display: block;
+}
+
+.state-idle {
+  color: var(--faint);
+}
+
+/* In the column, the quiet states take the column's own faint tone: a solid nav surface may need
+   a lighter one than the page's. */
+.sidebar .state-idle,
+.sidebar .state-none {
+  color: var(--nav-faint);
+}
+
+.state-ok {
+  color: var(--ok);
+}
+
+.state-pending {
+  color: var(--warn);
+}
+
+.state-error {
+  color: var(--error);
+}
+
+.state-warn {
+  color: var(--warn);
+}
+
+.state-none {
+  color: var(--faint);
+}
+
+/* The edge is the handle: a few pixels wide, the full height, and it lights up when aimed at. */
+.sidebar .resize {
+  position: absolute;
+  top: 0;
+  /* Inside the column: sticking out past the edge is two pixels of horizontal overflow, which
+     is exactly enough for a scrollbar to appear along the bottom. */
+  right: 0;
+  width: 5px;
+  height: 100%;
+  cursor: col-resize;
+}
+
+.sidebar .resize:hover {
+  background: var(--accent);
+}
+
+/* While dragging: the pointer is the drag, not whatever it happens to be over. */
+body.resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.sidebar .entry.sub.current {
+  color: var(--nav-current-text);
+}
+
+/* Pinned to the bottom of the column: in the same place whether you have two changes or nine.
+   Settings is the gear and the update icon sits to its right — furniture you visit once in a
+   while, as icons rather than a labelled row. */
+.sidebar .bottom-row {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--nav-line);
+}
+
+.sidebar .bottom-row .icon-entry {
+  display: flex;
+  align-items: center;
+  padding: 7px;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  color: var(--nav-muted);
+  cursor: pointer;
+}
+
+/* Furniture rather than row icons: a size up from the status glyphs, so the gear reads as a
+   gear at the column's width. */
+.sidebar .bottom-row .icon-entry svg {
+  width: 16px;
+  height: 16px;
+}
+
+.sidebar .bottom-row .icon-entry:hover {
+  color: var(--nav-text);
+  background: var(--nav-hover);
+}
+
+.sidebar .bottom-row .icon-entry.current {
+  color: var(--nav-text);
+  background: var(--nav-current);
+}
+
+/* Yellow when a new version is waiting; its resting grey when there is none. */
+.sidebar .bottom-row .icon-entry.update.available {
+  color: var(--warn);
+}
+
+/* The terminal host is not the one this server would have started: the same yellow as an available
+   update, because both are "something is waiting for you to say yes". */
+.sidebar .bottom-row .icon-entry.stale {
+  color: var(--warn);
+}
+
+.sidebar .entry .label {
+  min-width: 0; /* a flex child refuses to shrink below its content without this */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Terminals is a heading, not a destination: there is nothing to look at called "the
+   terminals", only the windows underneath. */
+.sidebar .heading {
+  margin: 10px 0 2px;
+  padding: 0 10px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--nav-muted);
+}
+
+/* The Ideas heading and the way to start one, side by side: the heading's green button sits with
+   the entries it adds to, sized to the column. */
+.sidebar .ideas-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 14px 9px 5px;
+}
+
+.sidebar .ideas-row .group-label {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+/* The heading's plus: the glyph, in the button the heading has always had. */
+.sidebar .ideas-row .create {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 5px;
+  border-radius: 7px;
+}
+
+.sidebar .ideas-row .create svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+.sidebar .list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+
+/* Ideas and the active changes are two blocks of the same list, each with its own heading and its
+   own box for the leader to outline. The gap is the list's, so a group is not a gap of its own. */
+.sidebar .list-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sidebar .list .hint {
+  margin: 2px 10px 0 18px;
+  font-size: 12px;
+  color: var(--nav-muted);
+}
+
+/* Output arrived in a window you were not looking at. */
+.sidebar .bell {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warn);
+  margin-left: auto;
+}
+
+/* A change's dot carries its state, in the colours the rest of the app uses for it. */
+.sidebar .dot.state-implementation {
+  background: var(--warn);
+}
+
+.sidebar .dot.state-blocked {
+  background: var(--purple);
+}
+
+.sidebar .dot.state-ideation {
+  background: var(--ideation);
+}
+
+.sidebar .dot.state-verification {
+  background: var(--info);
+}
+
+.sidebar .dot.state-cancelled {
+  background: var(--faint);
+}
+
+.state-completed {
+  background: var(--ok);
+}
+
+/* The navigation toggle and its backdrop exist only on a narrow window: there the column becomes
+   an overlay drawer. A wide window has neither. */
+.drawer-toggle,
+.drawer-backdrop {
+  display: none;
+}
+
+/* An open drawer owns the scroll: the content behind it must not move under the pointer. */
+body.drawer-open {
+  overflow: hidden;
+}
+
+/* Too narrow for two columns: the navigation becomes an overlay drawer over the content instead
+   of a row above it. The content keeps the whole window; the toggle opens the drawer, and a
+   navigation, Escape, a resize, or the backdrop closes it. The same rule applies in the app window
+   and a browser. */
+@media (max-width: 720px) {
+  .app {
+    /* Still a row: the column leaves the flow rather than stacking above the page. */
+    flex-direction: row;
+    /* Where the chrome's first control starts to clear the toggle (and, on macOS, the traffic
+       lights the toggle sits beside). */
+    --chrome-left: calc(var(--traffic-inset) + var(--titlebar-height) + 6px);
+  }
+
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 30;
+    /* The remembered width, clamped so a wide column cannot take the whole window. */
+    max-width: 85vw;
+    height: 100dvh;
+    /* Off-screen, and out of the tab order and the accessibility tree with it: a drawer you
+       cannot see must not be a drawer a keyboard or a screen reader walks through. */
+    transform: translateX(-100%);
+    visibility: hidden;
+    border-right: 1px solid var(--line);
+    border-bottom: 0;
+  }
+
+  .sidebar.open {
+    transform: none;
+    visibility: visible;
+  }
+
+  /* The border is the drawer's one edge line; the wide column's pseudo would double it below the
+     title bar. */
+  .sidebar::after {
+    display: none;
+  }
+
+  /* A temporary surface, not a column to drag. */
+  .sidebar .resize {
+    display: none;
+  }
+
+  .drawer-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: fixed;
+    top: 0;
+    left: var(--traffic-inset);
+    z-index: 40;
+    width: var(--titlebar-height);
+    height: var(--titlebar-height);
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    color: var(--muted);
+    cursor: pointer;
+    -webkit-app-region: no-drag;
+  }
+
+  .drawer-toggle:hover,
+  .drawer-toggle.open {
+    color: var(--text);
+    background: var(--hover);
+  }
+
+  .drawer-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    background: rgba(0, 0, 0, 0.4);
+  }
+}
+
+/* What the page is about, beside what you can do to it. It has to be allowed to shrink below its
+   content, because the change's name truncates rather than wrapping the title bar taller, and its
+   contents are centred: the row is taller than they are, and on the terminal page — whose row
+   stretches its tabs to fill it — this is what keeps the name in the middle of it rather than at
+   its top. */
+.page header h2,
+.wizard header h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  min-width: 0;
+  font-size: 20px;
+}
+
+/* The field the change's name is typed into: the menu's "Rename change" opens it in the row that
+   carries the change's controls, because the window's own row says nothing about the change
+   (docs/manual/interface.md). */
+.change-bar input.subject {
+  min-width: 220px;
+  max-width: 100%;
+}
+
+/* The page's first row is also the window's title bar in the app (packages/ui-corvi/src/domain/chrome.ts): one height
+   everywhere, so it lines up with the column beside it and no row of tabs can make it taller than
+   its neighbours. The panel colour is what says chrome rather than content, and it stays put while
+   the page scrolls under it — as the change's own row does, just below. */
+.page header,
+.wizard header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: var(--titlebar-height);
+  margin-bottom: 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+/* A page header's own switch ("Show built-ins"): the box beside its words, in the row's height. */
+.page header label.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+
+/* The page header's refresh control: a small square beside the title, no taller than the heading,
+   so the row keeps its height. It reads what the page shows again, and its tooltip says how old
+   that is. */
+.page header .refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--muted);
+  background: none;
+  border: 1px solid transparent;
+}
+
+.page header .refresh:hover:not([aria-disabled="true"]) {
+  background: none;
+  border-color: var(--line);
+  color: var(--text);
+}
+
+/* Reading. `aria-disabled` rather than `disabled`, so the tooltip and the focus stay: the spin is
+   the feedback, and it keeps its colour for that. A click meanwhile does nothing — and a control
+   that ignores clicks must not light up either, so the global button hover does not apply here. */
+.page header .refresh[aria-disabled="true"] {
+  cursor: default;
+  color: var(--text);
+  background: none;
+  border-color: transparent;
+}
+
+@keyframes refresh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Only while a read is in flight, and only for somebody who has not asked for less motion. At the
+   ten-second cadence that is a fraction of the time, so the arrow says "reading now" rather than
+   turning into a permanent spinner. */
+@media (prefers-reduced-motion: no-preference) {
+  .page header .refresh.refreshing svg {
+    animation: refresh-spin 900ms linear infinite;
+  }
+}
+
+/* A header stays put only when it is the page's own first row (`.page > header`) or the wizard's
+   own (`.wizard header`). On a change's page the window's row and the change's own row are wrapped
+   in `.change-chrome`, and the wrapper is what sticks, so the change-bar itself is ordinary flow. */
+.page > header,
+.wizard header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+/* Edge to edge, because it is the window's chrome: the content's own padding comes back on the row,
+   so it reaches the sides of the window — a drag area that stops 24px short is a drag area you
+   miss. Only the sides: the row's top edge is the window's, so it takes no negative top margin (the
+   scrollport's clamp would drop it anyway); the padding the row sits in is what goes instead, in
+   the rule under `.content`. The terminal page is already flush: it has no padding to give back. */
+.content:not(.flush) .page > header,
+.content:not(.flush) .wizard > header {
+  margin: 0 -24px 16px;
+  padding-inline: 24px;
+}
+
+/* The change's two chrome rows are one sticky block, so there is no second offset to keep in sync
+   when the window's row grows. The wrapper bleeds to the window's sides and carries the space below
+   the block, and each row keeps its own padding. In the flush frame there is no page padding to give
+   back, so the wrapper is already at the window's edge. (The terminal page dresses its own row
+   further down.) */
+.change-chrome {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  /* The two rows are one surface: the material is painted here rather than on each row, because
+     two backdrop filters meeting at the rows' edge show the seam where the blur is recomputed. */
+  background: var(--surface);
+}
+
+.content:not(.flush) .page > .change-chrome {
+  margin: 0 -24px 16px;
+}
+
+/* The change's title row: the name, id and branch on the left; the state and the actions on the
+   right. It is the window's title bar in the app (packages/ui-corvi/src/domain/chrome.ts), so it is exactly
+   one row tall: a long name truncates rather than making the bar taller than the column's band.
+   It carries no line of its own: the title row and the tab row are one block, and the line under
+   the tabs is what separates the chrome from the page. */
+.change-chrome > header.change-bar {
+  height: var(--titlebar-height);
+  margin: 0;
+  padding-inline: 20px;
+  gap: 12px;
+  /* The page-header rule would give this row the material and the line under it; here the block
+     above carries both, so the two rows are one surface with one line, under the tabs. */
+  background: transparent;
+  border-bottom: 0;
+  /* The row's own layer, above the tab row under it: the actions menu opens from here and hangs
+     over that row, and both rows are materials (a backdrop filter makes a stacking context), so
+     the order has to be stated rather than left to the DOM. */
+  position: relative;
+  z-index: 3;
+}
+
+/* The row's two triggers — the state and the actions — are one control in two colours: one height,
+   one padding, one radius, one chevron. The state's colour is the change's state; the actions
+   menu keeps the quiet face. A state that is not yours to pick is a chip of the same size. */
+.change-bar .menu > button,
+.change-bar .state-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+/* The actions menu and the state chip share the neutral face: the state is the one thing that
+   carries a colour in this row. */
+.change-bar .menu > button,
+.change-bar .state-chip {
+  background: var(--raise);
+  color: var(--text);
+}
+
+/* The state menu's button takes the state's colour, as the chip does: text, a wash of it, and a
+   border between the two. */
+.change-bar .menu > button.state-implementation,
+.change-bar .state-chip.state-implementation {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+}
+
+.change-bar .menu > button.state-verification,
+.change-bar .state-chip.state-verification {
+  color: var(--info);
+  border-color: color-mix(in srgb, var(--info) 45%, transparent);
+  background: color-mix(in srgb, var(--info) 12%, transparent);
+}
+
+.change-bar .menu > button.state-blocked,
+.change-bar .state-chip.state-blocked {
+  color: var(--purple);
+  border-color: color-mix(in srgb, var(--purple) 45%, transparent);
+  background: color-mix(in srgb, var(--purple) 12%, transparent);
+}
+
+.change-bar .menu > button.state-ideation,
+.change-bar .state-chip.state-ideation {
+  color: var(--ideation);
+  border-color: color-mix(in srgb, var(--ideation) 45%, transparent);
+  background: color-mix(in srgb, var(--ideation) 12%, transparent);
+}
+
+.change-bar .menu > button.state-cancelled,
+.change-bar .state-chip.state-cancelled {
+  color: var(--faint);
+  border-color: color-mix(in srgb, var(--faint) 45%, transparent);
+  background: color-mix(in srgb, var(--faint) 12%, transparent);
+}
+
+.change-bar .menu > button .caret {
+  display: flex;
+  margin-left: 2px;
+  opacity: 0.7;
+}
+
+.change-bar .caret svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+
+/* What the change is: its name first, then the id and the branch that identify it. All three
+   give way to the controls rather than pushing them out of the row. */
+.change-title {
+  /* The row's free space is the title's, so its two fields can trade width between them: the
+     branch gives way first, and the name keeps its width until the branch has none left. */
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.change-name {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.change-id {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* The branch is an identifier: monospace, and the first field to shorten when the row is narrow.
+   Its basis is zero and it grows into the title's leftover, so it shrinks to nothing before the
+   name has to; its own text is what takes the ellipsis (a flex box cannot ellipsize its anonymous
+   text item). */
+.change-branch {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 0;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.change-branch svg {
+  flex: none;
+}
+
+.change-branch-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* In the app window the title row is chrome as well as a page header: dragging it moves the window.
+   Everything you can click in it stays a control — the name's field, the state select, the actions
+   menu — and the workspace switcher is the column's own version of the same. The tab row under it
+   is not part of the drag region at all. A browser has neither the drag nor lights to lay out
+   around. */
+.hosted .page > header,
+.hosted .page > .change-chrome > header,
+.hosted .wizard > header,
+.hosted .sidebar > .band {
+  -webkit-app-region: drag;
+}
+
+.hosted .page > header button,
+.hosted .page > header select,
+.hosted .page > header input,
+.hosted .page > header a,
+.hosted .page > .change-chrome > header button,
+.hosted .page > .change-chrome > header select,
+.hosted .page > .change-chrome > header input,
+.hosted .page > .change-chrome > header a,
+.hosted .wizard > header button,
+.hosted .wizard > header select,
+.hosted .wizard > header input {
+  -webkit-app-region: no-drag;
+}
+
+/* The chrome the strip's own popups add: a menu item is a button and escapes the drag area through
+   the header's rule already, but the menu's padding and the dialog's own surface would still drag
+   the window. */
+.hosted .window-menu,
+.hosted dialog.window-rename {
+  -webkit-app-region: no-drag;
+}
+
+.page h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.page header span {
+  color: var(--muted);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.hint {
+  color: var(--muted);
+  margin-top: 0;
+}

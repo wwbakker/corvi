@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { includedIntegrations } from "../../apps/server/src/integrations/included.ts";
-import { changeNav } from "../../apps/web/src/change-page/client/changeTabs.ts";
-import { viewOf, type View } from "../../apps/web/src/app-root/navigation.ts";
+import { changeNav } from "../../packages/ui-corvi/src/change-page/client/changeTabs.ts";
+import { viewOf, type View } from "../../packages/ui-corvi/src/app-root/navigation.ts";
 import {
   SURFACES,
   changeRoute,
@@ -28,7 +28,7 @@ const PAGES = includedIntegrations.flatMap((integration) =>
 /** A view as a comparable key: the name plus what identifies it. */
 const keyOf = (view: View): string => JSON.stringify(view);
 
-/** The app's top-level views, from the `View` union in `apps/web/src/app-root/navigation.ts`,
+/** The app's top-level views, from the `View` union in `packages/ui-corvi/src/app-root/navigation.ts`,
  * with the route each one is reached by. `/api/pages` lists extension pages only, so a core view
  * added to that union is invisible to the runtime coverage check; this list is where it is seen.
  */

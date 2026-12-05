@@ -1,8 +1,9 @@
 /**
  * The page's bundle, built ahead of time with esbuild.
  *
- * The browser application lives in `apps/web/src`; this is the one place that knows how it is
- * put together: the entry and styles are bundled, the HTML's two local references are rewritten,
+ * The browser application is the Corvi UI (`packages/ui-corvi`) with the terminal
+ * (`packages/ui-terminal`) in its slot, composed by `apps/web/src/main.tsx`; this is the one place
+ * that knows how it is put together: the entry and styles are bundled, the HTML's two local references are rewritten,
  * and the icons, manifest and fonts are copied beside them. The server only serves the result
  * (`apps/server/src/app-root/pages.ts`), so a production instance never runs a bundler and a
  * missing bundle is a build problem, not a page problem.
@@ -16,8 +17,11 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fontsDir, SYMBOLS_FONT_FILE } from "./fonts.ts";
 
-/** Where the browser sources live: `apps/web/src/app-root`. */
-const sourceDir = fileURLToPath(new URL("../app-root", import.meta.url));
+/** The page's entry and stylesheet: `apps/web/src`. */
+const sourceDir = fileURLToPath(new URL("..", import.meta.url));
+
+/** The page's HTML, manifest and icons: `apps/web/src/page`. */
+const pageDir = join(sourceDir, "page");
 
 /** Where a build goes when no output directory is named: `apps/web/dist`. */
 export const defaultOutDir = fileURLToPath(new URL("../../dist", import.meta.url));
@@ -52,14 +56,14 @@ async function bundle(entrypoint: string, outfile: string): Promise<void> {
 export async function buildWeb(options: { outDir?: string } = {}): Promise<string> {
   const outDir = resolve(options.outDir ?? defaultOutDir);
   await mkdir(outDir, { recursive: true });
-  await bundle(join(sourceDir, "app.tsx"), join(outDir, "app.js"));
+  await bundle(join(sourceDir, "main.tsx"), join(outDir, "app.js"));
   await bundle(join(sourceDir, "styles.css"), join(outDir, "styles.css"));
-  const html = (await readFile(join(sourceDir, "index.html"), "utf8"))
-    .replace("./app.tsx", "./app.js")
+  const html = (await readFile(join(pageDir, "index.html"), "utf8"))
+    .replace("./main.tsx", "./app.js")
     .replaceAll("./icons/", "/icons/");
   await writeFile(join(outDir, "index.html"), html);
-  await cp(join(sourceDir, "manifest.webmanifest"), join(outDir, "manifest.webmanifest"));
-  await cp(join(sourceDir, "icons"), join(outDir, "icons"), { recursive: true });
+  await cp(join(pageDir, "manifest.webmanifest"), join(outDir, "manifest.webmanifest"));
+  await cp(join(pageDir, "icons"), join(outDir, "icons"), { recursive: true });
   await copyFonts(outDir);
   return outDir;
 }

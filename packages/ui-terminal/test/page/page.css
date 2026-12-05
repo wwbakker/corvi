@@ -1,6 +1,6 @@
 /* The test page's own sheet: the tokens the pane reads and the overlays' placement, enough for a
    person's gestures to land where they would in the app. The app's look is its own stylesheet's
-   (apps/web/src/app-root/styles/editor-terminals.css). */
+   (packages/ui-corvi/src/app-root/styles/editor-terminals.css). */
 @import "../../src/xterm.css";
 
 :root {

@@ -45,9 +45,11 @@ the browser end-to-end files in `test/e2e/`, the terminal group in `test/e2e/ter
 fixtures (`test/helpers.ts`, `test/fakeRemote.ts`, `test/fixtures/`) stay at the top of `test/`.
 A UI package (`packages/ui-*`) tests its components in the browser on a test page of its own,
 without the Corvi server: `packages/ui-terminal/test/page/` bundles the pane with `Bun.build` and
-serves it from a small Node server that drives the real terminal host and socket bridge. Those
-tests run when the package or what it depends on changes; what needs the whole app (windows,
-tabs, the dashboard, server restarts) stays in `test/e2e/terminal/`. The browser launch and
+serves it from a small Node server that drives the real terminal host and socket bridge;
+`packages/ui-corvi/test/page/` bundles the Corvi UI with a stub in its terminal slot and serves it
+from an in-process `Bun.serve` that fakes the API it reads. Those tests run when the package or what it depends on changes; what needs the whole app (windows,
+tabs, the dashboard, server restarts) stays in `test/e2e/terminal/`, and the page tests that drive
+the app against the real server stay in `test/e2e/` as the integration set. The browser launch and
 failure-evidence helpers they share with the root suite are `@corvi/test-support/browser`.
 Whether a file runs as a browser file is still decided by what it imports (Playwright, or a launch
 helper from `test/helpers.ts` or `@corvi/test-support/browser`), not where it sits. A named group

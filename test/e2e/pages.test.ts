@@ -2189,7 +2189,7 @@ test.skipIf(!usable)(
 test.skipIf(!usable)(
   "in the app window the row is also the window's chrome",
   async () => {
-    // The host bridge is what says the page is inside the app window (apps/web/src/domain/host.ts), and only
+    // The host bridge is what says the page is inside the app window (packages/ui-corvi/src/domain/host.ts), and only
     // then is the first row chrome as well: what you drag the window by, and clear of the traffic
     // lights the main process placed in it (docs/manual/interface.md). Injected rather than
     // driven through Electron, because the page's half of the contract is what is being checked — the
@@ -2339,7 +2339,7 @@ test.skipIf(!usable)(
   "a new idea opens on its plan, with the title the first thing to type",
   async () => {
     // Starting an idea should cost no click: the wizard opens with the keyboard in the plan, on
-    // the heading that names the change (apps/web/src/wizard/Wizard.tsx). The shipped template is
+    // the heading that names the change (packages/ui-corvi/src/wizard/Wizard.tsx). The shipped template is
     // a lone `# ` — a heading with no title — so what is typed next is the title.
     await withPage(
       browser,
@@ -2382,7 +2382,7 @@ test.skipIf(!usable)(
   "a half-filled idea is still there after leaving the wizard",
   async () => {
     // The promise this change is about: leaving /new loses nothing. The form lives in the App
-    // (apps/web/src/wizard/draft.ts), and the column's row under Ideas is the way back to it.
+    // (packages/ui-corvi/src/wizard/draft.ts), and the column's row under Ideas is the way back to it.
     await withPage(
       browser,
       async (page) => {
@@ -2666,7 +2666,7 @@ test.skipIf(!usable)(
   "a change opens on its plan, and comes back on the view you left",
   async () => {
     // The memory is the page's own: remembered while it lives, and a fresh page — or a restart of
-    // the app — opens the plan again (apps/web/src/app-root/remember.ts). `other`, whose name no
+    // the app — opens the plan again (packages/ui-corvi/src/app-root/remember.ts). `other`, whose name no
     // earlier test has rewritten, is the one the card can be found by.
     await withPage(browser, async (page) => {
       await page.goto(url, { waitUntil: "domcontentloaded" });
@@ -2701,7 +2701,7 @@ test.skipIf(!usable)(
   "the plan is where you left it: its scroll comes back",
   async () => {
     // In memory only: a fresh page — or a restart of the app — opens the document at the top
-    // again (apps/web/src/app-root/remember.ts).
+    // again (packages/ui-corvi/src/app-root/remember.ts).
     const long = Array.from({ length: 120 }, (_, i) => `paragraph ${i + 1}`).join("\n\n");
     const wrote = await fetch(`${url}/api/changes/${other}/plan`, {
       method: "PUT",

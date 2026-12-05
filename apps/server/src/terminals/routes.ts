@@ -119,7 +119,7 @@ export const terminalsRoutes = guard({
       // missing terminal above. The page asks for a socket URL only when a window exists, so a
       // race — the last window going as the pane mounts — is the one way here.
       if (e instanceof NoTerminalWindowError) return json({ error: e.message }, 404);
-      // The client reads `{ error }` (apps/web/src/app-root/api.ts); this is the one failure that never
+      // The client reads `{ error }` (packages/ui-corvi/src/app-root/api.ts); this is the one failure that never
       // becomes a typed taxonomy error, so it is shaped here.
       return json({ error: e instanceof Error ? e.message : String(e) }, 500);
     }

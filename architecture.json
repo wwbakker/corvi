@@ -114,7 +114,7 @@
         "@xterm/addon-webgl"
       ]
     },
-    "@corvi/web": {
+    "@corvi/ui-corvi": {
       "dependsOn": [
         "@corvi/client",
         "@corvi/contracts",
@@ -123,9 +123,12 @@
         "@corvi/actions",
         "@corvi/change-workflow",
         "@corvi/agents",
-        "@corvi/markdown",
-        "@corvi/ui-terminal"
-      ]
+        "@corvi/markdown"
+      ],
+      "browser": true
+    },
+    "@corvi/web": {
+      "dependsOn": ["@corvi/ui-corvi", "@corvi/ui-terminal"]
     },
     "@corvi/desktop": {
       "dependsOn": ["@corvi/web", "@corvi/contracts", "@corvi/configuration"],

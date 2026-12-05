@@ -152,14 +152,16 @@ The pane has a test page of its own (`packages/ui-terminal/test/page/`): a Node 
 real host and session bridge, without the Corvi server, and `test/pane.test.ts` drives the pane
 there in a browser.
 
-## The page — `apps/web/src/terminals/client/`
+## The page — `packages/ui-corvi/src/terminals/client/`
 
 - `WindowTabs.tsx` — the tab strip; `NewTerminalDialog.tsx` / `SelectTerminalDialog.tsx` — opening
   and choosing a window; `hostRestart.ts` / `HostRestartDialog.tsx` — a host from an older build.
 
-App state lives in `apps/web/src/app-root/state.ts` (`useWindows`, `useTerminal`); `ChangeView.tsx`
-mounts the pane with the active window's focused pane id, the change's attachment upload and
-`app-root/terminalPage.ts` (the app's mono font stack, icon font and cookie preferences).
+App state lives in `packages/ui-corvi/src/app-root/state.ts` (`useWindows`, `useTerminal`); `ChangeView.tsx`
+mounts the pane through the terminal slot (`packages/ui-corvi/src/terminalSlot.ts`), with the active
+window's focused pane id, the change's attachment upload and `app-root/terminalPage.ts` (the app's
+mono font stack, icon font and cookie preferences). `apps/web/src/main.tsx` fills the slot with
+`ui-terminal`'s `TerminalPane` and `CheatSheet`, and keeps the kitty image shelf around the app.
 
 ## Agent status
 

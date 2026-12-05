@@ -193,7 +193,7 @@ const serve = async (page: Page): Promise<void> => {
     },
   );
   // The bridge's whole contract, restart included, with the restart counted where the test can
-  // read it (the pattern apps/web/src/domain/host.ts documents).
+  // read it (the pattern packages/ui-corvi/src/domain/host.ts documents).
   await page.addInitScript(() => {
     const win = window as unknown as { corviHost?: unknown; restarts: number };
     win.restarts = 0;

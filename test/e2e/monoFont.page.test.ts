@@ -31,7 +31,7 @@ const SYMBOLS = "Symbols Nerd Font Mono";
 /** pi's footer icon (U+EC19), the powerline branch, and two Font Awesome icons. */
 const ICONS = "\uEC19 \uE0A0 \uF113 \uF07B";
 
-/** The cookie the page keeps the choice in (`apps/web/src/app-root/monoFont.ts`). */
+/** The cookie the page keeps the choice in (`packages/ui-corvi/src/app-root/monoFont.ts`). */
 const FONT_COOKIE = "corvi:mono-font";
 
 type TerminalHost = { corviTerminal?: { options: { fontFamily?: string } } };

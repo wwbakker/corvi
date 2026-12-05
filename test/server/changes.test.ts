@@ -691,7 +691,7 @@ test("a repository whose removal fails is reported, and the rest of the edit sti
 
 test("a change may be blocked, which is active but not workable", async () => {
   const { CHANGE_STATES, isFinished } = await import("@corvi/changes/record");
-  const { stateClass } = await import("../../apps/web/src/app-root/stateClass.ts");
+  const { stateClass } = await import("../../packages/ui-corvi/src/app-root/stateClass.ts");
   // The lifecycle, which the select offers in this order and the lists sort by; the overview
   // and the navigation column group `Ideation` into its own block rather than interleaving it.
   expect(CHANGE_STATES).toEqual([
@@ -723,7 +723,8 @@ test("the icons take the worst of what the repositories say", async () => {
   expect(worst(["none"])).toBe("none");
 });
 test("a change belongs to the context it was made in, and older ones to the first", async () => {
-  const { inWorkspace, workspaceOf, ALL } = await import("../../apps/web/src/workspace/client/workspaces.ts");
+  const { inWorkspace, workspaceOf, ALL } =
+    await import("../../packages/ui-corvi/src/workspace/client/workspaces.ts");
   const workspaces = [
     { id: "client", name: "Acme" },
     { id: "personal", name: "Personal" },

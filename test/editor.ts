@@ -1,7 +1,7 @@
 import type { Locator } from "playwright";
 
 /**
- * Driving the Markdown source editor (`apps/web/src/editor/client/MarkdownEditor.tsx`) through a
+ * Driving the Markdown source editor (`packages/ui-corvi/src/editor/client/MarkdownEditor.tsx`) through a
  * page: what it shows and how a person types into it. CodeMirror renders the visible lines and
  * re-measures after layout, so a read waits for the rendered text to settle — a test asserts
  * what a person would see, characters and all.

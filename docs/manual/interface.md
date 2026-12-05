@@ -163,7 +163,7 @@ The choice is per device rather than part of `config.json`: it is kept in a brow
 applies to this browser on this machine and survives a restart. Picking a theme applies it at once;
 another tab that is already open keeps the theme it loaded with until it is reloaded.
 
-A theme is a set of the design tokens in `apps/web/src/app-root/styles.css`, and that file is the
+A theme is a set of the design tokens in `packages/ui-corvi/src/app-root/styles.css`, and that file is the
 only place a colour is written down. All five themes are dark (`color-scheme: dark`). A terminal's
 well stays opaque in every theme, and the menus and find bar that float over it are opaque too, so
 no backdrop blur runs behind a terminal. In Dusk the sky moves with the pointer, by at most 12 by 8
