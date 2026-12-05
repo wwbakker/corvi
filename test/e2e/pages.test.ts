@@ -16,7 +16,7 @@ import {
   waitFor,
   withPage,
 } from "../helpers.ts";
-import { editorText, fillEditor } from "../editor.ts";
+import { editorText, fillEditor } from "../../packages/ui-corvi/test/page/editor.ts";
 import { TITLE_BAR_HEIGHT, TRAFFIC_LIGHTS } from "@corvi/web/chrome";
 
 /**

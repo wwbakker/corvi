@@ -12,7 +12,7 @@ import {
   VIEWPORT,
   withPage,
 } from "../helpers.ts";
-import { editorText, fillEditor } from "../editor.ts";
+import { editorText, fillEditor } from "../../packages/ui-corvi/test/page/editor.ts";
 
 /**
  * The Actions page's editor, through the page: an action file is edited in the frame the plan's

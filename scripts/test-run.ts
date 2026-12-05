@@ -82,9 +82,15 @@ const PLAYWRIGHT_IMPORT =
   /^[ \t]*import[ \t]+\{[^}]*(chromium|webkit|firefox)[^}]*\}[ \t]*from[ \t]*"playwright"/;
 const LAUNCH_HELPER_IMPORT =
   /^[ \t]*import[ \t]+\{[^}]*\b(openBrowser|launchBrowser|browserAvailable)\b[^}]*\}[ \t]*from[ \t]*"(?:(?:\.\.?\/)+helpers\.ts|@corvi\/test-support\/browser)";/m;
+/** A UI package's page tests set up through their package's page harness (`test/page/harness.ts`),
+ * which launches the browser for them. */
+const PAGE_HARNESS_IMPORT =
+  /^[ \t]*import[ \t]+\{[^}]*\busePageHarness\b[^}]*\}[ \t]*from[ \t]*"(?:\.\.?\/)+page\/harness\.ts";/m;
 
 export const importsBrowserAtRuntime = (source: string): boolean =>
-  source.split("\n").some((line) => PLAYWRIGHT_IMPORT.test(line)) || LAUNCH_HELPER_IMPORT.test(source);
+  source.split("\n").some((line) => PLAYWRIGHT_IMPORT.test(line)) ||
+  LAUNCH_HELPER_IMPORT.test(source) ||
+  PAGE_HARNESS_IMPORT.test(source);
 
 /** The terminal group is a directory, not a claim about what the test drives: the browser files
  * under `test/e2e/terminal/` and the terminal pane's own (`packages/ui-terminal/test/`), which

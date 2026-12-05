@@ -1,12 +1,7 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import type { Browser, Page } from "playwright";
-import { browserAvailable, closePages, launchBrowser, watchPage } from "@corvi/test-support/browser";
-import { testTempDir } from "@corvi/test-support/temp";
+import { expect, test } from "bun:test";
 import { budget } from "@corvi/test-support/wait";
-import { CHANGE, TERMINAL_URL, WINDOW, startFakeCorvi, type FakeCorvi } from "./page/server.ts";
+import { usePageHarness } from "./page/harness.ts";
+import { CHANGE, TERMINAL_URL, WINDOW } from "./page/server.ts";
 
 /**
  * The Corvi UI through a real browser, on its own test page: the whole UI with a stub in its
@@ -18,54 +13,7 @@ import { CHANGE, TERMINAL_URL, WINDOW, startFakeCorvi, type FakeCorvi } from "./
  * Skipped where the browser is missing.
  */
 
-const usable = await browserAvailable();
-let browser: Browser | undefined;
-let tmp: string | undefined;
-let fake: FakeCorvi;
-
-/** Build the test page: the UI with its stub terminal, and the UI's stylesheet. */
-const buildPage = async (out: string): Promise<void> => {
-  for (const [entry, naming] of [
-    [fileURLToPath(new URL("./page/main.tsx", import.meta.url)), "page.js"],
-    [fileURLToPath(new URL("../src/app-root/styles.css", import.meta.url)), "page.css"],
-  ] as const) {
-    const built = await Bun.build({
-      entrypoints: [entry],
-      outdir: out,
-      target: "browser",
-      naming,
-      // The stylesheet's fonts are the app's files to serve; the page renders without them.
-      external: ["/fonts/*"],
-    });
-    if (!built.success) throw new AggregateError(built.logs, `the test page did not build (${entry})`);
-  }
-};
-
-beforeAll(async () => {
-  if (!usable) return;
-  tmp = await testTempDir("ui-corvi-page");
-  const bundle = join(tmp, "page");
-  await buildPage(bundle);
-  fake = startFakeCorvi(bundle);
-  browser = await launchBrowser();
-}, budget(120_000));
-
-afterEach(async () => {
-  await closePages(browser, "ui-corvi");
-});
-
-afterAll(async () => {
-  if (!usable) return;
-  await browser?.close();
-  await fake?.stop();
-  if (tmp !== undefined) await rm(tmp, { recursive: true, force: true });
-}, budget(60_000));
-
-const open = async (path: string): Promise<Page> => {
-  const page = watchPage(await browser!.newPage({ viewport: { width: 1280, height: 900 } }));
-  await page.goto(`${fake.url}${path}`, { waitUntil: "domcontentloaded" });
-  return page;
-};
+const { usable, open } = await usePageHarness("ui-corvi-page");
 
 test.skipIf(!usable)(
   "the home page lists the change the server has",

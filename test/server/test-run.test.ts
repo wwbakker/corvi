@@ -96,6 +96,9 @@ test("classification is the line-oriented Playwright import or a shared launch h
   // A group directory's files import the helpers from one level up.
   expect(importsBrowserAtRuntime('import { openBrowser } from "../helpers.ts";')).toBe(true);
   expect(importsBrowserAtRuntime('import { runEffect } from "../helpers.ts";')).toBe(false);
+  // A UI package's page tests launch through the package's page harness.
+  expect(importsBrowserAtRuntime('import { usePageHarness } from "./page/harness.ts";')).toBe(true);
+  expect(importsBrowserAtRuntime('import { startFakeCorvi } from "./page/server.ts";')).toBe(false);
   expect(isTerminalGroup("test/e2e/terminal/terminal.test.ts")).toBe(true);
   expect(isTerminalGroup("test/e2e/terminal/terminalAcceptance.test.ts")).toBe(true);
   expect(isTerminalGroup("test/e2e/pages.test.ts")).toBe(false);

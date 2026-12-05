@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type Browser, type Page } from "playwright";
+import { type Browser } from "playwright";
 import { instanceRecords } from "../../apps/cli-and-mcp/src/discovery.ts";
 import { DEVICE_COOKIE } from "../../apps/server/src/devices/server/index.ts";
 import {
@@ -14,17 +14,16 @@ import {
   startTestServer,
   stopTestServer,
   VIEWPORT,
-  watchPage,
   withPage,
 } from "../helpers.ts";
 
 /**
- * Pairing and device management through the page.
- *
- * The server runs with remote access on, so there are two origins: the local, tokenless one that
- * renders the app as always, and the external one that refuses an unauthenticated browser. The
- * pairing screen and the host's Devices section are driven here; the API shapes and rate limit
- * are pinned in test/server/externalListener.test.ts.
+ * Pairing over the real listeners. The server runs with remote access on, so there are two
+ * origins: the local, tokenless one that renders the app as always, and the external one that
+ * refuses an unauthenticated browser until a code minted on the host is redeemed and the HttpOnly
+ * cookie it sets is carried. The pairing screen and the Devices section themselves are the UI's
+ * page test (`packages/ui-corvi/test/pairing.page.test.ts`); the API shapes and rate limit are
+ * pinned in test/server/externalListener.test.ts.
  */
 let browser: Browser;
 const usable = await openBrowser((opened) => {
@@ -35,12 +34,6 @@ let tmp: string;
 let url: string;
 let remoteUrl: string;
 let server: ReturnType<typeof Bun.spawn>;
-
-/** A page in a fresh context, with no device cookie: the remote origin treats it as unpaired. */
-const unpairedPage = async (): Promise<Page> => {
-  const context = await browser.newContext({ viewport: VIEWPORT });
-  return watchPage(await context.newPage());
-};
 
 const freePort = async (): Promise<number> => {
   const probe = createServer();
@@ -152,56 +145,6 @@ test.skipIf(!usable)(
   60_000,
 );
 
-test.skipIf(!usable)(
-  "the pairing screen shows the expired and rate-limit refusals",
-  async () => {
-    const page = await unpairedPage();
-    await page.route("**/api/devices/pair", (route) =>
-      route.fulfill({
-        status: 400,
-        contentType: "application/json",
-        body: JSON.stringify({ error: "that pairing code has expired" }),
-      }),
-    );
-    await page.goto(remoteUrl, { waitUntil: "domcontentloaded" });
-    await page.getByRole("heading", { name: "Pair this device" }).waitFor();
-    await page.getByLabel("Pairing code").fill("0000000000000000");
-    await page.getByRole("button", { name: "Pair" }).click();
-    await page.locator(".error-banner", { hasText: "expired" }).waitFor();
-
-    // The 429 path reads the limiter's message, not a bare status.
-    await page.unroute("**/api/devices/pair");
-    await page.route("**/api/devices/pair", (route) =>
-      route.fulfill({
-        status: 429,
-        contentType: "application/json",
-        body: JSON.stringify({ error: "too many pairing attempts; try again later" }),
-      }),
-    );
-    await page.getByRole("button", { name: "Pair" }).click();
-    await page.locator(".error-banner", { hasText: "too many" }).waitFor();
-    await page.context().close();
-  },
-  60_000,
-);
-
-test.skipIf(!usable)("a non-401 session failure leaves the app rendering", async () => {
-  await withPage(browser, async (page) => {
-    await page.route("**/api/devices/session", (route) =>
-      route.fulfill({
-        status: 500,
-        contentType: "application/json",
-        body: JSON.stringify({ error: "boom" }),
-      }),
-    );
-    await page.goto(url, { waitUntil: "domcontentloaded" });
-    // A 5xx is the pages' own to show; the app is not replaced by the pairing or error screen.
-    await page.locator(".sidebar").waitFor();
-    expect(await page.getByRole("heading", { name: "Pair this device" }).count()).toBe(0);
-    expect(await page.getByRole("button", { name: "Retry" }).count()).toBe(0);
-  });
-});
-
 test.skipIf(!usable)("the local origin renders the app, never the pairing screen", async () => {
   await withPage(
     browser,
@@ -213,80 +156,3 @@ test.skipIf(!usable)("the local origin renders the app, never the pairing screen
     VIEWPORT,
   );
 });
-
-test.skipIf(!usable)(
-  "the Devices section mines a code, lists a paired device, and revokes it",
-  async () => {
-    await withPage(
-      browser,
-      async (page) => {
-        await page.goto(`${url}/settings`, { waitUntil: "domcontentloaded" });
-        await page.waitForSelector(".settings-tree");
-        await page.locator(".settings-tree").getByRole("button", { name: "Devices", exact: true }).click();
-
-        // No code yet, and no devices beyond whatever earlier tests paired.
-        await page.getByRole("button", { name: "Create a pairing code" }).click();
-        const code = (await page.locator(".pairing-code").textContent())?.trim() ?? "";
-        expect(code).toMatch(/^[0-9A-F]{16}$/);
-
-        // Pair a device with it through the external browser endpoint.
-        const paired = await fetch(`${remoteUrl}/api/devices/pair`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ code, name: "Listed device" }),
-        });
-        expect(paired.status).toBe(201);
-
-        // Leaving and returning remounts the section, which refetches the list.
-        await page.locator(".settings-tree").getByRole("button", { name: "Locations", exact: true }).click();
-        await page.locator(".settings-tree").getByRole("button", { name: "Devices", exact: true }).click();
-        const row = page.locator("tr", { hasText: "Listed device" });
-        await row.waitFor();
-        await row.getByRole("button", { name: "Revoke" }).click();
-        await row.getByText("revoked").waitFor();
-        // The revoke button is gone once revoked.
-        expect(await row.getByRole("button", { name: "Revoke" }).count()).toBe(0);
-      },
-      VIEWPORT,
-    );
-  },
-  60_000,
-);
-
-test.skipIf(!usable)(
-  "revoking a device clears the pairing code on display",
-  async () => {
-    // A device paired before the section opens, so the list already holds something to revoke.
-    const seed = (await (await fetch(`${url}/api/devices/pairing-codes`, { method: "POST" })).json()) as {
-      code: string;
-    };
-    const paired = await fetch(`${remoteUrl}/api/devices/pair`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code: seed.code, name: "Seed device" }),
-    });
-    expect(paired.status).toBe(201);
-
-    return withPage(
-      browser,
-      async (page) => {
-        await page.goto(`${url}/settings`, { waitUntil: "domcontentloaded" });
-        await page.waitForSelector(".settings-tree");
-        await page.locator(".settings-tree").getByRole("button", { name: "Devices", exact: true }).click();
-        const row = page.locator("tr", { hasText: "Seed device" });
-        await row.waitFor();
-
-        // A code is on display when the device is revoked: revoking invalidates it, so it must not
-        // keep counting down to a refusal on the remote machine.
-        await page.getByRole("button", { name: "Create a pairing code" }).click();
-        await page.locator(".pairing-code").waitFor();
-        await row.getByRole("button", { name: "Revoke" }).click();
-        await row.getByText("revoked").waitFor();
-        expect(await page.locator(".pairing-code").count()).toBe(0);
-        await page.getByText("Revoking a device invalidates outstanding pairing codes").waitFor();
-      },
-      VIEWPORT,
-    );
-  },
-  60_000,
-);

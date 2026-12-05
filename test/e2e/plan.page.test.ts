@@ -10,7 +10,7 @@ import {
   stopTestServer,
   withPage,
 } from "../helpers.ts";
-import { editorText, fillEditor } from "../editor.ts";
+import { editorText, fillEditor } from "../../packages/ui-corvi/test/page/editor.ts";
 
 /**
  * The plan tab and the wizard's plan, through the page: `PLAN.md` as Markdown source in the

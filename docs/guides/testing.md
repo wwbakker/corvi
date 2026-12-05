@@ -51,12 +51,26 @@ A UI package (`packages/ui-*`) tests its components in the browser on a test pag
 without the Corvi server: `packages/ui-terminal/test/page/` bundles the pane with `Bun.build` and
 serves it from a small Node server that drives the real terminal host and socket bridge;
 `packages/ui-corvi/test/page/` bundles the Corvi UI with a stub in its terminal slot and serves it
-from an in-process `Bun.serve` that fakes the API it reads. Those tests run when the package or what it depends on changes; what needs the whole app (windows,
-tabs, the dashboard, server restarts) stays in `test/e2e/terminal/`, and the page tests that drive
-the app against the real server stay in `test/e2e/` as the integration set. The browser launch and
-failure-evidence helpers they share with the root suite are `@corvi/test-support/browser`.
-Whether a file runs as a browser file is still decided by what it imports (Playwright, or a launch
-helper from `test/helpers.ts` or `@corvi/test-support/browser`), not where it sits. A named group
+from an in-process `Bun.serve` that fakes the API it reads. Those tests run when the package or what
+it depends on changes; what needs the whole app (windows, tabs, the dashboard, server restarts)
+stays in `test/e2e/terminal/`, and the page tests that drive the app against the real server stay
+in `test/e2e/` as the integration set. The browser launch and failure-evidence helpers they share
+with the root suite are `@corvi/test-support/browser`.
+
+A ui-corvi page test calls `usePageHarness(label)` once (`test/page/harness.ts`). That builds the
+page, starts the fake and the browser, and closes pages and resets the fake after each test. The
+test then opens a path with the answers it needs on top of the defaults in `test/page/answers.ts`.
+Those defaults are typed against `@corvi/contracts`: a fresh install with one change (`CHANGE`)
+in a workspace with no extensions. To make a different change's page answer, use `changePage(id,
+title)`. A test that writes and reads back keeps the state in a handler; two are shared:
+`fakeFileStore` (`test/page/files.ts`) for a file kind's listing, and `fakeChanges`
+(`test/page/changes.ts`) for the changes list and creation. Run with `CORVI_FAKE_UNANSWERED=1` to
+print the reads a test's page made that the fake had no answer for. Keep the server's half of what
+a page test checks in the server's own tests: the fake only answers as the server would.
+
+Whether a file runs as a browser file is still decided by what it imports, not where it sits:
+Playwright, a launch helper from `test/helpers.ts` or `@corvi/test-support/browser`, or the page
+harness. A named group
 whose files are all missing fails with exit 3 rather than falling through to the whole suite.
 
 Add `--repeat=N` to the runner to run the same mode N times without rebuilding, stopping at the

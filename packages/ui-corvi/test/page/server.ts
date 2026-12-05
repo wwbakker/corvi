@@ -8,56 +8,9 @@
  * a drift fails the page rather than passing a test against a shape the app no longer reads.
  */
 import { join } from "node:path";
+import { answers } from "./answers.ts";
 
-/** The one change the fake knows, and the window its terminal shows. */
-export const CHANGE = { id: "demo", title: "Demo change" } as const;
-export const WINDOW = { id: "@1", pane: "%7", label: "shell" } as const;
-export const TERMINAL_URL = `/api/changes/${CHANGE.id}/terminal/socket`;
-
-const change = {
-  id: CHANGE.id,
-  branch: CHANGE.id,
-  checkouts: [],
-  title: CHANGE.title,
-  titleEdited: true,
-  state: "Implementation",
-  createdAt: "2026-12-01T09:00:00.000Z",
-  revision: 1,
-  formatVersion: 2,
-};
-
-const window = {
-  index: 0,
-  id: WINDOW.id,
-  label: WINDOW.label,
-  detail: "~",
-  attention: false,
-  active: true,
-  activity: false,
-  panes: [WINDOW.pane],
-  activePane: WINDOW.pane,
-};
-
-/** The GET answers the UI reads to draw the shell, the home page and the change. */
-const answers: Readonly<Record<string, unknown>> = {
-  "/api/devices/session": { authenticated: true, local: true },
-  "/api/power": { phase: "disarmed", agents: [] },
-  "/api/changes": [change],
-  [`/api/changes/${CHANGE.id}`]: change,
-  [`/api/changes/${CHANGE.id}/terminal`]: { url: TERMINAL_URL },
-  "/api/workspaces": { workspaces: [{ id: "default", name: "Default workspace" }], platform: "linux" },
-  "/api/pages": { pages: [] },
-  "/api/terminals": { [CHANGE.id]: [window] },
-  "/api/remotes/availability": { instance: "ui-corvi-test", revision: 0, availability: [] },
-  "/api/app/update": {
-    eligible: false,
-    reason: "not running as the installed app",
-    behind: 0,
-    commits: [],
-    progress: null,
-    restartPending: false,
-  },
-};
+export { CHANGE, TERMINAL_URL, WINDOW } from "./answers.ts";
 
 const html = `<!doctype html>
 <html>
@@ -66,38 +19,113 @@ const html = `<!doctype html>
 </html>
 `;
 
+/** One API request the page made: its method, path, query and headers, and its JSON body when it
+ * sent one. */
+export type FakeRequest = {
+  readonly method: string;
+  readonly path: string;
+  readonly search: URLSearchParams;
+  readonly headers: Headers;
+  readonly body: unknown;
+};
+
+/** A test's own answer to a request: a value (sent as JSON), a `Response` (sent as is), or
+ * `undefined` to leave it to the fake's answers. */
+export type FakeHandler = (request: FakeRequest) => unknown;
+
+/** What a test sets for itself on top of the fake's defaults: answers to GETs by path, and a
+ * handler that sees every API request first. */
+export type FakeOverrides = {
+  readonly answers?: Readonly<Record<string, unknown>>;
+  readonly handle?: FakeHandler;
+};
+
 export type FakeCorvi = {
   readonly url: string;
-  /** The API requests the page made, as `METHOD /path`, in order. */
-  readonly requests: readonly string[];
+  /** The API requests the page made, in order. */
+  readonly requests: readonly FakeRequest[];
+  /** The requests the fake had no answer for (`METHOD /path`): what a port is still missing. */
+  readonly unanswered: readonly string[];
+  /** Answer as `overrides` say until the next `reset`, on top of the defaults. */
+  readonly override: (overrides: FakeOverrides) => void;
+  /** Send a server event to every page listening on `/api/events`. A remote workspace's event
+   * arrives as the local server relays it: `source`, with a `SourceEventDto` as its data. */
+  readonly push: (event: string, data?: string) => void;
+  /** Back to the defaults, with no requests recorded. */
+  readonly reset: () => void;
   readonly stop: () => Promise<void>;
+};
+
+const readBody = async (request: Request): Promise<unknown> => {
+  const text = await request.text();
+  if (text === "") return undefined;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
 };
 
 /** Serve the bundle in `bundle` (its `page.js` and `page.css`) and the fake API. */
 export const startFakeCorvi = (bundle: string): FakeCorvi => {
-  const requests: string[] = [];
+  const requests: FakeRequest[] = [];
+  const unanswered: string[] = [];
+  let overrides: FakeOverrides = {};
+  const streams = new Set<ReadableStreamDefaultController<Uint8Array>>();
+  const encoder = new TextEncoder();
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
-    fetch(request) {
+    async fetch(request) {
       const url = new URL(request.url);
       if (url.pathname === "/page.js" || url.pathname === "/page.css") {
         return new Response(Bun.file(join(bundle, url.pathname.slice(1))));
       }
-      if (!url.pathname.startsWith("/api/")) {
+      // A remote workspace is read through the local server's gateway, `/remote/<id>/api/...`.
+      const isApi = url.pathname.startsWith("/api/") || /^\/remote\/[^/]+\/api\//.test(url.pathname);
+      if (!isApi) {
         // The UI's routes are the page's: every other path is the app, which reads its view off it.
         if (url.pathname.startsWith("/fonts/")) return new Response(null, { status: 404 });
         return new Response(html, { headers: { "content-type": "text/html" } });
       }
-      requests.push(`${request.method} ${url.pathname}`);
+      const seen: FakeRequest = {
+        method: request.method,
+        path: url.pathname,
+        search: url.searchParams,
+        headers: request.headers,
+        body: request.method === "GET" ? undefined : await readBody(request),
+      };
+      requests.push(seen);
+      const handled = overrides.handle?.(seen);
+      if (handled instanceof Response) return handled;
+      if (handled !== undefined) return Response.json(handled);
       if (url.pathname === "/api/events") {
-        // Open and silent: no change happens behind the page's back.
-        return new Response(new ReadableStream({ start: () => undefined }), {
+        // Open, and silent until a test pushes an event: no change happens behind the page's back.
+        let opened: ReadableStreamDefaultController<Uint8Array> | undefined;
+        const stream = new ReadableStream<Uint8Array>({
+          start: (controller) => {
+            opened = controller;
+            streams.add(controller);
+            // The first byte is what tells the page the stream is up.
+            controller.enqueue(encoder.encode(": open\n\n"));
+          },
+          cancel: () => {
+            if (opened !== undefined) streams.delete(opened);
+          },
+        });
+        return new Response(stream, {
           headers: { "content-type": "text/event-stream", "cache-control": "no-store" },
         });
       }
-      const answer = request.method === "GET" ? answers[url.pathname] : undefined;
+      // A test's answer wins, `null` included: it is a value the API can answer with.
+      const answer =
+        request.method !== "GET"
+          ? undefined
+          : overrides.answers !== undefined && url.pathname in overrides.answers
+            ? overrides.answers[url.pathname]
+            : answers[url.pathname];
       if (answer === undefined) {
+        unanswered.push(`${request.method} ${url.pathname}`);
         return Response.json({ error: `the fake has no ${request.method} ${url.pathname}` }, { status: 404 });
       }
       return Response.json(answer);
@@ -106,6 +134,25 @@ export const startFakeCorvi = (bundle: string): FakeCorvi => {
   return {
     url: `http://127.0.0.1:${server.port}`,
     requests,
+    unanswered,
+    push: (event, data = "") => {
+      const frame = encoder.encode(`event: ${event}\ndata: ${data}\n\n`);
+      for (const stream of streams) {
+        try {
+          stream.enqueue(frame);
+        } catch {
+          streams.delete(stream);
+        }
+      }
+    },
+    override: (next) => {
+      overrides = next;
+    },
+    reset: () => {
+      overrides = {};
+      requests.length = 0;
+      unanswered.length = 0;
+    },
     stop: () => server.stop(true),
   };
 };

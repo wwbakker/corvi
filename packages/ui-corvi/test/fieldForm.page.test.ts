@@ -1,15 +1,9 @@
-import { test, expect, beforeAll, afterAll } from "bun:test";
-import { rm } from "node:fs/promises";
-import { type Browser, type Locator, type Page } from "playwright";
-import {
-  closePages,
-  openBrowser,
-  testTempDir,
-  startTestServer,
-  stopTestServer,
-  withPage,
-} from "../helpers.ts";
-import { editorText, fillEditor } from "../editor.ts";
+import { expect, test } from "bun:test";
+import type { Locator, Page } from "playwright";
+import { budget } from "@corvi/test-support/wait";
+import { editorText, fillEditor } from "./page/editor.ts";
+import { fakeFileStore, type FakeFileStore } from "./page/files.ts";
+import { usePageHarness } from "./page/harness.ts";
 
 /**
  * A file kind's form, through the page (the Actions page stands in for all four kinds: they share
@@ -17,16 +11,9 @@ import { editorText, fillEditor } from "../editor.ts";
  * the Text view shows — only the field changed is rewritten, so a comment and a key the kind does
  * not know survive — and a row's switch turns a file off without opening it. The specs and the
  * edits themselves are pinned in packages/markdown/test/fields.test.ts; this is the product
- * surface.
+ * surface. The fake keeps the files (`page/files.ts`): what the page writes is what lands there.
  */
-let browser: Browser;
-const usable = await openBrowser((opened) => {
-  browser = opened;
-});
-
-let tmp: string;
-let url: string;
-let server: ReturnType<typeof Bun.spawn>;
+const { usable, open } = await usePageHarness("field-form");
 
 const source = [
   "---",
@@ -39,40 +26,21 @@ const source = [
   "",
 ].join("\n");
 
-const writeAction = async (text: string): Promise<void> => {
-  const written = await fetch(`${url}/api/actions/files`, {
-    method: "PUT",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ scope: "global", id: "check", text }),
-  });
-  expect(written.status).toBe(200);
-};
-
-/** The file as the server reads it from disk now. */
-const onDisk = async (): Promise<{ text: string; enabled?: boolean }> => {
-  const listing = (await (await fetch(`${url}/api/actions/files`)).json()) as {
-    files: { id: string; scope: string; text: string; enabled?: boolean }[];
-  };
-  const found = listing.files.find((file) => file.id === "check" && file.scope === "global");
-  if (found === undefined) throw new Error("check.md is not listed");
-  return found;
-};
-
-beforeAll(async () => {
-  tmp = await testTempDir("field-form-page");
-  ({ server, url } = await startTestServer(tmp));
-}, 60_000);
-
-afterAll(async () => {
-  await closePages(browser, "field-form");
-  await browser?.close();
-  await stopTestServer(server, tmp);
-  await rm(tmp, { recursive: true, force: true });
-});
-
-const openList = async (page: Page): Promise<void> => {
-  await page.goto(`${url}/actions`, { waitUntil: "domcontentloaded" });
+/** The Actions page over a store holding `check.md` as `source`. */
+const openList = async (): Promise<{ page: Page; actions: FakeFileStore }> => {
+  const actions = fakeFileStore("/api/actions/files", "actions", [
+    { scope: "global", id: "check", text: source },
+  ]);
+  const page = await open("/actions", { handle: actions.handle });
   await page.waitForSelector(".actions-page");
+  return { page, actions };
+};
+
+/** The file as the page left it in the store. */
+const stored = (actions: FakeFileStore): string => {
+  const file = actions.file("global", "check");
+  if (file === undefined) throw new Error("check.md is gone");
+  return file.text;
 };
 
 const checkRow = (page: Page): Locator => page.locator(".widget p.file-row", { hasText: "check.md" });
@@ -80,9 +48,8 @@ const checkRow = (page: Page): Locator => page.locator(".widget p.file-row", { h
 test.skipIf(!usable)(
   "the form edits the fields of the same text, keeping what it does not know",
   async () => {
-    await writeAction(source);
-    await withPage(browser, async (page) => {
-      await openList(page);
+    {
+      const { page, actions } = await openList();
       await checkRow(page).getByRole("button", { name: "Edit" }).click();
       await page.waitForSelector(".actions-page.editing");
       await page.getByRole("button", { name: "Form", exact: true }).click();
@@ -121,17 +88,17 @@ test.skipIf(!usable)(
 
       await page.getByRole("button", { name: "Save" }).click();
       await page.waitForSelector(".actions-page:not(.editing)");
-      expect((await onDisk()).text).toContain("# shown in the terminal menu\nlabel: Check it\n");
-    });
+      expect(stored(actions)).toContain("# shown in the terminal menu\nlabel: Check it\n");
+    }
   },
+  budget(60_000),
 );
 
 test.skipIf(!usable)(
   "the form steps aside for YAML it cannot read, and is remembered as chosen",
   async () => {
-    await writeAction(source);
-    await withPage(browser, async (page) => {
-      await openList(page);
+    {
+      const { page } = await openList();
       await checkRow(page).getByRole("button", { name: "Edit" }).click();
       await page.waitForSelector(".actions-page.editing");
       await page.getByRole("button", { name: "Text", exact: true }).click();
@@ -144,23 +111,37 @@ test.skipIf(!usable)(
       await checkRow(page).getByRole("button", { name: "Edit" }).click();
       await page.waitForSelector(".field-form");
       expect(await page.locator(".field-form").getByLabel("label").inputValue()).toBe("Check");
-    });
+    }
   },
+  budget(60_000),
 );
 
-test.skipIf(!usable)("a harness profile's lists, sections and body are edited in the form", async () => {
-  const written = await fetch(`${url}/api/harness-profile-files`, {
-    method: "PUT",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      scope: "global",
-      id: "lean",
-      text: "---\nlabel: Lean\nbasedOnHarnessProfile: pi-bare\n---\nNotes.\n",
-    }),
-  });
-  expect(written.status).toBe(200);
-  await withPage(browser, async (page) => {
-    await page.goto(`${url}/harnesses`, { waitUntil: "domcontentloaded" });
+test.skipIf(!usable)(
+  "a harness profile's lists, sections and body are edited in the form",
+  async () => {
+    const profiles = fakeFileStore(
+      "/api/harness-profile-files",
+      "harnesses",
+      [
+        {
+          scope: "builtin",
+          id: "pi",
+          text: "---\nlabel: Pi\nharness: pi\n---\nCorvi's default environment.\n",
+        },
+        {
+          scope: "builtin",
+          id: "pi-bare",
+          text: "---\nlabel: Bare Pi\nbasedOnHarnessProfile: pi\nextensions: { mode: none }\nskills: { mode: none }\n---\nPi without skills and extensions.\n",
+        },
+        {
+          scope: "global",
+          id: "lean",
+          text: "---\nlabel: Lean\nbasedOnHarnessProfile: pi-bare\n---\nNotes.\n",
+        },
+      ],
+      { withKey: true },
+    );
+    const page = await open("/harnesses", { handle: profiles.handle });
     await page.waitForSelector(".harnesses-page");
     await page
       .locator(".widget p.file-row", { hasText: "lean.md" })
@@ -200,26 +181,26 @@ test.skipIf(!usable)("a harness profile's lists, sections and body are edited in
         "",
       ].join("\n"),
     );
-  });
-});
+  },
+  budget(60_000),
+);
 
-test.skipIf(!usable)("a row's switch turns a file off and on again, rewriting only that field", async () => {
-  await writeAction(source);
-  await withPage(browser, async (page) => {
-    await openList(page);
+test.skipIf(!usable)(
+  "a row's switch turns a file off and on again, rewriting only that field",
+  async () => {
+    const { page, actions } = await openList();
     const toggle = checkRow(page).getByRole("switch");
     expect(await toggle.isChecked()).toBe(true);
     // The switch shows what the file says: it moves once the write lands.
     await toggle.click();
     await page.locator(".widget p.file-row.off", { hasText: "check.md" }).waitFor();
-    const off = await onDisk();
-    expect(off.enabled).toBe(false);
-    expect(off.text).toBe(source.replace("description: for pi\n", "description: for pi\nenabled: false\n"));
+    expect(stored(actions)).toBe(
+      source.replace("description: for pi\n", "description: for pi\nenabled: false\n"),
+    );
 
     await toggle.click();
     await page.locator(".widget p.file-row.off", { hasText: "check.md" }).waitFor({ state: "detached" });
-    const on = await onDisk();
-    expect(on.enabled).toBeUndefined();
-    expect(on.text).toBe(source);
-  });
-});
+    expect(stored(actions)).toBe(source);
+  },
+  budget(60_000),
+);

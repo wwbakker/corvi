@@ -1,0 +1,84 @@
+/**
+ * The changes as the fake keeps them for a test file: the list the column reads, each change's
+ * record and the rest of its page (`changePage`), and the changes the page creates (`POST
+ * /api/changes`, the wizard) or a test adds — landing in the same list, so the page reads them
+ * back as it would from a server.
+ *
+ * Each change's page is a fresh install's: its two actions, and the review extension's tab. Only
+ * what the pages read is modelled: a created change is recorded as asked, with no provisioning, and
+ * its plan is what it was created with.
+ */
+import type { ChangeWireDto, CreateChangeBodyDto, ProvisionedChangeDto } from "@corvi/contracts/api";
+import type { ActionSummaryDto } from "@corvi/contracts/actions";
+import { change as defaultChange, changePage } from "./answers.ts";
+import type { FakeHandler } from "./server.ts";
+
+export type FakeChanges = {
+  /** Answers the changes' reads and creation; anything else is left to the fake. */
+  readonly handle: FakeHandler;
+  /** Add a change, as another client creating one would. */
+  readonly add: (id: string, title: string, state?: ChangeWireDto["state"]) => ChangeWireDto;
+  readonly get: (id: string) => ChangeWireDto | undefined;
+};
+
+/** The actions a change's page offers: the two a fresh install has. */
+const actions: ActionSummaryDto[] = [
+  {
+    key: "global:brief",
+    label: "Send PLAN.md instructions",
+    kind: "prompt",
+    target: "agent",
+    source: "global",
+  },
+  { key: "global:workflow", label: "Follow the workflow", kind: "prompt", target: "agent", source: "global" },
+];
+
+const record = (id: string, title: string, state: ChangeWireDto["state"]): ChangeWireDto => ({
+  ...defaultChange,
+  id,
+  branch: id,
+  title,
+  state,
+});
+
+export const fakeChanges = (
+  initial: readonly { id: string; title: string; state: ChangeWireDto["state"] }[],
+): FakeChanges => {
+  const changes = new Map<string, ChangeWireDto>();
+  const plans = new Map<string, string>();
+  const add: FakeChanges["add"] = (id, title, state = "Ideation") => {
+    const added = record(id, title, state);
+    changes.set(id, added);
+    return added;
+  };
+  for (const one of initial) add(one.id, one.title, one.state);
+
+  return {
+    add,
+    get: (id) => changes.get(id),
+    handle: (request) => {
+      if (request.path === "/api/changes") {
+        if (request.method === "GET") return [...changes.values()];
+        if (request.method !== "POST") return undefined;
+        const body = request.body as CreateChangeBodyDto;
+        const created = add(body.id, body.title ?? body.id, body.state ?? "Ideation");
+        if (body.plan !== undefined) plans.set(body.id, body.plan);
+        return Response.json({ change: created, provision: [], refresh: [] } satisfies ProvisionedChangeDto, {
+          status: 201,
+        });
+      }
+      const at = /^\/api\/changes\/([^/]+)(\/.*)?$/.exec(request.path);
+      if (at === null || request.method !== "GET") return undefined;
+      const id = decodeURIComponent(at[1]!);
+      const found = changes.get(id);
+      if (found === undefined) return undefined;
+      if (at[2] === undefined) return found;
+      if (at[2] === "/actions") return actions;
+      // The review extension's tab, as a fresh install has it: the change row's keys count it.
+      if (at[2] === "/tabs") return { tabs: [{ id: "review", title: "Changes", extension: "review" }] };
+      const plan = plans.get(id);
+      if (at[2] === "/plan" && plan !== undefined) return { text: plan, revision: "r1" };
+      return changePage(id, found.title ?? id)[request.path];
+    },
+  };
+};

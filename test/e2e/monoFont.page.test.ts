@@ -12,10 +12,10 @@ import {
 } from "../helpers.ts";
 
 /**
- * The monospace font through the product: the bundled Nerd Fonts symbols reach every monospace
- * surface, a face chosen in Settings → Appearance goes in front of them and is remembered per
- * device, and a build without the symbols font still opens terminals and says why its icons are
- * boxes.
+ * The monospace font through the product: the server serves the bundled Nerd Fonts symbols from
+ * the build, and the real terminal and editor draw icons with them. What the UI does with the
+ * stack (a chosen face in front, remembered per device, and the warning when the font is missing)
+ * is the UI's own page test (`packages/ui-corvi/test/monoFont.page.test.ts`).
  */
 let browser: Browser;
 const usable = await openBrowser((opened) => {
@@ -30,9 +30,6 @@ const SYMBOLS = "Symbols Nerd Font Mono";
 
 /** pi's footer icon (U+EC19), the powerline branch, and two Font Awesome icons. */
 const ICONS = "\uEC19 \uE0A0 \uF113 \uF07B";
-
-/** The cookie the page keeps the choice in (`packages/ui-corvi/src/app-root/monoFont.ts`). */
-const FONT_COOKIE = "corvi:mono-font";
 
 type TerminalHost = { corviTerminal?: { options: { fontFamily?: string } } };
 
@@ -156,70 +153,6 @@ test.skipIf(!usable)(
     } finally {
       await context.close();
     }
-  },
-  60_000,
-);
-
-test.skipIf(!usable)(
-  "a font chosen in Settings goes in front of the stack, reaches the terminal, and is remembered",
-  async () => {
-    await withPage(browser, async (page) => {
-      await openAppearance(page);
-      const field = page.getByRole("textbox", { name: "Monospace font" });
-      await field.fill("Courier New");
-      // It applies as typed: no Save, no reload.
-      await page.waitForFunction(() =>
-        getComputedStyle(document.documentElement).getPropertyValue("--font-mono").includes("Courier New"),
-      );
-
-      // The tip says where a system lists its fonts, on hover and on keyboard focus.
-      const info = page.getByRole("button", { name: "Finding a font's name" });
-      await info.hover();
-      expect(await page.getByRole("tooltip").isVisible()).toBe(true);
-      expect(await page.getByRole("tooltip").textContent()).toContain("Font Book");
-      await page.mouse.move(0, 0);
-      expect(await page.getByRole("tooltip").isVisible()).toBe(false);
-      await field.focus();
-      await page.keyboard.press("Shift+Tab");
-      expect(await page.getByRole("tooltip").isVisible()).toBe(true);
-
-      // The chosen face leads; the text fallbacks and the icons stay behind it.
-      await openTerminal(page);
-      const family = await terminalFontFamily(page);
-      expect(family).toStartWith('"Courier New"');
-      expect(family).toContain(SYMBOLS);
-
-      // This device's choice: still there on a fresh visit.
-      await openAppearance(page);
-      expect(await page.getByRole("textbox", { name: "Monospace font" }).inputValue()).toBe("Courier New");
-
-      // Emptying the field returns to the page's own stack.
-      await page.getByRole("textbox", { name: "Monospace font" }).fill("");
-      await page.waitForFunction(
-        () =>
-          !getComputedStyle(document.documentElement).getPropertyValue("--font-mono").includes("Courier New"),
-      );
-      const cookie = (await page.context().cookies()).find((c) => c.name === FONT_COOKIE);
-      expect(cookie?.value ?? "").toBe("");
-      await openTerminal(page);
-      expect(await terminalFontFamily(page)).not.toContain("Courier New");
-    });
-  },
-  60_000,
-);
-
-test.skipIf(!usable)(
-  "without the symbols font, terminals still open and Settings says why icons are boxes",
-  async () => {
-    await withPage(browser, async (page) => {
-      await page.route("**/fonts/**", (route) => route.fulfill({ status: 404, body: "no such font" }));
-      await openTerminal(page);
-      expect(await terminalFontFamily(page)).toContain("Menlo");
-
-      await openAppearance(page);
-      await page.waitForSelector(".mono-font small.warn");
-      expect(await page.locator(".mono-font small.warn").textContent()).toContain("bun run fonts");
-    });
   },
   60_000,
 );
