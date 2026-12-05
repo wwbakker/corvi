@@ -8,9 +8,15 @@
  * It also checks the **runtime edges**: one workspace reaching another by path rather than by
  * import — starting its process, serving its build, reading its files. Every such reference in a
  * workspace's sources or tests must be declared under the rule's `runtime` (target → how), and
- * every declared runtime edge must still have a reference, so the graph `bun run graph` draws and
- * `--affected` selects from cannot drift. Runtime edges may form cycles (two processes that start
- * each other); only the import graph must be acyclic.
+ * every declared runtime edge must still have a reference in its sources, so the graph
+ * `bun run graph` draws cannot drift. Runtime edges may form cycles (two processes that start each
+ * other); only the import graph must be acyclic.
+ *
+ * `--affected` does not follow runtime edges. A test may still name a path its own sources produce
+ * (`apps/cli-and-mcp/bin` on a PATH the server builds); a test that *runs* what lies there exercises
+ * the assembled application and belongs in an integration workspace (`"integration": true`), whose
+ * devDependencies select it. The difference is what the test does with the path, which this check
+ * cannot read: review holds that line.
  *
  * `bun run boundaries` checks this repository; `checkArchitecture(root)` returns violations so
  * tests can exercise negative fixtures.
@@ -19,7 +25,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import * as ts from "typescript";
-import { findWorkspaceDirs } from "./graph.ts";
+import { findWorkspaceDirs, isProse } from "./graph.ts";
 
 interface GraphRule {
   readonly dependsOn: readonly string[];
@@ -34,6 +40,14 @@ interface GraphRule {
   readonly browser?: boolean;
   /** Workspaces this one reaches by path rather than by import, each with how. */
   readonly runtime?: Readonly<Record<string, string>>;
+  /** An integration-test workspace: no sources, and every file in its directory is a test. Its
+   * tests exercise the assembled application, so they may import by relative path the files of
+   * any workspace they declare, and the repository's own files outside every workspace
+   * (`scripts/`, `eslint.config.js`). Prose is the exception. They may also reach a declared
+   * workspace by path without a runtime edge. Its declarations are what `--affected` selects it
+   * by, and a change outside every workspace selects everything, except prose, which selects
+   * nothing. */
+  readonly integration?: boolean;
 }
 
 interface ArchitectureConfig {
@@ -70,14 +84,14 @@ const collectSources = (dir: string, folder = "src"): readonly string[] => {
   const walk = (current: string): void => {
     for (const entry of readdirSync(current, { withFileTypes: true })) {
       const path = join(current, entry.name);
-      if (entry.isDirectory()) walk(path);
-      else if (entry.name.endsWith(".ts") || entry.name.endsWith(".tsx")) files.push(path);
+      if (entry.isDirectory()) {
+        if (entry.name !== "node_modules") walk(path);
+      } else if (entry.name.endsWith(".ts") || entry.name.endsWith(".tsx")) files.push(path);
     }
   };
   walk(src);
   return files;
 };
-
 const readPackage = (dir: string): WorkspacePackage => {
   const manifest = readJson<{
     readonly name?: string;
@@ -157,7 +171,17 @@ const collectImports = (file: string): readonly ImportedModule[] => {
 
 /** A workspace directory named inside a string: `apps/server/src/server.ts`, `$ROOT/apps/x/bin`. */
 const WORKSPACE_PATH =
-  /(?:^|[^A-Za-z0-9_.-])((apps|packages|integrations)\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*)/g;
+  /(?:^|[^A-Za-z0-9_.-])((apps|packages|integrations|tests)\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*)/g;
+
+/** The workspace a path lies in: the deepest one, so a workspace nested in another's directory
+ * owns its own files (as `workspaceOf` in scripts/graph.ts decides for `--affected`). */
+const ownerOf = (path: string, packages: readonly WorkspacePackage[]): WorkspacePackage | undefined =>
+  packages
+    .filter((pkg) => isInside(path, pkg.dir))
+    .reduce<WorkspacePackage | undefined>(
+      (deepest, pkg) => (deepest === undefined || pkg.dir.length > deepest.dir.length ? pkg : deepest),
+      undefined,
+    );
 
 const literalText = (node: ts.Node): string | undefined =>
   ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)
@@ -192,14 +216,16 @@ const collectPathReferences = (
   const named = (node: ts.Node, text: string): void => {
     for (const match of text.matchAll(WORKSPACE_PATH)) {
       const path = match[1]!;
-      found.push({ dir: path.split("/").slice(0, 2).join("/"), line: lineOf(node), path });
+      const owner = ownerOf(join(root, path), packages);
+      if (owner !== undefined)
+        found.push({ dir: relative(root, owner.dir).split(sep).join("/"), line: lineOf(node), path });
     }
   };
   const relativeToModule = (node: ts.Node, segments: readonly string[]): void => {
     const target = relative(root, resolve(dirname(file), ...segments))
       .split(sep)
       .join("/");
-    const owner = packages.find((pkg) => isInside(join(root, target), pkg.dir));
+    const owner = ownerOf(join(root, target), packages);
     if (owner !== undefined)
       found.push({
         dir: relative(root, owner.dir).split(sep).join("/"),
@@ -270,6 +296,11 @@ const isInside = (child: string, parent: string): boolean => {
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 };
 
+/** Whether `pkg` declares `target` in any of its manifest's dependency fields, devDependencies
+ * included. */
+const reaches = (pkg: WorkspacePackage, target: WorkspacePackage): boolean =>
+  pkg.dependencies.has(target.name) || pkg.devDependencies.has(target.name);
+
 const declared = (pkg: WorkspacePackage, specifier: string): boolean =>
   [...pkg.dependencies].some((name) => specifier === name || specifier.startsWith(`${name}/`));
 
@@ -283,7 +314,13 @@ const isBuiltin = (specifier: string): boolean =>
 
 export const checkArchitecture = (root: string): readonly string[] => {
   const config = readJson<ArchitectureConfig>(join(root, "architecture.json"));
-  const packages = findWorkspaceDirs(root).map((dir) => readPackage(resolve(root, dir)));
+  const packages = findWorkspaceDirs(root).map((dir) => {
+    const pkg = readPackage(resolve(root, dir));
+    // An integration workspace's tests are wherever it keeps them (`e2e/`, `scripts/`, …).
+    return config.packages[pkg.name]?.integration === true
+      ? { ...pkg, sources: [], tests: collectSources(pkg.dir, ".") }
+      : pkg;
+  });
   const byName = new Map<string, WorkspacePackage>();
   const problems: string[] = [];
 
@@ -325,19 +362,25 @@ export const checkArchitecture = (root: string): readonly string[] => {
   };
   for (const pkg of packages) visitPackage(pkg.name);
 
-  // Runtime edges: every path into another workspace is declared, and every declaration is used.
+  // Runtime edges: every path into another workspace is declared, and every declaration is used by
+  // a source (a test naming the path does not keep an edge alive). An integration workspace has no
+  // runtime edges: its tests reach only what its manifest declares, the declaration that selects it.
   const byDir = new Map(packages.map((pkg) => [relative(root, pkg.dir).split(sep).join("/"), pkg]));
   for (const pkg of packages) {
     const rule = config.packages[pkg.name];
     if (!rule) continue;
     const declaredRuntime = rule.runtime ?? {};
+    if (rule.integration === true && Object.keys(declaredRuntime).length > 0)
+      problems.push(
+        `architecture.json: ${pkg.name} is an integration workspace: declare what its tests reach in its devDependencies, not as runtime edges`,
+      );
     for (const target of Object.keys(declaredRuntime)) {
       if (!config.packages[target])
         problems.push(`architecture.json: ${pkg.name} has a runtime edge to unknown ${target}`);
       if (target === pkg.name) problems.push(`architecture.json: ${pkg.name} has a runtime edge to itself`);
     }
     const used = new Set<string>();
-    for (const file of [...pkg.sources, ...pkg.tests]) {
+    for (const file of pkg.sources) {
       for (const reference of collectPathReferences(file, root, packages)) {
         const target = byDir.get(reference.dir);
         if (target === undefined || target === pkg) continue;
@@ -345,6 +388,21 @@ export const checkArchitecture = (root: string): readonly string[] => {
         if (!(target.name in declaredRuntime))
           problems.push(
             `${relative(root, file)}:${reference.line}: reaches ${target.name} by path without a runtime edge in architecture.json: ${reference.path}`,
+          );
+      }
+    }
+    for (const file of pkg.tests) {
+      for (const reference of collectPathReferences(file, root, packages)) {
+        const target = byDir.get(reference.dir);
+        if (target === undefined || target === pkg) continue;
+        if (rule.integration !== true) {
+          if (!(target.name in declaredRuntime))
+            problems.push(
+              `${relative(root, file)}:${reference.line}: reaches ${target.name} by path without a runtime edge in architecture.json: ${reference.path}`,
+            );
+        } else if (!reaches(pkg, target))
+          problems.push(
+            `${relative(root, file)}:${reference.line}: reaches ${target.name} by path without declaring it in ${pkg.name}'s devDependencies: ${reference.path}`,
           );
       }
     }
@@ -423,14 +481,28 @@ export const checkArchitecture = (root: string): readonly string[] => {
   // A workspace's own tests: what they import is an edge of the graph `--affected` selects from, so
   // it must be declared like a source's (devDependencies count here) and may not reach into
   // another workspace's files. Which workspaces a test may use is not the rule's business: a test
-  // may use whatever it declares.
+  // may use whatever it declares. An integration workspace's tests may also import by relative
+  // path the files of a workspace they declare, and the repository's files outside every workspace
+  // except prose: a change to prose selects nothing, so a test reading it would not rerun.
   for (const pkg of packages) {
+    const integration = config.packages[pkg.name]?.integration === true;
     for (const file of pkg.tests) {
       for (const imported of collectImports(file)) {
         const specifier = imported.specifier;
         if (specifier.startsWith(".")) {
-          if (!isInside(resolve(dirname(file), specifier), pkg.dir))
+          const target = resolve(dirname(file), specifier);
+          if (isInside(target, pkg.dir)) continue;
+          if (!integration) {
             report(file, imported, `relative import escapes the package: ${specifier}`);
+            continue;
+          }
+          const owner = ownerOf(target, packages);
+          if (owner === undefined) {
+            const repoPath = relative(root, target).split(sep).join("/");
+            if (!isInside(target, root) || isProse(repoPath))
+              report(file, imported, `relative import reaches prose or outside the repository: ${specifier}`);
+          } else if (!reaches(pkg, owner))
+            report(file, imported, `relative import into undeclared workspace ${owner.name}: ${specifier}`);
           continue;
         }
         const workspaceTarget = [...byName.values()].find(

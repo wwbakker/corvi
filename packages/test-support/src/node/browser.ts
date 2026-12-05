@@ -1,10 +1,13 @@
 /**
- * The browser a page test drives, and the evidence a failing page leaves behind: shared by the
- * root suite (`test/helpers.ts` re-exports these) and a package's own page tests.
+ * The browser a page test drives, the page it drives at the shared viewport, the layout wait a
+ * measurement needs, and the evidence a failing page leaves behind: shared by every page test and
+ * by the screenshot walks (`scripts/screens`). Nothing here has import-time side effects, so a
+ * script importing it does not look like a test run to `scripts/clean-test.ts`.
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
+import { budget } from "./wait.ts";
 
 /** The console and page errors of each watched page. A failure is often explained by what the
  * page said before the expect, and `page` reads nothing from the past unless it listened. */
@@ -196,3 +199,55 @@ export const launchBrowser = (): Promise<Browser> =>
     headless: headlessFor(process.env),
     args: ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"],
   });
+
+/** The viewport the page tests drive, and the numbers a layout assertion reads. */
+export const VIEWPORT = { width: 1280, height: 900 } as const;
+
+/** Run `body` on a fresh page at the shared viewport, closing it whatever happens. A page that is
+ * not closed keeps its pty attached and the next test's client gates cannot be satisfied. */
+export const withPage = async <T>(
+  browser: Browser,
+  body: (page: Page) => Promise<T>,
+  viewport: { readonly width: number; readonly height: number } = VIEWPORT,
+): Promise<T> => {
+  const page = watchPage(await browser.newPage({ viewport }));
+  try {
+    return await body(page);
+  } catch (error) {
+    // The page is closed below; without this the failure leaves only the expect's numbers.
+    await capturePageFailure(page, error);
+    throw error;
+  } finally {
+    await page.close().catch(() => undefined);
+  }
+};
+
+/** Wait until the page has stopped laying itself out: fonts are loaded, and the document and the
+ * scrollable content keep the same size for a quiet window. A single read after `waitForSelector`
+ * can land before a sibling card's first answer or a font's swap, which is what turns a layout
+ * assertion into a flaky one. */
+export const settleLayout = async (page: Page, budgetMs = budget(5_000)): Promise<void> => {
+  await page.evaluate(() => document.fonts.ready.then(() => true));
+  await page.waitForFunction(
+    (quietMs: number) => {
+      const state = window as unknown as { __corviSettle?: { key: string; since: number } };
+      const content = document.querySelector<HTMLElement>(".content");
+      const key = [
+        window.innerWidth,
+        window.innerHeight,
+        document.documentElement.scrollWidth,
+        document.documentElement.scrollHeight,
+        content?.scrollWidth ?? -1,
+        content?.scrollHeight ?? -1,
+        content?.clientWidth ?? -1,
+        content?.clientHeight ?? -1,
+      ].join(":");
+      const now = performance.now();
+      const since = state.__corviSettle?.key === key ? state.__corviSettle.since : now;
+      state.__corviSettle = { key, since };
+      return now - since >= quietMs;
+    },
+    budget(300),
+    { polling: "raf", timeout: budgetMs },
+  );
+};

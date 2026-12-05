@@ -77,4 +77,8 @@ the failure/status mapping for every route lives at this boundary
 
 ## Verification
 
-`bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test`.
+`bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test`. The server's tests
+are `test/`, with their fixtures in `test/helpers.ts`: the isolated roots set as it loads, the
+runtime and configuration seams, the Effect-to-Promise seam, the scripted Shell, and the helpers
+that start a real server process. `test/runtime-preload.ts` installs the test process's server
+runtime before any test file loads (wired in the root `bunfig.toml`).

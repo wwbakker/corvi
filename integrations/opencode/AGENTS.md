@@ -13,16 +13,16 @@ mechanics). The plugin is the current `{ id, server }` module form; opencode's c
 Corvi's tools are not this plugin's: opencode gets them from the `corvi mcp` server that every
 pane's `OPENCODE_CONFIG_CONTENT` names (`@corvi/agents/node`'s `opencodeConfigContent`). The
 reporter's `firstSentence` is pinned equal to pi's and Claude's by
-`test/server/reporterProtocol.test.ts`.
+`tests/integration/app/reporterProtocol.test.ts`.
 
 - `src/relay-core.ts`: the relay loop the turn relay runs (`src/turns.ts` keeps only the harness
   wiring) — the CLI protocol parsing, reconnect with exponential backoff and jitter, the log gate and
   the abortable waits. Byte-for-byte the same file as `integrations/pi/src/relay-core.ts`, pinned
-  by `test/server/relayParity.test.ts`: a fix goes into both copies, in the same commit.
+  by `tests/integration/app/relayParity.test.ts`: a fix goes into both copies, in the same commit.
 - `./node/log`: the extension log sink — Corvi's own errors (a failed command, a failed publish)
   are appended to the app log (`CORVI_LOG`) rather than written to the pane's screen, which Corvi
   parses and persists. Duplicated in `integrations/pi/src/node/log.ts` and pinned equal by
-  `test/server/integrationLog.test.ts`.
+  `tests/integration/app/integrationLog.test.ts`.
 
 ## Does not own
 

@@ -16,7 +16,7 @@ import { hostBuildId } from "@corvi/terminals/node/host-identity";
  * host session, served by `test/page/server.ts` under Node with the real host and session bridge
  * of `@corvi/terminals`, and no Corvi server. What the pane does with a person's gestures — the
  * keys, mouse, clipboard, drops, menu, find, links, images and fonts — and how it reattaches.
- * Windows, tabs and the app around the pane are tested in `test/e2e/terminal/`.
+ * Windows, tabs and the app around the pane are tested in `tests/integration/e2e/terminal/`.
  *
  * The terminal is a canvas, so the tests assert what a command *did* (a file) or what the xterm
  * buffer holds, read through the seam the pane sets on its host element. A command is typed only

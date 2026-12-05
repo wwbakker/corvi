@@ -44,4 +44,4 @@ Node entrypoints anywhere in `src/`.
 directory). `test/*.test.ts` are the UI's unit tests; `test/page.test.ts` drives the UI in a browser
 on its own test page (`test/page/`): `Bun.build` bundles it with a stub terminal, and an in-process
 `Bun.serve` (`test/page/server.ts`) serves it with a small fake API, without the Corvi server. The page tests
-against the real server are the application's (`test/e2e/`).
+against the real server are the application's (`tests/integration/e2e/`).

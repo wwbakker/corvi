@@ -15,8 +15,10 @@
  *   `architecture.json`; `bun run boundaries` checks that every such path in the code is declared
  *   and every declaration still has one.
  *
- * `scripts/test-run.ts --affected` selects tests from this graph, so the picture in the docs and
- * the selection are the same graph.
+ * `scripts/test-run.ts --affected` selects tests from the import edges of this graph. A runtime edge
+ * is a fact about the running application, not about a workspace's tests: a test that really
+ * reaches another workspace by path lives in the integration workspace (`tests/integration`), which
+ * imports every workspace.
  */
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -128,9 +130,11 @@ export const isProse = (file: string): boolean =>
   file.startsWith("docs/") || (!file.includes("/") && file.endsWith(".md"));
 
 /** What a set of changed files affects. `all` when a changed file belongs to no workspace and is
- * not prose — the root manifest, the lockfile, `scripts/`, the shared test fixtures, CI — since
- * everything may depend on it. Otherwise the changed workspaces and every workspace that depends on
- * them by either kind of edge, directly or not, each with the reason it is in. */
+ * not prose — the root manifest, the lockfile, `scripts/`, CI — since
+ * everything may depend on it. Otherwise the changed workspaces and every workspace that imports
+ * them, directly or not, each with the reason it is in. Runtime edges are not followed: they say
+ * what the running application reaches, and a workspace's own tests reach only what they import
+ * (see the module comment). */
 export type Affected =
   | { readonly kind: "all"; readonly because: string }
   | { readonly kind: "workspaces"; readonly reasons: ReadonlyMap<string, string> };
@@ -153,9 +157,6 @@ export const affectedBy = (changed: readonly string[], workspaces: readonly Work
       if (reasons.has(dependent.name)) continue;
       if (dependent.imports.includes(name)) {
         reasons.set(dependent.name, `imports ${name}`);
-        queue.push(dependent.name);
-      } else if (name in dependent.runtime) {
-        reasons.set(dependent.name, `reaches ${name}: ${dependent.runtime[name]}`);
         queue.push(dependent.name);
       }
     }
@@ -195,6 +196,7 @@ const GROUPS = [
   ["apps", "Applications"],
   ["packages", "Capabilities"],
   ["integrations", "Integrations"],
+  ["tests", "Tests"],
 ] as const;
 
 /** The graph as a Mermaid flowchart: workspaces grouped by kind, import edges solid (transitively

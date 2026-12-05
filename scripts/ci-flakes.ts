@@ -10,7 +10,7 @@
  *
  *   (pass) the dashboard fills the window … (attempt 2) [664.67ms]
  *
- * The parsing is exported and pinned in test/server/ciFlakes.test.ts, so a change in the log format
+ * The parsing is exported and pinned in tests/integration/scripts/ciFlakes.test.ts, so a change in the log format
  * fails a test instead of quietly reporting no flakes.
  */
 import { spawnSync } from "node:child_process";
