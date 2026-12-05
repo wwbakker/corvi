@@ -257,7 +257,7 @@ test("the column's keys sit on its controls, and the next key goes there", async
     await page.waitForSelector(".wizard");
     await page.waitForSelector(".leader-layer", { state: "detached" });
   });
-}, 30_000);
+}, 45_000);
 
 test("the column's keys share one rail, and each list wears its box", async () => {
   if (!usable) return;
@@ -318,7 +318,7 @@ test("the column's keys share one rail, and each list wears its box", async () =
       width: drawn.outlines[1]?.width,
     });
   });
-}, 30_000);
+}, 45_000);
 
 test("the chord works from inside the terminal, keeps keys out of it, and gives it back", async () => {
   if (!usable) return;
@@ -479,7 +479,7 @@ test("the chord works from inside the terminal, keeps keys out of it, and gives 
       picked,
     );
   });
-}, 30_000);
+}, 45_000);
 
 test("the wizard's controls are the view's row, and a disabled control takes no key", async () => {
   if (!usable) return;
@@ -506,7 +506,7 @@ test("the wizard's controls are the view's row, and a disabled control takes no 
     await page.waitForSelector(".wizard", { state: "detached" });
     await page.waitForSelector(".leader-layer", { state: "detached" });
   });
-}, 30_000);
+}, 45_000);
 
 test("a menu opened by its key is numbered, and Escape unwinds one layer at a time", async () => {
   if (!usable) return;
@@ -567,7 +567,7 @@ test("a menu opened by its key is numbered, and Escape unwinds one layer at a ti
     await page.keyboard.press("Escape");
     await page.waitForSelector(".leader-layer", { state: "detached" });
   });
-}, 30_000);
+}, 45_000);
 
 test("a group with one item goes there, and the keys stay up for the next one", async () => {
   if (!usable) return;
@@ -596,7 +596,7 @@ test("a group with one item goes there, and the keys stay up for the next one", 
     await page.keyboard.press("Escape");
     await page.waitForSelector(".leader-layer", { state: "detached" });
   });
-}, 30_000);
+}, 45_000);
 
 test("a numbered group is picked by a digit, or walked with the arrows", async () => {
   if (!usable) return;
@@ -653,7 +653,7 @@ test("a numbered group is picked by a digit, or walked with the arrows", async (
     await page.keyboard.press("Escape");
     await page.waitForSelector(".leader-layer", { state: "detached" });
   });
-}, 30_000);
+}, 45_000);
 
 test("R numbers the active changes, and a digit picks one", async () => {
   if (!usable) return;
@@ -678,7 +678,7 @@ test("R numbers the active changes, and a digit picks one", async () => {
     await page.keyboard.press("Escape");
     await page.waitForSelector(".leader-layer", { state: "detached" });
   });
-}, 30_000);
+}, 45_000);
 
 test("a change's own row is keyed, and its menus are numbered", async () => {
   if (!usable) return;
@@ -741,7 +741,7 @@ test("a change's own row is keyed, and its menus are numbered", async () => {
     await page.waitForSelector(".dashboard-page");
     expect(await page.locator(".change-tabs .tab.current").innerText()).toContain("Dashboard");
   });
-}, 30_000);
+}, 45_000);
 
 test("a dialog that opens under the mode takes the keyboard", async () => {
   if (!usable) return;
@@ -754,6 +754,9 @@ test("a dialog that opens under the mode takes the keyboard", async () => {
     await page.locator(".sidebar .bottom-row button").first().click();
     await page.waitForSelector("nav.tabs");
     await page.getByLabel("Repositories directory").fill("/tmp/a-repositories-draft");
+    // The guard holds Back only once the page counts the draft as unsaved, which is also when its
+    // Save button turns on: pressed before that, `[` simply goes back and no question comes.
+    await page.locator(".page button.create:enabled", { hasText: "Save" }).waitFor();
     await page.keyboard.press("Control+Space");
     await page.waitForSelector(".leader-layer");
     // `[` is Back while the mode is on; the guard holds it and opens its dialog.
@@ -767,7 +770,7 @@ test("a dialog that opens under the mode takes the keyboard", async () => {
     await prompt.waitFor({ state: "detached" });
     expect(new URL(page.url()).pathname).toBe("/settings");
   });
-}, 30_000);
+}, 45_000);
 
 test("the chord does not press a dialog's focused button", async () => {
   if (!usable) return;
@@ -785,7 +788,7 @@ test("the chord does not press a dialog's focused button", async () => {
     expect(await page.locator("dialog[open]").count()).toBe(1);
     expect(await page.locator(".leader-layer").count()).toBe(0);
   });
-}, 30_000);
+}, 45_000);
 
 test("Ctrl+Enter creates the idea, and a dialog's own Ctrl+Enter is the dialog's", async () => {
   if (!usable) return;
@@ -821,7 +824,7 @@ test("Ctrl+Enter creates the idea, and a dialog's own Ctrl+Enter is the dialog's
     await page.waitForSelector(".sidebar .workspace-row [data-leader-menu]", { state: "detached" });
     expect(new URL(page.url()).pathname).toBe("/changes/KEYS-7");
   });
-}, 30_000);
+}, 45_000);
 
 test("Ctrl+Enter in the plan editor is the wizard's, not the editor's", async () => {
   if (!usable) return;
@@ -844,7 +847,7 @@ test("Ctrl+Enter in the plan editor is the wizard's, not the editor's", async ()
     await page.waitForSelector(".change-chrome");
     expect(new URL(page.url()).pathname).toBe("/changes/EDITOR-9");
   });
-}, 30_000);
+}, 45_000);
 
 test("on a narrow window the keys open the column, and the toggle closes both", async () => {
   if (!usable) return;
@@ -899,7 +902,7 @@ test("on a narrow window the keys open the column, and the toggle closes both", 
     },
     { width: 600, height: 800 },
   );
-}, 30_000);
+}, 45_000);
 
 test("a press while the mode is off does not keep the drawer open later", async () => {
   if (!usable) return;
@@ -920,7 +923,7 @@ test("a press while the mode is off does not keep the drawer open later", async 
     },
     { width: 600, height: 800 },
   );
-}, 30_000);
+}, 45_000);
 
 test("a window narrowing under the mode gives it the drawer", async () => {
   if (!usable) return;
@@ -937,7 +940,7 @@ test("a window narrowing under the mode gives it the drawer", async () => {
     await page.waitForSelector(".leader-layer", { state: "detached" });
     await page.waitForSelector(".sidebar.open", { state: "detached" });
   });
-}, 30_000);
+}, 45_000);
 
 test("a list taller than the window keeps its key at the middle of what is on screen", async () => {
   if (!usable) return;

@@ -181,17 +181,22 @@ const terminalFontSize = (page: Page): Promise<number> =>
 const mouseProbe = fileURLToPath(new URL("./fixtures/mouse-probe.mjs", import.meta.url));
 /** `<tracking>:<encoding>` from the page's xterm. SGR (or SGR_PIXELS) reports travel through
  * `onData`; DEFAULT is the legacy binary path the pane forwards from `onBinary`. `mouseTrackingMode`
- * is public; `activeEncoding` is the private field the server's snapshot fix re-asserts. */
+ * is public; `activeEncoding` is the private field the server's snapshot fix re-asserts. Its
+ * service is `mouseStateService` in xterm 6.1 and `coreMouseService` before; a page that has
+ * neither reads `unknown`, never a valid encoding, so a renamed field fails the wait rather than
+ * passing as DEFAULT. */
 const mouseState = (page: Page): Promise<string> =>
   page.evaluate(() => {
+    type MouseService = { activeEncoding?: string };
     type Internals = {
       modes?: { mouseTrackingMode?: string };
-      _core?: { coreMouseService?: { activeEncoding?: string } };
+      _core?: { mouseStateService?: MouseService; coreMouseService?: MouseService };
     };
     const element = document.querySelector(".terminal-screen") as
       (HTMLElement & { corviTerminal?: Internals }) | null;
     const term = element?.corviTerminal;
-    return `${term?.modes?.mouseTrackingMode ?? "none"}:${term?._core?.coreMouseService?.activeEncoding ?? "DEFAULT"}`;
+    const service = term?._core?.mouseStateService ?? term?._core?.coreMouseService;
+    return `${term?.modes?.mouseTrackingMode ?? "none"}:${service?.activeEncoding ?? "unknown"}`;
   });
 /** The viewport point at the right edge of the rendered grid, once the fit has settled (the grid
  * width matches the terminal's own column count). Wheeling there lands on the last column, whose
@@ -671,8 +676,12 @@ test.skipIf(!usable)(
     const { page, dir } = await openTerminal(MAIN);
     const log = join(dir, "mouse-sgr.log");
     await page.keyboard.type(`node '${mouseProbe}' sgr '${log}' ${budget(90_000)}\n`);
-    await until(async () => (await fileText(log)).includes("READY"), true, budget(20_000));
-    await until(() => mouseState(page), "drag:SGR", budget(15_000));
+    await waitFor(
+      "the probe to be ready",
+      async () => (await fileText(log)).includes("READY"),
+      budget(20_000),
+    );
+    expect(await until(() => mouseState(page), "drag:SGR", budget(15_000))).toBe("drag:SGR");
 
     const screen = page.locator(".terminal-screen");
     const wheel = async (): Promise<void> => {
@@ -682,7 +691,11 @@ test.skipIf(!usable)(
       await page.mouse.wheel(0, 120);
     };
     await wheel();
-    await until(async () => /1b5b3c/.test(await fileText(log)), true, budget(10_000));
+    await waitFor(
+      "the wheel to reach the probe SGR-encoded",
+      async () => /1b5b3c/.test(await fileText(log)),
+      budget(10_000),
+    );
 
     // The server's snapshot re-emits the tracking mode but the addon omits the encoding, so the
     // replay must put `?1006h` back or this wheel would not arrive SGR-encoded.
@@ -690,13 +703,13 @@ test.skipIf(!usable)(
     await page.waitForSelector(".terminal-screen .xterm-screen", { timeout: 15_000 });
     await page.locator(".terminal-screen").click();
     await awaitAttached(page);
-    await until(() => mouseState(page), "drag:SGR", budget(20_000));
+    expect(await until(() => mouseState(page), "drag:SGR", budget(20_000))).toBe("drag:SGR");
 
     const before = ((await fileText(log)).match(/1b5b3c/g) ?? []).length;
     await wheel();
-    await until(
+    await waitFor(
+      "the wheel after the reload to reach the probe SGR-encoded",
       async () => ((await fileText(log)).match(/1b5b3c/g) ?? []).length > before,
-      true,
       budget(10_000),
     );
 
@@ -720,10 +733,14 @@ test.skipIf(!usable)(
     });
     await page.mouse.up();
     await page.keyboard.up(forceSelect);
-    await until(async () => (await terminalSelection(page)).trim().length > 0, true, budget(10_000));
+    await waitFor(
+      "a forced selection across the screen",
+      async () => (await terminalSelection(page)).trim().length > 0,
+      budget(10_000),
+    );
 
     await page.keyboard.press("q");
-    await until(async () => (await fileText(log)).includes("QUIT"), true, budget(10_000));
+    await waitFor("the probe to quit", async () => (await fileText(log)).includes("QUIT"), budget(10_000));
     await runCommand(
       page,
       `echo MOUSE-SGR-DONE > ${join(dir, "mouse-sgr-done.txt")}`,
@@ -741,15 +758,19 @@ test.skipIf(!usable)(
     const { page, dir } = await openTerminal(MAIN);
     const log = join(dir, "mouse-default.log");
     await page.keyboard.type(`node '${mouseProbe}' default '${log}' ${budget(90_000)}\n`);
-    await until(async () => (await fileText(log)).includes("READY"), true, budget(20_000));
-    await until(() => mouseState(page), "drag:DEFAULT", budget(15_000));
+    await waitFor(
+      "the probe to be ready",
+      async () => (await fileText(log)).includes("READY"),
+      budget(20_000),
+    );
+    expect(await until(() => mouseState(page), "drag:DEFAULT", budget(15_000))).toBe("drag:DEFAULT");
 
     // A reload restores the tracking mode; with no `?1006h` set the snapshot must not invent one.
     await page.reload();
     await page.waitForSelector(".terminal-screen .xterm-screen", { timeout: 15_000 });
     await page.locator(".terminal-screen").click();
     await awaitAttached(page);
-    await until(() => mouseState(page), "drag:DEFAULT", budget(20_000));
+    expect(await until(() => mouseState(page), "drag:DEFAULT", budget(20_000))).toBe("drag:DEFAULT");
 
     // Aim at the right edge of the grid: the X10 x byte is `32 + col`, so the last column makes it
     // >= 0x80, the byte the old UTF-8 round-trip replaced with U+FFFD. The middle of the grid would
@@ -772,11 +793,15 @@ test.skipIf(!usable)(
       [...text.matchAll(/1b5b4d([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/g)].some(
         (match) => parseInt(match[2]!, 16) >= 0x80,
       );
-    await until(async () => hasHighByteReport(await fileText(log)), true, budget(10_000));
+    await waitFor(
+      "a high-byte X10 report to reach the probe",
+      async () => hasHighByteReport(await fileText(log)),
+      budget(10_000),
+    );
     expect(await fileText(log)).not.toContain("efbfbd");
 
     await page.keyboard.press("q");
-    await until(async () => (await fileText(log)).includes("QUIT"), true, budget(10_000));
+    await waitFor("the probe to quit", async () => (await fileText(log)).includes("QUIT"), budget(10_000));
     await runCommand(
       page,
       `echo MOUSE-DEFAULT-DONE > ${join(dir, "mouse-default-done.txt")}`,

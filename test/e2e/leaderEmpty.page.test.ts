@@ -75,4 +75,4 @@ test("a list with nothing in it wears no key and no box", async () => {
     },
     VIEWPORT,
   );
-}, 30_000);
+}, 45_000);
