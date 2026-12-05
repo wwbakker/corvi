@@ -30,31 +30,42 @@ For a focused run, the wrapper's modes are available as scripts:
 bun run test:unit         # the non-browser files, across workers
 bun run test:e2e          # every browser end-to-end file, one at a time
 bun run test:e2e:headed   # the same, with a browser window you can watch
-bun run test:e2e:terminal # the terminal's browser files: test/e2e/terminal/ and packages/ui-terminal/test/
+bun run test:e2e:terminal # the terminal's browser files: tests/integration/e2e/terminal/ and packages/ui-terminal/test/
 bun run test:e2e:rest     # every other browser end-to-end file
 ```
 
 `test:e2e:terminal` and `test:e2e:rest` partition `test:e2e`, so together they cover exactly the
 same files. The terminal group is a directory convention, not a semantic one: the browser files
-under `test/e2e/terminal/` and `packages/ui-terminal/test/`, which run a terminal host. Browser
+under `tests/integration/e2e/terminal/` and `packages/ui-terminal/test/`, which run a terminal host. Browser
 files that merely drive terminal UI (pages, the subagent change page) stay in the rest group.
 
 Where a test lives: with the workspace it tests, in that workspace's `test/` directory
 (`apps/*/test`, `packages/*/test`, `integrations/*/test`) — the server's in `apps/server/test/`,
 with its fixtures (`helpers.ts`, `fakeRemote.ts`, `fixtures/`) beside them. A test that checks a
 UI package's code belongs to that package even when the server's behaviour is what it mirrors:
-the server's test pins what the server answers, the UI's what the page makes of it. What still
-sits at the top in `test/` needs more than one workspace's imports: the tests of `scripts/`, the
-CLI and MCP tests that start the real server, the browser end-to-end files in `test/e2e/` (the
-terminal group in `test/e2e/terminal/`), and their fixtures (`test/helpers.ts`).
+the server's test pins what the server answers, the UI's what the page makes of it.
+
+What needs the assembled application is the integration workspace, `@corvi/integration-tests` in
+`tests/integration/`. Its devDependencies name every application and integration, so it runs on
+any change to them or to what they import. It holds:
+- `app/`: the CLI and MCP tests that start the real server, and the tests that read several
+  integrations at once;
+- `scripts/`: the tests of the repository's `scripts/`;
+- `e2e/`: the browser end-to-end files against the real server, with the terminal group in
+  `e2e/terminal/`;
+- `helpers.ts`: their fixtures.
+
+It is flagged `"integration": true` in `architecture.json`, so its tests may import the files of a
+workspace they declare, and `scripts/`, by relative path. The flag also lets them reach a declared
+workspace by path without a runtime edge.
 A UI package (`packages/ui-*`) tests its components in the browser on a test page of its own,
 without the Corvi server: `packages/ui-terminal/test/page/` bundles the pane with `Bun.build` and
 serves it from a small Node server that drives the real terminal host and socket bridge;
 `packages/ui-corvi/test/page/` bundles the Corvi UI with a stub in its terminal slot and serves it
 from an in-process `Bun.serve` that fakes the API it reads. Those tests run when the package or what
 it depends on changes; what needs the whole app (windows, tabs, the dashboard, server restarts)
-stays in `test/e2e/terminal/`, and the page tests that drive the app against the real server stay
-in `test/e2e/` as the integration set. The browser launch and failure-evidence helpers they share
+stays in `tests/integration/e2e/terminal/`, and the page tests that drive the app against the real server stay
+in `tests/integration/e2e/` as the integration set. The browser launch and failure-evidence helpers they share
 with the root suite are `@corvi/test-support/browser`.
 
 A ui-corvi page test calls `usePageHarness(label)` once (`test/page/harness.ts`). That builds the
@@ -69,7 +80,7 @@ print the reads a test's page made that the fake had no answer for. Keep the ser
 a page test checks in the server's own tests: the fake only answers as the server would.
 
 Whether a file runs as a browser file is still decided by what it imports, not where it sits:
-Playwright, a launch helper from `test/helpers.ts` or `@corvi/test-support/browser`, or the page
+Playwright, a launch helper from `tests/integration/helpers.ts` or `@corvi/test-support/browser`, or the page
 harness. A named group
 whose files are all missing fails with exit 3 rather than falling through to the whole suite.
 
@@ -78,12 +89,12 @@ first failure. A single green run says little about a flake; use it with `-t` to
 instead of re-running by hand:
 
 ```sh
-bun scripts/test-run.ts e2e-terminal test/e2e/terminal/terminal.test.ts -t "the tab menu closes" --repeat=10
+bun scripts/test-run.ts e2e-terminal tests/integration/e2e/terminal/terminal.test.ts -t "the tab menu closes" --repeat=10
 ```
 
 `bun run boundaries` checks the workspace dependency graph declared in `architecture.json`:
 decoded imports, declared dependencies, deep imports, relative escapes, and cycles for extracted
-packages. Negative fixtures for it live in `test/server/architecture.test.ts`.
+packages. Negative fixtures for it live in `tests/integration/scripts/architecture.test.ts`.
 
 Run tests through `bun run test`. The wrapper isolates the changes root, archive, configuration,
 and state directory and runs owned-resource cleanup on exit. Bare `bun test` does not provide all
@@ -103,14 +114,14 @@ mechanical, not a guess about what a change might touch:
   `architecture.json`) do not select: they say what the running application reaches, and the
   server serving the web bundle does not make every server test depend on the UI. A test that
   really reaches another workspace by path — starts its process, serves its build, runs its bin —
-  belongs with the application's tests, which run on any change. `bun run boundaries` checks both
+  belongs with the integration tests (`tests/integration/`). `bun run boundaries` checks both
   kinds of edge, a test's path references included; `bun run graph` draws them
   ([the actual graph](architecture.md#the-actual-graph)).
-- A test file runs when its own workspace is selected. The application's tests (`test/`) sit
-  outside every workspace and exercise the assembled application, so they run whenever any
-  workspace is selected.
-- A changed file outside every workspace (the lockfile, the root manifest, `scripts/`, the shared
-  fixtures in `test/`, `bunfig.toml`, CI) selects everything. Prose (`docs/`, root `*.md`) selects
+- A test file runs when its own workspace is selected. The integration tests
+  (`tests/integration/`) declare every application and integration, so they run whenever any
+  of those, or anything they import, is selected.
+- A changed file outside every workspace (the lockfile, the root manifest, `scripts/`,
+  `bunfig.toml`, CI) selects everything. Prose (`docs/`, root `*.md`) selects
   nothing.
 
 The selection and the reason for each workspace go to stderr. Locally, a stray untracked file at
@@ -119,7 +130,7 @@ passes without starting `bun test`. A pull request's CI runs the affected tests;
 runs the whole suite.
 
 A package's own tests run only when it or one of its dependencies changes, so a test that needs
-only one package belongs in that package's `test/` directory rather than in `test/`.
+only one package belongs in that package's `test/` directory rather than in `tests/integration/`.
 
 `bun run screens` is a local tool outside this suite, not a test to run in CI and not a replacement
 for the page tests ([Checking the interface](../manual/interface.md)).
@@ -131,7 +142,7 @@ there. `CORVI_HEADED=1` opens the window instead — `bun run test:e2e:headed` f
 or any mode through the runner for the files you mean:
 
 ```sh
-bun run test:e2e:headed test/e2e/pages.test.ts -t "the notes card"
+bun run test:e2e:headed tests/integration/e2e/pages.test.ts -t "the notes card"
 CORVI_HEADED=1 bun scripts/test-run.ts e2e-rest --repeat=3
 ```
 
@@ -157,7 +168,7 @@ measurement, and a gate (the new session exists, the tooltip is visible) beats a
 
 `bun run flakes [--limit=N]` reads the last N CI runs through `gh` and reports which
 tests failed and which passed only on a later attempt. It is how the flake rate is checked after
-a change; the parser is pinned in `test/server/ciFlakes.test.ts`.
+a change; the parser is pinned in `tests/integration/scripts/ciFlakes.test.ts`.
 
 A failed browser test writes a screenshot, the page's DOM, and a JSON record of the viewport,
 document and layout boxes to `CORVI_TEST_ARTIFACTS`; the pages still open at the end of a file
@@ -171,7 +182,7 @@ configuration and state directory — and the agents' session stores archiving r
 (`PI_CODING_AGENT_DIR`, `OPENCODE_DB`) — with a per-run temp root whenever the wrapper has not
 already: the same names the wrapper exports, and no more (sockets and caches stay the fixtures'
 job). So a lone `bun test test/foo.test.ts` cannot write `~/.config/corvi/config.json` or read
-someone's agent sessions (`test/server/isolation.test.ts` is the tripwire). What a bare run still lacks is the wrapper's shared
+someone's agent sessions (`apps/server/test/isolation.test.ts` is the tripwire). What a bare run still lacks is the wrapper's shared
 per-run root and its cleanup trap.
 
 The runner refuses a Bun older than `engines.bun` in `package.json` (exit 4): older Bun ships
@@ -268,16 +279,16 @@ to a process you did not start. Do not stop or automate the user's installed app
 
 The fixtures every workspace's tests share are `@corvi/test-support`; the server's own are
 `apps/server/test/helpers.ts`, and the page tests against the real server add theirs in
-`test/helpers.ts`:
+`tests/integration/helpers.ts`:
 
 - `testRun()` (`@corvi/test-support/temp`) gives a validated run token: two lowercase base36
   words separated by a dot, and claims the run's pid-file.
 - `testTempDir(label)` (`@corvi/test-support/temp`) allocates paths the cleaner can attribute to
   that run.
 - `serverEnv(...)` (the server's helpers) isolates data/cache/config for a spawned server.
-- `requireFreshWebBundle()` (`test/helpers.ts`) refuses a page run whose built bundle is older
+- `requireFreshWebBundle()` (`tests/integration/helpers.ts`) refuses a page run whose built bundle is older
   than the sources it is built from — the silent trap above, made loud;
-  `test/server/webBundle.test.ts` pins both directions.
+  `tests/integration/app/webBundle.test.ts` pins both directions.
 - Spawn a test server as Node plus `apps/server/src/server.ts` and `--corvi-test-run=${testRun()}`; preserve
   the ownership marker when the entrypoint moves. Normal app/dev servers have no test marker.
 

@@ -644,7 +644,7 @@ test("completeChange: every step is journaled as it runs and the change is archi
   expect(asked.some((line) => line.startsWith("git worktree remove --force"))).toBe(true);
   // The terminal step is a host-session stop, which does not go through the shell seam: the host
   // owns the ptys, so there is no command to observe here. The stop itself is asserted against a
-  // real host through the lifecycle service in test/server/windowRegistryHost.test.ts.
+  // real host through the lifecycle service in apps/server/test/windowRegistryHost.test.ts.
 });
 test("contentInMain: contained, cherry-equivalent, and missing content", async () => {
   const repo = join(tmp, "content-repo");

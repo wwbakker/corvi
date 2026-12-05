@@ -4,7 +4,7 @@
  *   bun scripts/test-run.ts               # the unit files across workers, then the browser files one by one
  *   bun scripts/test-run.ts unit          # everything but the browser end-to-end files
  *   bun scripts/test-run.ts e2e           # the browser end-to-end files, one at a time
- *   bun scripts/test-run.ts e2e-terminal  # the browser files under test/e2e/terminal/
+ *   bun scripts/test-run.ts e2e-terminal  # the browser files under tests/integration/e2e/terminal/
  *   bun scripts/test-run.ts e2e-rest      # every other browser end-to-end file
  *   bun scripts/test-run.ts --list <mode> # that mode's files, one per line, without running anything
  *   bun scripts/test-run.ts <mode> --affected[=<ref>]  # only the files the changes since <ref> need
@@ -20,9 +20,9 @@
  * differs from the merge base with `<ref>` (default `origin/main`), committed or not. A changed
  * file selects its workspace and every workspace that imports it, directly or not (runtime edges
  * are not followed: scripts/graph.ts says why); a test file runs when its own
- * workspace is selected, and the application's tests (`test/`, outside every workspace) whenever
- * any workspace is. A changed file outside every workspace — the lockfile, `scripts/`, the shared
- * test fixtures, CI — selects everything; prose (`docs/`, root `*.md`) selects nothing. What was
+ * workspace is selected. The integration tests (`tests/integration`) declare every application and
+ * integration, so they run whenever any of those, or anything they import, is. A changed file
+ * outside every workspace — the lockfile, `scripts/`, CI — selects everything; prose (`docs/`, root `*.md`) selects nothing. What was
  * selected, and why, goes to stderr. An empty selection exits 0 without running `bun test`.
  *
  * A named mode whose group matched no test files exits 3 with a message on stderr; it never falls
@@ -37,7 +37,8 @@
  * progress (its own documentation is the full story). Cleanup runs exactly once, whatever ends
  * the process: a normal exit, a failure, SIGINT or SIGTERM.
  *
- * Discovery and classification are pure functions shared with test/server/test-run.test.ts, so the rule
+ * Discovery and classification are pure functions shared with
+ * tests/integration/scripts/test-run.test.ts, so the rule
  * has one home and the test pins the partition rather than restating it.
  */
 import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
@@ -73,7 +74,7 @@ const SCRUBBED = [
 ] as const;
 
 /** The browser end-to-end files import a Playwright browser at runtime, or a launch helper from
- * `test/helpers.ts` or `@corvi/test-support/browser` (a package's own page tests). The Playwright
+ * `tests/integration/helpers.ts` or `@corvi/test-support/browser` (a package's own page tests). The Playwright
  * test stays line-oriented because the shell `grep` this replaces was: a multi-line import (or a type-only one, whose braces name no browser) is not a browser file
  * by that signal. The helper import is matched inside its braces because the page tests list it
  * among several, and it covers `launchBrowser` too: a file that launches a browser itself must not
@@ -93,10 +94,10 @@ export const importsBrowserAtRuntime = (source: string): boolean =>
   PAGE_HARNESS_IMPORT.test(source);
 
 /** The terminal group is a directory, not a claim about what the test drives: the browser files
- * under `test/e2e/terminal/` and the terminal pane's own (`packages/ui-terminal/test/`), which
- * run a terminal host too. */
+ * under `tests/integration/e2e/terminal/` and the terminal pane's own
+ * (`packages/ui-terminal/test/`), which run a terminal host too. */
 export const isTerminalGroup = (file: string): boolean =>
-  /^(?:test\/e2e\/terminal|packages\/ui-terminal\/test)\/.*\.test\.ts$/.test(file);
+  /^(?:tests\/integration\/e2e\/terminal|packages\/ui-terminal\/test)\/.*\.test\.ts$/.test(file);
 
 export const classify = (file: string, source: string): Group =>
   importsBrowserAtRuntime(source) ? (isTerminalGroup(file) ? "e2e-terminal" : "e2e-rest") : "unit";
@@ -158,9 +159,10 @@ export const filesForMode = (mode: Mode, groups: Groups): readonly string[] => {
   }
 };
 
-/** Keep the test files the affected set needs. A test file inside a workspace belongs to it; one
- * outside every workspace (the application's `test/`) exercises the assembled application, which
- * depends on every workspace, so it runs whenever any workspace is affected. */
+/** Keep the test files the affected set needs. A test file inside a workspace belongs to it. One
+ * outside every workspace would exercise the assembled application, so it runs whenever any
+ * workspace is affected; there are none now (the integration tests are a workspace of their own,
+ * `tests/integration`), and the rule keeps a stray one from being skipped. */
 export const selectAffected = (
   files: readonly string[],
   affected: Affected,

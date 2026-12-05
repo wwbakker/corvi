@@ -130,7 +130,7 @@ export const isProse = (file: string): boolean =>
   file.startsWith("docs/") || (!file.includes("/") && file.endsWith(".md"));
 
 /** What a set of changed files affects. `all` when a changed file belongs to no workspace and is
- * not prose — the root manifest, the lockfile, `scripts/`, the shared test fixtures, CI — since
+ * not prose — the root manifest, the lockfile, `scripts/`, CI — since
  * everything may depend on it. Otherwise the changed workspaces and every workspace that imports
  * them, directly or not, each with the reason it is in. Runtime edges are not followed: they say
  * what the running application reaches, and a workspace's own tests reach only what they import

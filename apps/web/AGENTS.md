@@ -31,4 +31,4 @@ or storage.
 ## Verification
 
 `bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test`. `test/` covers the build
-and the fonts; the page itself is tested by its packages and by the application's `test/e2e/`.
+and the fonts; the page itself is tested by its packages and by the integration tests' `tests/integration/e2e/`.

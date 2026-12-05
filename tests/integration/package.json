@@ -1,0 +1,27 @@
+{
+  "name": "@corvi/integration-tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@corvi/antigravity": "workspace:*",
+    "@corvi/azure-devops": "workspace:*",
+    "@corvi/changes": "workspace:*",
+    "@corvi/claude": "workspace:*",
+    "@corvi/cli-and-mcp": "workspace:*",
+    "@corvi/client": "workspace:*",
+    "@corvi/configuration": "workspace:*",
+    "@corvi/contracts": "workspace:*",
+    "@corvi/desktop": "workspace:*",
+    "@corvi/github": "workspace:*",
+    "@corvi/jira": "workspace:*",
+    "@corvi/opencode": "workspace:*",
+    "@corvi/pi": "workspace:*",
+    "@corvi/server": "workspace:*",
+    "@corvi/terminals": "workspace:*",
+    "@corvi/test-support": "workspace:*",
+    "@corvi/ui-corvi": "workspace:*",
+    "@corvi/ui-terminal": "workspace:*",
+    "@corvi/web": "workspace:*"
+  }
+}

@@ -61,4 +61,4 @@ the roots), HTTP, locking, or the canvas.
 ## Verification
 
 `bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test`
-(`packages/change-workflow/test`, `test/server/workflow.test.ts`).
+(`packages/change-workflow/test`, `tests/integration/app/workflow.test.ts`).

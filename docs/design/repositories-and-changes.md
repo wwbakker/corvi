@@ -925,7 +925,7 @@ generic. This read is wired first: the app serves it (`src/change/repositories-r
 change store, which materializes its repository links — the association surface, not the
 record-format migration — on write; `apps/server/test/repositoriesEndpoint.test.ts` drives the route and the
 client against each other, and the change page's `CheckoutsCard` consumes the typed client in
-the browser (`test/e2e/pages.test.ts`).
+the browser (`tests/integration/e2e/pages.test.ts`).
 
 ## Contract
 ```ts

@@ -223,7 +223,7 @@ export const serverEnv = (
 /** Read a spawned server's stdout until it says where it is listening (`corvi on <url>`,
  * apps/server/src/server.ts), and hand back the URL without its trailing slash. Readiness is the server's
  * own line rather than a poll: a random port picked here once landed on a busy one, and then
- * the test said only "connection refused" (test/server/node-runtime.test.ts). Rejects if the
+ * the test said only "connection refused" (tests/integration/app/node-runtime.test.ts). Rejects if the
  * server exits first, or says nothing within a minute. */
 export const waitForUrl = async (proc: ReturnType<typeof Bun.spawn>, timeoutMs = 60_000): Promise<string> => {
   const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader();

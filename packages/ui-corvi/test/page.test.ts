@@ -8,7 +8,7 @@ import { CHANGE, TERMINAL_URL, WINDOW } from "./page/server.ts";
  * terminal slot (`test/page/main.tsx`), against a small fake of the API (`test/page/server.ts`), and
  * no Corvi server. What the UI hands the terminal it composes, and that the change page reaches
  * it. The app's own page tests, against the real server and with the real terminal, are
- * `test/e2e/`.
+ * `tests/integration/e2e/`.
  *
  * Skipped where the browser is missing.
  */

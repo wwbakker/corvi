@@ -52,7 +52,7 @@ export default tseslint.config(
       "apps/cli-and-mcp/**/*.{ts,tsx}",
       "integrations/**/*.{ts,tsx}",
       "scripts/**/*.ts",
-      "test/**/*.{ts,tsx}",
+      "tests/**/*.{ts,tsx}",
       "packages/**/*.{ts,tsx}",
     ],
     languageOptions: {

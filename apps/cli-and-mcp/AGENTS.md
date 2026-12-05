@@ -36,7 +36,7 @@ lacks:
   a description: the tools' schemas and the usage are built from them, and `parameterSpecs`
   throws without one.
 - Integration operations are never tools: the extensions call them through the CLI, whose argv
-  and exit codes are pinned by `test/server/cliContract.test.ts`.
+  and exit codes are pinned by `tests/integration/app/cliContract.test.ts`.
 - `corvi mcp` answers `initialize` and `tools/list` without a server and discovers the server on
   every call, so a pane outlives a restarted app. A call never throws: a mistake, refusal or
   missing server is an error result.
@@ -63,5 +63,5 @@ puts `bin/corvi` on `PATH` (apps/server).
 ## Verification
 
 `bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test`
-(`test/server/cli.test.ts`, `cliContract.test.ts`, `mcp.test.ts`, and `apps/cli-and-mcp/test/operations.test.ts`, which
+(`tests/integration/app/cli.test.ts`, `cliContract.test.ts`, `mcp.test.ts`, and `apps/cli-and-mcp/test/operations.test.ts`, which
 drives the real `corvi mcp` process over stdio against an isolated server).

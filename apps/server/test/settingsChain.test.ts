@@ -13,7 +13,7 @@ import { ENV_OVERRIDES } from "../src/settings/server/legacySettings.ts";
  *
  * The one exception to the chain is a `secret` setting, whose `env` is a fallback rather than an
  * override: a stored token beats it. That rule lives with the reader that owns the credential —
- * `test/server/jira.flows.test.ts` ("a workspace that names its own token variable…") is where it is
+ * `apps/server/test/jira.flows.test.ts` ("a workspace that names its own token variable…") is where it is
  * proved.
  */
 

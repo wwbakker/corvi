@@ -48,9 +48,9 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
   shell or wrapper) and Claude's children through `ps`; a pid's command line from `/proc` where it
   exists (no process started, so it holds up under load), else `ps`.
 - `firstSentence` is deliberately duplicated in `integrations/pi` and `integrations/opencode` and
-  pinned equal by `test/server/reporterProtocol.test.ts`.
+  pinned equal by `tests/integration/app/reporterProtocol.test.ts`.
 - `./node/log`: the extension log sink, duplicated likewise and pinned by
-  `test/server/integrationLog.test.ts`.
+  `tests/integration/app/integrationLog.test.ts`.
 
 ## Invariants
 

@@ -32,7 +32,7 @@ as `integrations/claude`'s:
   (`$XDG_STATE_HOME/corvi/antigravity-reporter/<session>-<pid>.{json,lock,pid}`) and the process
   lookups, adapted from `integrations/claude`, with its rule for a pid file's holder.
 - `firstSentence` and `./node/log` are deliberately duplicated from the other integrations and
-  pinned equal by `test/server/reporterProtocol.test.ts` and `test/server/integrationLog.test.ts`.
+  pinned equal by `tests/integration/app/reporterProtocol.test.ts` and `tests/integration/app/integrationLog.test.ts`.
 
 The other half of a subagent's relay is the server's: agy has no way to submit a turn from inside,
 so `apps/server` delivers each inbound message — the first on agy's command line (`-i`, from

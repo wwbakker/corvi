@@ -1399,7 +1399,7 @@ afterAll(async () => {
 });
 
 /** The cards route as server.ts mounts it, called with the path parameter Bun would have
- * filled in (the pattern test/server/changeTabs.test.ts sets for the guarded routes). */
+ * filled in (the pattern apps/server/test/changeTabs.test.ts sets for the guarded routes). */
 const cardsOf = async (id: string): Promise<{ name: string; editable?: boolean }[]> => {
   const response = await callGuarded(integrationRoutes, "GET", "/api/changes/:id/cards", {
     params: { id },

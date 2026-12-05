@@ -190,6 +190,13 @@ flowchart LR
   workflows --> agents
   workflows --> changes
   workflows --> repositories
+  integration_tests --> antigravity
+  integration_tests --> claude
+  integration_tests --> cli_and_mcp
+  integration_tests --> desktop
+  integration_tests --> opencode
+  integration_tests --> pi
+  integration_tests --> server
   desktop -. "the Linux launcher runs bin/corvi" .-> cli_and_mcp
   desktop -. "starts the server process (apps/server/src/server.ts)" .-> server
   server -. "puts its bin on the panes' PATH" .-> cli_and_mcp

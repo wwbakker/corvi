@@ -1,6 +1,6 @@
 /** The subagent routes' query boundary: an explicit `turn` is a plain positive message number, and
  * it names one subagent. The wait/result behavior itself is pinned in
- * `test/server/subagents.instances.test.ts`; this is the HTTP encoding the CLI and the page speak.
+ * `apps/server/test/subagents.instances.test.ts`; this is the HTTP encoding the CLI and the page speak.
  *
  * The guard rejects before the instance is read, so a change with no subagents is enough: the
  * server is real, its world isolated by `serverEnv`.

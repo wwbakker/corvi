@@ -5,7 +5,7 @@
  * a dialog over the list, the narrow window's drawer, the same dashboard in another theme — are
  * surfaces a route walk cannot see. What keeps the list complete is the run itself
  * (`scripts/screens.ts` asks the server it started for its pages and change tabs and fatals on
- * anything without an entry) plus `test/server/screenCatalog.test.ts` for the cheap half: unique names,
+ * anything without an entry) plus `tests/integration/scripts/screenCatalog.test.ts` for the cheap half: unique names,
  * every route a distinct view, every core change view covered.
  *
  * Plain data: no browser, no server, no fixture. `setup` runs against an already arrived page and
