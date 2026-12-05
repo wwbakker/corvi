@@ -91,16 +91,14 @@ const harnessProfileInputOf = (
   readable: file.readable,
 });
 
-/** Every profile a change can run: built-ins, global, its workspace, its checkouts. Read per
- * call; parsed and merged by the pure rules. */
+/** Every profile a change can run: global, its workspace, its checkouts. Read per call; parsed
+ * and merged by the pure rules. The shipped profiles are not read here: the server copies them
+ * into the global folder once (turned off), and from then on they are the user's files. */
 export const discoverSubagentProfiles = (
   roots: SubagentProfileRoots,
 ): Effect.Effect<SubagentProfileDiscovery> =>
   Effect.gen(function* () {
     const files: SubagentProfileFileInput[] = [];
-    files.push(
-      ...(yield* readSubagentProfileScope(builtinSubagentProfilesDir())).map((f) => inputOf(f, "builtin")),
-    );
     files.push(...(yield* readSubagentProfileScope(roots.global)).map((f) => inputOf(f, "global")));
     for (const workspace of roots.workspaces) {
       files.push(

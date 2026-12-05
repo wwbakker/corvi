@@ -1525,7 +1525,7 @@ test("profile write states its scope, and a repository file names its checkout",
   expect(noRepository.err.join("")).toContain("--repository <name>");
 });
 
-test("subagent profile list names the keys create takes, shipped profiles included", async () => {
+test("subagent profile list names the keys create takes, and never a shipped profile", async () => {
   const list = capture();
   expect(
     await run(["--server", baseUrl, "--change", CHANGE_ID, "subagent", "profile", "list", "--json"], list.io),
@@ -1534,12 +1534,9 @@ test("subagent profile list names the keys create takes, shipped profiles includ
     profiles: { key: string; label: string; harness: string; body: string }[];
     skipped: { key: string; reasons: string[] }[];
   };
-  const reviewer = discovery.profiles.find((profile) => profile.key === "builtin:reviewer");
-  expect(reviewer?.label).toBe("Reviewer");
-  expect(reviewer?.harness).toBe("pi");
-  // The body is the profile file's own initial prompt — not pinned to the shipped wording, just
-  // present (the wording is the builtins' own to change).
-  expect(reviewer?.body.trim().length ?? 0).toBeGreaterThan(0);
+  // The shipped reviewer is copied to Global turned off: agents choose from what the user turned on.
+  expect(discovery.profiles.map((profile) => profile.key)).not.toContain("builtin:reviewer");
+  expect(discovery.profiles.map((profile) => profile.key)).not.toContain("global:reviewer");
 });
 
 test("harness list names the programs, and profile list/show name the profiles", async () => {
