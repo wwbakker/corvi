@@ -612,6 +612,7 @@ test("the harness window route translates sentinels and runs the harness's own a
     directory: string;
     command: string;
     harness?: string;
+    agent?: string;
     envDir?: string;
     intent?: "activate" | "background";
   }[] = [];
@@ -621,6 +622,7 @@ test("the harness window route translates sentinels and runs the harness's own a
     command: string,
     options: {
       readonly harness?: string;
+      readonly agent?: string;
       readonly envDir?: string;
       readonly intent?: "activate" | "background";
     },
@@ -636,6 +638,7 @@ test("the harness window route translates sentinels and runs the harness's own a
   expect(opened[0]?.command).toContain("exec opencode");
   expect(opened[0]?.command).toContain("--model 'zai/glm-5.3'");
   expect(opened[0]?.harness).toBe("global:oc-env");
+  expect(opened[0]?.agent).toBe("opencode");
   expect(opened[0]?.intent).toBe("activate");
 
   opened.length = 0;
@@ -644,6 +647,14 @@ test("the harness window route translates sentinels and runs the harness's own a
   );
   expect(opened[0]?.directory).toBe(changeDir(change));
   expect(opened[0]?.command).toBe("exec pi");
+  expect(opened[0]?.agent).toBe("pi");
+
+  opened.length = 0;
+  await runEffect(
+    openHarnessWindow(change, { harnessProfile: "builtin:antigravity", directory: "change" }, fake as never),
+  );
+  expect(opened[0]?.harness).toBe("builtin:antigravity");
+  expect(opened[0]?.agent).toBe("antigravity");
 });
 
 test("a harness window runs its agent, with opencode's model and claude's model and effort", () => {

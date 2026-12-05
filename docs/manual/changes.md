@@ -249,8 +249,12 @@ the note it arrived with), and `done [outcome] --note …` when it is finished. 
 says which workflow a change has. The save button saves a change's graph as a workflow template
 (`corvi workflow save-as`; with `--step <id>`, one step as a workflow step, which the step then
 remembers as its origin) — a step still matching the step file it came from is saved as a pointer
-to that file ([configuration](configuration.md#workflow-templates-and-workflow-steps)); the bin detaches it,
-removing the workflow and its history (`corvi workflow detach --force`).
+to that file ([configuration](configuration.md#workflow-templates-and-workflow-steps)); the bin
+detaches it, removing the workflow and its history (`corvi workflow detach --force`). The save
+dialog lists the templates (or steps) already in the place you chose, everywhere or this
+workspace; pick one to reuse its id. Saving over one that is there asks first — for a step, every
+template that points to it changes. `save-as` from the CLI or an agent replaces a template without
+asking, but a step file only with `--overwrite`.
 
 Corvi ships these as files it copies into your global folders once (see
 [configuration](configuration.md#actions)), so they are yours to edit. The template **Feature** is Plan → Implement → Agent review, where the review — which the

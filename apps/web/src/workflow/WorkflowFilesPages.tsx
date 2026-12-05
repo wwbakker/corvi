@@ -29,7 +29,7 @@ import type { LeaveGuard } from "../app-root/navigation.ts";
 import { MarkdownEditor } from "../editor/client/MarkdownEditor.tsx";
 import { documentKey } from "../app-root/remember.ts";
 import { WorkflowCanvas, type UnresolvedReference } from "./WorkflowCanvas.tsx";
-import { SaveAsDialog, StepFileDialog } from "./WorkflowDialogs.tsx";
+import { SaveAsDialog, StepFileDialog, useExistingWorkflowFiles } from "./WorkflowDialogs.tsx";
 
 type EditorProps = {
   file: WorkflowFileDto;
@@ -216,6 +216,11 @@ function TemplateEditor({
   const [source, setSource] = useState(false);
   const [savingStep, setSavingStep] = useState<string | null>(null);
   const [savedStep, setSavedStep] = useState<string | null>(null);
+  // The steps a save would replace, read afresh each time the dialog opens.
+  const existingSteps = useExistingWorkflowFiles(
+    savingStep === null ? null : apiClient.workflow.steps.files,
+    file.scope === "workspace" ? file.workspace : undefined,
+  );
   const [editingStepFile, setEditingStepFile] = useState<StepFile | null>(null);
   const lookup = useMemo(() => lookupFor(stepFiles, file), [stepFiles, file]);
   // The toolbox offers what this template can point to: a step another workspace has (or one a
@@ -345,24 +350,19 @@ function TemplateEditor({
         <SaveAsDialog
           what="step"
           initialId={savingStep}
+          existing={existingSteps}
           // A template of a workspace offers that workspace; any other offers only global.
           workspace={file.scope === "workspace" && file.workspace !== undefined}
           onCancel={() => setSavingStep(null)}
           onConfirm={async (id, scope) => {
             const step = definition.steps.find((one) => one.id === savingStep);
             if (step === undefined) return `no step "${savingStep}"`;
-            // Every template that points to a step file reads it: saving over one is editing it
-            // (Edit step file), not saving a new step.
-            const existing =
-              lookup(id) ??
-              stepFiles.find(
-                (one) =>
-                  one.file.id === id &&
-                  one.file.scope === scope &&
-                  (scope === "global" || one.file.workspace === file.workspace),
-              );
-            if (existing !== undefined)
-              return `a workflow step "${id}" already exists (${existing.file.path}): pick another id, or change that file with Edit step file`;
+            // The dialog asked before saving over a file in that place. A more specific file this
+            // template reads instead would hide the one saved: the step would not say what was saved.
+            const reads = lookup(id);
+            const target = scope === "workspace" ? file.workspace : undefined;
+            if (reads !== undefined && (reads.file.scope !== scope || reads.file.workspace !== target))
+              return `this template reads the workflow step "${id}" from ${reads.file.path}: pick another id, or change that file with Edit step file`;
             try {
               await apiClient.workflow.steps.writeFile({
                 scope,

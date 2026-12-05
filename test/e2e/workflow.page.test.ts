@@ -71,11 +71,14 @@ test.skipIf(!usable)(
   "the toolbox previews a step on click, adds it on drop, and Delete removes the selection after asking",
   async () => {
     await withPage(browser, async (page) => {
-      // Every delete asks: the first question is declined, the rest accepted.
+      // Every delete asks, and so does saving over a file: the first question of each kind is
+      // declined, the rest accepted.
       const asked: string[] = [];
+      const overwrites: string[] = [];
       page.on("dialog", (dialog) => {
-        asked.push(dialog.message());
-        void (asked.length === 1 ? dialog.dismiss() : dialog.accept());
+        const kind = dialog.message().startsWith("Overwrite") ? overwrites : asked;
+        kind.push(dialog.message());
+        void (kind.length === 1 ? dialog.dismiss() : dialog.accept());
       });
       await page.goto(`${url}/changes/${CHANGE}/workflow`);
       await page.waitForSelector(".workflow-page .workflow-node.current");
@@ -142,6 +145,51 @@ test.skipIf(!usable)(
             (step) => step.id === "implement",
           )?.step === "my-implement",
       );
+
+      // Saved again, the dialog lists what is already there; picking one reuses its id, and saving
+      // over it asks first — declined, the dialog stays and the file is as it was; accepted, it is
+      // replaced. The file is changed behind the page first, so each outcome can be told apart.
+      const steps = makeCorviClient({ baseUrl: url }).workflow.steps;
+      const myImplement = async (): Promise<string | undefined> =>
+        (await steps.files()).files.find((one) => one.scope === "global" && one.id === "my-implement")?.text;
+      await steps.writeFile({
+        scope: "global",
+        id: "my-implement",
+        text: "---\nlabel: Older\n---\nOlder.\n",
+      });
+      await page.locator('.workflow-node[data-step="implement"]').click({ button: "right" });
+      await page.locator(".workflow-menu button", { hasText: "Save to catalogue…" }).click();
+      const existing = dialog.locator(".workflow-save-existing button", { hasText: "my-implement" });
+      await existing.waitFor();
+      expect(await existing.textContent()).toBe("Older my-implement");
+      // The id it offers is the step's own, and the shipped "implement" is already a global file.
+      expect(await dialog.locator("button[type=submit]").textContent()).toBe("Overwrite…");
+      await existing.click();
+      expect(await dialog.locator("input").inputValue()).toBe("my-implement");
+      expect(await existing.getAttribute("aria-pressed")).toBe("true");
+      expect(await dialog.locator('.workflow-save-existing button[aria-pressed="true"]').count()).toBe(1);
+      expect(await dialog.locator(".hint.warn").textContent()).toContain("saving replaces it");
+      if (process.env.CORVI_WORKFLOW_SHOTS)
+        await page.screenshot({ path: join(process.env.CORVI_WORKFLOW_SHOTS, "save-existing.png") });
+
+      // This workspace has none of its own: nothing to pick, and the same id saves there plainly.
+      await dialog.locator("select").selectOption("workspace");
+      expect(await dialog.locator(".workflow-save-existing .hint").textContent()).toBe("None yet.");
+      expect(await dialog.locator("button[type=submit]").textContent()).toBe("Save");
+      await dialog.locator("select").selectOption("global");
+
+      await dialog.locator("button", { hasText: "Overwrite…" }).click();
+      await waitFor("the overwrite question", async () => overwrites.length === 1);
+      expect(overwrites[0]).toBe(
+        'Overwrite the workflow step "Older" (my-implement) in the global folder? What it holds now is replaced, and every workflow template that points to it changes with it.',
+      );
+      expect(await dialog.isVisible()).toBe(true);
+      expect(await myImplement()).toContain("label: Older");
+      await dialog.locator("button", { hasText: "Overwrite…" }).click();
+      await page.locator("dialog[open]").waitFor({ state: "detached" });
+      expect(overwrites.length).toBe(2);
+      expect(await page.locator(".workflow-page .notice").textContent()).toBe("saved as global:my-implement");
+      expect(await myImplement()).toContain("label: Implement");
 
       // The title row's step button hands the workflow to the agent first: the `workflow` action.
       await page.locator("button.workflow-step").click();
@@ -242,10 +290,18 @@ test.skipIf(!usable)(
       await review.click({ button: "right" });
       await page.locator(".workflow-menu button", { hasText: "Save to catalogue…" }).click();
       const saveAs = page.locator("dialog[open]");
-      // Its own id names a step file the template already reads: saving over it is refused.
+      // Its own id names a step file every template using it reads: saving over it asks first,
+      // and declining keeps the dialog open with nothing saved.
       await saveAs.locator("input").fill("agent-review");
-      await saveAs.locator("button", { hasText: "Save" }).click();
-      await saveAs.locator(".error", { hasText: 'a workflow step "agent-review" already exists' }).waitFor();
+      const asked = new Promise<string>((resolve) =>
+        page.once("dialog", (question) => {
+          resolve(question.message());
+          void question.dismiss();
+        }),
+      );
+      await saveAs.locator("button", { hasText: /Save|Overwrite/ }).click();
+      expect(await asked).toContain("every workflow template that points to it changes");
+      expect(await saveAs.isVisible()).toBe(true);
       await saveAs.locator("input").fill("my-review");
       await saveAs.locator("button", { hasText: "Save" }).click();
       await review.locator(".tag", { hasText: "my-review" }).waitFor();
@@ -268,6 +324,45 @@ test.skipIf(!usable)(
       await page.locator("header button", { hasText: "YAML" }).click();
       expect(await page.locator(".action-editor").textContent()).toContain("step: human-review");
     });
+  },
+  budget(60_000),
+);
+
+test.skipIf(!usable)(
+  "a template whose step file is missing names it, and offers no copy or save of the placeholder",
+  async () => {
+    const client = makeCorviClient({ baseUrl: url });
+    await client.workflow.templates.writeFile({
+      scope: "global",
+      id: "dangling",
+      text: "label: Dangling\nsteps: [{ id: a, step: gone }]\n",
+    });
+    try {
+      await withPage(browser, async (page) => {
+        await page.goto(`${url}/workflow-templates`);
+        const global = page
+          .locator(".workflow-templates-page .widget")
+          .filter({ has: page.locator("h3", { hasText: /^Global/ }) });
+        await global
+          .locator(".file-row", { hasText: "Dangling" })
+          .locator("button", { hasText: "Edit" })
+          .click();
+        await page.locator('.workflow-node[data-step="a"]').click();
+        const inspector = page.locator(".workflow-inspector");
+        await inspector
+          .locator(".workflow-reference .error", { hasText: 'The workflow step "gone" is missing' })
+          .waitFor();
+        expect(await inspector.locator("button", { hasText: "Make a copy" }).count()).toBe(0);
+        expect(await inspector.locator("button", { hasText: "Edit step file" }).count()).toBe(0);
+        await page.locator('.workflow-node[data-step="a"]').click({ button: "right" });
+        expect(await page.locator(".workflow-menu button", { hasText: "Save to catalogue…" }).count()).toBe(
+          0,
+        );
+        expect(await page.locator(".hint", { hasText: 'no workflow step "gone"' }).count()).toBe(1);
+      });
+    } finally {
+      await client.workflow.templates.deleteFile({ scope: "global", id: "dangling" });
+    }
   },
   budget(60_000),
 );

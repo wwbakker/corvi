@@ -112,6 +112,7 @@ export const libraryFor = (change: Change): Effect.Effect<WorkflowLibraryDto> =>
         source: found.source,
         ...(found.sourceLabel === undefined ? {} : { sourceLabel: found.sourceLabel }),
       })),
+    workspace: workspaceOf(change).id,
   }));
 
 type Read = {

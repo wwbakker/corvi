@@ -7,8 +7,8 @@
  *
  * Window choice (the agreed rule): the window you are on when it is of the action's kind,
  * otherwise the leftmost window of the right kind; `agent` with none running starts one. Which
- * windows are agent windows is the caller's knowledge — the app's presenters read pi's own
- * `@agent_status` — so candidates arrive already sorted by window index and tagged. */
+ * windows are agent windows is the caller's knowledge — the app's presenters read `@agent_status`
+ * and agent launch metadata — so candidates arrive already sorted by window index and tagged. */
 import { Effect } from "effect";
 
 import type { Action } from "./model.ts";
@@ -101,6 +101,7 @@ export const deliverAction = (
       if (action.target === "new") {
         const started = yield* sessions.newWindowRunning(changeId, changeDir, action.start ?? "pi", {
           keepOpen: false,
+          agent: "agent",
           ...(request.env === undefined ? {} : { env: request.env }),
           ...(request.harness === undefined ? {} : { harness: request.harness }),
         });
@@ -125,6 +126,7 @@ export const deliverAction = (
       // An agent was asked for and none is running: start one, and paste into it.
       const started = yield* sessions.newWindowRunning(changeId, changeDir, action.start ?? "pi", {
         keepOpen: false,
+        agent: "agent",
         ...(request.env === undefined ? {} : { env: request.env }),
         ...(request.harness === undefined ? {} : { harness: request.harness }),
       });

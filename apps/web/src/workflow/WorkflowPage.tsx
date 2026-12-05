@@ -18,12 +18,11 @@ import type {
 } from "@corvi/contracts/change-workflow";
 import { visitsOf } from "@corvi/change-workflow/transitions";
 import { validateDefinition } from "@corvi/change-workflow/validate";
-import { ClientError } from "@corvi/client";
 import { ChangeId } from "@corvi/contracts/changes";
 import { useChangeClient } from "../app-root/sources/sources.ts";
 import { WorkflowCanvas } from "./WorkflowCanvas.tsx";
 import { OpenIcon, SaveIcon, ToggleOffIcon, ToggleOnIcon, TrashIcon } from "../app-root/ui/icons.tsx";
-import { SaveAsDialog } from "./WorkflowDialogs.tsx";
+import { SaveAsDialog, useExistingWorkflowFiles } from "./WorkflowDialogs.tsx";
 import { useChangeWorkflow, useWorkflowLibrary } from "./useChangeWorkflow.ts";
 
 const STATUS_TEXT = { running: "running", waiting: "halted: waiting for you", finished: "finished" } as const;
@@ -86,6 +85,15 @@ export function WorkflowPage({
   const [savingAs, setSavingAs] = useState<{ step?: string } | null>(null);
   const [template, setTemplate] = useState<string>("");
   const [savedAs, setSavedAs] = useState<string | null>(null);
+  // The files a save would replace, read from the change's own server each time the dialog opens.
+  const existing = useExistingWorkflowFiles(
+    savingAs === null
+      ? null
+      : savingAs.step === undefined
+        ? client.workflow.templates.files
+        : client.workflow.steps.files,
+    library?.workspace,
+  );
   // The edits still on their way: the optimistic graph stands until the last of them lands.
   const inFlight = useRef(0);
 
@@ -284,30 +292,19 @@ export function WorkflowPage({
         <SaveAsDialog
           what={savingAs.step === undefined ? "template" : "step"}
           initialId={savingAs.step ?? workflow.template ?? "my-workflow"}
+          existing={existing}
+          // Which files "this workspace" holds is known once the library has said which it is.
+          workspace={library?.workspace !== undefined}
           onCancel={() => setSavingAs(null)}
-          onConfirm={async (id, scope) => {
-            const request = {
-              id,
-              scope,
-              ...(savingAs.step === undefined ? {} : { step: savingAs.step }),
-            };
+          onConfirm={async (id, scope, overwrite) => {
             try {
-              // A step file of that id is what every template pointing to it reads: replacing it
-              // is asked first.
-              const saved = await client.workflow
-                .saveAs(ChangeId.make(changeId), request)
-                .catch(async (error: unknown) => {
-                  if (!(error instanceof ClientError) || error.status !== 409 || savingAs.step === undefined)
-                    throw error;
-                  if (
-                    !window.confirm(
-                      `A workflow step "${id}" already exists. Overwrite it? Every template that points to it changes.`,
-                    )
-                  )
-                    return null;
-                  return client.workflow.saveAs(ChangeId.make(changeId), { ...request, overwrite: true });
-                });
-              if (saved === null) return `kept the workflow step "${id}" as it is: pick another id`;
+              // The dialog asked before replacing a file there: only then may the save replace one.
+              const saved = await client.workflow.saveAs(ChangeId.make(changeId), {
+                id,
+                scope,
+                ...(savingAs.step === undefined ? {} : { step: savingAs.step }),
+                ...(overwrite ? { overwrite: true } : {}),
+              });
               setSavingAs(null);
               setSavedAs(saved.key);
               setLibrary(saved.library);

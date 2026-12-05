@@ -225,6 +225,10 @@ test("save as a template, list it under setup, then detach only with force", asy
   expect(
     (await cli("workflow", "save-as", "my-plan", "--scope", "global", "--step", "implement")).err,
   ).toContain('a workflow step "my-plan" already exists there');
+  // …unless asked for: then the file is replaced.
+  expect(
+    (await cli("workflow", "save-as", "my-plan", "--scope", "global", "--step", "plan", "--overwrite")).out,
+  ).toBe("saved global:my-plan");
   expect((await cli("workflow", "save-as", "x", "--scope", "global", "--step", "nope")).err).toContain(
     'no step "nope"',
   );
@@ -233,6 +237,21 @@ test("save as a template, list it under setup, then detach only with force", asy
   const saved = await client.workflow.saveAs(changeId, { id: "mine", scope: "global" });
   expect(saved.key).toBe("global:mine");
   expect(saved.library.templates.some((one) => one.key === "global:mine")).toBe(true);
+
+  // The library names the workspace a `workspace` save writes to — the default, for a record that
+  // names none — so the page can tell which files such a save would replace.
+  const { workspace } = await client.workflow.library(changeId);
+  expect(workspace).not.toBe("");
+  const inWorkspace = await client.workflow.saveAs(changeId, { id: "ours", scope: "workspace" });
+  expect(inWorkspace.key).toBe(`workspace:${workspace}:ours`);
+  const files = await client.workflow.templates.files();
+  expect(
+    files.files.some(
+      (file) => file.scope === "workspace" && file.workspace === workspace && file.id === "ours",
+    ),
+  ).toBe(true);
+  // The tests after this one list the templates: this one goes again.
+  await client.workflow.templates.deleteFile({ scope: "workspace", workspace, id: "ours" });
 });
 
 test("save as a template points to the step files a step still matches, and copies an edited one", async () => {

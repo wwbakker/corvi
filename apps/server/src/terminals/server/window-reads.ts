@@ -101,6 +101,7 @@ export const hostRaw = (
   // directory once the shell has said one, and the directory it was opened in until then.
   const cwd = session?.workingDirectory ?? session?.cwd;
   const where = whereOf(dir, cwd);
+  const agent = session?.alive === false ? undefined : session?.metadata?.agent?.trim();
   return {
     index: 0,
     id: record.id,
@@ -121,6 +122,7 @@ export const hostRaw = (
     ...(record.harness === undefined && session?.metadata?.harness === undefined
       ? {}
       : { harness: session?.metadata?.harness ?? record.harness }),
+    ...(agent ? { agent } : {}),
     ...(cwd === undefined ? {} : { cwd }),
     ...(where === undefined ? {} : { where }),
     panes: [...record.panes],

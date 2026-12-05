@@ -27,15 +27,35 @@ type AgentState = (typeof AGENT_STATES)[number];
 const agentOf = (option: string | undefined): AgentState | undefined =>
   AGENT_STATES.find((state) => state === option);
 
-/** The presenter: reads `@agent_status` from every window's facts and answers for the windows
- * where an agent speaks. Everything it leaves undefined — the label, the detail — the core
- * composes from the raw facts, exactly as it does for a plain shell. */
+/** The presenter: reads `@agent_status` from every window's facts and answers for windows where an
+ * agent speaks, or for panes launched directly as an agent before their reporter speaks. Everything
+ * it leaves undefined — the label, the detail — the core composes from the raw facts, exactly as it
+ * does for a plain shell. */
 export const agentsWindowPresenter: TerminalPresenter = {
   present: (window) => {
     const agent = agentOf(window.options["@agent_status"]);
-    if (!agent) return undefined;
+    if (!agent) {
+      // A pane launched directly as an agent harness (e.g. agy, which fires no hook until the
+      // first turn) is still an idle agent window before its reporter speaks. Leave `label` and
+      // `running` undefined so a harness window's own label (or a prompt-started window's process
+      // name) names the tab, and keep `attention: false` so opening a window never triggers a
+      // notification edge.
+      const launched = window.agent?.trim();
+      if (!launched) return undefined;
+      return {
+        label: undefined,
+        running: undefined,
+        icon: "agent",
+        state: "idle",
+        busy: false,
+        agent: true,
+        working: false,
+        attention: false,
+        note: undefined,
+      };
+    }
     // Who is speaking: "pi", "opencode", "claude", "antigravity". A reporter that predates `@agent_name` still reads.
-    const who = window.options["@agent_name"]?.trim() || "agent";
+    const who = window.options["@agent_name"]?.trim() || window.agent?.trim() || "agent";
     const name = window.options["@agent_session_name"]?.trim();
     const note = window.options["@agent_last_message"]?.trim();
     return {
