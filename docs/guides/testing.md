@@ -164,7 +164,7 @@ logged.
 Every `bun test` run is isolated from the real config and change directories either way:
 `scripts/test-isolation.ts` (wired in `bunfig.toml`) fills the changes root, archive,
 configuration and state directory — and the agents' session stores archiving reads
-(`PI_CODING_AGENT_DIR`, `OPENCODE_DB`) — with a per-run temp root whenever the wrapper has not
+(`PI_CODING_AGENT_DIR`, `OPENCODE_DB`), and Claude Code's configuration directory (`CLAUDE_CONFIG_DIR`), where Corvi writes workspace trust — with a per-run temp root whenever the wrapper has not
 already: the same names the wrapper exports, and no more (sockets and caches stay the fixtures'
 job). So a lone `bun test test/foo.test.ts` cannot write `~/.config/corvi/config.json` or read
 someone's agent sessions (`test/server/isolation.test.ts` is the tripwire). What a bare run still lacks is the wrapper's shared

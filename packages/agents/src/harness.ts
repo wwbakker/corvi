@@ -33,7 +33,8 @@ export const isAntigravityEffort = (effort: string): boolean =>
  * `--settings` holds settings for this session only, never saved. It trusts exactly the pane's
  * directory: agy asks "Do you trust the contents of this project?" for every directory not in
  * `trustedWorkspaces`, the list matches exact paths (a trusted parent does not cover a change's
- * directories), and every change is a new directory. `--settings` cannot carry hooks or MCP
+ * directories), and every change is a new directory. (claude has no such flag; its trust is written
+ * into its configuration instead, `./claudeTrust`.) `--settings` cannot carry hooks or MCP
  * servers (agy refuses unknown keys), which is why Corvi's reporter and tools come from the plugin
  * `bun run extension:install:antigravity` links into `~/.gemini/config/plugins/corvi`. */
 export const antigravityArgs = (input: {

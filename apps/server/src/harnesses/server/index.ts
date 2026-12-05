@@ -19,3 +19,4 @@ export {
   withWarningsLine,
   type EnvironmentLaunch,
 } from "./env.ts";
+export { trustClaudeLaunch } from "./claudeTrust.ts";

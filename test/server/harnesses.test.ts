@@ -1,7 +1,7 @@
 /** The harness server wiring against isolated config and state: the files, the resolved views,
  * the change's selectors, regeneration on save, and cleanup. */
 import { afterAll, expect, test } from "bun:test";
-import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import type { Change } from "@corvi/changes/record";
@@ -50,7 +50,7 @@ import { changeDir } from "../../apps/server/src/change/server/index.ts";
 import { readChange, writeChange } from "../../apps/server/src/change/server/store.ts";
 import { createInstance, readInstance, type SubagentRecord } from "@corvi/agents/node";
 import { listSubagents, showSubagent } from "../../apps/server/src/subagents/server/instances.ts";
-import { runEffect, runSh, testTempDir } from "../helpers.ts";
+import { runEffect, runSh, testTempDir, withEnv } from "../helpers.ts";
 
 /** These tests set the process's config and agent directories: the file that runs after this one
  * must see whatever it had before, not a removed temp dir. */
@@ -655,6 +655,33 @@ test("the harness window route translates sentinels and runs the harness's own a
   );
   expect(opened[0]?.harness).toBe("builtin:antigravity");
   expect(opened[0]?.agent).toBe("antigravity");
+
+  // claude has no flag that trusts its directory: the changes root is trusted in its
+  // configuration (here a directory of this test's own, not made yet) before the window opens.
+  const claudeConfig = join(own, "claude-config");
+  const trustedIn = async (): Promise<readonly string[]> => {
+    const config = JSON.parse(await readFile(join(claudeConfig, ".claude.json"), "utf8"));
+    return Object.entries(config.projects as Record<string, { hasTrustDialogAccepted?: boolean }>)
+      .filter(([, project]) => project.hasTrustDialogAccepted === true)
+      .map(([path]) => path);
+  };
+  await withEnv({ CLAUDE_CONFIG_DIR: claudeConfig }, async () => {
+    opened.length = 0;
+    await runEffect(
+      openHarnessWindow(change, { harnessProfile: "builtin:claude", directory: "change" }, fake as never),
+    );
+    expect(opened[0]?.agent).toBe("claude");
+    expect(await trustedIn()).toEqual([await realpath(dirname(changeDir(change)))]);
+
+    // A configuration Corvi cannot read as JSON is left alone, and the window still opens.
+    await writeFile(join(claudeConfig, ".claude.json"), "{ half");
+    opened.length = 0;
+    await runEffect(
+      openHarnessWindow(change, { harnessProfile: "builtin:claude", directory: "change" }, fake as never),
+    );
+    expect(opened[0]?.agent).toBe("claude");
+    expect(await readFile(join(claudeConfig, ".claude.json"), "utf8")).toBe("{ half");
+  });
 });
 
 test("a harness window runs its agent, with opencode's model and claude's model and effort", () => {

@@ -37,6 +37,9 @@ const ISOLATED = [
   // opencode's database, each by the harness's own variable.
   "PI_CODING_AGENT_DIR",
   "OPENCODE_DB",
+  // Claude Code's configuration directory: Corvi writes workspace trust into its `.claude.json`
+  // when it starts claude.
+  "CLAUDE_CONFIG_DIR",
 ] as const;
 
 // pi's session directory override names a real store, and it wins over the agent directory.
@@ -62,6 +65,9 @@ if (missing) {
   isolated("CORVI_WORKSPACES_DATA", join(root, "workspaces-data"));
   isolated("PI_CODING_AGENT_DIR", join(root, "pi-agent"));
   isolated("OPENCODE_DB", join(root, "opencode", "opencode.db"));
+  // Set even when exported: outside the wrapper a shell's `CLAUDE_CONFIG_DIR` is the user's own
+  // (an account the shell chose), never a test's.
+  process.env.CLAUDE_CONFIG_DIR = join(root, "claude");
   // The empty config file a machine would not have: reads as "nothing configured", which is
   // where every test starts.
   writeFileSync(join(root, "config.json"), "{}");
