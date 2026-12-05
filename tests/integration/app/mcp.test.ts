@@ -366,3 +366,30 @@ test("a long call sends progress, a cancelled one stops, and stdin closing ends 
     if (!exited) await disconnect(client);
   }
 });
+
+test("an await with waitSeconds 0 answers at once with how each subagent stands", async () => {
+  await ensureServer();
+  const client = connect(paneEnv());
+  try {
+    await client.initialize();
+    const started = Date.now();
+    const answer = await client.call("subagent", { operation: "await", ids: ["parked-1"], waitSeconds: 0 });
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(answer.isError).toBe(false);
+    expect(answer.content[0]?.text).toBe(
+      "timeout\nparked-1: idle on turn 1 (sent 2026-01-01T00:00:00.000Z), window closed",
+    );
+    const value = answer.structuredContent?.value as { status: string; subagents: readonly { id: string }[] };
+    expect(value.status).toBe("timeout");
+    expect(value.subagents.map((one) => one.id)).toEqual(["parked-1"]);
+    // Past the longest wait is refused, not cut.
+    const tooLong = await client.call("subagent", {
+      operation: "await",
+      ids: ["parked-1"],
+      waitSeconds: 1801,
+    });
+    expect(tooLong.isError).toBe(true);
+  } finally {
+    await disconnect(client);
+  }
+});

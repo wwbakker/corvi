@@ -21,9 +21,9 @@ import {
 } from "./tools.ts";
 
 /** How often a call still running tells the client it is alive: below pi's default request
- * timeout (60 s), which a progress notification resets, so `subagent await` can run its five
- * minutes. `CORVI_MCP_PROGRESS_MS` overrides it, as `CORVI_SUBAGENT_POLL_MS` does the await's
- * horizon. */
+ * timeout (60 s), which a progress notification resets, so `subagent await` can wait its 30
+ * minutes. `CORVI_MCP_PROGRESS_MS` overrides it, as `CORVI_SUBAGENT_POLL_MS` does one request's
+ * park. */
 const progressEveryMs = (env: CallContext["env"]): number => {
   const configured = Number(env.CORVI_MCP_PROGRESS_MS);
   return Number.isFinite(configured) && configured > 0 ? configured : 20_000;

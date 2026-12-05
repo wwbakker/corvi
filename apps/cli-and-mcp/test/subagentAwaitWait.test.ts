@@ -1,0 +1,147 @@
+import { expect, test } from "bun:test";
+
+import { makeCorviClient } from "@corvi/client";
+import type { ChangeId } from "@corvi/contracts/changes";
+import {
+  SUBAGENT_AWAIT_MAX_WAIT_SECONDS,
+  SUBAGENT_LONG_POLL_SECONDS,
+  type SubagentAwaitResponseDto,
+  type SubagentAwaitStatusDto,
+} from "@corvi/contracts/subagents";
+
+import { CLI_SURFACE } from "../src/command.ts";
+import { MCP_SURFACE } from "../src/mcp/tools.ts";
+import { subagentAwait } from "../src/operations/subagent.ts";
+import type { OperationContext, Surface } from "../src/operations/types.ts";
+
+/**
+ * How `subagent await` spends its wait: whole-second requests of at most one park each, asked
+ * again until something settles or the time is up, and what it says of each subagent when nothing
+ * did. The server's answers are scripted, so the waiting is the operation's own.
+ */
+const status = (overrides: Partial<SubagentAwaitStatusDto> = {}): SubagentAwaitStatusDto => ({
+  id: "rev-1",
+  presence: "attached",
+  activity: "working",
+  interrupted: false,
+  awaitingReply: false,
+  turn: 3,
+  turnAt: "2026-12-05T21:03:12.000Z",
+  ...overrides,
+});
+
+const timedOut = (subagents: readonly SubagentAwaitStatusDto[] = [status()]): SubagentAwaitResponseDto => ({
+  status: "timeout",
+  outcomes: [],
+  subagents,
+});
+
+const ready: SubagentAwaitResponseDto = {
+  status: "ready",
+  outcomes: [{ id: "rev-1", status: "ready", reason: "replied", turn: 3, reply: 4 }],
+  subagents: [status({ activity: "idle", awaitingReply: true })],
+};
+
+/** A context whose server answers each await with the next scripted body, and records the `wait`
+ * each request asked for. */
+const scripted = (
+  answers: readonly SubagentAwaitResponseDto[],
+  surface: Surface = MCP_SURFACE,
+  signal?: AbortSignal,
+): { readonly context: OperationContext; readonly waits: (string | null)[] } => {
+  const waits: (string | null)[] = [];
+  let index = 0;
+  const client = makeCorviClient({
+    baseUrl: "http://127.0.0.1:4000",
+    fetch: async (input) => {
+      waits.push(new URL(input).searchParams.get("wait"));
+      const body = answers[Math.min(index++, answers.length - 1)];
+      return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+    },
+  });
+  return {
+    context: {
+      client,
+      changeId: "c-1" as ChangeId,
+      env: {},
+      cwd: "/",
+      surface,
+      ...(signal === undefined ? {} : { signal }),
+    },
+    waits,
+  };
+};
+
+test("with no wait given, the tool waits 30 minutes and the command line 5, one park per request", async () => {
+  expect(MCP_SURFACE.awaitWaitSeconds).toBe(SUBAGENT_AWAIT_MAX_WAIT_SECONDS);
+  expect(CLI_SURFACE.awaitWaitSeconds).toBe(300);
+  // Each surface's first request asks for one park, not the whole wait.
+  for (const surface of [MCP_SURFACE, CLI_SURFACE]) {
+    const { context, waits } = scripted([ready], surface);
+    expect((await subagentAwait.run(context, { ids: ["rev-1"] })).human).toBe(
+      "ready rev-1 (replied turn 3, reply 4)",
+    );
+    expect(waits).toEqual([String(SUBAGENT_LONG_POLL_SECONDS)]);
+  }
+});
+
+test("a park that ends with nothing settled is asked again, and the wait ends on the settled answer", async () => {
+  // The scripted server ends each park at once, so the floor between requests paces the loop.
+  const { context, waits } = scripted([timedOut(), ready]);
+  const started = performance.now();
+  const outcome = await subagentAwait.run(context, { ids: ["rev-1"], waitSeconds: 5 });
+  expect(outcome.human).toBe("ready rev-1 (replied turn 3, reply 4)");
+  expect(outcome.exitCode).toBe(0);
+  // The whole wait first, then what is left after the floor.
+  expect(waits.length).toBe(2);
+  expect(waits[0]).toBe("5");
+  expect(Number(waits[1])).toBeLessThanOrEqual(4);
+  expect(performance.now() - started).toBeGreaterThanOrEqual(900);
+});
+
+test("a wait of 0 is one check-in, and one with no status to report is not asked again", async () => {
+  const check = scripted([timedOut()]);
+  expect((await subagentAwait.run(check.context, { ids: ["rev-1"], waitSeconds: 0 })).exitCode).toBe(6);
+  expect(check.waits).toEqual(["0"]);
+  // An older server reports no `subagents`: its timeout is the answer.
+  const old = scripted([{ status: "timeout", outcomes: [] }]);
+  expect((await subagentAwait.run(old.context, { ids: ["rev-1"], waitSeconds: 60 })).human).toBe("timeout");
+  expect(old.waits).toEqual(["60"]);
+  // A wait of one second asks for that second.
+  const one = scripted([timedOut()]);
+  await subagentAwait.run(one.context, { ids: ["rev-1"], waitSeconds: 1 });
+  // ...and is not asked again: the floor would use up what is left.
+  expect(one.waits).toEqual(["1"]);
+});
+
+test("a cancelled wait stops between requests instead of asking again", async () => {
+  const controller = new AbortController();
+  const { context, waits } = scripted([timedOut()], MCP_SURFACE, controller.signal);
+  const started = performance.now();
+  const running = subagentAwait.run(context, { ids: ["rev-1"], waitSeconds: 60 });
+  setTimeout(() => controller.abort(), 100);
+  expect((await running).exitCode).toBe(6);
+  expect(waits).toEqual(["60"]);
+  expect(performance.now() - started).toBeLessThan(900);
+});
+
+test("a timeout says how each subagent stands", async () => {
+  const { context } = scripted([
+    timedOut([
+      status(),
+      status({ id: "rev-2", presence: "detached", activity: "idle", interrupted: true }),
+      status({ id: "rev-3", activity: "idle", awaitingReply: true }),
+      status({ id: "rev-4", presence: "detached", activity: "idle", turn: undefined, turnAt: undefined }),
+    ]),
+  ]);
+  const outcome = await subagentAwait.run(context, { waitSeconds: 0 });
+  expect(outcome.human).toBe(
+    [
+      "timeout",
+      "rev-1: working on turn 3 (sent 2026-12-05T21:03:12.000Z)",
+      "rev-2: interrupted on turn 3 (sent 2026-12-05T21:03:12.000Z): its window is gone; send to continue",
+      "rev-3: idle, its reply to turn 3 is parked",
+      "rev-4: idle, window closed",
+    ].join("\n"),
+  );
+});

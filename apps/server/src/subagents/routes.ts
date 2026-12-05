@@ -44,16 +44,19 @@ import {
 } from "./server/turns.ts";
 
 /** The long-poll query: which subagents (`id`, repeated — empty means every subagent of the
- * change), whether to await any or all of them, and an explicit `turn` target. Pure: the turn is a
+ * change), whether to await any or all of them, an explicit `turn` target, and the `wait` in seconds. Pure: the turn is a
  * plain positive message number or missing, so `0x10`/`1e3` become a bad request in `awaitReady`
- * rather than a silently converted turn. */
+ * rather than a silently converted turn; `wait` likewise. */
 const awaitInputOf = (url: string): AwaitInput => {
   const params = new URL(url).searchParams;
   const ids = params.getAll("id").filter((one) => one !== "");
   const mode = params.get("all") === "1" ? "all" : "any";
   const turnRaw = params.get("turn");
   const turn = turnRaw === null ? undefined : /^\d+$/.test(turnRaw) ? Number(turnRaw) : Number.NaN;
-  return { ids, mode, ...(turn === undefined ? {} : { turn }) };
+  // `wait`, in whole seconds: how long to park (0 answers at once), cut to the long poll's limit.
+  const waitRaw = params.get("wait");
+  const waitMs = waitRaw === null ? undefined : /^\d+$/.test(waitRaw) ? Number(waitRaw) * 1000 : Number.NaN;
+  return { ids, mode, ...(turn === undefined ? {} : { turn }), ...(waitMs === undefined ? {} : { waitMs }) };
 };
 
 export const subagentsRoutes = guard({
