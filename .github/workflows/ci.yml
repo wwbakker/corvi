@@ -78,18 +78,26 @@ jobs:
       - if: steps.select.outputs.files != '0'
         run: bun scripts/test-run.ts unit $AFFECTED
 
-  e2e:
-    # The non-terminal browser end-to-end files on their own, one file at a time: they are the
-    # most timing-sensitive part of the suite, so they get generous wait budgets
+  e2e-shard:
+    # The non-terminal browser end-to-end files, one file at a time, split across two jobs
+    # (`--shard`, balanced by scripts/timings.json) so the group's wall clock is half its length.
+    # They are the most timing-sensitive part of the suite, so they get generous wait budgets
     # (CORVI_TEST_WAIT_SCALE scales every wait deadline and test timeout) and no retry. A retry
     # would let a flake pass, which is how the same defect survives for months; a red test is the
     # signal to fix it. What a failed test saw is left in test-artifacts/ and uploaded below. The
-    # sibling below runs the terminal files; both must be required status checks in branch
-    # protection, or a terminal-only failure will not block a merge.
+    # `e2e` job after this one is the required status check for every shard; `e2e-terminal` below
+    # runs the terminal files and must be a required check too, or a terminal-only failure will
+    # not block a merge.
+    name: e2e (shard ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
     # More than the jobs above — scaled waits — but still a budget before a hang is a failure: one
-    # pass of the non-terminal group takes a couple of minutes.
+    # pass of a shard takes a few minutes.
     timeout-minutes: 20
+    strategy:
+      # Every shard reports, so one red shard does not hide the other's failures.
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     env:
       CORVI_TEST_WAIT_SCALE: "3"
       CORVI_TEST_ARTIFACTS: test-artifacts
@@ -107,18 +115,44 @@ jobs:
       - id: select
         # Listed to a file first: a failing list must fail the job, not read as "nothing selected".
         run: |
-          bun scripts/test-run.ts --list e2e-rest $AFFECTED > "$RUNNER_TEMP/selected.txt"
+          bun scripts/test-run.ts --list e2e-rest $AFFECTED --shard=${{ matrix.shard }}/2 > "$RUNNER_TEMP/selected.txt"
           echo "files=$(wc -l < "$RUNNER_TEMP/selected.txt")" >> "$GITHUB_OUTPUT"
+      # Playwright's Chromium is cached by Playwright's version; the system libraries it needs are
+      # not in the cache, so a hit still installs those.
       - if: steps.select.outputs.files != '0'
+        id: playwright
+        run: echo "version=$(bun -e 'console.log(require("playwright/package.json").version)')" >> "$GITHUB_OUTPUT"
+      - if: steps.select.outputs.files != '0'
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - if: steps.select.outputs.files != '0' && steps.playwright-cache.outputs.cache-hit != 'true'
         run: bunx playwright install --with-deps chromium
+      - if: steps.select.outputs.files != '0' && steps.playwright-cache.outputs.cache-hit == 'true'
+        run: bunx playwright install-deps chromium
       - if: steps.select.outputs.files != '0'
-        run: bun scripts/test-run.ts e2e-rest $AFFECTED
+        run: bun scripts/test-run.ts e2e-rest $AFFECTED --shard=${{ matrix.shard }}/2
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: e2e-failure-artifacts
+          # upload-artifact@v4 rejects a duplicate name within a run, so each shard has its own.
+          name: e2e-failure-artifacts-${{ matrix.shard }}
           path: test-artifacts/
           if-no-files-found: ignore
+
+  e2e:
+    # The required status check for the sharded e2e-rest group (the ruleset on main names `e2e`):
+    # green only when every shard is, so adding or removing a shard never needs a ruleset change.
+    # `always()` makes it report a failed or cancelled shard as a failure instead of being skipped,
+    # which a required check would read as passing.
+    if: always()
+    needs: e2e-shard
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: test "${{ needs.e2e-shard.result }}" = success
 
   e2e-terminal:
     # The terminal browser end-to-end files (test/e2e/terminal/) on their own. Same setup,
@@ -148,8 +182,21 @@ jobs:
         run: |
           bun scripts/test-run.ts --list e2e-terminal $AFFECTED > "$RUNNER_TEMP/selected.txt"
           echo "files=$(wc -l < "$RUNNER_TEMP/selected.txt")" >> "$GITHUB_OUTPUT"
+      # Playwright's Chromium is cached by Playwright's version; the system libraries it needs are
+      # not in the cache, so a hit still installs those.
       - if: steps.select.outputs.files != '0'
+        id: playwright
+        run: echo "version=$(bun -e 'console.log(require("playwright/package.json").version)')" >> "$GITHUB_OUTPUT"
+      - if: steps.select.outputs.files != '0'
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - if: steps.select.outputs.files != '0' && steps.playwright-cache.outputs.cache-hit != 'true'
         run: bunx playwright install --with-deps chromium
+      - if: steps.select.outputs.files != '0' && steps.playwright-cache.outputs.cache-hit == 'true'
+        run: bunx playwright install-deps chromium
       - if: steps.select.outputs.files != '0'
         run: bun scripts/test-run.ts e2e-terminal $AFFECTED
       - uses: actions/upload-artifact@v4

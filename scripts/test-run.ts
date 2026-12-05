@@ -8,6 +8,7 @@
  *   bun scripts/test-run.ts e2e-rest      # every other browser end-to-end file
  *   bun scripts/test-run.ts --list <mode> # that mode's files, one per line, without running anything
  *   bun scripts/test-run.ts <mode> --affected[=<ref>]  # only the files the changes since <ref> need
+ *   bun scripts/test-run.ts <mode> --shard=<i>/<n>     # the i-th of n parts of the mode's files
  *
  * Any further arguments go to `bun test` (`--retry=2`, a file filter, …). A positional argument
  * is a file filter: the mode's own list is dropped and `bun test` discovers the files the filter
@@ -23,6 +24,10 @@
  * any workspace is. A changed file outside every workspace — the lockfile, `scripts/`, the shared
  * test fixtures, CI — selects everything; prose (`docs/`, root `*.md`) selects nothing. What was
  * selected, and why, goes to stderr. An empty selection exits 0 without running `bun test`.
+ *
+ * `--shard=<i>/<n>` (also with `--list`, after `--affected`) keeps the i-th of n parts of one
+ * group's files, balanced by the durations in `scripts/timings.json`, so CI can run a slow group
+ * as parallel jobs. An empty shard exits 0. It is refused for `all` and `e2e`, which span groups.
  *
  * A named mode whose group matched no test files exits 3 with a message on stderr; it never falls
  * through to `bun test` with an empty argument list, which would run the whole suite instead. A
@@ -285,6 +290,101 @@ export const repeatOf = (args: readonly string[]): number | undefined => {
 export const withoutRepeat = (args: readonly string[]): readonly string[] =>
   args.filter((arg) => !arg.startsWith("--repeat="));
 
+/** Which part of the mode's files this run takes: `--shard=<index>/<count>`, 1-based. The whole
+ * set when the flag is absent; undefined when it is malformed, which the caller reports. */
+export const shardOf = (
+  args: readonly string[],
+): { readonly index: number; readonly count: number } | undefined => {
+  const flag = args.find((arg) => arg === "--shard" || arg.startsWith("--shard="));
+  if (flag === undefined) return { index: 1, count: 1 };
+  // Only the `=` form: a bare `--shard 1/2` would leave its value to read as a file filter.
+  if (flag === "--shard") return undefined;
+  const match = /^(\d+)\/(\d+)$/.exec(flag.slice("--shard=".length));
+  if (match === null) return undefined;
+  const index = Number(match[1]);
+  const count = Number(match[2]);
+  return count >= 1 && index >= 1 && index <= count ? { index, count } : undefined;
+};
+
+/** The arguments without the runner's own `--shard` flag: it is not Bun's. */
+export const withoutShard = (args: readonly string[]): readonly string[] =>
+  args.filter((arg) => arg !== "--shard" && !arg.startsWith("--shard="));
+
+/** The files of one shard, balanced by how long each took last time (`durations`, in ms): the
+ * longest file first onto the shard with the least time so far, ties to the lower shard. A file
+ * with no recorded time counts as the median of those that have one. The split depends only on
+ * the files and the durations, so `--list` and the run agree, and every file lands in exactly one
+ * shard. The shard keeps the input's order. */
+export const shardFiles = (
+  files: readonly string[],
+  shard: { readonly index: number; readonly count: number },
+  durations: Readonly<Record<string, number>>,
+): readonly string[] => {
+  if (shard.count === 1) return files;
+  // Only a positive, finite time is a time: anything else in the file counts as unknown.
+  const recorded = (file: string): number | undefined => {
+    const ms = durations[file];
+    return typeof ms === "number" && Number.isFinite(ms) && ms > 0 ? ms : undefined;
+  };
+  const known = files
+    .map(recorded)
+    .filter((ms): ms is number => ms !== undefined)
+    .sort((a, b) => a - b);
+  const median = known[Math.floor(known.length / 2)] ?? 1;
+  const weighed = files
+    .map((file) => ({ file, ms: recorded(file) ?? median }))
+    .sort((a, b) => b.ms - a.ms || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+  const totals = Array.from({ length: shard.count }, () => ({ ms: 0, files: 0 }));
+  const owner = new Map<string, number>();
+  for (const { file, ms } of weighed) {
+    // The lightest shard by time, then by file count: equal times still spread the files.
+    let lightest = 0;
+    totals.forEach((total, index) => {
+      const best = totals[lightest] ?? total;
+      if (total.ms < best.ms || (total.ms === best.ms && total.files < best.files)) lightest = index;
+    });
+    const total = totals[lightest] ?? { ms: 0, files: 0 };
+    totals[lightest] = { ms: total.ms + ms, files: total.files + 1 };
+    owner.set(file, lightest + 1);
+  }
+  return files.filter((file) => owner.get(file) === shard.index);
+};
+
+/** The last recorded duration of each file, from `scripts/timings.json`; empty when it is missing
+ * or unreadable, which only unbalances the shards. */
+const recordedDurations = (): Readonly<Record<string, number>> => {
+  try {
+    const parsed = JSON.parse(readFileSync("scripts/timings.json", "utf8")) as {
+      files?: Record<string, number>;
+    };
+    return parsed.files ?? {};
+  } catch {
+    return {};
+  }
+};
+
+/** Why `--shard` cannot be used as given, or undefined when it can: malformed, or on a mode that
+ * spans groups (`all`, `e2e`), whose files run as more than one `bun test`. */
+export const shardProblem = (args: readonly string[], mode: Mode): string | undefined => {
+  const shard = shardOf(args);
+  if (shard === undefined) return "--shard must be --shard=<index>/<count> with 1 <= index <= count";
+  if (shard.count > 1 && (mode === "all" || mode === "e2e")) {
+    return `--shard splits one group's files; ${mode} spans groups (use e2e-terminal or e2e-rest)`;
+  }
+  return undefined;
+};
+
+/** The groups with only the shard's files of `mode` kept. */
+const shardGroups = (
+  groups: Groups,
+  mode: Mode,
+  shard: { readonly index: number; readonly count: number },
+): Groups => {
+  if (shard.count === 1) return groups;
+  const kept = new Set(shardFiles(filesForMode(mode, groups), shard, recordedDurations()));
+  return filterGroups(groups, (file) => kept.has(file));
+};
+
 /** The positional arguments that name test files, ignoring flags and the values they take. */
 export const fileFiltersOf = (args: readonly string[]): readonly string[] => {
   const filters: string[] = [];
@@ -317,16 +417,25 @@ export const runPlan = (
 });
 
 const USAGE =
-  "usage: scripts/test-run.ts [--list] [all|unit|e2e|e2e-terminal|e2e-rest] [--affected[=<ref>]] [bun test arguments...]";
+  "usage: scripts/test-run.ts [--list] [all|unit|e2e|e2e-terminal|e2e-rest] [--affected[=<ref>]] [--shard=<i>/<n>] [bun test arguments...]";
 
-/** `bun test --timeout 30000 [--parallel] --timings=scripts/timings.json <files> <args>`.
- * `--parallel` is omitted for the e2e modes (they contend for one machine) and when
- * `CORVI_TEST_SERIAL=1` forces a single process, where a stalled teardown cannot hang the run. */
+/** A test's default timeout. A browser test's must be longer than Playwright's own default wait
+ * (30s): when the two are equal a stuck wait is cut off by Bun instead of failing inside the test,
+ * and Bun then kills the processes the file started — its test server — so every later test in
+ * the file fails too (docs/guides/testing.md). */
+const UNIT_TIMEOUT_MS = 30_000;
+const BROWSER_TIMEOUT_MS = 45_000;
+
+/** `bun test --timeout <ms> [--parallel] --timings=scripts/timings.json <files> <args>`. Only the
+ * unit pass runs in parallel and only it has no browser files, so the two go together: a run
+ * that is not parallel may drive a browser and gets the browser timeout. `--parallel` is omitted
+ * for the e2e modes (they contend for one machine) and when `CORVI_TEST_SERIAL=1` forces a single
+ * process, where a stalled teardown cannot hang the run. */
 const testArgs = (files: readonly string[], passthrough: readonly string[], parallel: boolean): string[] => [
   "bun",
   "test",
   "--timeout",
-  "30000",
+  String(parallel ? UNIT_TIMEOUT_MS : BROWSER_TIMEOUT_MS),
   ...(parallel && process.env.CORVI_TEST_SERIAL !== "1" ? ["--parallel"] : []),
   "--timings=scripts/timings.json",
   ...files,
@@ -446,13 +555,25 @@ const installCleanup = (token: string): void => {
 };
 
 const list = (requested: string | undefined, rest: readonly string[]): number => {
-  if (!isMode(requested) || withoutAffected(rest).length > 0) {
+  if (!isMode(requested)) {
+    console.error(USAGE);
+    return 2;
+  }
+  // The shard is checked first: a bare `--shard 1/2` would otherwise read as a stray argument.
+  const problem = shardProblem(rest, requested);
+  const shard = shardOf(rest);
+  if (problem !== undefined || shard === undefined) {
+    console.error(`scripts/test-run.ts: ${problem ?? USAGE}`);
+    return 2;
+  }
+  if (withoutShard(withoutAffected(rest)).length > 0) {
     console.error(USAGE);
     return 2;
   }
   const base = affectedBaseOf(rest);
-  const groups =
+  const selected =
     base === undefined ? discoverGroups() : affectedGroups(discoverGroups(), requested, base.ref);
+  const groups = shardGroups(selected, requested, shard);
   for (const file of filesForMode(requested, groups)) console.log(file);
   return 0;
 };
@@ -524,11 +645,21 @@ const main = async (): Promise<number> => {
     console.error("scripts/test-run.ts: --repeat must be a positive whole number");
     return 2;
   }
+  const problem = shardProblem(args.slice(1), mode);
+  const shard = shardOf(args.slice(1));
+  if (problem !== undefined || shard === undefined) {
+    console.error(`scripts/test-run.ts: ${problem ?? USAGE}`);
+    return 2;
+  }
   const base = affectedBaseOf(args.slice(1));
-  const passthrough = withoutAffected(withoutRepeat(args.slice(1)));
+  const passthrough = withoutShard(withoutAffected(withoutRepeat(args.slice(1))));
   if (base !== undefined && fileFiltersOf(passthrough).length > 0) {
     // A file filter replaces the mode's list, so it would silently undo the selection.
     console.error("scripts/test-run.ts: --affected selects the files itself; drop the file filter");
+    return 2;
+  }
+  if (shard.count > 1 && fileFiltersOf(passthrough).length > 0) {
+    console.error("scripts/test-run.ts: --shard splits the mode's files; drop the file filter");
     return 2;
   }
 
@@ -563,10 +694,11 @@ const main = async (): Promise<number> => {
     return 3;
   }
 
-  const groups = base === undefined ? discovered : affectedGroups(discovered, mode, base.ref);
-  // Nothing affected is a pass, not a reason to let `bun test` discover the whole suite: an empty
-  // file list would run everything.
-  if (base !== undefined && filesForMode(mode, groups).length === 0) return 0;
+  const selected = base === undefined ? discovered : affectedGroups(discovered, mode, base.ref);
+  const groups = shardGroups(selected, mode, shard);
+  // Nothing affected (or an empty shard) is a pass, not a reason to let `bun test` discover the
+  // whole suite: an empty file list would run everything.
+  if ((base !== undefined || shard.count > 1) && filesForMode(mode, groups).length === 0) return 0;
 
   const buildCode = await spawnRun(["bun", "run", "build:web"]);
   await stopIfTerminating();
