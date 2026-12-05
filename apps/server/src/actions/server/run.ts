@@ -18,6 +18,7 @@ import { fileRootsFor } from "../../capabilities/fileRoots.ts";
 import { ensureActiveHostWindow, listWindows } from "../../terminals/server/index.ts";
 import { userHarnessProfileLaunch } from "../../harnesses/server/index.ts";
 import { actionSessions } from "../../terminals/server/action-sessions.ts";
+import { changeOwner } from "../../terminals/server/owner.ts";
 
 /** Where one change's action files live. */
 export const actionRootsFor = (change: Change): Effect.Effect<ActionRoots> => fileRootsFor(change, "actions");
@@ -109,11 +110,11 @@ export const runActionFor = (
     // cannot each open a shell. Any other target starts its own window or finds an agent's, and a
     // shell opened for it would be left behind unused.
     if (found.action.target === "active") {
-      yield* ensureActiveHostWindow(change.id, dir, { cols: 100, rows: 30 }, async () =>
+      yield* ensureActiveHostWindow(changeOwner(change.id), dir, { cols: 100, rows: 30 }, async () =>
         harness === undefined ? {} : { env: harness.env, harness: harness.key },
       ).pipe(Effect.mapError((failure) => new BadRequestError({ message: failure.message })));
     }
-    const windows = yield* listWindows(change.id);
+    const windows = yield* listWindows(changeOwner(change.id));
     const candidates: readonly CandidateWindow[] = windows.map((window) => ({
       window: window.id,
       label: window.label,

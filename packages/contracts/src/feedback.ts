@@ -45,6 +45,14 @@ export const FeedbackMetadataSchema = Schema.Struct({
 });
 export type FeedbackMetadataDto = typeof FeedbackMetadataSchema.Type;
 
+/** An entry marked for automated pickup: the orchestrator may turn it into a change and start an
+ * agent on it. The workflow template is what that change follows, so a mark always names one. */
+export const FeedbackPickupSchema = Schema.Struct({
+  /** The workflow template the change starts with, by id or key. */
+  workflow: Schema.String,
+});
+export type FeedbackPickupDto = typeof FeedbackPickupSchema.Type;
+
 /** One entry as stored and as listed. `images` are file names in the entry's own directory. */
 export const FeedbackEntrySchema = Schema.Struct({
   id: Schema.String,
@@ -60,6 +68,9 @@ export const FeedbackEntrySchema = Schema.Struct({
   metadata: FeedbackMetadataSchema,
   /** The change this entry was turned into. */
   convertedTo: Schema.optional(Schema.String),
+  /** Set while the entry is marked for automated pickup; kept after the orchestrator turned it
+   * into a change, which is how that change is known as one the orchestrator started. */
+  pickup: Schema.optional(FeedbackPickupSchema),
   createdAt: Schema.String,
   updatedAt: Schema.String,
 });
@@ -115,6 +126,8 @@ export const FeedbackUpdateSchema = Schema.Struct({
   details: Schema.optional(Schema.NullOr(Schema.String)),
   tags: Schema.optional(Schema.Array(Schema.String)),
   metadata: Schema.optional(FeedbackMetadataPatchSchema),
+  /** Mark the entry for automated pickup, or (`null`) take the mark off. */
+  pickup: Schema.optional(Schema.NullOr(FeedbackPickupSchema)),
 });
 export type FeedbackUpdateDto = typeof FeedbackUpdateSchema.Type;
 

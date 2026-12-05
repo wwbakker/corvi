@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 
 import { makeCorviClient } from "@corvi/client";
-import type { ChangeId } from "@corvi/contracts/changes";
 import {
   SUBAGENT_AWAIT_MAX_WAIT_SECONDS,
   SUBAGENT_LONG_POLL_SECONDS,
@@ -62,7 +61,7 @@ const scripted = (
   return {
     context: {
       client,
-      changeId: "c-1" as ChangeId,
+      role: { role: "change", changeId: "c-1" },
       env: {},
       cwd: "/",
       surface,

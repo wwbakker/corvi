@@ -90,6 +90,7 @@ export const settings: SettingsView = {
     planTemplate: "# ",
     defaultWorkflow: "",
     harnessProfileDefaults: {},
+    orchestratorMaxActive: 3,
     workspaces: [
       {
         id: "default",

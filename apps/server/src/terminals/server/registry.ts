@@ -254,13 +254,14 @@ export const remove = (changeId: string): void => {
   write(registry);
 };
 
-/** Drop registry entries for changes that no longer exist, so the file does not grow with every
- * change id ever recorded. */
-export const prune = (keep: ReadonlySet<string>): void => {
+/** Drop the registry entries `keep` does not hold on to (those of changes that no longer exist),
+ * so the file does not grow with every change id ever recorded. One read and one write, with the
+ * decision made per key in between: an owner registered a moment ago is judged as it is. */
+export const prune = (keep: (owner: string) => boolean): void => {
   const registry = read();
   let changed = false;
   for (const id of Object.keys(registry.changes)) {
-    if (keep.has(id)) continue;
+    if (keep(id)) continue;
     delete registry.changes[id];
     changed = true;
   }

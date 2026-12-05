@@ -24,14 +24,16 @@ export const done = (value: unknown, human: string, exitCode: number = EXIT.ok):
 
 /** The change an operation acts on. The surfaces resolve it before running a change-scoped
  * operation, so a missing one is the caller's usage mistake, stated the same everywhere. */
-export const inChange = (context: Pick<OperationContext, "changeId" | "surface">): ChangeId => {
-  if (context.changeId === undefined) {
+export const inChange = (context: Pick<OperationContext, "role" | "surface">): ChangeId => {
+  if (context.role.role !== "change") {
     throw new CliFailure(
-      `no change given — pass ${context.surface.change}, or run inside a change directory`,
+      context.role.role === "orchestrator"
+        ? `no change given — pass ${context.surface.change}: the orchestrator's pane belongs to no change`
+        : `no change given — pass ${context.surface.change}, or run inside a change directory`,
       EXIT.usage,
     );
   }
-  return ChangeId.make(context.changeId);
+  return ChangeId.make(context.role.changeId);
 };
 
 /** A 409 that asks for `force` becomes a refusal saying what would be discarded and how to go

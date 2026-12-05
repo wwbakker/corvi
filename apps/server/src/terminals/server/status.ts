@@ -14,6 +14,7 @@
 import type { SessionStatus } from "@corvi/terminals/protocol";
 import { envNumber } from "../../capabilities/effect/support.ts";
 import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
+import { ownerOfKey } from "./owner.ts";
 
 export type AgentStatus = SessionStatus;
 
@@ -146,9 +147,11 @@ export const applyStatus = async (input: StatusInput): Promise<void> => {
     at: new Date().toISOString(),
   });
   if (input.status === "waiting") {
+    // A waiting orchestrator belongs to no change, so its report names none.
+    const owner = session.metadata?.change === undefined ? undefined : ownerOfKey(session.metadata.change);
     const report: WaitingReport = {
       sessionId: input.sessionId,
-      ...(session.metadata?.change === undefined ? {} : { change: session.metadata.change }),
+      ...(owner?.role === "change" ? { change: owner.changeId } : {}),
       ...(session.metadata?.subagentId === undefined ? {} : { subagentId: session.metadata.subagentId }),
     };
     for (const listener of waitingListeners) {

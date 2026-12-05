@@ -383,3 +383,100 @@
 .feedback-dialog .dialog-actions {
   margin-top: 1rem;
 }
+
+/* The page's two tabs: the entries, and the orchestrator that picks the marked ones up. */
+.feedback-tabs {
+  margin-bottom: 0;
+}
+
+.feedback-pickup-filter,
+.feedback-pickup-switch {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.feedback-pickup-tag {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.feedback-pickup {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.feedback-pickup .hint {
+  margin: 0;
+}
+
+.feedback-orchestrator {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.feedback-orchestrator-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.feedback-orchestrator-head .spacer {
+  flex: 1;
+}
+
+.feedback-orchestrated {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.feedback-orchestrated-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.4rem 0.7rem;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--raise);
+  color: var(--text);
+}
+
+.feedback-orchestrated-working {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.feedback-orchestrated-waiting {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+/* The orchestrator's terminal: the pane sizes itself against the window for a change's page, so
+   here it is given the room that is left under the page's own rows. */
+.feedback-orchestrator-terminal .terminal {
+  height: calc(100vh - var(--titlebar-height) - 260px);
+  min-height: 320px;
+}
+
+/* `hidden` loses to the grid's own display, so it is said again. */
+.feedback-body[hidden] {
+  display: none;
+}
+
+.feedback-pickup label:not(.feedback-pickup-switch) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}

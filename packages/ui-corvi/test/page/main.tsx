@@ -12,7 +12,9 @@ function StubPane(props: TerminalPaneProps): JSX.Element {
   return (
     <div
       className="terminal stub-terminal"
-      data-change={props.changeId}
+      data-role={props.owner.role}
+      data-change={props.owner.role === "change" ? props.owner.changeId : ""}
+      data-workspace={props.owner.role === "orchestrator" ? props.owner.workspace : ""}
       data-url={props.url ?? ""}
       data-session={props.sessionId ?? ""}
       data-visible={String(props.visible)}

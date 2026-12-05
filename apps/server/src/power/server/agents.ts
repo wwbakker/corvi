@@ -17,6 +17,7 @@ import { listChangesStrict } from "../../change/server/index.ts";
 import { listSubagentsStrict } from "../../subagents/server/instances.ts";
 import { listWindows } from "../../terminals/server/index.ts";
 import { agentStates } from "../rule.ts";
+import { changeOwner } from "../../terminals/server/owner.ts";
 
 /** Every agent across the machine's local changes: the presented windows plus each change's
  * subagent views, folded by the shared rule. */
@@ -27,7 +28,7 @@ export const localAgents = (): Effect.Effect<readonly PowerAgent[], unknown> =>
       changes,
       (change) =>
         Effect.all({
-          windows: listWindows(change.id),
+          windows: listWindows(changeOwner(change.id)),
           subagents: listSubagentsStrict(change),
         }),
       { concurrency: "unbounded" },

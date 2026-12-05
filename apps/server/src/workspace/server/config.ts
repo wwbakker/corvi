@@ -4,6 +4,7 @@ import { chmod, copyFile, mkdir } from "node:fs/promises";
 import { dirname, join, isAbsolute } from "node:path";
 import { Effect, Schema } from "effect";
 import { decodePreserving } from "@corvi/contracts/body";
+import { DEFAULT_ORCHESTRATOR_MAX_ACTIVE } from "@corvi/contracts/config";
 import { writeAtomic } from "../../capabilities/files.ts";
 import { fs } from "../../capabilities/effect/support.ts";
 import {
@@ -225,6 +226,10 @@ export function readConfig(): Config {
     // No workflow unless one is chosen: a change works as it always did until a template is set.
     defaultWorkflow: resolveSetting({ global: file.defaultWorkflow, fallback: "" }),
     harnessProfileDefaults: file.harnessProfileDefaults ?? {},
+    orchestratorMaxActive: resolveSetting({
+      global: file.orchestratorMaxActive,
+      fallback: DEFAULT_ORCHESTRATOR_MAX_ACTIVE,
+    }),
     workspaces: workspaces.length ? workspaces : [DEFAULT_WORKSPACE],
     // The extensions' own settings, passed through untouched: the core does not look inside.
     // Always a key, absent or not — the refill is Object.assign over the one config object, and

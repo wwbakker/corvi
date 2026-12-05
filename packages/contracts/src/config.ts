@@ -32,6 +32,15 @@ export const HarnessProfileDefaults = Schema.Struct({
 });
 export type HarnessProfileDefaultsDto = typeof HarnessProfileDefaults.Type;
 
+/** A cap on the orchestrator's working changes: a whole number, at least one (zero would be an
+ * orchestrator that may never start anything). */
+export const OrchestratorMaxActive = Schema.Number.pipe(
+  Schema.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)),
+);
+
+/** The cap in effect when no scope sets one. */
+export const DEFAULT_ORCHESTRATOR_MAX_ACTIVE = 3;
+
 /** The settings, complete: every setting Corvi knows, at any level. Each key is optional — an
  * absent value means "not set", and the next level down answers (inside a workspace: the global
  * setting; at the global level: the default). This one shape is the config file's top level and
@@ -58,6 +67,9 @@ const settingsFields = {
   defaultWorkflow: Schema.optional(Schema.String),
   /** The harness panes start when a change names none, at each scope. */
   harnessProfileDefaults: Schema.optional(HarnessProfileDefaults),
+  /** How many of the changes the feedback orchestrator started may have an agent working at
+   * once. Absent means three. */
+  orchestratorMaxActive: Schema.optional(OrchestratorMaxActive),
   worktreeCopy: Schema.optional(Schema.mutable(Schema.Array(Schema.String))),
   /** Which extensions exist here, by name. Absent means all of them; an empty list means none.
    * Names are validated against what is included by the settings write, not here: the file may
@@ -191,6 +203,8 @@ export const Resolved = Schema.Struct({
   defaultWorkflow: Schema.String,
   /** The harness profile defaults in effect at this scope; keys absent mean the built-in `pi`. */
   harnessProfileDefaults: HarnessProfileDefaults,
+  /** The orchestrator's cap in effect: how many of its changes may be working at once. */
+  orchestratorMaxActive: Schema.Number,
   worktreeCopy: Schema.mutable(Schema.Array(Schema.String)),
   extensions: Schema.optional(Schema.mutable(Schema.Array(Schema.String))),
   extensionSettings: Schema.optional(ExtensionBag),

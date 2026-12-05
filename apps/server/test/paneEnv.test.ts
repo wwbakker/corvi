@@ -8,14 +8,15 @@ import {
   opencodeConfigContent,
 } from "@corvi/agents/node";
 
-import { changeEnv } from "../src/terminals/server/window-env.ts";
+import { changeOwner, orchestratorOwner } from "../src/terminals/server/owner.ts";
+import { paneEnv } from "../src/terminals/server/window-env.ts";
 
 /**
  * A pane's environment carries Corvi's MCP server for opencode as an inline config layer, started
  * with the pane's change, so `opencode` typed into any Corvi pane has Corvi's tools.
  */
 test("a pane's environment registers corvi mcp for opencode, with the pane's change", () => {
-  const env = changeEnv("PROJ-1", "/changes/PROJ-1");
+  const env = paneEnv(changeOwner("PROJ-1"), "/changes/PROJ-1");
   const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT!) as {
     mcp: Record<string, { type: string; command: string[]; environment: Record<string, string> }>;
   };
@@ -23,6 +24,17 @@ test("a pane's environment registers corvi mcp for opencode, with the pane's cha
   expect(config.mcp.corvi!.environment.CORVI_CHANGE_ID).toBe("PROJ-1");
   // The CLI the server runs is the checkout's, first on the pane's PATH.
   expect(env.PATH!.split(":")[0]!.endsWith("apps/cli-and-mcp/bin")).toBe(true);
+});
+
+test("an orchestrator's pane names its workspace and no change", () => {
+  const env = paneEnv(orchestratorOwner("personal"), "/data/workspaces/personal/orchestrator");
+  expect(env.CORVI_ORCHESTRATOR_WORKSPACE).toBe("personal");
+  expect(env.CORVI_CHANGE_ID).toBeUndefined();
+  expect(env.CORVI_CHANGE_DIR).toBeUndefined();
+  const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT!) as {
+    mcp: Record<string, { environment: Record<string, string> }>;
+  };
+  expect(config.mcp.corvi!.environment.CORVI_ORCHESTRATOR_WORKSPACE).toBe("personal");
 });
 
 test("a pane's opencode config layer adds Corvi's MCP server and keeps the user's own", () => {

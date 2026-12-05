@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 
 import { makeCorviClient } from "@corvi/client";
-import type { ChangeId } from "@corvi/contracts/changes";
 import type { SubagentInstanceDto } from "@corvi/contracts/subagents";
 
 import { MCP_SURFACE } from "../src/mcp/tools.ts";
@@ -52,7 +51,7 @@ const contextAnswering = (answers: {
       return new Response("not found", { status: 404 });
     },
   });
-  return { client, changeId: "c-1" as ChangeId, env: {}, cwd: "/", surface: MCP_SURFACE };
+  return { client, role: { role: "change", changeId: "c-1" }, env: {}, cwd: "/", surface: MCP_SURFACE };
 };
 
 const overdueText =

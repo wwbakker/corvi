@@ -33,6 +33,7 @@ test.skipIf(!usable)(
     const page = await open(`/changes/${CHANGE.id}/terminals`);
     const pane = page.locator(".stub-terminal");
     await pane.waitFor({ timeout: budget(15_000) });
+    expect(await pane.getAttribute("data-role")).toBe("change");
     expect(await pane.getAttribute("data-change")).toBe(CHANGE.id);
     expect(await pane.getAttribute("data-url")).toBe(TERMINAL_URL);
     expect(await pane.getAttribute("data-session")).toBe(WINDOW.pane);

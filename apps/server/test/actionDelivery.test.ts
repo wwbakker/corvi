@@ -13,6 +13,7 @@ import { listWindowsAsync } from "../src/terminals/server/window-reads.ts";
 import { newWindowAsync } from "../src/terminals/server/windows.ts";
 import { configPath } from "../src/workspace/server/index.ts";
 import { testTempDir, waitFor, rememberEnv } from "./helpers.ts";
+import { changeOwner } from "../src/terminals/server/owner.ts";
 
 /**
  * Action delivery on host sessions. The run opens a host window for the command and the command
@@ -120,12 +121,12 @@ test("a kept command window freezes with its label and fires the notify edge", a
   await waitFor(
     "the retained window to present as finished",
     async () => {
-      const frozen = (await listWindowsAsync(change.id)).find((window) => window.id === id);
+      const frozen = (await listWindowsAsync(changeOwner(change.id))).find((window) => window.id === id);
       return frozen?.attention === true && frozen?.label === "Freeze me" && frozen?.busy === false;
     },
     20_000,
   );
-  const frozen = (await listWindowsAsync(change.id)).find((window) => window.id === id);
+  const frozen = (await listWindowsAsync(changeOwner(change.id))).find((window) => window.id === id);
   expect(frozen?.label).toBe("Freeze me");
   expect(frozen?.note).toContain("exit code 0");
 }, 40_000);
@@ -151,7 +152,7 @@ test("two runs arriving together on a windowless change open one window", async 
     Effect.runPromise(runActionFor(racing, "global:race-a")),
     Effect.runPromise(runActionFor(racing, "global:race-b")),
   ]);
-  const windows = await listWindowsAsync(racing.id);
+  const windows = await listWindowsAsync(changeOwner(racing.id));
   expect(windows).toHaveLength(1);
   expect(first.window?.id).toBe(windows[0]?.id);
   expect(second.window?.id).toBe(windows[0]?.id);
@@ -162,7 +163,10 @@ test("two runs arriving together on a windowless change open one window", async 
 }, 40_000);
 
 test("an agent-target action uses a running host agent window", async () => {
-  const session = await newWindowAsync(change.id, join(process.env.CORVI_ROOT ?? own, change.id));
+  const session = await newWindowAsync(
+    changeOwner(change.id),
+    join(process.env.CORVI_ROOT ?? own, change.id),
+  );
   const hostSession = (await (await hostClient()).list()).find((entry) => entry.id === session.id);
   expect(hostSession).toBeDefined();
   setStatus(session.id, hostSession!.incarnation, {
@@ -198,5 +202,5 @@ test("an agent prompt with no agent running and no start is refused, and opens n
   await expect(Effect.runPromise(runActionFor(empty, "global:unstarted"))).rejects.toThrow(
     "no window to run this in",
   );
-  expect(await listWindowsAsync(empty.id)).toHaveLength(0);
+  expect(await listWindowsAsync(changeOwner(empty.id))).toHaveLength(0);
 }, 40_000);

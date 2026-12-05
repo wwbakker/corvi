@@ -1,10 +1,13 @@
 /**
  * The Feedback page: the selected workspace's issues, improvements and ideas — filter and triage
  * them, write a new one ("New", the same dialog the sidebar opens), edit an entry's details,
- * metadata and repositories, attach screenshots, and turn an entry into an idea change.
+ * metadata and repositories, attach screenshots, turn an entry into an idea change, or mark it
+ * for automated pickup. Its second tab is the orchestrator that picks the marked entries up
+ * (`OrchestratorPanel.tsx`).
  */
 import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FeedbackEntryDto, FeedbackKind, FeedbackStatus } from "@corvi/contracts/feedback";
+import type { Platform } from "@corvi/terminals/model";
 import type { Change, Selection } from "../app-root/api.ts";
 import { useServerEvent } from "../app-root/events.ts";
 import { moment } from "../app-root/moment.ts";
@@ -23,12 +26,20 @@ import {
   STATUSES,
 } from "./model.ts";
 import { NewFeedbackDialog } from "./NewFeedbackDialog.tsx";
+import { OrchestratorPanel } from "./OrchestratorPanel.tsx";
+
+/** A workflow template an entry's change can follow, as the wizard lists them. */
+type WorkflowChoice = { readonly key: string; readonly label: string };
+
+type FeedbackTab = "entries" | "orchestrator";
 
 export type FeedbackPageProps = {
   /** The workspace id on the server that hosts it (for a remote workspace, its remote id). */
   readonly workspace?: string;
   /** The changes in the selected workspace, for the optional change picker. */
   readonly changes: readonly Change[];
+  /** The server's platform: what the orchestrator's terminal assumes of the keyboard. */
+  readonly platform: Platform;
   /** Open a change: the one an entry was converted to, right after converting or later. */
   readonly onOpenChange: (source: string, changeId: string) => void;
 };
@@ -51,7 +62,7 @@ const imageUrlFor = (source: string, workspace: string | undefined, id: string, 
   return `${base}/api/feedback/${encodeURIComponent(id)}/images/${encodeURIComponent(name)}${query}`;
 };
 
-export function FeedbackPage({ workspace, changes, onOpenChange }: FeedbackPageProps): JSX.Element {
+export function FeedbackPage({ workspace, changes, platform, onOpenChange }: FeedbackPageProps): JSX.Element {
   const client = useWorkspaceClient();
   const source = useWorkspaceSource();
   const target = useMemo(() => (workspace ? { workspace } : undefined), [workspace]);
@@ -63,6 +74,27 @@ export function FeedbackPage({ workspace, changes, onOpenChange }: FeedbackPageP
   const [statusFilter, setStatusFilter] = useState<FeedbackStatus | "all">("open");
   const [kindFilter, setKindFilter] = useState<FeedbackKind | "all">("all");
   const [tagFilter, setTagFilter] = useState<string>("");
+  const [pickupFilter, setPickupFilter] = useState(false);
+
+  const [tab, setTab] = useState<FeedbackTab>("entries");
+  // The orchestrator's terminal keeps its attachment once opened, so the tab is mounted on its
+  // first visit and only hidden afterwards.
+  const [orchestratorOpened, setOrchestratorOpened] = useState(false);
+
+  // The workflow templates an entry's change can follow, for the pickup select.
+  const [workflows, setWorkflows] = useState<readonly WorkflowChoice[]>([]);
+  useEffect(() => {
+    let alive = true;
+    client.wizard
+      .spec(workspace)
+      .then((found) => {
+        if (alive) setWorkflows((found.workflows ?? []).map(({ key, label }) => ({ key, label })));
+      })
+      .catch(() => {}); // the select then offers only what an entry already names
+    return () => {
+      alive = false;
+    };
+  }, [client, workspace]);
 
   // Selected entry for the detail panel.
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -121,9 +153,10 @@ export function FeedbackPage({ workspace, changes, onOpenChange }: FeedbackPageP
         if (statusFilter !== "all" && entry.status !== statusFilter) return false;
         if (kindFilter !== "all" && entry.kind !== kindFilter) return false;
         if (tagFilter && !entry.tags.includes(tagFilter)) return false;
+        if (pickupFilter && entry.pickup === undefined) return false;
         return true;
       }),
-    [entries, statusFilter, kindFilter, tagFilter],
+    [entries, statusFilter, kindFilter, tagFilter, pickupFilter],
   );
 
   const selected = useMemo(
@@ -143,7 +176,33 @@ export function FeedbackPage({ workspace, changes, onOpenChange }: FeedbackPageP
   return (
     <div className="page feedback-page">
       {error && <div className="error-banner">{error}</div>}
-      <div className={`feedback-body${selected ? " with-detail" : ""}`}>
+      <nav className="tabs feedback-tabs" aria-label="Feedback">
+        {(["entries", "orchestrator"] as const).map((one) => (
+          <button
+            key={one}
+            type="button"
+            className={tab === one ? "tab current" : "tab"}
+            aria-current={tab === one ? "page" : undefined}
+            onClick={() => {
+              setTab(one);
+              if (one === "orchestrator") setOrchestratorOpened(true);
+            }}
+          >
+            {one === "entries" ? "Entries" : "Orchestrator"}
+          </button>
+        ))}
+      </nav>
+      {orchestratorOpened && (
+        <div hidden={tab !== "orchestrator"}>
+          <OrchestratorPanel
+            workspace={workspace}
+            visible={tab === "orchestrator"}
+            platform={platform}
+            onOpenChange={(changeId) => onOpenChange(source, changeId)}
+          />
+        </div>
+      )}
+      <div className={`feedback-body${selected ? " with-detail" : ""}`} hidden={tab !== "entries"}>
         <section className="widget feedback-list-card">
           <div className="feedback-list-head">
             <div className="feedback-filters">
@@ -185,6 +244,14 @@ export function FeedbackPage({ workspace, changes, onOpenChange }: FeedbackPageP
                   ))}
                 </select>
               )}
+              <label className="feedback-pickup-filter">
+                <input
+                  type="checkbox"
+                  checked={pickupFilter}
+                  onChange={(e) => setPickupFilter(e.target.checked)}
+                />
+                <span>Automated pickup</span>
+              </label>
             </div>
             {/* The list's own end: how many show, and "New" — at the top right however the
                 filters wrap. */}
@@ -219,6 +286,11 @@ export function FeedbackPage({ workspace, changes, onOpenChange }: FeedbackPageP
                         {tag}
                       </span>
                     ))}
+                    {entry.pickup && !entry.convertedTo && (
+                      <span className="tag feedback-pickup-tag" title={`Workflow: ${entry.pickup.workflow}`}>
+                        pickup
+                      </span>
+                    )}
                     {entry.convertedTo && (
                       <span className="tag feedback-converted-tag">→ {entry.convertedTo}</span>
                     )}
@@ -239,6 +311,7 @@ export function FeedbackPage({ workspace, changes, onOpenChange }: FeedbackPageP
             entry={selected}
             source={source}
             workspace={workspace}
+            workflows={workflows}
             onUpdated={replaceEntry}
             onDeleted={removeEntry}
             onClose={() => setSelectedId(null)}
@@ -265,6 +338,8 @@ type FeedbackDetailProps = {
   readonly entry: FeedbackEntryDto;
   readonly source: string;
   readonly workspace?: string;
+  /** The workflow templates a picked-up entry's change can follow. */
+  readonly workflows: readonly WorkflowChoice[];
   readonly onUpdated: (entry: FeedbackEntryDto) => void;
   readonly onDeleted: (id: string) => void;
   readonly onClose: () => void;
@@ -275,6 +350,7 @@ function FeedbackDetail({
   entry,
   source,
   workspace,
+  workflows,
   onUpdated,
   onDeleted,
   onClose,
@@ -296,6 +372,8 @@ function FeedbackDetail({
   const [harness, setHarness] = useState(entry.metadata.harness ?? "");
   const [agent, setAgent] = useState(entry.metadata.agent ?? "");
   const [sessionName, setSessionName] = useState(entry.metadata.sessionName ?? "");
+  const [pickup, setPickup] = useState(entry.pickup !== undefined);
+  const [pickupWorkflow, setPickupWorkflow] = useState(entry.pickup?.workflow ?? "");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -311,12 +389,24 @@ function FeedbackDetail({
       setError("Description is required.");
       return;
     }
+    if (pickup && pickupWorkflow === "") {
+      setError("Automated pickup needs a workflow: pick the one the change should follow.");
+      return;
+    }
+    if (pickup && repositories.length === 0) {
+      setError("Automated pickup needs a repository: the change's agent works in its checkout.");
+      return;
+    }
+    // Sent only when it differs from the entry's: an entry already turned into a change keeps the
+    // mark it was picked up with, and the server refuses to rewrite it.
+    const pickupChanged = pickup ? entry.pickup?.workflow !== pickupWorkflow : entry.pickup !== undefined;
     setBusy("save");
     setError(null);
     try {
       const updated = await client.feedback.update(
         entry.id,
         {
+          ...(pickupChanged ? { pickup: pickup ? { workflow: pickupWorkflow } : null } : {}),
           description: description.trim(),
           kind,
           status,
@@ -507,6 +597,46 @@ function FeedbackDetail({
           <span>Details / examples (Markdown)</span>
           <textarea rows={5} value={details} onChange={(e) => setDetails(e.target.value)} />
         </label>
+
+        <div className="feedback-pickup">
+          <label className="feedback-pickup-switch">
+            <input
+              type="checkbox"
+              checked={pickup}
+              disabled={entry.convertedTo !== undefined}
+              onChange={(e) => setPickup(e.target.checked)}
+            />
+            <span>Automated pickup</span>
+          </label>
+          {pickup && (
+            <label>
+              <span>Workflow (required)</span>
+              <select
+                aria-label="Pickup workflow"
+                value={pickupWorkflow}
+                disabled={entry.convertedTo !== undefined}
+                onChange={(e) => setPickupWorkflow(e.target.value)}
+              >
+                <option value="">Choose a workflow…</option>
+                {/* A workflow the entry names that is no longer offered stays selectable, so
+                    opening the entry does not silently change it. */}
+                {pickupWorkflow !== "" && !workflows.some((one) => one.key === pickupWorkflow) && (
+                  <option value={pickupWorkflow}>{pickupWorkflow}</option>
+                )}
+                {workflows.map((one) => (
+                  <option key={one.key} value={one.key}>
+                    {one.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <p className="hint">
+            {entry.convertedTo !== undefined
+              ? "This entry has been turned into a change."
+              : "The orchestrator turns a marked entry into a change that follows this workflow, with an agent of its own. Save to apply."}
+          </p>
+        </div>
 
         <div className="feedback-images-section">
           <div className="feedback-images-head">

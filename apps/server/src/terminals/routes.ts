@@ -31,6 +31,7 @@ import { applyStatus } from "./server/status.ts";
 import { hostStatus } from "./server/hostStatus.ts";
 import { restartHostClient } from "@corvi/terminals/node/host-connection";
 import { bodyAs, json, withChange } from "../capabilities/web.ts";
+import { changeOwner } from "./server/owner.ts";
 
 /** A window action: what to do, with the ids and (for a drag) the positions it needs. */
 const WindowBody = Schema.Struct({
@@ -113,7 +114,7 @@ export const terminalsRoutes = guard({
     try {
       // Attaching never creates a window: one the change does not have is a refusal, which the
       // pane shows like any other failure.
-      session = await openSession(id, { cols: cols || 80, rows: rows || 24 }, sessionId);
+      session = await openSession(changeOwner(id), { cols: cols || 80, rows: rows || 24 }, sessionId);
     } catch (e) {
       // A change that exists with no window is a state, not a fault, and it answers like the
       // missing terminal above. The page asks for a socket URL only when a window exists, so a
@@ -233,7 +234,10 @@ export const terminalsRoutes = guard({
     GET: (req) =>
       withChange(req.params.id, (c) =>
         Effect.map(
-          Effect.mapError(listWindows(c.id), (failure) => new InternalError({ message: failure.message })),
+          Effect.mapError(
+            listWindows(changeOwner(c.id)),
+            (failure) => new InternalError({ message: failure.message }),
+          ),
           json,
         ),
       ),
@@ -248,10 +252,10 @@ export const terminalsRoutes = guard({
             const pane = harnessPane(c);
             const created =
               body.directory === undefined || body.directory === "current"
-                ? yield* newWindowHere(c.id, changeDir(c), pane.provider)
+                ? yield* newWindowHere(changeOwner(c.id), changeDir(c), pane.provider)
                 : body.directory === "change"
-                  ? yield* newWindow(c.id, changeDir(c), pane.provider)
-                  : yield* newWindow(c.id, body.directory, pane.provider, changeDir(c));
+                  ? yield* newWindow(changeOwner(c.id), changeDir(c), pane.provider)
+                  : yield* newWindow(changeOwner(c.id), body.directory, pane.provider, changeDir(c));
             const warning = pane.warning();
             if (warning !== undefined) {
               yield* Effect.promise(() => writeToPane(created, warning));
@@ -263,11 +267,11 @@ export const terminalsRoutes = guard({
             if (windowId === undefined) {
               return yield* new BadRequestError({ message: "select needs a window id" });
             }
-            yield* selectWindowById(c.id, windowId).pipe(
+            yield* selectWindowById(changeOwner(c.id), windowId).pipe(
               Effect.mapError((failure) => new BadRequestError({ message: failure.message })),
             );
           } else if (body.action === "move") {
-            yield* moveWindow(c.id, body.from ?? 0, body.to ?? 0);
+            yield* moveWindow(changeOwner(c.id), body.from ?? 0, body.to ?? 0);
           } else if (body.action === "rename") {
             if (windowId === undefined) {
               return yield* new BadRequestError({ message: "rename needs a window id" });
@@ -277,24 +281,29 @@ export const terminalsRoutes = guard({
                 message: "rename needs a title: send one, or an empty string to clear the name",
               });
             }
-            yield* renameWindow(c.id, windowId, body.title).pipe(
+            yield* renameWindow(changeOwner(c.id), windowId, body.title).pipe(
               Effect.mapError((failure) => new BadRequestError({ message: failure.message })),
             );
           } else if (body.action === "split" && windowId !== undefined) {
             const pane = harnessPane(c);
-            const created = yield* splitPane(c.id, windowId, body.direction ?? "right", pane.provider);
+            const created = yield* splitPane(
+              changeOwner(c.id),
+              windowId,
+              body.direction ?? "right",
+              pane.provider,
+            );
             const warning = pane.warning();
             if (warning !== undefined && created !== "") {
               yield* Effect.promise(() => writeToPane(created, warning));
             }
           } else if (body.action === "close-pane" && windowId !== undefined && body.pane !== undefined) {
-            yield* closePane(c.id, windowId, body.pane);
+            yield* closePane(changeOwner(c.id), windowId, body.pane);
           } else if (body.action === "focus-pane" && windowId !== undefined && body.pane !== undefined) {
-            yield* focusPane(c.id, windowId, body.pane);
+            yield* focusPane(changeOwner(c.id), windowId, body.pane);
           } else {
             return yield* new BadRequestError({ message: `unknown window action: ${body.action}` });
           }
-          return json(yield* listWindows(c.id));
+          return json(yield* listWindows(changeOwner(c.id)));
         }),
       ),
   },

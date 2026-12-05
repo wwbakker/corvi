@@ -36,6 +36,7 @@ import {
   requireInstance,
   type Live,
 } from "./instances.ts";
+import { changeOwner } from "../../terminals/server/owner.ts";
 
 /** The longest an `await`/`next` parks before answering "nothing yet": the caller re-issues.
  * `SUBAGENT_LONG_POLL_SECONDS` keeps it under the client's own wait for a response.
@@ -61,7 +62,7 @@ export const sendToSubagent = (
     // will ever settle it and the new message takes its place, as for any harness. Gone means seen
     // gone: a host that cannot be read says nothing, and leaves the claim alone.
     const stale = typed
-      ? yield* liveSubagents(change.id).pipe(
+      ? yield* liveSubagents(changeOwner(change.id)).pipe(
           Effect.map((live) => claimIsStale(instance, live.get(id))),
           Effect.orElseSucceed(() => false),
         )

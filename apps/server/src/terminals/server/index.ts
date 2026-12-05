@@ -9,8 +9,9 @@
  *
  * `attachments.ts` stores the files a page drops or pastes into a terminal.
  *
- * The module knows sessions, not changes: every entry point takes the change's id and, where a
- * path is involved, the directory its caller computed.
+ * The module knows sessions, not changes: every entry point takes the windows' owner (`./owner.ts`:
+ * a change, or a workspace's orchestrator) and, where a path is involved, the directory its caller
+ * computed.
  */
 export {
   listWindows,
@@ -32,6 +33,7 @@ export {
   terminalSocketPath,
   type LiveSubagent,
 } from "./windows.ts";
+export { changeOwner, orchestratorOwner, type TerminalOwner } from "./owner.ts";
 export { presentWindow, type PresentedWindow } from "./presenter.ts";
 export { storeAttachment } from "./attachments.ts";
 export { typeIntoSession } from "./typing.ts";

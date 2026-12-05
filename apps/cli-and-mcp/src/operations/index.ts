@@ -11,6 +11,7 @@ import { parameterSpecs } from "./parameters.ts";
 import { ACTION_OPERATIONS } from "./action.ts";
 import { CHANGE_OPERATIONS } from "./change.ts";
 import { FEEDBACK_OPERATIONS } from "./feedback.ts";
+import { ORCHESTRATOR_OPERATIONS } from "./orchestrator.ts";
 import { SETUP_OPERATIONS } from "./setup.ts";
 import { STATUS_OPERATIONS } from "./status.ts";
 import { SUBAGENT_OPERATIONS } from "./subagent.ts";
@@ -38,6 +39,7 @@ export const OPERATIONS: readonly AnyOperation[] = [
   ...SETUP_OPERATIONS,
   ...WORKFLOW_FILE_OPERATIONS,
   ...FEEDBACK_OPERATIONS,
+  ...ORCHESTRATOR_OPERATIONS,
   ...STATUS_OPERATIONS,
 ];
 

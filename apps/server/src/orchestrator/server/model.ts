@@ -1,0 +1,143 @@
+/**
+ * The orchestrator's arithmetic: which entries are waiting, which changes it started, what state
+ * each is in, and how many more may start. Pure — the reads that feed it are `./status.ts`'s.
+ *
+ * Nothing here is stored. An entry marked for pickup that is still open is in the queue; one that
+ * became a change is that change's record of having been started by the orchestrator. A server
+ * restart therefore loses nothing but the start grace, which is about a minute long anyway.
+ */
+import type { FeedbackEntryDto } from "@corvi/contracts/feedback";
+import type {
+  OrchestratedChangeDto,
+  OrchestratedState,
+  OrchestratorStatusDto,
+} from "@corvi/contracts/orchestrator";
+
+/** How long a change just started counts as working before its agent has said anything. A
+ * reporter speaks at its first turn, so without this two starts in a row would both find the
+ * same slot free. */
+export const START_GRACE_MS = 60_000;
+
+const oldestFirst = (a: FeedbackEntryDto, b: FeedbackEntryDto): number =>
+  a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+
+/** The entries waiting to be picked up: marked, still open, and not a change yet. Oldest first,
+ * so an entry does not starve behind newer ones by default; the agent may still choose another. */
+export const queueOf = (entries: readonly FeedbackEntryDto[]): readonly FeedbackEntryDto[] =>
+  entries
+    .filter(
+      (entry) => entry.pickup !== undefined && entry.status === "open" && entry.convertedTo === undefined,
+    )
+    .sort(oldestFirst);
+
+/** An entry the orchestrator turned into a change. */
+export type StartedEntry = FeedbackEntryDto & { readonly convertedTo: string };
+
+/** The entries the orchestrator turned into changes: marked, and converted. An entry converted by
+ * hand before it was marked cannot be marked afterwards (the store refuses), so a marked and
+ * converted entry is always one the orchestrator started. Oldest first. */
+export const startedEntriesOf = (entries: readonly FeedbackEntryDto[]): readonly StartedEntry[] =>
+  entries
+    .filter((entry): entry is StartedEntry => entry.pickup !== undefined && entry.convertedTo !== undefined)
+    .sort(oldestFirst);
+
+/** What was read about one change the orchestrator started. */
+export type ChangeObservation = {
+  readonly changeId: string;
+  /** Whether the change is still open: not completed, not cancelled, not gone. */
+  readonly open: boolean;
+  readonly title: string;
+  /** Whether any of its agents — a window's or a subagent — reports working. */
+  readonly agentWorking: boolean;
+  /** Whether an agent of the change has reported anything yet: working, or waiting for its
+   * user. One that has is taken at its word. */
+  readonly agentReported: boolean;
+  /** When the orchestrator started its agent, while this server remembers it. */
+  readonly startedAt?: number;
+};
+
+/** The state of one started change. A change that is gone or closed is done; an open one is
+ * working while an agent says so, or while it was started too recently for one to have spoken.
+ * The grace ends with the first report: an agent that asks a question ten seconds in is waiting,
+ * and its slot is free. */
+export const stateOf = (observation: ChangeObservation, now: number): OrchestratedState => {
+  if (!observation.open) return "done";
+  if (observation.agentWorking) return "working";
+  if (observation.agentReported) return "waiting";
+  const inGrace = observation.startedAt !== undefined && now - observation.startedAt < START_GRACE_MS;
+  return inGrace ? "working" : "waiting";
+};
+
+/** FNV-1a over the text's UTF-16 units, from `seed`, as eight hex digits. */
+const fnv1a = (text: string, seed: number): string => {
+  let hash = seed >>> 0;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+};
+
+/** A name for one exact status: equal statuses share it, and any difference an orchestrator
+ * could act on changes it. It tells two reads apart and guards nothing, so a plain hash does: two
+ * different statuses sharing a name would cost one wait its wake-up until the horizon, no more. */
+const revisionOf = (status: Omit<OrchestratorStatusDto, "revision">): string => {
+  const text = JSON.stringify([
+    status.maxActive,
+    status.queue.map((entry) => [entry.id, entry.updatedAt]),
+    status.changes.map((change) => [change.changeId, change.state]),
+  ]);
+  return `${fnv1a(text, 0x811c9dc5)}${fnv1a(text, 0x9747b28c)}`;
+};
+
+/** The orchestrator's status from what was read. Changes that are done are counted out and left
+ * out: they hold no slot and there is nothing left to watch. */
+export const statusFrom = (input: {
+  readonly workspace: string;
+  readonly maxActive: number;
+  readonly entries: readonly FeedbackEntryDto[];
+  /** One observation per started entry's change. A change with none is gone. */
+  readonly observations: ReadonlyMap<string, ChangeObservation>;
+  readonly now: number;
+}): OrchestratorStatusDto => {
+  const changes: OrchestratedChangeDto[] = [];
+  for (const entry of startedEntriesOf(input.entries)) {
+    const observation = input.observations.get(entry.convertedTo);
+    if (observation === undefined) continue;
+    const state = stateOf(observation, input.now);
+    if (state === "done") continue;
+    changes.push({ changeId: entry.convertedTo, entryId: entry.id, title: observation.title, state });
+  }
+  const active = changes.filter((change) => change.state === "working").length;
+  const status = {
+    workspace: input.workspace,
+    maxActive: input.maxActive,
+    active,
+    freeSlots: Math.max(0, input.maxActive - active),
+    queue: queueOf(input.entries),
+    changes,
+  };
+  return { ...status, revision: revisionOf(status) };
+};
+
+/** Why an entry cannot be started now, or undefined when it can. The cap is the server's rule:
+ * the orchestrator may hold a slot back, but never take one that is not there. */
+export const startRefusal = (
+  status: OrchestratorStatusDto,
+  entry: FeedbackEntryDto | undefined,
+  entryId: string,
+): string | undefined => {
+  if (entry === undefined) return `no feedback entry ${entryId}`;
+  if (entry.convertedTo !== undefined) {
+    return `feedback ${entry.id} is already the change ${entry.convertedTo}`;
+  }
+  if (entry.pickup === undefined) return `feedback ${entry.id} is not marked for automated pickup`;
+  if (entry.status !== "open") return `feedback ${entry.id} is ${entry.status}`;
+  if (entry.metadata.repositories.length === 0) {
+    return `feedback ${entry.id} names no repository: a change made from it would have nothing to work in`;
+  }
+  if (status.freeSlots === 0) {
+    return `no free slot: ${status.active} of ${status.maxActive} changes are working`;
+  }
+  return undefined;
+};

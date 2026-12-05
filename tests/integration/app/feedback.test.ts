@@ -4,7 +4,6 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { makeCorviClient, type FetchLike } from "@corvi/client";
-import { ChangeId } from "@corvi/contracts/changes";
 import type { FeedbackEntryDto } from "@corvi/contracts/feedback";
 
 import {
@@ -19,7 +18,12 @@ import { feedbackDirectory } from "../../../apps/server/src/feedback/server/stor
 import { save as saveWindows } from "../../../apps/server/src/terminals/server/registry.ts";
 import { setStatus } from "../../../apps/server/src/terminals/server/status.ts";
 import { MCP_SURFACE } from "../../../apps/cli-and-mcp/src/mcp/tools.ts";
-import { operationNamed, perform, prepare } from "../../../apps/cli-and-mcp/src/operations/index.ts";
+import {
+  operationNamed,
+  perform,
+  prepare,
+  type OperationContext,
+} from "../../../apps/cli-and-mcp/src/operations/index.ts";
 import { CliFailure, EXIT } from "../../../apps/cli-and-mcp/src/errors.ts";
 import { checkoutsOf, runEffect, runSh, useOwnChangeRoot, withRuntimeConfig } from "../helpers.ts";
 
@@ -306,13 +310,17 @@ test("CLI/MCP feedback operations work inside a change and refuse calls outside 
     const createOp = operationNamed("feedback.create");
     const rawParams = prepare(createOp, { description: "Outside corvi" }, MCP_SURFACE);
     await expect(
-      perform(createOp, { client, changeId: undefined, env: {}, cwd: tmp, surface: MCP_SURFACE }, rawParams),
+      perform(
+        createOp,
+        { client, role: { role: "none" }, env: {}, cwd: tmp, surface: MCP_SURFACE },
+        rawParams,
+      ),
     ).rejects.toMatchObject({ exitCode: EXIT.usage } satisfies Partial<CliFailure>);
 
     // Inside a change, the full lifecycle works.
-    const ctx = {
+    const ctx: OperationContext = {
       client,
-      changeId: ChangeId.make(change.id),
+      role: { role: "change", changeId: change.id },
       env: {},
       cwd: tmp,
       surface: MCP_SURFACE,

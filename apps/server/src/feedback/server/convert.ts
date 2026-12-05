@@ -29,7 +29,7 @@ import {
   writeSidecar,
 } from "../../change/server/index.ts";
 import { provisionRepositories } from "../../change/provisioning.ts";
-import { imagesDirectory, markConverted, readFeedback } from "./store.ts";
+import { imagesDirectory, markConverted, readFeedback, type ConvertedBy } from "./store.ts";
 
 /** Where the images go, inside the new change's directory. */
 export const CHANGE_IMAGES_DIR = "feedback-images";
@@ -95,10 +95,12 @@ const freeChangeId = (title: string): Effect.Effect<string, CorviError> =>
     return yield* new ConflictError({ message: `no free change id for ${base}` });
   });
 
-/** Turn the entry into an idea change. An entry already turned into one is refused. */
+/** Turn the entry into an idea change. An entry already turned into one is refused. `by` says who
+ * is converting it: only the orchestrator's own conversion keeps the entry's pickup mark. */
 export const convertFeedback = (
   workspace: string,
   id: string,
+  by: ConvertedBy = "user",
 ): Effect.Effect<FeedbackConvertResultDto, CorviError> =>
   Effect.gen(function* () {
     const entry = yield* readFeedback(workspace, id);
@@ -138,7 +140,7 @@ export const convertFeedback = (
     // exists and its plan is written.
     yield* provisionRepositories(change).pipe(Effect.ignore);
     yield* Effect.sync(() => announce("changes"));
-    const converted = yield* markConverted(workspace, id, change.id);
+    const converted = yield* markConverted(workspace, id, change.id, by);
     yield* Effect.sync(() => announce("feedback"));
     return { entry: converted, changeId: change.id };
   });

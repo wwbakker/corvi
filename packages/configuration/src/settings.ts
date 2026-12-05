@@ -185,6 +185,11 @@ export function settingsFor(
       ...(config.harnessProfileDefaults ?? {}),
       ...(own?.harnessProfileDefaults ?? {}),
     },
+    orchestratorMaxActive: resolveSetting({
+      workspace: own?.orchestratorMaxActive,
+      global: config.orchestratorMaxActive,
+      fallback: config.orchestratorMaxActive,
+    }),
     worktreeCopy: at("worktreeCopy", {
       workspace: own?.worktreeCopy,
       global: config.worktreeCopy,

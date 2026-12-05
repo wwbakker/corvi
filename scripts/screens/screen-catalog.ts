@@ -334,6 +334,19 @@ export const SURFACES: readonly Surface[] = [
     },
   },
   {
+    // The Feedback page's second tab: the workspace's orchestrator, stopped (the count, Start, and
+    // what it does). A running one is a live terminal, which the walk does not start.
+    name: "feedback-orchestrator",
+    route: "/feedback",
+    ready: ".feedback-page",
+    setup: async (page: Page, context: SurfaceContext): Promise<void> => {
+      await listLoaded(page, context, ".feedback-page", "/api/feedback");
+      await page.locator(".feedback-tabs .tab", { hasText: "Orchestrator" }).click();
+      await page.waitForSelector(".feedback-orchestrator [data-orchestrator-slots]");
+      await page.getByRole("button", { name: "Start", exact: true }).waitFor();
+    },
+  },
+  {
     name: "settings",
     route: "/settings",
     ready: ".settings-tree",

@@ -27,6 +27,7 @@ import { claimInbound, readInstance, releaseClaim } from "@corvi/agents/node";
 import type { Change } from "@corvi/changes/record";
 import { changeDir, readChange } from "../../change/server/index.ts";
 import { liveSubagents, markState, onWaiting, typeIntoSession } from "../../terminals/server/index.ts";
+import { changeOwner } from "../../terminals/server/owner.ts";
 
 /** The `inFlightWindow` of a claim made for a launch, before its window exists. */
 export const LAUNCHING = "";
@@ -77,7 +78,7 @@ export const deliverTyped = (
     const dir = changeDir(change);
     const record = yield* readInstance(dir, id);
     if (record === null || !turnsTypedIntoPane(record.harness)) return;
-    let live = (yield* liveSubagents(change.id)).get(id);
+    let live = (yield* liveSubagents(changeOwner(change.id))).get(id);
     if (live === undefined || (live.agentStatus === "working" && !settled)) return;
     if (live.agentStatus === undefined && !settled) {
       const openedAt = record.log.findLast((entry) => entry.kind === "opened")?.at;
@@ -85,7 +86,7 @@ export const deliverTyped = (
       if (wait > 0) {
         yield* Effect.sleep(wait);
         // The window may have started a turn, closed or been replaced while it was starting.
-        const now = (yield* liveSubagents(change.id)).get(id);
+        const now = (yield* liveSubagents(changeOwner(change.id))).get(id);
         if (now === undefined || now.window !== live.window || now.agentStatus === "working") return;
         live = now;
       }
@@ -107,7 +108,7 @@ export const deliverTyped = (
 /** The settle the server just recorded, marked on the window: the program is idle at its prompt. */
 export const markSettled = (change: Change, id: string): Effect.Effect<void> =>
   Effect.gen(function* () {
-    const live = (yield* liveSubagents(change.id)).get(id);
+    const live = (yield* liveSubagents(changeOwner(change.id))).get(id);
     if (live !== undefined) yield* Effect.promise(() => markState(live.window, "waiting"));
   }).pipe(Effect.catch(logged(id, "marking the settled turn")));
 

@@ -8,6 +8,7 @@
  */
 import { openSession as openHostSession, terminalUnavailable } from "@corvi/terminals/node/session";
 import type { TerminalSession } from "@corvi/terminals/node/terminal-socket";
+import { ownerKey, type TerminalOwner } from "./owner.ts";
 import { activeHostPane } from "./windows.ts";
 import { isKeptOpen } from "./window-reads.ts";
 
@@ -16,12 +17,12 @@ import { isKeptOpen } from "./window-reads.ts";
  * named pane that is gone is refused, and a change with no window is refused too: neither may fall
  * through to, or start, a shell. */
 export const openSession = async (
-  changeId: string,
+  owner: TerminalOwner,
   size: { readonly cols: number; readonly rows: number },
   paneSessionId?: string,
 ): Promise<TerminalSession> => {
   const unavailable = terminalUnavailable();
   if (unavailable !== undefined) throw new Error(unavailable);
-  const sessionId = await activeHostPane(changeId, paneSessionId);
-  return openHostSession(changeId, sessionId, size, isKeptOpen);
+  const sessionId = await activeHostPane(owner, paneSessionId);
+  return openHostSession(ownerKey(owner), sessionId, size, isKeptOpen);
 };

@@ -118,6 +118,24 @@ export function IdeationSection({ scope }: { scope: SettingsScope }): JSX.Elemen
         locked={scope.lock("defaultWorkflow")}
         onChange={(defaultWorkflow) => scope.set("defaultWorkflow", defaultWorkflow)}
       />
+      <Field
+        label="Orchestrator: changes working at once"
+        hint="How many of the changes the feedback orchestrator started may have an agent working at the same time. A change that waits for you, or whose work is finished, frees its slot. A whole number, 1 or more."
+        value={scope.value("orchestratorMaxActive")?.toString()}
+        placeholder={String(scope.inherited("orchestratorMaxActive") ?? 3)}
+        locked={scope.lock("orchestratorMaxActive")}
+        onChange={(raw) => {
+          const text = raw.trim();
+          // Empty is "not set here": the workspace inherits, the global level takes the default.
+          if (text === "") {
+            if (scope.at === "global") scope.set("orchestratorMaxActive", undefined);
+            else scope.drop("orchestratorMaxActive");
+            return;
+          }
+          const count = Number(text);
+          if (Number.isInteger(count) && count >= 1) scope.set("orchestratorMaxActive", count);
+        }}
+      />
     </div>
   );
 }

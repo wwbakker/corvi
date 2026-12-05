@@ -38,8 +38,20 @@ import {
 import { useTerminalUploads } from "./useTerminalUploads.ts";
 import { TerminalPostScreenOverlays, TerminalPreScreenOverlays } from "./TerminalOverlays.tsx";
 
+/** Whose terminal a pane shows, by role: a change's owner names its change, the orchestrator's
+ * its workspace. */
+export type TerminalPaneOwner =
+  | {
+      readonly role: "change";
+      readonly changeId: string;
+      /** Store a dropped or pasted file where the change's ptys run, answering its path there. */
+      readonly attach: (upload: TerminalUpload) => Promise<string>;
+    }
+  /** The orchestrator's pane takes no files. */
+  | { readonly role: "orchestrator"; readonly workspace: string };
+
 /**
- * The change's terminal: a pty owned by the terminal host, rendered by xterm.js in the page
+ * A terminal (a change's, or a workspace's orchestrator's): a pty owned by the terminal host, rendered by xterm.js in the page
  * itself. The page that mounts it passes its fonts and preferences (`page.ts`).
  *
  * Which window you are in, and how to get to another, is the navigation column's job. This is the
@@ -52,7 +64,7 @@ import { TerminalPostScreenOverlays, TerminalPreScreenOverlays } from "./Termina
  * behind the dashboard's CLI calls for one of the browser's six connections.
  */
 export function TerminalPane({
-  changeId: _changeId,
+  owner,
   url,
   sessionId,
   error,
@@ -60,10 +72,10 @@ export function TerminalPane({
   visible,
   focusRequest,
   platform,
-  attach,
   page,
 }: {
-  changeId: string;
+  /** Whose terminal this is: a change's, or a workspace's orchestrator's. */
+  owner: TerminalPaneOwner;
   url: string | null;
   /** Which pane this shows: the socket attaches to that pane's own pty, and the pane reconnects
    * when it changes. Absent means the change's active window's active pane. */
@@ -80,8 +92,6 @@ export function TerminalPane({
   focusRequest?: number;
   /** The server's platform: the option-drag selection and the click hints follow it. */
   platform: Platform;
-  /** Store a dropped or pasted file where the change's ptys run, answering its path there. */
-  attach: (upload: TerminalUpload) => Promise<string>;
   /** The page's fonts and preferences. The font stack is read when the terminal is created. */
   page: TerminalPage;
 }): JSX.Element {
@@ -182,7 +192,13 @@ export function TerminalPane({
     onDragOver,
     onDragLeave,
     onDrop,
-  } = useTerminalUploads({ terminal, socket, shownTarget, receiving, attach });
+  } = useTerminalUploads({
+    terminal,
+    socket,
+    shownTarget,
+    receiving,
+    attach: owner.role === "change" ? owner.attach : undefined,
+  });
 
   // The xterm instance, once: it owns the screen for as long as the pane is mounted. The session
   // behind it is the socket's (below), so hiding the pane keeps the shells running.
