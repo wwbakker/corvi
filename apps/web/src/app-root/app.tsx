@@ -37,7 +37,7 @@ import { hostOf } from "./host.ts";
 import { MenuIcon } from "./ui/icons.tsx";
 import { useContextMenu } from "./contextMenu.ts";
 import { guardFileDrops } from "./dropGuard.ts";
-import { KittyImageShelf, KittyImageShelfContext } from "../terminals/client/kittyImages.ts";
+import { KittyImageShelf, KittyImageShelfContext } from "@corvi/ui-terminal/kitty-images";
 import { SessionGate } from "./SessionGate.tsx";
 import { TITLE_BAR_HEIGHT, TRAFFIC_LIGHTS } from "../domain/chrome.ts";
 import { coloursOf, CORVI_COLOURS } from "../domain/theme.ts";

@@ -1,0 +1,3 @@
+/* xterm's own layers (the screen, the helper textarea, the scrollbar): every page that mounts the
+   pane includes this. */
+@import "@xterm/xterm/css/xterm.css";

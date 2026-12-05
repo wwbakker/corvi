@@ -73,22 +73,24 @@ const SCRUBBED = [
 ] as const;
 
 /** The browser end-to-end files import a Playwright browser at runtime, or a launch helper from
- * `test/helpers.ts`. The Playwright test stays line-oriented because the shell `grep` this replaces
- * was: a multi-line import (or a type-only one, whose braces name no browser) is not a browser file
+ * `test/helpers.ts` or `@corvi/test-support/browser` (a package's own page tests). The Playwright
+ * test stays line-oriented because the shell `grep` this replaces was: a multi-line import (or a type-only one, whose braces name no browser) is not a browser file
  * by that signal. The helper import is matched inside its braces because the page tests list it
  * among several, and it covers `launchBrowser` too: a file that launches a browser itself must not
  * run in the parallel unit shard. */
 const PLAYWRIGHT_IMPORT =
   /^[ \t]*import[ \t]+\{[^}]*(chromium|webkit|firefox)[^}]*\}[ \t]*from[ \t]*"playwright"/;
 const LAUNCH_HELPER_IMPORT =
-  /^[ \t]*import[ \t]+\{[^}]*\b(openBrowser|launchBrowser|browserAvailable)\b[^}]*\}[ \t]*from[ \t]*"(?:\.\.?\/)+helpers\.ts";/m;
+  /^[ \t]*import[ \t]+\{[^}]*\b(openBrowser|launchBrowser|browserAvailable)\b[^}]*\}[ \t]*from[ \t]*"(?:(?:\.\.?\/)+helpers\.ts|@corvi\/test-support\/browser)";/m;
 
 export const importsBrowserAtRuntime = (source: string): boolean =>
   source.split("\n").some((line) => PLAYWRIGHT_IMPORT.test(line)) || LAUNCH_HELPER_IMPORT.test(source);
 
 /** The terminal group is a directory, not a claim about what the test drives: the browser files
- * under `test/e2e/terminal/`. */
-export const isTerminalGroup = (file: string): boolean => /^test\/e2e\/terminal\/.*\.test\.ts$/.test(file);
+ * under `test/e2e/terminal/` and the terminal pane's own (`packages/ui-terminal/test/`), which
+ * run a terminal host too. */
+export const isTerminalGroup = (file: string): boolean =>
+  /^(?:test\/e2e\/terminal|packages\/ui-terminal\/test)\/.*\.test\.ts$/.test(file);
 
 export const classify = (file: string, source: string): Group =>
   importsBrowserAtRuntime(source) ? (isTerminalGroup(file) ? "e2e-terminal" : "e2e-rest") : "unit";

@@ -7,7 +7,7 @@ import type { ClipboardEvent } from "react";
 import type { CheckoutSpecDto } from "@corvi/contracts/api";
 import type { FeedbackKind, FeedbackStatus } from "@corvi/contracts/feedback";
 import type { Selection } from "../app-root/api.ts";
-import { clipboardFileName } from "../terminals/client/payload.ts";
+import { clipboardFileName } from "@corvi/ui-terminal/payload";
 
 export const KINDS: readonly FeedbackKind[] = ["issue", "improvement", "idea"];
 export const STATUSES: readonly FeedbackStatus[] = ["open", "done", "dismissed"];

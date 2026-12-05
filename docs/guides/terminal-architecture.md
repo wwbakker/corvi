@@ -134,18 +134,32 @@ composes them). So this half can be tested against a real host without the Corvi
   positional action, because a dragged tab is a position.
 - `POST /api/terminals/status` — the agent-status channel.
 
-## The page — `apps/web/src/terminals/client/`
+## The pane — `packages/ui-terminal/src/`
 
 - `TerminalPane.tsx` — xterm renders the server's screen: real scrollback and scrollbar, native
   selection, a page context menu, find, links, font chords, clipboard chords (Ctrl+Shift, Cmd/Super,
   Ctrl/Shift+Insert), the WS protocol and a bounded reconnect. It replays the `snapshot`/`reset`
   frame and streams the binary output after it; it sends only input and `resize`. Its
   starting/connecting/reconnecting status is an absolute overlay, not a layout row, so socket
-  state cannot change the grid between the connect and its snapshot.
-- `WindowTabs.tsx` / `CheatSheet.tsx` — the tab strip and the key reference.
+  state cannot change the grid between the connect and its snapshot. What it needs from the page
+  around it comes in as props: the socket URL and session, where a dropped file is stored
+  (`attach`), and the page's fonts and preferences (`page.ts`).
+- `useTerminalUploads.ts` / `payload.ts` / `TerminalOverlays.tsx` — drops and pastes, and what the
+  pane says over the screen; `kittyImages.ts` keeps a session's kitty uploads across a reattach;
+  `CheatSheet.tsx` is the key reference.
+
+The pane has a test page of its own (`packages/ui-terminal/test/page/`): a Node server drives the
+real host and session bridge, without the Corvi server, and `test/pane.test.ts` drives the pane
+there in a browser.
+
+## The page — `apps/web/src/terminals/client/`
+
+- `WindowTabs.tsx` — the tab strip; `NewTerminalDialog.tsx` / `SelectTerminalDialog.tsx` — opening
+  and choosing a window; `hostRestart.ts` / `HostRestartDialog.tsx` — a host from an older build.
 
 App state lives in `apps/web/src/app-root/state.ts` (`useWindows`, `useTerminal`); `ChangeView.tsx`
-passes the active window's focused pane id to the pane.
+mounts the pane with the active window's focused pane id, the change's attachment upload and
+`app-root/terminalPage.ts` (the app's mono font stack, icon font and cookie preferences).
 
 ## Agent status
 

@@ -4,7 +4,7 @@
  */
 import type { ITheme, Terminal } from "@xterm/xterm";
 import { BrowserClipboardProvider } from "@xterm/addon-clipboard";
-import { getPref, setPref } from "../../app-root/prefs.ts";
+import type { TerminalPage } from "./page.ts";
 
 /** How much scrollback the page keeps: matches the server serializer so resume is whole. */
 export const SCROLLBACK = 5000;
@@ -20,15 +20,15 @@ export const FONT_SIZE_DEFAULT = 13;
 export const FONT_SIZE_MIN = 8;
 export const FONT_SIZE_MAX = 32;
 
-export const readFontSize = (): number => {
-  const value = Number(getPref(FONT_SIZE_KEY));
+export const readFontSize = (page: TerminalPage): number => {
+  const value = Number(page.getPref(FONT_SIZE_KEY));
   return Number.isInteger(value) && value >= FONT_SIZE_MIN && value <= FONT_SIZE_MAX
     ? value
     : FONT_SIZE_DEFAULT;
 };
 
-export const saveFontSize = (size: number): void => {
-  setPref(FONT_SIZE_KEY, String(size));
+export const saveFontSize = (page: TerminalPage, size: number): void => {
+  page.setPref(FONT_SIZE_KEY, String(size));
 };
 
 /** Copy the terminal's selection to the system clipboard. */

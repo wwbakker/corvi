@@ -5,6 +5,10 @@
   "type": "module",
   "exports": {
     "./temp": "./src/node/temp.ts",
-    "./wait": "./src/node/wait.ts"
+    "./wait": "./src/node/wait.ts",
+    "./browser": "./src/node/browser.ts"
+  },
+  "dependencies": {
+    "playwright": "^1.65.0"
   }
 }

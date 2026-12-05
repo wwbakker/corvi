@@ -17,7 +17,7 @@
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { builtinModules } from "node:module";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import * as ts from "typescript";
 import { findWorkspaceDirs } from "./graph.ts";
 
@@ -28,6 +28,10 @@ interface GraphRule {
    * capabilities. Extracted packages keep OS implementations behind their owner's node adapter
    * (`src/node/`), and the browser application stays browser-only. */
   readonly node?: boolean;
+  /** A browser package (`packages/ui-*`) runs only in the page: no Node built-in anywhere in its
+   * sources, not even under `src/node/`, and no other workspace's Node entrypoint (an export
+   * under `/node`). */
+  readonly browser?: boolean;
   /** Workspaces this one reaches by path rather than by import, each with how. */
   readonly runtime?: Readonly<Record<string, string>>;
 }
@@ -291,6 +295,10 @@ export const checkArchitecture = (root: string): readonly string[] => {
       problems.push(`${relative(root, pkg.dir)}: no rule in architecture.json`);
       continue;
     }
+    if (relative(root, pkg.dir).split(sep).join("/").startsWith("packages/ui-") && rule.browser !== true)
+      problems.push(
+        `architecture.json: ${pkg.name} is a UI package (${basename(pkg.dir)}) without "browser": true`,
+      );
     for (const target of rule.dependsOn)
       if (!config.packages[target])
         problems.push(`architecture.json: ${pkg.name} depends on unknown ${target}`);
@@ -382,9 +390,15 @@ export const checkArchitecture = (root: string): readonly string[] => {
             );
           if (!exported)
             report(file, imported, `deep import not exported by ${workspaceTarget.name}: ${specifier}`);
+          if (rule.browser && /\/node(?:\/|$)/.test(specifier.slice(workspaceTarget.name.length)))
+            report(file, imported, `a browser package may not import a Node entrypoint: ${specifier}`);
           continue;
         }
         if (isBuiltin(specifier)) {
+          if (rule.browser) {
+            report(file, imported, `a browser package may not import a Node built-in: ${specifier}`);
+            continue;
+          }
           if (rule.node) continue;
           const local = relative(pkg.dir, file);
           const inNodeAdapter = local.startsWith(`src${sep}node${sep}`);

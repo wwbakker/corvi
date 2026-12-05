@@ -25,9 +25,9 @@ the browser half imports no server module by value.
 
 ## Dependencies
 
-`@corvi/client`, `@corvi/contracts`, `@corvi/changes`, `@corvi/terminals`, plus `effect`,
-`react`, `react-dom`, `@xterm/*` and `esbuild` (the build only). No Node built-ins outside
-`src/node/`.
+`@corvi/client`, `@corvi/contracts`, `@corvi/changes`, `@corvi/terminals`, `@corvi/ui-terminal`
+(the terminal pane, composed in `ChangeView.tsx`), plus `effect`, `react`, `react-dom` and `esbuild`
+(the build only). No Node built-ins outside `src/node/`.
 
 ## Verification
 

@@ -1,0 +1,97 @@
+/* The test page's own sheet: the tokens the pane reads and the overlays' placement, enough for a
+   person's gestures to land where they would in the app. The app's look is its own stylesheet's
+   (apps/web/src/app-root/styles/editor-terminals.css). */
+@import "../../src/xterm.css";
+
+:root {
+  --well: #101114;
+  --text: #e6e6e6;
+  --line: #3a3d44;
+  --surface: #1b1d22;
+  --hover: #2a2d34;
+  --terminal-chrome: #1b1d22;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: var(--surface);
+  color: var(--text);
+  font-family: sans-serif;
+}
+
+.terminal {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.terminal-screen {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  background: var(--well);
+  overflow: hidden;
+}
+
+.terminal-screen .xterm {
+  height: 100%;
+}
+
+.terminal-menu {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  background: var(--terminal-chrome);
+}
+
+.terminal-link-tooltip {
+  position: fixed;
+  z-index: 35;
+  pointer-events: none;
+  background: var(--terminal-chrome);
+}
+
+.terminal-status {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.terminal-find {
+  position: absolute;
+  top: 6px;
+  right: 18px;
+  z-index: 30;
+}
+
+.terminal-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+}
+
+.terminal-transfers {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  z-index: 26;
+  pointer-events: none;
+}
+
+.terminal-transfer.failed {
+  pointer-events: auto;
+}
+
+.terminal-detached {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: var(--surface);
+}

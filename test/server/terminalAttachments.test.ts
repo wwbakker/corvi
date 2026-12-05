@@ -16,7 +16,7 @@ import {
   pastedPaths,
   shellQuote,
   type TerminalUpload,
-} from "../../apps/web/src/terminals/client/payload.ts";
+} from "@corvi/ui-terminal/payload";
 import { testTempDir } from "../helpers.ts";
 
 const streamOf = (...chunks: readonly string[]): ReadableStream<Uint8Array> =>
