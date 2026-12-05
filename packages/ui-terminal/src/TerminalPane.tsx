@@ -213,7 +213,7 @@ export function TerminalPane({
       cursorStyle: "block",
       cursorInactiveStyle: "block",
       // The terminal is the deepest surface the app has, and the sheet owns it: xterm takes the
-      // background from the same `--well` token (apps/web/src/app-root/styles.css) rather than a
+      // background from the same `--well` token (packages/ui-corvi/src/app-root/styles.css) rather than a
       // second copy of the colour here, which is the kind of pair that drifts.
       theme: terminalTheme(),
       // Option-drag forces xterm's own selection where a full-screen program has enabled mouse

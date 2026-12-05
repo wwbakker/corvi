@@ -9,7 +9,7 @@
  * manual answer with one voice.
  *
  * Pure and browser-safe: this is data and the schemas it names, nothing else — the editor's
- * documentation panel renders it (`apps/web/src/actions/ActionDocs.tsx`). */
+ * documentation panel renders it (`packages/ui-corvi/src/actions/ActionDocs.tsx`). */
 import type { Action } from "./model.ts";
 import { ActionKind, ActionTarget } from "@corvi/contracts/actions";
 import { ChangePhase } from "@corvi/contracts/changes";

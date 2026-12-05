@@ -379,8 +379,9 @@ test("an idea is completed by the ordinary completion, with no Ideation guard", 
 test("an idea's page offers the same state menu and actions as any other change", async () => {
   const { createElement } = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
-  const { ChangeControls } = await import("../../apps/web/src/change-page/client/ChangeControls.tsx");
-  const { changeActions } = await import("../../apps/web/src/change-page/client/changeActions.ts");
+  const { ChangeControls } =
+    await import("../../packages/ui-corvi/src/change-page/client/ChangeControls.tsx");
+  const { changeActions } = await import("../../packages/ui-corvi/src/change-page/client/changeActions.ts");
   const idea = await runEffect(createChange({ id: "idea-ui", state: "Ideation" }));
   const html = renderToStaticMarkup(
     createElement(ChangeControls, {

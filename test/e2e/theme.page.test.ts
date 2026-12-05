@@ -1,7 +1,7 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { rm } from "node:fs/promises";
 import { type Browser, type Page } from "playwright";
-import { CORVI_COLOURS, coloursOf, THEMES, type ThemeId } from "../../apps/web/src/domain/theme.ts";
+import { CORVI_COLOURS, coloursOf, THEMES, type ThemeId } from "../../packages/ui-corvi/src/domain/theme.ts";
 import {
   closePages,
   openBrowser,
@@ -30,7 +30,7 @@ let tmp: string;
 let url: string;
 let server: ReturnType<typeof Bun.spawn>;
 
-/** The cookie the page keeps the choice in (`apps/web/src/app-root/prefs.ts`). */
+/** The cookie the page keeps the choice in (`packages/ui-corvi/src/app-root/prefs.ts`). */
 const THEME_COOKIE = "corvi:theme";
 
 const chooseByCookie = (page: Page, theme: ThemeId): Promise<void> =>

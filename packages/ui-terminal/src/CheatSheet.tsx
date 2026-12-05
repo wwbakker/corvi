@@ -12,7 +12,7 @@ const KEYS: [string, string][] = [
 ];
 
 /** The app's own keys, the same on every platform: leader mode lays a keycap on each control and
- * the next key goes there (apps/web/src/app-root/keyboard/leader.tsx). */
+ * the next key goes there (packages/ui-corvi/src/app-root/keyboard/leader.tsx). */
 const APP_CHORDS: [string, string][] = [
   ["ctrl+space", "show every control's key, then press the one you want"],
   ["esc", "put the keys away — once for an open menu, again for the whole mode"],

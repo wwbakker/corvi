@@ -20,11 +20,11 @@
  * would be a picture of the fixture's shell rather than a comparison.
  *
  * Each surface is captured twice — from the current revision and from the page bundle built out
- * of `--against`'s `apps/web/src` — and compared with `pixelmatch`. Both captures talk to the one
+ * of `--against`'s page sources (`apps/web/src` and its `packages/ui-*`) — and compared with `pixelmatch`. Both captures talk to the one
  * server this run starts, so the API, the fixture and every rendered path are the same on both
  * sides; the base page is served by a small `Bun.serve` that forwards everything but its own
  * files to that server. Whether a surface is new is the base revision's own route table's answer
- * (`viewOf` in its extracted `apps/web/src/app-root/navigation.ts`), not a readiness timeout: the
+ * (`viewOf` in its extracted `app-root/navigation.ts`), not a readiness timeout: the
  * base may render a page with markup this checkout's selector no longer matches, and a base
  * capture that fails on a surface the base does have is reported as `failed on the base` with its
  * own findings, never as `new`. A surface that does not arrive on the current revision is fatal.
@@ -582,13 +582,25 @@ type BaseRoutes = {
  * a path to a view (`import type` only), so evaluating it here decides nothing about the page
  * beyond the answer this run must not guess at: whether the base revision has a surface at all. */
 const readBaseRoutes = async (root: string): Promise<BaseRoutes> => {
-  const path = join(root, "apps", "web", "src", "app-root", "navigation.ts");
-  const found = await stat(path)
-    .then((entry) => entry.isFile())
-    .catch(() => false);
-  if (!found) {
+  // The route table moved from the app into the Corvi UI's package; a base on either side of that
+  // move has it in one of the two.
+  const candidates = [
+    join(root, "packages", "ui-corvi", "src", "app-root", "navigation.ts"),
+    join(root, "apps", "web", "src", "app-root", "navigation.ts"),
+  ];
+  let path: string | undefined;
+  for (const candidate of candidates) {
+    const found = await stat(candidate)
+      .then((entry) => entry.isFile())
+      .catch(() => false);
+    if (found) {
+      path = candidate;
+      break;
+    }
+  }
+  if (path === undefined) {
     throw new Error(
-      "the base revision has no route table (apps/web/src/app-root/navigation.ts), so whether it " +
+      "the base revision has no route table (app-root/navigation.ts), so whether it " +
         "has a surface cannot be decided",
     );
   }
@@ -650,8 +662,15 @@ const buildHead = async (tmp: string): Promise<string> => {
   return dist;
 };
 
-/** The base revision's page bundle: its own `apps/web/src`, its own build code, this checkout's
- * dependencies. A failure stops the run before anything is written; a base bundle that silently
+/** The UI packages (`packages/ui-*`) the base revision has. */
+const baseUiPackages = async (sha: string): Promise<readonly string[]> =>
+  (await gitOutput(["ls-tree", "--name-only", sha, "packages/"]))
+    .split("\n")
+    .map((line) => line.trim().replace(/^packages\//, ""))
+    .filter((name) => name.startsWith("ui-"));
+
+/** The base revision's page bundle: its own `apps/web/src` and UI packages (`packages/ui-*`), its
+ * own build code, this checkout's dependencies. A failure stops the run before anything is written; a base bundle that silently
  * stayed the current one would make every picture a lie. */
 const buildBase = async (
   base: BaseRevision,
@@ -663,10 +682,17 @@ const buildBase = async (
   // extracted tree has no `jsx: react-jsx`, esbuild falls back to `React.createElement`, and the
   // page dies with "React is not defined". Nothing else of the ref comes out: taking the whole
   // tree would mean a second checkout to keep in sync.
-  const archive = Bun.spawn(["git", "archive", "--format=tar", base.sha, "apps/web/src", "tsconfig.json"], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  // The UI packages the base's page composes are its own too: resolved through this checkout's, the
+  // "base" picture would be the current UI.
+  const uiPackages = await baseUiPackages(base.sha);
+  const uiPaths = uiPackages.flatMap((name) => [`packages/${name}/src`, `packages/${name}/package.json`]);
+  const archive = Bun.spawn(
+    ["git", "archive", "--format=tar", base.sha, "apps/web/src", "tsconfig.json", ...uiPaths],
+    {
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
   const extract = Bun.spawn(["tar", "-x", "-C", root], { stdin: archive.stdout, stderr: "pipe" });
   const [archiveError, archiveCode, extractError, extractCode] = await Promise.all([
     new Response(archive.stderr).text(),
@@ -676,20 +702,58 @@ const buildBase = async (
   ]);
   if (archiveCode !== 0 || extractCode !== 0) {
     throw new Error(
-      `could not take apps/web/src out of ${base.sha.slice(0, 7)}: ${(archiveError || extractError).trim()}`,
+      `could not take the page sources out of ${base.sha.slice(0, 7)}: ${(archiveError || extractError).trim()}`,
     );
   }
   // The extracted sources resolve their imports through this checkout's packages, and find their
   // fonts where the base's build expects them. Bun does not resolve through a symlinked
   // `node_modules` directory, so each entry is a symlink in a real one — and a workspace keeps
-  // its own (`apps/web/node_modules`), which is where the build's `esbuild` lives.
+  // its own (`apps/web/node_modules`), which is where the build's `esbuild` lives. A workspace's
+  // `@corvi/ui-*` entries are the extracted base packages instead, so the base's page composes the
+  // base's UI. An entry is linked once: the first source that has it wins.
   const checkout = resolve(import.meta.dir, "..", "..");
-  const linkModules = async (from: string, to: string): Promise<void> => {
+  const linkModules = async (sources: readonly string[], to: string): Promise<void> => {
     await mkdir(to, { recursive: true });
-    for (const entry of await readdir(from)) await symlink(join(from, entry), join(to, entry), "dir");
+    const linked = new Set<string>();
+    // The base's own UI package where it has one; otherwise the first source's entry.
+    const target = (from: string, scope: string | undefined, name: string): string =>
+      scope === "@corvi" && uiPackages.includes(name) ? join(root, "packages", name) : join(from, name);
+    for (const from of sources) {
+      for (const entry of await readdir(from).catch(() => [])) {
+        if (!entry.startsWith("@")) {
+          if (linked.has(entry)) continue;
+          linked.add(entry);
+          await symlink(target(from, undefined, entry), join(to, entry), "dir");
+          continue;
+        }
+        // A scope is merged name by name: two sources may each hold different packages of it.
+        for (const name of await readdir(join(from, entry)).catch(() => [])) {
+          const key = `${entry}/${name}`;
+          if (linked.has(key)) continue;
+          linked.add(key);
+          await mkdir(join(to, entry), { recursive: true });
+          await symlink(target(join(from, entry), entry, name), join(to, entry, name), "dir");
+        }
+      }
+    }
   };
-  await linkModules(join(checkout, "node_modules"), join(root, "node_modules"));
-  await linkModules(join(checkout, "apps", "web", "node_modules"), join(root, "apps", "web", "node_modules"));
+  // A base from before a UI package was extracted has that package's sources in `apps/web/src`, so
+  // its web workspace also sees what this checkout's UI packages depend on.
+  const checkoutUi = (await readdir(join(checkout, "packages")))
+    .filter((name) => name.startsWith("ui-"))
+    .sort();
+  const uiModules = checkoutUi.map((name) => join(checkout, "packages", name, "node_modules"));
+  await linkModules([join(checkout, "node_modules")], join(root, "node_modules"));
+  await linkModules(
+    [join(checkout, "apps", "web", "node_modules"), ...uiModules],
+    join(root, "apps", "web", "node_modules"),
+  );
+  for (const name of uiPackages) {
+    await linkModules(
+      [join(checkout, "packages", name, "node_modules")],
+      join(root, "packages", name, "node_modules"),
+    );
+  }
   await symlink(join(checkout, "apps", "web", "fonts"), join(root, "apps", "web", "fonts"), "dir");
 
   const dist = join(tmp, "base-dist");

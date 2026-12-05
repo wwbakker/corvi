@@ -11,8 +11,10 @@ overlays it draws over the screen, and the key reference (cheat sheet).
 
 Windows, tabs and which session a page shows; where a dropped file is stored; the app's fonts,
 theme tokens and preference storage. The page that mounts the pane passes those in: the socket
-URL and session, `attach`, and a `TerminalPage` (`page.ts`). The app's terminal styles stay in its
-stylesheet (`apps/web/src/app-root/styles/editor-terminals.css`); this package ships only xterm's
+URL and session, `attach`, and a `TerminalPage` (`page.ts`). In the app, `apps/web/src/main.tsx`
+puts `TerminalPane` and `CheatSheet` in the Corvi UI's terminal slot (`@corvi/ui-corvi/terminal-slot`),
+whose prop types they must fit; this package does not know the Corvi UI. The app's terminal styles
+stay in its stylesheet (`packages/ui-corvi/src/app-root/styles/editor-terminals.css`); this package ships only xterm's
 own sheet (`./xterm.css`).
 
 ## Public entrypoints

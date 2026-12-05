@@ -199,4 +199,4 @@ cadence for unviewed screens; that is an alternative to, not a replacement for, 
 The screen lives in `apps/server/src/terminals/server/screen.ts`, the hub (attachment, coalescing,
 gap reprint, cadence, shutdown flush, subscribers, host-loss reaper) in `.../session.ts`, the
 persisted store in `.../snapshots.ts`, and window creation in `.../windows.ts`. The page's
-`apps/web/src/terminals/client/TerminalPane.tsx` is the renderer.
+`packages/ui-terminal/src/TerminalPane.tsx` is the renderer.

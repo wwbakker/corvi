@@ -55,4 +55,5 @@ test("a web directory never built is refused, not waved through", async () => {
 
 test("the bundle's UI packages are the web app's @corvi/ui-* dependencies", () => {
   expect(bundledSourceDirs()).toContain(join(import.meta.dir, "..", "..", "packages", "ui-terminal", "src"));
+  expect(bundledSourceDirs()).toContain(join(import.meta.dir, "..", "..", "packages", "ui-corvi", "src"));
 });

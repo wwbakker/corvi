@@ -10,7 +10,7 @@ Status: accepted and implemented on the settings page and the actions editor.
 | Back and Forward are guarded like clicks | Back is the likeliest accidental exit. While the prompt is open the guarded view's URL is pushed back, so the address bar and the page on screen never disagree. |
 | Not window close, quit, or reload | That is the host's unload path (`beforeunload` and the host bridge), a different mechanism from in-app navigation. A follow-up change. |
 
-The guard is the shell's generic mechanism (`apps/web/src/app-root/navigation.ts`), and the
-prompt is the shell's too (`apps/web/src/app-root/UnsavedChangesDialog.tsx`): the settings page
+The guard is the shell's generic mechanism (`packages/ui-corvi/src/app-root/navigation.ts`), and the
+prompt is the shell's too (`packages/ui-corvi/src/app-root/ui/UnsavedChangesDialog.tsx`): the settings page
 was its first user and the actions editor its second, each naming what it has unsaved. The rule
 is unchanged; the pattern moved into the shell when the second page arrived.

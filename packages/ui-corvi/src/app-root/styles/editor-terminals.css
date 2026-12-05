@@ -1,0 +1,703 @@
+/* The Markdown editor's box: the view paints its own well, border and monospace face
+   (packages/ui-corvi/src/editor/client/theme.ts); this sizes its box — a rows-sized one whose corner
+   drags it taller (the textarea this replaced was resizable too), or one that takes what its
+   container has left. */
+.md-editor {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  overflow: hidden;
+}
+
+.md-editor.fill {
+  flex: 1;
+  min-height: 0;
+  resize: none;
+}
+
+/* The plan is the tab's content rather than a card on it, and the content is all editor: it
+   takes the flush frame the terminal takes (app.tsx gives the page its padding back), fills
+   what the tab row leaves, and touches the edges — no border, no rounding, as the terminal's
+   screen does on its page. */
+.plan-page {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  /* The document is a surface inset from the window's edge, as the mockups draw a page: the
+     chrome above it stays full-bleed, the content does not. */
+  margin: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--surface);
+  -webkit-backdrop-filter: var(--surface-blur);
+  backdrop-filter: var(--surface-blur);
+}
+
+.plan-page .cm-editor {
+  border: 0;
+  border-radius: 0;
+}
+
+/* What the plan's heading carried besides the title — the unsaved mark, the briefing button —
+   over the editor's top-right corner rather than a row above it: the frame is all editor. The
+   button is opaque and takes the clicks; the quiet marks are painted on and let them through to
+   the editor underneath. The right margin keeps the cluster clear of the editor's scrollbar,
+   which takes the frame's edge when the plan outgrows the window. */
+.plan-toolbar {
+  position: absolute;
+  top: 6px;
+  right: 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.plan-toolbar button {
+  pointer-events: auto;
+}
+
+.plan-toolbar .summary {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  margin: 0;
+}
+
+/* A block's heading inside the navigation column: Ideas, then the active changes. Quieter than
+   the entries, because it says which kind of thing follows rather than being one. */
+.sidebar .group-label {
+  margin: 14px 9px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--nav-faint);
+}
+
+/* The Workspace heading closes the list of changes and opens the column's furniture: the same
+   heading as Ideas, with a little more air above it. */
+.sidebar .workspace-label {
+  margin-top: 16px;
+}
+
+/* The one tab row: the change's views, a line, then its terminal windows and "+". A view and a
+   window are different kinds of thing — the line says so — and both are one click from anywhere in
+   the change. Ordinary flow inside `.change-chrome` (which bleeds and sticks), so the row carries
+   neither its own full-bleed margins nor an offset. Its `--tab-row-height` is what a window strip
+   wraps against. */
+.change-tabs {
+  --tab-row-height: 40px;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  /* One bar: the views, the separator and the windows are all items of this row, so a window that
+     does not fit continues on the next line at the row's own left edge. */
+  flex-wrap: wrap;
+  align-items: flex-start;
+  column-gap: 2px;
+  min-height: var(--tab-row-height);
+  margin: 0;
+  padding-inline: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+/* The two lists are one list here: their children are laid out by the row above, not by a box of
+   their own — which is what lets a wrapped window start at the row's edge instead of staying
+   indented under the views. */
+.change-tabs .views,
+.change-tabs .window-tabs {
+  display: contents;
+}
+
+.change-tabs .tabs {
+  border-bottom: 0;
+  margin-bottom: 0;
+}
+
+.change-tabs .tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 11px 9px;
+  font-size: 13px;
+}
+
+.change-tabs .tab .ic {
+  display: flex;
+}
+
+.change-tabs .tab .ic svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+/* What separates the change's views from its windows: the two are both tabs, and the line is what
+   says they are not the same list. */
+.tab-separator {
+  flex: none;
+  align-self: center;
+  width: 1px;
+  height: 18px;
+  margin: 0 8px;
+  background: var(--line);
+}
+
+/* The terminal's own menu, at the row's right: dressed as a tab, because it belongs to the row
+   rather than sitting on top of it. */
+.change-tabs .menu {
+  flex: none;
+  align-self: center;
+}
+
+.change-tabs .menu > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.change-tabs .menu > button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.change-tabs .menu .caret svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+
+/* Two views of one change, under its header. */
+.tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 16px;
+}
+
+.tabs .tab {
+  flex: none;
+  min-height: var(--tab-row-height, 40px);
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--muted);
+  padding: 8px 11px 9px;
+}
+
+/* What says which tab you are on is the text's colour and the line under it, not a lit face: a
+   row of chips is a row of buttons, and these are places. */
+.tabs .tab:hover:not(.current) {
+  background: transparent;
+  color: var(--text);
+}
+
+.tabs .tab.current,
+.tabs .tab.current:hover {
+  background: transparent;
+  color: var(--text);
+  border-bottom-color: var(--tab-on);
+}
+
+/* The terminal page: this change's windows where its title bar would be, and the terminal
+   filling everything under them. `.content.flush` gives back the padding that normally frames
+   a page, so both run to the edges of the window.
+
+   The height is the viewport's, not the content's: xterm's canvas is as tall as its last fit,
+   and with a content-sized page that canvas is the floor of the document — the page can grow
+   with it but never shrink again, so a shorter window scrolls instead of re-fitting the
+   terminal. A definite height here lets the flex chain shrink, which is what the fit addon
+   observes. `overflow: hidden` keeps a canvas that is briefly taller than its pane from hanging
+   a page scrollbar while the fit catches up. */
+.content.flush {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* In the flush frame — the terminal's and the plan's — the page is the chain that hands what is
+   left of the window to the view that fills it. */
+.content.flush > .page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.page.terminal-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The terminal page's chrome is one block, and it must not shrink out of the flex chain: the pane
+   takes what is left. Above xterm's own layers: its stylesheet paints helpers (z-index 5) and
+   overlays (10) into the root stacking context (`.xterm` creates none of its own), so the block's
+   z-index 2 left the actions menu's dropdown under them — visible but un-clickable over the
+   terminal. */
+.page.terminal-page .change-chrome {
+  flex: none;
+  z-index: 12;
+}
+
+/* A session's windows as tabs in the same row as the change's views: the same dress as a view's
+   tab, with the current window underlined in the accent and a state mark beside its name. They
+   wrap row-major instead of scrolling sideways, so a session with more windows than fit grows the
+   row rather than hiding tabs past its edge. The strip is capped at two rows and scrolls vertically
+   past that, so the row can never become the whole window; the row gap is the only slack. */
+.window-tabs {
+  --window-tab-height: var(--tab-row-height, 40px);
+}
+
+.window-tab {
+  /* Long names shorten rather than pushing the strip onto a second line: the mockup's strip is
+     one row, and a name is only a way to tell two windows apart. */
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: var(--window-tab-height);
+  max-width: 220px;
+  padding: 8px 11px 9px;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.window-tab .label {
+  min-width: 0; /* a flex child refuses to shrink below its content without this */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* The header's general span rule sets a colour on every span in it; here the button decides. */
+  color: inherit;
+}
+
+/* The state glyph is the tab's first child: a box, so the icon's own line box cannot lift it off
+   the text's centre line. */
+.window-tab > span:first-child {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+.window-tab > span:first-child svg {
+  display: block;
+}
+
+/* The same colours the column's window entries give the state icons: green while the agent is
+   working, quiet while it waits. Without these the header's span rule mutes them to grey. */
+.window-tab .state-ok {
+  color: var(--ok);
+}
+
+.window-tab .state-idle {
+  color: var(--faint);
+}
+
+.window-tab:hover:not(.current) {
+  background: transparent;
+  color: var(--text);
+}
+
+/* The current window wears the view tab's dress — full-strength text and an accent underline —
+   and its state icon keeps its colour, exactly as it does on the column's selected window. */
+.window-tab.current,
+.window-tab.current:hover {
+  background: transparent;
+  color: var(--text);
+  border-bottom-color: var(--tab-on);
+}
+
+.window-tab.current .label {
+  color: inherit;
+}
+
+/* The strip's fixed end: "+" is a control, not a window, and never shrinks away. */
+.window-tab.new {
+  flex: none;
+  justify-content: center;
+  padding-inline: 9px;
+}
+
+/* Output arrived in a window you were not looking at. */
+.window-tab .bell {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+/* The tab a drag is carrying fades; the one it would land on is outlined. The overview and
+   "new" tabs never get either: they are the fixed ends of the strip. */
+.window-tab.dragging {
+  opacity: 0.4;
+}
+
+.window-tab.drop-target {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.page.terminal-page .terminal-host {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+/* The terminal view of a change that has no window: the same frame the pane sits in, so the row's
+   + and the hint read as one page rather than a stray line under the tabs. */
+.page.terminal-page .terminal-empty {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  margin: 14px;
+  border: 1px dashed var(--line);
+  border-radius: 14px;
+  padding: 24px;
+  text-align: center;
+}
+
+/* The frame fills what is left of the page rather than the viewport arithmetic it needs when a
+   header sits above it, and touches the edges: no border, no rounding. */
+.page.terminal-page .terminal {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  gap: 0;
+}
+
+.page.terminal-page .terminal-screen {
+  border: 0;
+  border-radius: 13px;
+}
+
+/* The terminal fills what is left of the window: the frame takes the space and the screen fills
+ * it. Connection status floats over the screen rather than taking a row. */
+.terminal {
+  /* The detached overlay is positioned against the frame; the screen keeps its last-good size
+     underneath it. */
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  /* Everything around it: the page's first row — the strip, which is the window's title bar in the
+     app — the tabs under it, and the page's own padding above and below. */
+  height: calc(100vh - var(--titlebar-height) - 70px);
+  min-height: 320px;
+}
+
+.terminal-screen {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--well);
+  overflow: hidden;
+}
+
+/* xterm draws its own layers; the container only has to keep them inside the frame. */
+.terminal-screen .xterm {
+  height: 100%;
+}
+
+/* The page's own menu: positioned at the click, above xterm's layers. The window tab's menu is the
+   same shape at the same layer; the strip scrolls, so that one is fixed to the viewport rather
+   than placed inside a tab. */
+.terminal-menu,
+.window-menu {
+  position: fixed;
+  z-index: 40;
+  min-width: 160px;
+  padding: 4px;
+  background: var(--terminal-chrome);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  display: flex;
+  flex-direction: column;
+}
+
+.terminal-menu button,
+.window-menu button {
+  text-align: left;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  cursor: default;
+}
+
+.terminal-menu button:hover:not(:disabled),
+.window-menu button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.terminal-menu button:disabled,
+.window-menu button:disabled {
+  color: color-mix(in srgb, var(--text) 40%, transparent);
+}
+
+/* Naming a window is one field: not the width of a commit or an override dialog. */
+dialog.window-rename {
+  width: min(360px, 90vw);
+}
+
+/* A hovered link's URL and the chord that opens it, in the sheet's surface language. The
+   linkifier draws the underline; this only closes the discoverability gap. It never takes the
+   pointer, so it cannot steal the click or the hover, and it sits under the menu (z-index 40). */
+.terminal-link-tooltip {
+  position: fixed;
+  z-index: 35;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: min(420px, calc(100vw - 16px));
+  padding: 6px 10px;
+  background: var(--terminal-chrome);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.terminal-link-tooltip-url {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.terminal-link-tooltip-hint {
+  color: color-mix(in srgb, var(--text) 55%, transparent);
+}
+
+/* Connection status follows the socket, not the screen: it floats over the terminal rather than
+   taking a row. A hint that appears and disappears with the connection must not change the grid,
+   or a reload connects at one size and its snapshot lands at another. The chip keeps it readable
+   over live output; the find bar and menu sit above it and it never takes input. */
+.terminal-status {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 10;
+  transform: translate(-50%, -50%);
+  min-width: 0;
+  margin: 0;
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  box-shadow: 0 1px 4px color-mix(in srgb, black 20%, transparent);
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* The find bar floats over the top of the terminal; Escape or a click elsewhere closes it. */
+.terminal-find {
+  position: absolute;
+  top: 6px;
+  right: 18px;
+  z-index: 30;
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  background: var(--terminal-chrome);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.terminal-find input {
+  width: 220px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--well);
+  color: var(--text);
+  font-size: 13px;
+}
+
+/* What a drop does, while something droppable is over the pane. It never takes the pointer: the
+   drop has to reach the pane under it. */
+.terminal-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--well) 70%, transparent);
+  color: var(--text);
+  font-size: 14px;
+  pointer-events: none;
+}
+
+/* Uploads in flight, and what became of the ones that did not end in a paste. They float at the
+   bottom like the connection chip floats in the middle: a row they took would change the grid
+   under the shell. */
+.terminal-transfers {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  z-index: 26;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 32px);
+  pointer-events: none;
+}
+
+.terminal-transfer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  margin: 0;
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  box-shadow: 0 1px 4px color-mix(in srgb, black 20%, transparent);
+  color: var(--text);
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.terminal-transfer.failed {
+  border-color: var(--error);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--error-wash) 92%, var(--surface));
+  pointer-events: auto;
+}
+
+.terminal-transfer button {
+  flex: none;
+  padding: 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  cursor: default;
+}
+
+.terminal-transfer button:hover {
+  background: var(--hover);
+}
+
+/* The shells are gone but the frame is not: said plainly, so a broken terminal is not mistaken
+   for a slow one. The banner takes the line it needs and the frame keeps the rest. */
+.terminal-gone {
+  flex: none;
+  padding: 8px 12px;
+  background: color-mix(in srgb, var(--warn) 14%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.terminal-gone code {
+  color: var(--warn);
+}
+
+/* Another window holds this terminal's one live client. The screen underneath is the last good
+   one, frozen; the overlay says who has it and offers to take it back. */
+.terminal-detached {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+  background: color-mix(in srgb, var(--well) 82%, transparent);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.terminal-detached p {
+  margin: 0;
+}
+
+.terminal-detached button {
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  cursor: default;
+}
+
+.terminal-detached button:hover {
+  background: var(--hover);
+}
+
+.keys {
+  border-collapse: collapse;
+  margin-bottom: 12px;
+}
+
+.keys td {
+  padding: 3px 16px 3px 0;
+  vertical-align: top;
+}
+
+.keys th {
+  text-align: left;
+  padding: 12px 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.keys td:first-child {
+  white-space: nowrap;
+}

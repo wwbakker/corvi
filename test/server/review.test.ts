@@ -5,7 +5,7 @@ import { createChange } from "../../apps/server/src/change/server/index.ts";
 import { checkoutFor } from "../../apps/server/src/change/checkouts.ts";
 import { changeTabsFor, dispatchIntegrationRoute } from "../../apps/server/src/integrations/index.ts";
 import { provisionRepositories } from "../../apps/server/src/change/provisioning.ts";
-import { resolveChangePage } from "../../apps/web/src/change-page/client/changeTabs.ts";
+import { resolveChangePage } from "../../packages/ui-corvi/src/change-page/client/changeTabs.ts";
 import type { Workspace } from "../../apps/server/src/workspace/server/index.ts";
 import type { Change } from "@corvi/changes/record";
 import type { CommitResult, LocalStatus } from "@corvi/contracts/integrations/review";
@@ -173,7 +173,7 @@ test("what is committed but only here is counted, and pushing takes it away", as
   expect(((await none.json()) as { error: string }).error).toMatch(/nothing to push/);
 });
 test("a repository's line says what is uncommitted and what is only here", async () => {
-  const { summarise } = await import("../../apps/web/src/integrations/review/LocalPane.tsx");
+  const { summarise } = await import("../../packages/ui-corvi/src/integrations/review/LocalPane.tsx");
   const status = (files: unknown[], unpushed = 0): LocalStatus => ({
     repo: "/r",
     name: "r",

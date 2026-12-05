@@ -35,7 +35,7 @@ import { prItem } from "@corvi/github/widget";
 import { checkItems } from "@corvi/github/checks";
 import { githubSummaryContributor } from "@corvi/github";
 import { contentInMain, integrated } from "../../apps/server/src/change/checkouts.ts";
-import { changeActions } from "../../apps/web/src/change-page/client/changeActions.ts";
+import { changeActions } from "../../packages/ui-corvi/src/change-page/client/changeActions.ts";
 /**
  * Completing a change is a sequence of irreversible steps across repositories, extensions and
  * one change directory. The verdict decides whether to start at all, the plan says what is
@@ -879,7 +879,7 @@ test("CompleteAnywayDialog: every reason needs its own acknowledge", async () =>
   const { createElement } = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { CompleteAnywayDialog, canCompleteAnyway } =
-    await import("../../apps/web/src/change-page/client/CompleteAnywayDialog.tsx");
+    await import("../../packages/ui-corvi/src/change-page/client/CompleteAnywayDialog.tsx");
   const refusal = {
     reasons: [
       { text: "orders: no pull request", kind: "forceable" as const },
@@ -913,7 +913,7 @@ test("CompleteAnywayDialog: hard reasons offer no override button", async () => 
   const { createElement } = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { CompleteAnywayDialog } =
-    await import("../../apps/web/src/change-page/client/CompleteAnywayDialog.tsx");
+    await import("../../packages/ui-corvi/src/change-page/client/CompleteAnywayDialog.tsx");
   const html = renderToStaticMarkup(
     createElement(CompleteAnywayDialog, {
       changeId: "PROJ-x",
@@ -933,7 +933,7 @@ test("CompleteAnywayDialog: says which pull requests will still be merged", asyn
   const { createElement } = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { CompleteAnywayDialog } =
-    await import("../../apps/web/src/change-page/client/CompleteAnywayDialog.tsx");
+    await import("../../packages/ui-corvi/src/change-page/client/CompleteAnywayDialog.tsx");
   const html = renderToStaticMarkup(
     createElement(CompleteAnywayDialog, {
       changeId: "PROJ-x",
@@ -954,7 +954,7 @@ test("CompleteAnywayDialog: says which pull requests will still be merged", asyn
 test("CancelDialog: the confirm waits for the acknowledge the server names", async () => {
   const { createElement } = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
-  const { CancelDialog } = await import("../../apps/web/src/change-page/client/CancelDialog.tsx");
+  const { CancelDialog } = await import("../../packages/ui-corvi/src/change-page/client/CancelDialog.tsx");
   const render = (props: { reasons: string[]; acked: boolean }): string =>
     renderToStaticMarkup(
       createElement(CancelDialog, {
@@ -981,7 +981,7 @@ test("CancelDialog: the confirm waits for the acknowledge the server names", asy
   expect(render({ reasons: [], acked: false })).toContain("Cancel change");
 });
 test("overrideNote: only a finished forced completion says it completed with overrides", async () => {
-  const { overrideNote } = await import("../../apps/web/src/dashboard/client/CompletionCard.tsx");
+  const { overrideNote } = await import("../../packages/ui-corvi/src/dashboard/client/CompletionCard.tsx");
   const step = { id: "check", label: "check", state: "done" as const };
   // Finished and forced: the note names what was overridden.
   expect(
@@ -1008,7 +1008,7 @@ test("overrideNote: only a finished forced completion says it completed with ove
   expect(overrideNote({ startedAt: "t", finishedAt: "t", forced: true, steps: [step] })).toBeUndefined();
 });
 test("isConflict: a plain 409 is the record moving, not a dialog", async () => {
-  const { isConflict } = await import("../../apps/web/src/change-page/client/refusals.ts");
+  const { isConflict } = await import("../../packages/ui-corvi/src/change-page/client/refusals.ts");
   expect(isConflict({ status: 409, body: {} })).toBe(true);
   expect(isConflict({ status: 400, body: {} })).toBe(false);
   expect(isConflict(undefined)).toBe(false);
@@ -1017,7 +1017,7 @@ test("isConflict: a plain 409 is the record moving, not a dialog", async () => {
 
 test("completionRefusal/forceQuestion: only a structured 409 opens a dialog", async () => {
   const { completionRefusal, forceQuestion } =
-    await import("../../apps/web/src/change-page/client/refusals.ts");
+    await import("../../packages/ui-corvi/src/change-page/client/refusals.ts");
   const failure = (status: number, body: unknown): { status: number; body: unknown } => ({
     status,
     body,
@@ -1054,7 +1054,7 @@ test("completionRefusal/forceQuestion: only a structured 409 opens a dialog", as
   expect(forceQuestion(failure(400, { needsForce: ["orders"] }))).toBeUndefined();
 });
 test("retryBody: a retry keeps the forced mode the journal recorded", async () => {
-  const { retryBody } = await import("../../apps/web/src/dashboard/client/CompletionCard.tsx");
+  const { retryBody } = await import("../../packages/ui-corvi/src/dashboard/client/CompletionCard.tsx");
   expect(retryBody(null)).toEqual({});
   expect(retryBody({ startedAt: "t", forced: true, steps: [] })).toEqual({ force: true });
   expect(retryBody({ startedAt: "t", forced: false, steps: [] })).toEqual({});
@@ -1150,7 +1150,7 @@ test("changeActions: one menu for every change, with the endings last and apart"
   };
   // The name, the copy, then the two endings — Complete and Cancel — whatever phase the change
   // is in. The menu's one dividing line is not here: it separates these from the window's
-  // actions, which follow them (apps/web/src/actions/terminalActions.ts).
+  // actions, which follow them (packages/ui-corvi/src/actions/terminalActions.ts).
   const actions = changeActions(base);
   expect(actions.map((a) => a.label)).toEqual([
     "Rename change",

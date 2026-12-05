@@ -13,7 +13,7 @@ Integrations implement external-system behavior. Applications assemble, expose, 
 ```text
 apps/
   server/                 HTTP/SSE/WebSocket hosting and backend composition
-  web/                    React application and browser platform adapter
+  web/                    the page's composition: the Corvi UI with the terminal in its slot, and its build
   desktop/                Electron host and native platform adapter
 packages/
   contracts/              shared boundary schemas and values
@@ -27,6 +27,7 @@ packages/
   shell/                  subprocess execution capability
   workflows/              application operations and their required provider ports
   client/                 typed network operations for browser consumers
+  ui-corvi/               the Corvi UI: the change pages, dashboard, settings, wizard and workflow
   ui-terminal/            the terminal pane: the page's xterm over a terminal socket
 integrations/
   github/                 pull requests, issues, checks and stacks
@@ -69,6 +70,7 @@ unrelated issue, build, and agent operations.
 | `workflows` | Create/provision/complete/cancel, multi-repository operations, overview aggregation and action orchestration | Vendor CLI/HTTP encoding, storage primitives, JSX or HTTP responses |
 | `integrations/*` | External authentication, transport, decoding and provider-specific operations | Change lifecycle policy, HTTP handlers for Corvi, or rendering cards |
 | `client` | Named network operations, decoding, cancellation and transport failures | Backend implementation imports or application startup |
+| `ui-corvi` | The Corvi UI in the page: the app shell, the change pages, dashboard, settings, wizard, workflow, editors and the integrations' client halves; the page's stylesheet and the host contract the desktop app implements; a slot for the change's terminal | The terminal pane (it declares the slot; the app fills it), the bundle, fonts and the HTML |
 | `ui-terminal` | The terminal pane in the page: the xterm on a session's socket, its gestures (keys, mouse, clipboard, drops, menu, find, links), kitty images, the overlays and the cheat sheet | Windows and tabs, which session a page shows, where an upload is stored, the app's fonts and preferences (the page passes them in) |
 | Applications | Concrete wiring, hosting, native capabilities and presentation | Duplicated domain rules |
 
@@ -134,6 +136,7 @@ flowchart LR
     shell["@corvi/shell"]
     terminals["@corvi/terminals"]
     test_support["@corvi/test-support"]
+    ui_corvi["@corvi/ui-corvi"]
     ui_terminal["@corvi/ui-terminal"]
     workflows["@corvi/workflows"]
   end
@@ -155,11 +158,7 @@ flowchart LR
   server --> client
   server --> jira
   server --> workflows
-  web --> actions
-  web --> agents
-  web --> change_workflow
-  web --> changes
-  web --> client
+  web --> ui_corvi
   web --> ui_terminal
   azure_devops --> configuration
   azure_devops --> github
@@ -183,6 +182,11 @@ flowchart LR
   shell --> contracts
   terminals --> configuration
   terminals --> test_support
+  ui_corvi --> actions
+  ui_corvi --> agents
+  ui_corvi --> change_workflow
+  ui_corvi --> changes
+  ui_corvi --> client
   ui_terminal --> terminals
   workflows --> agents
   workflows --> changes
@@ -202,10 +206,12 @@ flowchart LR
 terminals, agents, workflows, `integrations/*`, `apps/server`). The provider's environment,
 limits and tracing stay with the host that constructs the Node implementation.
 
-The browser application is built ahead of time: `bun run build:web` bundles `apps/web/src` into
-`apps/web/dist`, and `apps/server` serves that directory (`CORVI_WEB_DIST` names another one).
+The browser application is built ahead of time: `bun run build:web` bundles `apps/web/src/main.tsx`
+(the Corvi UI from `packages/ui-corvi` with the terminal from `packages/ui-terminal` in its slot)
+into `apps/web/dist`, and `apps/server` serves that directory (`CORVI_WEB_DIST` names another one).
 The server does not import the web application, and the desktop host imports `@corvi/web`'s
-public host contract (`./host`, `./chrome`) rather than reaching into its sources.
+public host contract (`./host`, `./chrome`, re-exported from `@corvi/ui-corvi`) rather than
+reaching into its sources.
 
 Packages may use appropriate external libraries; OS implementations belong behind their owner's
 adapter entrypoint. Applications may import Node built-ins directly — `apps/server` hosts the
@@ -289,7 +295,7 @@ total-duration bound at all (`src/gateway/server/timeouts.ts`). The bounds come 
 entrypoint: an invalid or non-positive environment value falls back to the named default.
 
 The page side of the same ownership is one **availability owner per sources provider**
-(`apps/web/src/app-root/sourceOwner.ts`): it holds the map, re-reads the snapshot after its
+(`packages/ui-corvi/src/app-root/sources/sourceOwner.ts`): it holds the map, re-reads the snapshot after its
 stream reconnects, and builds every remote client and wire on a gate that refuses a send unless
 that source is `available` (the local source is never gated). A capability is bound to the target
 **generation it was acquired for** and cached by `(source, generation)`, so an unmount flush or a
@@ -355,7 +361,7 @@ A cohesive module may contain several related operations. Split when a distinct 
 boundary becomes clearer, not to reach a file-count or line-count target. Tests may inspect
 package-local implementation details without publishing them.
 
-Browser code lives in `apps/web/src`, grouped by feature: `change-page`, `dashboard`,
+Browser code lives in `packages/ui-corvi/src`, grouped by feature: `change-page`, `dashboard`,
 `settings`, `terminals`, `wizard` and `workspace` each keep that feature's views, state and
 request hooks together, with its browser half under `client/` (at the directory root for
 `wizard`). Where a feature has vocabulary of its own, a `model.ts` beside the half re-exports
@@ -365,19 +371,21 @@ sits in the like-named directory under `apps/server/src` where the feature has o
 change capability (`apps/server/src/change/server`) instead. Add a deeper group once a
 feature's browser half grows a second distinct concept, the way a package does above.
 A browser feature that stands on its own moves into a UI package, `packages/ui-<feature>`
-(today `ui-terminal`, the terminal pane). A UI package is browser-only: no Node built-in in its
+(today `ui-terminal`, the terminal pane, and `ui-corvi`, the rest of the UI). A UI package is browser-only: no Node built-in in its
 sources (`src/`) and no other workspace's Node entrypoint (`"browser": true` in
 `architecture.json`, which `bun run boundaries` enforces and requires of every `packages/ui-*`).
 Its test page's server may use Node. It may depend on React, its own capability package's browser
 entrypoints, `contracts` and `client`; never on `apps/web` or another application, which compose
 it. What it needs from the page around it (fonts, preferences, where a file goes) comes in as
-props. It has a test page of its own, so its browser tests run without the Corvi server and only
+props. One UI package does not import another: where `ui-corvi` shows a terminal it declares a slot
+(`@corvi/ui-corvi/terminal-slot`) that `apps/web` fills with `ui-terminal`'s components, and its own
+tests fill with a stub. It has a test page of its own, so its browser tests run without the Corvi server and only
 when it or what it depends on changes ([testing](testing.md)).
 `app-root` is the page's composition root and holds the pieces every feature draws from —
 navigation, icons, action menus. `domain` holds the pure vocabulary shared between features:
 no I/O, no Effect, no ambient process. `integrations` holds the included integrations'
-browser halves, `client.tsx` composing each `<name>/client.tsx`; `node` is the script that
-bundles the tree ahead of time, not browser code. `bun run lint` enforces the half boundary:
+browser halves, `client.tsx` composing each `<name>/client.tsx`. The script that bundles the page ahead of time is
+not browser code and stays with the app (`apps/web/src/node`). `bun run lint` enforces the half boundary:
 a browser half may import a server module only with `import type`, which erases before the
 bundle sees it.
 
