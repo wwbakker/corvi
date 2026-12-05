@@ -235,6 +235,9 @@ export type WorkflowStepTemplateDto = typeof WorkflowStepTemplateSchema.Type;
 export const WorkflowLibrarySchema = Schema.Struct({
   templates: Schema.Array(WorkflowTemplateSummarySchema),
   steps: Schema.Array(WorkflowStepTemplateSchema),
+  /** The workspace a `workspace`-scoped save of this change writes to: its own, or the default
+   * when its record names none. */
+  workspace: Schema.String,
 });
 export type WorkflowLibraryDto = typeof WorkflowLibrarySchema.Type;
 

@@ -22,7 +22,7 @@ import { ChangeId } from "@corvi/contracts/changes";
 import { useChangeClient } from "../app-root/sources/sources.ts";
 import { WorkflowCanvas } from "./WorkflowCanvas.tsx";
 import { OpenIcon, SaveIcon, ToggleOffIcon, ToggleOnIcon, TrashIcon } from "../app-root/ui/icons.tsx";
-import { SaveAsDialog } from "./WorkflowDialogs.tsx";
+import { SaveAsDialog, useExistingWorkflowFiles } from "./WorkflowDialogs.tsx";
 import { useChangeWorkflow, useWorkflowLibrary } from "./useChangeWorkflow.ts";
 
 const STATUS_TEXT = { running: "running", waiting: "halted: waiting for you", finished: "finished" } as const;
@@ -85,6 +85,15 @@ export function WorkflowPage({
   const [savingAs, setSavingAs] = useState<{ step?: string } | null>(null);
   const [template, setTemplate] = useState<string>("");
   const [savedAs, setSavedAs] = useState<string | null>(null);
+  // The files a save would replace, read from the change's own server each time the dialog opens.
+  const existing = useExistingWorkflowFiles(
+    savingAs === null
+      ? null
+      : savingAs.step === undefined
+        ? client.workflow.templates.files
+        : client.workflow.steps.files,
+    library?.workspace,
+  );
   // The edits still on their way: the optimistic graph stands until the last of them lands.
   const inFlight = useRef(0);
 
@@ -283,6 +292,9 @@ export function WorkflowPage({
         <SaveAsDialog
           what={savingAs.step === undefined ? "template" : "step"}
           initialId={savingAs.step ?? workflow.template ?? "my-workflow"}
+          existing={existing}
+          // Which files "this workspace" holds is known once the library has said which it is.
+          workspace={library?.workspace !== undefined}
           onCancel={() => setSavingAs(null)}
           onConfirm={async (id, scope) => {
             try {
