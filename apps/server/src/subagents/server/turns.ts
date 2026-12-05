@@ -7,14 +7,18 @@ import {
   awaitDecisionOf,
   latestInboundNumber,
   replyForTurn,
+  viewOf,
   type SubagentMessage,
+  type SubagentWithMessages,
 } from "@corvi/agents/instance";
 import { turnsTypedIntoPane } from "@corvi/agents/harness";
 import { appendMessageAndPatch, claimInbound, listInstances } from "@corvi/agents/node";
-import type {
-  SubagentAwaitOutcomeDto,
-  SubagentNextResponseDto,
-  SubagentAwaitResponseDto,
+import {
+  SUBAGENT_LONG_POLL_SECONDS,
+  type SubagentAwaitOutcomeDto,
+  type SubagentAwaitStatusDto,
+  type SubagentNextResponseDto,
+  type SubagentAwaitResponseDto,
 } from "@corvi/contracts/subagents";
 import { BadRequestError, NotFoundError } from "@corvi/contracts/errors";
 import { announce } from "../../capabilities/bus.ts";
@@ -23,11 +27,21 @@ import type { Change } from "@corvi/changes/record";
 import { claimIsStale, deliverTyped, markSettled } from "./typed.ts";
 import { liveSubagents } from "../../terminals/server/index.ts";
 import { notify, subscribe } from "./waiters.ts";
-import { now, liveBySubagent, viewInputOf, notFound, replyOverdueFor, requireInstance } from "./instances.ts";
+import {
+  now,
+  liveBySubagent,
+  viewInputOf,
+  notFound,
+  replyOverdueFor,
+  requireInstance,
+  type Live,
+} from "./instances.ts";
 
-/** How long an `await`/`next` parks before answering "nothing yet" — the check-in horizon for
- * `await`. The caller re-issues. Read per call, so a test can shorten it. */
-const longPollMs = (): number => Number(process.env.CORVI_SUBAGENT_POLL_MS) || 300_000;
+/** The longest an `await`/`next` parks before answering "nothing yet": the caller re-issues.
+ * `SUBAGENT_LONG_POLL_SECONDS` keeps it under the client's own wait for a response.
+ * `CORVI_SUBAGENT_POLL_MS`, read per call, shortens it for a test. */
+const longPollMs = (): number =>
+  Number(process.env.CORVI_SUBAGENT_POLL_MS) || SUBAGENT_LONG_POLL_SECONDS * 1000;
 
 /** Append an inbound message and wake `next`. An open `inFlight` — an interrupted turn — is set
  * aside first, with a `continued` entry, so the new message is what the extension receives; this
@@ -216,6 +230,25 @@ export type AwaitInput = {
   /** An explicit inbound turn to wait for instead of each target's latest. Only meaningful with a
    * single named target, and it may already have its reply while newer work runs. */
   readonly turn?: number;
+  /** How long to park, in milliseconds: 0 answers at once. Cut to the long poll's own limit;
+   * absent, that limit. */
+  readonly waitMs?: number;
+};
+
+/** One target as it stands, for every await's answer: what the orchestrator checks in on. */
+const statusOf = (record: SubagentWithMessages, live: Live | undefined): SubagentAwaitStatusDto => {
+  const view = viewOf(record, viewInputOf(live), record.messages);
+  const turn = latestInboundNumber(record.messages);
+  const turnAt = record.messages.find((message) => message.number === turn)?.at;
+  return {
+    id: record.id,
+    presence: view.presence,
+    activity: view.activity,
+    interrupted: view.interrupted,
+    awaitingReply: view.awaitingReply,
+    ...(turn > 0 ? { turn } : {}),
+    ...(turnAt === undefined ? {} : { turnAt }),
+  };
 };
 
 /** How often a parked `await` re-checks state without an event: the reporter can flip
@@ -241,6 +274,9 @@ export const awaitReady = (
     if (input.turn !== undefined && (input.ids.length !== 1 || input.mode === "all")) {
       return yield* new BadRequestError({ message: "turn awaits one named subagent" });
     }
+    if (input.waitMs !== undefined && (!Number.isInteger(input.waitMs) || input.waitMs < 0)) {
+      return yield* new BadRequestError({ message: "wait needs a whole, non-negative number" });
+    }
     const records = yield* listInstances(changeDir(change));
     const targets = input.ids.length === 0 ? records.map((record) => record.id) : [...input.ids];
     for (const id of targets) {
@@ -259,27 +295,71 @@ export const awaitReady = (
         });
       }
     }
-    if (targets.length === 0) return { status: "timeout", outcomes: [] };
+    const horizonMs = Math.min(input.waitMs ?? longPollMs(), longPollMs());
 
-    /** A timeout's answer: with the targets whose turn looks finished without a recorded reply,
-     * read now, so the caller looks at their panes before it gives them up. */
-    const timedOut = Effect.gen(function* () {
+    /** The live windows and the records, read once: everything one answer says comes from one
+     * snapshot, so its outcomes, `overdue` and `subagents` cannot contradict each other. */
+    type Snapshot = { readonly live: Map<string, Live>; readonly latest: readonly SubagentWithMessages[] };
+    const snapshot: Effect.Effect<Snapshot> = Effect.gen(function* () {
       const live = yield* liveBySubagent(change.id);
       const latest = yield* listInstances(changeDir(change));
+      return { live, latest };
+    });
+    /** Every target as it stands in the snapshot, in the order awaited: part of every answer. */
+    const statusesIn = (snap: Snapshot): SubagentAwaitStatusDto[] =>
+      targets.flatMap((id) => {
+        const record = snap.latest.find((one) => one.id === id);
+        return record === undefined ? [] : [statusOf(record, snap.live.get(id))];
+      });
+
+    if (targets.length === 0) return { status: "timeout", outcomes: [], subagents: [] };
+
+    /** A timeout's answer: how each target stands, and those whose turn looks finished without a
+     * recorded reply, so the caller looks at their panes before it gives them up. */
+    const timedOutIn = (snap: Snapshot): SubagentAwaitResponseDto => {
       const overdue = targets.flatMap((id) => {
-        const record = latest.find((one) => one.id === id);
-        const late = record === undefined ? undefined : replyOverdueFor(record, live.get(id));
+        const record = snap.latest.find((one) => one.id === id);
+        const late = record === undefined ? undefined : replyOverdueFor(record, snap.live.get(id));
         // An await for one named turn speaks only of that turn.
         return late === undefined || (input.turn !== undefined && late.turn !== input.turn)
           ? []
           : [{ id, ...late }];
       });
       return {
-        status: "timeout" as const,
+        status: "timeout",
         outcomes: [],
         ...(overdue.length === 0 ? {} : { overdue }),
-      } satisfies SubagentAwaitResponseDto;
-    });
+        subagents: statusesIn(snap),
+      };
+    };
+    const timedOut = Effect.map(snapshot, timedOutIn);
+    /** A settled answer, with how every target stands once it settled. */
+    const withStatus = (response: SubagentAwaitResponseDto): Effect.Effect<SubagentAwaitResponseDto> =>
+      Effect.map(snapshot, (snap) => ({ ...response, subagents: statusesIn(snap) }));
+
+    type Decision = { readonly outcome?: SubagentAwaitOutcomeDto; readonly targetTurn: number };
+    /** One target's decision from its record (null: it is gone) and its live window: its outcome
+     * when it is settled, and the turn it is on. */
+    const decideIn = (id: string, record: SubagentWithMessages | null, live: Live | undefined): Decision => {
+      if (record === null) {
+        const outcome = {
+          id,
+          status: "lost" as const,
+          ...(input.turn === undefined ? {} : { turn: input.turn }),
+        };
+        return { outcome, targetTurn: input.turn ?? 0 };
+      }
+      const decision = awaitDecisionOf(record, viewInputOf(live), input.turn);
+      const targetTurn = input.turn ?? latestInboundNumber(record.messages);
+      return decision === undefined ? { targetTurn } : { outcome: { id, ...decision }, targetTurn };
+    };
+    /** One target as it is now, read on its own: the park re-reads only its own record. */
+    const decideNow = (id: string): Effect.Effect<Decision> =>
+      Effect.gen(function* () {
+        const live = yield* liveBySubagent(change.id);
+        const record = yield* requireInstance(change, id).pipe(Effect.catch(() => Effect.succeed(null)));
+        return decideIn(id, record, live.get(id));
+      });
 
     /** One subagent's own wait: settled by the read whenever it is ready, woken by the next
      * event, and re-checked on the tick for state the reporter changes without one. */
@@ -291,26 +371,10 @@ export const awaitReady = (
           // before is seen by the read below (waiters.ts has the full argument).
           const subscription = yield* subscribe(change.id, id);
           const step = yield* Effect.gen(function* () {
-            const live = yield* liveBySubagent(change.id);
-            const entry = live.get(id);
-            const record = yield* requireInstance(change, id).pipe(Effect.catch(() => Effect.succeed(null)));
-            if (record === null) {
-              return {
-                done: true as const,
-                result: {
-                  id,
-                  status: "lost" as const,
-                  ...(input.turn === undefined ? {} : { turn: input.turn }),
-                },
-              };
-            }
-            const decision = awaitDecisionOf(record, viewInputOf(entry), input.turn);
-            if (decision !== undefined) {
-              return { done: true as const, result: { id, ...decision } };
-            }
+            const { outcome, targetTurn } = yield* decideNow(id);
+            if (outcome !== undefined) return { done: true as const, result: outcome };
             // A lost window resolves the wait as itself (exit 5) — today's answer — while the
             // other events just wake a re-read of the state.
-            const targetTurn = input.turn ?? latestInboundNumber(record.messages);
             const event = yield* subscription.await.pipe(Effect.timeoutOption(recheckMs));
             if (event._tag === "Some" && event.value.kind === "lost") {
               return {
@@ -328,26 +392,46 @@ export const awaitReady = (
         }
       });
 
+    /** The answer once outcomes are in: `all` orders the aggregate, `any` carries its one. */
+    const settledAs = (outcomes: readonly SubagentAwaitOutcomeDto[]): SubagentAwaitResponseDto => ({
+      status: outcomes.some((outcome) => outcome.status === "lost")
+        ? "lost"
+        : outcomes.some((outcome) => outcome.status === "interrupted")
+          ? "interrupted"
+          : "ready",
+      outcomes,
+    });
+
+    if (horizonMs === 0) {
+      // A check-in: the state as it is, with no park at all, from one snapshot.
+      const snap = yield* snapshot;
+      const settled = targets.flatMap((id) => {
+        const { outcome } = decideIn(id, snap.latest.find((one) => one.id === id) ?? null, snap.live.get(id));
+        return outcome === undefined ? [] : [outcome];
+      });
+      if (input.mode === "all" ? settled.length === targets.length : settled.length > 0) {
+        return {
+          ...settledAs(input.mode === "all" ? settled : settled.slice(0, 1)),
+          subagents: statusesIn(snap),
+        };
+      }
+      return timedOutIn(snap);
+    }
+
     const waits = targets.map(settleOne);
     if (input.mode === "all") {
       // Every target must park concurrently and get the full horizon. Run them in sequence and a
       // slow first target would starve the rest: their reads happen only after it settles, so a
       // target that was already ready could still be timed out as if it never was.
       const settled = yield* Effect.all(waits, { concurrency: "unbounded" }).pipe(
-        Effect.timeoutOption(longPollMs()),
+        Effect.timeoutOption(horizonMs),
       );
       if (settled._tag === "None") return yield* timedOut;
-      const outcomes = settled.value;
-      const status = outcomes.some((outcome) => outcome.status === "lost")
-        ? ("lost" as const)
-        : outcomes.some((outcome) => outcome.status === "interrupted")
-          ? ("interrupted" as const)
-          : ("ready" as const);
-      return { status, outcomes };
+      return yield* withStatus(settledAs(settled.value));
     }
     const raced =
       waits.length > 1 ? Effect.raceAll(waits) : (waits[0] as Effect.Effect<SubagentAwaitOutcomeDto>);
-    const result = yield* raced.pipe(Effect.timeoutOption(longPollMs()));
+    const result = yield* raced.pipe(Effect.timeoutOption(horizonMs));
     if (result._tag === "None") return yield* timedOut;
-    return { status: result.value.status, outcomes: [result.value] };
+    return yield* withStatus({ status: result.value.status, outcomes: [result.value] });
   });

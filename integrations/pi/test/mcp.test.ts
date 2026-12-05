@@ -27,8 +27,8 @@ test("inside a Corvi pane the extension registers corvi mcp, direct, with the pa
       },
     ],
   ]);
-  // Past the five minutes an await may park.
-  expect(MCP_TIMEOUT_SECONDS).toBeGreaterThan(300);
+  // Past the 30 minutes an await tool call may wait (SUBAGENT_AWAIT_MAX_WAIT_SECONDS).
+  expect(MCP_TIMEOUT_SECONDS).toBeGreaterThan(1800);
 });
 
 test("outside a Corvi pane nothing is registered", () => {

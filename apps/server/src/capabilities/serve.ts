@@ -277,8 +277,9 @@ export const serve = async <Data>(options: ServeOptions<Data>): Promise<Serving>
     });
   });
 
-  // The long polls (`subagent await`/`next`) park up to five minutes before answering, which is
-  // exactly node's default `requestTimeout`: without this, a full park races the socket being
+  // The long polls (`subagent await`/`next`) park up to four minutes before answering
+  // (`SUBAGENT_LONG_POLL_SECONDS`), close to node's default five-minute `requestTimeout`, and
+  // `CORVI_SUBAGENT_POLL_MS` may lengthen them: without this, a full park races the socket being
   // torn down under the response. The park is bounded by design; the request timeout is not a
   // limit this server wants.
   server.requestTimeout = 0;

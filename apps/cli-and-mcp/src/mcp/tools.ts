@@ -11,6 +11,7 @@
  */
 import { ClientError, makeCorviClient } from "@corvi/client";
 import { ChangeId } from "@corvi/contracts/changes";
+import { SUBAGENT_AWAIT_MAX_WAIT_SECONDS } from "@corvi/contracts/subagents";
 
 import { resolveChangeId } from "../change-context.ts";
 import { clientProbe, resolveServer, serverCandidates } from "../discovery.ts";
@@ -71,7 +72,9 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (changeId: string | undefined) 
       "To delegate: setup subagent.profile.list for the profile keys; create (answers the first message number);",
       "send (answers the message number n, the turn to await); await with ids [id] and turn n, until that turn",
       "is settled; result with id and turn n for the reply. Await the turn you sent rather than polling",
-      "show or result. await answers timeout after five minutes: check in, then await again.",
+      "show or result. await waits up to waitSeconds (30 minutes when not given; 0 reports how they stand now),",
+      "then answers timeout with how each subagent stands: one still working (a long review) is normal, so await",
+      "again, or pass a shorter waitSeconds to check in sooner. It is no reason to spawn another.",
     ].join(" "),
   workflow: () =>
     [
@@ -129,6 +132,7 @@ export const MCP_SURFACE: Surface = {
       ? `corvi ${op.cliPath.join(" ")}`
       : `${tool} ${JSON.stringify({ operation: operationKey(tool, op), ...params })}`;
   },
+  awaitWaitSeconds: SUBAGENT_AWAIT_MAX_WAIT_SECONDS,
 };
 
 /** The property every tool with a change-scoped operation takes: the change to act on. */
@@ -305,6 +309,7 @@ export const callTool = async (
         env: context.env,
         cwd: context.cwd,
         surface: MCP_SURFACE,
+        ...(signal === undefined ? {} : { signal }),
       },
       params,
     );

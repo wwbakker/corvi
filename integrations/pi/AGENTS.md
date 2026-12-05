@@ -9,8 +9,8 @@ It runs inside pi, not inside Corvi: `bun run extension:install:pi` symlinks the
 pi's extensions directory (`scripts/extension.ts` owns the mechanics).
 
 - `src/mcp.ts`: Corvi's tools — registers the `corvi mcp` server with `registerMcpServer` behind
-  the pane gate (`CORVI_CHANGE_ID`), exposure `direct`, with a timeout past a five-minute
-  `subagent await`. Registered here rather than in the generated `mcp.json`, so a harness profile
+  the pane gate (`CORVI_CHANGE_ID`), exposure `direct`, with a timeout past the 30 minutes a
+  `subagent await` tool call may wait. Registered here rather than in the generated `mcp.json`, so a harness profile
   cannot drop it; `@corvi/agents` keeps `builtin:mcp`, which runs it, on in every pane.
 - `./cli-guide`: the fallback for a pi without `registerMcpServer` — the compact `corvi` CLI
   pointer pi's system prompt gets behind the pane gate instead of the tools.

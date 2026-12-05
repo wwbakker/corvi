@@ -45,6 +45,18 @@ test("a non-integer turn is a bad request at the HTTP boundary", async () => {
   expect(await statusAt("/seed-1/result?turn=0x10")).toBe(400);
 });
 
+test("a wait that is not whole seconds is a bad request, before any subagent is looked up", async () => {
+  for (const wait of ["abc", "0x10", "1e3", "1.5", "-1"]) {
+    expect(await statusAt(`/await?wait=${wait}`)).toBe(400);
+    // Refused for itself, not answered as an unknown subagent.
+    expect(await statusAt(`/await?id=nobody&wait=${wait}`)).toBe(400);
+  }
+  // A wait of 0 is a check-in: it answers at once.
+  const answer = await fetch(`${url}/api/changes/${CHANGE}/subagents/await?wait=0`);
+  expect(answer.status).toBe(200);
+  expect(((await answer.json()) as { status: string }).status).toBe("timeout");
+});
+
 test("turn names one named subagent, never --all", async () => {
   expect(await statusAt("/await?id=a&all=1&turn=1")).toBe(400);
   expect(await statusAt("/await?id=a&id=b&turn=1")).toBe(400);

@@ -1,5 +1,5 @@
 {
   "mcpServers": {
-    "corvi": { "command": "corvi", "args": ["mcp"] }
+    "corvi": { "command": "corvi", "args": ["mcp"], "timeoutSeconds": 1860 }
   }
 }

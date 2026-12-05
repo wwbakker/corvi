@@ -107,9 +107,25 @@ already-parked reply even while newer work continues. It cannot be combined with
 `ready <id> (replied reply <r>)` for an unattributed legacy reply; `ready <id> (idle)`;
 `lost <id>` with `(turn <t>)` when one is known; `interrupted <id> (turn <t>)`; or `timeout` at
 the horizon. It takes several ids — `--any` (the default) answers for the first target that
-settles, `--all` waits for every one and orders the aggregate `lost` > `interrupted` > `ready` —
-and after five minutes it answers `timeout` (exit 6), so the orchestrator can check in on its
-subagents and run `await` again. With no subagents at all it answers `timeout` at once. `--all`
+settles, `--all` waits for every one and orders the aggregate `lost` > `interrupted` > `ready`.
+
+An await waits as long as `--wait-seconds` (the tool's `waitSeconds`) says: five minutes on the
+command line when not given, which fits a foreground shell; 30 minutes as a tool, which every
+harness's MCP timeout is registered above; 30 minutes at most. When the time is up with nothing
+settled it answers `timeout` (exit 6) with how each subagent stands, so the orchestrator checks in
+and awaits again:
+
+```text
+timeout
+reviewer: working on turn 3 (sent 2026-12-05T21:03:12.000Z)
+```
+
+A reviewer still working after half an hour is normal, not a reason to spawn another. A wait of 0
+answers at once: a check-in without waiting. Where the harness runs a shell in the background and
+wakes the agent when it exits (Claude Code), `corvi subagent await <id> --turn <n> --wait-seconds
+1800` can run there while the agent goes on with other work. A long wait is several requests to
+the server, each parked at most four minutes, so no single request outlives the HTTP client's
+own limits. With no subagents at all it answers `timeout` at once. `--all`
 pays for that completeness: on `timeout` its already-settled siblings are discarded, so re-issue
 the await (a settled target answers again at once) or await each id separately for partial
 progress.

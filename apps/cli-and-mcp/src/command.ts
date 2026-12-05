@@ -8,6 +8,7 @@
  * mistake is a usage failure (exit 2) before any server is asked.
  */
 import { readFile } from "node:fs/promises";
+import { SUBAGENT_AWAIT_DEFAULT_WAIT_SECONDS } from "@corvi/contracts/subagents";
 
 import type { ParsedArgs } from "./args.ts";
 import { CliFailure, EXIT } from "./errors.ts";
@@ -57,6 +58,7 @@ export const CLI_SURFACE: Surface = {
       .map(([key, value]) => `--${kebab(key)} ${value}`);
     return ["corvi", ...op.cliPath, ...positionals, ...flags].join(" ");
   },
+  awaitWaitSeconds: SUBAGENT_AWAIT_DEFAULT_WAIT_SECONDS,
 };
 
 // --- The command tree --------------------------------------------------------------------------
