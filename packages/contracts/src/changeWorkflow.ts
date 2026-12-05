@@ -29,6 +29,10 @@ export type WorkflowStepPhase = typeof WorkflowStepPhase.Type;
 export const WorkflowStepSchema = Schema.Struct({
   /** Unique within the workflow; what edges, the pointer and the history name. */
   id: Schema.String,
+  /** The workflow step file (by id) this step is. In a workflow template it is a reference: the
+   * file holds only `id`, `step` and `position`, and the rest is read from the step file. In a
+   * change's workflow it records where the copy came from; the fields beside it are the copy. */
+  step: Schema.optionalKey(Schema.String),
   label: Schema.String,
   kind: WorkflowStepKind,
   /** Halt before entering: arriving here waits for the user to say continue. */
@@ -193,6 +197,9 @@ export const WorkflowSaveAsRequestSchema = Schema.Struct({
   workspace: Schema.optionalKey(Schema.String),
   /** The checkout's repository name for `repository`. */
   repository: Schema.optionalKey(Schema.String),
+  /** Replace a workflow step file of that id: every template pointing to it then reads the new
+   * one. Without it an existing step file is a conflict. */
+  overwrite: Schema.optionalKey(Schema.Boolean),
 });
 export type WorkflowSaveAsRequestDto = typeof WorkflowSaveAsRequestSchema.Type;
 

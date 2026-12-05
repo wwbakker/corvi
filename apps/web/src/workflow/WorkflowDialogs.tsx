@@ -1,5 +1,6 @@
 /** The dialogs a workflow's moves and saves need: finishing a step (which way, and a note for the
- * next one) and saving a change's workflow as a template. */
+ * next one), saving a change's workflow as a template, and editing the step file a template's
+ * step points to. */
 import { type JSX, useEffect, useRef, useState } from "react";
 
 import type { ChangeWorkflow, WorkflowFileDto } from "@corvi/contracts/change-workflow";
@@ -167,7 +168,8 @@ export function SaveAsDialog({
   /** The files already in the places it can go. */
   existing: ExistingWorkflowFiles;
   onCancel: () => void;
-  onConfirm: (id: string, scope: "global" | "workspace") => Promise<string | null>;
+  /** `overwrite` is true once the user agreed to replace a file there (or saved without knowing). */
+  onConfirm: (id: string, scope: "global" | "workspace", overwrite: boolean) => Promise<string | null>;
 }): JSX.Element {
   const ref = useModal();
   const [id, setId] = useState(initialId);
@@ -203,13 +205,13 @@ export function SaveAsDialog({
           if (existing.status === "reading") return;
           const question =
             replaces !== undefined
-              ? `Overwrite the ${noun} "${replaces.label ?? replaces.id}" (${replaces.id}) in ${place}? What it holds now is replaced.`
+              ? `Overwrite the ${noun} "${replaces.label ?? replaces.id}" (${replaces.id}) in ${place}? What it holds now is replaced${what === "step" ? ", and every workflow template that points to it changes with it" : ""}.`
               : existing.status === "failed"
                 ? `Could not check whether ${place} already has a ${noun} "${chosen}". Save anyway? One that is there is replaced.`
                 : null;
           if (question !== null && !window.confirm(question)) return;
           setBusy(true);
-          void onConfirm(chosen, scope).then((failure) => {
+          void onConfirm(chosen, scope, question !== null).then((failure) => {
             setBusy(false);
             setProblem(failure);
           });
@@ -268,6 +270,65 @@ export function SaveAsDialog({
           </button>
         </div>
       </form>
+    </dialog>
+  );
+}
+
+/** A referenced step file, edited where the template is: the change reaches every template that
+ * points to it. A shipped or checkout file is shown but not written here. `onSave` answers the
+ * reason it was refused, or null. */
+export function StepFileDialog({
+  file,
+  onCancel,
+  onSave,
+}: {
+  file: WorkflowFileDto;
+  onCancel: () => void;
+  onSave: (text: string) => Promise<string | null>;
+}): JSX.Element {
+  const ref = useModal();
+  const [text, setText] = useState(file.text);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const writable = file.scope === "global" || file.scope === "workspace";
+  return (
+    <dialog ref={ref} className="workflow-step-file-dialog" onCancel={onCancel} onClose={onCancel}>
+      <h3>Workflow step {file.id}</h3>
+      <p className="hint">
+        <code>{file.path}</code>
+        {writable
+          ? " — every template that points to this step reads it."
+          : " — this file is not edited here: open it from the Workflow steps page."}
+      </p>
+      <textarea
+        aria-label="workflow step file"
+        rows={20}
+        value={text}
+        readOnly={!writable}
+        onChange={(e) => setText(e.target.value)}
+      />
+      {problem && <p className="error">{problem}</p>}
+      <div className="dialog-actions">
+        <button type="button" onClick={onCancel} disabled={busy}>
+          {writable ? "Cancel" : "Close"}
+        </button>
+        {writable && (
+          <button
+            type="button"
+            className="primary"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              void onSave(text).then((failure) => {
+                setBusy(false);
+                setProblem(failure);
+              });
+            }}
+          >
+            Save step file
+          </button>
+        )}
+      </div>
     </dialog>
   );
 }

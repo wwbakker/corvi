@@ -28,11 +28,14 @@ export const withStep = (
   steps: definition.steps.map((step) => (step.id === id ? change(step) : step)),
 });
 
-/** A copy of a workflow step dropped at a position; the first step of an empty graph is its start. */
+/** A copy of a workflow step dropped at a position; the first step of an empty graph is its start.
+ * `step` is the workflow step file it is: a reference in a template, where it came from in a
+ * change's workflow. */
 export const addStep = (
   definition: WorkflowDefinition,
   template: {
     readonly id: string;
+    readonly step?: string;
     readonly label: string;
     readonly kind: WorkflowStep["kind"];
     readonly halt: boolean;
@@ -44,6 +47,7 @@ export const addStep = (
   const id = freshStepId(definition, template.id);
   const step: WorkflowStep = {
     id,
+    ...(template.step === undefined ? {} : { step: template.step }),
     label: template.label,
     kind: template.kind,
     halt: template.halt,

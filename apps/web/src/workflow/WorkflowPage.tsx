@@ -296,16 +296,20 @@ export function WorkflowPage({
           // Which files "this workspace" holds is known once the library has said which it is.
           workspace={library?.workspace !== undefined}
           onCancel={() => setSavingAs(null)}
-          onConfirm={async (id, scope) => {
+          onConfirm={async (id, scope, overwrite) => {
             try {
+              // The dialog asked before replacing a file there: only then may the save replace one.
               const saved = await client.workflow.saveAs(ChangeId.make(changeId), {
                 id,
                 scope,
                 ...(savingAs.step === undefined ? {} : { step: savingAs.step }),
+                ...(overwrite ? { overwrite: true } : {}),
               });
               setSavingAs(null);
               setSavedAs(saved.key);
               setLibrary(saved.library);
+              // A saved step now remembers its step file: read the workflow the server wrote.
+              if (savingAs.step !== undefined) state.reload();
               return null;
             } catch (error) {
               return error instanceof Error ? error.message : String(error);

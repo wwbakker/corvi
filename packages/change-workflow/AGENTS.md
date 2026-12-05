@@ -8,7 +8,8 @@ that package is a separate change.
 A change's own workflow (`<change>/workflow.yaml`: the step graph copied from a template, the
 current step, the status and the append-only history), workflow templates
 (`workflow-templates/<id>.yaml`) and workflow steps (`workflow-steps/<id>.md`): parsing and
-serializing them, the one structural validator, the moves and edits (`applyWorkflowOperation`),
+serializing them, resolving a template's step references (`resolveTemplate`), the one structural
+validator, the moves and edits (`applyWorkflowOperation`),
 the text an agent reads (`renderWorkflowOverview`, `renderWorkflowStep`), and discovering the files
 across scopes (repository › workspace › global). The shipped templates and steps live under
 `builtins/`; the server copies them into the global folder once (`builtinsCopied`, in
@@ -29,7 +30,9 @@ the roots), HTTP, locking, or the canvas.
 - `@corvi/change-workflow/transitions`: `startWorkflow`, `applyWorkflowOperation`,
   `replaceWorkflow`, `freshStepId`.
 - `@corvi/change-workflow/guide`: the overview and current-step text.
-- `@corvi/change-workflow/discovery`: merging scoped files by key or id.
+- `@corvi/change-workflow/discovery`: merging scoped files by key or id, resolving a template's
+  step references (`resolveTemplate`, `checkTemplateText` with a lookup) and telling whether a
+  workflow's step still matches its step file (`matchesStepFile`).
 - `@corvi/change-workflow/fields`: the workflow step file's field specs (`workflowStepFields`).
 - `@corvi/change-workflow/node`: the built-in directories and file discovery (`node:*` only here).
 
@@ -40,14 +43,20 @@ the roots), HTTP, locking, or the canvas.
 
 ## Invariants
 
-- Every surface (page, CLI, MCP, a hand-edited file) goes through the same validator; a workflow
-  that cannot be followed is never written.
+- Every surface (page, CLI, MCP, a hand-edited file) goes through the same validator; a change's
+  workflow that cannot be followed is never written. A template is checked for structure when it
+  is written; whether its step references resolve depends on the scopes a change sees, so that is
+  checked at discovery, which skips it with the reason (and attaching it by name gives that reason).
 - The history is append-only: a whole-file replace keeps the previous history when the new text
   leaves it out, and the current step cannot be removed.
 - A user step is finished only `by: "user"`; a halt makes arriving set `waiting`, and only
   `proceed` (or turning that halt off, or a jump) releases it. Jumps ignore halts.
 - An edge without `to` ends the workflow; with several edges out of a step each has a distinct
   outcome.
+- A step's `step` names a workflow step file. In a template it is a reference: the file holds only
+  `id`, `step` and `position`, and discovery fills the rest from the step file (a template whose
+  reference does not resolve is skipped). In a change's workflow it only records where the copy
+  came from: the change's file is always the whole copy, so editing it changes that change alone.
 
 ## Verification
 

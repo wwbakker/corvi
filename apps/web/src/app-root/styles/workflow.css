@@ -176,6 +176,34 @@
   resize: vertical;
 }
 
+/* A template step that points to a workflow step file: where it comes from, and the way to it. */
+.workflow-reference {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.workflow-reference p {
+  margin: 0;
+}
+
+.workflow-reference .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.workflow-step-file-dialog {
+  width: min(720px, 90vw);
+}
+
+.workflow-step-file-dialog textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: var(--font-mono);
+  resize: vertical;
+}
+
 .workflow-ways {
   list-style: none;
   margin: 0;
@@ -331,6 +359,17 @@
   border-radius: 999px;
   background: var(--raise);
   color: var(--muted);
+}
+
+/* A template's own copy of a step, beside the steps that point to a file. */
+.workflow-node .tag.copy {
+  background: transparent;
+  outline: 1px dashed var(--muted);
+  outline-offset: -1px;
+}
+
+.workflow-inspector p.workflow-copy {
+  margin: 0;
 }
 
 .workflow-node .tag.done {

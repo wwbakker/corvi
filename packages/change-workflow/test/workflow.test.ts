@@ -6,6 +6,7 @@ import {
   parseWorkflowDefinition,
   parseWorkflowStepFile,
   serializeChangeWorkflow,
+  serializeWorkflowDefinition,
   serializeWorkflowStepFile,
   type ChangeWorkflow,
   type WorkflowDefinition,
@@ -21,7 +22,14 @@ import {
   type WorkflowOperation,
 } from "../src/transitions.ts";
 import { renderWorkflowOverview, renderWorkflowStep } from "../src/guide.ts";
-import { findByKeyOrId, mergeWorkflowFiles } from "../src/discovery.ts";
+import {
+  checkTemplateText,
+  findByKeyOrId,
+  hidesSavedStep,
+  matchesStepFile,
+  mergeWorkflowFiles,
+  resolveTemplate,
+} from "../src/discovery.ts";
 import {
   builtinWorkflowStepsDir,
   builtinWorkflowTemplatesDir,
@@ -364,8 +372,190 @@ test("the shipped templates and steps all parse and validate", async () => {
   ]);
   const feature = discovery.templates[0]!.definition;
   expect(feature.steps.map((step) => step.label)).toEqual(["Plan", "Implement", "Agent review"]);
+  // The shipped template points to the shipped steps rather than copying them.
+  expect(feature.steps.map((step) => step.step)).toEqual(["plan", "implement", "agent-review"]);
+  expect(feature.steps.map((step) => step.phase)).toEqual(["Ideation", "Implementation", "Verification"]);
+  expect(feature.steps.every((step) => step.instructions !== "")).toBe(true);
   expect(feature.steps.every((step) => !step.halt)).toBe(true);
   expect(validateDefinition(feature)).toEqual({ errors: [], warnings: [] });
+});
+
+const REFERENCING = `label: Referencing
+steps:
+  - { id: first, step: plan, position: { x: 5, y: 6 } }
+  - id: second
+    label: Inline
+    instructions: Do it here.
+edges:
+  - { from: first, to: second }
+`;
+const PLAN_STEP = "---\nlabel: Plan\nkind: agent\nphase: Ideation\n---\nPlan it.\n";
+
+test("a template step that points to a workflow step parses as a reference and writes back as one", () => {
+  const parsed = parseWorkflowDefinition(REFERENCING, "referencing");
+  if (!Result.isSuccess(parsed)) throw new Error(parsed.failure.reasons.join("; "));
+  expect(parsed.success.steps[0]).toMatchObject({ id: "first", step: "plan", position: { x: 5, y: 6 } });
+  expect(parsed.success.steps[1]?.step).toBeUndefined();
+  // Resolved, the content is the step file's; written back, it is only the reference again.
+  const plan = parseWorkflowStepFile(PLAN_STEP);
+  if (!Result.isSuccess(plan)) throw new Error("plan");
+  const resolved = resolveTemplate(parsed.success, (id) => (id === "plan" ? plan.success : undefined));
+  expect(resolved.reasons).toEqual([]);
+  expect(resolved.value.steps[0]).toEqual({
+    id: "first",
+    step: "plan",
+    label: "Plan",
+    kind: "agent",
+    halt: false,
+    phase: "Ideation",
+    instructions: "Plan it.",
+    position: { x: 5, y: 6 },
+  });
+  const text = serializeWorkflowDefinition(resolved.value);
+  expect(text).toContain("  - id: first\n    step: plan\n    position:");
+  expect(text).not.toContain("Plan it.");
+  expect(text).toContain("Do it here.");
+  const again = parseWorkflowDefinition(text, "referencing");
+  expect(Result.isSuccess(again) && again.success.steps).toEqual(parsed.success.steps);
+});
+
+test("a reference that names no step file is a reason, and the rest of the template still resolves", () => {
+  const parsed = parseWorkflowDefinition(
+    "steps:\n  - { id: a, step: plan }\n  - { id: b, step: gone }\nedges: [{ from: a, to: b }]\n",
+  );
+  if (!Result.isSuccess(parsed)) throw new Error("parse");
+  const plan = parseWorkflowStepFile(PLAN_STEP);
+  if (!Result.isSuccess(plan)) throw new Error("plan");
+  const resolved = resolveTemplate(parsed.success, (id) => (id === "plan" ? plan.success : undefined));
+  expect(resolved.reasons).toEqual(['steps[1].step: no workflow step "gone"']);
+  expect(resolved.value.steps.map((step) => [step.id, step.label, step.step])).toEqual([
+    ["a", "Plan", "plan"],
+    ["b", "gone", "gone"],
+  ]);
+});
+
+test("only a more specific step file hides one saved for a template to point to", () => {
+  // A workspace template saving to its workspace over a global file: the new file wins.
+  expect(hidesSavedStep("global", "workspace")).toBe(false);
+  // The same place: what the overwrite question is for.
+  expect(hidesSavedStep("workspace", "workspace")).toBe(false);
+  expect(hidesSavedStep("global", "global")).toBe(false);
+  // Saving globally under a workspace file the template reads: it would keep reading that one.
+  expect(hidesSavedStep("workspace", "global")).toBe(true);
+});
+
+test("a reference takes nothing but its id and position from the template", () => {
+  const parsed = parseWorkflowDefinition(
+    "steps:\n  - { id: a, step: plan, label: Mine, instructions: Other }\n  - { id: b, step: 'not ok' }\n",
+  );
+  expect(Result.isFailure(parsed) && parsed.failure.reasons).toEqual([
+    'steps[0].label: not allowed with step (it comes from the workflow step "plan")',
+    'steps[0].instructions: not allowed with step (it comes from the workflow step "plan")',
+    'steps[1].step: "not ok" is not a name Corvi can use (letters, digits, . _ -)',
+  ]);
+});
+
+test("discovery resolves a template's references and skips one that names no step file", () => {
+  const discovery = mergeWorkflowFiles({
+    templates: [
+      { id: "referencing", source: "global", text: REFERENCING },
+      { id: "dangling", source: "global", text: "steps: [{ id: a, step: gone }]\n" },
+    ],
+    steps: [
+      { id: "plan", source: "global", text: PLAN_STEP },
+      // The more specific scope's file is the one a reference reads, turned off or not.
+      {
+        id: "plan",
+        source: "workspace",
+        origin: "ws",
+        text: "---\nlabel: Plan here\nenabled: false\n---\nPlan it here.\n",
+      },
+    ],
+  });
+  expect(discovery.templates.map((one) => one.definition.steps[0]?.label)).toEqual(["Plan here"]);
+  expect(discovery.skipped).toEqual([
+    { key: "global:dangling", reasons: ['steps[0].step: no workflow step "gone"'] },
+  ]);
+  // A checkout's template reads its own checkout's step file before another checkout's.
+  const repositories = mergeWorkflowFiles({
+    templates: [{ id: "referencing", source: "repository", origin: "two", text: REFERENCING }],
+    steps: [
+      { id: "plan", source: "repository", origin: "one", text: "---\nlabel: One\n---\n" },
+      { id: "plan", source: "repository", origin: "two", text: "---\nlabel: Two\n---\n" },
+    ],
+  });
+  expect(repositories.templates[0]?.definition.steps[0]?.label).toBe("Two");
+  // …and never another checkout's: without its own it reads the workspace's, then global.
+  const elsewhere = mergeWorkflowFiles({
+    templates: [{ id: "referencing", source: "repository", origin: "three", text: REFERENCING }],
+    steps: [
+      { id: "plan", source: "global", text: "---\nlabel: Global\n---\n" },
+      { id: "plan", source: "repository", origin: "one", text: "---\nlabel: One\n---\n" },
+    ],
+  });
+  expect(elsewhere.templates[0]?.definition.steps[0]?.label).toBe("Global");
+  // A global template reads the most specific file the change has.
+  const specific = mergeWorkflowFiles({
+    templates: [{ id: "referencing", source: "global", text: REFERENCING }],
+    steps: [
+      { id: "plan", source: "global", text: "---\nlabel: Global\n---\n" },
+      { id: "plan", source: "repository", origin: "one", text: "---\nlabel: One\n---\n" },
+    ],
+  });
+  expect(specific.templates[0]?.definition.steps[0]?.label).toBe("One");
+  // A file's own check is its structure only: which step files a change sees is discovery's.
+  expect(checkTemplateText("steps: [{ id: a, step: gone }]\n", "dangling")).toMatchObject({
+    value: { steps: [{ id: "a", step: "gone" }] },
+  });
+});
+
+test("a workflow copied from a template remembers each step file, and save-as can tell an edited one", () => {
+  const discovery = mergeWorkflowFiles({
+    templates: [{ id: "referencing", source: "global", text: REFERENCING }],
+    steps: [{ id: "plan", source: "global", text: PLAN_STEP }],
+  });
+  const workflow = startWorkflow(discovery.templates[0]!.definition, { by: "user", at: AT });
+  // The change's own file is the whole copy, with where it came from.
+  const text = serializeChangeWorkflow(workflow);
+  expect(text).toContain("  - id: first\n    step: plan\n    label: Plan\n");
+  expect(text).toContain("Plan it.");
+  const reread = parseChangeWorkflow(text);
+  expect(Result.isSuccess(reread) && reread.success.steps[0]?.step).toBe("plan");
+  const file = discovery.steps[0]!.step;
+  const first = workflow.steps[0]!;
+  expect(matchesStepFile(first, file)).toBe(true);
+  expect(matchesStepFile({ ...first, instructions: "Plan it differently." }, file)).toBe(false);
+  expect(matchesStepFile({ ...first, phase: "Verification" }, file)).toBe(false);
+  // A step added from the toolbox remembers its step file too.
+  const added = applyWorkflowOperation(
+    workflow,
+    { op: "add", template: "plan" },
+    { ...user, stepTemplate: { id: "plan", step: file } },
+  );
+  expect(Result.isSuccess(added) && added.success.steps.at(-1)).toEqual({
+    id: "plan",
+    step: "plan",
+    label: "Plan",
+    kind: "agent",
+    halt: false,
+    phase: "Ideation",
+    instructions: "Plan it.",
+    position: { x: 0, y: 280 },
+  });
+  // A step file whose name is not a step id is copied without an origin, so the file still reads.
+  const oddly = applyWorkflowOperation(
+    workflow,
+    { op: "add", template: "Code review" },
+    { ...user, stepTemplate: { id: "Code review", step: file } },
+  );
+  if (!Result.isSuccess(oddly)) throw new Error(oddly.failure.message);
+  expect(oddly.success.steps.at(-1)?.step).toBeUndefined();
+  expect(Result.isSuccess(parseChangeWorkflow(serializeChangeWorkflow(oddly.success)))).toBe(true);
+  // A change's workflow holds whole steps: a template's bare reference is refused there.
+  const bare = parseChangeWorkflow("steps: [{ id: plan, step: plan }]\n");
+  expect(Result.isFailure(bare) && bare.failure.reasons).toEqual([
+    `steps[0]: a change's workflow holds the whole step (label, instructions): "step: plan" alone is a template's reference`,
+  ]);
 });
 
 test("the note that brought a halted step survives the user's continue", () => {
