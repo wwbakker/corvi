@@ -117,8 +117,14 @@ test.skipIf(!usable)(
     await withPage(browser, async (page) => {
       await page.goto(`${url}/subagents`, { waitUntil: "domcontentloaded" });
       await page.waitForSelector(".subagents-page");
-      // The shipped profile is a template in the create flow, not a row of its own.
+      // The shipped profile is the user's global copy (turned off), and a template in the create
+      // flow; its own row only shows on asking.
       expect(await page.locator(".widget h3", { hasText: "Built-in" }).count()).toBe(0);
+      const copy = page
+        .locator(".subagents-page .widget")
+        .filter({ has: page.locator("h3", { hasText: /^Global/ }) })
+        .locator(".file-row", { hasText: "reviewer.md" });
+      expect(await copy.getByRole("switch").isChecked()).toBe(false);
 
       // Blank: the id typed, the smallest file that parses.
       await page.locator(".widget", { hasText: "Global" }).getByRole("button", { name: "New" }).click();
@@ -128,9 +134,13 @@ test.skipIf(!usable)(
       await page.waitForSelector(".subagents-page.editing");
       await page.getByRole("button", { name: "Cancel" }).click();
 
-      // The built-in as a template: its label and one-line description in the row, its text in
-      // the preview, and the id defaulting to the template's own.
-      await page.locator(".widget", { hasText: "Global" }).getByRole("button", { name: "New" }).click();
+      // The built-in as a template — in the workspace, since Global already holds its copy: its
+      // label and one-line description in the row, its text in the preview, and the id
+      // defaulting to the template's own.
+      await page
+        .locator(".widget", { hasText: "Default workspace" })
+        .getByRole("button", { name: "New" })
+        .click();
       await page.waitForSelector("dialog.template-picker");
       const choice = page.locator(".template-choice", { hasText: "Reviewer" });
       expect((await choice.textContent()) ?? "").toContain("Review the change");
@@ -139,14 +149,46 @@ test.skipIf(!usable)(
       await page.getByRole("button", { name: "Create" }).click();
       await page.waitForSelector(".subagents-page.editing");
 
-      // The copy lands in Global with the template's id — shadowing the shipped one by
-      // precedence, which stays listed beside it.
+      // The copy lands in the workspace with the template's id, beside the global copy; the
+      // shipped one stays listed apart from both.
       const listing = (await (await fetch(`${url}/api/subagents/files`)).json()) as {
-        files: { id: string; scope: string }[];
+        files: { id: string; scope: string; enabled?: false }[];
       };
+      // Made from the template, it starts on: the shipped file's `enabled: false` is not copied.
+      const made = listing.files.find((file) => file.id === "reviewer" && file.scope === "workspace");
+      expect(made).toBeDefined();
+      expect(made?.enabled).toBeUndefined();
       expect(listing.files.some((file) => file.id === "reviewer" && file.scope === "global")).toBe(true);
       expect(listing.files.some((file) => file.id === "reviewer" && file.scope === "builtin")).toBe(true);
       expect(listing.files.some((file) => file.id === "blank-one" && file.scope === "global")).toBe(true);
+    });
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the shipped profile is a global copy turned off; Show built-ins copies it back",
+  async () => {
+    await withPage(browser, async (page) => {
+      page.on("dialog", (dialog) => void dialog.accept());
+      await page.goto(`${url}/subagents`, { waitUntil: "domcontentloaded" });
+      const global = page
+        .locator(".subagents-page .widget")
+        .filter({ has: page.locator("h3", { hasText: /^Global/ }) });
+      const copy = global.locator(".file-row", { hasText: "reviewer.md" });
+      await copy.waitFor();
+      expect(await copy.textContent()).toContain("off");
+      expect(await page.locator(".widget.builtins").count()).toBe(0);
+
+      // Deleted from global, it is gone — until it is copied back from the built-ins, still off.
+      await copy.locator("button", { hasText: "Delete" }).click();
+      await copy.waitFor({ state: "detached" });
+      await page.locator("header label.check", { hasText: "Show built-ins" }).click();
+      const shipped = page.locator(".widget.builtins .file-row", { hasText: "reviewer.md" });
+      await shipped.locator("button", { hasText: "Copy to global" }).click();
+      await copy.waitFor();
+      expect(await shipped.textContent()).toContain("in global");
+      expect(await copy.getByRole("switch").isChecked()).toBe(false);
     });
   },
   60_000,

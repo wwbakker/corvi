@@ -1,10 +1,14 @@
 import { testTempDir } from "@corvi/test-support/temp";
 import { expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
-import { rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect, Result } from "effect";
-import { builtinSubagentProfilesDir, readSubagentProfileScope } from "../src/node/index.ts";
+import {
+  builtinSubagentProfilesDir,
+  discoverSubagentProfiles,
+  readSubagentProfileScope,
+} from "../src/node/index.ts";
 import { parseSubagentProfileFile } from "../src/subagentProfile.ts";
 import { mergeSubagentProfileFiles, type SubagentProfileFileInput } from "../src/subagentProfileDiscovery.ts";
 test("every shipped profile is a valid profile file", () => {
@@ -141,6 +145,22 @@ test("a scope reader returns files, and a missing directory is an empty scope", 
     const files = await Effect.runPromise(readSubagentProfileScope(dir));
     expect(files.map((file) => file.id)).toEqual(["one"]);
     expect(files[0]?.readable).toBe(true);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+test("discovery never reads the shipped profiles: only the user's own scopes", async () => {
+  const dir = await testTempDir("agents-profile-discovery");
+  try {
+    const global = join(dir, "global");
+    await mkdir(global, { recursive: true });
+    const roots = { global, workspaces: [], repositories: [] };
+    // An empty global scope offers nothing, though a profile ships.
+    expect((await Effect.runPromise(discoverSubagentProfiles(roots))).profiles).toEqual([]);
+    await writeFile(join(global, "mine.md"), "---\nlabel: Mine\nharness: pi\n---\nbody", "utf8");
+    const found = (await Effect.runPromise(discoverSubagentProfiles(roots))).profiles;
+    expect(found.map((profile) => profile.key)).toEqual(["global:mine"]);
+    expect(found.some((profile) => profile.source === "builtin")).toBe(false);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

@@ -1,7 +1,7 @@
 /** Which subagent profiles a change can run, and which file wins a collision — pure, over files
  * already read.
  *
- * The same four scopes and precedence as actions: repository > workspace > global > built-in. A
+ * The same scopes and precedence as actions: repository > workspace > global. A
  * file of the same id in a more specific scope shadows the rest outright; the same id in two
  * repositories is not a collision at all — both are listed, each qualified by its repository's
  * name, because a checkout's profiles travel with the checkout. */
@@ -50,7 +50,7 @@ export type SubagentProfileDiscovery = {
 export { keyOf };
 
 /** Parse every file and apply the precedence rules. Order survives: files come in scope order
- * (built-in, global, workspace, repositories) and the list keeps it. */
+ * (global, workspace, repositories) and the list keeps it. */
 export const mergeSubagentProfileFiles = (
   files: readonly SubagentProfileFileInput[],
 ): SubagentProfileDiscovery => {

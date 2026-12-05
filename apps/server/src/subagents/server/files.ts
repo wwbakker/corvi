@@ -1,6 +1,9 @@
 /** The Subagents page's file operations over the shared Markdown-file store: the scopes, the write
  * and delete, and the repository half.
  *
+ * The shipped profiles are listed under their own scope, for the page's "show built-ins" and the
+ * create flow's templates; subagents never run from them.
+ *
  * A profile that cannot be read is listed with that reason rather than hidden; a file that does
  * not parse is listed with its parser's reasons. The page is where both get fixed. */
 import { Result, Effect } from "effect";
@@ -47,7 +50,7 @@ export const writeSubagentFile = (
     BadRequestError
   >;
 
-/** Delete one profile file. Deleting a shadowing copy brings the shipped profile back. */
+/** Delete one profile file. A deleted copy of a shipped profile stays deleted. */
 export const deleteSubagentFile = (
   ref: SubagentFileRefDto,
 ): Effect.Effect<SubagentFilesResponseDto, BadRequestError> =>

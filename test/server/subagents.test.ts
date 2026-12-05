@@ -1,7 +1,8 @@
 /** The Subagents page's file operations, against the same isolated config the actions tests
- * use: the shipped profile, a written one, a refused one, and deletion. */
+ * use: the shipped profile, a written one, a refused one, and deletion — and the copy of the shipped
+ * profile the server makes, turned off. */
 import { expect, test } from "bun:test";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
 import {
@@ -14,7 +15,9 @@ import {
 } from "../../apps/server/src/subagents/server/files.ts";
 import type { Change } from "@corvi/changes/record";
 import { configPath } from "../../apps/server/src/workspace/server/index.ts";
-import { profilesFor } from "../../apps/server/src/subagents/server/run.ts";
+import { profilesFor, resolveProfileFor } from "../../apps/server/src/subagents/server/run.ts";
+import { copyBuiltins } from "../../apps/server/src/settings/server/builtinCopies.ts";
+import { builtinSubagentProfilesDir } from "@corvi/agents/node";
 import { checkoutsOf, runEffect, runSh, testTempDir } from "../helpers.ts";
 
 const own = await testTempDir("subagents");
@@ -30,6 +33,8 @@ test("the page lists the shipped profiles and the workspaces that can hold files
   expect(reviewer?.scope).toBe("builtin");
   expect(reviewer?.label).toBe("Reviewer");
   expect(reviewer?.problems).toBeUndefined();
+  // Shipped turned off: its copy in Global is offered only once the user switches it on.
+  expect(reviewer?.enabled).toBe(false);
   expect(listing.workspaces.length).toBeGreaterThan(0);
 });
 
@@ -101,24 +106,83 @@ test("an unknown workspace is refused rather than invented", async () => {
   ).rejects.toThrow(/no such workspace/);
 });
 
-test("deleting a written profile brings the shipped one back", async () => {
+test("deleting a written profile leaves the shipped ones listed", async () => {
   const after = await runEffect(deleteSubagentFile({ scope: "global", id: "mine" }));
   expect(after.files.find((file) => file.id === "mine")).toBeUndefined();
   expect(after.files.find((file) => file.id === "reviewer" && file.scope === "builtin")).toBeDefined();
 });
 
-test("saving a built-in profile's id in Global shadows it, and deleting the copy brings it back", async () => {
-  const shadow = "---\nlabel: My reviewer\nharness: opencode\n---\nMine\n";
-  const written = await runEffect(writeSubagentFile({ scope: "global", id: "reviewer", text: shadow }));
-  expect(written.files.find((file) => file.id === "reviewer" && file.scope === "global")?.label).toBe(
-    "My reviewer",
+test("a shipped profile is never offered from where it ships", async () => {
+  const change = {
+    id: "PROJ-builtin",
+    branch: "PROJ-builtin",
+    checkouts: [],
+    state: "Implementation",
+    createdAt: "2026-01-01T00:00:00.000Z",
+  } as Change;
+  const keys = async (): Promise<readonly string[]> =>
+    (await runEffect(profilesFor(change))).profiles.map((profile) => profile.key);
+  expect(await keys()).not.toContain("builtin:reviewer");
+  expect(await runEffect(resolveProfileFor(change, "builtin:reviewer"))).toBeUndefined();
+
+  // The copy the server makes is turned off: listed on the page, not offered.
+  await runEffect(copyBuiltins);
+  const copy = join(own, "subagents", "reviewer.md");
+  expect(await readFile(copy, "utf8")).toBe(
+    await readFile(join(builtinSubagentProfilesDir(), "reviewer.md"), "utf8"),
   );
-  // The shipped file is still listed (it is on disk) but the global copy wins discovery.
-  const restored = await runEffect(deleteSubagentFile({ scope: "global", id: "reviewer" }));
-  expect(restored.files.find((file) => file.id === "reviewer" && file.scope === "global")).toBeUndefined();
-  expect(restored.files.find((file) => file.id === "reviewer" && file.scope === "builtin")?.label).toBe(
-    "Reviewer",
-  );
+  const config = JSON.parse(await readFile(configPath(), "utf8")) as Record<string, Record<string, unknown>>;
+  expect(config["builtinsCopied"]?.["subagents"]).toEqual(["reviewer"]);
+  expect(await keys()).not.toContain("global:reviewer");
+  // The old key names the copy, so a create that still says `builtin:reviewer` is told it is off.
+  expect((await runEffect(resolveProfileFor(change, "builtin:reviewer")))?.key).toBe("global:reviewer");
+
+  // Switched on, the copy is offered; deleted, it stays deleted and nothing takes its place.
+  const on = (await readFile(copy, "utf8")).replace("enabled: false\n", "");
+  await runEffect(writeSubagentFile({ scope: "global", id: "reviewer", text: on }));
+  expect(await keys()).toContain("global:reviewer");
+  await runEffect(deleteSubagentFile({ scope: "global", id: "reviewer" }));
+  await runEffect(copyBuiltins);
+  expect(await keys()).not.toContain("global:reviewer");
+  expect(await runEffect(resolveProfileFor(change, "builtin:reviewer"))).toBeUndefined();
+});
+
+test("an untouched copy of the old review instructions is updated; an edited one is kept", async () => {
+  const stepsDir = join(own, "workflow-steps");
+  const templatesDir = join(own, "workflow-templates");
+  const workspaceSteps = join(own, "workspaces", "ws", "workflow-steps");
+  const workspaceTemplates = join(own, "workspaces", "ws", "workflow-templates");
+  for (const dir of [stepsDir, templatesDir, workspaceSteps, workspaceTemplates]) {
+    await mkdir(dir, { recursive: true });
+  }
+  const shipped = join(import.meta.dir, "..", "..", "packages", "change-workflow", "builtins");
+  const shippedStep = await readFile(join(shipped, "workflow-steps", "agent-review.md"), "utf8");
+  const shippedTemplate = await readFile(join(shipped, "workflow-templates", "feature.yaml"), "utf8");
+  expect(shippedStep).not.toContain("builtin:reviewer");
+  expect(shippedTemplate).not.toContain("builtin:reviewer");
+
+  // The texts exactly as they shipped before, kept as fixtures.
+  const before = join(import.meta.dir, "..", "fixtures", "review-before");
+  const oldStep = await readFile(join(before, "agent-review.md"), "utf8");
+  const oldTemplate = await readFile(join(before, "feature.yaml"), "utf8");
+  expect(oldStep).toContain("builtin:reviewer");
+  expect(oldTemplate).toContain("builtin:reviewer");
+  const edited = `${oldTemplate}# mine\n`;
+  await writeFile(join(stepsDir, "agent-review.md"), oldStep);
+  await writeFile(join(workspaceSteps, "agent-review.md"), oldStep);
+  await writeFile(join(workspaceTemplates, "feature.yaml"), oldTemplate);
+  await writeFile(join(templatesDir, "feature.yaml"), edited);
+
+  await runEffect(copyBuiltins);
+  expect(await readFile(join(stepsDir, "agent-review.md"), "utf8")).toBe(shippedStep);
+  expect(await readFile(join(workspaceSteps, "agent-review.md"), "utf8")).toBe(shippedStep);
+  expect(await readFile(join(workspaceTemplates, "feature.yaml"), "utf8")).toBe(shippedTemplate);
+  expect(await readFile(join(templatesDir, "feature.yaml"), "utf8")).toBe(edited);
+
+  await writeFile(join(templatesDir, "feature.yaml"), oldTemplate);
+  await runEffect(copyBuiltins);
+  expect(await readFile(join(templatesDir, "feature.yaml"), "utf8")).toBe(shippedTemplate);
+  await rm(join(own, "workspaces"), { recursive: true, force: true });
 });
 
 test("an id that is a path is refused rather than written outside the scope", async () => {

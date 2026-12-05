@@ -52,8 +52,8 @@ settles once you answer and it finishes.
 A profile is a template for a subagent: the harness profile it runs in, the model and effort, and
 the initial prompt.
 Profiles are files, with the same scopes and editing as actions (see
-[configuration](configuration.md#subagent-profiles)), and the built-in `reviewer` is a starting
-point. `corvi subagent profile list` (the `setup` tool's `subagent.profile.list`) shows what this change can run — the keys `create` accepts,
+[configuration](configuration.md#subagent-profiles)). Corvi ships a `reviewer`, copied to Global
+once and turned off: switch it on, or write your own, before an agent can run it. `corvi subagent profile list` (the `setup` tool's `subagent.profile.list`) shows what this change can run — the keys `create` accepts,
 `global:reviewer` and the rest, with the files that did not parse and why — and
 `corvi subagent profile write <id> --scope global|workspace|repository` adds one (the scope is
 explicit; a repository profile is the file `<checkout>/.corvi/subagents/<id>.md`, named with

@@ -138,13 +138,14 @@ export const DEFAULT_REMOTE_ACCESS: RemoteAccessDto = {
 };
 
 /** The kinds of file Corvi ships defaults for and copies into the global folder once. */
-export const BUILTIN_COPY_KINDS = ["actions", "workflow-templates", "workflow-steps"] as const;
+export const BUILTIN_COPY_KINDS = ["actions", "workflow-templates", "workflow-steps", "subagents"] as const;
 export type BuiltinCopyKind = (typeof BUILTIN_COPY_KINDS)[number];
 
 export const BuiltinsCopied = Schema.Struct({
   actions: Schema.optional(Schema.Array(Schema.String)),
   "workflow-templates": Schema.optional(Schema.Array(Schema.String)),
   "workflow-steps": Schema.optional(Schema.Array(Schema.String)),
+  subagents: Schema.optional(Schema.Array(Schema.String)),
 });
 export type BuiltinsCopiedDto = typeof BuiltinsCopied.Type;
 

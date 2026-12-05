@@ -18,10 +18,23 @@ const firstLine = (text: string): string => {
   );
 };
 
+/** A template's text with its frontmatter's `enabled: false` line dropped: a shipped file that
+ * waits switched off in Global (the reviewer) starts on when you make a new file from it, so the
+ * new file never shadows an enabled one with one that is off. */
+const turnedOn = (text: string): string => {
+  const frontmatter = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(text)?.[0];
+  if (frontmatter === undefined) return text;
+  return (
+    frontmatter.replace(/^enabled:[ \t]*(?:false|"false"|'false')[ \t]*\r?\n/m, "") +
+    text.slice(frontmatter.length)
+  );
+};
+
 /**
  * The create flow: a template picker, then the id. **Blank** starts from the smallest file that
  * parses; a built-in is copied whole — the effective text, the brief's legacy override included
- * — and the id defaults to the template's, so the copy shadows the shipped file while it exists.
+ * — except an `enabled: false`, so the copy starts on. The id defaults to the template's, so the
+ * copy shadows the shipped file while it exists.
  * Creating is writing the first version of the file in the chosen scope; the page does that and
  * opens the editor on it.
  */
@@ -53,7 +66,7 @@ export function TemplatePicker({
   }, []);
 
   const template = templates.find((one) => one.id === chosen);
-  const text = template === undefined ? blank(id) : template.text;
+  const text = template === undefined ? blank(id) : turnedOn(template.text);
 
   return (
     <dialog

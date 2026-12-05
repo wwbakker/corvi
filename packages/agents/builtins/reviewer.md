@@ -2,6 +2,7 @@
 label: Reviewer
 harness: pi
 effort: high
+enabled: false
 ---
 Review the change `{id}` — {title}. Its plan is at {plan}.
 

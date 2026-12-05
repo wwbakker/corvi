@@ -37,6 +37,7 @@ export function SubagentsPage({
       what="profile"
       templateFor={templateFor}
       Editor={ProfileEditor}
+      builtins
     />
   );
 }

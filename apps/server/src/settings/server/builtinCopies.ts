@@ -1,6 +1,8 @@
 /**
- * The shipped actions, workflow templates and workflow steps, copied into the global folder once
- * so they are yours to edit — and from then on, never read from where they ship.
+ * The shipped actions, workflow templates, workflow steps and subagent profiles, copied into the
+ * global folder once so they are yours to edit — and from then on, never read from where they
+ * ship. A shipped subagent profile is turned off (`enabled: false` in its own file): it is offered
+ * to agents only once you switch it on.
  *
  * The config file records which ids were copied, per kind (`builtinsCopied`): a built-in is copied
  * the first time this runs after it ships, never twice. A file you deleted stays deleted, a file
@@ -11,14 +13,21 @@
  * its text becomes the body of `brief.md` at the same scope — global, or a workspace's own — when
  * that file is missing or still the untouched copy, and the key leaves the config file.
  *
+ * It also brings untouched copies of the review instructions up to date: the review step used to
+ * name `builtin:reviewer`, a profile agents could always run. A global or workspace copy that is
+ * still exactly an old shipped text (by its pinned hash) is replaced by the new one; an edited
+ * copy is left alone.
+ *
  * Runs once at server start, inside the config file's serialized mutation, so two starts cannot
  * both copy and a settings save cannot write back a stale record.
  */
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Effect, Schema } from "effect";
 
 import { builtinActionsDir } from "@corvi/actions/node";
+import { builtinSubagentProfilesDir } from "@corvi/agents/node";
 import {
   builtinWorkflowStepsDir,
   builtinWorkflowTemplatesDir,
@@ -40,20 +49,25 @@ type Kind = {
   readonly builtinDir: () => string;
 };
 
+const WORKFLOW_TEMPLATES: Kind = {
+  kind: "workflow-templates",
+  dirName: WORKFLOW_TEMPLATES_DIR,
+  extension: WORKFLOW_TEMPLATE_EXTENSION,
+  builtinDir: builtinWorkflowTemplatesDir,
+};
+
+const WORKFLOW_STEPS: Kind = {
+  kind: "workflow-steps",
+  dirName: WORKFLOW_STEPS_DIR,
+  extension: WORKFLOW_STEP_EXTENSION,
+  builtinDir: builtinWorkflowStepsDir,
+};
+
 const KINDS: readonly Kind[] = [
   { kind: "actions", dirName: "actions", extension: ".md", builtinDir: builtinActionsDir },
-  {
-    kind: "workflow-templates",
-    dirName: WORKFLOW_TEMPLATES_DIR,
-    extension: WORKFLOW_TEMPLATE_EXTENSION,
-    builtinDir: builtinWorkflowTemplatesDir,
-  },
-  {
-    kind: "workflow-steps",
-    dirName: WORKFLOW_STEPS_DIR,
-    extension: WORKFLOW_STEP_EXTENSION,
-    builtinDir: builtinWorkflowStepsDir,
-  },
+  WORKFLOW_TEMPLATES,
+  WORKFLOW_STEPS,
+  { kind: "subagents", dirName: "subagents", extension: ".md", builtinDir: builtinSubagentProfilesDir },
 ];
 
 const shippedIds = (kind: Kind): readonly string[] => {
@@ -99,14 +113,63 @@ const retirePrompt = (prompt: string | undefined, briefPath: string): void => {
   if (existing === undefined || existing === shipped) writeOwnerOnly(briefPath, briefWith(prompt));
 };
 
+/** The shipped files whose earlier text named `builtin:reviewer`, by the SHA-256 of each exact
+ * earlier version: a copy with one of these hashes was never touched, and becomes the text that
+ * ships now. Pinned, so a later edit of the shipped file cannot quietly stop the update. */
+const REVIEW_UPDATES: readonly {
+  readonly kind: Kind;
+  readonly id: string;
+  readonly before: readonly string[];
+}[] = [
+  {
+    kind: WORKFLOW_STEPS,
+    id: "agent-review",
+    before: ["6aa0ce202c1c849757dd03d879c339d0c6a441044cc3ce4ddb511e17eceb9d3a"],
+  },
+  {
+    kind: WORKFLOW_TEMPLATES,
+    id: "feature",
+    before: ["beafed50696e0f6b8dc5e329d0b87ecf08ff3dceafbed7c90e2398969e78da60"],
+  },
+];
+
+const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
+
+/** The directories a kind's files live in: the global one and each workspace folder's. */
+const scopeDirs = (configDir: string, dirName: string): readonly string[] => {
+  let workspaces: readonly string[];
+  try {
+    workspaces = readdirSync(join(configDir, "workspaces"));
+  } catch {
+    workspaces = [];
+  }
+  return [join(configDir, dirName), ...workspaces.map((id) => join(configDir, "workspaces", id, dirName))];
+};
+
+/** Replace each copy that is still an old shipped review text with the one shipped now. A
+ * shipped file that is gone updates nothing. */
+const updateUntouchedReviewCopies = (configDir: string): void => {
+  for (const update of REVIEW_UPDATES) {
+    const shipped = readIfThere(join(update.kind.builtinDir(), `${update.id}${update.kind.extension}`));
+    if (shipped === undefined) continue;
+    for (const dir of scopeDirs(configDir, update.kind.dirName)) {
+      const path = join(dir, `${update.id}${update.kind.extension}`);
+      const existing = readIfThere(path);
+      if (existing !== undefined && update.before.includes(sha256(existing))) writeOwnerOnly(path, shipped);
+    }
+  }
+};
+
 /** The config file after the copy: the record extended, the legacy prompt gone. The files are
  * written as a side effect; the same object back means there was nothing to do. */
 export const withBuiltinsCopied = (current: ConfigFile, configDir: string): ConfigFile => {
+  updateUntouchedReviewCopies(configDir);
   let changed = false;
   const copied: Record<BuiltinCopyKind, readonly string[]> = {
     actions: current.builtinsCopied?.actions ?? [],
     "workflow-templates": current.builtinsCopied?.["workflow-templates"] ?? [],
     "workflow-steps": current.builtinsCopied?.["workflow-steps"] ?? [],
+    subagents: current.builtinsCopied?.subagents ?? [],
   };
   for (const kind of KINDS) {
     const fresh = shippedIds(kind).filter((id) => !copied[kind.kind].includes(id));
@@ -157,7 +220,9 @@ export const withBuiltinsCopied = (current: ConfigFile, configDir: string): Conf
  * copy runs on the first start after it is fixed. */
 export const copyBuiltins: Effect.Effect<void> = Effect.gen(function* () {
   if (!(yield* configFileIntact())) {
-    console.error(`${configPath()} does not read: the shipped actions and workflow files were not copied`);
+    console.error(
+      `${configPath()} does not read: the shipped actions, workflow files and subagent profiles were not copied`,
+    );
     return;
   }
   yield* updateConfigFile((current) => withBuiltinsCopied(current, dirname(configPath())));

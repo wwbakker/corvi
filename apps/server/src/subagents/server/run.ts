@@ -60,12 +60,21 @@ export const profilesFor = (change: Change): Effect.Effect<SubagentProfilesRespo
   }));
 
 /** The one profile a create named, or undefined. Searched across every phase, so a profile that
- * is not offered right now is named as such rather than reported missing. */
+ * is not offered right now is named as such rather than reported missing. A shipped profile's old
+ * key (`builtin:reviewer`) names its id: the global copy the server made, or a more specific file
+ * of that id that shadows it — turned off until the user switches it on. */
 export const resolveProfileFor = (
   change: Change,
   key: string,
 ): Effect.Effect<DiscoveredSubagentProfile | undefined> =>
-  Effect.map(discoveryFor(change), (discovery) => discovery.profiles.find((profile) => profile.key === key));
+  Effect.map(
+    discoveryFor(change),
+    (discovery) =>
+      discovery.profiles.find((profile) => profile.key === key) ??
+      (key.startsWith("builtin:")
+        ? discovery.profiles.find((profile) => profile.id === key.slice("builtin:".length))
+        : undefined),
+  );
 
 /** Whether a profile is offered in the change's current phase. */
 export const profileOfferedIn = (change: Change, profile: DiscoveredSubagentProfile): boolean =>
