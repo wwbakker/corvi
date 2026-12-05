@@ -23,7 +23,14 @@ import { Effect, Result, Semaphore } from "effect";
 import { describeHarnessProfileError } from "@corvi/agents/harness-profile-discovery";
 import { harnessProfileFieldsOf } from "@corvi/agents/subagent-profile";
 import { launchOf, turnsTypedIntoPane } from "@corvi/agents/harness";
-import { viewOf, type SubagentRecord, type SubagentWithMessages } from "@corvi/agents/instance";
+import {
+  REPLY_OVERDUE_MS,
+  replyOverdueOf,
+  viewOf,
+  type ReplyOverdue,
+  type SubagentRecord,
+  type SubagentWithMessages,
+} from "@corvi/agents/instance";
 import {
   appendMessageAndPatch,
   claimInbound,
@@ -43,6 +50,7 @@ import type { SubagentCreateRequestDto, SubagentInstanceDto } from "@corvi/contr
 import { BadRequestError, ConflictError, NotFoundError } from "@corvi/contracts/errors";
 import type { CommandFailure } from "@corvi/terminals/model";
 import { announce } from "../../capabilities/bus.ts";
+import { envNumber } from "../../capabilities/effect/support.ts";
 import { changeDir, factsFor } from "../../change/server/index.ts";
 import {
   killHostWindow,
@@ -95,6 +103,22 @@ export const viewInputOf = (
   agentStatus: live?.agentStatus,
 });
 
+/** Whether the record's turn in flight looks finished without a recorded reply (`replyOverdueOf`),
+ * now. `CORVI_REPLY_OVERDUE_MS` shortens the grace for a test; read per call. */
+export const replyOverdueFor = (
+  record: SubagentWithMessages,
+  live: Live | undefined,
+): ReplyOverdue | undefined =>
+  replyOverdueOf(
+    record,
+    {
+      ...viewInputOf(live),
+      ...(live?.agentStatusAt === undefined ? {} : { agentStatusAt: live.agentStatusAt }),
+    },
+    Date.now(),
+    envNumber("CORVI_REPLY_OVERDUE_MS", REPLY_OVERDUE_MS, 0),
+  );
+
 /** What an unpinned record's next start runs in, for the views (`currentHarnessProfiles`). */
 export type CurrentHarnessProfile =
   | {
@@ -111,6 +135,7 @@ export const toDto = (
   current?: CurrentHarnessProfile,
 ): SubagentInstanceDto => {
   const view = viewOf(record, viewInputOf(live), record.messages);
+  const replyOverdue = replyOverdueFor(record, live);
   return {
     id: record.id,
     changeId: record.changeId,
@@ -129,6 +154,7 @@ export const toDto = (
     createdBy: record.createdBy,
     createdAt: record.createdAt,
     ...view,
+    ...(replyOverdue === undefined ? {} : { replyOverdue }),
     // Stable identities for the pane to render and the window to focus; `windowIndex` is a
     // positional fallback only, and is omitted when the rebuild did not contain the window.
     ...(live === undefined

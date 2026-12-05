@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { CORVI_MCP_SERVER } from "@corvi/agents/node";
 import { HOOK_EVENTS } from "../../integrations/antigravity/src/agent-state.ts";
+import { relayBudgetMs } from "../../integrations/antigravity/src/node/turn-outbox.ts";
 
 /**
  * Corvi's Antigravity plugin as agy loads it from `~/.gemini/config/plugins/corvi`: a manifest,
@@ -23,7 +24,7 @@ test("the plugin's hooks are the events the reporter knows, each running the shi
   expect(typeof manifest.version).toBe("string");
   const hooks = JSON.parse(await readFile(join(dir, "hooks.json"), "utf8")) as Record<
     string,
-    Record<string, { type: string; command: string }[]>
+    Record<string, { type: string; command: string; timeout?: number }[]>
   >;
   // One named hook, not Claude Code's top-level `hooks` key, which agy loads as a hook named "hooks".
   expect(Object.keys(hooks)).toEqual(["corvi-reporter"]);
@@ -34,6 +35,10 @@ test("the plugin's hooks are the events the reporter knows, each running the shi
   for (const [event, handlers] of Object.entries(events)) {
     expect(handlers.map((handler) => handler.command)).toEqual([`./bin/hook ${event}`]);
   }
+  // A stop relays a subagent's turn, retrying for at most its budget before it leaves the turn to
+  // the reporter: the hook outlives that budget with room to spare, or agy would kill it mid-retry.
+  const [stop] = events.Stop ?? [];
+  expect((stop?.timeout ?? 0) * 1000).toBeGreaterThanOrEqual(relayBudgetMs({}) + 5_000);
   await access(join(dir, "bin", "hook"));
   // agy runs the command itself, so the shim must be executable as committed.
   expect((await stat(join(dir, "bin", "hook"))).mode & 0o111).not.toBe(0);

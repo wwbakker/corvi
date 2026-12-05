@@ -1,7 +1,11 @@
 /** Persistent subagents for a change: the orchestrator's operations, and the relay's two. */
 import { Schema } from "effect";
 
-import type { SubagentAwaitOutcomeDto, SubagentInstanceDto } from "@corvi/contracts/subagents";
+import type {
+  SubagentAwaitOutcomeDto,
+  SubagentInstanceDto,
+  SubagentReplyOverdueDto,
+} from "@corvi/contracts/subagents";
 
 import { EXIT } from "../errors.ts";
 import { done, inChange } from "./shared.ts";
@@ -46,6 +50,11 @@ const awaitOutcomeLine = (outcome: SubagentAwaitOutcomeDto): string => {
   const turn = outcome.turn === undefined ? "" : `turn ${outcome.turn}, `;
   return `ready ${outcome.id} (replied ${turn}reply ${outcome.reply ?? "?"})`;
 };
+
+/** What to say about a subagent whose turn looks finished without a recorded reply. */
+const overdueLine = (id: string, overdue: SubagentReplyOverdueDto): string =>
+  `${id}: turn ${overdue.turn} has been waiting since ${overdue.waitingSince} with no recorded reply — ` +
+  "its reply may not have reached Corvi, or it is asking a question. Read its pane before you spawn another.";
 
 export const subagentList = operation({
   name: "subagent.list",
@@ -209,7 +218,9 @@ export const subagentAwait = operation({
     });
     return done(
       result,
-      result.outcomes.length === 0 ? result.status : result.outcomes.map(awaitOutcomeLine).join("\n"),
+      result.outcomes.length === 0
+        ? [result.status, ...(result.overdue ?? []).map((late) => overdueLine(late.id, late))].join("\n")
+        : result.outcomes.map(awaitOutcomeLine).join("\n"),
       result.status === "lost" || result.status === "interrupted"
         ? EXIT.lost
         : result.status === "timeout"
@@ -239,12 +250,24 @@ export const subagentResult = operation({
       params.id,
       turn === undefined ? undefined : { turn },
     );
+    // No reply: say so when the turn looks finished all the same. A view that cannot be read
+    // changes nothing about the answer.
+    const overdue =
+      message === null
+        ? await context.client.subagents.read(inChange(context), params.id).then(
+            (view) =>
+              view.replyOverdue !== undefined && (turn === undefined || turn === view.replyOverdue.turn)
+                ? view.replyOverdue
+                : undefined,
+            () => undefined,
+          )
+        : undefined;
     return done(
       message,
       message === null
-        ? turn === undefined
-          ? "(no reply yet)"
-          : `(no reply for turn ${turn} yet)`
+        ? `${turn === undefined ? "(no reply yet)" : `(no reply for turn ${turn} yet)`}${
+            overdue === undefined ? "" : `\n${overdueLine(params.id, overdue)}`
+          }`
         : `${
             message.inReplyTo === undefined
               ? `reply ${message.number}`

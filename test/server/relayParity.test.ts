@@ -18,3 +18,17 @@ for (const file of ["src/relay-core.ts", "src/node/log.ts"] as const) {
     expect(opencode).toBe(pi);
   });
 }
+
+/**
+ * The Claude and antigravity integrations are loaded the same way, and carry their own copies of
+ * the turn outbox (`node/turn-outbox.ts`) and the log it writes to.
+ */
+for (const file of ["src/node/turn-outbox.ts", "src/node/log.ts"] as const) {
+  test(`claude and antigravity keep ${file} byte-for-byte identical`, async () => {
+    const [claude, antigravity] = await Promise.all([
+      readFile(join(root, "integrations", "claude", file), "utf8"),
+      readFile(join(root, "integrations", "antigravity", file), "utf8"),
+    ]);
+    expect(antigravity).toBe(claude);
+  });
+}

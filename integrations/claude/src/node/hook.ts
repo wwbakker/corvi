@@ -6,7 +6,8 @@
  * plugin's MCP server, `.mcp.json`, not from a hook.)
  *
  * It must never get in Claude's way: it reads and writes small files, starts the reporter
- * detached, waits for the relay at most `RELAY_TIMEOUT_MS`, and exits 0 whatever happens. Its own
+ * detached, retries the relay for at most `relayBudgetMs` (then leaves the turn in the subagent's
+ * outbox for the reporter to deliver, `./turn-outbox.ts`), and exits 0 whatever happens. Its own
  * failures go to the Corvi log, not the pane.
  *
  * The Claude process is the nearest ancestor that is not a shell (`hookOwner`): Claude runs the
@@ -15,7 +16,7 @@
  *
  *   bin/hook <HookEvent>   (hook input JSON on stdin)
  */
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -29,18 +30,17 @@ import {
   stateAfter,
   turnArgs,
   type HookEvent,
+  type SettledTurn,
   type StateChange,
 } from "../agent-state.ts";
 import { logLine } from "./log.ts";
 import { hookOwner } from "./processes.ts";
 import { reporterDir, reporterFiles, reporterHolder, updateState } from "./state.ts";
+import { deliverTurn, outboxDir, relayBudgetMs, stopNonce } from "./turn-outbox.ts";
 
 /** How much of a transcript's end is read for the last answer and the title: enough for any one
  * message, and never the whole of a long session. */
 const TRANSCRIPT_TAIL_BYTES = 512 * 1024;
-
-/** How long relaying a turn may take: well inside the `Stop` hook's own timeout (hooks/hooks.json). */
-const RELAY_TIMEOUT_MS = 15_000;
 
 const readStdin = async (): Promise<string> => {
   if (process.stdin.isTTY) return "";
@@ -123,16 +123,31 @@ const fromTranscript = (
   };
 };
 
-/** Relay a subagent's settled turn: `corvi subagent turn`, awaited, so the reply is recorded
- * before Claude reads its next input. A failure is logged; the orchestrator still sees the
- * subagent waiting and can look at its pane. */
-const relayTurn = (args: readonly string[]): Promise<void> =>
-  new Promise((resolve) => {
-    execFile("corvi", [...args], { timeout: RELAY_TIMEOUT_MS }, (error, _stdout, stderr) => {
-      if (error !== null) logLine(`claude hook: relaying the turn failed: ${stderr.trim() || error.message}`);
-      resolve();
-    });
-  });
+/** Relay a subagent's settled turn, so the reply is recorded before Claude reads its next input
+ * (`deliverTurn`): written to the subagent's outbox first, retried inside the hook's budget, and
+ * left there for the reporter when Corvi did not take it by then. The orchestrator sees the
+ * subagent waiting meanwhile. */
+const relayTurn = async (
+  subagentId: string,
+  turn: SettledTurn & { readonly key: string },
+  ensureReporter: () => void,
+): Promise<void> => {
+  const outbox = outboxDir(reporterDir(process.env), subagentId);
+  const outcome = await deliverTurn(
+    outbox,
+    { key: turn.key, args: turnArgs(subagentId, turn) },
+    relayBudgetMs(process.env),
+  );
+  if (outcome.status === "delivered") return;
+  if (outcome.status === "refused") {
+    logLine(`claude hook: Corvi refused the turn: ${outcome.detail}`);
+    return;
+  }
+  logLine(
+    `claude hook: relaying the turn failed (${outcome.attempts} attempt(s)): ${outcome.detail}; queued for the reporter`,
+  );
+  ensureReporter();
+};
 
 /** Start the session's reporter, detached, in this same runtime: it outlives this hook. */
 const startReporter = (sessionId: string, claudePid: number): void => {
@@ -173,15 +188,22 @@ const main = async (): Promise<void> => {
     // A session that starts or ends is a new one: the old name is not its name.
     { keepName: event !== "SessionStart" && event !== "SessionEnd" },
   );
-  // Only when the reporter is known to be gone: a lookup that failed is not a dead reporter.
-  if (reporterHolder(files.pid) === "stopped") startReporter(sessionId, claudePid);
+  const ensureReporter = (): void => {
+    // Only when the reporter is known to be gone: a lookup that failed is not a dead reporter.
+    if (reporterHolder(files.pid) === "stopped") startReporter(sessionId, claudePid);
+  };
+  ensureReporter();
 
   const subagentId = process.env.CORVI_SUBAGENT_ID?.trim();
   if (subagentId === undefined || subagentId === "") return;
   // Only a stop can settle a turn: no other event reads the transcript for the relay.
   if (event !== "Stop" && event !== "StopFailure") return;
   const turn = settledTurn(event, input, readTail()?.text ?? "");
-  if (turn !== undefined) await relayTurn(turnArgs(subagentId, turn));
+  if (turn === undefined) return;
+  // A turn without a key of its own (no session or transcript entry to name it) gets one here, so
+  // its retries and the reporter's are recorded once.
+  const key = turn.key ?? `claude-${event === "Stop" ? "stop" : "failure"}-${stopNonce()}`;
+  await relayTurn(subagentId, { ...turn, key }, ensureReporter);
 };
 
 main().catch((error: unknown) => {

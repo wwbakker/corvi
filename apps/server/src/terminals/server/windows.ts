@@ -356,6 +356,8 @@ export type LiveSubagent = {
    * index that is not this rebuild's would focus a different shutter. */
   readonly index?: number;
   readonly agentStatus?: "working" | "waiting";
+  /** When the reporter last reported `agentStatus`. */
+  readonly agentStatusAt?: string;
 };
 
 /** The live subagent host sessions of a change, keyed by subagent id. A host that is not running
@@ -377,14 +379,17 @@ const liveSubagentsAsync = async (changeId: string): Promise<Map<string, LiveSub
     const subagentId = session.metadata?.subagentId?.trim();
     if (!subagentId) continue;
     const stored = statusOf(session.id, session.incarnation);
-    const state = presentStatus(stored, session.status)?.state;
+    const status = presentStatus(stored, session.status);
+    const state = status?.state;
     const windowId = session.metadata?.window ?? session.id;
     const index = indexOf.get(windowId);
     map.set(subagentId, {
       window: session.id,
       windowId,
       ...(index === undefined ? {} : { index }),
-      ...(state === "working" || state === "waiting" ? { agentStatus: state } : {}),
+      ...(state === "working" || state === "waiting"
+        ? { agentStatus: state, agentStatusAt: status?.at }
+        : {}),
     });
   }
   return map;
