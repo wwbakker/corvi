@@ -60,13 +60,17 @@ export interface SubagentsApi extends FileOperations<
   /** Block until one of the subagents (all of them when `ids` is empty) can be processed, or until
    * the horizon answers `timeout`. Each target answers with its own outcome, carrying the turn it
    * concerns and, when a reply settled it, that reply's number. `turn` waits for one explicit
-   * inbound turn instead of each target's latest, and only a single named target accepts it. */
+   * inbound turn instead of each target's latest, and only a single named target accepts it.
+   * `waitSeconds` is how long this one request parks (0 answers at once): at most
+   * `SUBAGENT_LONG_POLL_SECONDS`, which is also the default, and a longer one is cut to it. A
+   * longer wait is several requests (the `subagent await` operation makes them). */
   readonly await: (
     changeId: ChangeId,
     query: {
       readonly ids?: readonly string[];
       readonly all?: boolean;
       readonly turn?: number;
+      readonly waitSeconds?: number;
     },
     options?: RequestOptions,
   ) => Promise<SubagentAwaitResponseDto>;
@@ -135,6 +139,7 @@ export const makeSubagentsApi = (send: Send): SubagentsApi => {
       for (const id of query.ids ?? []) params.append("id", id);
       if (query.all === true) params.set("all", "1");
       if (query.turn !== undefined) params.set("turn", String(query.turn));
+      if (query.waitSeconds !== undefined) params.set("wait", String(query.waitSeconds));
       const suffix = params.size > 0 ? `?${params.toString()}` : "";
       return request(
         send,

@@ -50,7 +50,9 @@ test("a pane names Corvi's plugin first, keeps the user's own folders, and never
 
 test("the plugin carries Corvi's MCP server: corvi mcp, from the pane's own PATH", async () => {
   const config = JSON.parse(await readFile(join(corviClaudePluginDir(), ".mcp.json"), "utf8")) as {
-    mcpServers: Record<string, { command: string; args: string[] }>;
+    mcpServers: Record<string, { command: string; args: string[]; timeout: number }>;
   };
-  expect(config.mcpServers).toEqual({ [CORVI_MCP_SERVER]: { command: "corvi", args: ["mcp"] } });
+  expect(config.mcpServers).toEqual({
+    [CORVI_MCP_SERVER]: { command: "corvi", args: ["mcp"], timeout: expect.any(Number) },
+  });
 });

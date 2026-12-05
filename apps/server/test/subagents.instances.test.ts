@@ -341,6 +341,66 @@ test("await reports an in-flight turn with no live window as interrupted", async
   expect(awaited.outcomes).toEqual([{ id, status: "interrupted", turn: 1 }]);
 });
 
+test("an await with no wait answers from state at once, with how the subagent stands", async () => {
+  const id = await fresh();
+  await run(nextForSubagent(change, id)); // claims #1, leaves inFlight with no live window
+  const awaited = await run(awaitReady(change, { ids: [id], mode: "any", waitMs: 0 }));
+  expect(awaited.status).toBe("interrupted");
+  expect(awaited.outcomes).toEqual([{ id, status: "interrupted", turn: 1 }]);
+  expect(awaited.subagents).toEqual([
+    expect.objectContaining({ id, presence: "detached", interrupted: true, turn: 1 }),
+  ]);
+  // A wait that is not a whole, non-negative number of milliseconds is refused.
+  await expect(run(awaitReady(change, { ids: [id], mode: "any", waitMs: -1 }))).rejects.toThrow(
+    "wait needs a whole, non-negative number",
+  );
+});
+
+test("a check-in answers timeout with how a busy target stands, and all waits for every target", async () => {
+  // Its first message is not picked up and it has no live window: nothing settles it.
+  const busy = await fresh();
+  const settled = await fresh();
+  await run(nextForSubagent(change, settled)); // claimed with no live window: interrupted
+  const checked = await run(awaitReady(change, { ids: [busy], mode: "any", waitMs: 0 }));
+  expect(checked.status).toBe("timeout");
+  expect(checked.subagents).toEqual([
+    expect.objectContaining({
+      id: busy,
+      presence: "detached",
+      activity: "idle",
+      interrupted: false,
+      turn: 1,
+    }),
+  ]);
+  // `all` with one of two settled is still a timeout; `any` answers for the settled one.
+  const all = await run(awaitReady(change, { ids: [busy, settled], mode: "all", waitMs: 0 }));
+  expect(all.status).toBe("timeout");
+  expect(all.subagents?.map((one) => one.id)).toEqual([busy, settled]);
+  const any = await run(awaitReady(change, { ids: [busy, settled], mode: "any", waitMs: 0 }));
+  expect(any.status).toBe("interrupted");
+  expect(any.outcomes).toEqual([{ id: settled, status: "interrupted", turn: 1 }]);
+});
+
+test("a wait is cut to the long poll's park, and a shorter one is honoured", async () => {
+  const savedPollMs = process.env.CORVI_SUBAGENT_POLL_MS;
+  try {
+    const busy = await fresh();
+    process.env.CORVI_SUBAGENT_POLL_MS = "60";
+    let started = performance.now();
+    const cut = await run(awaitReady(change, { ids: [busy], mode: "any", waitMs: 60_000 }));
+    expect(cut.status).toBe("timeout");
+    expect(performance.now() - started).toBeLessThan(5_000);
+    process.env.CORVI_SUBAGENT_POLL_MS = "60000";
+    started = performance.now();
+    const short = await run(awaitReady(change, { ids: [busy], mode: "any", waitMs: 100 }));
+    expect(short.status).toBe("timeout");
+    expect(performance.now() - started).toBeLessThan(5_000);
+  } finally {
+    if (savedPollMs === undefined) delete process.env.CORVI_SUBAGENT_POLL_MS;
+    else process.env.CORVI_SUBAGENT_POLL_MS = savedPollMs;
+  }
+});
+
 test("await on a closed subagent resolves lost rather than blocking", async () => {
   const id = await fresh();
   const [awaited] = await Effect.runPromise(

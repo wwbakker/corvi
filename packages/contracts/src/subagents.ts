@@ -302,12 +302,43 @@ export const SubagentAwaitOutcomeSchema = Schema.Struct({
 });
 export type SubagentAwaitOutcomeDto = typeof SubagentAwaitOutcomeSchema.Type;
 
+/** The longest one long-poll request (`await`, `next`) parks before it answers, in seconds. Below
+ * the five minutes Node's `fetch` waits for response headers, so a park is answered rather than
+ * cut off. A longer wait is several requests: the caller re-issues. */
+export const SUBAGENT_LONG_POLL_SECONDS = 240;
+
+/** The longest `subagent await` may wait, in seconds, over as many requests as it takes: a longer
+ * `waitSeconds` is refused. Every harness's MCP timeout for `corvi mcp` is registered above it,
+ * so a tool call that waits this long is still answered. */
+export const SUBAGENT_AWAIT_MAX_WAIT_SECONDS = 1800;
+
+/** How long `subagent await` waits when it is given no wait, in seconds, on the command line: it
+ * fits a foreground shell. The MCP tool waits `SUBAGENT_AWAIT_MAX_WAIT_SECONDS` instead. */
+export const SUBAGENT_AWAIT_DEFAULT_WAIT_SECONDS = 300;
+
+/** One awaited subagent as it stands when the await answers: what an orchestrator checks in on. */
+export const SubagentAwaitStatusSchema = Schema.Struct({
+  id: Schema.String,
+  presence: Schema.Literals(["attached", "detached"]),
+  activity: Schema.Literals(["idle", "working"]),
+  interrupted: Schema.Boolean,
+  /** Whether a reply to its latest inbound turn is parked. */
+  awaitingReply: Schema.Boolean,
+  /** Its latest inbound turn, and when that message was written; absent before the first. */
+  turn: Schema.optional(MessageNumber),
+  turnAt: Schema.optional(Schema.String),
+});
+export type SubagentAwaitStatusDto = typeof SubagentAwaitStatusSchema.Type;
+
 /** What an `await` ended as, per target. `any` returns the one target that settled; `all` returns
  * one outcome per target, with the aggregate `status` ordered `lost` > `interrupted` > `ready`;
  * `timeout` returns none, so re-issuing re-derives the already-settled targets from state. */
 export const SubagentAwaitResponseSchema = Schema.Struct({
   status: Schema.Literals(["ready", "lost", "interrupted", "timeout"]),
   outcomes: Schema.Array(SubagentAwaitOutcomeSchema),
+  /** Every awaited subagent as it stood when the await answered, in the order awaited. Absent
+   * from a server that predates it. */
+  subagents: Schema.optional(Schema.Array(SubagentAwaitStatusSchema)),
   /** On a `timeout`: the awaited subagents whose turn in flight looks finished without a recorded
    * reply, so the caller looks at their panes before it decides they are gone. */
   overdue: Schema.optional(

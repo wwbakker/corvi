@@ -59,8 +59,11 @@ text comes from --from <file>, or stdin.`,
   {
     name: "subagent",
     title: "persistent subagents for this change",
-    notes: `A subagent can be named by --subagent <id> wherever it is a positional. await answers
-timeout (exit 6) after five minutes, so you can check in on them and await again.
+    notes: `A subagent can be named by --subagent <id> wherever it is a positional. await waits up to
+--wait-seconds (300 by default, 1800 at most, 0 to check how they stand now), then answers timeout
+(exit 6) with how each subagent stands: one still working is normal, so await again. Where your
+harness runs a shell in the background and wakes you when it exits, run the await there with
+--wait-seconds 1800.
 
 To delegate work:
 

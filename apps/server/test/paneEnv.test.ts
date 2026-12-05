@@ -1,3 +1,4 @@
+import { SUBAGENT_AWAIT_MAX_WAIT_SECONDS } from "@corvi/contracts/subagents";
 import { expect, test } from "bun:test";
 
 import {
@@ -49,8 +50,8 @@ test("a pane's opencode config layer adds Corvi's MCP server and keeps the user'
     timeout: CORVI_MCP_TIMEOUT_MS,
     codemode: false,
   });
-  // Past the five minutes an await may park: opencode does not extend a call on progress.
-  expect(CORVI_MCP_TIMEOUT_MS).toBeGreaterThan(300_000);
+  // Past the longest await: opencode does not extend a call on progress.
+  expect(CORVI_MCP_TIMEOUT_MS).toBeGreaterThan(SUBAGENT_AWAIT_MAX_WAIT_SECONDS * 1000);
   const merged = JSON.parse(
     opencodeConfigContent(JSON.stringify({ model: "x/y", mcp: { mine: { type: "remote" } } }), environment)!,
   ) as { model: string; mcp: Record<string, unknown> };

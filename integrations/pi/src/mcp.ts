@@ -5,16 +5,16 @@
  * depends on it.
  *
  * `direct`: pi's default exposure (`codemode`) hides a server's tools from the model, and these
- * are four small tools used often. The timeout covers a five-minute `subagent await`; the server
- * also sends progress, which resets it.
+ * are four small tools used often. The timeout covers the longest `subagent await` (30 minutes,
+ * `SUBAGENT_AWAIT_MAX_WAIT_SECONDS`); the server also sends progress, which resets it.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 /** The server's name, and so its tools' prefix: `mcp__corvi__subagent`. */
 export const MCP_SERVER = "corvi";
 
-/** Seconds: past the five minutes an await may park. */
-export const MCP_TIMEOUT_SECONDS = 360;
+/** Seconds: past the 30 minutes a `subagent await` tool call may wait. */
+export const MCP_TIMEOUT_SECONDS = 1860;
 
 type McpRegistration = {
   readonly command: string;

@@ -10,6 +10,7 @@
  * them, so what a tool says and does is testable without a transport.
  */
 import { ClientError, makeCorviClient } from "@corvi/client";
+import { SUBAGENT_AWAIT_MAX_WAIT_SECONDS } from "@corvi/contracts/subagents";
 
 import { resolveRole, type Role } from "../change-context.ts";
 import { clientProbe, resolveServer, serverCandidates } from "../discovery.ts";
@@ -128,7 +129,9 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role) => string>> = {
       "To delegate: setup subagent.profile.list for the profile keys; create (answers the first message number);",
       "send (answers the message number n, the turn to await); await with ids [id] and turn n, until that turn",
       "is settled; result with id and turn n for the reply. Await the turn you sent rather than polling",
-      "show or result. await answers timeout after five minutes: check in, then await again.",
+      "show or result. await waits up to waitSeconds (30 minutes when not given; 0 reports how they stand now),",
+      "then answers timeout with how each subagent stands: one still working (a long review) is normal, so await",
+      "again, or pass a shorter waitSeconds to check in sooner. It is no reason to spawn another.",
     ].join(" "),
   workflow: () =>
     [
@@ -192,6 +195,7 @@ export const MCP_SURFACE: Surface = {
       ? `corvi ${op.cliPath.join(" ")}`
       : `${tool} ${JSON.stringify({ operation: operationKey(tool, op), ...params })}`;
   },
+  awaitWaitSeconds: SUBAGENT_AWAIT_MAX_WAIT_SECONDS,
 };
 
 /** How the `change` property reads for a pane of this role. */
@@ -377,6 +381,7 @@ export const callTool = async (
         env: context.env,
         cwd: context.cwd,
         surface: MCP_SURFACE,
+        ...(signal === undefined ? {} : { signal }),
       },
       params,
     );

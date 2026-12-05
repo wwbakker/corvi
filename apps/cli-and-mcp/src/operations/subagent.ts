@@ -1,10 +1,15 @@
 /** Persistent subagents for a change: the orchestrator's operations, and the relay's two. */
 import { Schema } from "effect";
 
-import type {
-  SubagentAwaitOutcomeDto,
-  SubagentInstanceDto,
-  SubagentReplyOverdueDto,
+import {
+  SUBAGENT_AWAIT_DEFAULT_WAIT_SECONDS,
+  SUBAGENT_AWAIT_MAX_WAIT_SECONDS,
+  SUBAGENT_LONG_POLL_SECONDS,
+  type SubagentAwaitOutcomeDto,
+  type SubagentAwaitResponseDto,
+  type SubagentAwaitStatusDto,
+  type SubagentInstanceDto,
+  type SubagentReplyOverdueDto,
 } from "@corvi/contracts/subagents";
 
 import { EXIT } from "../errors.ts";
@@ -50,6 +55,41 @@ const awaitOutcomeLine = (outcome: SubagentAwaitOutcomeDto): string => {
   const turn = outcome.turn === undefined ? "" : `turn ${outcome.turn}, `;
   return `ready ${outcome.id} (replied ${turn}reply ${outcome.reply ?? "?"})`;
 };
+
+/** One awaited subagent as it stands, for a timeout's answer: `reviewer: working on turn 3 (sent
+ * 2026-12-05T21:03:12Z)`. */
+const statusLine = (status: SubagentAwaitStatusDto): string => {
+  const turn =
+    status.turn === undefined
+      ? ""
+      : ` on turn ${status.turn}${status.turnAt === undefined ? "" : ` (sent ${status.turnAt})`}`;
+  const state = status.interrupted
+    ? `interrupted${turn}: its window is gone; send to continue`
+    : status.activity === "working"
+      ? `working${turn}`
+      : status.awaitingReply
+        ? `idle, its reply${turn === "" ? "" : ` to turn ${status.turn}`} is parked`
+        : `idle${turn}`;
+  return `${status.id}: ${state}${status.presence === "detached" && !status.interrupted ? ", window closed" : ""}`;
+};
+
+/** The shortest a request of a long wait takes: a server that ends its park early (a short test
+ * horizon) is asked again after this, not in a busy loop. A server too old to report status is
+ * not asked again at all. */
+const REISSUE_FLOOR_MS = 1000;
+
+/** Sleep `ms`, or less when `signal` aborts first. */
+const pause = (ms: number, signal: AbortSignal | undefined): Promise<void> =>
+  new Promise((resolve) => {
+    if (signal?.aborted === true) return resolve();
+    const timer = setTimeout(done, ms);
+    function done(): void {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    }
+    signal?.addEventListener("abort", done, { once: true });
+  });
 
 /** What to say about a subagent whose turn looks finished without a recorded reply. */
 const overdueLine = (id: string, overdue: SubagentReplyOverdueDto): string =>
@@ -184,7 +224,7 @@ export const subagentAwait = operation({
   cliPath: ["subagent", "await"],
   audience: { agent: "subagent" },
   summary:
-    "block until one (or all) of the subagents can be processed, or one named turn is settled; answers timeout after five minutes",
+    "wait until one (or all) of the subagents can be processed, or one named turn is settled; a timeout lists how each stands",
   scope: "change",
   parameters: Schema.Struct({
     ids: Schema.optionalKey(Schema.Array(SubagentId)).annotate({
@@ -200,6 +240,14 @@ export const subagentAwait = operation({
       description:
         "the message number of the turn to wait for, with exactly one subagent (a positive integer)",
     }),
+    waitSeconds: Schema.optionalKey(
+      Schema.Int.pipe(
+        Schema.check(Schema.isGreaterThanOrEqualTo(0)),
+        Schema.check(Schema.isLessThanOrEqualTo(SUBAGENT_AWAIT_MAX_WAIT_SECONDS)),
+      ),
+    ).annotate({
+      description: `how long to wait in seconds, 0 to ${SUBAGENT_AWAIT_MAX_WAIT_SECONDS} (0: report how they stand now); ${SUBAGENT_AWAIT_DEFAULT_WAIT_SECONDS} on the command line and ${SUBAGENT_AWAIT_MAX_WAIT_SECONDS} as a tool when not given`,
+    }),
   }),
   cli: { positionals: ["ids"], aliases: { subagent: "ids" } },
   check: (params, name) => {
@@ -211,15 +259,45 @@ export const subagentAwait = operation({
       : undefined;
   },
   run: async (context, params) => {
-    const result = await context.client.subagents.await(inChange(context), {
-      ids: params.ids ?? [],
-      ...(params.all === true ? { all: true } : {}),
-      ...(params.turn === undefined ? {} : { turn: params.turn }),
-    });
+    const waitSeconds = params.waitSeconds ?? context.surface.awaitWaitSeconds;
+    // A monotonic clock: a wall clock stepped back would stretch the wait.
+    let started = performance.now();
+    const deadline = started + waitSeconds * 1000;
+    // A long wait is several requests, each one park at most: the server answers `timeout` at the
+    // end of each, and the wait goes on until something settles or the time is up. Each asks for
+    // the whole seconds left, rounded, so the wait ends within half a second of its deadline, and
+    // what is left after the last park is a check-in (0).
+    const cancelled = (): boolean => context.signal?.aborted === true;
+    let result: SubagentAwaitResponseDto;
+    for (; ; started = performance.now()) {
+      const ask = Math.min(Math.max(0, Math.round((deadline - started) / 1000)), SUBAGENT_LONG_POLL_SECONDS);
+      result = await context.client.subagents.await(inChange(context), {
+        ids: params.ids ?? [],
+        ...(params.all === true ? { all: true } : {}),
+        ...(params.turn === undefined ? {} : { turn: params.turn }),
+        waitSeconds: ask,
+      });
+      // Settled; nothing to wait for (no subagents, or a server that reports no status); the last
+      // check-in made; or given up.
+      if (result.status !== "timeout" || (result.subagents ?? []).length === 0) break;
+      if (ask === 0 || cancelled()) break;
+      const now = performance.now();
+      const left = deadline - now;
+      const floor = REISSUE_FLOOR_MS - (now - started);
+      // A park that ended early is asked again only after the floor, and not at all when the
+      // floor would use up what is left (within a millisecond: the clock's arithmetic rounds).
+      if (left <= Math.max(floor, 0) + 1) break;
+      if (floor > 0) await pause(floor, context.signal);
+      if (cancelled()) break;
+    }
     return done(
       result,
       result.outcomes.length === 0
-        ? [result.status, ...(result.overdue ?? []).map((late) => overdueLine(late.id, late))].join("\n")
+        ? [
+            result.status,
+            ...(result.subagents ?? []).map(statusLine),
+            ...(result.overdue ?? []).map((late) => overdueLine(late.id, late)),
+          ].join("\n")
         : result.outcomes.map(awaitOutcomeLine).join("\n"),
       result.status === "lost" || result.status === "interrupted"
         ? EXIT.lost

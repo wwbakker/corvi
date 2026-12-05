@@ -34,6 +34,9 @@ export type OperationContext = {
   readonly cwd: string;
   /** How the caller's surface spells things, for what an operation tells the caller. */
   readonly surface: Surface;
+  /** Aborted when the caller gives up (a cancelled tool call): an operation that waits between
+   * requests stops waiting. Its requests are already aborted through the client. */
+  readonly signal?: AbortSignal;
 };
 
 /** How an operation reads on a command line, beyond `--flag value` for each parameter. */
@@ -65,6 +68,9 @@ export type Surface = {
   /** A call of an operation, for a next step to take: string parameters by key, `change` for
    * the change to act on. */
   readonly invocation: (op: AnyOperation, params: Readonly<Record<string, string>>) => string;
+  /** How long `subagent await` waits when it is given no wait, in seconds: what a call on this
+   * surface can sit through (a foreground shell, a tool call). */
+  readonly awaitWaitSeconds: number;
 };
 
 /** A finished operation: the machine value (`--json`, an MCP tool's structured content), the

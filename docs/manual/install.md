@@ -141,8 +141,8 @@ corvi action run review --change PROJ-1
 Every command takes `--json` and then prints one JSON value on success or a JSON error envelope
 on failure. The exit code says what happened without reading the text: `0` success, `1` failure,
 `2` usage, `3` no server answered (or none owned the change), `4` the server refused the request,
-`5` an await ended because a window was lost or a turn was interrupted, `6` an await reached its
-five-minute horizon with nothing to report — check in on the subagents, then await again.
+`5` an await ended because a window was lost or a turn was interrupted, `6` an await waited its
+whole `--wait-seconds` with nothing settled — it lists how each subagent stands; await again.
 `--change` defaults to `CORVI_CHANGE_ID` — which the app sets in every pane of a change's
 session — and then to the nearest `change.json` at or above the working directory.
 
@@ -229,8 +229,10 @@ usually belongs to a different change.
 The extensions' own protocol (`corvi status`, `subagent next` and `turn`) stays on the command
 line and is not offered as a tool. Each call finds the server the way the CLI does, so a pane
 outlives a restarted app; with the app closed, the tools still list and a call answers that no
-server answered. A call that takes long (an `await` parks up to five minutes) sends progress to
-harnesses that ask for it.
+server answered. A call that takes long (an `await` waits up to 30 minutes as a tool) sends
+progress to harnesses that ask for it, and every harness registers the server with a tool-call
+timeout past those 30 minutes (Claude Code's `timeout` in `.mcp.json`, agy's `timeoutSeconds`,
+pi's and opencode's `timeout`).
 
 Every pane registers the server, and outside Corvi only agy sees it. Claude Code gets it from
 Corvi's plugin (`integrations/claude/.mcp.json`); agy from its installed plugin
@@ -239,7 +241,7 @@ then server). That plugin is installed for every `agy`, so one outside Corvi lis
 there they act on the change a call names or the nearest `change.json`, as the command line does
 outside a pane. opencode gets it from the pane's
 `OPENCODE_CONFIG_CONTENT`, merged into a value you set yourself, offered directly rather than in
-opencode's code mode and with a six-minute timeout (opencode does not extend a call on progress).
+opencode's code mode and with a 31-minute timeout (opencode does not extend a call on progress).
 opencode 2 otherwise attaches to its shared background service, which never sees a pane's
 environment, so the opencode Corvi starts runs with `--standalone` (a private server per window);
 an `opencode` you type into a pane yourself needs that flag too to get Corvi's tools. pi gets it

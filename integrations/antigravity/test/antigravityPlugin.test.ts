@@ -46,9 +46,11 @@ test("the plugin's hooks are the events the reporter knows, each running the shi
 
 test("the plugin carries Corvi's MCP server: corvi mcp, from the pane's own PATH", async () => {
   const config = JSON.parse(await readFile(join(dir, "mcp_config.json"), "utf8")) as {
-    mcpServers: Record<string, { command: string; args: string[] }>;
+    mcpServers: Record<string, { command: string; args: string[]; timeoutSeconds: number }>;
   };
-  expect(config.mcpServers).toEqual({ [CORVI_MCP_SERVER]: { command: "corvi", args: ["mcp"] } });
+  expect(config.mcpServers).toEqual({
+    [CORVI_MCP_SERVER]: { command: "corvi", args: ["mcp"], timeoutSeconds: expect.any(Number) },
+  });
 });
 
 // agy's own validator, when agy is installed: it reads the plugin with the loader's rules.

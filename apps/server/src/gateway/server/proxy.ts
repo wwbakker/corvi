@@ -126,7 +126,7 @@ export type ProxyResult = {
  * A read (GET/HEAD) gets a bounded time to the remote's response headers; once they arrive the
  * body streams unbounded. A mutation/command has no bound at all: its duration is not ours to cut. */
 /** Reads that are deliberately parked: a subagent long poll sends its headers only when it
- * answers (up to five minutes), so the read header bound must not apply. The canonical paths are
+ * answers (up to four minutes, `SUBAGENT_LONG_POLL_SECONDS`), so the read header bound must not apply. The canonical paths are
  * `GET /api/changes/:id/subagents/await` (the fan-in) and
  * `GET /api/changes/:id/subagents/:subagent/next` (one relayed turn, the id URL-encoded by the
  * client). The feedback orchestrator's `GET /api/orchestrator/await` parks the same way. A

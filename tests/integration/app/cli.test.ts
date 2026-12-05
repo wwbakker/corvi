@@ -1360,23 +1360,67 @@ test("an await that finds nothing ready answers timeout with its own exit code (
     "utf8",
   );
 
+  // A wait of three seconds is several of the run's short parks: the await re-issues until its own
+  // time is up, not just the first park's.
   const waited = capture();
+  const started = Date.now();
   expect(
     await run(
-      ["--server", baseUrl, "--change", CHANGE_ID, "subagent", "await", "seed-2", "--json"],
+      [
+        "--server",
+        baseUrl,
+        "--change",
+        CHANGE_ID,
+        "subagent",
+        "await",
+        "seed-2",
+        "--wait-seconds",
+        "3",
+        "--json",
+      ],
       waited.io,
     ),
   ).toBe(6);
-  const timedOut = JSON.parse(waited.out.join("")) as { status: string; outcomes: readonly unknown[] };
+  expect(Date.now() - started).toBeGreaterThanOrEqual(1500);
+  const timedOut = JSON.parse(waited.out.join("")) as {
+    status: string;
+    outcomes: readonly unknown[];
+    subagents: readonly unknown[];
+  };
   expect(timedOut.status).toBe("timeout");
   // The horizon carries no outcome, so re-issuing re-derives settled targets from state.
   expect(timedOut.outcomes).toEqual([]);
-  // The human line is just `timeout`.
+  // It says how the subagent stands: its window is not live, and the prompt is not picked up.
+  expect(timedOut.subagents).toEqual([
+    {
+      id: "seed-2",
+      presence: "detached",
+      activity: "idle",
+      interrupted: false,
+      awaitingReply: false,
+      turn: 1,
+      turnAt: "2026-01-01T00:00:00.000Z",
+    },
+  ]);
+  // A wait of 0 is a check-in: the same answer, at once, in words.
   const human = capture();
   expect(
-    await run(["--server", baseUrl, "--change", CHANGE_ID, "subagent", "await", "seed-2"], human.io),
+    await run(
+      ["--server", baseUrl, "--change", CHANGE_ID, "subagent", "await", "seed-2", "--wait-seconds", "0"],
+      human.io,
+    ),
   ).toBe(6);
-  expect(human.out.join("\n")).toBe("timeout");
+  expect(human.out.join("\n")).toBe(
+    "timeout\nseed-2: idle on turn 1 (sent 2026-01-01T00:00:00.000Z), window closed",
+  );
+  // Past the longest wait is a usage error, before any server is asked.
+  const tooLong = capture();
+  expect(
+    await run(
+      ["--server", baseUrl, "--change", CHANGE_ID, "subagent", "await", "seed-2", "--wait-seconds", "1801"],
+      tooLong.io,
+    ),
+  ).toBe(2);
 });
 
 test("a repository profile is written and deleted through the checkout, and an unknown repository is refused", async () => {
