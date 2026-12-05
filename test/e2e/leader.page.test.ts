@@ -1097,9 +1097,25 @@ test("the select-terminal dialog lists each window's place, read left to right",
     const rows = await dialogRows(page);
     expect(rows.length).toBe(4);
     expect(rows.every((row) => row.icon === 1)).toBe(true);
-    // The rows carry the names the tabs carry, in the row's order.
-    const tabLabels = await page.locator(".change-tabs [data-window-index] .label").allTextContents();
-    expect(rows.map((row) => row.label)).toEqual(tabLabels.map((label) => label.trim()));
+    // The rows carry the names the tabs carry, in the row's order. A name follows the window's
+    // process, which changes as each new shell starts (`sh` becomes `bash`), so the two are compared
+    // once both have settled rather than in one read that can straddle the change.
+    const labelsOf = async (): Promise<{ rows: string[]; tabs: string[] }> => ({
+      rows: (await dialogRows(page)).map((row) => row.label),
+      tabs: (await page.locator(".change-tabs [data-window-index] .label").allTextContents()).map((label) =>
+        label.trim(),
+      ),
+    });
+    await waitFor(
+      "the dialog's rows and the tabs to carry the same names",
+      async () => {
+        const { rows: shown, tabs } = await labelsOf();
+        return JSON.stringify(shown) === JSON.stringify(tabs);
+      },
+      budget(10_000),
+    );
+    const labels = await labelsOf();
+    expect(labels.rows).toEqual(labels.tabs);
     // A window you open leads the row: the newest is the pane outside the change, then the two
     // nested directories, then the change root, which says the change's own directory name.
     expect(rows.map((row) => row.where)).toEqual([outsideWhere, "src/2024/docs", "2024/notes", "SELECT-1"]);
