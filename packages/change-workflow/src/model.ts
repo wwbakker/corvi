@@ -128,16 +128,68 @@ const parsePosition = (raw: unknown, index: number, where: string, reasons: stri
   return defaultPosition(index);
 };
 
-const parseStep = (raw: unknown, index: number, reasons: string[]): WorkflowStep | undefined => {
+/** What a file is: a template, where `step` is a reference, or a change's workflow, where it is
+ * where the copy came from. */
+type FileRole = "template" | "workflow";
+
+/** The fields a referenced template step takes from its step file, and so may not set itself. */
+const REFERENCED_FIELDS = ["label", "kind", "halt", "phase", "instructions"] as const;
+
+/** A name a file can be found by: a step id or a workflow step id. */
+const nameField = (
+  fields: Record<string, unknown>,
+  key: string,
+  where: string,
+  reasons: string[],
+): string => {
+  const name = textField(fields, key, where, reasons).trim();
+  if (name !== "" && !STEP_ID.test(name))
+    reasons.push(`${where}${key}: "${name}" is not a name Corvi can use (letters, digits, . _ -)`);
+  return name;
+};
+
+const parseStep = (
+  raw: unknown,
+  index: number,
+  reasons: string[],
+  role: FileRole,
+): WorkflowStep | undefined => {
   const where = `steps[${index}].`;
   if (!isRecord(raw)) {
     reasons.push(`steps[${index}]: a step (id, label, kind, …)`);
     return undefined;
   }
-  const id = textField(raw, "id", where, reasons).trim();
+  const id = nameField(raw, "id", where, reasons);
   if (id === "") reasons.push(`${where}id: required`);
-  else if (!STEP_ID.test(id))
-    reasons.push(`${where}id: "${id}" is not a name Corvi can use (letters, digits, . _ -)`);
+  const reference = nameField(raw, "step", where, reasons);
+  if (reference !== "" && role === "template") {
+    // A reference is the step file's: its content is filled in when the template is resolved.
+    for (const key of REFERENCED_FIELDS) {
+      if (raw[key] !== undefined && raw[key] !== null)
+        reasons.push(
+          `${where}${key}: not allowed with step (it comes from the workflow step "${reference}")`,
+        );
+    }
+    return {
+      id,
+      step: reference,
+      label: reference,
+      kind: "agent",
+      halt: false,
+      instructions: "",
+      position: parsePosition(raw["position"], index, where, reasons),
+    };
+  }
+  if (
+    reference !== "" &&
+    (raw["label"] === undefined || raw["label"] === null) &&
+    (raw["instructions"] === undefined || raw["instructions"] === null)
+  ) {
+    // A change's workflow is the whole copy: a template's bare reference here would be an empty step.
+    reasons.push(
+      `steps[${index}]: a change's workflow holds the whole step (label, instructions): "step: ${reference}" alone is a template's reference`,
+    );
+  }
   const label = textField(raw, "label", where, reasons, id).trim() || id;
   const rawKind = raw["kind"];
   const kind =
@@ -145,6 +197,7 @@ const parseStep = (raw: unknown, index: number, reasons: string[]): WorkflowStep
   if (kind === undefined) reasons.push(`${where}kind: agent or user`);
   return {
     id,
+    ...(reference === "" ? {} : { step: reference }),
     label,
     kind: kind ?? "agent",
     halt: booleanField(raw, "halt", where, reasons),
@@ -181,9 +234,10 @@ const definitionOf = (
   fields: Record<string, unknown>,
   reasons: string[],
   fallbackLabel: string,
+  role: FileRole,
 ): WorkflowDefinition => {
   const steps = listField(fields, "steps", reasons)
-    .map((raw, index) => parseStep(raw, index, reasons))
+    .map((raw, index) => parseStep(raw, index, reasons, role))
     .filter((step): step is WorkflowStep => step !== undefined);
   const edges = listField(fields, "edges", reasons)
     .map((raw, index) => parseEdge(raw, index, reasons))
@@ -212,7 +266,9 @@ const yamlMapping = (text: string): Result.Result<Record<string, unknown>, Inval
   return Result.succeed(parsed);
 };
 
-/** Parse a workflow template. `id` is its filename, the label when the file names none. */
+/** Parse a workflow template. `id` is its filename, the label when the file names none. A step
+ * that references a workflow step (`step: plan`) comes back with only its id, reference and
+ * position real: `resolveTemplate` (`./discovery`) fills in the rest from the step file. */
 export const parseWorkflowDefinition = (
   text: string,
   id = "workflow",
@@ -220,7 +276,7 @@ export const parseWorkflowDefinition = (
   const mapping = yamlMapping(text);
   if (Result.isFailure(mapping)) return Result.fail(mapping.failure);
   const reasons: string[] = [];
-  const definition = definitionOf(mapping.success, reasons, id);
+  const definition = definitionOf(mapping.success, reasons, id, "template");
   return reasons.length > 0 ? Result.fail({ reasons }) : Result.succeed(definition);
 };
 
@@ -263,7 +319,7 @@ export const parseChangeWorkflow = (text: string): Result.Result<ChangeWorkflow,
   if (Result.isFailure(mapping)) return Result.fail(mapping.failure);
   const fields = mapping.success;
   const reasons: string[] = [];
-  const definition = definitionOf(fields, reasons, "workflow");
+  const definition = definitionOf(fields, reasons, "workflow", "workflow");
   const template = textField(fields, "template", "", reasons).trim();
   const current = textField(fields, "current", "", reasons).trim() || definition.start;
   const rawStatus = fields["status"];
@@ -288,20 +344,34 @@ export const parseChangeWorkflow = (text: string): Result.Result<ChangeWorkflow,
   });
 };
 
-/** The fields in the order a person reads them: what it is, the graph, then where it stands. */
-const definitionDocument = (definition: WorkflowDefinition): Record<string, unknown> => ({
+const positionDocument = (position: WorkflowPosition): WorkflowPosition => ({
+  x: Math.round(position.x),
+  y: Math.round(position.y),
+});
+
+const stepDocument = (step: WorkflowStep): Record<string, unknown> => ({
+  id: step.id,
+  ...(step.step === undefined ? {} : { step: step.step }),
+  label: step.label,
+  kind: step.kind,
+  ...(step.halt ? { halt: true } : {}),
+  ...(step.phase === undefined ? {} : { phase: step.phase }),
+  position: positionDocument(step.position),
+  ...(step.instructions === "" ? {} : { instructions: step.instructions }),
+});
+
+/** The fields in the order a person reads them: what it is, the graph, then where it stands. In a
+ * template a referenced step is only its id, reference and position; in a change's workflow it is
+ * the whole copy, with where it came from. */
+const definitionDocument = (definition: WorkflowDefinition, role: FileRole): Record<string, unknown> => ({
   label: definition.label,
   ...(definition.instructions === "" ? {} : { instructions: definition.instructions }),
   start: definition.start,
-  steps: definition.steps.map((step) => ({
-    id: step.id,
-    label: step.label,
-    kind: step.kind,
-    ...(step.halt ? { halt: true } : {}),
-    ...(step.phase === undefined ? {} : { phase: step.phase }),
-    position: { x: Math.round(step.position.x), y: Math.round(step.position.y) },
-    ...(step.instructions === "" ? {} : { instructions: step.instructions }),
-  })),
+  steps: definition.steps.map((step) =>
+    role === "template" && step.step !== undefined
+      ? { id: step.id, step: step.step, position: positionDocument(step.position) }
+      : stepDocument(step),
+  ),
   edges: definition.edges.map((edge) => ({
     from: edge.from,
     ...(edge.to === undefined ? {} : { to: edge.to }),
@@ -314,13 +384,13 @@ const toYaml = (document: Record<string, unknown>): string =>
 
 /** A workflow template's text. */
 export const serializeWorkflowDefinition = (definition: WorkflowDefinition): string =>
-  toYaml(definitionDocument(definition));
+  toYaml(definitionDocument(definition, "template"));
 
 /** A change's workflow text: the definition, then the pointer and the history. */
 export const serializeChangeWorkflow = (workflow: ChangeWorkflow): string =>
   toYaml({
     ...(workflow.template === undefined ? {} : { template: workflow.template }),
-    ...definitionDocument(workflow),
+    ...definitionDocument(workflow, "workflow"),
     current: workflow.current,
     status: workflow.status,
     ...(workflow.active ? {} : { active: false }),

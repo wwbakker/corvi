@@ -6,15 +6,20 @@
 import { type JSX, useEffect, useMemo, useState } from "react";
 import { Result } from "effect";
 
-import type { WorkflowFileDto, WorkflowStepTemplateDto } from "@corvi/contracts/change-workflow";
+import type {
+  WorkflowDefinition,
+  WorkflowFileDto,
+  WorkflowStepTemplateDto,
+} from "@corvi/contracts/change-workflow";
 import { workflowStepFields } from "@corvi/change-workflow/fields";
 import {
   parseWorkflowDefinition,
   parseWorkflowStepFile,
   serializeWorkflowDefinition,
   serializeWorkflowStepFile,
+  type WorkflowStepTemplate,
 } from "@corvi/change-workflow/model";
-import { keyOf } from "@corvi/change-workflow/discovery";
+import { keyOf, resolveTemplate } from "@corvi/change-workflow/discovery";
 import { validateDefinition } from "@corvi/change-workflow/validate";
 import { apiClient } from "../app-root/api.ts";
 import { FileEditor, type EditorFile } from "../app-root/ui/FileEditor.tsx";
@@ -23,8 +28,8 @@ import { FieldDocs } from "../app-root/ui/FieldDocs.tsx";
 import type { LeaveGuard } from "../app-root/navigation.ts";
 import { MarkdownEditor } from "../editor/client/MarkdownEditor.tsx";
 import { documentKey } from "../app-root/remember.ts";
-import { WorkflowCanvas } from "./WorkflowCanvas.tsx";
-import { SaveAsDialog } from "./WorkflowDialogs.tsx";
+import { WorkflowCanvas, type UnresolvedReference } from "./WorkflowCanvas.tsx";
+import { SaveAsDialog, StepFileDialog } from "./WorkflowDialogs.tsx";
 
 type EditorProps = {
   file: WorkflowFileDto;
@@ -60,22 +65,68 @@ function StepEditor(props: EditorProps): JSX.Element {
   );
 }
 
-/** Every workflow step the files list, as the canvas's toolbox offers them, and a way to read them
- * again after one is saved. The shipped files are not offered: their copies in the global folder
- * are. */
-const useStepLibrary = (): readonly [readonly WorkflowStepTemplateDto[], () => void] => {
+/** A workflow step file that parsed, as a template's references read it. */
+type StepFile = {
+  readonly file: WorkflowFileDto;
+  readonly step: WorkflowStepTemplate;
+};
+
+/** The step file a template's reference names, as the template's own scope sees it: its own
+ * workspace's file (a shipped template: the shipped one), else the global one. A checkout's step
+ * files are not listed here, so a checkout's template is not judged (see `unresolvedOf`). A change
+ * may see a more specific file when it attaches the template; this is what the template says on
+ * its own. */
+const lookupFor =
+  (stepFiles: readonly StepFile[], template: WorkflowFileDto) =>
+  (id: string): StepFile | undefined => {
+    const same = stepFiles.filter((one) => one.file.id === id);
+    const own = same.find(
+      (one) =>
+        one.file.scope === template.scope &&
+        one.file.workspace === template.workspace &&
+        one.file.repository === template.repository,
+    );
+    return own ?? same.find((one) => one.file.scope === "global");
+  };
+
+/** Whether the step files are read: until they are, no reference is called missing. */
+type StepFilesStatus = "loading" | "ready" | "failed";
+
+/** Every workflow step the files list, as the canvas's toolbox offers them, every step file that
+ * parsed (for a template's references, turned-off ones included), whether they are read yet, and
+ * a way to read them again after one is saved. The shipped files are not offered: their copies in
+ * the global folder are. */
+const useStepLibrary = (): {
+  readonly library: readonly WorkflowStepTemplateDto[];
+  readonly stepFiles: readonly StepFile[];
+  readonly status: StepFilesStatus;
+  readonly reload: () => void;
+} => {
   const [files, setFiles] = useState<readonly WorkflowFileDto[]>([]);
+  const [status, setStatus] = useState<StepFilesStatus>("loading");
   const [generation, setGeneration] = useState(0);
   useEffect(() => {
     let alive = true;
     apiClient.workflow.steps
       .files()
-      .then((listing) => alive && setFiles(listing.files))
-      .catch(() => undefined);
+      .then((listing) => {
+        if (!alive) return;
+        setFiles(listing.files);
+        setStatus("ready");
+      })
+      .catch(() => alive && setStatus("failed"));
     return () => {
       alive = false;
     };
   }, [generation]);
+  const stepFiles = useMemo(
+    () =>
+      files.flatMap((file): StepFile[] => {
+        const parsed = parseWorkflowStepFile(file.text);
+        return Result.isSuccess(parsed) ? [{ file, step: parsed.success }] : [];
+      }),
+    [files],
+  );
   const steps = useMemo(
     () =>
       files.flatMap((file): WorkflowStepTemplateDto[] => {
@@ -98,8 +149,59 @@ const useStepLibrary = (): readonly [readonly WorkflowStepTemplateDto[], () => v
       }),
     [files],
   );
-  return [steps, () => setGeneration((n) => n + 1)] as const;
+  return {
+    library: steps,
+    stepFiles,
+    status,
+    // Until the files are read again, a reference to one just saved is not called missing.
+    reload: () => {
+      setStatus("loading");
+      setGeneration((n) => n + 1);
+    },
+  };
 };
+
+/** Why a template's referenced steps have no content here, by step id: the step files are not
+ * read yet (or could not be), a checkout's template reads its checkout's files (not listed on this
+ * page), or the file is missing. Such a step is neither copied nor saved: it would be empty. */
+const unresolvedOf = (
+  definition: WorkflowDefinition | undefined,
+  template: WorkflowFileDto,
+  status: StepFilesStatus,
+  lookup: (id: string) => StepFile | undefined,
+): ReadonlyMap<string, UnresolvedReference> =>
+  new Map(
+    (definition?.steps ?? []).flatMap((step): [string, UnresolvedReference][] => {
+      if (step.step === undefined || lookup(step.step) !== undefined) return [];
+      if (status === "loading")
+        return [[step.id, { message: "Reading the workflow step files…", missing: false }]];
+      if (status === "failed")
+        return [[step.id, { message: "The workflow step files could not be read.", missing: false }]];
+      if (template.scope === "repository")
+        return [
+          [
+            step.id,
+            {
+              message: `Read from the checkout's workflow step "${step.step}" (or the workspace's, or global) when a change attaches this template.`,
+              missing: false,
+            },
+          ],
+        ];
+      return [
+        [
+          step.id,
+          {
+            message: `The workflow step "${step.step}" is missing: create it on the Workflow steps page, or delete this step. Until then no change can use this template.`,
+            missing: true,
+          },
+        ],
+      ];
+    }),
+  );
+
+/** The key a listed file has in a change's library: `global:plan`, `workspace:<id>:plan`. */
+const keyOfFile = (file: WorkflowFileDto): string =>
+  keyOf(file.scope, file.scope === "repository" ? file.repository : file.workspace, file.id);
 
 function TemplateEditor({
   file,
@@ -110,17 +212,52 @@ function TemplateEditor({
   onCancel,
   onDelete,
 }: EditorProps): JSX.Element {
-  const [library, reloadLibrary] = useStepLibrary();
+  const { library: allSteps, stepFiles, status, reload: reloadLibrary } = useStepLibrary();
   const [source, setSource] = useState(false);
   const [savingStep, setSavingStep] = useState<string | null>(null);
   const [savedStep, setSavedStep] = useState<string | null>(null);
+  const [editingStepFile, setEditingStepFile] = useState<StepFile | null>(null);
+  const lookup = useMemo(() => lookupFor(stepFiles, file), [stepFiles, file]);
+  // The toolbox offers what this template can point to: a step another workspace has (or one a
+  // more specific file shadows) would be a reference to a file the template does not read.
+  const library = useMemo(
+    () =>
+      allSteps.filter((tool) => {
+        const found = lookup(tool.id);
+        return found !== undefined && keyOfFile(found.file) === tool.key;
+      }),
+    [allSteps, lookup],
+  );
   const parsed = useMemo(() => parseWorkflowDefinition(draft, file.id), [draft, file.id]);
-  const definition = Result.isSuccess(parsed) ? parsed.success : undefined;
+  // References are filled in from their step files; one that names no file keeps its placeholder,
+  // so the graph still draws while the reason says what is missing.
+  const resolved = useMemo(
+    () => (Result.isSuccess(parsed) ? resolveTemplate(parsed.success, (id) => lookup(id)?.step) : undefined),
+    [parsed, lookup],
+  );
+  const definition = resolved?.value;
+  const unresolved = useMemo(
+    () => unresolvedOf(definition, file, status, lookup),
+    [definition, file, status, lookup],
+  );
+  // Only a missing file is a problem; a reference this page cannot read is not.
+  const missingReasons = (definition?.steps ?? []).flatMap((step, index) =>
+    unresolved.get(step.id)?.missing === true
+      ? [`steps[${index}].step: no workflow step "${step.step}"`]
+      : [],
+  );
   const problems = Result.isFailure(parsed)
     ? parsed.failure.reasons
     : definition === undefined
       ? []
-      : validateDefinition(definition).errors;
+      : [
+          ...missingReasons,
+          ...(status === "failed" ? ["the workflow step files could not be read"] : []),
+          ...validateDefinition(definition).errors,
+        ];
+  // A checkout's template would need its step file in the checkout too, which this page does not
+  // write: its steps are saved to the catalogue from the Workflow steps page instead.
+  const savesSteps = file.scope === "global" || file.scope === "workspace";
   // YAML that does not read has no graph to show: the source stays until it reads again.
   const showingSource = source || definition === undefined;
   return (
@@ -168,7 +305,40 @@ function TemplateEditor({
           definition={definition}
           library={library}
           onChange={(next) => onDraft(serializeWorkflowDefinition(next))}
-          onSaveStep={setSavingStep}
+          {...(savesSteps ? { onSaveStep: setSavingStep } : {})}
+          references
+          unresolvedReferences={unresolved}
+          onOpenStepFile={(id) => {
+            const found = lookup(id);
+            if (found !== undefined) setEditingStepFile(found);
+          }}
+        />
+      )}
+      {editingStepFile !== null && (
+        <StepFileDialog
+          file={editingStepFile.file}
+          onCancel={() => setEditingStepFile(null)}
+          onSave={async (text) => {
+            const { file: stepFile } = editingStepFile;
+            const parsed = parseWorkflowStepFile(text);
+            if (Result.isFailure(parsed)) return parsed.failure.reasons.join("; ");
+            try {
+              await apiClient.workflow.steps.writeFile({
+                scope: stepFile.scope === "workspace" ? "workspace" : "global",
+                ...(stepFile.scope === "workspace" && stepFile.workspace !== undefined
+                  ? { workspace: stepFile.workspace }
+                  : {}),
+                id: stepFile.id,
+                text,
+              });
+              setEditingStepFile(null);
+              setSavedStep(`saved workflow step ${stepFile.id}`);
+              reloadLibrary();
+              return null;
+            } catch (error) {
+              return error instanceof Error ? error.message : String(error);
+            }
+          }}
         />
       )}
       {savingStep !== null && definition !== undefined && (
@@ -181,6 +351,18 @@ function TemplateEditor({
           onConfirm={async (id, scope) => {
             const step = definition.steps.find((one) => one.id === savingStep);
             if (step === undefined) return `no step "${savingStep}"`;
+            // Every template that points to a step file reads it: saving over one is editing it
+            // (Edit step file), not saving a new step.
+            const existing =
+              lookup(id) ??
+              stepFiles.find(
+                (one) =>
+                  one.file.id === id &&
+                  one.file.scope === scope &&
+                  (scope === "global" || one.file.workspace === file.workspace),
+              );
+            if (existing !== undefined)
+              return `a workflow step "${id}" already exists (${existing.file.path}): pick another id, or change that file with Edit step file`;
             try {
               await apiClient.workflow.steps.writeFile({
                 scope,
@@ -190,6 +372,14 @@ function TemplateEditor({
                 id,
                 text: serializeWorkflowStepFile(step),
               });
+              // The copy becomes a reference to the file it was saved as; saving the template
+              // keeps it so, and Cancel leaves the template as it was.
+              onDraft(
+                serializeWorkflowDefinition({
+                  ...definition,
+                  steps: definition.steps.map((one) => (one.id === step.id ? { ...one, step: id } : one)),
+                }),
+              );
               setSavingStep(null);
               setSavedStep(
                 `saved workflow step ${keyOf(scope, scope === "workspace" ? file.workspace : undefined, id)}`,

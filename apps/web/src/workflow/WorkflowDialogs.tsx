@@ -1,8 +1,9 @@
 /** The dialogs a workflow's moves and saves need: finishing a step (which way, and a note for the
- * next one) and saving a change's workflow as a template. */
+ * next one), saving a change's workflow as a template, and editing the step file a template's
+ * step points to. */
 import { type JSX, useEffect, useRef, useState } from "react";
 
-import type { ChangeWorkflow } from "@corvi/contracts/change-workflow";
+import type { ChangeWorkflow, WorkflowFileDto } from "@corvi/contracts/change-workflow";
 import { edgesFrom } from "@corvi/change-workflow/validate";
 
 const useModal = (): React.RefObject<HTMLDialogElement | null> => {
@@ -164,6 +165,65 @@ export function SaveAsDialog({
           </button>
         </div>
       </form>
+    </dialog>
+  );
+}
+
+/** A referenced step file, edited where the template is: the change reaches every template that
+ * points to it. A shipped or checkout file is shown but not written here. `onSave` answers the
+ * reason it was refused, or null. */
+export function StepFileDialog({
+  file,
+  onCancel,
+  onSave,
+}: {
+  file: WorkflowFileDto;
+  onCancel: () => void;
+  onSave: (text: string) => Promise<string | null>;
+}): JSX.Element {
+  const ref = useModal();
+  const [text, setText] = useState(file.text);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const writable = file.scope === "global" || file.scope === "workspace";
+  return (
+    <dialog ref={ref} className="workflow-step-file-dialog" onCancel={onCancel} onClose={onCancel}>
+      <h3>Workflow step {file.id}</h3>
+      <p className="hint">
+        <code>{file.path}</code>
+        {writable
+          ? " — every template that points to this step reads it."
+          : " — this file is not edited here: open it from the Workflow steps page."}
+      </p>
+      <textarea
+        aria-label="workflow step file"
+        rows={20}
+        value={text}
+        readOnly={!writable}
+        onChange={(e) => setText(e.target.value)}
+      />
+      {problem && <p className="error">{problem}</p>}
+      <div className="dialog-actions">
+        <button type="button" onClick={onCancel} disabled={busy}>
+          {writable ? "Cancel" : "Close"}
+        </button>
+        {writable && (
+          <button
+            type="button"
+            className="primary"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              void onSave(text).then((failure) => {
+                setBusy(false);
+                setProblem(failure);
+              });
+            }}
+          >
+            Save step file
+          </button>
+        )}
+      </div>
     </dialog>
   );
 }

@@ -41,7 +41,8 @@ export const keyOf = (source: ScopedSource, origin: string | undefined, id: stri
 /** A parsed file, or the reasons it is not one. */
 export type ScopedParse<T> = { readonly value: T } | { readonly reasons: readonly string[] };
 
-const rank: Record<ScopedSource, number> = {
+/** How specific each scope is: the higher wins a collision. */
+export const SCOPE_RANK: Readonly<Record<ScopedSource, number>> = {
   repository: 3,
   workspace: 2,
   global: 1,
@@ -80,7 +81,9 @@ export const mergeScopedFiles = <F extends ScopedFileInput, T>(
       continue;
     }
     winners.add(
-      same.reduce((best, found) => (rank[found.file.source] > rank[best.file.source] ? found : best)),
+      same.reduce((best, found) =>
+        SCOPE_RANK[found.file.source] > SCOPE_RANK[best.file.source] ? found : best,
+      ),
     );
   }
 

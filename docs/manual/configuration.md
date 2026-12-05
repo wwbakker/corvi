@@ -189,6 +189,26 @@ YAML frontmatter (`label`, `kind: agent|user`, `halt`, `phase`, `enabled`) and t
 body. `phase` (Ideation, Implementation, Verification or Blocked; optional) is the phase the
 change moves to when the workflow arrives at the step.
 Placeholders such as `{plan}` and `{id}` in instructions are filled when the agent reads them.
+
+A template's step usually points to a workflow step file rather than copying it:
+`{ id: review, step: agent-review, position: { x: 0, y: 320 } }` is the step file `agent-review`,
+under the template's own id `review`. Such a step takes nothing else from the template — its
+label, kind, halt, phase and instructions are the file's, as the most specific scope has it — so
+editing the step file changes every template that points to it. A step written out in full
+(`label`, `kind`, `instructions`, … with no `step`) is the template's own. A template whose step
+file is missing is not offered to changes; attaching it by name, and its editor, say which file.
+
+On the graph editor a step that points to a file is tagged with that file and read-only, with
+**Edit step file** and **Make a copy** (which writes it out in full in this template). A step
+written out in full is tagged **copy**; **Save to catalogue…** on it writes the step file and makes
+the template point to it (a checkout's template saves its steps from the Workflow steps page).
+
+Attaching a template copies every step into the change's workflow, so editing the change's
+workflow, or a step file later, never changes the other. The copy remembers its step file, and
+saving the workflow as a template points to that file again while the step still matches it and
+the template's scope can see it; otherwise the step is written out in full. Saving one of a
+change's steps to the catalogue makes that file the one it remembers.
+
 Both live in the same scopes as actions, and the more specific wins on a collision:
 
 | Scope | Templates | Steps |

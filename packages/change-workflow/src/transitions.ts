@@ -212,7 +212,15 @@ const add = (workflow: ChangeWorkflow, after: string | undefined, context: Opera
   const lowest = workflow.steps.reduce((max, step) => Math.max(max, step.position.y), -140);
   const position =
     anchor === undefined ? { x: 0, y: lowest + 140 } : { x: anchor.position.x, y: anchor.position.y + 140 };
-  const step: WorkflowStep = { id, ...source.step, position };
+  // The copy remembers its step file, so saving the workflow as a template can point at it again.
+  const { enabled: _enabled, ...content } = source.step;
+  // A step file whose name is not a step id (`Code review.md`) cannot be named in the file.
+  const step: WorkflowStep = {
+    id,
+    ...(STEP_ID.test(source.id) ? { step: source.id } : {}),
+    ...content,
+    position,
+  };
   if (anchor === undefined) return checked({ ...workflow, steps: [...workflow.steps, step] });
   const out = edgesFrom(workflow, anchor.id);
   if (out.length > 1) {

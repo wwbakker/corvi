@@ -134,6 +134,14 @@ test.skipIf(!usable)(
       await dialog.locator("button", { hasText: "Save" }).click();
       await page.locator(".workflow-tool", { hasText: "Implement" }).nth(1).waitFor();
       expect(await page.locator(".workflow-page .notice").textContent()).toBe("saved as global:my-implement");
+      // The step remembers the file it was saved as, so a template saved later points to it.
+      await waitFor(
+        "the step to remember its step file",
+        async () =>
+          (await makeCorviClient({ baseUrl: url }).workflow.read(ChangeId.make(CHANGE))).workflow?.steps.find(
+            (step) => step.id === "implement",
+          )?.step === "my-implement",
+      );
 
       // The title row's step button hands the workflow to the agent first: the `workflow` action.
       await page.locator("button.workflow-step").click();
@@ -183,6 +191,82 @@ test.skipIf(!usable)(
       expect(await shipped.textContent()).toContain("in global");
       if (process.env.CORVI_WORKFLOW_SHOTS)
         await page.screenshot({ path: join(process.env.CORVI_WORKFLOW_SHOTS, "builtins.png") });
+    });
+  },
+  budget(60_000),
+);
+
+test.skipIf(!usable)(
+  "a template's step that points to a step file is read-only on the canvas until it is copied",
+  async () => {
+    await withPage(browser, async (page) => {
+      await page.goto(`${url}/workflow-templates`);
+      const global = page
+        .locator(".workflow-templates-page .widget")
+        .filter({ has: page.locator("h3", { hasText: /^Global/ }) });
+      const feature = global.locator(".file-row", { hasText: "Feature" });
+      await feature.locator("button", { hasText: "Edit" }).click();
+      await page.locator('.workflow-node[data-step="review"]').click();
+      const inspector = page.locator(".workflow-inspector");
+      await inspector.locator(".workflow-reference", { hasText: "agent-review" }).waitFor();
+      // Its content is the step file's: the shipped instructions, not editable here.
+      expect(await inspector.getByLabel("step instructions").isDisabled()).toBe(true);
+      expect(await inspector.getByLabel("step instructions").inputValue()).toContain("fresh eyes");
+      expect(await inspector.getByLabel("step id").isDisabled()).toBe(false);
+      if (process.env.CORVI_WORKFLOW_SHOTS)
+        await page.screenshot({ path: join(process.env.CORVI_WORKFLOW_SHOTS, "template-reference.png") });
+
+      // Edit step file opens the file itself, where the template reads it.
+      await inspector.locator("button", { hasText: "Edit step file" }).click();
+      const dialog = page.locator("dialog.workflow-step-file-dialog");
+      expect(await dialog.getByLabel("workflow step file").inputValue()).toContain("label: Agent review");
+      await dialog.locator("button", { hasText: "Cancel" }).click();
+
+      // A copy is the template's own: editable, and written out in full in the YAML.
+      await inspector.locator("button", { hasText: "Make a copy" }).click();
+      await waitFor(
+        "the copy to be editable",
+        async () => !(await inspector.getByLabel("step instructions").isDisabled()),
+      );
+      expect(await inspector.locator(".workflow-reference").count()).toBe(0);
+      await page.locator("header button", { hasText: "YAML" }).click();
+      const yaml = await page.locator(".action-editor").textContent();
+      expect(yaml).toContain("step: plan");
+      expect(yaml).not.toContain("step: agent-review");
+      expect(yaml).toContain("fresh eyes");
+
+      // The copy is marked as one; saved to the catalogue, it points to the file it became.
+      await page.locator("header button", { hasText: "Graph" }).click();
+      const review = page.locator('.workflow-node[data-step="review"]');
+      expect(await review.locator(".tag.copy").count()).toBe(1);
+      await review.click({ button: "right" });
+      await page.locator(".workflow-menu button", { hasText: "Save to catalogue…" }).click();
+      const saveAs = page.locator("dialog[open]");
+      // Its own id names a step file the template already reads: saving over it is refused.
+      await saveAs.locator("input").fill("agent-review");
+      await saveAs.locator("button", { hasText: "Save" }).click();
+      await saveAs.locator(".error", { hasText: 'a workflow step "agent-review" already exists' }).waitFor();
+      await saveAs.locator("input").fill("my-review");
+      await saveAs.locator("button", { hasText: "Save" }).click();
+      await review.locator(".tag", { hasText: "my-review" }).waitFor();
+      expect(await review.locator(".tag.copy").count()).toBe(0);
+      if (process.env.CORVI_WORKFLOW_SHOTS)
+        await page.screenshot({ path: join(process.env.CORVI_WORKFLOW_SHOTS, "template-saved-copy.png") });
+      await page.locator("header button", { hasText: "YAML" }).click();
+      const saved = await page.locator(".action-editor").textContent();
+      expect(saved).toContain("step: my-review");
+      expect(saved).not.toContain("fresh eyes");
+
+      // A toolbox step dropped into a template is a reference to its file, not a copy.
+      await page.locator("header button", { hasText: "Graph" }).click();
+      await page
+        .locator(".workflow-tool", { hasText: "Human review" })
+        .dragTo(page.locator(".react-flow__pane"), { targetPosition: { x: 420, y: 120 } });
+      await page
+        .locator('.workflow-node[data-step="human-review"] .tag', { hasText: "human-review" })
+        .waitFor();
+      await page.locator("header button", { hasText: "YAML" }).click();
+      expect(await page.locator(".action-editor").textContent()).toContain("step: human-review");
     });
   },
   budget(60_000),

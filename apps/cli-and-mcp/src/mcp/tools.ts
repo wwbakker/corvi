@@ -90,8 +90,10 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (changeId: string | undefined) 
       "Occasional configuration: the action, subagent and harness profile files (list, write, delete),",
       "the harness programs and profiles, and the configured workspaces. A profile file is Markdown with",
       "frontmatter; write takes its whole text as content. Also the reusable workflow templates (YAML)",
-      "and workflow steps (Markdown) every change's workflow is copied from — a change's own workflow is",
-      "under the workflow tool, not here.",
+      "and workflow steps (Markdown) every change's workflow is copied from. A template's step usually",
+      "points to a workflow step (`{ id: review, step: agent-review, position: … }`) and then takes",
+      "its label, kind, halt, phase and instructions from that file; a step without `step` is written",
+      "out in full. A change's own workflow is under the workflow tool, not here.",
     ].join(" "),
   feedback: () =>
     [

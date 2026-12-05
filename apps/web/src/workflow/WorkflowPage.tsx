@@ -18,6 +18,7 @@ import type {
 } from "@corvi/contracts/change-workflow";
 import { visitsOf } from "@corvi/change-workflow/transitions";
 import { validateDefinition } from "@corvi/change-workflow/validate";
+import { ClientError } from "@corvi/client";
 import { ChangeId } from "@corvi/contracts/changes";
 import { useChangeClient } from "../app-root/sources/sources.ts";
 import { WorkflowCanvas } from "./WorkflowCanvas.tsx";
@@ -285,15 +286,33 @@ export function WorkflowPage({
           initialId={savingAs.step ?? workflow.template ?? "my-workflow"}
           onCancel={() => setSavingAs(null)}
           onConfirm={async (id, scope) => {
+            const request = {
+              id,
+              scope,
+              ...(savingAs.step === undefined ? {} : { step: savingAs.step }),
+            };
             try {
-              const saved = await client.workflow.saveAs(ChangeId.make(changeId), {
-                id,
-                scope,
-                ...(savingAs.step === undefined ? {} : { step: savingAs.step }),
-              });
+              // A step file of that id is what every template pointing to it reads: replacing it
+              // is asked first.
+              const saved = await client.workflow
+                .saveAs(ChangeId.make(changeId), request)
+                .catch(async (error: unknown) => {
+                  if (!(error instanceof ClientError) || error.status !== 409 || savingAs.step === undefined)
+                    throw error;
+                  if (
+                    !window.confirm(
+                      `A workflow step "${id}" already exists. Overwrite it? Every template that points to it changes.`,
+                    )
+                  )
+                    return null;
+                  return client.workflow.saveAs(ChangeId.make(changeId), { ...request, overwrite: true });
+                });
+              if (saved === null) return `kept the workflow step "${id}" as it is: pick another id`;
               setSavingAs(null);
               setSavedAs(saved.key);
               setLibrary(saved.library);
+              // A saved step now remembers its step file: read the workflow the server wrote.
+              if (savingAs.step !== undefined) state.reload();
               return null;
             } catch (error) {
               return error instanceof Error ? error.message : String(error);

@@ -85,6 +85,10 @@ test("an agent follows the attached workflow through the CLI; the user finishes 
   expect(attached.out).toContain("> plan:");
   // Arriving at a step that names a phase moves the change there: the plan is Ideation.
   expect(await phase()).toBe("Ideation");
+  // The template points to its step files; the change's own file is the whole copy, with its origin.
+  const copied = await readFile(join(tmp, "changes", CHANGE_ID, "workflow.yaml"), "utf8");
+  expect(copied).toContain("  - id: review\n    step: agent-review\n    label: Agent review\n");
+  expect(copied).toContain("fresh eyes");
   expect((await cli("workflow", "attach", "feature")).err).toContain("already has a workflow");
   // The CLI attaches as the agent; attaching again is a conflict, not a bad request.
   expect((await client.workflow.read(changeId)).workflow?.history[0]?.by).toBe("agent");
@@ -207,12 +211,20 @@ test("save as a template, list it under setup, then detach only with force", asy
   // One step saves to the workflow steps catalogue, and the toolbox offers it at once.
   const savedStep = await cli("workflow", "save-as", "my-plan", "--scope", "global", "--step", "plan");
   expect(savedStep.out).toBe("saved global:my-plan");
+  // The saved step now remembers that file as where it came from.
+  expect((await client.workflow.read(changeId)).workflow?.steps.find((one) => one.id === "plan")?.step).toBe(
+    "my-plan",
+  );
   expect(
     (await client.workflow.library(changeId)).steps.find((one) => one.key === "global:my-plan"),
   ).toMatchObject({
     label: "Plan",
     kind: "agent",
   });
+  // Saving over a step file is refused: every template pointing to it would change.
+  expect(
+    (await cli("workflow", "save-as", "my-plan", "--scope", "global", "--step", "implement")).err,
+  ).toContain('a workflow step "my-plan" already exists there');
   expect((await cli("workflow", "save-as", "x", "--scope", "global", "--step", "nope")).err).toContain(
     'no step "nope"',
   );
@@ -221,6 +233,48 @@ test("save as a template, list it under setup, then detach only with force", asy
   const saved = await client.workflow.saveAs(changeId, { id: "mine", scope: "global" });
   expect(saved.key).toBe("global:mine");
   expect(saved.library.templates.some((one) => one.key === "global:mine")).toBe(true);
+});
+
+test("save as a template points to the step files a step still matches, and copies an edited one", async () => {
+  const read = await client.workflow.read(changeId);
+  // The copy remembers its step files: the plan the one it was saved to the catalogue as above.
+  expect(read.text).toContain("step: my-plan");
+  const edited = read.text.replace("Make the change the plan", "Make the edited change the plan");
+  expect(edited).not.toBe(read.text);
+  await client.workflow.write(changeId, edited, read.revision);
+  await client.workflow.saveAs(changeId, { id: "mixed", scope: "global" });
+  const template = (await client.workflow.templates.files()).files.find(
+    (one) => one.scope === "global" && one.id === "mixed",
+  );
+  expect(template?.problems).toBeUndefined();
+  expect(template?.text).toContain("    step: my-plan\n");
+  expect(template?.text).toContain("    step: agent-review\n");
+  expect(template?.text).not.toContain("step: implement");
+  expect(template?.text).toContain("Make the edited change the plan");
+  // The plan's instructions are its step file's, not written into the template.
+  expect(template?.text).not.toContain("Work out how to make the change");
+  await client.workflow.templates.deleteFile({ scope: "global", id: "mixed" });
+
+  // A step saved to the workspace's catalogue is visible to a template of that workspace, not to
+  // a global one: there it is a copy, so the global template does not need a file it cannot see.
+  expect(
+    (await cli("workflow", "save-as", "ws-review", "--scope", "workspace", "--step", "review")).out,
+  ).toBe("saved workspace:default:ws-review");
+  await client.workflow.saveAs(changeId, { id: "in-workspace", scope: "workspace" });
+  await client.workflow.saveAs(changeId, { id: "everywhere", scope: "global" });
+  const files = (await client.workflow.templates.files()).files;
+  const inWorkspace = files.find((one) => one.scope === "workspace" && one.id === "in-workspace");
+  const everywhere = files.find((one) => one.scope === "global" && one.id === "everywhere");
+  expect(inWorkspace?.text).toContain("    step: ws-review\n");
+  expect(everywhere?.text).not.toContain("ws-review");
+  expect(everywhere?.text).toContain("fresh eyes");
+  await client.workflow.templates.deleteFile({
+    scope: "workspace",
+    workspace: "default",
+    id: "in-workspace",
+  });
+  await client.workflow.templates.deleteFile({ scope: "global", id: "everywhere" });
+  await client.workflow.steps.deleteFile({ scope: "workspace", workspace: "default", id: "ws-review" });
 });
 
 test("a workflow step turned off leaves the library and cannot be added, until it is turned on", async () => {
@@ -269,6 +323,25 @@ test("a change created with a workflow starts on it; an unknown template is repo
     error: 'no workflow template "nope": feature, mine',
   });
   expect((await client.workflow.read(ChangeId.make("WF-NONE"))).workflow).toBeNull();
+
+  // A template that points to a step file nobody has is written (its structure is fine), not
+  // offered, and attaching it by name says why.
+  await client.workflow.templates.writeFile({
+    scope: "global",
+    id: "dangling",
+    text: "label: Dangling\nsteps: [{ id: a, step: gone }]\n",
+  });
+  const dangling = await fetch(`${baseUrl}/api/changes`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id: "WF-DANGLING", state: "Ideation", workflow: "dangling" }),
+  });
+  expect(((await dangling.json()) as { provision: unknown[] }).provision).toContainEqual({
+    integration: "workflow",
+    ok: false,
+    error: 'workflow template "dangling" cannot be used: steps[0].step: no workflow step "gone"',
+  });
+  await client.workflow.templates.deleteFile({ scope: "global", id: "dangling" });
 });
 
 test("turned off, the workflow keeps its place, drops its badge, and tells the agent not to follow it", async () => {

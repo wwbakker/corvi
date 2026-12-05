@@ -414,6 +414,10 @@ export const workflowSaveAs = operation({
     repository: Schema.optionalKey(Schema.String).annotate({
       description: "the change repository's name, with scope repository",
     }),
+    overwrite: Schema.optionalKey(Schema.Boolean).annotate({
+      description:
+        "with step: replace an existing workflow step file of that id — every template that points to it changes",
+    }),
   }),
   cli: { positionals: ["id"] },
   check: (params, name) =>
@@ -486,7 +490,8 @@ export const [workflowTemplatesWrite, workflowTemplatesDelete] = profileFileOper
   tool: "setup",
   prefix: "workflow-templates",
   path: ["setup", "workflow-templates"],
-  contentDescription: "the whole workflow template, as YAML",
+  contentDescription:
+    "the whole workflow template, as YAML: label, start, steps, edges; a step is either { id, step: <workflow step id>, position } (a reference to that step file) or written out in full (id, label, kind, halt, phase, instructions, position)",
   extension: ".yaml",
   api: ({ client }) => client.workflow.templates,
 });

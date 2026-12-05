@@ -73,6 +73,10 @@ const isTextEntry = (target: EventTarget): boolean =>
 
 type StepData = {
   readonly step: WorkflowStep;
+  /** The workflow step file this template step points to. */
+  readonly reference: string | undefined;
+  /** A template step written out in full: the template's own copy. */
+  readonly copy: boolean;
   readonly start: boolean;
   readonly current: boolean;
   readonly status: WorkflowStatus | undefined;
@@ -83,7 +87,7 @@ type EndNode = Node<Record<string, never>, "end">;
 type CanvasNode = StepNode | EndNode;
 
 function StepNodeView({ data, selected }: NodeProps<StepNode>): JSX.Element {
-  const { step, start, current, status, visits } = data;
+  const { step, reference, copy, start, current, status, visits } = data;
   const classes = [
     "workflow-node",
     step.kind,
@@ -109,6 +113,19 @@ function StepNodeView({ data, selected }: NodeProps<StepNode>): JSX.Element {
       <div className="meta">
         <span className="id">{step.id}</span>
         {start && <span className="tag">start</span>}
+        {reference !== undefined && (
+          <span className="tag" title={`the workflow step "${reference}": its file says what this step does`}>
+            ↗ {reference}
+          </span>
+        )}
+        {copy && (
+          <span
+            className="tag copy"
+            title="written out in this template: Save to catalogue… makes it a workflow step this template points to"
+          >
+            copy
+          </span>
+        )}
         {visits > 0 && (
           <span className="tag done" title={`finished ${visits}×`}>
             ✓{visits > 1 ? ` ×${visits}` : ""}
@@ -193,6 +210,10 @@ type Menu =
 /** A connection waiting for the outcome names it needs. */
 type PendingConnection = { from: string; to: string | undefined; existing: boolean };
 
+/** A template step's reference this page cannot fill in, and why; `missing` when the file is
+ * not there at all (a problem), not merely unread. */
+export type UnresolvedReference = { readonly message: string; readonly missing: boolean };
+
 export type WorkflowCanvasProps = {
   readonly definition: WorkflowDefinition;
   readonly library: readonly WorkflowStepTemplateDto[];
@@ -209,6 +230,15 @@ export type WorkflowCanvasProps = {
   readonly onJump?: (step: string) => void;
   /** Save a step to the workflow steps catalogue; without it the menu does not offer it. */
   readonly onSaveStep?: (step: string) => void;
+  /** A workflow template: a step with `step` points to that workflow step file, so its fields are
+   * the file's and read-only here, and a dropped toolbox step is added as such a reference. */
+  readonly references?: boolean;
+  /** Open a referenced workflow step file, to edit it there. */
+  readonly onOpenStepFile?: (id: string) => void;
+  /** The template steps whose reference has no content here, by id, with why: the step file is
+   * missing, or not read (yet, or on this page). They are neither copied nor saved to the
+   * catalogue, which would make an empty step of a placeholder. */
+  readonly unresolvedReferences?: ReadonlyMap<string, UnresolvedReference>;
   /** Under the inspector: a change's history. */
   readonly aside?: ReactNode;
 };
@@ -232,6 +262,9 @@ function CanvasInner({
   onHalt,
   onJump,
   onSaveStep,
+  references = false,
+  onOpenStepFile,
+  unresolvedReferences,
   aside,
 }: WorkflowCanvasProps): JSX.Element {
   const flow = useReactFlow<CanvasNode, Edge>();
@@ -248,6 +281,8 @@ function CanvasInner({
       selected: selection?.kind === "step" && selection.id === step.id,
       data: {
         step,
+        reference: references ? step.step : undefined,
+        copy: references && step.step === undefined,
         start: step.id === definition.start,
         current: step.id === current,
         status,
@@ -263,7 +298,7 @@ function CanvasInner({
           { id: END_NODE, type: "end", position: endPosition(definition), data: {}, draggable: false },
         ]
       : steps;
-  }, [definition, current, status, visits, readOnly, selection]);
+  }, [definition, current, status, visits, readOnly, selection, references]);
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(built);
   useEffect(() => setNodes(built), [built, setNodes]);
 
@@ -306,6 +341,7 @@ function CanvasInner({
   }, [menu]);
 
   const stepById = (id: string): WorkflowStep | undefined => definition.steps.find((step) => step.id === id);
+  const isReference = (step: WorkflowStep): boolean => references && step.step !== undefined;
   // The start can't be removed (the workflow would have nowhere to begin), nor the step a
   // change's workflow is at (the pointer would point at nothing).
   const removable = (id: string): boolean => id !== definition.start && id !== current;
@@ -343,7 +379,7 @@ function CanvasInner({
 
   const toggleHalt = (id: string): void => {
     const step = stepById(id);
-    if (step === undefined) return;
+    if (step === undefined || isReference(step)) return;
     if (onHalt) onHalt(id, !step.halt);
     else onChange(withStep(definition, id, (one) => ({ ...one, halt: !one.halt })));
   };
@@ -368,7 +404,13 @@ function CanvasInner({
   };
 
   const add = (template: WorkflowStepTemplateDto, position: { x: number; y: number }): void => {
-    const added = addStep(definition, template, position);
+    // A template points to the step file; a change's workflow copies it and remembers where from.
+    // A step file whose name is not a step id cannot be pointed to: that drop is a plain copy.
+    const added = addStep(
+      definition,
+      STEP_ID.test(template.id) ? { ...template, step: template.id } : template,
+      position,
+    );
     onChange(added.definition);
     setSelection({ kind: "step", id: added.id });
   };
@@ -493,6 +535,7 @@ function CanvasInner({
               <StepMenu
                 step={stepById(menu.id)}
                 readOnly={readOnly}
+                reference={references}
                 isStart={menu.id === definition.start}
                 isCurrent={menu.id === current}
                 removable={removable(menu.id)}
@@ -501,7 +544,11 @@ function CanvasInner({
                 onJump={onJump && menu.id !== current ? () => onJump(menu.id) : undefined}
                 onStart={() => onChange({ ...definition, start: menu.id })}
                 onDuplicate={() => onChange(duplicateStep(definition, menu.id))}
-                onSave={onSaveStep ? () => onSaveStep(menu.id) : undefined}
+                onSave={
+                  onSaveStep && unresolvedReferences?.has(menu.id) !== true
+                    ? () => onSaveStep(menu.id)
+                    : undefined
+                }
                 onEnd={() => startConnection(menu.id, undefined)}
                 onDelete={() => {
                   setMenu(null);
@@ -531,6 +578,11 @@ function CanvasInner({
             step={selectedStep}
             definition={definition}
             readOnly={readOnly}
+            reference={isReference(selectedStep) ? selectedStep.step : undefined}
+            copy={references && selectedStep.step === undefined}
+            unresolved={unresolvedReferences?.get(selectedStep.id)}
+            canSave={onSaveStep !== undefined}
+            onOpenStepFile={onOpenStepFile}
             labelOf={labelOf}
             onHalt={() => toggleHalt(selectedStep.id)}
             onChange={(next) => {
@@ -544,7 +596,7 @@ function CanvasInner({
             {...(removable(selectedStep.id) ? {} : { unremovable: unremovable(selectedStep.id) })}
           />
         ) : selectedTool !== undefined ? (
-          <ToolPreview tool={selectedTool} readOnly={readOnly} />
+          <ToolPreview tool={selectedTool} readOnly={readOnly} references={references} />
         ) : selectedEdge !== undefined ? (
           <section>
             <div className="workflow-inspector-title">
@@ -636,6 +688,7 @@ function CanvasInner({
 function StepMenu({
   step,
   readOnly,
+  reference,
   isStart,
   isCurrent,
   removable,
@@ -650,6 +703,8 @@ function StepMenu({
 }: {
   step: WorkflowStep | undefined;
   readOnly: boolean;
+  /** A template, where a step with `step` takes its halt from the step file. */
+  reference: boolean;
   isStart: boolean;
   isCurrent: boolean;
   removable: boolean;
@@ -685,7 +740,9 @@ function StepMenu({
   return (
     <>
       {onJump && item("Jump here", onJump, { title: "move the workflow to this step, ignoring halts" })}
-      {!readOnly && item(step.halt ? "Don't halt before this step" : "Halt before this step", onHalt)}
+      {!readOnly &&
+        !(reference && step.step !== undefined) &&
+        item(step.halt ? "Don't halt before this step" : "Halt before this step", onHalt)}
       {!readOnly && !isStart && item("Make this the start", onStart)}
       {!readOnly && item("Connect to End", onEnd)}
       {!readOnly && item("Duplicate", onDuplicate)}
@@ -713,6 +770,11 @@ function StepInspector({
   step,
   definition,
   readOnly,
+  reference,
+  copy,
+  unresolved,
+  canSave,
+  onOpenStepFile,
   labelOf,
   onHalt,
   onChange,
@@ -724,6 +786,15 @@ function StepInspector({
   step: WorkflowStep;
   definition: WorkflowDefinition;
   readOnly: boolean;
+  /** The workflow step file this template step points to: its fields are read-only here. */
+  reference: string | undefined;
+  /** A template step written out in full: the template's own copy. */
+  copy: boolean;
+  /** Why a reference has no content here, when it has none. */
+  unresolved: UnresolvedReference | undefined;
+  /** Whether "Save to catalogue…" is offered here. */
+  canSave: boolean;
+  onOpenStepFile: ((id: string) => void) | undefined;
   labelOf: (id: string | undefined) => string;
   onHalt: () => void;
   onChange: (next: WorkflowDefinition) => void;
@@ -738,6 +809,8 @@ function StepInspector({
   const edit = (change: (step: WorkflowStep) => WorkflowStep): void =>
     onChange(withStep(definition, step.id, change));
   const ways = edgesFrom(definition, step.id);
+  // A referenced step's fields are its step file's; only its id and its ways out are the template's.
+  const fixed = readOnly || reference !== undefined;
   return (
     <section>
       <div className="workflow-inspector-title">
@@ -755,12 +828,49 @@ function StepInspector({
           </button>
         )}
       </div>
+      {reference !== undefined && (
+        <div className="workflow-reference">
+          {unresolved !== undefined ? (
+            <p className={unresolved.missing ? "error" : "hint"}>{unresolved.message}</p>
+          ) : (
+            <p className="hint">
+              From the workflow step <code>{reference}</code>: what it does is that file's, and editing the
+              file changes every template that points to it.
+            </p>
+          )}
+          {unresolved === undefined && (
+            <div className="actions">
+              {onOpenStepFile && (
+                <button type="button" onClick={() => onOpenStepFile(reference)}>
+                  Edit step file
+                </button>
+              )}
+              {!readOnly && (
+                <button
+                  type="button"
+                  title="keep a copy of the step in this template, to edit here without touching the file"
+                  onClick={() => edit(({ step: _reference, ...one }) => one)}
+                >
+                  Make a copy
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {copy && (
+        <p className="hint workflow-copy">
+          A copy kept in this template.
+          {canSave &&
+            " Save to catalogue… (right-click the step) makes it a workflow step this template points to."}
+        </p>
+      )}
       <label>
         Name
         <CommitField
           label="step name"
           value={step.label}
-          disabled={readOnly}
+          disabled={fixed}
           onCommit={(label) => edit((one) => ({ ...one, label }))}
         />
       </label>
@@ -785,7 +895,7 @@ function StepInspector({
         Who finishes it
         <select
           value={step.kind}
-          disabled={readOnly}
+          disabled={fixed}
           onChange={(e) => edit((one) => ({ ...one, kind: e.target.value === "user" ? "user" : "agent" }))}
         >
           <option value="agent">the agent or the user</option>
@@ -793,12 +903,12 @@ function StepInspector({
         </select>
       </label>
       <label className="check">
-        <input type="checkbox" checked={step.halt} disabled={readOnly} onChange={onHalt} />
+        <input type="checkbox" checked={step.halt} disabled={fixed} onChange={onHalt} />
         Halt before this step: wait for the user to say continue
       </label>
       <PhaseSelect
         value={step.phase}
-        disabled={readOnly}
+        disabled={fixed}
         onChange={(phase) =>
           edit(({ phase: _old, ...one }) => (phase === undefined ? one : { ...one, phase }))
         }
@@ -809,7 +919,7 @@ function StepInspector({
           label="step instructions"
           multiline
           value={step.instructions}
-          disabled={readOnly}
+          disabled={fixed}
           placeholder="What to do in this step, and when it is done. Placeholders like {plan} and {id} are filled in."
           onCommit={(instructions) => edit((one) => ({ ...one, instructions }))}
         />
@@ -876,14 +986,26 @@ function PhaseSelect({
 }
 
 /** A toolbox entry, read before it is used: what dragging it onto the canvas would add. */
-function ToolPreview({ tool, readOnly }: { tool: WorkflowStepTemplateDto; readOnly: boolean }): JSX.Element {
+function ToolPreview({
+  tool,
+  readOnly,
+  references,
+}: {
+  tool: WorkflowStepTemplateDto;
+  readOnly: boolean;
+  references: boolean;
+}): JSX.Element {
   return (
     <section className="workflow-tool-preview">
       <h4>{tool.label}</h4>
       <p className="hint">
         {tool.key}
         {tool.sourceLabel ? ` (${tool.sourceLabel})` : ""}
-        {readOnly ? "" : " — drag it onto the canvas to add a copy, then edit the copy."}
+        {readOnly
+          ? ""
+          : references
+            ? " — drag it onto the canvas to add it: the template points to this step file."
+            : " — drag it onto the canvas to add a copy, then edit the copy."}
       </p>
       <label>
         Who finishes it

@@ -167,7 +167,8 @@ export const changeWorkflowRoutes = guard({
       withChange(req.params.id, (change) =>
         Effect.gen(function* () {
           const body = yield* bodyAs(req, WorkflowSaveAsRequestSchema);
-          return json(yield* saveAsTemplate(change, body));
+          // Saving a step to the catalogue also writes the change's workflow (the step's origin).
+          return yield* announced(saveAsTemplate(change, body));
         }),
       ),
   },

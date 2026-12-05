@@ -247,7 +247,9 @@ An agent reads the workflow through the `workflow` tool or `corvi workflow`: `sh
 overview and the workflow's own instructions, `step` for the current step's instructions (with
 the note it arrived with), and `done [outcome] --note …` when it is finished. `corvi change show`
 says which workflow a change has. The save button saves a change's graph as a workflow template
-(`corvi workflow save-as`; with `--step <id>`, one step as a workflow step); the bin detaches it,
+(`corvi workflow save-as`; with `--step <id>`, one step as a workflow step, which the step then
+remembers as its origin) — a step still matching the step file it came from is saved as a pointer
+to that file ([configuration](configuration.md#workflow-templates-and-workflow-steps)); the bin detaches it,
 removing the workflow and its history (`corvi workflow detach --force`).
 
 Corvi ships these as files it copies into your global folders once (see
