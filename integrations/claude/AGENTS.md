@@ -19,7 +19,7 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
   for the session's title (and for the answer when the input has none). In a subagent's pane
   (`CORVI_SUBAGENT_ID`), a `Stop` with nothing in the background or a `StopFailure` is a settled
   turn (`settledTurn`): the hook relays it with `corvi subagent turn` and waits for it, up to 15
-  seconds, inside the hook's 30-second timeout (`test/server/claudePlugin.test.ts` pins the two).
+  seconds, inside the hook's 30-second timeout (`test/claudePlugin.test.ts` pins the two).
   The idempotency key is the event, the session and the transcript's last entry: a `StopFailure`
   writes no entry, and without the event its key would repeat the `Stop` before it, and be
   dropped as a replay. Claude Code runs no hook on an Esc interrupt, so such a turn never settles:
@@ -55,7 +55,7 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
 ## Invariants
 
 - The Claude process is the hook's nearest non-shell ancestor. Verified against `claude` 2.1.333
-  (it runs a hook through a shell that replaces itself); `test/server/claudeHook.test.ts` runs hooks
+  (it runs a hook through a shell that replaces itself); `test/claudeHook.test.ts` runs hooks
   through a wrapper shell that stays alive, so a change in that shape is caught.
 - Blocked on a prompt reads `waiting` (nothing is happening, so a power-off may proceed); anything
   that shows the turn going on reads `working`. A false `working` (an Esc interrupt) is accepted; a
@@ -93,7 +93,7 @@ enums, namespaces or parameter properties, and `.ts` import extensions.
 
 ## Verification
 
-`bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test` (`test/server/claudeHook.test.ts`
+`bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test` (`test/claudeHook.test.ts`
 runs the real hook and reporter under a stand-in Claude — order, title, an approved prompt, hooks
-at once, a subagent's relayed turns; `test/server/claudePlugin.test.ts` pins the
+at once, a subagent's relayed turns; `test/claudePlugin.test.ts` pins the
 plugin's files to the events the reporter knows, and its MCP server to `corvi mcp`).

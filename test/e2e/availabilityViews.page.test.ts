@@ -15,7 +15,7 @@ import {
   reservePort,
   withPage,
 } from "../helpers.ts";
-import { startFakeRemote, type FakeRemote } from "../fakeRemote.ts";
+import { startFakeRemote, type FakeRemote } from "../../apps/server/test/fakeRemote.ts";
 
 /**
  * A remote change opened by direct link while its server is down, then recovered in place:

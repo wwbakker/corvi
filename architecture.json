@@ -144,7 +144,7 @@
     },
     "@corvi/test-support": {
       "dependsOn": [],
-      "external": ["node:fs/promises", "node:os", "node:path", "playwright"]
+      "external": ["node:fs", "node:fs/promises", "node:os", "node:path", "playwright"]
     }
   }
 }

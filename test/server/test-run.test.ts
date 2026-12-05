@@ -353,17 +353,26 @@ test("every workspace is discovered; a workspace's test files are under its src/
   }
 });
 
-test("a runtime edge selects like an import: reaching a workspace by path depends on it", () => {
+test("a runtime edge does not select: a workspace's tests reach only what they import", () => {
+  // The server serves the web bundle and the desktop app starts the server, but neither's own
+  // tests do: a test that reaches another workspace by path belongs in the integration workspace,
+  // which imports everything. So a web change selects web and what imports it, nothing more.
   const workspaces: readonly Workspace[] = [
     { name: "@x/web", dir: "apps/web", imports: [], runtime: {} },
     { name: "@x/server", dir: "apps/server", imports: [], runtime: { "@x/web": "serves its bundle" } },
-    { name: "@x/desktop", dir: "apps/desktop", imports: [], runtime: { "@x/server": "starts it" } },
+    { name: "@x/desktop", dir: "apps/desktop", imports: ["@x/web"], runtime: { "@x/server": "starts it" } },
+    {
+      name: "@x/integration-tests",
+      dir: "tests/integration",
+      imports: ["@x/desktop", "@x/server", "@x/web"],
+      runtime: {},
+    },
   ];
   const affected = affectedBy(["apps/web/src/app.tsx"], workspaces);
   expect(affected.kind === "workspaces" && Object.fromEntries(affected.reasons)).toEqual({
     "@x/web": "changed (apps/web/src/app.tsx)",
-    "@x/server": "reaches @x/web: serves its bundle",
-    "@x/desktop": "reaches @x/server: starts it",
+    "@x/desktop": "imports @x/web",
+    "@x/integration-tests": "imports @x/web",
   });
 });
 

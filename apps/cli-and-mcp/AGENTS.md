@@ -63,5 +63,5 @@ puts `bin/corvi` on `PATH` (apps/server).
 ## Verification
 
 `bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test`
-(`test/server/cli.test.ts`, `cliContract.test.ts`, `operations.test.ts`, and `mcp.test.ts`, which
+(`test/server/cli.test.ts`, `cliContract.test.ts`, `mcp.test.ts`, and `apps/cli-and-mcp/test/operations.test.ts`, which
 drives the real `corvi mcp` process over stdio against an isolated server).

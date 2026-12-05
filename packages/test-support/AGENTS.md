@@ -2,12 +2,23 @@
 
 ## Owns
 
-The test temp base (short on macOS, `tmpdir()` elsewhere), the run token, and `testTempDir`.
-Test-only: no product code imports it.
+The fixtures any workspace's tests share: the test temp base (short on macOS, `tmpdir()`
+elsewhere), the run token and its pid-file, token-named temp dirs, condition waits and deadlines,
+and the browser a page test drives. Test-only: no product code imports it. Nothing here has
+import-time side effects, so the screenshot scripts can import it without looking like a test run.
+
+## Does not own
+
+A workspace's own fixtures (the server's are `apps/server/test/helpers.ts`), and the cleaner
+(`scripts/clean-test.ts`), which reads the token and pid-file back.
 
 ## Public entrypoints
 
-- `@corvi/test-support/temp`: `testTempBase`, `testTempBaseFor`, `runToken`, `testTempDir`
+- `@corvi/test-support/temp`: `testTempBase`, `testTempBaseFor`, `testRun`, `testTempDir`,
+  `isRunToken`, `RUN_TOKEN_PATTERN`, `runPidPath`, `claimRunPidFile`, `pidAlive`
+- `@corvi/test-support/wait`: `budget`, `until`, `waitFor`
+- `@corvi/test-support/browser`: `browserAvailable`, `launchBrowser`, `headlessFor`, `watchPage`,
+  `capturePageFailure`, `closePages`, `VIEWPORT`, `withPage`, `settleLayout`
 
 ## Verification
 

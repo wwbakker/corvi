@@ -18,7 +18,8 @@
  *
  * `--affected` (also with `--list`) keeps the mode's files that the changes need: everything that
  * differs from the merge base with `<ref>` (default `origin/main`), committed or not. A changed
- * file selects its workspace and every workspace that depends on it; a test file runs when its own
+ * file selects its workspace and every workspace that imports it, directly or not (runtime edges
+ * are not followed: scripts/graph.ts says why); a test file runs when its own
  * workspace is selected, and the application's tests (`test/`, outside every workspace) whenever
  * any workspace is. A changed file outside every workspace — the lockfile, `scripts/`, the shared
  * test fixtures, CI — selects everything; prose (`docs/`, root `*.md`) selects nothing. What was
@@ -41,8 +42,7 @@
  */
 import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { claimRunPidFile } from "./clean-test.ts";
-import { testTempBase } from "@corvi/test-support/temp";
+import { claimRunPidFile, testTempBase } from "@corvi/test-support/temp";
 import { affectedBy, discoverWorkspaces, workspaceOf, type Affected, type Workspace } from "./graph.ts";
 
 export type Mode = "all" | "unit" | "e2e" | "e2e-terminal" | "e2e-rest";

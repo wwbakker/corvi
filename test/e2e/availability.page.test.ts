@@ -18,7 +18,7 @@ import {
   reservePort,
   withPage,
 } from "../helpers.ts";
-import { startFakeRemote, type FakeRemote } from "../fakeRemote.ts";
+import { startFakeRemote, type FakeRemote } from "../../apps/server/test/fakeRemote.ts";
 
 /**
  * The page with a configured remote that is down, beside a local shell:

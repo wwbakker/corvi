@@ -14,7 +14,7 @@ import {
   testTempDir,
   until,
 } from "../../helpers.ts";
-import { startFakeRemote } from "../../fakeRemote.ts";
+import { startFakeRemote } from "../../../apps/server/test/fakeRemote.ts";
 
 /**
  * A file dropped into a remote workspace's terminal: the page uploads it through the local

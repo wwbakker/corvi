@@ -923,7 +923,7 @@ encodes the view; the client exposes a named method that returns the same decode
 import the schema from `@corvi/contracts/api` (shown below); there is no caller-selected response
 generic. This read is wired first: the app serves it (`src/change/repositories-route.ts`) from the
 change store, which materializes its repository links — the association surface, not the
-record-format migration — on write; `test/server/repositoriesEndpoint.test.ts` drives the route and the
+record-format migration — on write; `apps/server/test/repositoriesEndpoint.test.ts` drives the route and the
 client against each other, and the change page's `CheckoutsCard` consumes the typed client in
 the browser (`test/e2e/pages.test.ts`).
 

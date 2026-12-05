@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testRoots } from "../../scripts/clean-test.ts";
+import { discoverTestFiles } from "../../scripts/test-run.ts";
 import { testTempBase, testTempBaseFor } from "@corvi/test-support/temp";
 
 /**
@@ -23,23 +24,14 @@ const hostSocket = (directory: string): string => join(directory, "state", "corv
 /** What macOS's `$TMPDIR` looks like: a per-user path under `/var/folders`, long. */
 const darwinTemp = "/var/folders/xx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/T";
 
-test("the base is short on macOS and the given temp elsewhere", () => {
-  expect(testTempBaseFor("darwin", darwinTemp)).toBe("/tmp");
-  expect(testTempBaseFor("linux", "/var/tmp")).toBe("/var/tmp");
-  expect(testTempBaseFor("linux", "/tmp")).toBe("/tmp");
-  // The live value, by property rather than by restating the function.
-  expect(testTempBase()).toBe(process.platform === "darwin" ? "/tmp" : tmpdir());
-});
-
 /** Every label a test passes to `testTempDir(label)`, read from the test files themselves so the
  * worst case is measured rather than claimed. The example above is deliberately not a literal
  * call: the scan would read this comment as a label. */
 const shippedLabels = (): string[] => {
   const labels: string[] = [];
-  // Every test file under test/, whichever group directory it sits in.
-  const root = join(import.meta.dir, "..");
-  for (const file of readdirSync(root, { recursive: true, encoding: "utf8" })) {
-    if (!file.endsWith(".ts")) continue;
+  // Every test file in the repository, whichever workspace it sits in: the runner's own discovery.
+  const root = join(import.meta.dir, "..", "..");
+  for (const file of discoverTestFiles(root)) {
     const source = readFileSync(join(root, file), "utf8");
     for (const match of source.matchAll(/testTempDir\("([^"]+)"\)/g)) labels.push(match[1]!);
   }

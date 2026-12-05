@@ -14,7 +14,7 @@ import {
   startTestServer,
   reservePort,
 } from "../helpers.ts";
-import { startFakeRemote, type FakeRemote } from "../fakeRemote.ts";
+import { startFakeRemote, type FakeRemote } from "../../apps/server/test/fakeRemote.ts";
 
 /**
  * Two availability-view races:

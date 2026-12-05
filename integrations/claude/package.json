@@ -6,5 +6,9 @@
   "exports": {
     "./agent-state": "./src/agent-state.ts",
     "./node/state": "./src/node/state.ts"
+  },
+  "devDependencies": {
+    "@corvi/agents": "workspace:*",
+    "@corvi/test-support": "workspace:*"
   }
 }

@@ -77,6 +77,6 @@ parameter properties, and `.ts` import extensions.
 ## Verification
 
 `bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test`
-(`test/server/antigravityHook.test.ts` runs the real hook and reporter under a stand-in agy;
-`test/server/antigravityPlugin.test.ts` pins the plugin's files to the events the reporter knows,
+(`test/antigravityHook.test.ts` runs the real hook and reporter under a stand-in agy;
+`test/antigravityPlugin.test.ts` pins the plugin's files to the events the reporter knows,
 its MCP server to `corvi mcp`, and runs `agy plugin validate --strict` when `agy` is installed).

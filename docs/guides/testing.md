@@ -39,10 +39,14 @@ same files. The terminal group is a directory convention, not a semantic one: th
 under `test/e2e/terminal/` and `packages/ui-terminal/test/`, which run a terminal host. Browser
 files that merely drive terminal UI (pages, the subagent change page) stay in the rest group.
 
-Where a test lives: a package's or integration's own unit tests sit in its `test/` directory
-(`packages/*/test`, `integrations/*/test`); the application's non-browser tests in `test/server/`;
-the browser end-to-end files in `test/e2e/`, the terminal group in `test/e2e/terminal/`. The shared
-fixtures (`test/helpers.ts`, `test/fakeRemote.ts`, `test/fixtures/`) stay at the top of `test/`.
+Where a test lives: with the workspace it tests, in that workspace's `test/` directory
+(`apps/*/test`, `packages/*/test`, `integrations/*/test`) — the server's in `apps/server/test/`,
+with its fixtures (`helpers.ts`, `fakeRemote.ts`, `fixtures/`) beside them. A test that checks a
+UI package's code belongs to that package even when the server's behaviour is what it mirrors:
+the server's test pins what the server answers, the UI's what the page makes of it. What still
+sits at the top in `test/` needs more than one workspace's imports: the tests of `scripts/`, the
+CLI and MCP tests that start the real server, the browser end-to-end files in `test/e2e/` (the
+terminal group in `test/e2e/terminal/`), and their fixtures (`test/helpers.ts`).
 A UI package (`packages/ui-*`) tests its components in the browser on a test page of its own,
 without the Corvi server: `packages/ui-terminal/test/page/` bundles the pane with `Bun.build` and
 serves it from a small Node server that drives the real terminal host and socket bridge;
@@ -80,9 +84,13 @@ mechanical, not a guess about what a change might touch:
 - The changes are every file that differs from the merge base with `origin/main` (or
   `--affected=<ref>`): committed, staged, unstaged, deleted and untracked.
 - A changed file selects its workspace (`apps/*`, `packages/*`, `integrations/*`) and every
-  workspace that depends on it, directly or not: by import (the workspaces' `package.json`
-  dependencies) or at runtime (a workspace reaching another by path, declared in
-  `architecture.json`). Both kinds are checked by `bun run boundaries`; `bun run graph` draws them
+  workspace that imports it, directly or not (the workspaces' `package.json` dependencies,
+  devDependencies included). Runtime edges (a workspace reaching another by path, declared in
+  `architecture.json`) do not select: they say what the running application reaches, and the
+  server serving the web bundle does not make every server test depend on the UI. A test that
+  really reaches another workspace by path — starts its process, serves its build, runs its bin —
+  belongs with the application's tests, which run on any change. `bun run boundaries` checks both
+  kinds of edge, a test's path references included; `bun run graph` draws them
   ([the actual graph](architecture.md#the-actual-graph)).
 - A test file runs when its own workspace is selected. The application's tests (`test/`) sit
   outside every workspace and exercise the assembled application, so they run whenever any
@@ -244,13 +252,18 @@ before a write does not prove atomicity. Treat retry safety and crash recovery a
 Only ownership authorizes cleanup. Never use `pkill`, kill by port/process name, or a broad signal
 to a process you did not start. Do not stop or automate the user's installed app to verify a change.
 
-Current fixtures live in `test/helpers.ts`:
+The fixtures every workspace's tests share are `@corvi/test-support`; the server's own are
+`apps/server/test/helpers.ts`, and the page tests against the real server add theirs in
+`test/helpers.ts`:
 
-- `testRun()` gives a validated run token: two lowercase base36 words separated by a dot.
-- `testTempDir(label)` allocates paths the cleaner can attribute to that run.
-- `serverEnv(...)` isolates data/cache/config for a spawned server.
-- `requireFreshWebBundle()` refuses a page run whose built bundle is older than the sources it
-  is built from — the silent trap above, made loud; `test/server/webBundle.test.ts` pins both directions.
+- `testRun()` (`@corvi/test-support/temp`) gives a validated run token: two lowercase base36
+  words separated by a dot, and claims the run's pid-file.
+- `testTempDir(label)` (`@corvi/test-support/temp`) allocates paths the cleaner can attribute to
+  that run.
+- `serverEnv(...)` (the server's helpers) isolates data/cache/config for a spawned server.
+- `requireFreshWebBundle()` (`test/helpers.ts`) refuses a page run whose built bundle is older
+  than the sources it is built from — the silent trap above, made loud;
+  `test/server/webBundle.test.ts` pins both directions.
 - Spawn a test server as Node plus `apps/server/src/server.ts` and `--corvi-test-run=${testRun()}`; preserve
   the ownership marker when the entrypoint moves. Normal app/dev servers have no test marker.
 
