@@ -66,6 +66,7 @@ import {
   resolveSubagentHarnessProfile,
   subagentHarnessProfileDecisions,
   subagentHarnessProfileLaunch,
+  trustClaudeLaunch,
   withWarningsLine,
 } from "../../harnesses/server/index.ts";
 import { renderSubagentBody } from "./prompt.ts";
@@ -334,6 +335,7 @@ const startWindow: SubagentLauncher = (change, record) =>
     const harness = yield* subagentHarnessProfileLaunch(change, record);
     const prompt = yield* launchPrompt(changeDirPath, record);
     const { cwd, command } = subagentLaunch(changeDirPath, record, prompt?.body);
+    if (record.harness === "claude") yield* trustClaudeLaunch(change, cwd, harness.env);
     const window = yield* newSubagentWindow(change.id, {
       changeDir: changeDirPath,
       cwd,

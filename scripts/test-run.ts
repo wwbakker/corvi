@@ -682,6 +682,7 @@ const main = async (): Promise<number> => {
   process.env.CORVI_WORKSPACES_DATA = join(root, "workspaces-data");
   process.env.PI_CODING_AGENT_DIR = join(root, "pi-agent");
   process.env.OPENCODE_DB = join(root, "opencode", "opencode.db");
+  process.env.CLAUDE_CONFIG_DIR = join(root, "claude");
 
   installCleanup(token);
 

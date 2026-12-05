@@ -6,6 +6,8 @@ import { configPath } from "../../apps/server/src/workspace/server/index.ts";
 import { root } from "../../apps/server/src/change/server/store.ts";
 import { isRunToken } from "../../scripts/clean-test.ts";
 import { Effect } from "effect";
+import { testTempBase } from "@corvi/test-support/temp";
+import { claudeGlobalConfigFile } from "@corvi/agents/claude-trust";
 import { opencodeDatabase, piSessionRoots } from "@corvi/agents/node";
 
 /**
@@ -27,6 +29,10 @@ test("the suite runs against its own tree, never the user's", async () => {
   expect(resolve(opencodeDatabase())).not.toBe(
     resolve(join(homedir(), ".local", "share", "opencode", "opencode.db")),
   );
+  // Starting claude writes workspace trust into Claude Code's configuration: the run's, not the user's.
+  expect(
+    resolve(claudeGlobalConfigFile(process.env, homedir())).startsWith(`${resolve(testTempBase())}/`),
+  ).toBe(true);
   // And the run is attributable: its token is the shape scripts/clean-test.ts reads, so a
   // crashed run's resources can be swept without touching a live one's.
   expect(isRunToken(process.env.CORVI_TEST_RUN ?? "")).toBe(true);
