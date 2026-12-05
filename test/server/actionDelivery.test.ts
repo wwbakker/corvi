@@ -161,7 +161,7 @@ test("two runs arriving together on a windowless change open one window", async 
   expect(sessions).toHaveLength(1);
 }, 40_000);
 
-test("an agent-target action uses a running host agent window instead of a fresh pi", async () => {
+test("an agent-target action uses a running host agent window", async () => {
   const session = await newWindowAsync(change.id, join(process.env.CORVI_ROOT ?? own, change.id));
   const hostSession = (await (await hostClient()).list()).find((entry) => entry.id === session.id);
   expect(hostSession).toBeDefined();
@@ -180,7 +180,23 @@ test("an agent-target action uses a running host agent window instead of a fresh
     }),
   );
   const result = await Effect.runPromise(runActionFor(change, "global:agent-note"));
-  // Delivered into the running agent window, not a new pi.
+  // Delivered into the running agent window, not a window of its own.
   expect(result.started).toBe(false);
   expect(result.window?.id).toBe(session.id);
+}, 40_000);
+
+test("an agent prompt with no agent running and no start is refused, and opens no window", async () => {
+  const empty: Change = { ...change, id: "PROJ-action-no-agent" };
+  await mkdir(join(process.env.CORVI_ROOT ?? "", empty.id), { recursive: true });
+  await Effect.runPromise(
+    writeActionFile({
+      scope: "global",
+      id: "unstarted",
+      text: "---\nlabel: Unstarted\nkind: prompt\ntarget: agent\n---\nhello\n",
+    }),
+  );
+  await expect(Effect.runPromise(runActionFor(empty, "global:unstarted"))).rejects.toThrow(
+    "no window to run this in",
+  );
+  expect(await listWindowsAsync(empty.id)).toHaveLength(0);
 }, 40_000);

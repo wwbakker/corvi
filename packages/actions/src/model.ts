@@ -24,7 +24,8 @@ export type Action = {
   /** The pane you are on (`active`), the window an agent runs in (`agent`), or a new window. */
   readonly target: ActionTarget;
   /** What a started window runs — required for a prompt into a new window (otherwise the text
-   * would land in a shell), the fallback for `agent` with none running (default `pi`). */
+   * would land in a shell), the fallback for `agent` with none running. No default: without it,
+   * an `agent` prompt with no agent running has no window to go to. */
   readonly start?: string;
   /** Prompt only: press Enter after pasting. Without it the text waits in the agent's editor. */
   readonly submit: boolean;
@@ -138,7 +139,7 @@ export const parseActionFile = (text: string): Result.Result<Action, InvalidActi
     label,
     kind,
     target,
-    start: start ?? (kind === "prompt" && target === "agent" ? "pi" : undefined),
+    start,
     submit: kind === "prompt" && submit,
     phases,
     notify,

@@ -23,10 +23,22 @@ test("the brief is the built-in its file says it is", () => {
   expect(Result.isSuccess(parsed)).toBe(true);
   if (Result.isFailure(parsed)) return;
   expect(parsed.success.kind).toBe("prompt");
-  expect(parsed.success.target).toBe("agent");
+  expect(parsed.success.target).toBe("active");
+  // No agent is started for it: it goes into the window you are on.
+  expect(parsed.success.start).toBeUndefined();
   // Not submitted: the text waits in the agent's editor for you to read.
   expect(parsed.success.submit).toBe(false);
   expect(parsed.success.phases).toEqual(["Ideation"]);
+});
+
+test("the workflow built-in goes into the window you are on, starting nothing", () => {
+  const parsed = parseActionFile(readFileSync(join(builtinActionsDir(), "workflow.md"), "utf8"));
+  expect(Result.isSuccess(parsed)).toBe(true);
+  if (Result.isFailure(parsed)) return;
+  expect(parsed.success.kind).toBe("prompt");
+  expect(parsed.success.target).toBe("active");
+  expect(parsed.success.start).toBeUndefined();
+  expect(parsed.success.submit).toBe(false);
 });
 
 test("the shipped brief names the change, its state and its plan", () => {

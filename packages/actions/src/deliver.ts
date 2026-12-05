@@ -6,7 +6,8 @@
  * promised) or run in a new window of its own.
  *
  * Window choice (the agreed rule): the window you are on when it is of the action's kind,
- * otherwise the leftmost window of the right kind; `agent` with none running starts one. Which
+ * otherwise the leftmost window of the right kind; `agent` with none running starts the action's
+ * `start`, and without one there is no window to deliver to. Which
  * windows are agent windows is the caller's knowledge — the app's presenters read `@agent_status`
  * and agent launch metadata — so candidates arrive already sorted by window index and tagged. */
 import { Effect } from "effect";
@@ -99,7 +100,12 @@ export const deliverAction = (
 
     if (action.kind === "prompt") {
       if (action.target === "new") {
-        const started = yield* sessions.newWindowRunning(changeId, changeDir, action.start ?? "pi", {
+        // The parser refuses a prompt into a new window without `start`; a hand-built one
+        // without it has nothing to run the text in.
+        if (action.start === undefined) {
+          return yield* Effect.fail<NoWindowForAction>({ _tag: "NoWindowForAction" });
+        }
+        const started = yield* sessions.newWindowRunning(changeId, changeDir, action.start, {
           keepOpen: false,
           agent: "agent",
           ...(request.env === undefined ? {} : { env: request.env }),
@@ -120,11 +126,12 @@ export const deliverAction = (
           window: { id: target.window, label: target.label },
         };
       }
-      if (action.target !== "agent") {
+      if (action.target !== "agent" || action.start === undefined) {
         return yield* Effect.fail<NoWindowForAction>({ _tag: "NoWindowForAction" });
       }
-      // An agent was asked for and none is running: start one, and paste into it.
-      const started = yield* sessions.newWindowRunning(changeId, changeDir, action.start ?? "pi", {
+      // An agent was asked for, none is running, and the action says what to start: start it,
+      // and paste into it.
+      const started = yield* sessions.newWindowRunning(changeId, changeDir, action.start, {
         keepOpen: false,
         agent: "agent",
         ...(request.env === undefined ? {} : { env: request.env }),

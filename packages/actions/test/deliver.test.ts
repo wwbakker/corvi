@@ -121,6 +121,26 @@ test("an agent asked for with none running starts one and pastes into it", () =>
   expect(calls).toEqual(["new:pi", "paste:w-1:Look at it", "submit:w-1"]);
 });
 
+test("an agent asked for with none running and no start has no window, and starts nothing", () => {
+  const { sessions, calls, started } = recording();
+  const unstarted: Action = { ...prompt, start: undefined };
+  const failure = Effect.runSync(
+    Effect.flip(deliverAction(sessions, request({ candidates: [], action: unstarted }))),
+  );
+  expect(failure).toEqual({ _tag: "NoWindowForAction" });
+  expect(started).toEqual([]);
+  expect(calls).toEqual([]);
+});
+
+test("a prompt into a new window without a start is refused rather than pasted into a shell", () => {
+  const { sessions, calls, started } = recording();
+  const unstarted: Action = { ...prompt, target: "new", start: undefined };
+  const failure = Effect.runSync(Effect.flip(deliverAction(sessions, request({ action: unstarted }))));
+  expect(failure).toEqual({ _tag: "NoWindowForAction" });
+  expect(started).toEqual([]);
+  expect(calls).toEqual([]);
+});
+
 test("a prompt into a new window uses its start, never a bare shell", () => {
   const { sessions, calls, started } = recording();
   Effect.runSync(

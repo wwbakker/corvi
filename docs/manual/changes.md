@@ -221,8 +221,8 @@ finished which step, which way, and the note they left. Everything stays editabl
 workflow runs; an edit made while an agent moved the workflow is refused and the tab re-reads.
 
 The step button in the title row, left of the phase, names the current step. Its first entry,
-**Follow the workflow**, pastes a prompt into the agent's window (starting one if there is none)
-telling it to read the workflow (`workflow show`) and its current step (`workflow step`), and to
+**Follow the workflow**, pastes a prompt into the window you are on — offered only when that window
+is an agent's — telling it to read the workflow (`workflow show`) and its current step (`workflow step`), and to
 go on from there; it is the `workflow` action, which you can edit on the **Actions** page. Under it
 are the quick moves: finish it by one of its ways out (with a note for the next step), continue past a halt (a
 halted step is continued, not finished), halt before the next step, jump to another step, and disable the workflow. Finishing a step is
