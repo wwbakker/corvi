@@ -1,8 +1,7 @@
 ---
 label: Send PLAN.md instructions
 kind: prompt
-target: agent
-start: pi
+target: active
 submit: false
 phases: [Ideation]
 ---

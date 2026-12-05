@@ -32,8 +32,10 @@ export function WorkflowStepButton({
   blocked?: boolean;
   /** Open the change's Workflow tab. */
   onOpen: () => void;
-  /** The `workflow` action, when a scope has one: running it points the agent at the workflow. */
-  follow?: { label: string; run: () => void };
+  /** The `workflow` action, when a scope has one: running it points the agent at the workflow.
+   * When it does not fit the window you are on (a prompt for the window you are on, which is a
+   * shell), it is named but disabled, with the reason. */
+  follow?: { readonly label: string; readonly fits: boolean; readonly run: () => void };
   /** The menu opened: the action list is read again, so an edited action shows. */
   onMenuOpen?: () => void;
 }): JSX.Element | null {
@@ -80,8 +82,10 @@ export function WorkflowStepButton({
   if (follow !== undefined && workflow.status !== "finished") {
     actions.push({
       label: follow.label,
-      title: "paste a prompt into the agent's window: read the workflow and its current step, and go on",
-      disabled: blocked,
+      title: follow.fits
+        ? "paste a prompt into this window's agent: read the workflow and its current step, and go on"
+        : "Switch to an agent's window first: this prompt goes into the window you are on",
+      disabled: blocked || !follow.fits,
       onSelect: follow.run,
     });
   }
