@@ -218,6 +218,42 @@ test("the first, split and action panes all carry their harness key", async () =
   await stopHostTerminals(change);
 }, 60_000);
 
+test("a launched agent pane presents as an idle agent, while split and shell panes stay plain terminals", async () => {
+  const change = "REG-AGENT-LAUNCH";
+  const pane = async (): Promise<{ harness: string }> => ({ harness: "builtin:antigravity" });
+  const shell = await newWindowAsync(change, dir, { cols: 80, rows: 24 }, pane);
+  const agentId = await newWindowRunningAsync(change, dir, "sleep 30", {
+    harness: "builtin:antigravity",
+    agent: "antigravity",
+    intent: "activate",
+    announce: { label: "Antigravity", notify: false },
+  });
+
+  let windows = await listWindowsAsync(change);
+  expect(windows.find((entry) => entry.id === shell.id)).toMatchObject({
+    icon: "terminal",
+    agent: false,
+  });
+  expect(windows.find((entry) => entry.id === agentId)).toMatchObject({
+    label: "Antigravity",
+    icon: "agent",
+    state: "idle",
+    busy: false,
+    agent: true,
+    working: false,
+    attention: false,
+  });
+
+  // Splitting the agent window focuses a plain shell pane, which has no agent metadata.
+  await splitPaneAsync(change, agentId, "down", pane);
+  windows = await listWindowsAsync(change);
+  expect(windows.find((entry) => entry.id === agentId)).toMatchObject({
+    icon: "terminal",
+    agent: false,
+  });
+  await stopHostTerminals(change);
+}, 60_000);
+
 test("a shell in a checkout keeps the change root as its context", async () => {
   const changeId = "REG-CHECKOUT";
   const checkout = join(dir, "checkout-dir");

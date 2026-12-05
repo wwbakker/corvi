@@ -14,7 +14,7 @@ import { useChangeClient } from "../app-root/sources/sources.ts";
 import type { Action } from "../app-root/ui/ActionsMenu.tsx";
 
 /** What kind of window is on screen. The agent kind is the presented icon — the app's
- * presenters read pi's own `@agent_status` for it. */
+ * presenters set it from `@agent_status` and agent launch metadata. */
 export type WindowKind = "agent" | "plain";
 
 export const kindOf = (window?: TerminalWindow): WindowKind => (window?.icon === "agent" ? "agent" : "plain");

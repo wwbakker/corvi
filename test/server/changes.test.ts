@@ -438,6 +438,117 @@ test("an agent's own account of itself is read from the @agent_status pane optio
     state: "idle",
   });
 });
+test("a window launched as an agent presents as an idle agent before @agent_status arrives", async () => {
+  const { presentWindow } = await import("../../apps/server/src/terminals/server/index.ts");
+  const raw = (over: Partial<RawWindow>): RawWindow => ({
+    index: 0,
+    id: "w-1",
+    name: "Antigravity",
+    command: "sh",
+    active: true,
+    activity: false,
+    directory: "example-api",
+    named: true,
+    options: { "@corvi_action": "Antigravity", "@corvi_notify": "0" },
+    panes: ["w-1"],
+    activePane: "w-1",
+    harness: "builtin:antigravity",
+    agent: "antigravity",
+    ...over,
+  });
+
+  // Before any hook fires: recognized as an idle agent window, keeping the harness label and
+  // suppressing attention so opening the window does not fire a notification.
+  expect(presentWindow(raw({}))).toMatchObject({
+    label: "Antigravity",
+    icon: "agent",
+    state: "idle",
+    busy: false,
+    agent: true,
+    working: false,
+    attention: false,
+  });
+
+  // Without a command label (e.g. a prompt-started window), the process name stays in the label.
+  expect(presentWindow(raw({ name: "example-api", command: "agy", options: {} }))).toMatchObject({
+    label: "example-api (agy)",
+    icon: "agent",
+    state: "idle",
+    busy: false,
+    agent: true,
+    working: false,
+    attention: false,
+  });
+
+  // Once the reporter speaks, `@agent_status` takes over (falling back to `raw.agent` when
+  // `@agent_name` is absent).
+  expect(
+    presentWindow(
+      raw({
+        options: { "@agent_status": "working", "@corvi_action": "Antigravity", "@corvi_notify": "0" },
+      }),
+    ),
+  ).toMatchObject({
+    label: "Antigravity",
+    icon: "agent",
+    state: "ok",
+    busy: true,
+    agent: true,
+    working: true,
+    attention: false,
+  });
+
+  // Subagent suppression still applies before the first hook.
+  expect(presentWindow(raw({ subagent: true }))).toMatchObject({
+    icon: "agent",
+    agent: false,
+    working: false,
+    attention: false,
+  });
+});
+test("hostRaw carries agent only for live agent panes", async () => {
+  const { hostRaw } = await import("../../apps/server/src/terminals/server/window-reads.ts");
+  const record = {
+    id: "w-1",
+    kind: "host" as const,
+    panes: ["w-1"],
+    activePane: "w-1",
+    label: "Antigravity",
+    harness: "builtin:antigravity",
+    active: true,
+    activity: false,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+  const session = {
+    id: "w-1",
+    incarnation: 1,
+    pid: 1234,
+    cwd: "/work/change",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    alive: true,
+    lastSeq: 0,
+    metadata: {
+      change: "c1",
+      window: "w-1",
+      pane: "w-1",
+      harness: "builtin:antigravity",
+      agent: "antigravity",
+    },
+  };
+  expect(hostRaw(record, "/work/change", session, undefined).agent).toBe("antigravity");
+  expect(hostRaw(record, "/work/change", { ...session, alive: false }, undefined).agent).toBeUndefined();
+  expect(
+    hostRaw(
+      { ...record, label: undefined },
+      "/work/change",
+      {
+        ...session,
+        metadata: { change: "c1", window: "w-1", pane: "w-1", harness: "builtin:antigravity" },
+      },
+      undefined,
+    ).agent,
+  ).toBeUndefined();
+});
 test("a name you gave replaces every label the presenters compose, and the presenter still says the rest", async () => {
   const { presentWindow } = await import("../../apps/server/src/terminals/server/index.ts");
   const raw = (over: Partial<RawWindow>): RawWindow => ({
