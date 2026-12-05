@@ -42,6 +42,7 @@
     "flakes": "bun scripts/ci-flakes.ts",
     "typecheck": "tsc --noEmit",
     "boundaries": "bun scripts/architecture.ts",
+    "graph": "bun scripts/graph.ts",
     "outline": "bun scripts/outline.ts",
     "bench:screens": "bun scripts/bench/bench-screens.ts",
     "lint": "eslint .",

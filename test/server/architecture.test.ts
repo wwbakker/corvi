@@ -8,6 +8,8 @@ interface FixturePackage {
   readonly dir: string;
   readonly manifest: Record<string, unknown>;
   readonly files: Record<string, string>;
+  /** Files under the package's `test/` rather than `src/`. */
+  readonly tests?: Record<string, string>;
 }
 
 interface FixtureGraph {
@@ -18,6 +20,7 @@ interface FixtureGraph {
         readonly dependsOn: readonly string[];
         readonly external?: readonly string[];
         readonly node?: boolean;
+        readonly runtime?: Readonly<Record<string, string>>;
       }
     >
   >;
@@ -90,10 +93,15 @@ const writeFixture = async (
     const dir = join(root, "packages", pkg.dir);
     await mkdir(join(dir, "src"), { recursive: true });
     await Bun.write(join(dir, "package.json"), JSON.stringify(pkg.manifest, null, 2) + "\n");
-    for (const [name, contents] of Object.entries(pkg.files)) {
-      const file = join(dir, "src", name);
-      await mkdir(dirname(file), { recursive: true });
-      await Bun.write(file, contents);
+    for (const [folder, files] of [
+      ["src", pkg.files],
+      ["test", pkg.tests ?? {}],
+    ] as const) {
+      for (const [name, contents] of Object.entries(files)) {
+        const file = join(dir, folder, name);
+        await mkdir(dirname(file), { recursive: true });
+        await Bun.write(file, contents);
+      }
     }
   }
   return root;
@@ -294,4 +302,160 @@ test("the CLI exits nonzero with violations", async () => {
   const result = await runSh(["bun", "scripts/architecture.ts", root]);
   expect(result.code).toBe(1);
   expect(result.stderr).toContain("undeclared workspace dependency");
+});
+
+/** Runtime edges: the server reaching the contracts package by path rather than by import. */
+const runtimeGraph = (runtime?: Record<string, string>): FixtureGraph => ({
+  packages: {
+    ...graph.packages,
+    "@corvi/server": { dependsOn: [], node: true, ...(runtime === undefined ? {} : { runtime }) },
+  },
+});
+
+const reachingServer = (source: string): readonly FixturePackage[] => [
+  contractsPackage({ "changes.ts": "export const x = 1;\n" }),
+  changesPackage({ "index.ts": "export const y = 1;\n" }),
+  serverPackage({ "index.ts": source }),
+];
+
+test("each shape of a path into another workspace needs a runtime edge", async () => {
+  const shapes = {
+    literal: 'export const bin = "packages/contracts/bin/tool";\n',
+    command: "export const run = `cd $ROOT && exec node packages/contracts/src/main.ts`;\n",
+    join: 'import { join } from "node:path";\nexport const p = (root: string) => join(root, "packages", "contracts", "bin");\n',
+    url: 'export const p = new URL("../../contracts/src", import.meta.url);\n',
+    dir: 'import { join } from "node:path";\nexport const p = join(import.meta.dir, "..", "..", "contracts");\n',
+    resolve:
+      'import { resolve } from "node:path";\nexport const p = (root: string) => resolve(root, "packages", "contracts");\n',
+    property:
+      'import path from "node:path";\nexport const p = (root: string) => path.join(root, "packages", "contracts", "bin");\n',
+    laterSpan: "export const p = (a: string, b: string) => `${a}/${b}/packages/contracts/bin`;\n",
+  };
+  for (const [label, source] of Object.entries(shapes)) {
+    const root = await writeFixture(`runtime-${label}`, runtimeGraph(), reachingServer(source));
+    expect(problemsOf(root)).toContain(
+      "reaches @corvi/contracts by path without a runtime edge in architecture.json",
+    );
+  }
+});
+
+test("a declared runtime edge passes; one with no reference left fails", async () => {
+  const declared = runtimeGraph({ "@corvi/contracts": "runs its tool" });
+  const used = await writeFixture(
+    "runtime-declared",
+    declared,
+    reachingServer('export const bin = "packages/contracts/bin/tool";\n'),
+  );
+  expect(checkArchitecture(used)).toEqual([]);
+  const stale = await writeFixture("runtime-stale", declared, reachingServer("export const x = 1;\n"));
+  expect(problemsOf(stale)).toContain(
+    "@corvi/server's runtime edge to @corvi/contracts has no path reference left",
+  );
+});
+
+test("module specifiers, comments and the workspace's own paths are not runtime edges", async () => {
+  const root = await writeFixture(
+    "runtime-not",
+    runtimeGraph(),
+    reachingServer(
+      [
+        "// starts packages/contracts/src/main.ts",
+        'export const own = "packages/server/src/index.ts";',
+        'export const api = "/api/changes";',
+        'export const loaded = () => import("@corvi/server/packages/contracts");',
+      ].join("\n") + "\n",
+    ),
+  );
+  expect(problemsOf(root)).not.toContain("runtime edge");
+});
+
+test("a runtime edge to an unknown workspace fails", async () => {
+  const root = await writeFixture(
+    "runtime-unknown",
+    runtimeGraph({ "@corvi/ghost": "haunts" }),
+    reachingServer("export const x = 1;\n"),
+  );
+  expect(problemsOf(root)).toContain("@corvi/server has a runtime edge to unknown @corvi/ghost");
+});
+
+test("a path into another workspace from a package's tests needs a runtime edge too", async () => {
+  const root = await writeFixture("runtime-test-dir", runtimeGraph(), [
+    contractsPackage({ "changes.ts": "export const x = 1;\n" }),
+    changesPackage({ "index.ts": "export const y = 1;\n" }),
+    {
+      ...serverPackage({ "index.ts": "export const z = 1;\n" }),
+      tests: { "reads.test.ts": 'export const dist = "packages/contracts/dist";\n' },
+    },
+  ]);
+  expect(problemsOf(root)).toContain(
+    "packages/server/test/reads.test.ts:1: reaches @corvi/contracts by path without a runtime edge",
+  );
+});
+
+test("a package test's workspace import must be declared; a devDependency counts", async () => {
+  const testing = (manifest: Record<string, unknown>): readonly FixturePackage[] => [
+    contractsPackage({ "changes.ts": "export const x = 1;\n" }),
+    changesPackage({ "index.ts": "export const y = 1;\n" }),
+    {
+      ...serverPackage({ "index.ts": "export const z = 1;\n" }, manifest),
+      tests: { "uses.test.ts": 'import { x } from "@corvi/contracts/changes";\nexport const used = x;\n' },
+    },
+  ];
+  const undeclared = await writeFixture("test-import-undeclared", runtimeGraph(), testing({}));
+  expect(problemsOf(undeclared)).toContain(
+    "packages/server/test/uses.test.ts:1: undeclared workspace dependency: @corvi/contracts",
+  );
+  const dev = await writeFixture(
+    "test-import-dev",
+    runtimeGraph(),
+    testing({ devDependencies: { "@corvi/contracts": "workspace:*" } }),
+  );
+  expect(checkArchitecture(dev)).toEqual([]);
+});
+
+test("a package test may not import another package's files by relative path", async () => {
+  const root = await writeFixture("test-import-escape", runtimeGraph(), [
+    contractsPackage({ "changes.ts": "export const x = 1;\n" }),
+    changesPackage({ "index.ts": "export const y = 1;\n" }),
+    {
+      ...serverPackage({ "index.ts": "export const z = 1;\n" }),
+      tests: {
+        "escapes.test.ts": 'import { x } from "../../contracts/src/changes.ts";\nexport const used = x;\n',
+      },
+    },
+  ]);
+  expect(problemsOf(root)).toContain(
+    "packages/server/test/escapes.test.ts:1: relative import escapes the package: ../../contracts/src/changes.ts",
+  );
+});
+
+test("import.meta.resolve of a workspace module is an import", async () => {
+  const root = await writeFixture("meta-resolve", graph, [
+    contractsPackage({ "changes.ts": "export const x = 1;\n" }),
+    changesPackage(
+      { "index.ts": 'export const where = import.meta.resolve("@corvi/contracts/changes");\n' },
+      { dependencies: {} },
+    ),
+  ]);
+  expect(problemsOf(root)).toContain(
+    "packages/changes/src/index.ts:1: undeclared workspace dependency: @corvi/contracts",
+  );
+});
+
+test("workspace patterns may name a directory itself; a manifest without a name is an error", async () => {
+  const root = await writeFixture("patterns", graph, [
+    contractsPackage({ "changes.ts": "export const x = 1;\n" }),
+    changesPackage({ "index.ts": "export const y = 1;\n" }),
+  ]);
+  await Bun.write(
+    join(root, "package.json"),
+    JSON.stringify({
+      name: "fixture",
+      private: true,
+      workspaces: ["packages/contracts", "packages/changes"],
+    }),
+  );
+  expect(checkArchitecture(root)).toEqual([]);
+  await Bun.write(join(root, "packages", "changes", "package.json"), JSON.stringify({ version: "0.0.0" }));
+  expect(() => checkArchitecture(root)).toThrow("packages/changes/package.json has no name");
 });

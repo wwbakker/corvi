@@ -7,6 +7,7 @@
  *   bun scripts/test-run.ts e2e-terminal  # the browser files under test/e2e/terminal/
  *   bun scripts/test-run.ts e2e-rest      # every other browser end-to-end file
  *   bun scripts/test-run.ts --list <mode> # that mode's files, one per line, without running anything
+ *   bun scripts/test-run.ts <mode> --affected[=<ref>]  # only the files the changes since <ref> need
  *
  * Any further arguments go to `bun test` (`--retry=2`, a file filter, …). A positional argument
  * is a file filter: the mode's own list is dropped and `bun test` discovers the files the filter
@@ -14,6 +15,14 @@
  * `-t <name>` (or `--test-name-pattern=<name>`) to filter test names within the mode's files:
  * those arguments keep the list. `--repeat=N` runs the mode N times without rebuilding and stops
  * at the first failure, so a flake can be hunted without a shell loop.
+ *
+ * `--affected` (also with `--list`) keeps the mode's files that the changes need: everything that
+ * differs from the merge base with `<ref>` (default `origin/main`), committed or not. A changed
+ * file selects its workspace and every workspace that depends on it; a test file runs when its own
+ * workspace is selected, and the application's tests (`test/`, outside every workspace) whenever
+ * any workspace is. A changed file outside every workspace — the lockfile, `scripts/`, the shared
+ * test fixtures, CI — selects everything; prose (`docs/`, root `*.md`) selects nothing. What was
+ * selected, and why, goes to stderr. An empty selection exits 0 without running `bun test`.
  *
  * A named mode whose group matched no test files exits 3 with a message on stderr; it never falls
  * through to `bun test` with an empty argument list, which would run the whole suite instead. A
@@ -34,6 +43,7 @@ import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { claimRunPidFile } from "./clean-test.ts";
 import { testTempBase } from "@corvi/test-support/temp";
+import { affectedBy, discoverWorkspaces, workspaceOf, type Affected, type Workspace } from "./graph.ts";
 
 export type Mode = "all" | "unit" | "e2e" | "e2e-terminal" | "e2e-rest";
 export type Group = "unit" | "e2e-terminal" | "e2e-rest";
@@ -140,6 +150,95 @@ export const filesForMode = (mode: Mode, groups: Groups): readonly string[] => {
   }
 };
 
+/** Keep the test files the affected set needs. A test file inside a workspace belongs to it; one
+ * outside every workspace (the application's `test/`) exercises the assembled application, which
+ * depends on every workspace, so it runs whenever any workspace is affected. */
+export const selectAffected = (
+  files: readonly string[],
+  affected: Affected,
+  workspaces: readonly Workspace[],
+): readonly string[] => {
+  if (affected.kind === "all") return files;
+  if (affected.reasons.size === 0) return [];
+  return files.filter((file) => {
+    const workspace = workspaceOf(file, workspaces);
+    return workspace === undefined || affected.reasons.has(workspace.name);
+  });
+};
+
+/** The groups with only the selected files kept; `e2e` stays the two browser groups in run order. */
+export const filterGroups = (groups: Groups, keep: (file: string) => boolean): Groups => {
+  const e2eTerminal = groups.e2eTerminal.filter(keep);
+  const e2eRest = groups.e2eRest.filter(keep);
+  return { unit: groups.unit.filter(keep), e2eTerminal, e2eRest, e2e: [...e2eTerminal, ...e2eRest] };
+};
+
+/** `--affected` (against the merge base with `origin/main`) or `--affected=<ref>`; undefined when
+ * the flag is absent. */
+export const affectedBaseOf = (args: readonly string[]): { readonly ref: string | undefined } | undefined => {
+  const flag = args.find((arg) => arg === "--affected" || arg.startsWith("--affected="));
+  if (flag === undefined) return undefined;
+  const ref = flag.slice("--affected=".length);
+  return { ref: flag === "--affected" || ref === "" ? undefined : ref };
+};
+
+/** The arguments without the runner's own `--affected` flag: it is not Bun's. */
+export const withoutAffected = (args: readonly string[]): readonly string[] =>
+  args.filter((arg) => arg !== "--affected" && !arg.startsWith("--affected="));
+
+const git = (args: readonly string[]): string => {
+  // Unquoted paths: by default git escapes a non-ASCII name into a quoted octal string, which
+  // would belong to no workspace and select everything.
+  const result = Bun.spawnSync(["git", "-c", "core.quotePath=false", ...args], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (result.exitCode !== 0) {
+    throw new Error(`git ${args.join(" ")} failed: ${result.stderr.toString().trim()}`);
+  }
+  return result.stdout.toString();
+};
+
+const lines = (text: string): string[] => text.split("\n").filter((line) => line.length > 0);
+
+/** The files that differ from the merge base with `ref` (default `origin/main`): committed,
+ * staged, unstaged, deleted and untracked alike. Renames count as a delete plus an add, so both
+ * sides select their workspace. */
+const changedFiles = (ref: string | undefined): readonly string[] => {
+  const base = git(["merge-base", "HEAD", ref ?? "origin/main"]).trim();
+  return [
+    ...new Set([
+      ...lines(git(["diff", "--name-only", "--no-renames", base])),
+      ...lines(git(["ls-files", "--others", "--exclude-standard"])),
+    ]),
+  ].sort();
+};
+
+/** Say on stderr what was selected and why, so a selection can be checked against the diff. */
+const reportAffected = (affected: Affected, selected: number, total: number): void => {
+  if (affected.kind === "all") {
+    console.error(`affected: everything — ${affected.because} is outside every workspace`);
+  } else if (affected.reasons.size === 0) {
+    console.error("affected: nothing — no workspace changed");
+  } else {
+    console.error("affected workspaces:");
+    for (const [name, reason] of [...affected.reasons].sort(([a], [b]) => a.localeCompare(b))) {
+      console.error(`  ${name}: ${reason}`);
+    }
+  }
+  console.error(`affected: ${selected} of ${total} test files`);
+};
+
+/** The groups an `--affected` run keeps, reported on stderr. */
+const affectedGroups = (groups: Groups, mode: Mode, ref: string | undefined): Groups => {
+  const workspaces = discoverWorkspaces();
+  const affected = affectedBy(changedFiles(ref), workspaces);
+  const all = filesForMode(mode, groups);
+  const kept = new Set(selectAffected(all, affected, workspaces));
+  reportAffected(affected, kept.size, all.length);
+  return filterGroups(groups, (file) => kept.has(file));
+};
+
 /** Why this Bun cannot run the suite, or undefined when it can. `engines.bun` in package.json is
  * the oldest Bun the suite is known to pass on — CI installs the newest that satisfies it — and an
  * older one fails tests for reasons of its own (its `ws` and `node:http` shims), which would read
@@ -215,7 +314,8 @@ export const runPlan = (
   parallel: mode === "unit",
 });
 
-const USAGE = "usage: scripts/test-run.ts [all|unit|e2e|e2e-terminal|e2e-rest] [bun test arguments...]";
+const USAGE =
+  "usage: scripts/test-run.ts [--list] [all|unit|e2e|e2e-terminal|e2e-rest] [--affected[=<ref>]] [bun test arguments...]";
 
 /** `bun test --timeout 30000 [--parallel] --timings=scripts/timings.json <files> <args>`.
  * `--parallel` is omitted for the e2e modes (they contend for one machine) and when
@@ -297,7 +397,7 @@ const installCleanup = (token: string): void => {
     if (cleaned) return;
     cleaned = true;
     try {
-      Bun.spawnSync(["bun", "scripts/clean-test.ts", "--kill", "--prune", `--run=${token}`], {
+      Bun.spawnSync(["bun", join(import.meta.dir, "clean-test.ts"), "--kill", "--prune", `--run=${token}`], {
         stdin: "ignore",
         stdout: "inherit",
         stderr: "inherit",
@@ -343,16 +443,24 @@ const installCleanup = (token: string): void => {
   }
 };
 
-const list = (requested: string | undefined): number => {
-  if (!isMode(requested)) {
+const list = (requested: string | undefined, rest: readonly string[]): number => {
+  if (!isMode(requested) || withoutAffected(rest).length > 0) {
     console.error(USAGE);
     return 2;
   }
-  for (const file of filesForMode(requested, discoverGroups())) console.log(file);
+  const base = affectedBaseOf(rest);
+  const groups =
+    base === undefined ? discoverGroups() : affectedGroups(discoverGroups(), requested, base.ref);
+  for (const file of filesForMode(requested, groups)) console.log(file);
   return 0;
 };
 
-const runMode = async (mode: Mode, groups: Groups, passthrough: readonly string[]): Promise<number> => {
+const runMode = async (
+  mode: Mode,
+  groups: Groups,
+  passthrough: readonly string[],
+  selected: boolean,
+): Promise<number> => {
   switch (mode) {
     case "unit": {
       const plan = runPlan(mode, groups.unit, passthrough);
@@ -373,13 +481,14 @@ const runMode = async (mode: Mode, groups: Groups, passthrough: readonly string[
     case "all": {
       // A pass-through argument is a filter or a flag, and the caller asked for one discovery
       // pass, so it runs unfiltered by group and with no file list (`bun test` discovers). The
-      // browser files still run sequentially: `runPlan` owns that rule.
-      if (passthrough.length > 0) {
+      // browser files still run sequentially: `runPlan` owns that rule. An `--affected` run keeps
+      // its selection and hands the flags to both passes instead (a file filter was refused).
+      if (passthrough.length > 0 && !selected) {
         const plan = runPlan(mode, [], passthrough);
         return runTests(plan.files, passthrough, plan.parallel);
       }
       if (groups.unit.length > 0) {
-        const unitCode = await runTests(groups.unit, [], true);
+        const unitCode = await runTests(groups.unit, passthrough, true);
         await stopIfTerminating();
         if (unitCode !== 0) {
           // Silently never running the browser files reads as a green suite that omitted them.
@@ -387,7 +496,7 @@ const runMode = async (mode: Mode, groups: Groups, passthrough: readonly string[
           return 1;
         }
       }
-      if (groups.e2e.length > 0) return runTests(groups.e2e, [], false);
+      if (groups.e2e.length > 0) return runTests(groups.e2e, passthrough, false);
       return 0;
     }
   }
@@ -396,7 +505,7 @@ const runMode = async (mode: Mode, groups: Groups, passthrough: readonly string[
 const main = async (): Promise<number> => {
   const args = process.argv.slice(2);
 
-  if (args[0] === "--list") return list(args[1]);
+  if (args[0] === "--list") return list(args[1], args.slice(2));
 
   const mode = args[0] ?? "all";
   if (!isMode(mode)) {
@@ -413,7 +522,13 @@ const main = async (): Promise<number> => {
     console.error("scripts/test-run.ts: --repeat must be a positive whole number");
     return 2;
   }
-  const passthrough = withoutRepeat(args.slice(1));
+  const base = affectedBaseOf(args.slice(1));
+  const passthrough = withoutAffected(withoutRepeat(args.slice(1)));
+  if (base !== undefined && fileFiltersOf(passthrough).length > 0) {
+    // A file filter replaces the mode's list, so it would silently undo the selection.
+    console.error("scripts/test-run.ts: --affected selects the files itself; drop the file filter");
+    return 2;
+  }
 
   for (const name of SCRUBBED) delete process.env[name];
 
@@ -437,14 +552,19 @@ const main = async (): Promise<number> => {
 
   installCleanup(token);
 
-  const groups = discoverGroups();
+  const discovered = discoverGroups();
 
   // The guard runs before `build:web` so a doomed invocation does not pay for a web build. `all`
   // composes whatever was found and stays unguarded.
-  if (mode !== "all" && filesForMode(mode, groups).length === 0) {
+  if (mode !== "all" && filesForMode(mode, discovered).length === 0) {
     console.error(`scripts/test-run.ts: the ${mode} group matched no test files`);
     return 3;
   }
+
+  const groups = base === undefined ? discovered : affectedGroups(discovered, mode, base.ref);
+  // Nothing affected is a pass, not a reason to let `bun test` discover the whole suite: an empty
+  // file list would run everything.
+  if (base !== undefined && filesForMode(mode, groups).length === 0) return 0;
 
   const buildCode = await spawnRun(["bun", "run", "build:web"]);
   await stopIfTerminating();
@@ -453,7 +573,7 @@ const main = async (): Promise<number> => {
   let code = 0;
   for (let run = 1; run <= repeat; run++) {
     if (repeat > 1) console.log(`repeat ${run}/${repeat}`);
-    code = await runMode(mode, groups, passthrough);
+    code = await runMode(mode, groups, passthrough, base !== undefined);
     await stopIfTerminating();
     if (code !== 0) break;
   }

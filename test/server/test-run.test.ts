@@ -2,20 +2,35 @@ import { test, expect } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { testTempDir } from "../helpers.ts";
 import {
+  affectedBaseOf,
   bunVersionProblem,
   classify,
   discoverGroups,
   discoverTestFiles,
   fileFiltersOf,
   filesForMode,
+  filterGroups,
   importsBrowserAtRuntime,
   isMode,
   isTerminalGroup,
   repeatOf,
   runPlan,
+  selectAffected,
+  withoutAffected,
   withoutRepeat,
 } from "../../scripts/test-run.ts";
+import {
+  affectedBy,
+  discoverWorkspaces,
+  isProse,
+  reducedImports,
+  workspaceOf,
+  toMermaid,
+  withGraph,
+  type Workspace,
+} from "../../scripts/graph.ts";
 
 /**
  * The runner's classification is the only place that decides which files a mode runs, so these
@@ -180,4 +195,333 @@ test("--repeat is the runner's flag, not Bun's, and a malformed count is refused
     "a name",
     "test/a.test.ts",
   ]);
+});
+
+/** A small graph in the shape of the real one: an app over a capability over the contracts, and an
+ * integration nothing imports. */
+const WORKSPACES: readonly Workspace[] = [
+  { name: "@x/contracts", dir: "packages/contracts", imports: [], runtime: {} },
+  { name: "@x/terminals", dir: "packages/terminals", imports: ["@x/contracts"], runtime: {} },
+  { name: "@x/terminals-extra", dir: "packages/terminals-extra", imports: [], runtime: {} },
+  { name: "@x/server", dir: "apps/server", imports: ["@x/contracts", "@x/terminals"], runtime: {} },
+  { name: "@x/pi", dir: "integrations/pi", imports: [], runtime: {} },
+];
+
+const TESTS = [
+  "packages/contracts/test/a.test.ts",
+  "packages/terminals/test/b.test.ts",
+  "packages/terminals-extra/test/c.test.ts",
+  "integrations/pi/test/d.test.ts",
+  "test/server/app.test.ts",
+] as const;
+
+const selected = (changed: readonly string[]): readonly string[] =>
+  selectAffected(TESTS, affectedBy(changed, WORKSPACES), WORKSPACES);
+
+test("a changed workspace selects itself and its dependents, never its dependencies", () => {
+  const affected = affectedBy(["packages/terminals/src/model.ts"], WORKSPACES);
+  expect(affected.kind).toBe("workspaces");
+  if (affected.kind !== "workspaces") return;
+  expect([...affected.reasons.keys()].sort()).toEqual(["@x/server", "@x/terminals"]);
+  expect(affected.reasons.get("@x/terminals")).toBe("changed (packages/terminals/src/model.ts)");
+  expect(affected.reasons.get("@x/server")).toBe("imports @x/terminals");
+  // A directory that merely shares a prefix is another workspace.
+  expect(selected(["packages/terminals/src/model.ts"])).toEqual([
+    "packages/terminals/test/b.test.ts",
+    "test/server/app.test.ts",
+  ]);
+});
+
+test("dependents are followed transitively", () => {
+  expect(selected(["packages/contracts/src/api.ts"])).toEqual([
+    "packages/contracts/test/a.test.ts",
+    "packages/terminals/test/b.test.ts",
+    "test/server/app.test.ts",
+  ]);
+});
+
+test("the application's tests run whenever any workspace is affected", () => {
+  // `test/` sits outside every workspace and exercises the assembled application, which reaches
+  // even the integrations nothing imports (their reporters are loaded by path).
+  expect(selected(["integrations/pi/src/index.ts"])).toEqual([
+    "integrations/pi/test/d.test.ts",
+    "test/server/app.test.ts",
+  ]);
+  expect(selected(["apps/server/src/server.ts"])).toEqual(["test/server/app.test.ts"]);
+});
+
+test("a changed file outside every workspace selects everything; prose selects nothing", () => {
+  for (const shared of [
+    "bun.lock",
+    "package.json",
+    "scripts/test-run.ts",
+    "test/helpers.ts",
+    ".github/workflows/ci.yml",
+  ]) {
+    expect(affectedBy([shared], WORKSPACES)).toEqual({ kind: "all", because: shared });
+    expect(selected([shared])).toEqual(TESTS);
+  }
+  expect(selected(["docs/guides/testing.md", "AGENTS.md", "README.md"])).toEqual([]);
+  // Markdown inside a workspace is part of it: some of it is data.
+  expect(isProse("packages/terminals/builtins/brief.md")).toBe(false);
+  expect(selected(["packages/terminals/builtins/brief.md"])).toContain("packages/terminals/test/b.test.ts");
+  // A change to a test file is a change to its workspace.
+  expect(selected(["integrations/pi/test/d.test.ts"])).toContain("integrations/pi/test/d.test.ts");
+});
+
+test("filtering keeps the browser groups in run order", () => {
+  const groups = {
+    unit: ["u1", "u2"],
+    e2eTerminal: ["t1", "t2"],
+    e2eRest: ["r1"],
+    e2e: ["t1", "t2", "r1"],
+  };
+  expect(filterGroups(groups, (file) => file !== "t1" && file !== "u2")).toEqual({
+    unit: ["u1"],
+    e2eTerminal: ["t2"],
+    e2eRest: ["r1"],
+    e2e: ["t2", "r1"],
+  });
+});
+
+test("--affected is the runner's flag, with an optional base ref", () => {
+  expect(affectedBaseOf(["--retry=2"])).toBeUndefined();
+  expect(affectedBaseOf(["--affected"])).toEqual({ ref: undefined });
+  expect(affectedBaseOf(["--affected="])).toEqual({ ref: undefined });
+  expect(affectedBaseOf(["--affected=abc123"])).toEqual({ ref: "abc123" });
+  expect(withoutAffected(["--affected=abc123", "-t", "name"])).toEqual(["-t", "name"]);
+});
+
+test("the workspaces and their graph come from the manifests", () => {
+  const root = mkdtempSync(join(tmpdir(), "test-run-workspaces-"));
+  try {
+    const manifest = (dir: string, content: object): void => {
+      mkdirSync(join(root, dir), { recursive: true });
+      writeFileSync(join(root, dir, "package.json"), JSON.stringify(content));
+    };
+    manifest(".", { name: "root", workspaces: { packages: ["apps/*", "packages/*"] } });
+    writeFileSync(
+      join(root, "architecture.json"),
+      JSON.stringify({
+        packages: { "@x/app": { dependsOn: [], runtime: { "@x/base": "reads its files" } } },
+      }),
+    );
+    manifest("packages/base", { name: "@x/base", dependencies: { effect: "1" } });
+    manifest("packages/feature", { name: "@x/feature", devDependencies: { "@x/base": "workspace:*" } });
+    manifest("apps/app", {
+      name: "@x/app",
+      dependencies: { "@x/feature": "workspace:*", "@x/base": "workspace:*" },
+    });
+    // A folder without a manifest is not a workspace.
+    mkdirSync(join(root, "packages", "leftover"), { recursive: true });
+    expect(discoverWorkspaces(root)).toEqual([
+      {
+        name: "@x/app",
+        dir: "apps/app",
+        imports: ["@x/base", "@x/feature"],
+        runtime: { "@x/base": "reads its files" },
+      },
+      { name: "@x/base", dir: "packages/base", imports: [], runtime: {} },
+      { name: "@x/feature", dir: "packages/feature", imports: ["@x/base"], runtime: {} },
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("every workspace is discovered; a workspace's test files are under its src/ or test/", () => {
+  const workspaces = discoverWorkspaces();
+  expect(workspaces.map((workspace) => workspace.name)).toContain("@corvi/terminals");
+  expect(workspaces.map((workspace) => workspace.name)).toContain("@corvi/server");
+  for (const file of discoverTestFiles()) {
+    const owners = workspaces.filter((workspace) => file.startsWith(`${workspace.dir}/`));
+    expect(owners.length).toBeLessThanOrEqual(1);
+    // `bun run boundaries` checks the imports under these two folders; a test elsewhere in a
+    // workspace would be selected without its imports being checked as graph edges.
+    for (const owner of owners)
+      expect([`${owner.dir}/src/`, `${owner.dir}/test/`].some((folder) => file.startsWith(folder))).toBe(
+        true,
+      );
+  }
+});
+
+test("a runtime edge selects like an import: reaching a workspace by path depends on it", () => {
+  const workspaces: readonly Workspace[] = [
+    { name: "@x/web", dir: "apps/web", imports: [], runtime: {} },
+    { name: "@x/server", dir: "apps/server", imports: [], runtime: { "@x/web": "serves its bundle" } },
+    { name: "@x/desktop", dir: "apps/desktop", imports: [], runtime: { "@x/server": "starts it" } },
+  ];
+  const affected = affectedBy(["apps/web/src/app.tsx"], workspaces);
+  expect(affected.kind === "workspaces" && Object.fromEntries(affected.reasons)).toEqual({
+    "@x/web": "changed (apps/web/src/app.tsx)",
+    "@x/server": "reaches @x/web: serves its bundle",
+    "@x/desktop": "reaches @x/server: starts it",
+  });
+});
+
+test("the drawn graph drops import edges another path implies, and keeps runtime edges", () => {
+  const workspaces: readonly Workspace[] = [
+    {
+      name: "@x/app",
+      dir: "apps/app",
+      imports: ["@x/contracts", "@x/feature"],
+      runtime: { "@x/tool": 'runs "it"' },
+    },
+    { name: "@x/contracts", dir: "packages/contracts", imports: [], runtime: {} },
+    { name: "@x/feature", dir: "packages/feature", imports: ["@x/contracts"], runtime: {} },
+    { name: "@x/tool", dir: "integrations/tool", imports: [], runtime: {} },
+  ];
+  expect(Object.fromEntries(reducedImports(workspaces))).toEqual({
+    "@x/app": ["@x/feature"],
+    "@x/contracts": [],
+    "@x/feature": ["@x/contracts"],
+    "@x/tool": [],
+  });
+  const mermaid = toMermaid(workspaces);
+  expect(mermaid).toContain("  app --> feature\n");
+  expect(mermaid).not.toContain("app --> contracts");
+  expect(mermaid).toContain(`  app -. "runs 'it'" .-> tool\n`);
+  expect(mermaid).toContain('  subgraph integrations["Integrations"]');
+});
+
+test("the guide's generated graph is replaced between its markers", () => {
+  const doc =
+    "intro\n<!-- graph:begin (generated by `bun run graph --write`; do not edit) -->\nold\n<!-- graph:end -->\nrest\n";
+  expect(withGraph(doc, "flowchart LR\n")).toBe(
+    "intro\n<!-- graph:begin (generated by `bun run graph --write`; do not edit) -->\n\n```mermaid\nflowchart LR\n```\n\n<!-- graph:end -->\nrest\n",
+  );
+  // Whether the guide's copy is current is `bun run graph --check`, which CI runs on every push.
+  expect(() => withGraph("no markers", "x")).toThrow("has no");
+});
+
+/** The runner as a command, in `cwd`, with a run token of its own: an inner run's cleanup must
+ * never reach the outer run's resources. */
+const RUNNER = join(import.meta.dir, "..", "..", "scripts", "test-run.ts");
+const runner = (cwd: string, args: readonly string[]): { code: number; stdout: string; stderr: string } => {
+  const env = { ...process.env };
+  delete env.CORVI_TEST_RUN;
+  const result = Bun.spawnSync(["bun", RUNNER, ...args], { cwd, env, stdout: "pipe", stderr: "pipe" });
+  return { code: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
+};
+
+const gitIn = (cwd: string, ...args: string[]): string => {
+  const result = Bun.spawnSync(
+    ["git", "-c", "user.email=test@example.com", "-c", "user.name=test", ...args],
+    {
+      cwd,
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
+  if (result.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr.toString()}`);
+  return result.stdout.toString().trim();
+};
+
+/** A repository with three workspaces (a, b, c), each with a source and a test, plus an
+ * application test outside every workspace; committed once, so that commit is the base. */
+const affectedRepo = async (): Promise<{ readonly root: string; readonly base: string }> => {
+  const root = await testTempDir("affected-repo");
+  await Bun.write(
+    join(root, "package.json"),
+    JSON.stringify({ name: "fixture", workspaces: ["packages/*"] }),
+  );
+  for (const name of ["a", "b", "c"]) {
+    await Bun.write(join(root, "packages", name, "package.json"), JSON.stringify({ name: `@x/${name}` }));
+    await Bun.write(join(root, "packages", name, "src", `${name}.ts`), `export const ${name} = 1;\n`);
+    await Bun.write(join(root, "packages", name, "test", `${name}.test.ts`), 'test("t", () => {});\n');
+  }
+  await Bun.write(join(root, "test", "app.test.ts"), 'test("t", () => {});\n');
+  gitIn(root, "init", "-q");
+  gitIn(root, "add", "-A");
+  gitIn(root, "commit", "-q", "-m", "base");
+  return { root, base: gitIn(root, "rev-parse", "HEAD") };
+};
+
+const listAffected = (root: string, base: string): readonly string[] => {
+  const result = runner(root, ["--list", "unit", `--affected=${base}`]);
+  expect(result.stderr).not.toContain("error");
+  expect(result.code).toBe(0);
+  return result.stdout.split("\n").filter((line) => line.length > 0);
+};
+
+const testsOf = (...names: string[]): readonly string[] =>
+  [...names.map((name) => `packages/${name}/test/${name}.test.ts`), "test/app.test.ts"].sort();
+
+test("--affected sees committed, staged, unstaged, untracked, deleted and non-ASCII changes", async () => {
+  const { root, base } = await affectedRepo();
+  const reset = (): void => {
+    gitIn(root, "reset", "-q", "--hard", base);
+    gitIn(root, "clean", "-q", "-f", "-d");
+  };
+  const edit = (name: string): Promise<number> =>
+    Bun.write(join(root, "packages", name, "src", `${name}.ts`), `export const ${name} = 2;\n`);
+
+  await edit("a");
+  gitIn(root, "commit", "-q", "-a", "-m", "committed");
+  expect(listAffected(root, base)).toEqual(testsOf("a"));
+  reset();
+
+  await edit("b");
+  gitIn(root, "add", "-A");
+  expect(listAffected(root, base)).toEqual(testsOf("b"));
+  reset();
+
+  await edit("c");
+  expect(listAffected(root, base)).toEqual(testsOf("c"));
+  reset();
+
+  await Bun.write(join(root, "packages", "a", "src", "new.ts"), "export const fresh = 1;\n");
+  expect(listAffected(root, base)).toEqual(testsOf("a"));
+  reset();
+
+  gitIn(root, "rm", "-q", "packages/b/src/b.ts");
+  gitIn(root, "commit", "-q", "-m", "deleted");
+  expect(listAffected(root, base)).toEqual(testsOf("b"));
+  reset();
+
+  // Not quoted into an octal string that would belong to no workspace and select everything.
+  await Bun.write(join(root, "packages", "c", "src", "é.ts"), "export const accent = 1;\n");
+  expect(listAffected(root, base)).toEqual(testsOf("c"));
+  reset();
+
+  await Bun.write(join(root, "docs", "guide.md"), "# prose\n");
+  expect(listAffected(root, base)).toEqual([]);
+});
+
+test("--affected counts both sides of a rename across workspaces", async () => {
+  const { root, base } = await affectedRepo();
+  gitIn(root, "mv", "packages/a/src/a.ts", "packages/b/src/moved.ts");
+  gitIn(root, "commit", "-q", "-m", "moved");
+  expect(listAffected(root, base)).toEqual(testsOf("a", "b"));
+});
+
+test("an empty selection passes without building or starting bun test", async () => {
+  const { root, base } = await affectedRepo();
+  await Bun.write(join(root, "README.md"), "# prose\n");
+  const result = runner(root, ["unit", `--affected=${base}`]);
+  expect(result.code).toBe(0);
+  expect(result.stderr).toContain("affected: nothing");
+  expect(result.stdout + result.stderr).not.toContain("build:web");
+  expect(result.stdout + result.stderr).not.toContain("bun test v");
+});
+
+test("--affected refuses a file filter, and a base git cannot resolve is an error", async () => {
+  const { root } = await affectedRepo();
+  const filtered = runner(root, ["unit", "--affected", "test/app.test.ts"]);
+  expect(filtered.code).toBe(2);
+  expect(filtered.stderr).toContain("drop the file filter");
+  const unknown = runner(root, ["--list", "unit", "--affected=no-such-ref"]);
+  expect(unknown.code).not.toBe(0);
+  expect(unknown.stderr).toContain("git merge-base");
+  expect(unknown.stdout).toBe("");
+});
+
+test("a workspace nested in another's directory owns its own files", () => {
+  const workspaces: readonly Workspace[] = [
+    { name: "@x/web", dir: "apps/web", imports: [], runtime: {} },
+    { name: "@x/tools", dir: "apps/web/tools", imports: [], runtime: {} },
+  ];
+  expect(workspaceOf("apps/web/tools/src/a.ts", workspaces)?.name).toBe("@x/tools");
+  expect(workspaceOf("apps/web/src/a.ts", workspaces)?.name).toBe("@x/web");
+  expect(workspaceOf("apps/webby/src/a.ts", workspaces)).toBeUndefined();
 });

@@ -52,10 +52,13 @@ From the repository root:
 bun run typecheck
 bun run lint
 bun run format:check
+bun run boundaries
+bun run graph --check
 bun run test
 ```
 
-Run the **full suite**, not only selected tests. Use `bun run test`, not bare `bun test`: the
+`bun run test --affected` runs only the tests your changes need, chosen from the workspace
+dependency graph ([testing](docs/guides/testing.md)). Use `bun run test`, not bare `bun test`: the
 script isolates data and cleans up owned test resources. Report failures and skips honestly.
 A fresh checkout or worktree needs `bun install --frozen-lockfile`, `bunx playwright install
 chromium` and `bun run electron:install` first: the Electron runtime test fails rather than skips

@@ -5,6 +5,13 @@
  * dependencies, deep imports, relative escapes, external imports, and cycles. Type-only and
  * dynamic imports count.
  *
+ * It also checks the **runtime edges**: one workspace reaching another by path rather than by
+ * import — starting its process, serving its build, reading its files. Every such reference in a
+ * workspace's sources or tests must be declared under the rule's `runtime` (target → how), and
+ * every declared runtime edge must still have a reference, so the graph `bun run graph` draws and
+ * `--affected` selects from cannot drift. Runtime edges may form cycles (two processes that start
+ * each other); only the import graph must be acyclic.
+ *
  * `bun run boundaries` checks this repository; `checkArchitecture(root)` returns violations so
  * tests can exercise negative fixtures.
  */
@@ -12,6 +19,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import * as ts from "typescript";
+import { findWorkspaceDirs } from "./graph.ts";
 
 interface GraphRule {
   readonly dependsOn: readonly string[];
@@ -20,6 +28,8 @@ interface GraphRule {
    * capabilities. Extracted packages keep OS implementations behind their owner's node adapter
    * (`src/node/`), and the browser application stays browser-only. */
   readonly node?: boolean;
+  /** Workspaces this one reaches by path rather than by import, each with how. */
+  readonly runtime?: Readonly<Record<string, string>>;
 }
 
 interface ArchitectureConfig {
@@ -30,8 +40,11 @@ interface WorkspacePackage {
   readonly name: string;
   readonly dir: string;
   readonly dependencies: ReadonlySet<string>;
+  /** Available to the workspace's own tests, beside its dependencies. */
+  readonly devDependencies: ReadonlySet<string>;
   readonly exports: ReadonlySet<string>;
   readonly sources: readonly string[];
+  readonly tests: readonly string[];
 }
 
 interface ImportedModule {
@@ -46,39 +59,8 @@ const builtins: ReadonlySet<string> = new Set([
 
 const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, "utf8")) as T;
 
-const workspacePatterns = (root: string): readonly string[] => {
-  const manifest = readJson<{ readonly workspaces?: unknown }>(join(root, "package.json"));
-  const workspaces = manifest.workspaces;
-  const entries = Array.isArray(workspaces)
-    ? workspaces
-    : workspaces && typeof workspaces === "object" && "packages" in workspaces
-      ? (workspaces as { readonly packages?: unknown }).packages
-      : undefined;
-  if (!Array.isArray(entries)) return [];
-  return entries.filter((entry): entry is string => typeof entry === "string");
-};
-
-const findPackageDirs = (root: string, patterns: readonly string[]): readonly string[] => {
-  const dirs = new Set<string>();
-  for (const pattern of patterns) {
-    const star = pattern.lastIndexOf("*");
-    const base = resolve(root, star < 0 ? pattern : pattern.slice(0, star));
-    if (!existsSync(base)) continue;
-    if (star < 0) {
-      if (existsSync(join(base, "package.json"))) dirs.add(base);
-      continue;
-    }
-    for (const entry of readdirSync(base, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      const dir = join(base, entry.name);
-      if (existsSync(join(dir, "package.json"))) dirs.add(dir);
-    }
-  }
-  return [...dirs];
-};
-
-const collectSources = (dir: string): readonly string[] => {
-  const src = join(dir, "src");
+const collectSources = (dir: string, folder = "src"): readonly string[] => {
+  const src = join(dir, folder);
   if (!existsSync(src)) return [];
   const files: string[] = [];
   const walk = (current: string): void => {
@@ -98,6 +80,7 @@ const readPackage = (dir: string): WorkspacePackage => {
     readonly dependencies?: Readonly<Record<string, string>>;
     readonly peerDependencies?: Readonly<Record<string, string>>;
     readonly optionalDependencies?: Readonly<Record<string, string>>;
+    readonly devDependencies?: Readonly<Record<string, string>>;
     readonly exports?: Readonly<Record<string, unknown>>;
   }>(join(dir, "package.json"));
   if (!manifest.name) throw new Error(`${join(dir, "package.json")} has no name`);
@@ -109,12 +92,14 @@ const readPackage = (dir: string): WorkspacePackage => {
       ...Object.keys(manifest.peerDependencies ?? {}),
       ...Object.keys(manifest.optionalDependencies ?? {}),
     ]),
+    devDependencies: new Set(Object.keys(manifest.devDependencies ?? {})),
     exports: new Set(
       Object.keys(manifest.exports ?? {}).map((key) =>
         key === "." ? manifest.name! : `${manifest.name}/${key.replace(/^\.\//, "")}`,
       ),
     ),
     sources: collectSources(dir),
+    tests: collectSources(dir, "test"),
   };
 };
 
@@ -148,11 +133,132 @@ const collectImports = (file: string): readonly ImportedModule[] => {
     ) {
       const argument = node.arguments[0]!;
       if (ts.isStringLiteral(argument)) add(node, argument.text);
+    } else if (
+      // `import.meta.resolve("@corvi/x/y")` resolves a module the way an import does.
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isMetaProperty(node.expression.expression) &&
+      node.expression.expression.keywordToken === ts.SyntaxKind.ImportKeyword &&
+      node.expression.name.text === "resolve" &&
+      node.arguments.length > 0 &&
+      ts.isStringLiteral(node.arguments[0]!)
+    ) {
+      add(node, (node.arguments[0] as ts.StringLiteral).text);
     }
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
   return imports;
+};
+
+/** A workspace directory named inside a string: `apps/server/src/server.ts`, `$ROOT/apps/x/bin`. */
+const WORKSPACE_PATH =
+  /(?:^|[^A-Za-z0-9_.-])((apps|packages|integrations)\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*)/g;
+
+const literalText = (node: ts.Node): string | undefined =>
+  ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)
+    ? node.text
+    : ts.isTemplateExpression(node)
+      ? node.head.text
+      : undefined;
+
+const isImportMetaPath = (node: ts.Node): boolean =>
+  ts.isPropertyAccessExpression(node) &&
+  ts.isMetaProperty(node.expression) &&
+  node.expression.keywordToken === ts.SyntaxKind.ImportKeyword &&
+  ["dir", "dirname", "url"].includes(node.name.text);
+
+const PATH_CALLS: ReadonlySet<string> = new Set(["join", "resolve"]);
+
+/** The paths a file names that lie in another workspace. Three shapes, the ones the repository
+ * uses: a string naming `apps|packages|integrations/<name>` (alone or inside a command line); a
+ * `join`/`resolve` call whose consecutive string arguments spell such a path
+ * (`join(root, "apps", "cli-and-mcp", "bin")`); and a path relative to the module itself
+ * (`new URL("../../x", import.meta.url)`, `join(import.meta.dir, "../x")`) that resolves into
+ * another workspace. Comments are not code and are not read. */
+const collectPathReferences = (
+  file: string,
+  root: string,
+  packages: readonly WorkspacePackage[],
+): readonly { readonly dir: string; readonly line: number; readonly path: string }[] => {
+  const sourceFile = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+  const found: { dir: string; line: number; path: string }[] = [];
+  const lineOf = (node: ts.Node): number =>
+    sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+  const named = (node: ts.Node, text: string): void => {
+    for (const match of text.matchAll(WORKSPACE_PATH)) {
+      const path = match[1]!;
+      found.push({ dir: path.split("/").slice(0, 2).join("/"), line: lineOf(node), path });
+    }
+  };
+  const relativeToModule = (node: ts.Node, segments: readonly string[]): void => {
+    const target = relative(root, resolve(dirname(file), ...segments))
+      .split(sep)
+      .join("/");
+    const owner = packages.find((pkg) => isInside(join(root, target), pkg.dir));
+    if (owner !== undefined)
+      found.push({
+        dir: relative(root, owner.dir).split(sep).join("/"),
+        line: lineOf(node),
+        path: segments.join("/"),
+      });
+  };
+  const visit = (node: ts.Node): void => {
+    // A module specifier (`@corvi/contracts/integrations/jira`) is an import, checked above.
+    if (
+      ts.isImportDeclaration(node) ||
+      ts.isExportDeclaration(node) ||
+      (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword)
+    )
+      return;
+    const text = ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) ? node.text : undefined;
+    if (text !== undefined) named(node, text);
+    else if (ts.isTemplateExpression(node)) {
+      named(node, node.head.text);
+      for (const span of node.templateSpans) named(node, span.literal.text);
+    } else if (
+      ts.isNewExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "URL"
+    ) {
+      const [first, second] = node.arguments ?? [];
+      const path = first === undefined ? undefined : literalText(first);
+      if (path !== undefined && second !== undefined && isImportMetaPath(second) && path.startsWith("."))
+        relativeToModule(node, [path]);
+    } else if (ts.isCallExpression(node)) {
+      const callee = ts.isIdentifier(node.expression)
+        ? node.expression.text
+        : ts.isPropertyAccessExpression(node.expression)
+          ? node.expression.name.text
+          : "";
+      if (PATH_CALLS.has(callee)) {
+        // Consecutive string arguments are one path; a non-literal breaks the run.
+        let run: string[] = [];
+        const flush = (): void => {
+          if (run.length > 1) named(node, run.join("/"));
+          run = [];
+        };
+        for (const argument of node.arguments) {
+          const literal = ts.isStringLiteral(argument) ? argument.text : undefined;
+          if (literal === undefined) flush();
+          else run.push(literal);
+        }
+        flush();
+        const [first, ...rest] = node.arguments;
+        const segments = rest.map((argument) => (ts.isStringLiteral(argument) ? argument.text : undefined));
+        if (
+          first !== undefined &&
+          isImportMetaPath(first) &&
+          segments.length > 0 &&
+          segments.every((segment) => segment !== undefined)
+        )
+          relativeToModule(node, segments as string[]);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return found;
 };
 
 const isInside = (child: string, parent: string): boolean => {
@@ -173,7 +279,7 @@ const isBuiltin = (specifier: string): boolean =>
 
 export const checkArchitecture = (root: string): readonly string[] => {
   const config = readJson<ArchitectureConfig>(join(root, "architecture.json"));
-  const packages = findPackageDirs(root, workspacePatterns(root)).map(readPackage);
+  const packages = findWorkspaceDirs(root).map((dir) => readPackage(resolve(root, dir)));
   const byName = new Map<string, WorkspacePackage>();
   const problems: string[] = [];
 
@@ -210,6 +316,36 @@ export const checkArchitecture = (root: string): readonly string[] => {
     visited.add(name);
   };
   for (const pkg of packages) visitPackage(pkg.name);
+
+  // Runtime edges: every path into another workspace is declared, and every declaration is used.
+  const byDir = new Map(packages.map((pkg) => [relative(root, pkg.dir).split(sep).join("/"), pkg]));
+  for (const pkg of packages) {
+    const rule = config.packages[pkg.name];
+    if (!rule) continue;
+    const declaredRuntime = rule.runtime ?? {};
+    for (const target of Object.keys(declaredRuntime)) {
+      if (!config.packages[target])
+        problems.push(`architecture.json: ${pkg.name} has a runtime edge to unknown ${target}`);
+      if (target === pkg.name) problems.push(`architecture.json: ${pkg.name} has a runtime edge to itself`);
+    }
+    const used = new Set<string>();
+    for (const file of [...pkg.sources, ...pkg.tests]) {
+      for (const reference of collectPathReferences(file, root, packages)) {
+        const target = byDir.get(reference.dir);
+        if (target === undefined || target === pkg) continue;
+        used.add(target.name);
+        if (!(target.name in declaredRuntime))
+          problems.push(
+            `${relative(root, file)}:${reference.line}: reaches ${target.name} by path without a runtime edge in architecture.json: ${reference.path}`,
+          );
+      }
+    }
+    for (const target of Object.keys(declaredRuntime))
+      if (!used.has(target) && config.packages[target])
+        problems.push(
+          `architecture.json: ${pkg.name}'s runtime edge to ${target} has no path reference left`,
+        );
+  }
 
   const report = (file: string, imported: ImportedModule, message: string): void => {
     problems.push(`${relative(root, file)}:${imported.line}: ${message}`);
@@ -266,6 +402,33 @@ export const checkArchitecture = (root: string): readonly string[] => {
         if (allowed === false) report(file, imported, `external import not on the allowlist: ${specifier}`);
         else if (allowed === undefined && !declared(pkg, specifier))
           report(file, imported, `undeclared external dependency: ${specifier}`);
+      }
+    }
+  }
+
+  // A workspace's own tests: what they import is an edge of the graph `--affected` selects from, so
+  // it must be declared like a source's (devDependencies count here) and may not reach into
+  // another workspace's files. Which workspaces a test may use is not the rule's business: a test
+  // may use whatever it declares.
+  for (const pkg of packages) {
+    for (const file of pkg.tests) {
+      for (const imported of collectImports(file)) {
+        const specifier = imported.specifier;
+        if (specifier.startsWith(".")) {
+          if (!isInside(resolve(dirname(file), specifier), pkg.dir))
+            report(file, imported, `relative import escapes the package: ${specifier}`);
+          continue;
+        }
+        const workspaceTarget = [...byName.values()].find(
+          (candidate) => specifier === candidate.name || specifier.startsWith(`${candidate.name}/`),
+        );
+        if (
+          workspaceTarget !== undefined &&
+          workspaceTarget !== pkg &&
+          !declared(pkg, workspaceTarget.name) &&
+          !pkg.devDependencies.has(workspaceTarget.name)
+        )
+          report(file, imported, `undeclared workspace dependency: ${workspaceTarget.name}`);
       }
     }
   }
