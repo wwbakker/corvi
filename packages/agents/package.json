@@ -8,6 +8,7 @@
     "./fields": "./src/fields.ts",
     "./instance": "./src/instance.ts",
     "./harness": "./src/harness.ts",
+    "./claude-trust": "./src/claudeTrust.ts",
     "./transcripts": "./src/transcripts.ts",
     "./node": "./src/node/index.ts",
     "./subagent-profile": "./src/subagentProfile.ts",

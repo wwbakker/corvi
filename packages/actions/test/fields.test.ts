@@ -102,10 +102,10 @@ test("the documented defaults are what an absent field means", () => {
   const plain = parsedRight(promptFile("label: A\nkind: prompt"));
   expect(docsOf("target").defaultValue).toBe(plain.target);
   expect(docsOf("submit").defaultValue).toBe(String(plain.submit));
-  // A prompt into an agent window is the one place `start` defaults.
+  // `start` has no default, not even for a prompt into an agent window.
   const intoAgent = parsedRight(promptFile("label: A\nkind: prompt\ntarget: agent"));
-  expect(intoAgent.start).toBe("pi");
-  expect(docsOf("start").defaultValue).toContain("pi");
+  expect(intoAgent.start).toBeUndefined();
+  expect(docsOf("start").defaultValue).toBe("none");
   // An absent `phases` means every phase, and `notify`/`keepOpen` mean off.
   expect(plain.phases).toBeUndefined();
   expect(docsOf("phases").defaultValue).toBe("every phase");

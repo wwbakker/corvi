@@ -1052,12 +1052,71 @@ test("await times out, never ready, while a claimed turn's reporter is still wai
     const awaited = await run(awaitReady(own, { ids: [created.id], mode: "any" }));
     expect(awaited.status).toBe("timeout");
     expect(awaited.outcomes).toEqual([]);
+    // Only just waiting: not yet a reply that looks overdue.
+    expect(awaited.overdue).toBeUndefined();
     // The parked request was cleaned up when it timed out.
     expect(waiterCount()).toBe(0);
   } finally {
     if (savedPollMs === undefined) delete process.env.CORVI_SUBAGENT_POLL_MS;
     else process.env.CORVI_SUBAGENT_POLL_MS = savedPollMs;
     // A regression (a false ready) must not leave the `sleep 30` host session behind.
+    await run(closeSubagent(own, created.id));
+    await waitFor(
+      "the subagent's host session to die",
+      async () => !(await Effect.runPromise(liveSubagents(own.id))).has(created.id),
+      15_000,
+    );
+  }
+}, 30_000);
+
+test("a turn whose pane has long been waiting without a reply is named overdue by await and the view", async () => {
+  const own = await isolatedChange();
+  const created = await run(
+    createSubagent(own, { profile: "global:reviewer", prompt: "Review it" }, hostLauncher),
+  );
+  const saved = {
+    poll: process.env.CORVI_SUBAGENT_POLL_MS,
+    overdue: process.env.CORVI_REPLY_OVERDUE_MS,
+  };
+  try {
+    process.env.CORVI_SUBAGENT_POLL_MS = "60";
+    process.env.CORVI_REPLY_OVERDUE_MS = "50";
+    await run(nextForSubagent(own, created.id)); // claim #1
+    const entry = (await Effect.runPromise(liveSubagents(own.id))).get(created.id);
+    const session = (await (await hostClient()).list()).find((candidate) => candidate.id === entry?.window);
+    expect(session).toBeDefined();
+    const setWaiting = (at: string): void =>
+      setStatus(entry!.window, session!.incarnation, { state: "waiting", name: "claude", at });
+    // A `waiting` from before the turn was sent is the previous turn's: nothing is overdue.
+    setWaiting(new Date(Date.now() - 5 * 60_000).toISOString());
+    expect((await run(awaitReady(own, { ids: [created.id], mode: "any" }))).overdue).toBeUndefined();
+    // The turn ended after it was sent, past the grace, and its reply never arrived (the relay
+    // could not reach Corvi).
+    const waitingSince = new Date().toISOString();
+    setWaiting(waitingSince);
+    await Bun.sleep(100);
+    const awaited = await run(awaitReady(own, { ids: [created.id], mode: "any" }));
+    expect(awaited.status).toBe("timeout");
+    expect(awaited.outcomes).toEqual([]);
+    expect(awaited.overdue).toEqual([{ id: created.id, turn: 1, waitingSince }]);
+    // An await for that turn names it too.
+    expect((await run(awaitReady(own, { ids: [created.id], mode: "any", turn: 1 }))).overdue).toEqual([
+      { id: created.id, turn: 1, waitingSince },
+    ]);
+    const [view] = (await run(listSubagents(own))).filter((one) => one.id === created.id);
+    expect(view?.replyOverdue).toEqual({ turn: 1, waitingSince });
+    // The reply arrives after all: nothing is overdue any more.
+    await run(recordTurn(own, created.id, { text: "late answer", inReplyTo: 1 }));
+    const [settled] = (await run(listSubagents(own))).filter((one) => one.id === created.id);
+    expect(settled?.replyOverdue).toBeUndefined();
+  } finally {
+    for (const [name, value] of [
+      ["CORVI_SUBAGENT_POLL_MS", saved.poll],
+      ["CORVI_REPLY_OVERDUE_MS", saved.overdue],
+    ] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
     await run(closeSubagent(own, created.id));
     await waitFor(
       "the subagent's host session to die",

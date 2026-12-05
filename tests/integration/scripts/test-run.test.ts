@@ -18,8 +18,12 @@ import {
   repeatOf,
   runPlan,
   selectAffected,
+  shardFiles,
+  shardOf,
+  shardProblem,
   withoutAffected,
   withoutRepeat,
+  withoutShard,
 } from "../../../scripts/test-run.ts";
 import {
   affectedBy,
@@ -441,6 +445,8 @@ const runner = (cwd: string, args: readonly string[]): { code: number; stdout: s
   return { code: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
 };
 
+const lines = (text: string): string[] => text.split("\n").filter((line) => line.length > 0);
+
 const gitIn = (cwd: string, ...args: string[]): string => {
   const result = Bun.spawnSync(
     ["git", "-c", "user.email=test@example.com", "-c", "user.name=test", ...args],
@@ -561,4 +567,83 @@ test("a workspace nested in another's directory owns its own files", () => {
   expect(workspaceOf("apps/web/tools/src/a.ts", workspaces)?.name).toBe("@x/tools");
   expect(workspaceOf("apps/web/src/a.ts", workspaces)?.name).toBe("@x/web");
   expect(workspaceOf("apps/webby/src/a.ts", workspaces)).toBeUndefined();
+});
+
+test("--shard is the runner's flag, not Bun's, and a malformed shard is refused", () => {
+  expect(shardOf([])).toEqual({ index: 1, count: 1 });
+  expect(shardOf(["--shard=2/3"])).toEqual({ index: 2, count: 3 });
+  for (const bad of ["--shard=0/2", "--shard=3/2", "--shard=1/0", "--shard=a/2", "--shard=1", "--shard="]) {
+    expect(shardOf([bad])).toBeUndefined();
+  }
+  expect(withoutShard(["-t", "a name", "--shard=1/2"])).toEqual(["-t", "a name"]);
+});
+
+test("shards split the files by recorded time, each file in exactly one", () => {
+  const files = ["a", "b", "c", "d", "e", "f"];
+  const durations = { a: 100, b: 60, c: 50, d: 10, e: 5 };
+  const one = shardFiles(files, { index: 1, count: 2 }, durations);
+  const two = shardFiles(files, { index: 2, count: 2 }, durations);
+  expect([...one, ...two].sort()).toEqual(files);
+  expect(one.filter((file) => two.includes(file))).toEqual([]);
+  // Longest first onto the lighter shard: a (100) | b (60), c (50), d (10); e and the unknown f
+  // (the median, 50) fill in. The input's order is kept within a shard.
+  const total = (shard: readonly string[]): number =>
+    shard.reduce((sum, file) => sum + (durations[file as keyof typeof durations] ?? 50), 0);
+  expect(Math.abs(total(one) - total(two))).toBeLessThanOrEqual(50);
+  expect(one).toEqual([...one].sort());
+  // The same input always splits the same way, so --list and the run agree.
+  expect(shardFiles(files, { index: 1, count: 2 }, durations)).toEqual(one);
+  expect(shardFiles(files, { index: 1, count: 1 }, durations)).toEqual(files);
+});
+
+test("a shard is refused on a mode that spans groups, and when it is malformed", () => {
+  expect(shardProblem(["--shard=1/2"], "e2e-rest")).toBeUndefined();
+  expect(shardProblem([], "e2e")).toBeUndefined();
+  expect(shardProblem(["--shard=1/1"], "all")).toBeUndefined();
+  expect(shardProblem(["--shard=1/2"], "e2e")).toContain("spans groups");
+  expect(shardProblem(["--shard=1/2"], "all")).toContain("spans groups");
+  expect(shardProblem(["--shard", "1/2"], "e2e-rest")).toContain("--shard=<index>/<count>");
+});
+
+test("a time that is not a positive number counts as unknown, and no file is ever dropped", () => {
+  const files = ["a", "b", "c", "d"];
+  const timings: readonly Readonly<Record<string, number>>[] = [
+    { a: 0, b: 0, c: 0, d: 0 },
+    { a: Number.NaN, b: -5, c: Infinity },
+    {},
+  ];
+  for (const durations of timings) {
+    const one = shardFiles(files, { index: 1, count: 2 }, durations);
+    const two = shardFiles(files, { index: 2, count: 2 }, durations);
+    expect([...one, ...two].sort()).toEqual(files);
+    // Equal (or unknown) times still spread the files evenly.
+    expect(one).toHaveLength(2);
+  }
+});
+
+test("the runner lists a shard, and refuses a shard it cannot honour before building", () => {
+  const all = runner(process.cwd(), ["--list", "e2e-rest"]);
+  expect(all.code).toBe(0);
+  const shards = [1, 2].map((index) => runner(process.cwd(), ["--list", "e2e-rest", `--shard=${index}/2`]));
+  for (const shard of shards) expect(shard.code).toBe(0);
+  expect(shards.flatMap((shard) => lines(shard.stdout)).sort()).toEqual(lines(all.stdout).sort());
+
+  for (const args of [
+    ["--list", "e2e", "--shard=1/2"],
+    ["--list", "all", "--shard=1/2"],
+    ["--list", "e2e-rest", "--shard", "1/2"],
+    ["--list", "e2e-rest", "--shard=3/2"],
+    ["e2e", "--shard=1/2"],
+    ["e2e-rest", "--shard=1/2", "tests/integration/e2e/pages.test.ts"],
+  ]) {
+    const refused = runner(process.cwd(), args);
+    expect({ args, code: refused.code }).toEqual({ args, code: 2 });
+    expect(refused.stderr).toContain("scripts/test-run.ts: --");
+  }
+});
+
+test("the e2e-rest group's shards cover it exactly", () => {
+  const rest = discoverGroups().e2eRest;
+  const shards = [1, 2].map((index) => shardFiles(rest, { index, count: 2 }, {}));
+  expect(shards.flat().sort()).toEqual([...rest].sort());
 });

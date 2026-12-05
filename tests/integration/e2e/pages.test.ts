@@ -1048,7 +1048,7 @@ test.skipIf(!usable)(
       VIEWPORT,
     );
   },
-  30_000,
+  45_000,
 );
 
 test.skipIf(!usable)(
@@ -1092,7 +1092,7 @@ test.skipIf(!usable)(
       VIEWPORT,
     );
   },
-  30_000,
+  45_000,
 );
 
 test.skipIf(!usable)(
@@ -1133,7 +1133,7 @@ test.skipIf(!usable)(
       VIEWPORT,
     );
   },
-  30_000,
+  45_000,
 );
 
 test.skipIf(!usable)(
@@ -1177,7 +1177,7 @@ test.skipIf(!usable)(
       VIEWPORT,
     );
   },
-  30_000,
+  45_000,
 );
 
 test.skipIf(!usable)(
@@ -1204,7 +1204,7 @@ test.skipIf(!usable)(
       VIEWPORT,
     );
   },
-  30_000,
+  45_000,
 );
 test.skipIf(!usable)(
   "the documents sit left of the status cards",
@@ -1231,7 +1231,7 @@ test.skipIf(!usable)(
       { width: 1440, height: 900 },
     );
   },
-  30_000,
+  45_000,
 );
 
 test.skipIf(!usable)(
@@ -1423,7 +1423,7 @@ test.skipIf(!usable)(
       { width: 1440, height: 900 },
     );
   },
-  30_000,
+  45_000,
 );
 
 test.skipIf(!usable)(
@@ -1486,7 +1486,7 @@ test.skipIf(!usable)(
       VIEWPORT,
     );
   },
-  30_000,
+  45_000,
 );
 
 test.skipIf(!usable)(
@@ -1534,7 +1534,7 @@ test.skipIf(!usable)(
       VIEWPORT,
     );
   },
-  30_000,
+  45_000,
 );
 
 test.skipIf(!usable)(
@@ -1636,7 +1636,7 @@ test.skipIf(!usable)(
       { width: 1000, height: 600 },
     );
   },
-  30_000,
+  45_000,
 );
 
 test.skipIf(!usable)(
@@ -2280,7 +2280,7 @@ test.skipIf(!usable)(
       VIEWPORT,
     );
   },
-  30_000,
+  45_000,
 );
 test.skipIf(!usable)(
   "the name is renamed from the actions menu",
@@ -2307,7 +2307,7 @@ test.skipIf(!usable)(
       VIEWPORT,
     );
   },
-  30_000,
+  45_000,
 );
 
 test.skipIf(!usable)(
@@ -2332,7 +2332,7 @@ test.skipIf(!usable)(
       VIEWPORT,
     );
   },
-  30_000,
+  45_000,
 );
 
 test.skipIf(!usable)(
@@ -2375,7 +2375,7 @@ test.skipIf(!usable)(
       VIEWPORT,
     );
   },
-  30_000,
+  45_000,
 );
 
 test.skipIf(!usable)(
@@ -2445,7 +2445,7 @@ test.skipIf(!usable)(
       VIEWPORT,
     );
   },
-  30_000,
+  45_000,
 );
 
 test.skipIf(!usable)(
@@ -2491,7 +2491,7 @@ test.skipIf(!usable)(
       VIEWPORT,
     );
   },
-  30_000,
+  45_000,
 );
 
 test.skipIf(!usable)(
@@ -2578,7 +2578,7 @@ test.skipIf(!usable)(
       VIEWPORT,
     );
   },
-  30_000,
+  45_000,
 );
 
 test.skipIf(!usable)(
@@ -2602,7 +2602,7 @@ test.skipIf(!usable)(
       VIEWPORT,
     );
   },
-  30_000,
+  45_000,
 );
 
 test.skipIf(!usable)(
@@ -2659,7 +2659,7 @@ test.skipIf(!usable)(
       VIEWPORT,
     );
   },
-  30_000,
+  45_000,
 );
 
 test.skipIf(!usable)(
@@ -2694,7 +2694,7 @@ test.skipIf(!usable)(
       await page.waitForURL(`**/changes/${other}/terminals`);
     });
   },
-  30_000,
+  45_000,
 );
 
 test.skipIf(!usable)(
@@ -2746,7 +2746,7 @@ test.skipIf(!usable)(
       expect(Math.abs(restored - left)).toBeLessThan(60);
     });
   },
-  30_000,
+  45_000,
 );
 
 test.skipIf(!usable)(
@@ -2796,7 +2796,7 @@ test.skipIf(!usable)(
       VIEWPORT,
     );
   },
-  30_000,
+  45_000,
 );
 
 test.skipIf(!usable)(

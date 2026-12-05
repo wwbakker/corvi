@@ -155,6 +155,7 @@ process.env.XDG_STATE_HOME = join(ownRoot, "state");
 process.env.CORVI_WORKSPACES_DATA = join(ownRoot, "workspaces-data");
 process.env.PI_CODING_AGENT_DIR = join(ownRoot, "pi-agent");
 process.env.OPENCODE_DB = join(ownRoot, "opencode", "opencode.db");
+process.env.CLAUDE_CONFIG_DIR = join(ownRoot, "claude");
 
 /** What a test may state on the config snapshot for a body: any resolved field. */
 export type RuntimeConfigPatch = Partial<Config>;
@@ -214,6 +215,7 @@ export const serverEnv = (
   CORVI_WORKSPACES_DATA: join(tmp, "workspaces-data"),
   PI_CODING_AGENT_DIR: join(tmp, "pi-agent"),
   OPENCODE_DB: join(tmp, "opencode", "opencode.db"),
+  CLAUDE_CONFIG_DIR: join(tmp, "claude"),
   CORVI_CACHE: join(tmp, "cache.json"),
   CORVI_PORT: "0",
   ZDOTDIR: join(tmp, "zdotdir"),

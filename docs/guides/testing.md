@@ -172,6 +172,24 @@ retry or a longer sleep. Wait for the condition instead — `budget()` scales a 
 `settleLayout()` waits for fonts and for the page's boxes to stop moving before a layout
 measurement, and a gate (the new session exists, the tooltip is visible) beats a guessed pause.
 
+`until` returns the last value it read when its deadline passes, so assert that value (or use
+`waitFor`, which throws). A wait whose result is ignored and whose condition can never hold costs
+its whole scaled budget — minutes in CI — and still passes. Every wait that runs out says so on
+stderr (`until: gave up after …ms at <file:line>: wanted …, last read …`); a run that prints one is
+a wait to fix, not noise.
+
+A browser test's own timeout must be longer than Playwright's default wait (30s). When they are
+equal, a stuck wait is cut off by Bun's test timeout instead of failing inside the test: no
+failure capture is written, and Bun kills the processes the file started — its test server — so
+every later test in the file fails with `ERR_CONNECTION_REFUSED`. The runner gives the browser
+modes a 45s default test timeout for this reason (30s for the unit pass); a test that sets its own
+keeps it above 30s.
+
+CI splits the non-terminal browser files across two jobs with `--shard=<i>/<n>` (also with
+`--list` and after `--affected`), balanced by the durations Bun records in `scripts/timings.json`.
+The `e2e` job after the shards is the one required status check for all of them, so changing the
+number of shards needs no change to the branch rules.
+
 `bun run flakes [--limit=N]` reads the last N CI runs through `gh` and reports which
 tests failed and which passed only on a later attempt. It is how the flake rate is checked after
 a change; the parser is pinned in `tests/integration/scripts/ciFlakes.test.ts`.
@@ -185,7 +203,7 @@ logged.
 Every `bun test` run is isolated from the real config and change directories either way:
 `scripts/test-isolation.ts` (wired in `bunfig.toml`) fills the changes root, archive,
 configuration and state directory — and the agents' session stores archiving reads
-(`PI_CODING_AGENT_DIR`, `OPENCODE_DB`) — with a per-run temp root whenever the wrapper has not
+(`PI_CODING_AGENT_DIR`, `OPENCODE_DB`), and Claude Code's configuration directory (`CLAUDE_CONFIG_DIR`), where Corvi writes workspace trust — with a per-run temp root whenever the wrapper has not
 already: the same names the wrapper exports, and no more (sockets and caches stay the fixtures'
 job). So a lone `bun test apps/server/test/foo.test.ts` cannot write `~/.config/corvi/config.json` or read
 someone's agent sessions (`apps/server/test/isolation.test.ts` is the tripwire). What a bare run still lacks is the wrapper's shared

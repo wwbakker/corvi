@@ -137,6 +137,40 @@ export const viewOf = (
   };
 };
 
+/** How long a pane may report `waiting` with its turn still in flight before the turn's reply
+ * reads as overdue. */
+export const REPLY_OVERDUE_MS = 60_000;
+
+/** A turn whose reply looks overdue: the turn, and when its pane last said it was waiting. */
+export type ReplyOverdue = { readonly turn: number; readonly waitingSince: string };
+
+/** Whether a turn's reply looks overdue: the turn is still in flight — only its reply settles it —
+ * while its live pane has said it is waiting, since after the turn was sent, for longer than
+ * `graceMs`. Most often the agent finished the turn and its reply did not reach Corvi; it can also
+ * be a turn blocked on a question or a permission prompt, which the status does not tell apart.
+ * Either way the pane is where the answer is, and the orchestrator should look there before it
+ * gives up on the subagent. A `waiting` from before the turn was sent is the previous turn's, and
+ * says nothing about this one. */
+export const replyOverdueOf = (
+  record: { readonly inFlight?: number; readonly messages: readonly SubagentMessage[] },
+  live: {
+    readonly attached: boolean;
+    readonly agentStatus?: "working" | "waiting";
+    readonly agentStatusAt?: string;
+  },
+  now: number,
+  graceMs: number = REPLY_OVERDUE_MS,
+): ReplyOverdue | undefined => {
+  const turn = record.inFlight;
+  if (turn === undefined || !live.attached || live.agentStatus !== "waiting") return undefined;
+  const since = live.agentStatusAt === undefined ? NaN : Date.parse(live.agentStatusAt);
+  const sent = Date.parse(record.messages.find((message) => message.number === turn)?.at ?? "");
+  if (!Number.isFinite(since) || !Number.isFinite(sent) || since < sent || now - since < graceMs) {
+    return undefined;
+  }
+  return { turn, waitingSince: live.agentStatusAt as string };
+};
+
 export const latestMessage = (messages: readonly SubagentMessage[]): SubagentMessage | undefined =>
   [...messages].sort((left, right) => left.number - right.number).at(-1);
 

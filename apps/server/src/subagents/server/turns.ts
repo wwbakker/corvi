@@ -23,7 +23,7 @@ import type { Change } from "@corvi/changes/record";
 import { claimIsStale, deliverTyped, markSettled } from "./typed.ts";
 import { liveSubagents } from "../../terminals/server/index.ts";
 import { notify, subscribe } from "./waiters.ts";
-import { now, liveBySubagent, viewInputOf, notFound, requireInstance } from "./instances.ts";
+import { now, liveBySubagent, viewInputOf, notFound, replyOverdueFor, requireInstance } from "./instances.ts";
 
 /** How long an `await`/`next` parks before answering "nothing yet" — the check-in horizon for
  * `await`. The caller re-issues. Read per call, so a test can shorten it. */
@@ -261,6 +261,26 @@ export const awaitReady = (
     }
     if (targets.length === 0) return { status: "timeout", outcomes: [] };
 
+    /** A timeout's answer: with the targets whose turn looks finished without a recorded reply,
+     * read now, so the caller looks at their panes before it gives them up. */
+    const timedOut = Effect.gen(function* () {
+      const live = yield* liveBySubagent(change.id);
+      const latest = yield* listInstances(changeDir(change));
+      const overdue = targets.flatMap((id) => {
+        const record = latest.find((one) => one.id === id);
+        const late = record === undefined ? undefined : replyOverdueFor(record, live.get(id));
+        // An await for one named turn speaks only of that turn.
+        return late === undefined || (input.turn !== undefined && late.turn !== input.turn)
+          ? []
+          : [{ id, ...late }];
+      });
+      return {
+        status: "timeout" as const,
+        outcomes: [],
+        ...(overdue.length === 0 ? {} : { overdue }),
+      } satisfies SubagentAwaitResponseDto;
+    });
+
     /** One subagent's own wait: settled by the read whenever it is ready, woken by the next
      * event, and re-checked on the tick for state the reporter changes without one. */
     const settleOne = (id: string): Effect.Effect<SubagentAwaitOutcomeDto> =>
@@ -316,7 +336,7 @@ export const awaitReady = (
       const settled = yield* Effect.all(waits, { concurrency: "unbounded" }).pipe(
         Effect.timeoutOption(longPollMs()),
       );
-      if (settled._tag === "None") return { status: "timeout", outcomes: [] };
+      if (settled._tag === "None") return yield* timedOut;
       const outcomes = settled.value;
       const status = outcomes.some((outcome) => outcome.status === "lost")
         ? ("lost" as const)
@@ -328,7 +348,6 @@ export const awaitReady = (
     const raced =
       waits.length > 1 ? Effect.raceAll(waits) : (waits[0] as Effect.Effect<SubagentAwaitOutcomeDto>);
     const result = yield* raced.pipe(Effect.timeoutOption(longPollMs()));
-    return result._tag === "None"
-      ? { status: "timeout", outcomes: [] }
-      : { status: result.value.status, outcomes: [result.value] };
+    if (result._tag === "None") return yield* timedOut;
+    return { status: result.value.status, outcomes: [result.value] };
   });

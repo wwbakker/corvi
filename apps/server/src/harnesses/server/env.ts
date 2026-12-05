@@ -30,6 +30,7 @@ import { BadRequestError } from "@corvi/contracts/errors";
 import type { Change } from "@corvi/changes/record";
 import { stateDir } from "@corvi/configuration/node";
 import { changeDir } from "../../change/server/index.ts";
+import { trustClaudeLaunch } from "./claudeTrust.ts";
 import { fileRootsFor } from "../../capabilities/fileRoots.ts";
 import { currentPaneDirectory, newWindowRunningAsync } from "../../terminals/server/windows.ts";
 import {
@@ -317,6 +318,7 @@ export const openHarnessWindow = (
           ? root
           : input.directory;
     const command = harnessWindowCommand(harnessProfile, launch.warningsLine, directory);
+    if (harnessProfile.harness === "claude") yield* trustClaudeLaunch(change, directory, launch.env);
     const window = yield* Effect.tryPromise({
       try: () =>
         open(change.id, directory, command, {

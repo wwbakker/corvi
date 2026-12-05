@@ -474,6 +474,9 @@ test("a dialog that opens under the mode takes the keyboard", async () => {
     await page.locator(".sidebar .bottom-row button").first().click();
     await page.waitForSelector("nav.tabs");
     await page.getByLabel("Repositories directory").fill("/tmp/a-repositories-draft");
+    // The guard holds Back only once the page counts the draft as unsaved, which is also when its
+    // Save button turns on: pressed before that, `[` simply goes back and no question comes.
+    await page.locator(".page button.create:enabled", { hasText: "Save" }).waitFor();
     await page.keyboard.press("Control+Space");
     await page.waitForSelector(".leader-layer");
     // `[` is Back while the mode is on; the guard holds it and opens its dialog.

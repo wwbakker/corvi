@@ -1187,14 +1187,22 @@ test.skipIf(!usable)(
     await tabs.first().waitFor({ timeout: 15_000 });
     // A fresh window: a new shell with no scrollback, so the overlay starts hidden.
     const before = await tabs.count();
+    const earlier = await tabs.evaluateAll((all) => all.map((tab) => tab.getAttribute("data-window-id")));
     await page.locator(".window-tab.new").click();
     await page.waitForSelector(".new-terminal-dialog[open]");
     await page.keyboard.press("1");
     await page.waitForSelector(".new-terminal-dialog[open]", { state: "detached" });
     expect(await until(() => tabs.count(), before + 1)).toBe(before + 1);
-    await until(
-      () => page.locator(".window-tab.current").getAttribute("data-window-index"),
-      String(before),
+    // The new window becomes current. Its id is the thing to wait for: a new window is inserted
+    // at the front, so its index says nothing about which window it is.
+    const current = async (): Promise<string | null> =>
+      page.locator(".window-tab.current").getAttribute("data-window-id");
+    await waitFor(
+      "the new window to be the current tab",
+      async () => {
+        const id = await current();
+        return id !== null && !earlier.includes(id);
+      },
       budget(20_000),
     );
     await awaitAttached(page);

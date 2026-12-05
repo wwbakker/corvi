@@ -37,12 +37,14 @@ test("enabled: false turns an action off, and only a boolean is accepted", () =>
   expect(reasonsOf(promptFile("label: A\nkind: prompt\nenabled: soon"))).toEqual(["enabled: a boolean"]);
 });
 
-test("a prompt for an agent defaults its start to pi, and phases are kept", () => {
+test("a prompt for an agent starts nothing unless it says so, and phases are kept", () => {
   const parsed = parseActionFile(promptFile("label: Brief\nkind: prompt\ntarget: agent\nphases: [Ideation]"));
   expect(Result.isSuccess(parsed)).toBe(true);
   if (Result.isFailure(parsed)) return;
-  expect(parsed.success.start).toBe("pi");
+  expect(parsed.success.start).toBeUndefined();
   expect(parsed.success.phases).toEqual(["Ideation"]);
+  const started = parseActionFile(promptFile("label: Brief\nkind: prompt\ntarget: agent\nstart: claude"));
+  expect(Result.isSuccess(started) && started.success.start).toBe("claude");
 });
 
 test("frontmatter and body split, and a file without the pair is not an action", () => {

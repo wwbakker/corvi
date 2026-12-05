@@ -120,6 +120,13 @@ reply is the one it is waiting for; a reply written before `in_reply_to` existed
 `reply 4`, with no turn to name. `await` and `result` are read-only: they never acknowledge or
 consume a reply, and repeated calls return the same answer.
 
+A turn whose pane has said it is waiting for more than a minute, with no reply recorded, looks
+overdue. A `timeout` and a `result` with no reply then name it: `<id>: turn <n> has been waiting
+since <time> with no recorded reply`. Most often the agent finished and its reply has not reached
+Corvi yet; it can also be asking a question. Read its pane before you spawn another. The agents'
+own plugins keep a reply Corvi did not take and send it again once Corvi answers, so a briefly
+unreachable app does not lose it.
+
 When you delegate, await the turn you sent instead of polling `show`/`result` with sleeps; keep one
 outstanding request per subagent where practical; and check the `(answers turn n)` identity on a
 result before treating it as the answer to the request you meant. A reply with no

@@ -16,7 +16,7 @@ A workspace's own fixtures (the server's are `apps/server/test/helpers.ts`), and
 
 - `@corvi/test-support/temp`: `testTempBase`, `testTempBaseFor`, `testRun`, `testTempDir`,
   `isRunToken`, `RUN_TOKEN_PATTERN`, `runPidPath`, `claimRunPidFile`, `pidAlive`
-- `@corvi/test-support/wait`: `budget`, `until`, `waitFor`
+- `@corvi/test-support/wait`: `budget`, `until` (reports a wait that runs out on stderr), `waitFor`
 - `@corvi/test-support/browser`: `browserAvailable`, `launchBrowser`, `headlessFor`, `watchPage`,
   `capturePageFailure`, `closePages`, `VIEWPORT`, `withPage`, `settleLayout`
 

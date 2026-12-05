@@ -29,21 +29,57 @@ export const budget = (ms: number): number =>
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** The first stack frame outside this module: the test line that started the wait, also when it
+ * came through `waitFor`. */
+const callerOf = (stack: string | undefined): string => {
+  // Bun's frames name the file by path, Node's by `file://` URL: neither is this module's caller.
+  const here = [decodeURIComponent(new URL(import.meta.url).pathname), import.meta.url];
+  const frame = (stack ?? "")
+    .split("\n")
+    .slice(1)
+    .map((line) => line.trim())
+    .find((line) => line.startsWith("at ") && !here.some((name) => line.includes(name)));
+  return frame?.replace(/^at\s+/, "") ?? "an unknown caller";
+};
+
+/** A value as a short, unambiguous string for a log line: a string keeps its quotes, so `"1"`
+ * and `1` read differently. */
+const shown = (value: unknown): string => {
+  let text: string;
+  try {
+    text = JSON.stringify(value) ?? String(value);
+  } catch {
+    text = String(value);
+  }
+  return text.length > 200 ? `${text.slice(0, 200)}…` : text;
+};
+
 /** Poll until a value is what it should be. The 200ms step between reads is the one timer, shared
  * by every wait rather than repeated in each test; `budgetMs` is a failure deadline, never a guess
  * at when the fact arrives. The last value read comes back, so the expect after it can say what it
- * saw. */
+ * saw.
+ *
+ * A wait that runs out says so on stderr — where it was called, what it wanted and what it last
+ * read — because a caller that ignores the result would otherwise wait out its whole budget and
+ * still pass, which is how a wrong condition costs minutes per run without anyone seeing it. */
 export const until = async <T>(
   read: () => Promise<T>,
   want: T,
   budgetMs = budget(30_000),
   stepMs = 200,
 ): Promise<T> => {
+  // Captured up front: after the first `await` the stack no longer reaches the caller.
+  const caller = new Error().stack;
   const deadline = Date.now() + budgetMs;
   let last = await read();
   while (last !== want && Date.now() < deadline) {
     await sleep(stepMs);
     last = await read();
+  }
+  if (last !== want) {
+    process.stderr.write(
+      `until: gave up after ${budgetMs}ms at ${callerOf(caller)}: wanted ${shown(want)}, last read ${shown(last)}\n`,
+    );
   }
   return last;
 };

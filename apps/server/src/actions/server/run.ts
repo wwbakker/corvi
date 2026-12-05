@@ -103,12 +103,16 @@ export const runActionFor = (
       ),
     );
     const harnessEnv = harness?.env;
-    // A change with no window at all gets one to deliver into; a window it already has — a
-    // subagent's included — is what the action pastes into. Finding the window and opening one
-    // are one registry step, so two runs arriving together cannot each open a shell.
-    yield* ensureActiveHostWindow(change.id, dir, { cols: 100, rows: 30 }, async () =>
-      harness === undefined ? {} : { env: harness.env, harness: harness.key },
-    ).pipe(Effect.mapError((failure) => new BadRequestError({ message: failure.message })));
+    // An action for the window you are on, in a change with no window at all, gets a shell to
+    // deliver into; a window it already has — a subagent's included — is what it pastes into.
+    // Finding the window and opening one are one registry step, so two runs arriving together
+    // cannot each open a shell. Any other target starts its own window or finds an agent's, and a
+    // shell opened for it would be left behind unused.
+    if (found.action.target === "active") {
+      yield* ensureActiveHostWindow(change.id, dir, { cols: 100, rows: 30 }, async () =>
+        harness === undefined ? {} : { env: harness.env, harness: harness.key },
+      ).pipe(Effect.mapError((failure) => new BadRequestError({ message: failure.message })));
+    }
     const windows = yield* listWindows(change.id);
     const candidates: readonly CandidateWindow[] = windows.map((window) => ({
       window: window.id,

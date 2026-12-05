@@ -119,6 +119,10 @@ test("a relayed turn carries the whole answer, keyed by the conversation and the
   expect(
     turnArgs({ subagentId: "s-1", conversationId: "c-9", stepIndex: undefined, answer: "x" }),
   ).not.toContain("--idempotency-key");
+  // A nonce the hook made up keys it: its own retries are recorded once.
+  expect(
+    turnArgs({ subagentId: "s-1", conversationId: "c-9", stepIndex: undefined, answer: "x", nonce: "n1" }),
+  ).toContain("agy-c-9-once-n1");
 });
 
 test("only the session's own conversation speaks for it, not one of agy's internal subagents", () => {

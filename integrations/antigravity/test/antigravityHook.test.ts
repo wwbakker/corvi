@@ -61,7 +61,19 @@ const session = async (
   const bin = join(dir, "bin");
   await mkdir(bin, { recursive: true });
   const published = join(dir, "published.log");
-  await writeFile(join(bin, "corvi"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${published}'\n`);
+  // While the session's `down` file exists, `subagent` calls are refused as an unreachable server
+  // refuses them (recorded in `refused.log`).
+  await writeFile(
+    join(bin, "corvi"),
+    `#!/bin/sh
+if [ "$1" = subagent ] && [ -e '${dir}/down' ]; then
+  printf '%s\\n' "$*" >> '${dir}/refused.log'
+  echo '{"error":"no Corvi server answered","exitCode":3}' >&2
+  exit 3
+fi
+printf '%s\\n' "$*" >> '${published}'
+`,
+  );
   await chmod(join(bin, "corvi"), 0o755);
   await writeFile(join(dir, "steps.json"), JSON.stringify(steps));
   for (const [index, step] of steps.entries()) {
@@ -316,6 +328,45 @@ test("a run of failed publishes is logged once, and once more when a publish lan
   await run.exit();
   await waitFor("the reporter's clear", async () => (await lines(run.published)).at(-1) === "status clear");
   expect(await lines(log)).toHaveLength(2);
+});
+
+test("a turn the hook cannot deliver waits in the outbox until the reporter delivers it", async () => {
+  const transcript = await transcriptOf("queued", "Reviewed it.");
+  const run = await session(
+    "queued",
+    [
+      { hook: "PreInvocation", input: { conversationId: "c-3", rootConversationId: "c-3" } },
+      {
+        hook: "Stop",
+        input: {
+          conversationId: "c-3",
+          rootConversationId: "c-3",
+          fullyIdle: true,
+          transcriptPath: transcript,
+        },
+      },
+    ],
+    { CORVI_SUBAGENT_ID: "reviewer-1", CORVI_RELAY_BUDGET_MS: "0" },
+  );
+  const outbox = join(run.state, "corvi", "antigravity-reporter", "outbox", "reviewer-1");
+  const queued = async (): Promise<number> =>
+    (await readdir(outbox).catch(() => [])).filter((name) => name.endsWith(".json")).length;
+  const relayed = async (): Promise<readonly string[]> =>
+    (await lines(run.published)).filter((line) => line.startsWith("subagent"));
+  await writeFile(join(run.dir, "down"), "");
+  await run.step(0);
+  await recordedAfter(run.published, 1);
+  await run.step(1);
+  expect((await run.answer(1)).trim()).toBe("{}");
+  expect(await queued()).toBe(1);
+  expect(await readFile(join(run.dir, "corvi.log"), "utf8")).toContain("queued for the reporter");
+  await rm(join(run.dir, "down"));
+  await waitFor("the queued turn relayed", async () => (await relayed()).length === 1);
+  expect(await relayed()).toEqual([
+    "subagent turn --subagent reviewer-1 --idempotency-key agy-c-3-3 --json -- Reviewed it.",
+  ]);
+  await waitFor("the outbox emptied", async () => (await queued()) === 0);
+  await run.exit();
 });
 
 test("outside a Corvi terminal the hook answers at once and does nothing", async () => {

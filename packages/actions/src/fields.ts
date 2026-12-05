@@ -44,9 +44,9 @@ const documented = {
   start: {
     required: false,
     about:
-      "What a started window runs. Required for a prompt into a new window — otherwise the text would land in a shell. The fallback for an agent window with none running.",
+      "What a started window runs. Required for a prompt into a new window — otherwise the text would land in a shell. The fallback for an agent window with none running; without it, such a prompt has nowhere to go.",
     input: { kind: "text", note: "a shell command line" },
-    defaultValue: "pi, for agent windows",
+    defaultValue: "none",
   },
   submit: {
     required: false,

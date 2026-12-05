@@ -17,6 +17,14 @@ import type { Action } from "../app-root/ui/ActionsMenu.tsx";
  * presenters set it from `@agent_status` and agent launch metadata. */
 export type WindowKind = "agent" | "plain";
 
+/** An action found by id, for a control outside the Actions menu. */
+export type NamedAction = {
+  readonly label: string;
+  /** It may run from the window you are on (the menu's own rule, `applicableActions`). */
+  readonly fits: boolean;
+  readonly run: () => void;
+};
+
 export const kindOf = (window?: TerminalWindow): WindowKind => (window?.icon === "agent" ? "agent" : "plain");
 
 /** Which actions this window may run. `agent` and `new` targets are offered anywhere; an
@@ -79,7 +87,7 @@ export function useTerminalActions({
   refresh: () => void;
   /** The action with this id, as the most specific scope has it, ready to run — none when no
    * scope has one (the user deleted it). */
-  named: (id: string) => { label: string; run: () => void } | undefined;
+  named: (id: string) => NamedAction | undefined;
 } {
   const client = useChangeClient();
   const [actions, setActions] = useState<readonly ActionSummaryDto[]>([]);
@@ -135,18 +143,26 @@ export function useTerminalActions({
           : found.target === "active"
             ? "In this window"
             : found.target === "agent"
-              ? "In the window where an agent runs (or a new one)"
+              ? "In the window where an agent runs"
               : "In a new window",
       onSelect: () => run(found),
     })),
     { label: "terminal cheat sheet", separated: true, onSelect: onOpenCheatSheet },
   ];
 
-  const named = (id: string): { label: string; run: () => void } | undefined => {
+  /** One action by id, the most specific scope's. `fits` says whether it may run from the window
+   * you are on — the menu's own rule — so a caller outside the menu can say why it will not. */
+  const named = (id: string): NamedAction | undefined => {
     const found = actions
       .filter((one) => one.key.split(":").at(-1) === id)
       .sort((a, b) => SCOPE_RANK[b.source] - SCOPE_RANK[a.source])[0];
-    return found === undefined ? undefined : { label: found.label, run: () => run(found) };
+    return found === undefined
+      ? undefined
+      : {
+          label: found.label,
+          fits: applicableActions([found], active).length === 1,
+          run: () => run(found),
+        };
   };
 
   return { actions: entries, refresh, named };

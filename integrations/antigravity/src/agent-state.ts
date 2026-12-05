@@ -198,27 +198,42 @@ export const statusArgs = (
 
 /** The arguments `corvi subagent turn` takes to relay a subagent's settled turn: the whole last
  * answer, keyed by the conversation and the step it ended at, so a hook that runs twice for one
- * stop relays it once. Without the step (the transcript could not be read) there is no key: a key
- * two turns could share would drop the second reply, and agy's `executionNum` is no help (it was 0
- * on every stop, measured with agy 1.5.22). agy does not know which message the turn answered; the
- * server, which delivered it, does. */
+ * stop relays it once. Without the step (the transcript could not be read) nothing about the turn
+ * names it: a key two turns could share would drop the second reply, and agy's `executionNum` is no
+ * help (it was 0 on every stop, measured with agy 1.5.22). Such a turn is keyed by `nonce`, one the
+ * hook makes up for this stop, so its own retries are still recorded once; without one it has no
+ * key. agy does not know which message the turn answered; the server, which delivered it, does. */
 export const turnArgs = (input: {
   readonly subagentId: string;
   readonly conversationId: string;
   readonly stepIndex: number | undefined;
   readonly answer: string;
-}): readonly string[] => [
-  "subagent",
-  "turn",
-  "--subagent",
-  input.subagentId,
-  ...(input.stepIndex === undefined
-    ? []
-    : ["--idempotency-key", `agy-${input.conversationId}-${input.stepIndex}`]),
-  "--json",
-  "--",
-  input.answer.trim() === "" ? "(the run ended without a reply)" : input.answer,
-];
+  readonly nonce?: string;
+}): readonly string[] => {
+  const key = turnKey(input);
+  return [
+    "subagent",
+    "turn",
+    "--subagent",
+    input.subagentId,
+    ...(key === undefined ? [] : ["--idempotency-key", key]),
+    "--json",
+    "--",
+    input.answer.trim() === "" ? "(the run ended without a reply)" : input.answer,
+  ];
+};
+
+/** The idempotency key `turnArgs` gives a turn, or undefined when nothing names it. */
+export const turnKey = (input: {
+  readonly conversationId: string;
+  readonly stepIndex: number | undefined;
+  readonly nonce?: string;
+}): string | undefined =>
+  input.stepIndex !== undefined
+    ? `agy-${input.conversationId}-${input.stepIndex}`
+    : input.nonce !== undefined
+      ? `agy-${input.conversationId}-once-${input.nonce}`
+      : undefined;
 
 /** What the reporter last did. */
 export type ReporterMemory = {
