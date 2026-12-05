@@ -33,7 +33,7 @@ import {
 } from "../agent-state.ts";
 import { logLine } from "./log.ts";
 import { hookOwner } from "./processes.ts";
-import { reporterDir, reporterFiles, reporterRunning, updateState } from "./state.ts";
+import { reporterDir, reporterFiles, reporterHolder, updateState } from "./state.ts";
 
 /** How much of a transcript's end is read for the last answer and the title: enough for any one
  * message, and never the whole of a long session. */
@@ -173,7 +173,8 @@ const main = async (): Promise<void> => {
     // A session that starts or ends is a new one: the old name is not its name.
     { keepName: event !== "SessionStart" && event !== "SessionEnd" },
   );
-  if (!reporterRunning(files.pid)) startReporter(sessionId, claudePid);
+  // Only when the reporter is known to be gone: a lookup that failed is not a dead reporter.
+  if (reporterHolder(files.pid) === "stopped") startReporter(sessionId, claudePid);
 
   const subagentId = process.env.CORVI_SUBAGENT_ID?.trim();
   if (subagentId === undefined || subagentId === "") return;

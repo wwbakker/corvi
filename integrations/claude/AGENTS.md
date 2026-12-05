@@ -15,7 +15,7 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
 
 - `src/node/hook.ts` (run by `bin/hook <HookEvent>` for every subscribed event): turns the event
   into the state it implies (`src/agent-state.ts`'s `stateAfter`), writes it to the session's state
-  file under its lock, and starts the reporter when none is running. On `Stop` and `SessionStart` it reads the transcript's tail
+  file under its lock, and starts the reporter when none is known to be running. On `Stop` and `SessionStart` it reads the transcript's tail
   for the session's title (and for the answer when the input has none). In a subagent's pane
   (`CORVI_SUBAGENT_ID`), a `Stop` with nothing in the background or a `StopFailure` is a settled
   turn (`settledTurn`): the hook relays it with `corvi subagent turn` and waits for it, up to 15
@@ -31,16 +31,22 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
   hook fires on approval). After a turn stops it watches the transcript from just after the
   turn's last answer: a `user` entry that opens a turn (`turnPosition`) is a session woken without
   a hook (a finished background task, a scheduled wake-up), and turns the state back to working.
-  It lives exactly as long as its Claude process, then publishes `clear`
+  It lives as long as its Claude process, then publishes `clear`
   if the session did not, removes its files and exits; on start it sweeps leftovers of reporters
-  that died. Nothing stops it from outside.
+  that died. Nothing stops it from outside, but it re-reads its pid file every tick: when another
+  reporter has taken it, it exits at once, publishing nothing and leaving the files to that one. A
+  run of failed publishes is logged once, and once more when one lands.
 
 - `src/node/state.ts`: the shared files (`$XDG_STATE_HOME/corvi/claude-reporter/<session>-<pid>.
   {json,lock,pid}`): locked, numbered state writes; the pid-file claim (hard link, so exactly one
-  reporter wins and nobody reads an empty file); a holder is trusted only while it is alive *and*
-  still a reporter.
-- `src/node/processes.ts`: `ps` lookups — the hook's owner (its nearest ancestor that is not a
-  shell or wrapper), Claude's children, a pid's command line.
+  reporter wins and nobody reads an empty file); a holder is `running` while it is alive *and*
+  still a reporter, `stopped` when it is dead or another program, and `unknown` when it is alive but
+  its command line cannot be read. Only `stopped` is acted on (a new reporter started, a pid file
+  taken over, leftovers swept): a failed lookup taken for a dead reporter is how reporters
+  multiplied under load (215 for three panes).
+- `src/node/processes.ts`: process lookups — the hook's owner (its nearest ancestor that is not a
+  shell or wrapper) and Claude's children through `ps`; a pid's command line from `/proc` where it
+  exists (no process started, so it holds up under load), else `ps`.
 - `firstSentence` is deliberately duplicated in `integrations/pi` and `integrations/opencode` and
   pinned equal by `test/server/reporterProtocol.test.ts`.
 - `./node/log`: the extension log sink, duplicated likewise and pinned by

@@ -17,19 +17,20 @@ as `integrations/claude`'s:
 
 - `src/node/hook.ts` (run by `plugin/bin/hook <HookEvent>`): answers `{}` first, turns the event into the
   state it implies (`src/agent-state.ts`'s `stateAfter`), writes it to the session's state file
-  under its lock, and starts the reporter when none is running. On `Stop` it reads the transcript
+  under its lock, and starts the reporter when none is known to be running. On `Stop` it reads the transcript
   (`transcriptPath`) for the title (the first request's first sentence) and the answer. In a
   subagent's pane (`CORVI_SUBAGENT_ID`), a `Stop` with nothing left in flight relays the whole
   answer with `corvi subagent turn`, keyed by the conversation and its last step. It never fails
   agy: errors go to the Corvi log.
 - `src/node/reporter.ts`: one detached process per agy process — the only publisher, so states go
   out in the order they were written — publishing each new state and the heartbeat while working
-  through `corvi status … --name antigravity`. It lives exactly as long as its agy process, then
+  through `corvi status … --name antigravity`. It lives as long as its agy process, then
   publishes `clear`, removes its files and exits; on start it sweeps leftovers of reporters that
-  died.
+  died. A reporter whose pid file another reporter has taken exits at once, publishing nothing and
+  leaving the files to it. A run of failed publishes is logged once, and once more when one lands.
 - `src/node/state.ts`, `src/node/processes.ts`: the shared files
-  (`$XDG_STATE_HOME/corvi/antigravity-reporter/<session>-<pid>.{json,lock,pid}`) and the `ps`
-  lookups, adapted from `integrations/claude`.
+  (`$XDG_STATE_HOME/corvi/antigravity-reporter/<session>-<pid>.{json,lock,pid}`) and the process
+  lookups, adapted from `integrations/claude`, with its rule for a pid file's holder.
 - `firstSentence` and `./node/log` are deliberately duplicated from the other integrations and
   pinned equal by `test/server/reporterProtocol.test.ts` and `test/server/integrationLog.test.ts`.
 

@@ -1,11 +1,12 @@
 /**
  * The reporter for one Claude process: the one publisher of its status facts.
  *
- * A hook starts it (detached) when none is running, and it lives exactly as long as the Claude
- * process it reports for. Every tick it reads the state the hooks last wrote and publishes it
- * through the Corvi CLI (`corvi status …`) when it is new, or again as the heartbeat while
- * working. Publishing from one process, one call at a time, is what keeps the order the hooks
- * wrote: a `waiting` can never be overtaken by an earlier `working`.
+ * A hook starts it (detached) when none is known to be running, and it lives as long as the Claude
+ * process it reports for — or until another reporter owns its pid file, when it steps aside. Every
+ * tick it reads the state the hooks last wrote and publishes it through the Corvi CLI (`corvi
+ * status …`) when it is new, or again as the heartbeat while working. Publishing from one process,
+ * one call at a time, is what keeps the order the hooks wrote: a `waiting` can never be overtaken
+ * by an earlier `working`.
  *
  * While a turn is blocked on you (a permission prompt), it also watches for the turn going on: no
  * hook fires when a prompt is approved, only when the approved tool finishes, so a new child of the
@@ -39,6 +40,7 @@ import { childrenOf } from "./processes.ts";
 import {
   claimPidFile,
   isAlive,
+  pidFileOwner,
   readState,
   releaseFiles,
   reporterDir,
@@ -96,18 +98,36 @@ const appendedLines = (
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** One `corvi status` call, awaited, so the next one starts only after this one landed. A failure
- * is logged, not retried: the heartbeat repeats a `working`, and the next state replaces the rest. */
-const publish = (state: Pick<ReportedState, "status" | "message" | "sessionName">): Promise<void> =>
+/** One `corvi status` call, awaited, so the next one starts only after this one landed. Answers
+ * why it failed, or undefined when it landed. A failure is not retried: the heartbeat repeats a
+ * `working`, and the next state replaces the rest. */
+const publish = (
+  state: Pick<ReportedState, "status" | "message" | "sessionName">,
+): Promise<string | undefined> =>
   new Promise((resolve) => {
     execFile("corvi", [...statusArgs(state)], { timeout: 10_000 }, (error, _stdout, stderr) => {
-      if (error !== null) {
-        const detail = stderr.trim() || error.message;
-        logLine(`claude reporter: status ${state.status} failed: ${detail}`);
-      }
-      resolve();
+      resolve(error === null ? undefined : stderr.trim() || error.message);
     });
   });
+
+/** Log a run of failed publishes once: its first failure (and a failure for a new reason), then
+ * one line when a publish lands again. While no Corvi server answers, the heartbeat fails every
+ * beat, and a line for each would bury the log. */
+const publishLog = (): ((status: ReportedState["status"], failure: string | undefined) => void) => {
+  let streak: { readonly detail: string; count: number } | undefined;
+  return (status, failure) => {
+    if (failure === undefined) {
+      if (streak !== undefined)
+        logLine(`claude reporter: status published again after ${streak.count} failed`);
+      streak = undefined;
+    } else if (streak?.detail === failure) {
+      streak.count += 1;
+    } else {
+      logLine(`claude reporter: status ${status} failed: ${failure}`);
+      streak = { detail: failure, count: (streak?.count ?? 0) + 1 };
+    }
+  };
+};
 
 const main = async (): Promise<void> => {
   const [sessionId, pidArgument] = process.argv.slice(2);
@@ -121,6 +141,25 @@ const main = async (): Promise<void> => {
   if (!claimPidFile(files.pid, process.pid)) return;
   sweepLeftovers(dir, files);
   const beat = heartbeatMs(process.env);
+  const logged = publishLog();
+  const send = async (state: Pick<ReportedState, "status" | "message" | "sessionName">): Promise<void> =>
+    logged(state.status, await publish(state));
+  /** Set when another reporter has taken the pid file: the files are that reporter's from then on. */
+  let displaced = false;
+  /** Whether another reporter has taken the pid file: a reporter started beside this one (a
+   * takeover that wrongly judged it dead, or a race of two newcomers). This one then steps aside,
+   * publishing nothing more and leaving the files to it. Without this, every wrongful takeover
+   * leaves one more reporter running for as long as Claude does. */
+  const displacedNow = (): boolean => {
+    if (displaced) return true;
+    const owner = pidFileOwner(files.pid);
+    if (owner === undefined || owner === process.pid) return false;
+    logLine(
+      `claude reporter: reporter ${owner} took over Claude ${claudePid}; this one (${process.pid}) exits`,
+    );
+    displaced = true;
+    return true;
+  };
   let memory: ReporterMemory = { publishedSeq: 0, publishedAt: 0 };
   let last: ReportedState["status"] | undefined;
   /** The blocked state being watched, with Claude's children when it was published. */
@@ -129,9 +168,10 @@ const main = async (): Promise<void> => {
   let resume: { readonly seq: number; offset: number; checkedAt: number } | undefined;
   try {
     for (;;) {
+      if (displacedNow()) break;
       const state = readState(files.state);
       if (state !== undefined && shouldPublish(state, memory, Date.now(), beat)) {
-        await publish(state);
+        await send(state);
         memory = { publishedSeq: state.seq, publishedAt: Date.now() };
         last = state.status;
         if (state.blocked === true && prompt?.seq !== state.seq) {
@@ -179,9 +219,10 @@ const main = async (): Promise<void> => {
     }
     // A Claude that ended without its `SessionEnd` (a crash, a kill) leaves the pane a plain shell
     // again: say so rather than leave its last status standing.
-    if (last !== undefined && last !== "clear") await publish({ status: "clear" });
+    // Looked at again: another reporter may have taken over during the last publish.
+    if (!displacedNow() && last !== undefined && last !== "clear") await send({ status: "clear" });
   } finally {
-    releaseFiles(files, process.pid);
+    if (!displaced) releaseFiles(files, process.pid);
   }
 };
 
