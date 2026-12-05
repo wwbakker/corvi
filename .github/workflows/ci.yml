@@ -8,6 +8,13 @@ on:
 permissions:
   contents: read
 
+# A pull request runs only the tests its changes need (`scripts/test-run.ts --affected`, against
+# the base it merges into: a changed workspace selects itself and everything that depends on it;
+# a change outside every workspace selects everything). A push to main runs the whole suite, so a
+# selection that missed something is caught at merge at the latest.
+env:
+  AFFECTED: ${{ github.event_name == 'pull_request' && format('--affected={0}', github.event.pull_request.base.sha) || '' }}
+
 # A newer push to a branch makes an older run's answer irrelevant; main's own runs are allowed
 # to finish, so its status never describes a commit someone has replaced.
 concurrency:
@@ -37,6 +44,7 @@ jobs:
       - run: bun run effect:lint
       - run: bun run format:check
       - run: bun run boundaries
+      - run: bun run graph --check
 
   test:
     # Everything that needs no browser: unit and integration tests.
@@ -50,6 +58,9 @@ jobs:
       CORVI_TEST_SERIAL: "1"
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The selection diffs against the base commit, so its history must be here.
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
@@ -57,8 +68,15 @@ jobs:
         with:
           node-version: 26.13.1
       - run: bun install --frozen-lockfile
-      - run: bun run electron:install
-      - run: bun run test:unit
+      - id: select
+        # Listed to a file first: a failing list must fail the job, not read as "nothing selected".
+        run: |
+          bun scripts/test-run.ts --list unit $AFFECTED > "$RUNNER_TEMP/selected.txt"
+          echo "files=$(wc -l < "$RUNNER_TEMP/selected.txt")" >> "$GITHUB_OUTPUT"
+      - if: steps.select.outputs.files != '0'
+        run: bun run electron:install
+      - if: steps.select.outputs.files != '0'
+        run: bun scripts/test-run.ts unit $AFFECTED
 
   e2e:
     # The non-terminal browser end-to-end files on their own, one file at a time: they are the
@@ -77,6 +95,8 @@ jobs:
       CORVI_TEST_ARTIFACTS: test-artifacts
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
@@ -84,8 +104,15 @@ jobs:
         with:
           node-version: 26.13.1
       - run: bun install --frozen-lockfile
-      - run: bunx playwright install --with-deps chromium
-      - run: bun scripts/test-run.ts e2e-rest
+      - id: select
+        # Listed to a file first: a failing list must fail the job, not read as "nothing selected".
+        run: |
+          bun scripts/test-run.ts --list e2e-rest $AFFECTED > "$RUNNER_TEMP/selected.txt"
+          echo "files=$(wc -l < "$RUNNER_TEMP/selected.txt")" >> "$GITHUB_OUTPUT"
+      - if: steps.select.outputs.files != '0'
+        run: bunx playwright install --with-deps chromium
+      - if: steps.select.outputs.files != '0'
+        run: bun scripts/test-run.ts e2e-rest $AFFECTED
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -107,6 +134,8 @@ jobs:
       CORVI_TEST_ARTIFACTS: test-artifacts
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
@@ -114,8 +143,15 @@ jobs:
         with:
           node-version: 26.13.1
       - run: bun install --frozen-lockfile
-      - run: bunx playwright install --with-deps chromium
-      - run: bun scripts/test-run.ts e2e-terminal
+      - id: select
+        # Listed to a file first: a failing list must fail the job, not read as "nothing selected".
+        run: |
+          bun scripts/test-run.ts --list e2e-terminal $AFFECTED > "$RUNNER_TEMP/selected.txt"
+          echo "files=$(wc -l < "$RUNNER_TEMP/selected.txt")" >> "$GITHUB_OUTPUT"
+      - if: steps.select.outputs.files != '0'
+        run: bunx playwright install --with-deps chromium
+      - if: steps.select.outputs.files != '0'
+        run: bun scripts/test-run.ts e2e-terminal $AFFECTED
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

@@ -9,8 +9,13 @@ bun run typecheck
 bun run lint
 bun run format:check
 bun run boundaries
+bun run graph --check
 bun run test
 ```
+
+`bun run graph --check` fails when the generated workspace graph in the
+[architecture guide](architecture.md#the-actual-graph) is out of date: after changing a workspace's
+`package.json` dependencies or a runtime edge in `architecture.json`, run `bun run graph --write`.
 
 `bun run format` rewrites the code and configuration files with Prettier; `bun run format:check`
 is the CI form. Markdown is content and is not formatted (`*.md` is in `.prettierignore`).
@@ -52,10 +57,37 @@ bun scripts/test-run.ts e2e-terminal test/e2e/terminal/terminal.test.ts -t "the 
 decoded imports, declared dependencies, deep imports, relative escapes, and cycles for extracted
 packages. Negative fixtures for it live in `test/server/architecture.test.ts`.
 
-Use the **complete suite** through `bun run test`. The wrapper isolates the changes root,
-archive, configuration, and state directory and runs owned-resource cleanup on exit. A focused
-test can help development, but is not completion verification. Bare `bun test` does not provide
-all wrapper safeguards; do not use it as the final check.
+Run tests through `bun run test`. The wrapper isolates the changes root, archive, configuration,
+and state directory and runs owned-resource cleanup on exit. Bare `bun test` does not provide all
+wrapper safeguards; do not use it as the final check.
+
+## Running only the affected tests
+
+`--affected` keeps the tests the changes need, with any mode (`bun run test --affected`,
+`bun run test:unit --affected`, `bun scripts/test-run.ts --list e2e --affected`). The selection is
+mechanical, not a guess about what a change might touch:
+
+- The changes are every file that differs from the merge base with `origin/main` (or
+  `--affected=<ref>`): committed, staged, unstaged, deleted and untracked.
+- A changed file selects its workspace (`apps/*`, `packages/*`, `integrations/*`) and every
+  workspace that depends on it, directly or not: by import (the workspaces' `package.json`
+  dependencies) or at runtime (a workspace reaching another by path, declared in
+  `architecture.json`). Both kinds are checked by `bun run boundaries`; `bun run graph` draws them
+  ([the actual graph](architecture.md#the-actual-graph)).
+- A test file runs when its own workspace is selected. The application's tests (`test/`) sit
+  outside every workspace and exercise the assembled application, so they run whenever any
+  workspace is selected.
+- A changed file outside every workspace (the lockfile, the root manifest, `scripts/`, the shared
+  fixtures in `test/`, `bunfig.toml`, CI) selects everything. Prose (`docs/`, root `*.md`) selects
+  nothing.
+
+The selection and the reason for each workspace go to stderr. Locally, a stray untracked file at
+the root of the repository (not `*.md`) makes the selection everything; the report names it. When nothing is selected the run
+passes without starting `bun test`. A pull request's CI runs the affected tests; a push to `main`
+runs the whole suite.
+
+A package's own tests run only when it or one of its dependencies changes, so a test that needs
+only one package belongs in that package's `test/` directory rather than in `test/`.
 
 `bun run screens` is a local tool outside this suite, not a test to run in CI and not a replacement
 for the page tests ([Checking the interface](../manual/interface.md)).

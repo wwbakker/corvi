@@ -17,7 +17,11 @@
       "dependsOn": ["@corvi/contracts"]
     },
     "@corvi/agents": {
-      "dependsOn": ["@corvi/contracts", "@corvi/markdown"]
+      "dependsOn": ["@corvi/contracts", "@corvi/markdown"],
+      "runtime": {
+        "@corvi/claude": "points Claude Code at the plugin directory",
+        "@corvi/pi": "adds pi's Corvi extension (src) to every generated harness"
+      }
     },
     "@corvi/actions": {
       "dependsOn": ["@corvi/contracts", "@corvi/markdown", "@corvi/terminals"],
@@ -90,7 +94,12 @@
         "@corvi/azure-devops",
         "@corvi/shell"
       ],
-      "node": true
+      "node": true,
+      "runtime": {
+        "@corvi/web": "serves its built bundle (apps/web/dist)",
+        "@corvi/cli-and-mcp": "puts its bin on the panes' PATH",
+        "@corvi/desktop": "runs its installer (install.ts) to apply an update"
+      }
     },
     "@corvi/web": {
       "dependsOn": [
@@ -106,7 +115,11 @@
     },
     "@corvi/desktop": {
       "dependsOn": ["@corvi/web", "@corvi/contracts", "@corvi/configuration"],
-      "node": true
+      "node": true,
+      "runtime": {
+        "@corvi/server": "starts the server process (apps/server/src/server.ts)",
+        "@corvi/cli-and-mcp": "the Linux launcher runs bin/corvi"
+      }
     },
     "@corvi/markdown": {
       "dependsOn": [],
