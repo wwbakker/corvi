@@ -22,6 +22,7 @@ export const workOperations = (
   Interface,
   | "inspectLocalChanges"
   | "countCommitsSince"
+  | "listFiles"
   | "diffFile"
   | "commitPaths"
   | "pushBranch"
@@ -48,6 +49,14 @@ export const workOperations = (
   }) {
     const repository = yield* discover(input.directory, "inspect");
     return yield* inspect(git.history.countCommitsSince(repository, input.from), input.directory);
+  });
+
+  const listFiles = Effect.fn("Repositories.listFiles")(function* (input: {
+    readonly directory: AbsolutePath;
+    readonly under: string;
+  }) {
+    const repository = yield* discover(input.directory, "inspect");
+    return yield* inspect(git.status.listedFiles(repository, input.under), input.directory);
   });
 
   const diffFile = Effect.fn("Repositories.diffFile")(function* (input: {
@@ -184,6 +193,7 @@ export const workOperations = (
   return {
     inspectLocalChanges,
     countCommitsSince,
+    listFiles,
     diffFile,
     commitPaths,
     pushBranch,

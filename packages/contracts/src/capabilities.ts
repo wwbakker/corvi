@@ -138,6 +138,11 @@ export class Changes extends Context.Service<
      * absent or unreadable reads as "". This is migration access, not a general escape hatch: an
      * integration's new data goes to `ExtensionStore`. */
     readSidecar(change: ChangeWireDto, name: string): Effect.Effect<string>;
+    /** Where the change's own directory is now — under its changes root, or in the archive once
+     * it is finished — or undefined when it has none. Its checkouts may live inside it; the
+     * plan, the workflow and the record do. For browsing it, not for writing the store's files
+     * behind the store's back. */
+    directory(change: ChangeWireDto): Effect.Effect<string | undefined>;
   }
 >()("corvi/Changes") {}
 

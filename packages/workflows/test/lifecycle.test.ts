@@ -170,6 +170,7 @@ const layerFor = (state: Script): Layer.Layer<ChangeLifecycle> =>
           applyWork: () => Effect.die(new Error("applyWork is not scripted")),
           inspectLocalChanges: () => Effect.die(new Error("inspectLocalChanges is not scripted")),
           countCommitsSince: () => Effect.die(new Error("countCommitsSince is not scripted")),
+          listFiles: () => Effect.die(new Error("listFiles is not scripted")),
           diffFile: () => Effect.die(new Error("diffFile is not scripted")),
           commitPaths: () => Effect.die(new Error("commitPaths is not scripted")),
           pushBranch: () => Effect.die(new Error("pushBranch is not scripted")),

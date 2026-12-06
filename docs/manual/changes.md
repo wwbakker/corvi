@@ -179,8 +179,9 @@ follows the file when it changes outside Corvi — an agent or an IDE editing it
 are in flight it asks, with **Reload** and **Keep mine**, before either version goes away. A
 finished change's plan is a read-only record.
 
-The **Changes** tab shows per-repository staged/unstaged changes and diffs. Its commit and
-push actions are described in [integrations and included features](integrations.md#review-changes).
+The **Changes** tab shows per-repository staged/unstaged changes and diffs, and browses each
+checkout's files: images are shown, and text files open in an editor. Its commit, push and file
+browsing are described in [integrations and included features](integrations.md#changes).
 Repository menus can open the relevant checkout in the file manager or IntelliJ when available.
 
 ## Workflows

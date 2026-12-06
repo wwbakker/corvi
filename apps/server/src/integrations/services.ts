@@ -20,6 +20,7 @@ import { BadRequestError, ConflictError, type CorviError } from "@corvi/contract
 import { ChangeFormatTooNew } from "@corvi/changes/errors";
 import {
   CORE_SIDECARS,
+  currentDirOf,
   listExtensionFiles,
   readChange,
   readExtensionFile,
@@ -93,6 +94,7 @@ export const ChangesLive = Layer.succeed(Changes, {
     CORE_SIDECARS.has(name)
       ? Effect.succeed("")
       : readSidecar(change.id, name),
+  directory: (change: Change) => Effect.map(currentDirOf(change.id), (dir) => dir ?? undefined),
 });
 
 /** The `ExtensionStore` layer with the extension's name bound, so an effect writes `notes.md`

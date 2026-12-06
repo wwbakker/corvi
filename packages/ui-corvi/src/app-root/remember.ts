@@ -46,6 +46,17 @@ export const seeScroll = (key: DocumentKey, top: number): void => {
   scrolls.set(key, top);
 };
 
+/** Document key → which folders of a file tree are open, by their path ("" is the tree itself). */
+const folders = new Map<DocumentKey, ReadonlySet<string>>();
+
+/** The folders left open in a remembered tree; none when nothing is remembered of it. */
+export const openFoldersOf = (key: DocumentKey): ReadonlySet<string> => folders.get(key) ?? new Set();
+
+/** Note which folders of a tree are open now. */
+export const seeOpenFolders = (key: DocumentKey, open: ReadonlySet<string>): void => {
+  folders.set(key, open);
+};
+
 /** Forget everything remembered of a change: what an old record of this id left behind must
  * not shape the change being created in its place, and a change that is over — completed or
  * cancelled — leaves nothing running after itself. */
@@ -53,5 +64,8 @@ export const forgetChange = (changeId: string): void => {
   views.delete(changeId);
   for (const key of [...scrolls.keys()]) {
     if (key.startsWith(`${changeId}\u0000`)) scrolls.delete(key);
+  }
+  for (const key of [...folders.keys()]) {
+    if (key.startsWith(`${changeId}\u0000`)) folders.delete(key);
   }
 };

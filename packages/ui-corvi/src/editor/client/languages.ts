@@ -1,4 +1,6 @@
 import { LanguageDescription, LanguageSupport, StreamLanguage } from "@codemirror/language";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import type { Extension } from "@codemirror/state";
 import { css } from "@codemirror/lang-css";
 import { html } from "@codemirror/lang-html";
 import { java } from "@codemirror/lang-java";
@@ -59,3 +61,54 @@ export const fencedCodeLanguages: readonly LanguageDescription[] = [
   }),
   LanguageDescription.of({ name: "yaml", alias: ["yml"], support: yaml() }),
 ];
+
+/** Markdown, with fenced code colored in the languages above: the plan's, the notes', and any
+ * `.md` file the file browser opens. */
+export const markdownSource: Extension = markdown({
+  base: markdownLanguage,
+  codeLanguages: fencedCodeLanguages,
+});
+
+/** A file's extension, as the language list names it. Only languages already bundled above: a
+ * file of any other kind opens uncolored rather than adding weight to the one bundle. */
+const LANGUAGE_BY_EXTENSION: Readonly<Record<string, string>> = {
+  sh: "bash",
+  bash: "bash",
+  zsh: "bash",
+  css: "css",
+  html: "html",
+  htm: "html",
+  java: "java",
+  js: "javascript",
+  mjs: "javascript",
+  cjs: "javascript",
+  jsx: "javascript",
+  json: "json",
+  jsonc: "json",
+  kt: "kotlin",
+  kts: "kotlin",
+  py: "python",
+  scala: "scala",
+  sc: "scala",
+  sbt: "scala",
+  sql: "sql",
+  ts: "typescript",
+  tsx: "typescript",
+  mts: "typescript",
+  cts: "typescript",
+  yaml: "yaml",
+  yml: "yaml",
+};
+
+/** The grammar the file browser opens a file with, from its name: Markdown for `.md`, a bundled
+ * language for the extensions above, and none — plain text — for anything else. */
+export const languageForFile = (name: string): Extension => {
+  const base = name.slice(name.lastIndexOf("/") + 1);
+  const dot = base.lastIndexOf(".");
+  // A dotfile's name is all name: `.ts` in a folder is not TypeScript.
+  const extension = dot > 0 ? base.slice(dot + 1).toLowerCase() : "";
+  if (extension === "md" || extension === "markdown" || extension === "mdx") return markdownSource;
+  const language = LANGUAGE_BY_EXTENSION[extension];
+  const found = language ? LanguageDescription.matchLanguageName(fencedCodeLanguages, language, false) : null;
+  return found?.support ?? [];
+};
