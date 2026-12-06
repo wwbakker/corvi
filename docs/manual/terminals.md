@@ -122,14 +122,16 @@ not a pane; a crashed agent's status is cleared when its host session ends.
 | Fact | Values | Meaning |
 | --- | --- | --- |
 | status | `working` \| `waiting` | working: a run is in flight or retrying. waiting: settled and idle — it wants you, unless it is a subagent, which wants its orchestrator (see [Attention notifications](#attention-notifications)). |
+| reason | `done` \| `input` | why it is waiting, only with `waiting` (`corvi status waiting --reason input`): done — the turn settled; input — it wants you to act (a permission prompt, a question, a failed turn). It decides the notification and the tab colour; `blocked` below is narrower (a prompt is open). Optional: a reporter that does not say is presented as plain waiting. |
 | name | `pi` \| `opencode` \| `claude` \| `antigravity` | which agent reports from this session. |
 | session name | free text | the session's own name, once the agent has one. |
 | message | free text | the first sentence (at most 180 characters) of the last answer. |
+| blocked | present or absent, with `waiting` | the turn waits on a prompt of its own (a permission prompt), not at its end: `corvi status waiting --blocked`. Only Claude Code's reporter says so. Corvi types nothing into such a session, since the typed return would answer the prompt. |
 
 Corvi's window tabs read those facts (as the `@agent_*` window options the presenter declares),
 through the CLI/HTTP store first and the host's OSC parse as the fallback: the session name
-becomes the window's label, the status colours the icon and decides whether a notification is
-owed (the edge from working to waiting, except for a subagent — see [Attention
+becomes the window's label, the status colours the icon (the warning colour while it needs your
+input) and decides whether a notification is owed (the edge from working to waiting, except for a subagent — see [Attention
 notifications](#attention-notifications)), and the last sentence is the note beside the name. A
 window opened directly as an agent (from a harness profile or a prompt action) is presented as an
 idle agent without attention until its reporter speaks; any other session whose reporter has not
@@ -149,7 +151,8 @@ the session is idle. A turn that fails (an API error) reads waiting even with wo
 because Claude Code does not list that work for a failed turn; the session reads working again as
 soon as that work wakes it. A session woken without a prompt of yours fires no
 hook, so after every stop Corvi watches its transcript for the next turn, and reads working as soon
-as one starts. A permission prompt or a question is waiting with its own text — the turn is blocked
+as one starts. A stopped turn says it is done; a turn that fails says it needs your input. A
+permission prompt or a question is waiting for your input, with its own text — the turn is blocked
 on you and nothing is happening, so **Power down when done** may go ahead. Once you answer, the
 turn is working again: a finished (or failed) tool call or an answered question says so, and an
 approved command says so as soon as it starts — no hook fires on approval, so Corvi notices the
@@ -229,6 +232,12 @@ plugin folder `integrations/antigravity/plugin`, and the `plugins` folder is mad
 pi picks a changed extension up with `/reload` or a new session; opencode takes a restart, and agy
 a new session.
 
+A link outlives the checkout it points into. The installed app keeps them working: its update
+repoints every installed link at the updated checkout (a dangling one included), and completing or
+cancelling a change first repoints a link that points into the change's worktree at the app's
+checkout — or refuses, when the app itself runs from that worktree. A development instance leaves
+the links alone and only says which will dangle.
+
 An extension's own errors — a failed `corvi` command, a report that could not be published — are
 Corvi's problem, not the agent's conversation, so they go to the app's log
 (`~/.local/state/corvi/log`, the same file the app pipes the server's output into, seeded into
@@ -282,7 +291,12 @@ extensions fall back to stderr. The agent's own output is never touched.
 ## Attention notifications
 
 A transition from working to waiting can notify you when you are not actively looking at that
-window. Selecting the same change is not enough to suppress it if another view/window is active.
+window. When the agent says why it is waiting, the notification says it too: an agent that needs
+your input (a permission prompt, a question, a failed turn) reads "Needs your input: …" with the
+usual notification sound, and one whose turn is done shows its answer with a quieter sound
+(`complete` from the sound theme on Linux, Glass on macOS). A done turn that turns into a question
+without working in between notifies again. Today Claude Code says why; pi, opencode and agy
+notify as plain waiting. Selecting the same change is not enough to suppress it if another view/window is active.
 A subagent never notifies: its settled turn is waiting for its orchestrator (`corvi subagent
 await`, the dashboard's subagent card), not for you, so it raises no attention edge — the window
 tab and the subagent card still show its state. Notification sound is configurable. With no connected page,

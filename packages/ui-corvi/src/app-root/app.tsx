@@ -45,9 +45,11 @@ import { applyChangeColours, applyStoredTheme } from "./theme.ts";
 import { applyStoredMonoFont, loadSymbolsFont } from "./monoFont.ts";
 import { ActionsPage } from "../actions/ActionsPage.tsx";
 import { SubagentsPage } from "../subagents/SubagentsPage.tsx";
-import { WorkflowStepsPage, WorkflowTemplatesPage } from "../workflow/WorkflowFilesPages.tsx";
+import { WorkflowsPage } from "../workflow/WorkflowFilesPages.tsx";
 import { FeedbackPage } from "../feedback/FeedbackPage.tsx";
 import { NewFeedbackDialog } from "../feedback/NewFeedbackDialog.tsx";
+import { QuestionsPage } from "../questions/QuestionsPage.tsx";
+import { useOpenQuestions } from "../questions/useOpenQuestions.ts";
 import { HarnessProfilesPage } from "../harnesses/HarnessProfilesPage.tsx";
 import { LeaderProvider, useLeaderActive } from "./keyboard/leader.tsx";
 
@@ -180,6 +182,13 @@ function App(): JSX.Element {
   const [view, setViewState] = useState<View>(() =>
     viewOf(window.location.pathname + window.location.search),
   );
+  // The Workflows page's other URLs (`/workflow-templates`, `/workflow-steps`, `/workflows`, a
+  // query) open it, and the address bar then says the tab: the URL the leave guard compares is the
+  // one it writes. Loaded or reached with Back, alike.
+  useEffect(() => {
+    if (view.name === "workflows" && pathOf(view) !== window.location.pathname + window.location.search)
+      window.history.replaceState(null, "", pathOf(view));
+  }, [view]);
   const { reload: reloadSources } = useSources();
   const { changes: everything, error, staleSources, reload } = useChanges();
   const {
@@ -208,6 +217,14 @@ function App(): JSX.Element {
   // The workspace-scoped page list is keyed by its source's generation: a retarget clears it.
   const pageSource = workspace?.remote ? workspace.id : "";
   const pageAvailability = useSourceAvailability(pageSource);
+  // The sidebar's count of questions still waiting for an answer, in the selected workspace.
+  const openQuestions = useOpenQuestions({
+    client: pageClient,
+    source: pageSource,
+    workspace: pageWorkspace,
+    generation: pageAvailability.generation,
+    available: pageAvailability.status._tag === "available",
+  });
   // The sidebar's new-feedback dialog: written in the selected workspace, over whatever is open.
   const [newFeedback, setNewFeedback] = useState(false);
   // A new idea is created in the selected context: a remote that cannot be reached disables the
@@ -627,12 +644,14 @@ function App(): JSX.Element {
         harnesses={view.name === "harnesses"}
         onSubagents={() => setView({ name: "subagents" })}
         subagents={view.name === "subagents"}
-        onWorkflowView={(name) => setView({ name })}
-        workflowView={
-          view.name === "workflow-templates" || view.name === "workflow-steps" ? view.name : undefined
-        }
+        // The entry opens the templates; the page's own tabs go to the steps.
+        onWorkflows={() => setView({ name: "workflows", tab: "templates" })}
+        workflows={view.name === "workflows"}
         onFeedback={() => setView({ name: "feedback" })}
         feedback={view.name === "feedback"}
+        onQuestions={() => setView({ name: "questions" })}
+        questions={view.name === "questions"}
+        openQuestions={openQuestions}
         onNewFeedback={() => {
           // The narrow window's drawer closes behind a modal, as it does for a page: its own
           // Escape would otherwise take the dialog's.
@@ -714,8 +733,13 @@ function App(): JSX.Element {
           {view.name === "actions" && <ActionsPage onGuard={onGuard} />}
           {view.name === "harnesses" && <HarnessProfilesPage onGuard={onGuard} />}
           {view.name === "subagents" && <SubagentsPage onGuard={onGuard} />}
-          {view.name === "workflow-templates" && <WorkflowTemplatesPage onGuard={onGuard} />}
-          {view.name === "workflow-steps" && <WorkflowStepsPage onGuard={onGuard} />}
+          {view.name === "workflows" && (
+            <WorkflowsPage
+              tab={view.tab}
+              onTab={(tab) => setView({ name: "workflows", tab })}
+              onGuard={onGuard}
+            />
+          )}
           {view.name === "feedback" && (
             <WorkspaceSourceContext.Provider value={pageSource}>
               <fieldset
@@ -731,6 +755,23 @@ function App(): JSX.Element {
                     void reload();
                     setView({ name: "change", source, id, page: "plan" });
                   }}
+                />
+              </fieldset>
+            </WorkspaceSourceContext.Provider>
+          )}
+          {view.name === "questions" && (
+            <WorkspaceSourceContext.Provider value={pageSource}>
+              <fieldset
+                key={`${pageSource}\u0000${pageAvailability.generation}\u0000${pageWorkspace ?? ""}\u0000questions`}
+                className="widgets-fieldset"
+                disabled={pageAvailability.status._tag !== "available"}
+              >
+                <QuestionsPage
+                  workspace={pageWorkspace}
+                  onOpenChange={(source, id) => setView({ name: "change", source, id, page: "plan" })}
+                  windows={terminals.windows}
+                  windowsKnown={terminals.fresh}
+                  platform={platform}
                 />
               </fieldset>
             </WorkspaceSourceContext.Provider>

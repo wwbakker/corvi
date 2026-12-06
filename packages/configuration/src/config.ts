@@ -59,7 +59,15 @@ export type SettingsOverrides = {
   harnessProfileDefaults?: HarnessProfileDefaults;
   /** How many of the changes the feedback orchestrator started may have an agent working at
    * once. */
-  orchestratorMaxActive?: number;
+  orchestratorMaxActive?: number | null;
+  /** How many of the changes the feedback orchestrator started may be open at once, working or
+   * waiting. Absent means no limit. */
+  orchestratorMaxOpen?: number | null;
+  /** How long, in seconds, a started change keeps its slot after its agent stops working. */
+  orchestratorCooldownSeconds?: number | null;
+  /** The harness profile the feedback orchestrator's pane runs, by discovery key; empty means
+   * the scope's default user harness profile. */
+  orchestratorHarnessProfile?: string;
   /** IDE and build-tool directories copied from the repository into a new worktree, with the
    * paths inside them rewritten. Empty disables it. See `apps/server/src/capabilities/os.ts`. */
   worktreeCopy?: string[];

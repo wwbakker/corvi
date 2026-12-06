@@ -49,7 +49,15 @@ const postStatus = (body: Record<string, unknown>): Promise<Response> =>
 const windowsOf = async (): Promise<
   Record<
     string,
-    { id: string; icon?: string; label: string; busy: boolean; attention: boolean; state?: string }[]
+    {
+      id: string;
+      icon?: string;
+      label: string;
+      busy: boolean;
+      attention: boolean;
+      attentionReason?: string;
+      state?: string;
+    }[]
   >
 > => (await fetch(`${url}/api/terminals`).then((response) => response.json())) as never;
 
@@ -99,6 +107,29 @@ test("an endpoint report presents the host window as an agent, and clear returns
   window = (await windowsOf())[id]?.find((entry) => entry.id === sessionId);
   expect(window?.attention).toBe(true);
   expect(window?.state).toBe("idle");
+  expect(window?.attentionReason).toBeUndefined();
+
+  // Why it waits reaches the window: blocked on you, then done.
+  expect(
+    (await postStatus({ sessionId, incarnation, status: "waiting", reason: "input", name: "pi" })).ok,
+  ).toBe(true);
+  window = (await windowsOf())[id]?.find((entry) => entry.id === sessionId);
+  expect(window?.attentionReason).toBe("input");
+  expect(
+    (await postStatus({ sessionId, incarnation, status: "waiting", reason: "done", name: "pi" })).ok,
+  ).toBe(true);
+  window = (await windowsOf())[id]?.find((entry) => entry.id === sessionId);
+  expect(window?.attentionReason).toBe("done");
+
+  // Working again leaves no reason behind, even when a report names one beside working.
+  expect(
+    (await postStatus({ sessionId, incarnation, status: "working", reason: "input", name: "pi" })).ok,
+  ).toBe(true);
+  window = (await windowsOf())[id]?.find((entry) => entry.id === sessionId);
+  expect(window?.attentionReason).toBeUndefined();
+  expect((await postStatus({ sessionId, incarnation, status: "waiting", name: "pi" })).ok).toBe(true);
+  window = (await windowsOf())[id]?.find((entry) => entry.id === sessionId);
+  expect(window?.attentionReason).toBeUndefined();
 
   expect((await postStatus({ sessionId, incarnation, status: "clear" })).ok).toBe(true);
   window = (await windowsOf())[id]?.find((entry) => entry.id === sessionId);

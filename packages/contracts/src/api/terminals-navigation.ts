@@ -3,6 +3,9 @@ import { Schema } from "effect";
 
 // --- Terminals, wizard steps, pages, and the directory browser -------------------------------------
 
+/** Why an agent waits: its turn is `done`, or it is blocked on your `input`. */
+export const AttentionReasonSchema = Schema.Literals(["done", "input"]);
+
 export const TerminalWindowSchema = Schema.Struct({
   index: Schema.Number,
   id: Schema.String,
@@ -13,6 +16,8 @@ export const TerminalWindowSchema = Schema.Struct({
   icon: Schema.optional(Schema.String),
   state: Schema.optional(Schema.Literals(["ok", "idle"])),
   attention: Schema.Boolean,
+  /** Why it wants the user, when the agent said: its turn is `done`, or it needs your `input`. */
+  attentionReason: Schema.optional(AttentionReasonSchema),
   note: Schema.optional(Schema.String),
   active: Schema.Boolean,
   activity: Schema.Boolean,
@@ -79,9 +84,13 @@ export const TerminalStatusSchema = Schema.Struct({
   sessionId: Schema.String,
   incarnation: Schema.Number,
   status: Schema.Literals(["working", "waiting", "clear"]),
+  /** Why a `waiting` session waits: its turn is `done`, or it needs your `input`. */
+  reason: Schema.optional(AttentionReasonSchema),
   name: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(120)))),
   sessionName: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(120)))),
   message: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(400)))),
+  /** Waiting on a prompt the user has to answer (a permission prompt), not at the end of a turn. */
+  blocked: Schema.optional(Schema.Boolean),
 });
 export type TerminalStatusDto = typeof TerminalStatusSchema.Type;
 
@@ -136,6 +145,13 @@ export const DirectoryListingSchema = Schema.Struct({
   entries: Schema.mutable(Schema.Array(DirectoryEntrySchema)),
 });
 export type DirectoryListingDto = typeof DirectoryListingSchema.Type;
+
+/** The repositories the context's changes have used, newest change first: the browser's shortcut
+ * to the ones worked on time and again. Every entry is a repository that still exists. */
+export const RecentRepositoriesSchema = Schema.Struct({
+  entries: Schema.Array(DirectoryEntrySchema),
+});
+export type RecentRepositoriesDto = typeof RecentRepositoriesSchema.Type;
 
 /** The query a listing request may name: an explicit path, a context's start directory, and
  * whether dot-directories are wanted. */

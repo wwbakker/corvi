@@ -298,7 +298,7 @@ export function StepFileDialog({
         <code>{file.path}</code>
         {writable
           ? " — every template that points to this step reads it."
-          : " — this file is not edited here: open it from the Workflow steps page."}
+          : " — this file is not edited here: open it from the Steps tab of the Workflows page."}
       </p>
       <textarea
         aria-label="workflow step file"

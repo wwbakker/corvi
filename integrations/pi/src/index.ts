@@ -1,6 +1,6 @@
 /**
  * The one pi extension Corvi installs: the reporter (`agent-state.ts`), the conversational relay
- * (`turns.ts`) and Corvi's MCP server (`mcp.ts`) composed into the one entry an install directory
+ * (`turns.ts`), the inbox loop (`inbox.ts`) and Corvi's MCP server (`mcp.ts`) composed into the one entry an install directory
  * needs (`index.ts`); on a pi without MCP support, the CLI guide (`cli-guide.ts`) instead.
  *
  * `bun run extension:install:pi` links this directory's `*.ts` files into
@@ -10,6 +10,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import agentState from "./agent-state.ts";
 import cliGuide from "./cli-guide.ts";
+import inbox from "./inbox.ts";
 import { registerMcp } from "./mcp.ts";
 import { logLine } from "./node/log.ts";
 import turns from "./turns.ts";
@@ -24,4 +25,5 @@ export default function (pi: ExtensionAPI): void {
     cliGuide(pi);
   }
   turns(pi);
+  inbox(pi);
 }

@@ -25,6 +25,7 @@ import { harnessProfileFieldsOf } from "@corvi/agents/subagent-profile";
 import { launchOf, turnsTypedIntoPane } from "@corvi/agents/harness";
 import {
   REPLY_OVERDUE_MS,
+  REPLY_SILENT_MS,
   replyOverdueOf,
   viewOf,
   type ReplyOverdue,
@@ -72,6 +73,9 @@ import {
 import { renderSubagentBody } from "./prompt.ts";
 import { LAUNCHING } from "./typed.ts";
 import { notify } from "./waiters.ts";
+import { extensionProblems, harnessStartProblem, problemFor } from "./readiness.ts";
+import type { GlobalExtensionName } from "@corvi/agents/node";
+import { runtimeAgentExtensions } from "../../capabilities/runtime.ts";
 import { changeOwner } from "../../terminals/server/owner.ts";
 
 export const now = (): string => new Date().toISOString();
@@ -106,12 +110,15 @@ export const viewInputOf = (
 });
 
 /** Whether the record's turn in flight looks finished without a recorded reply (`replyOverdueOf`),
- * now. `CORVI_REPLY_OVERDUE_MS` shortens the grace for a test; read per call. */
+ * now. A silent turn names its harness's extension problem, when `problems` (`extensionProblems`)
+ * has one, as its cause. `CORVI_REPLY_OVERDUE_MS` and `CORVI_REPLY_SILENT_MS` shorten the graces
+ * for a test; read per call. */
 export const replyOverdueFor = (
   record: SubagentWithMessages,
   live: Live | undefined,
-): ReplyOverdue | undefined =>
-  replyOverdueOf(
+  problems: ReadonlyMap<GlobalExtensionName, string> = new Map(),
+): ReplyOverdue | undefined => {
+  const overdue = replyOverdueOf(
     record,
     {
       ...viewInputOf(live),
@@ -119,7 +126,17 @@ export const replyOverdueFor = (
     },
     Date.now(),
     envNumber("CORVI_REPLY_OVERDUE_MS", REPLY_OVERDUE_MS, 0),
+    envNumber("CORVI_REPLY_SILENT_MS", REPLY_SILENT_MS, 0),
   );
+  const cause = problemFor(problems, record.harness);
+  return overdue !== undefined && "silentSince" in overdue && cause !== undefined
+    ? { ...overdue, cause }
+    : overdue;
+};
+
+/** What is wrong with each global extension now, for the views and awaits of this process. */
+export const currentExtensionProblems = (): Effect.Effect<ReadonlyMap<GlobalExtensionName, string>> =>
+  extensionProblems(runtimeAgentExtensions()?.dirs);
 
 /** What an unpinned record's next start runs in, for the views (`currentHarnessProfiles`). */
 export type CurrentHarnessProfile =
@@ -135,9 +152,10 @@ export const toDto = (
   record: SubagentWithMessages,
   live: Live | undefined,
   current?: CurrentHarnessProfile,
+  problems?: ReadonlyMap<GlobalExtensionName, string>,
 ): SubagentInstanceDto => {
   const view = viewOf(record, viewInputOf(live), record.messages);
-  const replyOverdue = replyOverdueFor(record, live);
+  const replyOverdue = replyOverdueFor(record, live, problems);
   return {
     id: record.id,
     changeId: record.changeId,
@@ -209,9 +227,11 @@ const viewDto = (
   record: SubagentWithMessages,
   live: Live | undefined,
 ): Effect.Effect<SubagentInstanceDto> =>
-  Effect.map(currentHarnessProfiles(change, [record]), (current) =>
-    toDto(record, live, current.get(record.id)),
-  );
+  Effect.gen(function* () {
+    const current = yield* currentHarnessProfiles(change, [record]);
+    const problems = yield* currentExtensionProblems();
+    return toDto(record, live, current.get(record.id), problems);
+  });
 
 /** The DTO for one instance, freshly read with its live window. */
 const refreshSubagent = (change: Change, id: string): Effect.Effect<SubagentInstanceDto, NotFoundError> =>
@@ -226,7 +246,8 @@ export const listSubagents = (change: Change): Effect.Effect<readonly SubagentIn
     const records = yield* listInstances(changeDir(change));
     const live = yield* liveBySubagent(change.id);
     const current = yield* currentHarnessProfiles(change, records);
-    return records.map((record) => toDto(record, live.get(record.id), current.get(record.id)));
+    const problems = yield* currentExtensionProblems();
+    return records.map((record) => toDto(record, live.get(record.id), current.get(record.id), problems));
   });
 
 /** The subagent views, read strictly for the power monitor: an unreadable store or host is a
@@ -334,6 +355,10 @@ const startWindow: SubagentLauncher = (change, record) =>
     // a warning is printed before pi starts, so the pane does not look broken without a reason.
     // Resolved before the message to start on is claimed: a refusal here claims nothing.
     const harness = yield* subagentHarnessProfileLaunch(change, record);
+    // A harness that cannot relay its turns would look `working` for ever: refused before a
+    // message is claimed or a window opens, with the reason and the fix.
+    const problem = yield* harnessStartProblem(record.harness, runtimeAgentExtensions()?.dirs);
+    if (problem !== undefined) return yield* new BadRequestError({ message: problem });
     const prompt = yield* launchPrompt(changeDirPath, record);
     const { cwd, command } = subagentLaunch(changeDirPath, record, prompt?.body);
     if (record.harness === "claude") yield* trustClaudeLaunch(change, cwd, harness.env);
@@ -526,6 +551,31 @@ export const openSubagent = (
       return yield* refreshSubagent(change, id);
     }),
   );
+
+/** Open a detached subagent's window in the background, for a message sent to it: after a reboot
+ * or a terminal-host restart its session is gone, and nothing else would deliver the message. The
+ * launch resumes the harness session and starts on the pending message as any open does. Unlike
+ * `openSubagent` it leaves the current terminal selected, as a create does. Presence is read
+ * strictly: a host that cannot be read says nothing, and opens nothing. Answers whether it opened
+ * a window. A finished change opens none. */
+export const reopenDetached = (
+  change: Change,
+  id: string,
+  launcher: SubagentLauncher = startWindow,
+): Effect.Effect<boolean, NotFoundError | BadRequestError | CommandFailure> =>
+  change.completedAt
+    ? Effect.succeed(false)
+    : openLock(`${change.id}\u0000${id}`).withPermits(1)(
+        Effect.gen(function* () {
+          const live = yield* liveSubagents(changeOwner(change.id));
+          if (live.has(id)) return false;
+          const record = yield* requireInstance(change, id);
+          const window = yield* launcher(change, record);
+          yield* opened(change, id, window);
+          yield* Effect.sync(() => announce("windows"));
+          return true;
+        }),
+      );
 
 export const closeSubagent = (
   change: Change,

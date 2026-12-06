@@ -68,8 +68,10 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
 - The Claude process is the hook's nearest non-shell ancestor. Verified against `claude` 2.1.333
   (it runs a hook through a shell that replaces itself); `test/claudeHook.test.ts` runs hooks
   through a wrapper shell that stays alive, so a change in that shape is caught.
-- Blocked on a prompt reads `waiting` (nothing is happening, so a power-off may proceed); anything
-  that shows the turn going on reads `working`. A false `working` (an Esc interrupt) is accepted; a
+- Blocked on a prompt reads `waiting` (nothing is happening, so a power-off may proceed) with
+  reason `input`, like a failed turn; a stop reads `waiting` with reason `done`; anything that shows
+  the turn going on reads `working`. A `corvi` that refuses `--reason` (older than the plugin) is
+  sent the same state again without it. A false `working` (an Esc interrupt) is accepted; a
   false `waiting` while work runs is not.
 - A `Stop` whose `background_tasks` lists work in flight reads `working`: that work wakes the
   session when it finishes. Scheduled wake-ups (`session_crons`) do not count. Both fields, and the

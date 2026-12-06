@@ -329,7 +329,9 @@ const layoutOf = (
   numbered(items).forEach(({ item }, position) => {
     const box = boxOf(item.element);
     if (box === null) return;
-    const at = placeOn(box, "end", null, viewportHeight);
+    // An item says where its number sits, as a control says where its key does: a number inside a
+    // small icon-only tab would cover the icon.
+    const at = placeOn(box, item.align ?? "end", null, viewportHeight);
     if (at === null) return;
     numbers.push({ label: position === 9 ? "0" : String(position + 1), ...at });
   });
@@ -757,24 +759,8 @@ export function LeaderProvider({ children }: { readonly children: ReactNode }): 
         ? null
         : createPortal(
             <div className="leader-layer" aria-hidden="true">
-              {layer.keys.map((key, index) => (
-                <span
-                  key={`key-${String(index)}`}
-                  className="leader-key"
-                  style={{ left: key.left, top: key.top, width: KEY_SIZE, height: KEY_SIZE }}
-                >
-                  {key.label}
-                </span>
-              ))}
-              {layer.numbers.map((number, index) => (
-                <span
-                  key={`number-${String(index)}`}
-                  className="leader-key number"
-                  style={{ left: number.left, top: number.top, width: KEY_SIZE, height: KEY_SIZE }}
-                >
-                  {number.label}
-                </span>
-              ))}
+              {/* The boxes first and the caps over them: a cap above its control straddles the box
+                  drawn around it, and the key is what has to read. */}
               {layer.outlines.map((outline, index) => (
                 <span
                   key={`outline-${String(index)}`}
@@ -798,6 +784,24 @@ export function LeaderProvider({ children }: { readonly children: ReactNode }): 
                   }}
                 />
               )}
+              {layer.keys.map((key, index) => (
+                <span
+                  key={`key-${String(index)}`}
+                  className="leader-key"
+                  style={{ left: key.left, top: key.top, width: KEY_SIZE, height: KEY_SIZE }}
+                >
+                  {key.label}
+                </span>
+              ))}
+              {layer.numbers.map((number, index) => (
+                <span
+                  key={`number-${String(index)}`}
+                  className="leader-key number"
+                  style={{ left: number.left, top: number.top, width: KEY_SIZE, height: KEY_SIZE }}
+                >
+                  {number.label}
+                </span>
+              ))}
             </div>,
             document.body,
           )}

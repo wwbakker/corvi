@@ -2,9 +2,11 @@ import { expect, test } from "bun:test";
 import { Effect, Result } from "effect";
 
 import {
+  definitionOfWorkflow,
   parseChangeWorkflow,
   parseWorkflowDefinition,
   parseWorkflowStepFile,
+  questionsOf,
   serializeChangeWorkflow,
   serializeWorkflowDefinition,
   serializeWorkflowStepFile,
@@ -690,4 +692,46 @@ test("a step saved to the catalogue reads back as the same workflow step", () =>
     halt: false,
     instructions: "",
   });
+});
+
+test("a workflow says where its agent's questions go, and nothing is the harness's own way", () => {
+  const text = (questions: string): string =>
+    `label: Feature\n${questions}start: plan\nsteps:\n  - id: plan\n    label: Plan\nedges:\n  - from: plan\n`;
+  const parsed = (questions: string): WorkflowDefinition =>
+    Result.getOrThrow(parseWorkflowDefinition(text(questions)));
+  expect(parsed("").questions).toBeUndefined();
+  expect(questionsOf(parsed(""))).toBe("harness");
+  // `harness` is the default, so it is not kept: a file never grows a line that says nothing.
+  expect(parsed("questions: harness\n").questions).toBeUndefined();
+  expect(parsed("questions: corvi\n").questions).toBe("corvi");
+  expect(questionsOf(parsed("questions: corvi\n"))).toBe("corvi");
+  expect(Result.getOrThrow(Result.flip(parseWorkflowDefinition(text("questions: slack\n")))).reasons).toEqual(
+    ["questions: corvi or harness"],
+  );
+
+  // It survives the round trip through a template and through a change's own workflow.
+  const template = serializeWorkflowDefinition(parsed("questions: corvi\n"));
+  expect(template).toContain("questions: corvi");
+  expect(serializeWorkflowDefinition(parsed(""))).not.toContain("questions");
+  const workflow = startWorkflow(Result.getOrThrow(parseWorkflowDefinition(template)), {
+    by: "user",
+    at: AT,
+  });
+  const copy = Result.getOrThrow(parseChangeWorkflow(serializeChangeWorkflow(workflow)));
+  expect(copy.questions).toBe("corvi");
+  // Saving a change's workflow as a template keeps it too.
+  expect(definitionOfWorkflow(copy).questions).toBe("corvi");
+});
+
+test("the overview tells the agent to ask through the inbox only when questions go through Corvi", () => {
+  const text = (questions: string): string =>
+    `label: Feature\n${questions}start: plan\nsteps:\n  - id: plan\n    label: Plan\nedges:\n  - from: plan\n`;
+  const overview = (questions: string): string =>
+    renderWorkflowOverview(
+      startWorkflow(Result.getOrThrow(parseWorkflowDefinition(text(questions))), { by: "user", at: AT }),
+      (line) => line,
+    );
+  expect(overview("questions: corvi\n")).toContain("Ask the user through Corvi's inbox (`inbox ask`");
+  expect(overview("questions: corvi\n")).toContain("nobody is watching it");
+  expect(overview("")).not.toContain("inbox");
 });

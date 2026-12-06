@@ -201,7 +201,7 @@ file is missing is not offered to changes; attaching it by name, and its editor,
 On the graph editor a step that points to a file is tagged with that file and read-only, with
 **Edit step file** and **Make a copy** (which writes it out in full in this template). A step
 written out in full is tagged **copy**; **Save to catalogue…** on it writes the step file and makes
-the template point to it (a checkout's template saves its steps from the Workflow steps page).
+the template point to it (a checkout's template saves its steps from the Workflows page's Steps tab).
 
 Attaching a template copies every step into the change's workflow, so editing the change's
 workflow, or a step file later, never changes the other. The copy remembers its step file, and
@@ -218,8 +218,9 @@ Both live in the same scopes as actions, and the more specific wins on a collisi
 | Workspace | `~/.config/corvi/workspaces/<id>/workflow-templates/` | `…/<id>/workflow-steps/` |
 | Repository | `<checkout>/.corvi/workflow-templates/` | `<checkout>/.corvi/workflow-steps/` |
 
-The **Workflow templates** and **Workflow steps** pages in the sidebar list and edit them by
-scope, as the Actions page does; a template opens on the same graph editor as a change's Workflow
+The sidebar's **Workflows** page lists and edits them by scope, as the Actions page does: its
+**Templates** tab (`/workflows/templates`) holds the templates and its **Steps** tab
+(`/workflows/steps`) the steps. A template opens on the same graph editor as a change's Workflow
 tab, with its YAML a click away. The CLI writes the same files: `corvi setup workflow-templates
 list|write|delete` and `corvi setup workflow-steps list|write|delete`.
 
@@ -228,9 +229,19 @@ starts on, by id (`feature`) or key (`global:feature`; a `builtin:` key written 
 names the global copy). It is empty by default: a change starts
 without a workflow until you choose one.
 
-`orchestratorMaxActive` (Settings › Ideation, global or per workspace) is how many of the changes
-the [feedback orchestrator](interface.md#automated-pickup-and-the-orchestrator) started may have an
-agent working at the same time: a whole number, 1 or more, 3 by default.
+The [feedback orchestrator](interface.md#automated-pickup-and-the-orchestrator) has four settings
+(Settings › Ideation, global or per workspace; the Orchestrator tab edits the workspace's own):
+
+- `orchestratorMaxActive`: how many of the changes it started may have an agent working at the same
+  time. A whole number, 1 or more, 3 by default.
+- `orchestratorMaxOpen`: how many of the changes it started may be open at once, working or waiting
+  for you. A change frees its place when it is completed or cancelled. A whole number, 1 or more; no
+  limit by default.
+- `orchestratorCooldownSeconds`: how long a change keeps its slot after its agent stops working, so
+  an answer you type straight away does not let another change start in between. A whole number, 0
+  or more (0 frees the slot at once), 60 by default.
+- `orchestratorHarnessProfile`: the harness profile its own pane runs, by key (`global:claude-opus`).
+  Empty: the default user harness profile.
 
 ## Harnesses and harness profiles
 

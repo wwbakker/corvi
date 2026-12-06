@@ -4,7 +4,7 @@ import { makeCorviClient } from "@corvi/client";
 import type { SubagentInstanceDto } from "@corvi/contracts/subagents";
 
 import { MCP_SURFACE } from "../src/mcp/tools.ts";
-import { subagentAwait, subagentResult } from "../src/operations/subagent.ts";
+import { subagentAwait, subagentResult, subagentShow } from "../src/operations/subagent.ts";
 import type { OperationContext } from "../src/operations/types.ts";
 
 /**
@@ -89,4 +89,30 @@ test("a result with no reply says when the turn looks finished all the same", as
   expect((await subagentResult.run(contextAnswering({ readFails: true }), { id: "rev-1" })).human).toBe(
     "(no reply yet)",
   );
+});
+
+test("an await that times out on a silent turn says the agent reports nothing, and why", async () => {
+  const silentSince = "2026-12-06T10:00:00.000Z";
+  const cause =
+    "Corvi's Antigravity plugin is not installed: ~/.gemini/config/plugins/corvi points at a missing path";
+  const outcome = await subagentAwait.run(
+    contextAnswering({
+      await: { status: "timeout", outcomes: [], overdue: [{ id: "rev-1", turn: 1, silentSince, cause }] },
+    }),
+    { ids: ["rev-1"] },
+  );
+  expect(outcome.human).toBe(
+    `timeout\nrev-1: turn 1 was sent at ${silentSince} and its agent has reported nothing since — ` +
+      `Corvi's extension is likely not loaded in it, so its reply will never arrive (${cause}). ` +
+      "Read its pane, then close it and create a new subagent once the extension is fixed.",
+  );
+  const result = await subagentResult.run(contextAnswering({ read: view({ turn: 1, silentSince }) }), {
+    id: "rev-1",
+  });
+  expect(result.human).toContain("has reported nothing since");
+  // `show` says it too, not only `await` and `result`.
+  const shown = await subagentShow.run(contextAnswering({ read: view({ turn: 1, silentSince, cause }) }), {
+    id: "rev-1",
+  });
+  expect(shown.human).toContain(`(${cause}). Read its pane`);
 });

@@ -204,8 +204,18 @@ a {
   padding: 12px 10px 10px;
   font-size: 13.5px;
   /* The column's own material: a theme may make it solid (Ultramarine), pure black (Raven), glass
-     over the sky (Dusk) or tinted by the change's colour (Spaces). */
-  background: var(--nav);
+     over the sky (Dusk) or tinted by the change's colour (Spaces). Over it, the column's line: one
+     edge from under the window's top bar to the bottom of the window — the column and the page
+     beside it are two surfaces, and the line is what says where one ends. The bar runs across the
+     window (the brand beside the change's title), so the line leaves it alone. It is a layer of the
+     column's background rather than a border, because the resize handle shares the edge and the
+     line starts below the top; and rather than a positioned pseudo-element, because the column
+     scrolls, and a background stays where the column is while its entries move. */
+  --column-edge-top: var(--titlebar-height);
+  background:
+    linear-gradient(var(--nav-line), var(--nav-line)) right bottom / 1px calc(100% - var(--column-edge-top))
+      no-repeat,
+    var(--nav);
   -webkit-backdrop-filter: var(--nav-blur);
   backdrop-filter: var(--nav-blur);
   /* Stays put while the page scrolls: it is where you are, not part of what you are reading. */
@@ -219,19 +229,11 @@ a {
   overflow-y: auto;
 }
 
-/* The column's line: one edge from the top of the window to the bottom of it, the window's own
-   row included — the column and the page beside it are two surfaces, and the line is what says
-   where one ends. Drawn rather than a border, because the resize handle shares the edge. */
-.sidebar::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 1px;
-  background: var(--nav-line);
-  /* The resize handle is on the same edge: the line is not something to aim at. */
-  pointer-events: none;
+/* A change's bar is two rows — the title row and the tab row under it (`.change-tabs`: 40px and
+   its line) — and the column's line leaves both alone, starting where the bar's own line runs. A
+   tab row that wraps is taller; the line then starts beside its second row. */
+.sidebar:has(~ .app-body .change-chrome) {
+  --column-edge-top: calc(var(--titlebar-height) + 41px);
 }
 
 .sidebar .entry {
@@ -273,6 +275,22 @@ a {
   font-style: normal;
   font-size: 11.5px;
   color: var(--nav-muted);
+}
+
+/* Questions waiting for an answer are an alarm, not a size: a ring in the error colour, drawn as
+   the workflow's step badges are (`.sidebar .step-badge`). */
+.sidebar .entry .count.alarm {
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--error);
+  border-radius: 999px;
+  color: var(--error);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
 }
 
 .sidebar .entry:hover {
@@ -647,10 +665,10 @@ body.drawer-open {
     visibility: visible;
   }
 
-  /* The border is the drawer's one edge line; the wide column's pseudo would double it below the
+  /* The border is the drawer's one edge line; the wide column's line would double it below the
      title bar. */
-  .sidebar::after {
-    display: none;
+  .sidebar {
+    background: var(--nav);
   }
 
   /* A temporary surface, not a column to drag. */

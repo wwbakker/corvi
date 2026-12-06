@@ -43,11 +43,20 @@ const ownerVariables = (owner: TerminalOwner, dir: string): Record<string, strin
     : { [env("ORCHESTRATOR_WORKSPACE")]: owner.workspace };
 
 /** The owner's context for a host window: scrubbed env + Corvi vars + checkout CLI on PATH. */
-export const paneEnv = (owner: TerminalOwner, dir: string): Record<string, string> => {
-  const child = childEnv(process.env, {
-    ...ownerVariables(owner, dir),
-    [env("LOG")]: join(stateDir(), "log"),
-  });
+export const paneEnv = (
+  owner: TerminalOwner,
+  dir: string,
+  /** The window's own variables, over everything else. Given here rather than merged afterwards,
+   * so the ones Corvi's MCP server reads reach opencode's copy of its environment too. */
+  own: Readonly<Record<string, string>> = {},
+): Record<string, string> => {
+  const child = {
+    ...childEnv(process.env, {
+      ...ownerVariables(owner, dir),
+      [env("LOG")]: join(stateDir(), "log"),
+    }),
+    ...own,
+  };
   delete child.TMUX;
   delete child.TMUX_PANE;
   // Corvi's Claude Code plugin, for any `claude` started in this pane (its reporter and Corvi's MCP server).
@@ -111,6 +120,7 @@ export const agentOptions = (status: AgentStatus | undefined): Record<string, st
     ? {}
     : {
         "@agent_status": status.state,
+        ...(status.reason ? { "@agent_waiting_reason": status.reason } : {}),
         ...(status.name ? { "@agent_name": status.name } : {}),
         ...(status.sessionName ? { "@agent_session_name": status.sessionName } : {}),
         ...(status.message ? { "@agent_last_message": status.message } : {}),

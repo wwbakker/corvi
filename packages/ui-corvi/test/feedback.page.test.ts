@@ -21,8 +21,29 @@ const ORCHESTRATOR = {
 } as const;
 
 /** The fake's feedback and orchestrator, with what the page did to them. */
-const feedbackApi = (): { readonly handle: FakeHandler; readonly edits: unknown[] } => {
+const feedbackApi = (): {
+  readonly handle: FakeHandler;
+  readonly edits: unknown[];
+  readonly settingsWrites: unknown[];
+  readonly prompts: () => number;
+  /** Put changes the orchestrator started into the status the fake answers. */
+  readonly setChanges: (changes: readonly unknown[]) => void;
+} => {
+  let started: readonly unknown[] = [];
   const edits: unknown[] = [];
+  const settingsWrites: unknown[] = [];
+  let prompts = 0;
+  let own: Record<string, unknown> = {};
+  const settings = (): unknown => ({
+    workspace: "default",
+    own,
+    effective: {
+      maxActive: (own["maxActive"] as number | undefined) ?? 3,
+      ...(own["maxOpen"] === undefined ? {} : { maxOpen: own["maxOpen"] }),
+      cooldownSeconds: (own["cooldownSeconds"] as number | undefined) ?? 60,
+      harnessProfile: (own["harnessProfile"] as string | undefined) ?? "builtin:pi",
+    },
+  });
   let entry: Record<string, unknown> = {
     id: FEEDBACK.id,
     kind: "issue",
@@ -59,22 +80,65 @@ const feedbackApi = (): { readonly handle: FakeHandler; readonly edits: unknown[
       const queue = entry["pickup"] === undefined ? [] : [entry];
       return {
         workspace: "default",
-        maxActive: 3,
+        maxActive: (own["maxActive"] as number | undefined) ?? 3,
         active: 0,
+        ...(own["maxOpen"] === undefined ? {} : { maxOpen: own["maxOpen"] }),
+        open: started.length,
+        cooldownSeconds: 60,
         freeSlots: 3,
         queue,
-        changes: [],
+        changes: started,
         revision: "r",
       };
     }
     if (route === "GET /api/orchestrator/pane") return pane();
+    if (route === "GET /api/orchestrator/settings") return settings();
+    if (route === "PATCH /api/orchestrator/settings") {
+      const patch = request.body as Record<string, unknown>;
+      settingsWrites.push(patch);
+      const next = { ...own };
+      for (const [key, value] of Object.entries(patch)) {
+        if (value === null) delete next[key];
+        else next[key] = value;
+      }
+      own = next;
+      return settings();
+    }
+    if (route === "GET /api/harness-profiles") {
+      return {
+        harnessProfiles: [
+          { key: "builtin:pi", id: "pi", source: "builtin", label: "pi" },
+          { key: "global:opus", id: "opus", source: "global", label: "Opus" },
+          {
+            key: "global:broken",
+            id: "broken",
+            source: "global",
+            label: "Broken",
+            problem: "unknown harness",
+          },
+        ],
+        skipped: [],
+      };
+    }
+    if (route === "POST /api/orchestrator/pane/prompt") {
+      prompts += 1;
+      return pane();
+    }
     if (route === "POST /api/orchestrator/pane" || route === "DELETE /api/orchestrator/pane") {
       running = request.method === "POST";
       return pane();
     }
     return undefined;
   };
-  return { handle, edits };
+  return {
+    handle,
+    edits,
+    settingsWrites,
+    prompts: () => prompts,
+    setChanges: (changes) => {
+      started = changes;
+    },
+  };
 };
 
 test.skipIf(!usable)(
@@ -145,6 +209,84 @@ test.skipIf(!usable)(
     await panel.getByRole("button", { name: "Stop" }).click();
     await pane.waitFor({ state: "detached", timeout: budget(5_000) });
     await panel.getByRole("button", { name: "Start" }).waitFor({ timeout: budget(5_000) });
+  },
+  budget(60_000),
+);
+
+test.skipIf(!usable)(
+  "the orchestrator starts without its prompt, Submit prompt sends it, and the tab edits the workspace's caps and harness profile",
+  async () => {
+    const api = feedbackApi();
+    const page = await open("/feedback", { handle: api.handle });
+    await page.locator(".feedback-tabs .tab", { hasText: "Orchestrator" }).click();
+    const panel = page.getByRole("region", { name: "Feedback orchestrator" });
+    await panel.getByText("0 of 3 working · 0 queued").waitFor({ timeout: budget(15_000) });
+    // Not running: there is nothing to send a prompt to.
+    expect(await panel.getByRole("button", { name: "Submit prompt" }).count()).toBe(0);
+
+    // The caps: a value is the workspace's own, and the summary follows it.
+    const working = panel.getByLabel("Working at once");
+    await working.fill("2");
+    await working.press("Enter");
+    await panel.getByText("0 of 2 working · 0 queued").waitFor({ timeout: budget(5_000) });
+    const openCap = panel.getByLabel("Open at most");
+    expect(await openCap.getAttribute("placeholder")).toBe("no limit");
+    await openCap.fill("4");
+    await openCap.press("Enter");
+    await panel.getByText("0 of 2 working · 0 of 4 open · 0 queued").waitFor({ timeout: budget(5_000) });
+    // Emptied, it inherits again: null takes the workspace's value away.
+    await openCap.fill("");
+    await openCap.press("Enter");
+    await panel.getByText("0 of 2 working · 0 queued").waitFor({ timeout: budget(5_000) });
+
+    const profile = panel.getByLabel("Harness profile");
+    expect(await profile.locator("option").first().textContent()).toBe("Default (builtin:pi)");
+    // A profile that would fail at Start is shown with its problem, and cannot be chosen.
+    const broken = profile.locator('option[value="global:broken"]');
+    expect(await broken.textContent()).toBe("Broken (global) — unknown harness");
+    expect(await broken.isDisabled()).toBe(true);
+    await profile.selectOption("global:opus");
+    expect(await until(async () => api.settingsWrites.length, 4, budget(5_000), 50)).toBe(4);
+    // Zero is a cooldown, not an empty field: it is written as 0.
+    const cooldown = panel.getByLabel("Cooldown (s)");
+    expect(await cooldown.getAttribute("placeholder")).toBe("60");
+    await cooldown.fill("0");
+    await cooldown.press("Enter");
+    expect(await until(async () => api.settingsWrites.length, 5, budget(5_000), 50)).toBe(5);
+    expect(api.settingsWrites).toEqual([
+      { maxActive: 2 },
+      { maxOpen: 4 },
+      { maxOpen: null },
+      { harnessProfile: "global:opus" },
+      { cooldownSeconds: 0 },
+    ]);
+    await panel.getByRole("button", { name: "Start" }).click();
+    const pane = page.locator(".stub-terminal");
+    const submit = panel.getByRole("button", { name: "Submit prompt" });
+    await submit.waitFor({ timeout: budget(5_000) });
+    expect(api.prompts()).toBe(0);
+    await submit.click();
+    await panel.getByRole("button", { name: "Submit prompt again" }).waitFor({ timeout: budget(5_000) });
+    expect(api.prompts()).toBe(1);
+
+    // While it runs, the profile is fixed: it applies at a Start.
+    expect(await profile.isDisabled()).toBe(true);
+
+    // A change whose agent stopped but which still holds its slot says so.
+    api.setChanges([
+      {
+        changeId: "c-1",
+        entryId: FEEDBACK.id,
+        title: "Started change",
+        state: "working",
+        coolingUntil: "2026-12-01T10:01:00.000Z",
+      },
+    ]);
+    const row = panel.locator(".feedback-orchestrated-row", { hasText: "Started change" });
+    await row.locator(".tag", { hasText: "cooling down" }).waitFor({ timeout: budget(10_000) });
+    await panel.getByRole("button", { name: "Stop" }).click();
+    await pane.waitFor({ state: "detached", timeout: budget(5_000) });
+    await panel.getByRole("button", { name: "Start", exact: true }).waitFor({ timeout: budget(5_000) });
   },
   budget(60_000),
 );

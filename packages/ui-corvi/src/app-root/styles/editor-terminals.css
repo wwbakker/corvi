@@ -132,6 +132,12 @@
   display: flex;
 }
 
+/* A view is its icon alone — its name is the tooltip — so its tab is a square around the icon,
+   the height of the window tabs beside it. */
+.change-tabs .views .tab {
+  padding-inline: 10px;
+}
+
 .change-tabs .tab .ic svg {
   display: block;
   width: 14px;
@@ -317,6 +323,11 @@
 
 .window-tab .state-idle {
   color: var(--faint);
+}
+
+/* Blocked on you: a permission prompt or a question, told apart from a turn that is done. */
+.window-tab .state-warn {
+  color: var(--warn);
 }
 
 .window-tab:hover:not(.current) {

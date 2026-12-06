@@ -18,6 +18,7 @@ import type {
   ChangeWireDto,
   CompletionDto,
   DirectoryListingDto,
+  RecentRepositoriesDto,
   PlanDocDto,
   RepoStateDto,
   HostStatusDto,
@@ -34,6 +35,7 @@ import type {
   HarnessProfileListResponseDto,
 } from "@corvi/contracts/harness-profiles";
 import type { SubagentListResponseDto } from "@corvi/contracts/subagents";
+import type { ChangeQuestionsDto, QuestionsOverviewDto } from "@corvi/contracts/questions";
 import type { RemoteAvailabilitySnapshotDto } from "@corvi/contracts/availability";
 import type { DeviceSessionResponseDto } from "@corvi/contracts/devices";
 import type { PowerStateDto } from "@corvi/contracts/power";
@@ -91,6 +93,8 @@ export const settings: SettingsView = {
     defaultWorkflow: "",
     harnessProfileDefaults: {},
     orchestratorMaxActive: 3,
+    orchestratorCooldownSeconds: 60,
+    orchestratorHarnessProfile: "",
     workspaces: [
       {
         id: "default",
@@ -288,6 +292,7 @@ export const changePage = (id: string, title: string): Record<string, unknown> =
   [`/api/changes/${id}/checkouts`]: [],
   [`/api/changes/${id}/repos`]: [] satisfies RepoStateDto[],
   [`/api/changes/${id}/subagents`]: { instances: [] } satisfies SubagentListResponseDto,
+  [`/api/changes/${id}/questions`]: { questions: [], unread: 0 } satisfies ChangeQuestionsDto,
   [`/api/changes/${id}/workflow`]: {
     workflow: null,
     text: "",
@@ -310,6 +315,7 @@ export const answers: Readonly<Record<string, unknown>> = {
   [`/api/changes/${CHANGE.id}/terminal`]: { url: TERMINAL_URL } satisfies UrlDto,
   ...changePage(CHANGE.id, CHANGE.title),
   "/api/workflow-pointers": {} satisfies WorkflowPointersDto,
+  "/api/questions": { changes: [], open: 0 } satisfies QuestionsOverviewDto,
   // The new-change wizard: no extension steps, the one workflow a fresh install has, the builtin
   // harness profiles, and a home directory with nothing in it that is a repository.
   "/api/wizard": {
@@ -329,6 +335,7 @@ export const answers: Readonly<Record<string, unknown>> = {
     path: "/home/me",
     entries: [{ path: "/home/me/Documents", name: "Documents", isRepo: false }],
   } satisfies DirectoryListingDto,
+  "/api/repos/recent": { entries: [] } satisfies RecentRepositoriesDto,
   "/api/workspaces": workspaces,
   "/api/pages": { pages: [] } satisfies PagesResponseDto,
   "/api/terminals": { [CHANGE.id]: [window] } satisfies TerminalsResponseDto,

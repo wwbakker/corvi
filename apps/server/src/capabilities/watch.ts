@@ -3,6 +3,7 @@ import { listChanges, readSidecar } from "../change/server/store.ts";
 import { isFinished, PLAN_FILE } from "@corvi/changes/record";
 import { WORKFLOW_FILE } from "@corvi/change-workflow/model";
 import { textRevision } from "./files.ts";
+import type { AttentionReason } from "@corvi/contracts/terminal";
 import { allWindows } from "../terminals/server/index.ts";
 import { runtimeConfig } from "../workspace/server/index.ts";
 
@@ -19,7 +20,7 @@ import { runtimeConfig } from "../workspace/server/index.ts";
  * rather than a wrong screen. The one exception is `notify`, which carries the sentence a
  * notification shows — it has no route to re-read.
  */
-export type EventName = "changes" | "windows" | "notify" | "update" | "power" | "feedback";
+export type EventName = "changes" | "windows" | "notify" | "update" | "power" | "feedback" | "questions";
 
 export type News = { event: EventName; data?: string };
 
@@ -71,7 +72,20 @@ const channel = (event: EventName, read: Effect.Effect<string, unknown>): Stream
  * that has just started (or a page that has just connected) does not announce every waiting
  * agent it finds, and nothing that happened while nobody listened is replayed.
  */
-type Attention = { previous: Map<string, boolean>; seeded: boolean };
+type Attention = { previous: Map<string, WantsYou>; seeded: boolean };
+
+/** What a window last said about wanting you: not at all, or why (`waiting` when it did not
+ * say). */
+export type WantsYou = "no" | AttentionReason | "waiting";
+
+export const wantsYou = (window: { attention: boolean; attentionReason?: AttentionReason }): WantsYou =>
+  window.attention ? (window.attentionReason ?? "waiting") : "no";
+
+/** Whether going from `was` to `now` is news: the edge into wanting you, and also a finished turn
+ * that turns into a question without working in between (a prompt that opens right after a
+ * stop must not be silent). A window seen for the first time (`was` undefined) is not news. */
+export const isAttentionEdge = (was: WantsYou | undefined, now: WantsYou): boolean =>
+  was !== undefined && now !== "no" && (was === "no" || (now === "input" && was !== "input"));
 
 const windowsNews = (state: Attention): Stream.Stream<News> =>
   Stream.fromEffectSchedule(
@@ -91,8 +105,9 @@ const windowsNews = (state: Attention): Stream.Stream<News> =>
           const key = `${change}:${window.id}`;
           seen.add(key);
           const was = state.previous.get(key);
-          state.previous.set(key, window.attention);
-          if (state.seeded && window.attention && was === false) {
+          const now = wantsYou(window);
+          state.previous.set(key, now);
+          if (state.seeded && isAttentionEdge(was, now)) {
             news.push({
               event: "notify",
               data: JSON.stringify({
@@ -100,6 +115,7 @@ const windowsNews = (state: Attention): Stream.Stream<News> =>
                 window: window.id,
                 label: window.label,
                 ...(window.note ? { note: window.note } : {}),
+                ...(window.attentionReason ? { reason: window.attentionReason } : {}),
                 sound: runtimeConfig().notificationSound,
               }),
             });

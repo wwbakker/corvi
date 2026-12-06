@@ -16,6 +16,7 @@ export const EventNameSchema = Schema.Literals([
   "update",
   "power",
   "feedback",
+  "questions",
 ]);
 export type EventNameDto = typeof EventNameSchema.Type;
 

@@ -469,6 +469,45 @@ const makeFixture = async (url: string): Promise<void> => {
   });
   if (!plan.ok) throw new Error(`writing the plan failed: ${plan.status} ${await plan.text()}`);
 
+  // The change's agent asks through Corvi: its workflow says so, and two questions are there to
+  // answer: one still open, one the user answered in their own words.
+  const changePath = `${url}/api/changes/${encodeURIComponent(CHANGE)}`;
+  const send = async (what: string, path: string, method: string, body: unknown): Promise<void> => {
+    const response = await fetch(`${changePath}${path}`, { method, body: JSON.stringify(body) });
+    if (!response.ok) throw new Error(`${what} failed: ${response.status} ${await response.text()}`);
+  };
+  const workflow = (await (await fetch(`${changePath}/workflow`)).json()) as { text: string };
+  await send("setting the workflow's questions", "/workflow", "PUT", {
+    text: `questions: corvi\n${workflow.text}`,
+  });
+  await send("asking the questions", "/questions", "POST", {
+    questions: [
+      {
+        question: "Which surfaces should the capture walk cover first?",
+        header: "Scope",
+        options: [
+          {
+            label: "Every page",
+            description: "The whole catalog on each run: slower, and nothing is missed.",
+            recommended: true,
+          },
+          { label: "Changed pages only", description: "Faster, but a shared stylesheet can slip through." },
+        ],
+      },
+      {
+        question: "Where should the pictures be written?",
+        header: "Output",
+        options: [
+          { label: "shots/screens", description: "Beside the fixture, ignored by git.", recommended: true },
+          { label: "The system temp directory", description: "Gone after a reboot." },
+        ],
+      },
+    ],
+  });
+  await send("answering a question", "/questions/answers", "POST", {
+    answers: [{ id: 2, kind: "text", text: "shots/screens, with one directory per theme" }],
+  });
+
   // The API stamps creation with the wall clock; the page renders ages against a frozen one, so
   // the record is given the dates the pictures are about.
   const redate = async (id: string, createdAt: string, startedAt?: string): Promise<void> => {

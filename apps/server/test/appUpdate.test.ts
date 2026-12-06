@@ -455,8 +455,61 @@ test("worktree install optionally repoints already-installed global extensions",
   expect(shell.calls.map((c) => c.cmd)).toEqual([
     ["bun", "install"],
     ["bun", "run", "app:install"],
-    ["bun", "scripts/extension.ts", "install:opencode"],
-    ["bun", "scripts/extension.ts", "install:antigravity"],
+    [
+      "env",
+      `OPENCODE_PLUGIN_DIR=${opencodeDir}`,
+      `ANTIGRAVITY_PLUGIN_DIR=${antigravityDir}`,
+      "bun",
+      "scripts/extension.ts",
+      "install:opencode",
+    ],
+    [
+      "env",
+      `OPENCODE_PLUGIN_DIR=${opencodeDir}`,
+      `ANTIGRAVITY_PLUGIN_DIR=${antigravityDir}`,
+      "bun",
+      "scripts/extension.ts",
+      "install:antigravity",
+    ],
+  ]);
+});
+
+test("update now repoints every linked global extension, a dangling one included", async () => {
+  await clearJournal();
+  const f = await fixture("update-ext");
+  await advance(f, "second");
+  const opencodeDir = join(f.tmp, "opencode-plugins");
+  const antigravityDir = join(f.tmp, "agy-plugins");
+  await mkdir(opencodeDir, { recursive: true });
+  await mkdir(antigravityDir, { recursive: true });
+  // agy's link points into a worktree that was removed: it dangles, and is repaired all the same.
+  await symlink(join(f.tmp, "removed-worktree", "plugin"), join(antigravityDir, "corvi"));
+  const opts: AppUpdateOptions = {
+    ...options(f),
+    extensionDirs: { opencode: opencodeDir, antigravity: antigravityDir },
+  };
+  const shell = fakeShell();
+  const start = await run(shell, startUpdate(opts));
+  expect(start._tag).toBe("Started");
+  const record = await settled();
+  expect(record.steps.map((s) => [s.id, s.state])).toEqual([
+    ["pull", "done"],
+    ["install", "done"],
+    ["reinstall", "done"],
+    ["extensions", "done"],
+  ]);
+  // opencode was never installed, so it is not installed now.
+  expect(shell.calls.map((c) => c.cmd)).toEqual([
+    ["bun", "install"],
+    ["bun", "run", "app:install"],
+    [
+      "env",
+      `OPENCODE_PLUGIN_DIR=${opencodeDir}`,
+      `ANTIGRAVITY_PLUGIN_DIR=${antigravityDir}`,
+      "bun",
+      "scripts/extension.ts",
+      "install:antigravity",
+    ],
   ]);
 });
 

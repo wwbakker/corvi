@@ -17,7 +17,7 @@
       "tests/*"
     ],
     "catalog": {
-      "effect": "4.1.4"
+      "effect": "4.2.0"
     }
   },
   "engines": {
@@ -96,23 +96,23 @@
     "@eslint/js": "^10.0.1",
     "@types/bun": "latest",
     "@types/pngjs": "^6.0.5",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@types/ws": "^8.18.2",
     "effect": "catalog:",
-    "eslint": "^10.14.0",
+    "eslint": "^10.16.0",
     "pixelmatch": "^8.0.0",
-    "playwright": "^1.65.0",
+    "playwright": "^1.65.2",
     "pngjs": "^7.0.0",
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "typescript-eslint": "^8.72.2"
+    "typescript-eslint": "^8.74.0"
   },
   "peerDependencies": {
     "typescript": "^6.0.3"
   },
   "patchedDependencies": {
-    "@xterm/addon-image@0.10.0-beta.334": "patches/@xterm%2Faddon-image@0.10.0-beta.334.patch"
+    "@xterm/addon-image@0.10.0-beta.335": "patches/@xterm%2Faddon-image@0.10.0-beta.335.patch"
   }
 }

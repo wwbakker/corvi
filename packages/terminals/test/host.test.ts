@@ -219,6 +219,19 @@ describe("terminal host OSC", () => {
     const long = sanitizeStatus({ status: "working", name: "x".repeat(999) });
     expect(long?.name?.length).toBe(120);
   });
+
+  test("why it waits is kept with waiting only, and an unknown reason is dropped", () => {
+    expect(sanitizeStatus({ status: "waiting", reason: "input" })).toEqual({
+      status: "waiting",
+      reason: "input",
+    });
+    expect(sanitizeStatus({ status: "waiting", reason: "done" })).toEqual({
+      status: "waiting",
+      reason: "done",
+    });
+    expect(sanitizeStatus({ status: "waiting", reason: "bored" })).toEqual({ status: "waiting" });
+    expect(sanitizeStatus({ status: "working", reason: "input" })).toEqual({ status: "working" });
+  });
 });
 
 describe("terminal host foreground jobs", () => {

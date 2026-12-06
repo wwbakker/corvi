@@ -141,8 +141,19 @@ export const viewOf = (
  * reads as overdue. */
 export const REPLY_OVERDUE_MS = 60_000;
 
-/** A turn whose reply looks overdue: the turn, and when its pane last said it was waiting. */
-export type ReplyOverdue = { readonly turn: number; readonly waitingSince: string };
+/** How long a turn may go without any status from its pane before it reads as silent. Longer than
+ * the overdue grace: a reporter that is loaded says `working` within seconds of a turn starting,
+ * so two minutes of nothing means none is listening. */
+export const REPLY_SILENT_MS = 120_000;
+
+/** A turn whose reply looks overdue: the turn, and either when its pane last said it was waiting
+ * (`waitingSince`), or — when its pane has reported nothing at all since the turn was sent — when
+ * it was sent (`silentSince`). A silent turn most often means the agent runs without Corvi's
+ * extension, so nothing will ever report its reply; `cause` names what was found wrong, when a
+ * caller could tell. */
+export type ReplyOverdue =
+  | { readonly turn: number; readonly waitingSince: string }
+  | { readonly turn: number; readonly silentSince: string; readonly cause?: string };
 
 /** Whether a turn's reply looks overdue: the turn is still in flight — only its reply settles it —
  * while its live pane has said it is waiting, since after the turn was sent, for longer than
@@ -150,9 +161,17 @@ export type ReplyOverdue = { readonly turn: number; readonly waitingSince: strin
  * be a turn blocked on a question or a permission prompt, which the status does not tell apart.
  * Either way the pane is where the answer is, and the orchestrator should look there before it
  * gives up on the subagent. A `waiting` from before the turn was sent is the previous turn's, and
- * says nothing about this one. */
+ * says nothing about this one.
+ *
+ * A pane that has reported no status at all since the turn was sent, for longer than `silentMs`
+ * after the turn could last have started (sent, handed over, or the window opened), is silent:
+ * whatever the agent did, nothing in it reports to Corvi. */
 export const replyOverdueOf = (
-  record: { readonly inFlight?: number; readonly messages: readonly SubagentMessage[] },
+  record: {
+    readonly inFlight?: number;
+    readonly messages: readonly SubagentMessage[];
+    readonly log?: readonly { readonly kind: string; readonly at: string; readonly note?: string }[];
+  },
   live: {
     readonly attached: boolean;
     readonly agentStatus?: "working" | "waiting";
@@ -160,14 +179,35 @@ export const replyOverdueOf = (
   },
   now: number,
   graceMs: number = REPLY_OVERDUE_MS,
+  silentMs: number = REPLY_SILENT_MS,
 ): ReplyOverdue | undefined => {
   const turn = record.inFlight;
-  if (turn === undefined || !live.attached || live.agentStatus !== "waiting") return undefined;
+  if (turn === undefined || !live.attached) return undefined;
+  const sentAt = record.messages.find((message) => message.number === turn)?.at;
+  const sent = Date.parse(sentAt ?? "");
+  if (!Number.isFinite(sent)) return undefined;
+  // When the agent could last have started on the turn: the message queued, the turn handed over,
+  // or the window (re)opened — whichever came last. A status from before then is the previous
+  // turn's (or the previous window's), and a message queued while the subagent was closed is not
+  // overdue the moment its window opens.
+  const started = Math.max(
+    sent,
+    ...(record.log ?? [])
+      .filter(
+        (entry) =>
+          entry.kind === "opened" || (entry.kind === "turn_started" && entry.note === `message ${turn}`),
+      )
+      .map((entry) => Date.parse(entry.at))
+      .filter(Number.isFinite),
+  );
   const since = live.agentStatusAt === undefined ? NaN : Date.parse(live.agentStatusAt);
-  const sent = Date.parse(record.messages.find((message) => message.number === turn)?.at ?? "");
-  if (!Number.isFinite(since) || !Number.isFinite(sent) || since < sent || now - since < graceMs) {
-    return undefined;
-  }
+  // Nothing reported since the turn started — no status at all, or only an older one: silent,
+  // once the grace is up. A status without a time cannot be placed, so it is not judged.
+  const silent = live.agentStatus === undefined || (Number.isFinite(since) && since < started);
+  if (silent)
+    return now - started < silentMs ? undefined : { turn, silentSince: new Date(started).toISOString() };
+  if (!Number.isFinite(since)) return undefined;
+  if (live.agentStatus !== "waiting" || now - since < graceMs) return undefined;
   return { turn, waitingSince: live.agentStatusAt as string };
 };
 
@@ -192,7 +232,8 @@ export type AwaitDecision =
  * 1. an explicit `turn` whose reply is on disk — a fact, not a wait — wins over an interrupted or
  *    lost window, so `await --turn n` retrieves an earlier reply while newer work continues;
  * 2. an in-flight turn with no live window is interrupted, labelled with the turn actually claimed;
- * 3. a cleared window with pending work is lost, labelled with the pending inbound the wait is
+ * 3. pending work with no live window — closed, or gone with the machine or the terminal host
+ *    while the record still names it — is lost, labelled with the pending inbound the wait is
  *    stuck on;
  * 4. the default target (no `turn`) is ready when the latest inbound turn is settled — a parked
  *    reply, or idle with nothing still to deliver.
@@ -219,11 +260,12 @@ export const awaitDecisionOf = (
     return { status: "interrupted", turn: record.inFlight };
   }
   const pending = pendingInbound(record);
-  // A window `close` cleared cannot deliver what is still pending: the lost answer, read from the
-  // state so a close before the subscription cannot be waited out to the horizon. A record whose
-  // window was never set is the same story. The turn named is the pending inbound the wait is
-  // stuck on.
-  if (record.window === undefined && pending !== undefined) {
+  // No live window can deliver what is still pending: the lost answer, read from the state so a
+  // close before the subscription cannot be waited out to the horizon. Presence decides, never the
+  // stored `window`: after a reboot or a host restart the record still names the old window, and a
+  // window just opened is live before its id is written. The turn named is the pending inbound the
+  // wait is stuck on.
+  if (pending !== undefined && !live.attached) {
     return { status: "lost", turn: pending.number };
   }
   if (turn === undefined) {

@@ -56,6 +56,7 @@ import {
   type HostRequest,
   type Owner,
   type SessionInfo,
+  type SessionStatus,
 } from "../../protocol.ts";
 import { parseOsc, scanTerminal } from "../osc.ts";
 import { makeJobSampler, type JobSample } from "./jobs.ts";
@@ -116,13 +117,7 @@ type Session = {
   signal?: number;
   exitedAt?: string;
   /** The parsed OSC status the reporter last sent, if any. */
-  status?: {
-    readonly state: "working" | "waiting";
-    readonly name?: string;
-    readonly message?: string;
-    readonly sessionName?: string;
-    readonly at: string;
-  };
+  status?: SessionStatus;
   /** The newest title the terminal in this pty was given (`OSC 0`/`1`/`2`): the directory a
    * prompt is in, or the name of the program running in it. Absent until something sets one. */
   title?: string;
@@ -316,6 +311,7 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
             ? undefined
             : {
                 state: status.status,
+                ...(status.reason ? { reason: status.reason } : {}),
                 ...(status.name ? { name: status.name } : {}),
                 ...(status.message ? { message: status.message } : {}),
                 ...(status.sessionName ? { sessionName: status.sessionName } : {}),

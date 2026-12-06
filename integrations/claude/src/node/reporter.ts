@@ -104,15 +104,25 @@ const appendedLines = (
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** The exit code `corvi` gives a call it refuses as wrongly made: an unknown flag, for one. */
+const USAGE_EXIT = 2;
+
+/** Why a `corvi status` call failed, and whether `corvi` refused it as wrongly made. */
+type PublishFailure = { readonly detail: string; readonly usage: boolean };
+
 /** One `corvi status` call, awaited, so the next one starts only after this one landed. Answers
  * why it failed, or undefined when it landed. The caller tries a state that failed again after a
  * backoff: a `waiting` has no heartbeat to repeat it, and the server would never hear it. */
 const publish = (
-  state: Pick<ReportedState, "status" | "message" | "sessionName">,
-): Promise<string | undefined> =>
+  state: Pick<ReportedState, "status" | "reason" | "message" | "sessionName" | "blocked">,
+): Promise<PublishFailure | undefined> =>
   new Promise((resolve) => {
     execFile("corvi", [...statusArgs(state)], { timeout: 10_000 }, (error, _stdout, stderr) => {
-      resolve(error === null ? undefined : stderr.trim() || error.message);
+      resolve(
+        error === null
+          ? undefined
+          : { detail: stderr.trim() || error.message, usage: error.code === USAGE_EXIT },
+      );
     });
   });
 
@@ -155,9 +165,18 @@ const main = async (): Promise<void> => {
   const beat = heartbeatMs(process.env);
   const logged = publishLog();
   /** Publish a state and log how it went; answers whether Corvi took it. */
-  const send = async (state: Pick<ReportedState, "status" | "message" | "sessionName">): Promise<boolean> => {
-    const failure = await publish(state);
-    logged(state.status, failure);
+  const send = async (
+    state: Pick<ReportedState, "status" | "reason" | "message" | "sessionName" | "blocked">,
+  ): Promise<boolean> => {
+    let failure = await publish(state);
+    // A `corvi` older than this plugin refuses `--reason` as a usage error; the wait itself still
+    // has to land, so the same state goes again without saying why. Any other failure (no server)
+    // keeps the reason, and the state is tried again whole after the backoff.
+    if (failure?.usage === true && state.reason !== undefined) {
+      const { reason: _reason, ...plain } = state;
+      failure = await publish(plain);
+    }
+    logged(state.status, failure?.detail);
     return failure === undefined;
   };
   /** Set when another reporter has taken the pid file: the files are that reporter's from then on. */

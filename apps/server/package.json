@@ -23,7 +23,7 @@
     "@corvi/terminals": "workspace:*",
     "@corvi/workflows": "workspace:*",
     "effect": "catalog:",
-    "ws": "^8.22.2"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@corvi/test-support": "workspace:*"

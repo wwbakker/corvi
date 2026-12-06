@@ -6,6 +6,7 @@ import {
   BoltIcon,
   ChangesIcon,
   FeedbackIcon,
+  QuestionsIcon,
   GearIcon,
   HarnessIcon,
   LeftoversIcon,
@@ -15,7 +16,6 @@ import {
   RefreshIcon,
   SubagentsIcon,
   WorkflowIcon,
-  PlanIcon,
   UpdateIcon,
 } from "./ui/icons.tsx";
 import { byWorkOrder, IDEATION, isFinished, isIdeation, type ChangeSummary } from "../domain/change.ts";
@@ -69,10 +69,13 @@ export function Sidebar({
   harnesses,
   onSubagents,
   subagents,
-  onWorkflowView,
-  workflowView,
+  onWorkflows,
+  workflows,
   onFeedback,
   feedback,
+  onQuestions,
+  questions,
+  openQuestions,
   onNewFeedback,
   newFeedbackOpen,
   newFeedbackBlocked,
@@ -123,14 +126,20 @@ export function Sidebar({
   onSubagents: () => void;
   /** Whether the Subagents page is the one open. */
   subagents: boolean;
-  /** The core's Workflow templates and Workflow steps pages: the files workflows are built from. */
-  onWorkflowView: (name: "workflow-templates" | "workflow-steps") => void;
-  /** Which of the two is open, if one is. */
-  workflowView: "workflow-templates" | "workflow-steps" | undefined;
+  /** The core's Workflows page: the templates and steps workflows are built from, a tab each. */
+  onWorkflows: () => void;
+  /** Whether the Workflows page is the one open, on either tab. */
+  workflows: boolean;
   /** The core's own Feedback page: issues, improvements and ideas for this workspace. */
   onFeedback: () => void;
   /** Whether the Feedback page is the one open. */
   feedback: boolean;
+  /** The core's own Questions page: what the agents of this workspace's changes asked. */
+  onQuestions: () => void;
+  /** Whether the Questions page is the one open. */
+  questions: boolean;
+  /** How many questions in this workspace the user has not answered yet. */
+  openQuestions: number;
   /** Write a feedback entry in a dialog, without leaving the screen that is open. */
   onNewFeedback: () => void;
   /** Whether that dialog is open. */
@@ -189,6 +198,7 @@ export function Sidebar({
   const harnessProfilesRef = useRef<HTMLButtonElement>(null);
   const subagentsRef = useRef<HTMLButtonElement>(null);
   const feedbackRef = useRef<HTMLButtonElement>(null);
+  const questionsRef = useRef<HTMLButtonElement>(null);
   const pageRefs = useRef(new Map<string, HTMLButtonElement>());
   const settingsRef = useRef<HTMLButtonElement>(null);
   const newFeedbackRef = useRef<HTMLButtonElement>(null);
@@ -346,6 +356,7 @@ export function Sidebar({
         align: "rail" as const,
       })),
       { kind: "target", element: feedbackRef.current, align: "rail" },
+      { kind: "target", element: questionsRef.current, align: "rail" },
     ],
     () => railRef.current,
   );
@@ -382,8 +393,9 @@ export function Sidebar({
           actions ||
           harnesses ||
           subagents ||
-          workflowView ||
+          workflows ||
           feedback ||
+          questions ||
           settings ||
           wizard
             ? "entry"
@@ -499,23 +511,11 @@ export function Sidebar({
         </span>
         <span className="label">Subagents</span>
       </button>
-      <button
-        className={`entry${workflowView === "workflow-templates" ? " current" : ""}`}
-        onClick={() => onWorkflowView("workflow-templates")}
-      >
+      <button className={`entry${workflows ? " current" : ""}`} onClick={onWorkflows}>
         <span className="ic" aria-hidden="true">
-          <WorkflowIcon title="workflow templates" />
+          <WorkflowIcon title="workflows" />
         </span>
-        <span className="label">Workflow templates</span>
-      </button>
-      <button
-        className={`entry${workflowView === "workflow-steps" ? " current" : ""}`}
-        onClick={() => onWorkflowView("workflow-steps")}
-      >
-        <span className="ic" aria-hidden="true">
-          <PlanIcon title="workflow steps" />
-        </span>
-        <span className="label">Workflow steps</span>
+        <span className="label">Workflows</span>
       </button>
       {pages.map((p) => (
         <button
@@ -538,6 +538,19 @@ export function Sidebar({
           <FeedbackIcon title="feedback" />
         </span>
         <span className="label">Feedback</span>
+      </button>
+      <button ref={questionsRef} className={`entry${questions ? " current" : ""}`} onClick={onQuestions}>
+        <span className="ic" aria-hidden="true">
+          <QuestionsIcon title="questions" />
+        </span>
+        <span className="label">Questions</span>
+        {/* How many wait for an answer: a badge in the error colour, since each one is the user's
+            to answer. Drawn for the eye, as the changes' count is. */}
+        {openQuestions > 0 && (
+          <em className="count alarm" aria-hidden="true">
+            {openQuestions}
+          </em>
+        )}
       </button>
 
       {/* At the bottom of the column, not below the list: it is where you go once in a while,

@@ -12,6 +12,7 @@ import { McpProtocol, McpSchema, McpServer } from "effect/ai";
 
 import { resolveRole } from "../change-context.ts";
 import { EXIT } from "../errors.ts";
+import { questionsThroughCorvi } from "../operations/index.ts";
 import {
   callTool,
   serverInstructions,
@@ -126,8 +127,9 @@ export const runMcpServer = async (options: {
   // are offered is decided by whose pane this is.
   const role = await resolveRole({ env: options.env, cwd: options.cwd });
   const context = { env: options.env, cwd: options.cwd };
+  const setup = { questionsThroughCorvi: questionsThroughCorvi(options.env) };
   const registrations = Layer.effectDiscard(
-    Effect.forEach(toolDefinitions(role), (definition) => registerTool(definition, context), {
+    Effect.forEach(toolDefinitions(role, setup), (definition) => registerTool(definition, context), {
       discard: true,
     }),
   );
@@ -136,7 +138,7 @@ export const runMcpServer = async (options: {
   const serverLayer = McpServer.layerStdio({
     name: "corvi",
     version: "1.0.0",
-    instructions: serverInstructions(role),
+    instructions: serverInstructions(role, setup),
     protocols: PROTOCOLS,
     registrations,
   }).pipe(Layer.provide(nodeStdio()));

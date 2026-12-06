@@ -12,6 +12,7 @@
  * `forgetChange` drops everything remembered of a change: a created one inherits nothing an old
  * record of its id left behind, and a change that is over keeps nothing after itself.
  */
+import { forgetDrafts } from "../questions/drafts.ts";
 
 /** One remembered document: its change's id and its own name, opaque to whoever holds it. The
  * change's id comes first inside the key, so forgetting a change is one prefix. */
@@ -57,11 +58,26 @@ export const seeOpenFolders = (key: DocumentKey, open: ReadonlySet<string>): voi
   folders.set(key, open);
 };
 
+/** The Questions page's context (its source and workspace) → the change whose card was open, or
+ * null when the user closed them all. Unset until the user opens or closes one. */
+const questionsOpen = new Map<string, string | null>();
+
+/** Which change's card the Questions page had open; undefined when nothing is remembered yet,
+ * which is not the same as "none open". */
+export const openQuestionsCardOf = (context: string): string | null | undefined =>
+  questionsOpen.has(context) ? questionsOpen.get(context) : undefined;
+
+/** Note which change's card the Questions page has open now. */
+export const seeOpenQuestionsCard = (context: string, changeId: string | null): void => {
+  questionsOpen.set(context, changeId);
+};
+
 /** Forget everything remembered of a change: what an old record of this id left behind must
  * not shape the change being created in its place, and a change that is over — completed or
  * cancelled — leaves nothing running after itself. */
 export const forgetChange = (changeId: string): void => {
   views.delete(changeId);
+  forgetDrafts(changeId);
   for (const key of [...scrolls.keys()]) {
     if (key.startsWith(`${changeId}\u0000`)) scrolls.delete(key);
   }

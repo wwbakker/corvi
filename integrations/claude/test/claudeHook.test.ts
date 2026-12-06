@@ -50,8 +50,16 @@ await go("exit");
 /** The fake `corvi`: records every call it takes in `published`. While the session's `down` file
  * exists it refuses `subagent` calls as an unreachable server does (recorded in `refused.log`):
  * `always`, or as many times as the file says. While `status-down` exists it refuses every
- * `status` call likewise. */
+ * `status` call likewise. While `old-cli` exists it refuses `--reason`, as a `corvi` older than the
+ * plugin does. */
 const fakeCorvi = (dir: string, published: string): string => `#!/bin/sh
+if [ "$1" = status ] && [ -e '${dir}/old-cli' ]; then
+  case " $* " in *" --reason "*)
+    printf '%s\\n' "$*" >> '${dir}/refused.log'
+    echo '{"error":"unknown option --reason","exitCode":2}' >&2
+    exit 2
+  ;; esac
+fi
 if [ "$1" = status ] && [ -e '${dir}/status-down' ]; then
   printf '%s\\n' "$*" >> '${dir}/refused.log'
   echo '{"error":"no Corvi server answered","exitCode":3}' >&2
@@ -177,7 +185,7 @@ test("a session's states are published in order, with its answer and title, then
   const expected = [
     "status waiting --name claude --session-name Fix the build",
     "status working --name claude --session-name Fix the build",
-    "status waiting --name claude --session-name Fix the build --message All done.",
+    "status waiting --reason done --name claude --session-name Fix the build --message All done.",
   ];
   for (const index of [0, 1, 2]) {
     await run.step(index);
@@ -211,7 +219,7 @@ test("a turn blocked on a permission prompt is waiting, and working again once t
   await run.step(1);
   // Blocked on you: nothing is happening, so the pane says so (and a power-off may proceed).
   expect((await publishedAfter(run.published, 2)).at(-1)).toBe(
-    "status waiting --name claude --message Claude needs your permission to use Bash",
+    "status waiting --reason input --name claude --message Claude needs your permission to use Bash --blocked",
   );
   // Approved: the command starts as Claude's child, with no hook to say so.
   await run.step(2);
@@ -224,7 +232,7 @@ test("a turn blocked on a permission prompt is waiting, and working again once t
   await waitFor("the reporter's clear", async () => (await lines(run.published)).at(-1) === "status clear");
   expect(await lines(run.published)).toEqual([
     "status working --name claude",
-    "status waiting --name claude --message Claude needs your permission to use Bash",
+    "status waiting --reason input --name claude --message Claude needs your permission to use Bash --blocked",
     "status working --name claude",
     "status clear",
   ]);
@@ -252,7 +260,7 @@ test("a stop that left background work running stays working until the turn it w
   expect(await lines(run.published)).toEqual([
     "status working --name claude",
     "status working --name claude --message Waiting on 1 background task: Run the suite",
-    "status waiting --name claude --message The suite passed.",
+    "status waiting --reason done --name claude --message The suite passed.",
     "status clear",
   ]);
 });
@@ -306,6 +314,26 @@ test("in a subagent's pane, each settled turn is relayed once, with its answer",
   expect(await readFile(join(run.dir, "corvi.log"), "utf8").catch(() => "")).toBe("");
 });
 
+test("a corvi older than the plugin still hears the wait, without why", async () => {
+  const run = await session("old-cli", [
+    { hook: "UserPromptSubmit", input: { prompt: "go" } },
+    { hook: "Stop", input: { last_assistant_message: "Done." } },
+  ]);
+  await writeFile(join(run.dir, "old-cli"), "");
+  await run.step(0);
+  await publishedAfter(run.published, 1);
+  await run.step(1);
+  expect(await publishedAfter(run.published, 2)).toEqual([
+    "status working --name claude",
+    "status waiting --name claude --message Done.",
+  ]);
+  expect(await lines(join(run.dir, "refused.log"))).toEqual([
+    "status waiting --reason done --name claude --message Done.",
+  ]);
+  await run.exit();
+  await waitFor("the reporter's clear", async () => (await lines(run.published)).at(-1) === "status clear");
+});
+
 test("a status Corvi did not take is published again once Corvi answers", async () => {
   const run = await session("status-retry", [
     { hook: "UserPromptSubmit", input: { prompt: "go" } },
@@ -322,7 +350,7 @@ test("a status Corvi did not take is published again once Corvi answers", async 
   await rm(join(run.dir, "status-down"));
   expect(await publishedAfter(run.published, 2)).toEqual([
     "status working --name claude",
-    "status waiting --name claude --message Done.",
+    "status waiting --reason done --name claude --message Done.",
   ]);
   await run.exit();
   await waitFor("the reporter's clear", async () => (await lines(run.published)).at(-1) === "status clear");
@@ -453,7 +481,7 @@ test("a stopped session that a finished task wakes is working again before any h
   await publishedAfter(run.published, 1);
   await run.step(1);
   expect((await publishedAfter(run.published, 2)).at(-1)).toBe(
-    "status waiting --name claude --message Done for now.",
+    "status waiting --reason done --name claude --message Done for now.",
   );
   // A local command's output and the stop hook's own entries start nothing.
   await appendFile(
@@ -482,7 +510,7 @@ test("a stopped session that a finished task wakes is working again before any h
   );
   await run.step(2);
   expect((await publishedAfter(run.published, 4)).at(-1)).toBe(
-    "status waiting --name claude --message Handled it.",
+    "status waiting --reason done --name claude --message Handled it.",
   );
   await run.exit();
   await waitFor("the reporter's clear", async () => (await lines(run.published)).at(-1) === "status clear");

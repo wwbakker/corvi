@@ -17,6 +17,7 @@ import { clientProbe, resolveServer, serverCandidates } from "../discovery.ts";
 import { CliFailure } from "../errors.ts";
 import {
   OPERATIONS,
+  inboxNoticeFor,
   parameterSpecs,
   perform,
   prepare,
@@ -59,9 +60,20 @@ const ORCHESTRATOR_OPERATION_NAMES: ReadonlySet<string> = new Set([
   "change.show",
 ]);
 
+/** What a pane was set up with, beyond whose it is. */
+export type PaneSetup = {
+  /** Its questions go through Corvi (`questions: corvi` in its change's workflow, read when the
+   * pane was launched): it is offered the `inbox` tool. Otherwise it asks the way its harness does. */
+  readonly questionsThroughCorvi?: boolean;
+};
+
 /** The tool groups a pane of this role is offered. */
-export const toolGroupsFor = (role: Role): readonly ToolGroup[] =>
-  role.role === "orchestrator" ? ORCHESTRATOR_TOOL_GROUPS : CHANGE_TOOL_GROUPS;
+export const toolGroupsFor = (role: Role, setup: PaneSetup = {}): readonly ToolGroup[] =>
+  role.role === "orchestrator"
+    ? ORCHESTRATOR_TOOL_GROUPS
+    : role.role === "change" && setup.questionsThroughCorvi === true
+      ? [...CHANGE_TOOL_GROUPS, "inbox"]
+      : CHANGE_TOOL_GROUPS;
 
 /** Whether a pane of this role is offered the operation as a tool. The CLI offers everything. */
 const offered = (role: Role, op: AnyOperation): boolean =>
@@ -118,7 +130,10 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role) => string>> = {
       "run two entries together that would edit the same code: they would conflict when merged, so let",
       "the first finish (its change leaves status) before starting the second. A large refactor",
       "runs alone: start nothing else until it is done. A change that is waiting holds no slot: it wants",
-      "its user, or its work is finished and awaits a merge; that is theirs to act on, not yours.",
+      "its user, or its work is finished and awaits a merge; that is theirs to act on, not yours. A change",
+      "whose agent just stopped stays working (cooling down) for a while, so a quick answer from its user",
+      "finds its slot still there. When the user caps the open changes too, waiting ones count against",
+      "that cap until they are completed or cancelled; freeSlots already accounts for both caps.",
       "A start that answers started false made the change but not its agent: note it and go on.",
       "await answers timeout after five minutes: check status and await again. When the queue is",
       "empty and nothing you started is working, say what was started and stop.",
@@ -154,6 +169,16 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role) => string>> = {
       "points to a workflow step (`{ id: review, step: agent-review, position: … }`) and then takes",
       "its label, kind, halt, phase and instructions from that file; a step without `step` is written",
       "out in full. A change's own workflow is under the workflow tool, not here.",
+    ].join(" "),
+  inbox: () =>
+    [
+      "Your questions for the user, and their answers. In this pane, ask the user through this tool and",
+      "never in the terminal: nobody is watching it. ask posts your questions, each with a few options",
+      "and the one you recommend, and returns at once; continue on your recommendations without waiting.",
+      "The user confirms or changes the answers in Corvi when they get to it. A confirmed recommendation",
+      "tells you nothing new. An answer that differs is announced at the end of a later Corvi tool result",
+      "(or typed to you when you have stopped): read it with read, then redo the work it changes.",
+      "Ask only what you cannot decide from the code and the plan, and only what changes what you build.",
     ].join(" "),
   feedback: (role) =>
     role.role === "orchestrator"
@@ -254,8 +279,8 @@ const operationLine = (group: ToolGroup, op: AnyOperation): string => {
 
 /** The tools a pane of this role is offered: a change agent's name its change (in the `change`
  * tool), the orchestrator's are its own smaller set. */
-export const toolDefinitions = (role: Role): readonly ToolDefinition[] =>
-  toolGroupsFor(role).map((group) => {
+export const toolDefinitions = (role: Role, setup: PaneSetup = {}): readonly ToolDefinition[] =>
+  toolGroupsFor(role, setup).map((group) => {
     const ops = OPERATIONS.filter(
       (op) => op.audience !== "integration" && op.audience.agent === group && offered(role, op),
     );
@@ -385,9 +410,11 @@ export const callTool = async (
       },
       params,
     );
+    const text = outcome.human === "" ? "(none)" : outcome.human;
+    const notice = await inboxNoticeFor(op, { client, role, env: context.env, surface: MCP_SURFACE });
     return {
       isError: false,
-      text: outcome.human === "" ? "(none)" : outcome.human,
+      text: notice === undefined ? text : `${text}\n\n${notice}`,
       structured: { value: outcome.value },
     };
   } catch (error) {
@@ -397,8 +424,10 @@ export const callTool = async (
   }
 };
 
-/** The server's instructions: the shortened guidance, for the harnesses that show them. */
-export const serverInstructions = (role: Role): string => {
+/** The server's instructions: the shortened guidance, for the harnesses that show them. A
+ * harness shows them at session start, before it loads any tool, so a rule every turn needs (where
+ * questions go) belongs here as well as in its tool's description. */
+export const serverInstructions = (role: Role, setup: PaneSetup = {}): string => {
   if (role.role === "orchestrator") {
     return [
       `This pane is the feedback orchestrator of the Corvi workspace ${role.workspace}; it belongs to no change.`,
@@ -410,5 +439,11 @@ export const serverInstructions = (role: Role): string => {
       ? `This pane belongs to Corvi change ${role.changeId}. These tools are its control plane: the change's record, subagents, actions and configuration.`
       : "Corvi's control plane for a change: its record, subagents, actions and configuration.",
     "To delegate work, use the subagent tool: create or send, then await the turn you sent, then read its result.",
+    ...(role.role === "change" && setup.questionsThroughCorvi === true
+      ? [
+          "Ask the user through the inbox tool (`inbox ask`, or `corvi inbox ask` in a shell), never in the terminal: nobody is watching it.",
+          "Give each question your recommendation and continue on it.",
+        ]
+      : []),
   ].join(" ");
 };

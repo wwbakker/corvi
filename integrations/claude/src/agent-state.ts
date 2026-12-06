@@ -39,9 +39,15 @@ export const isHookEvent = (value: string | undefined): value is HookEvent =>
 /** What the session reports: a status fact, or `clear` once the Claude session has ended. */
 export type ReportedStatus = "working" | "waiting" | "clear";
 
+/** Why a `waiting` session waits: its turn is `done`, or it needs your `input` (a permission
+ * prompt, a question, a failed turn). A session that has only just started says neither. */
+export type WaitingReason = "done" | "input";
+
 /** What an event changes, before it is numbered. */
 export type StateChange = {
   readonly status: ReportedStatus;
+  /** Why it waits; only with `waiting`. */
+  readonly reason?: WaitingReason;
   readonly message?: string;
   /** Waiting because the turn is blocked on you (a permission prompt, a question), not because it
    * ended: the reporter watches for the turn going on without a hook saying so. */
@@ -116,12 +122,17 @@ export const backgroundMessage = (tasks: readonly BackgroundTask[]): string => {
   return name === "" ? `Waiting on ${count}` : `Waiting on ${count}: ${name}`;
 };
 
-const withMessage = (status: ReportedStatus, text: string, blocked?: boolean): StateChange => {
+const withMessage = (
+  status: ReportedStatus,
+  text: string,
+  options: { readonly blocked?: boolean; readonly reason?: WaitingReason } = {},
+): StateChange => {
   const message = firstSentence(text);
   return {
     status,
+    ...(options.reason === undefined ? {} : { reason: options.reason }),
     ...(message === "" ? {} : { message }),
-    ...(blocked === true ? { blocked } : {}),
+    ...(options.blocked === true ? { blocked: true } : {}),
   };
 };
 
@@ -132,11 +143,11 @@ const withMessage = (status: ReportedStatus, text: string, blocked?: boolean): S
  * - a submitted prompt is working, and the previous answer is no longer the news;
  * - a finished tool call (or a failed one, or an answered elicitation) is working: the turn is
  *   going on, whatever the last state said;
- * - a permission prompt or a question is waiting — blocked on you, so nothing is happening — with
- *   its own text as the message;
- * - a turn that stops is waiting, with the first sentence of its answer — unless it left work
+ * - a permission prompt or a question is waiting for your input — blocked on you, so nothing is
+ *   happening — with its own text as the message;
+ * - a turn that stops is waiting, done, with the first sentence of its answer — unless it left work
  *   running in the background, which wakes it again: then it is still working, and says on what;
- * - a turn that fails is waiting;
+ * - a turn that fails is waiting for your input: it will not go on by itself;
  * - a session that ends is cleared. */
 export const stateAfter = (
   event: HookEvent,
@@ -154,16 +165,16 @@ export const stateAfter = (
       return previous?.status === "working" ? undefined : { status: "working" };
     case "Notification":
       return NEEDS_YOU.includes(stringField(input, "notification_type") ?? "")
-        ? withMessage("waiting", stringField(input, "message") ?? "", true)
+        ? withMessage("waiting", stringField(input, "message") ?? "", { blocked: true, reason: "input" })
         : undefined;
     case "Stop": {
       const pending = backgroundTasks(input);
       return pending.length > 0
         ? withMessage("working", backgroundMessage(pending))
-        : withMessage("waiting", stringField(input, "last_assistant_message") ?? "");
+        : withMessage("waiting", stringField(input, "last_assistant_message") ?? "", { reason: "done" });
     }
     case "StopFailure":
-      return { status: "waiting" };
+      return { status: "waiting", reason: "input" };
     case "SessionEnd":
       return { status: "clear" };
   }
@@ -180,6 +191,7 @@ export const numbered = (
   return {
     seq: (previous?.seq ?? 0) + 1,
     status: change.status,
+    ...(change.status === "waiting" && change.reason !== undefined ? { reason: change.reason } : {}),
     ...(change.message === undefined ? {} : { message: change.message }),
     ...(change.blocked === true ? { blocked: true } : {}),
     ...(sessionName === undefined ? {} : { sessionName }),
@@ -340,19 +352,22 @@ export const turnArgs = (subagentId: string, turn: SettledTurn): readonly string
 
 /** The arguments `corvi status` takes for a state. */
 export const statusArgs = (
-  state: Pick<ReportedState, "status" | "message" | "sessionName">,
+  state: Pick<ReportedState, "status" | "reason" | "message" | "sessionName" | "blocked">,
 ): readonly string[] =>
   state.status === "clear"
     ? ["status", "clear"]
     : [
         "status",
         state.status,
+        ...(state.status === "waiting" && state.reason !== undefined ? ["--reason", state.reason] : []),
         "--name",
         "claude",
         ...(state.sessionName === undefined || state.sessionName === ""
           ? []
           : ["--session-name", state.sessionName]),
         ...(state.message === undefined || state.message === "" ? [] : ["--message", state.message]),
+        // Typing into a session that waits on a prompt answers the prompt: Corvi holds back then.
+        ...(state.status === "waiting" && state.blocked === true ? ["--blocked"] : []),
       ];
 
 /** What the reporter last did. */

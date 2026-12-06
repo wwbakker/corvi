@@ -10,7 +10,7 @@ import {
 
 import { CLI_SURFACE } from "../src/command.ts";
 import { MCP_SURFACE } from "../src/mcp/tools.ts";
-import { subagentAwait } from "../src/operations/subagent.ts";
+import { subagentAwait, subagentOpen } from "../src/operations/subagent.ts";
 import type { OperationContext, Surface } from "../src/operations/types.ts";
 
 /**
@@ -143,4 +143,29 @@ test("a timeout says how each subagent stands", async () => {
       "rev-4: idle, window closed",
     ].join("\n"),
   );
+});
+
+test("a lost turn names the open that delivers it, as each surface calls it", async () => {
+  const lost: SubagentAwaitResponseDto = {
+    status: "lost",
+    outcomes: [{ id: "rev-1", status: "lost", turn: 3 }],
+    subagents: [status({ presence: "detached", activity: "idle" })],
+  };
+  const cli = await subagentAwait.run(scripted([lost], CLI_SURFACE).context, {
+    ids: ["rev-1"],
+    waitSeconds: 0,
+  });
+  expect(cli.exitCode).toBe(5);
+  expect(cli.human).toBe(
+    `lost rev-1 (turn 3): its window is gone; ${CLI_SURFACE.invocation(subagentOpen, { id: "rev-1" })} delivers what is pending`,
+  );
+  expect(cli.human).toContain("subagent open");
+  const mcp = await subagentAwait.run(scripted([lost], MCP_SURFACE).context, {
+    ids: ["rev-1"],
+    waitSeconds: 0,
+  });
+  expect(mcp.human).toBe(
+    `lost rev-1 (turn 3): its window is gone; ${MCP_SURFACE.invocation(subagentOpen, { id: "rev-1" })} delivers what is pending`,
+  );
+  expect(mcp.human).not.toBe(cli.human);
 });

@@ -659,6 +659,26 @@ function CanvasInner({
                 onCommit={(instructions) => onChange({ ...definition, instructions })}
               />
             </label>
+            <label>
+              Questions
+              <select
+                aria-label="where the agent asks its questions"
+                value={definition.questions ?? "harness"}
+                disabled={readOnly}
+                onChange={(event) => {
+                  const { questions: _questions, ...rest } = definition;
+                  onChange(event.target.value === "corvi" ? { ...rest, questions: "corvi" } : rest);
+                }}
+              >
+                <option value="harness">In the agent's terminal</option>
+                <option value="corvi">In Corvi, without stopping the agent</option>
+              </select>
+            </label>
+            <p className="hint">
+              {definition.questions === "corvi"
+                ? "The agent posts its questions to the Questions page with a recommendation for each, and keeps working on its recommendations. Applies to agents started from now on."
+                : "The agent asks in its terminal and waits there for your answer."}
+            </p>
             <p className="hint">
               Select a step or a connection to edit it, and press Delete to remove it. Drag from a step's
               bottom handle to another step, or to End, to connect them; right-click a step for more.
