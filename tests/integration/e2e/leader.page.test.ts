@@ -498,15 +498,16 @@ test("the select-terminal dialog lists each window's place, read left to right",
         label.trim(),
       ),
     });
+    // The read that matched is the one asserted on: a second read could straddle the next change.
+    let labels = await labelsOf();
     await waitFor(
       "the dialog's rows and the tabs to carry the same names",
       async () => {
-        const { rows: shown, tabs } = await labelsOf();
-        return JSON.stringify(shown) === JSON.stringify(tabs);
+        labels = await labelsOf();
+        return JSON.stringify(labels.rows) === JSON.stringify(labels.tabs);
       },
       budget(10_000),
     );
-    const labels = await labelsOf();
     expect(labels.rows).toEqual(labels.tabs);
     // A window you open leads the row: the newest is the pane outside the change, then the two
     // nested directories, then the change root, which says the change's own directory name.
