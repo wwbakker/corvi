@@ -722,3 +722,16 @@ test("a workflow says where its agent's questions go, and nothing is the harness
   // Saving a change's workflow as a template keeps it too.
   expect(definitionOfWorkflow(copy).questions).toBe("corvi");
 });
+
+test("the overview tells the agent to ask through the inbox only when questions go through Corvi", () => {
+  const text = (questions: string): string =>
+    `label: Feature\n${questions}start: plan\nsteps:\n  - id: plan\n    label: Plan\nedges:\n  - from: plan\n`;
+  const overview = (questions: string): string =>
+    renderWorkflowOverview(
+      startWorkflow(Result.getOrThrow(parseWorkflowDefinition(text(questions))), { by: "user", at: AT }),
+      (line) => line,
+    );
+  expect(overview("questions: corvi\n")).toContain("Ask the user through Corvi's inbox (`inbox ask`");
+  expect(overview("questions: corvi\n")).toContain("nobody is watching it");
+  expect(overview("")).not.toContain("inbox");
+});

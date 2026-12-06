@@ -9,7 +9,12 @@ import { createChange, currentDirOf, writeSidecar } from "../../../apps/server/s
 import { questionsRoutes } from "../../../apps/server/src/questions/routes.ts";
 import { QUESTIONS_FILE } from "../../../apps/server/src/questions/server/store.ts";
 import { CLI_SURFACE } from "../../../apps/cli-and-mcp/src/command.ts";
-import { callTool, MCP_SURFACE, toolDefinitions } from "../../../apps/cli-and-mcp/src/mcp/tools.ts";
+import {
+  callTool,
+  MCP_SURFACE,
+  serverInstructions,
+  toolDefinitions,
+} from "../../../apps/cli-and-mcp/src/mcp/tools.ts";
 import {
   inboxNoticeFor,
   operationNamed,
@@ -333,6 +338,21 @@ test("the inbox tool is offered only to a change's pane whose questions go throu
   const result = await callTool(inbox, {}, { env: {}, cwd: tmp });
   expect(result.isError).toBe(true);
   expect(result.text).toContain("ask, read, questions, withdraw");
+});
+
+test("the server instructions say to ask through the inbox only where the inbox tool is offered", () => {
+  // A harness shows the instructions at session start, before it loads the inbox tool.
+  const change = { role: "change", changeId: "Q-TOOLS" } as const;
+  const asked = serverInstructions(change, { questionsThroughCorvi: true });
+  expect(asked).toContain(
+    "Ask the user through the inbox tool (`inbox ask`, or `corvi inbox ask` in a shell)",
+  );
+  expect(asked).toContain("never in the terminal");
+  expect(serverInstructions(change)).not.toContain("inbox");
+  expect(serverInstructions({ role: "none" }, { questionsThroughCorvi: true })).not.toContain("inbox");
+  expect(
+    serverInstructions({ role: "orchestrator", workspace: "w" }, { questionsThroughCorvi: true }),
+  ).not.toContain("inbox");
 });
 
 test("an extension's long poll answers nothing yet for a pane that is not idle, without claiming", async () => {
