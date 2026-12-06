@@ -1,7 +1,7 @@
-/** The Workflow templates and Workflow steps pages: the reusable files a change's workflow is made
- * from, by scope, in the shared `FileListPage` frame. A workflow step is Markdown with frontmatter
+/** The Workflows page: the reusable files a change's workflow is made from, by scope, in the shared
+ * `FileListPage` frame — its Templates tab and its Steps tab. A workflow step is Markdown with frontmatter
  * and edits as text; a workflow template is a graph, so it edits on the same canvas as a change's
- * workflow — with its YAML a click away. Neither page touches a change's own workflow: that is a
+ * workflow — with its YAML a click away. Neither tab touches a change's own workflow: that is a
  * copy, and changes on its Workflow tab. */
 import { type JSX, useEffect, useMemo, useState } from "react";
 import { Result } from "effect";
@@ -25,7 +25,7 @@ import { apiClient } from "../app-root/api.ts";
 import { FileEditor, type EditorFile } from "../app-root/ui/FileEditor.tsx";
 import { FileListPage } from "../app-root/ui/FileListPage.tsx";
 import { FieldDocs } from "../app-root/ui/FieldDocs.tsx";
-import type { LeaveGuard } from "../app-root/navigation.ts";
+import type { LeaveGuard, WorkflowsTab } from "../app-root/navigation.ts";
 import { MarkdownEditor } from "../editor/client/MarkdownEditor.tsx";
 import { documentKey } from "../app-root/remember.ts";
 import { WorkflowCanvas, type UnresolvedReference } from "./WorkflowCanvas.tsx";
@@ -191,7 +191,7 @@ const unresolvedOf = (
         [
           step.id,
           {
-            message: `The workflow step "${step.step}" is missing: create it on the Workflow steps page, or delete this step. Until then no change can use this template.`,
+            message: `The workflow step "${step.step}" is missing: create it on the Workflows page's Steps tab, or delete this step. Until then no change can use this template.`,
             missing: true,
           },
         ],
@@ -260,8 +260,8 @@ function TemplateEditor({
           ...(status === "failed" ? ["the workflow step files could not be read"] : []),
           ...validateDefinition(definition).errors,
         ];
-  // A checkout's template would need its step file in the checkout too, which this page does not
-  // write: its steps are saved to the catalogue from the Workflow steps page instead.
+  // A checkout's template would need its step file in the checkout too, which this tab does not
+  // write: its steps are saved to the catalogue from the Steps tab instead.
   const savesSteps = file.scope === "global" || file.scope === "workspace";
   // YAML that does not read has no graph to show: the source stays until it reads again.
   const showingSource = source || definition === undefined;
@@ -407,17 +407,16 @@ const templateFor = (id: string): string =>
     edges: [],
   });
 
-export function WorkflowTemplatesPage({
-  onGuard,
-}: {
-  onGuard: (guard: LeaveGuard | null) => void;
-}): JSX.Element {
+type TabProps = { tabs: JSX.Element; onGuard: (guard: LeaveGuard | null) => void };
+
+function WorkflowTemplatesTab({ tabs, onGuard }: TabProps): JSX.Element {
   return (
     <FileListPage
       onGuard={onGuard}
+      tabs={tabs}
       builtins
       api={apiClient.workflow.templates}
-      view="workflow-templates"
+      view={{ name: "workflows", tab: "templates" }}
       pageClass="workflow-templates-page"
       title="Workflow templates"
       hint="A workflow template is a graph of workflow steps a change can start from: attaching one copies it into the change, where it can be changed without touching the template. Each template is one YAML file."
@@ -439,13 +438,14 @@ export function WorkflowTemplatesPage({
   );
 }
 
-export function WorkflowStepsPage({ onGuard }: { onGuard: (guard: LeaveGuard | null) => void }): JSX.Element {
+function WorkflowStepsTab({ tabs, onGuard }: TabProps): JSX.Element {
   return (
     <FileListPage
       onGuard={onGuard}
+      tabs={tabs}
       builtins
       api={apiClient.workflow.steps}
-      view="workflow-steps"
+      view={{ name: "workflows", tab: "steps" }}
       pageClass="workflow-steps-page"
       title="Workflow steps"
       hint="A workflow step is a reusable step — its name, who finishes it, whether to halt before it, and its instructions — that a workflow's toolbox offers. Each step is one Markdown file with YAML frontmatter."
@@ -463,5 +463,41 @@ export function WorkflowStepsPage({ onGuard }: { onGuard: (guard: LeaveGuard | n
       }
       Editor={StepEditor}
     />
+  );
+}
+
+const TAB_TITLES: Readonly<Record<WorkflowsTab, string>> = { templates: "Templates", steps: "Steps" };
+
+/** The sidebar's Workflows entry: the templates and the steps, a tab each. A tab is part of the
+ * view, so changing it is a navigation: the URL says which, and unsaved edits are asked about
+ * first, as on leaving the page. */
+export function WorkflowsPage({
+  tab,
+  onTab,
+  onGuard,
+}: {
+  tab: WorkflowsTab;
+  onTab: (tab: WorkflowsTab) => void;
+  onGuard: (guard: LeaveGuard | null) => void;
+}): JSX.Element {
+  const tabs = (
+    <nav className="tabs workflows-tabs" aria-label="Workflows">
+      {(["templates", "steps"] as const).map((one) => (
+        <button
+          key={one}
+          type="button"
+          className={tab === one ? "tab current" : "tab"}
+          aria-current={tab === one ? "page" : undefined}
+          onClick={() => onTab(one)}
+        >
+          {TAB_TITLES[one]}
+        </button>
+      ))}
+    </nav>
+  );
+  return tab === "templates" ? (
+    <WorkflowTemplatesTab key="templates" tabs={tabs} onGuard={onGuard} />
+  ) : (
+    <WorkflowStepsTab key="steps" tabs={tabs} onGuard={onGuard} />
   );
 }

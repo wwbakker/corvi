@@ -216,7 +216,7 @@ test.skipIf(!usable)(
   async () => {
     await withPage(browser, async (page) => {
       page.on("dialog", (dialog) => void dialog.accept());
-      await page.goto(`${url}/workflow-steps`);
+      await page.goto(`${url}/workflows/steps`);
       const global = page
         .locator(".workflow-steps-page .widget")
         .filter({ has: page.locator("h3", { hasText: /^Global/ }) });
@@ -248,7 +248,7 @@ test.skipIf(!usable)(
   "a template's step that points to a step file is read-only on the canvas until it is copied",
   async () => {
     await withPage(browser, async (page) => {
-      await page.goto(`${url}/workflow-templates`);
+      await page.goto(`${url}/workflows/templates`);
       const global = page
         .locator(".workflow-templates-page .widget")
         .filter({ has: page.locator("h3", { hasText: /^Global/ }) });
@@ -339,7 +339,7 @@ test.skipIf(!usable)(
     });
     try {
       await withPage(browser, async (page) => {
-        await page.goto(`${url}/workflow-templates`);
+        await page.goto(`${url}/workflows/templates`);
         const global = page
           .locator(".workflow-templates-page .widget")
           .filter({ has: page.locator("h3", { hasText: /^Global/ }) });

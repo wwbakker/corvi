@@ -47,9 +47,9 @@ export interface WorkflowApi {
   readonly library: (changeId: ChangeId) => Promise<WorkflowLibraryDto>;
   /** Every live change's position, by id. */
   readonly pointers: () => Promise<WorkflowPointersDto>;
-  /** The Workflow templates page's files. */
+  /** The Workflows page's Templates tab's files. */
   readonly templates: FileOperations<WorkflowFilesResponseDto, WorkflowRepositoryFilesResponseDto>;
-  /** The Workflow steps page's files. */
+  /** The Workflows page's Steps tab's files. */
   readonly steps: FileOperations<WorkflowFilesResponseDto, WorkflowRepositoryFilesResponseDto>;
 }
 
