@@ -40,9 +40,9 @@ beforeAll(async () => {
 afterAll(async () => {
   await rm(tmp, { recursive: true, force: true });
 });
-test("the review tab is offered only when the extension is enabled", () => {
+test("the review tab is offered only when the extension is enabled, and asks for the whole page", () => {
   const enabled = changeTabsFor(ws({ settings: { extensions: ["review"] } }));
-  expect(enabled).toEqual([{ id: "review", title: "Changes", extension: "review" }]);
+  expect(enabled).toEqual([{ id: "review", title: "Changes", extension: "review", layout: "full" }]);
   // A workspace that dropped review has no tab for it (where its URL then lands is the page's
   // business: packages/ui-corvi/test/extensionPages.test.ts).
   expect(changeTabsFor(ws({ settings: { extensions: [] } }))).toEqual([]);

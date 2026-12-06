@@ -46,8 +46,8 @@ export function ChangeDashboard({
   onSaved: (updated: Change, provision?: readonly ProvisionResult[]) => void;
   /** The completion card finished the change: the record it wrote is the change now. */
   onFinished: (updated: Change) => void;
-  /** Switching to another of the change's own pages: the subagents card reopens a window and
-   * lands on the terminal page that shows it. */
+  /** Switching what the change's page shows: the subagents card reopens a window and hides the
+   * panel, leaving the terminal that shows it. */
   onOpenPage: (page: "terminals") => void;
 }): JSX.Element {
   const card = (info: CardInfo): JSX.Element =>

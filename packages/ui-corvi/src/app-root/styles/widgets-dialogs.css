@@ -1,7 +1,7 @@
 /* Widgets */
 /* Documents (the plan, notes) on the left, status on the right, each card the full width of
-   its column. When either side is empty the grid stays one column, so the other is not
-   squeezed into half a window. */
+   its column — side by side only in a panel wide enough for two (notifications-leader.css). When
+   either side is empty the grid stays one column, so the other is not squeezed into half. */
 .widgets {
   display: grid;
   gap: 16px;
@@ -17,13 +17,6 @@
 /* An empty region claims no track and adds no gap. */
 .column:empty {
   display: none;
-}
-
-@media (min-width: 1280px) {
-  .widgets:has(> .column.documents > *):has(> .column.status > *) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: start;
-  }
 }
 
 .widget {

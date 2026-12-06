@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { budget } from "@corvi/test-support/wait";
+import { budget, until } from "@corvi/test-support/wait";
 import { usePageHarness } from "./page/harness.ts";
 import { CHANGE, TERMINAL_URL, WINDOW } from "./page/server.ts";
 
@@ -48,17 +48,171 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "the pane stays mounted but hidden on the change's other pages",
+  "a view opens beside the terminal, and a view that needs the width hides it without unmounting",
   async () => {
-    const page = await open(`/changes/${CHANGE.id}/terminals`);
+    // The review extension's tab, as the server lists it: a diff needs the width.
+    const page = await open(`/changes/${CHANGE.id}/terminals`, {
+      answers: {
+        [`/api/changes/${CHANGE.id}/tabs`]: {
+          tabs: [{ id: "review", title: "Changes", extension: "review", layout: "full" }],
+        },
+      },
+    });
     const pane = page.locator(".stub-terminal");
     await pane.waitFor({ timeout: budget(15_000) });
-    await page.locator('.change-tabs .views .tab[title="Plan"]').click();
-    // The shells live on while another page shows: hidden, not unmounted, and told so.
+    expect(await page.locator(".change-panel").count()).toBe(0);
+
+    // A split view: the panel beside the terminal, which stays visible.
+    await page.locator('.tool-strip .tool-tab[title="Plan"]').click();
+    await page.locator(".change-panel").waitFor({ timeout: budget(5_000) });
+    expect(await page.locator('.stub-terminal[data-visible="true"]').count()).toBe(1);
+    expect(await page.locator(".change-panel-resize").count()).toBe(1);
+
+    // The panel says which view it is.
+    expect(await page.locator(".change-panel-header h2").textContent()).toBe("Plan");
+
+    // Another split view takes the panel's place: the terminal stays beside it.
+    await page.locator('.tool-strip .tool-tab[title="Dashboard"]').click();
+    await page.locator(".change-panel .widgets").waitFor({ timeout: budget(5_000) });
+    expect(await page.locator(".change-panel-header h2").textContent()).toBe("Dashboard");
+    expect(await page.locator('.stub-terminal[data-visible="true"]').count()).toBe(1);
+
+    // The header's hide button closes the panel, as the open view's button does.
+    await page.getByRole("button", { name: "Hide Dashboard" }).click();
+    await page.locator(".change-panel").waitFor({ state: "detached", timeout: budget(5_000) });
+    expect(new URL(page.url()).pathname).toBe(`/changes/${CHANGE.id}/terminals`);
+
+    // The open view's button again hides the panel.
+    await page.locator('.tool-strip .tool-tab[title="Plan"]').click();
+    await page.locator(".change-panel").waitFor({ timeout: budget(5_000) });
+    await page.locator('.tool-strip .tool-tab[title="Plan"]').click();
+    await page.locator(".change-panel").waitFor({ state: "detached", timeout: budget(5_000) });
+
+    // A full-page view: the shells live on — hidden, not unmounted, and told so.
+    await page.locator('.tool-strip .tool-tab[title="Changes"]').click();
     await page
       .locator('.stub-terminal[data-visible="false"]')
       .waitFor({ state: "attached", timeout: budget(5_000) });
-    expect(await page.locator(".terminal-host").getAttribute("hidden")).not.toBeNull();
+    expect(await page.locator(".change-main").getAttribute("hidden")).not.toBeNull();
+    expect(await page.locator(".change-panel-resize").count()).toBe(0);
+
+    // Choosing a window gives the page back to the terminal.
+    await page.locator(".window-tab[data-window-index]").first().click();
+    await page
+      .locator('.stub-terminal[data-visible="true"]')
+      .waitFor({ state: "attached", timeout: budget(5_000) });
+    expect(await page.locator(".change-panel").count()).toBe(0);
+  },
+  budget(60_000),
+);
+
+test.skipIf(!usable)(
+  "dragging the panel's edge resizes it within its limits, and the width is remembered",
+  async () => {
+    const page = await open(`/changes/${CHANGE.id}/plan`);
+    const handle = page.locator(".change-panel-resize");
+    await handle.waitFor({ timeout: budget(15_000) });
+    const panelWidth = async (): Promise<number> =>
+      Math.round((await page.locator(".change-panel").boundingBox())?.width ?? 0);
+    const body = await page.locator(".change-body").boundingBox();
+    const strip = await page.locator(".tool-strip").boundingBox();
+    const box = await handle.boundingBox();
+    if (body === null || strip === null || box === null) throw new Error("the change page did not lay out");
+    const y = box.y + box.height / 2;
+    const right = strip.x;
+    const resizing = (): Promise<boolean> =>
+      page.evaluate(() => document.body.classList.contains("resizing"));
+
+    // A right-click is not a drag.
+    await page.mouse.move(box.x + box.width / 2, y);
+    await page.mouse.down({ button: "right" });
+    expect(await resizing()).toBe(false);
+    await page.mouse.up({ button: "right" });
+
+    // Drag to 500px: the panel follows, and the page is in its resizing state meanwhile.
+    await page.mouse.down();
+    expect(await resizing()).toBe(true);
+    await page.mouse.move(right - 500, y, { steps: 4 });
+    expect(await until(panelWidth, 500, budget(5_000))).toBe(500);
+    // Past the terminal's minimum: held there.
+    const widest = Math.round(right - body.x - 240);
+    await page.mouse.move(body.x + 10, y, { steps: 4 });
+    expect(await until(panelWidth, widest, budget(5_000))).toBe(widest);
+    // Past the panel's own minimum: held there.
+    await page.mouse.move(right - 50, y, { steps: 4 });
+    expect(await until(panelWidth, 320, budget(5_000))).toBe(320);
+    await page.mouse.move(right - 480, y, { steps: 4 });
+    await page.mouse.up();
+    expect(await resizing()).toBe(false);
+    expect(await until(panelWidth, 480, budget(5_000))).toBe(480);
+
+    // Remembered: the page opened again starts at it.
+    await page.reload();
+    await page.locator(".change-panel").waitFor({ timeout: budget(15_000) });
+    expect(await until(panelWidth, 480, budget(5_000))).toBe(480);
+  },
+  budget(60_000),
+);
+
+test.skipIf(!usable)(
+  "a page too narrow to split gives every view the whole page, and a window gives it back",
+  async () => {
+    const page = await open(`/changes/${CHANGE.id}/plan`, {}, { viewport: { width: 760, height: 700 } });
+    await page.locator(".change-panel").waitFor({ timeout: budget(15_000) });
+    // The sidebar takes its share of the window: what is left cannot hold both.
+    await page
+      .locator('.stub-terminal[data-visible="false"]')
+      .waitFor({ state: "attached", timeout: budget(5_000) });
+    expect(await page.locator(".change-panel-resize").count()).toBe(0);
+    const panel = await page.locator(".change-panel").boundingBox();
+    const strip = await page.locator(".tool-strip").boundingBox();
+    const body = await page.locator(".change-body").boundingBox();
+    if (panel === null || strip === null || body === null) throw new Error("the change page did not lay out");
+    // The strip stays on screen, at the body's edge, with the panel filling the rest.
+    expect(Math.round(strip.x + strip.width)).toBe(Math.round(body.x + body.width));
+    expect(Math.round(panel.x)).toBe(Math.round(body.x));
+
+    // Choosing a window is a terminal to look at: the view gives the page back.
+    await page.locator(".window-tab[data-window-index]").first().click();
+    await page
+      .locator('.stub-terminal[data-visible="true"]')
+      .waitFor({ state: "attached", timeout: budget(5_000) });
+    expect(await page.locator(".change-panel").count()).toBe(0);
+  },
+  budget(60_000),
+);
+
+test.skipIf(!usable)(
+  "the dashboard is two columns in a wide panel and one scrolling column in a narrow one",
+  async () => {
+    // A card in the documents column: only a dashboard with something on both sides splits, and
+    // the status side always has the completion card.
+    const page = await open(`/changes/${CHANGE.id}/dashboard`, {
+      answers: {
+        [`/api/changes/${CHANGE.id}/cards`]: [
+          { name: "notes", title: "Notes", perRepo: false, column: "left" },
+        ],
+      },
+    });
+    await page.locator(".change-panel .widgets").waitFor({ timeout: budget(15_000) });
+    const columns = (): Promise<number> =>
+      page
+        .locator(".change-panel .widgets")
+        .evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length);
+    const setWidth = async (width: number): Promise<void> => {
+      await page.locator(".change-body").evaluate((body, w) => {
+        (body as HTMLElement).style.setProperty("--panel-width", `${String(w)}px`);
+      }, width);
+    };
+    await setWidth(720);
+    expect(await until(columns, 2, budget(5_000))).toBe(2);
+    await setWidth(400);
+    expect(await until(columns, 1, budget(5_000))).toBe(1);
+    expect(
+      await page
+        .locator(".change-panel .widgets-fieldset")
+        .evaluate((fieldset) => getComputedStyle(fieldset).overflowY),
+    ).toBe("auto");
   },
   budget(60_000),
 );

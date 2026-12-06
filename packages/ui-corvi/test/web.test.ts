@@ -3,7 +3,18 @@ import type { Change } from "@corvi/changes/record";
 import type { CheckoutSpecDto } from "@corvi/contracts/api";
 import { aborted } from "../src/app-root/api.ts";
 import { stateClass } from "../src/app-root/stateClass.ts";
-import { changeNav, resolveChangePage } from "../src/change-page/client/changeTabs.ts";
+import {
+  changeNav,
+  panelLayout,
+  resolveChangePage,
+  toggledPage,
+} from "../src/change-page/client/changeTabs.ts";
+import {
+  clampPanelWidth,
+  tooNarrowToSplit,
+  PANEL_MIN,
+  TERMINAL_MIN,
+} from "../src/change-page/client/ChangePanel.tsx";
 import { moment } from "../src/app-root/moment.ts";
 import { pathOf, viewOf } from "../src/app-root/navigation.ts";
 import { getPref, setPref } from "../src/app-root/prefs.ts";
@@ -120,9 +131,9 @@ test("a change's page id resolves to the core, an offered tab, or the plan", () 
 
 test("the change nav is the plan, the workflow, the dashboard, and then the extensions' tabs in load order", () => {
   expect(changeNav([])).toEqual([
-    { id: "plan", title: "Plan" },
-    { id: "workflow", title: "Workflow" },
-    { id: "dashboard", title: "Dashboard" },
+    { id: "plan", title: "Plan", full: false },
+    { id: "workflow", title: "Workflow", full: false },
+    { id: "dashboard", title: "Dashboard", full: false },
   ]);
   expect(
     changeNav([
@@ -131,12 +142,12 @@ test("the change nav is the plan, the workflow, the dashboard, and then the exte
       { id: "jira", title: "Issues", extension: "jira" },
     ]),
   ).toEqual([
-    { id: "plan", title: "Plan" },
-    { id: "workflow", title: "Workflow" },
-    { id: "dashboard", title: "Dashboard" },
-    { id: "review", title: "Changes" },
-    { id: "ci", title: "CI" },
-    { id: "jira", title: "Issues" },
+    { id: "plan", title: "Plan", full: false },
+    { id: "workflow", title: "Workflow", full: false },
+    { id: "dashboard", title: "Dashboard", full: false },
+    { id: "review", title: "Changes", full: false },
+    { id: "ci", title: "CI", full: false },
+    { id: "jira", title: "Issues", full: false },
   ]);
   // A contributed id that would shadow a core page is dropped: the core addressed it first.
   expect(
@@ -145,9 +156,9 @@ test("the change nav is the plan, the workflow, the dashboard, and then the exte
       { id: "plan", title: "Theirs", extension: "x" },
     ]),
   ).toEqual([
-    { id: "plan", title: "Plan" },
-    { id: "workflow", title: "Workflow" },
-    { id: "dashboard", title: "Dashboard" },
+    { id: "plan", title: "Plan", full: false },
+    { id: "workflow", title: "Workflow", full: false },
+    { id: "dashboard", title: "Dashboard", full: false },
   ]);
 });
 
@@ -233,11 +244,11 @@ test("only an abort is an abort", () => {
 
 test("a finished change's nav ends with its transcripts, and only a finished change resolves them", () => {
   expect(changeNav([{ id: "review", title: "Changes", extension: "review" }], { finished: true })).toEqual([
-    { id: "plan", title: "Plan" },
-    { id: "workflow", title: "Workflow" },
-    { id: "dashboard", title: "Dashboard" },
-    { id: "review", title: "Changes" },
-    { id: "transcripts", title: "Transcripts" },
+    { id: "plan", title: "Plan", full: false },
+    { id: "workflow", title: "Workflow", full: false },
+    { id: "dashboard", title: "Dashboard", full: false },
+    { id: "review", title: "Changes", full: false },
+    { id: "transcripts", title: "Transcripts", full: false },
   ]);
   expect(resolveChangePage("transcripts", [], { finished: true })).toEqual({ kind: "transcripts" });
   // An active change has no copies yet: its URL falls back like a stale tab.
@@ -257,4 +268,38 @@ test("the Workflows page's tab is in its URL, and the two pages it replaced open
   expect(viewOf("/workflow-steps")).toEqual({ name: "workflows", tab: "steps" });
   expect(pathOf({ name: "workflows", tab: "templates" })).toBe("/workflows/templates");
   expect(pathOf({ name: "workflows", tab: "steps" })).toBe("/workflows/steps");
+});
+
+test("a tab that asks for the width takes the whole page; the core's views split with the terminal", () => {
+  const review = { id: "review", title: "Changes", extension: "review", layout: "full" as const };
+  const ci = { id: "ci", title: "CI", extension: "ci" };
+  const nav = changeNav([review, ci]);
+  expect(nav.find((item) => item.id === "review")?.full).toBe(true);
+  expect(nav.find((item) => item.id === "ci")?.full).toBe(false);
+  expect(panelLayout(resolveChangePage("review", [review, ci]), nav)).toBe("full");
+  expect(panelLayout(resolveChangePage("ci", [review, ci]), nav)).toBe("split");
+  expect(panelLayout(resolveChangePage("dashboard", [review, ci]), nav)).toBe("split");
+  expect(panelLayout(resolveChangePage("terminals", [review, ci]), nav)).toBe("none");
+  // A page too narrow to split gives every view the whole page; the terminal alone stays alone.
+  expect(panelLayout(resolveChangePage("dashboard", [review, ci]), nav, { narrow: true })).toBe("full");
+  expect(panelLayout(resolveChangePage("terminals", [review, ci]), nav, { narrow: true })).toBe("none");
+});
+
+test("a page splits only when the narrowest panel and the terminal's minimum both fit", () => {
+  expect(tooNarrowToSplit(PANEL_MIN + TERMINAL_MIN)).toBe(false);
+  expect(tooNarrowToSplit(PANEL_MIN + TERMINAL_MIN - 1)).toBe(true);
+});
+
+test("clicking a view opens it, and clicking the open one again hides the panel", () => {
+  expect(toggledPage("terminals", "plan")).toBe("plan");
+  expect(toggledPage("plan", "dashboard")).toBe("dashboard");
+  expect(toggledPage("dashboard", "dashboard")).toBe("terminals");
+});
+
+test("the panel leaves the terminal its minimum, and never gets narrower than its own", () => {
+  expect(clampPanelWidth(560, 1400)).toBe(560);
+  expect(clampPanelWidth(1300, 1400)).toBe(1400 - TERMINAL_MIN);
+  expect(clampPanelWidth(100, 1400)).toBe(PANEL_MIN);
+  // A window too narrow for both keeps the panel readable: the terminal gives way.
+  expect(clampPanelWidth(560, 400)).toBe(PANEL_MIN);
 });

@@ -53,7 +53,7 @@ export function Sidebar({
   chosen,
   onChooseWorkspace,
   current,
-  page,
+  terminalShown,
   windows,
   onHome,
   onNew,
@@ -95,7 +95,9 @@ export function Sidebar({
   chosen: string;
   onChooseWorkspace: (id: string) => void;
   current?: Change;
-  page: Page;
+  /** Whether the current change's terminal is on screen (alone or beside a view): its windows'
+   * marks are then not news. */
+  terminalShown: boolean;
   /** Every change's terminal windows, keyed by change: they sit under their own change. */
   windows: Record<string, TerminalWindow[]>;
   onHome: () => void;
@@ -303,7 +305,7 @@ export function Sidebar({
           <span className="second">
             <Activity
               windows={mine}
-              viewing={selected && page === "terminals"}
+              viewing={selected && terminalShown}
               onOpen={(windowId) => onSelectWindow(c, windowId)}
             />
             <Icons

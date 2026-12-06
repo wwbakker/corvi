@@ -72,7 +72,7 @@ export function SubagentsCard({
 }: {
   changeId: string;
   /** Where to land after reopening a subagent: its recreated window is selected server-side, so
-   * the terminal page is already showing it. */
+   * the terminal, with the panel hidden, is already showing it. */
   onOpenPage: (page: "terminals") => void;
 }): JSX.Element | null {
   const client = useChangeClient();

@@ -23,6 +23,7 @@
 
 .workflow-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
@@ -88,6 +89,37 @@
 
 .workflow-toolbox {
   border-right: 1px solid var(--line);
+}
+
+/* In a change's panel too narrow for the canvas between its two rails: the canvas first, at a
+   height it can be read at, and the toolbox and the inspector stacked under it — the editor
+   scrolls rather than squeezing the canvas to a sliver. The template editor in Settings is not in
+   a panel and keeps its three columns. */
+@container change-panel (max-width: 760px) {
+  .workflow-editor,
+  .workflow-editor.read-only {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(320px, 1fr);
+    grid-auto-rows: auto;
+    overflow-y: auto;
+  }
+
+  .workflow-editor .workflow-canvas {
+    order: -1;
+  }
+
+  .workflow-editor .workflow-toolbox {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    border-right: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .workflow-editor .workflow-inspector {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
 }
 
 .workflow-inspector {

@@ -387,7 +387,7 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "a hidden terminal stays attached across Plan and back",
+  "a hidden terminal stays attached under a full-page view and back",
   async () => {
     const id = "ACC-HIDDEN";
     await createChange(id);
@@ -406,16 +406,16 @@ test.skipIf(!usable)(
     await awaitAttached(page);
     await typeUntilText(page, "echo HIDDEN_MARK", "HIDDEN_MARK");
     // The initial page settling can ask for the URL more than once (availability/owner settling);
-    // this test pins the hidden-pane property: Plan and back must add no further request.
+    // this test pins the hidden-pane property: Changes and back must add no further request.
     const before = terminalRequests.length;
     expect(before).toBeGreaterThanOrEqual(1);
 
-    // The same change's Plan hides the terminal pane. It must keep its socket and screen rather
-    // than clear the URL and reconnect when the terminal page comes back.
-    // (Through its tab: the sidebar's entry now comes back to the terminal, where it was left.)
+    // The same change's Changes view takes the whole page, hiding the terminal pane, and the
+    // sidebar's entry comes back to the terminal alone. Neither may clear the URL and reconnect.
     const group = page.locator(".sidebar .change-entry", { hasText: id });
-    await page.locator('.change-tabs .views .tab[title="Plan"]').click();
-    await page.waitForURL(new RegExp(`/changes/${id}(/plan)?$`), { timeout: budget(20_000) });
+    await page.locator('.tool-strip .tool-tab[title="Changes"]').click();
+    await page.waitForURL(`**/changes/${id}/review`, { timeout: budget(20_000) });
+    await page.locator(".change-main[hidden]").waitFor({ state: "attached", timeout: budget(10_000) });
     await group.locator(".activity").click();
     await page.waitForURL(`**/changes/${id}/terminals`, { timeout: budget(20_000) });
     await awaitAttached(page);

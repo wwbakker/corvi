@@ -107,8 +107,8 @@ test.skipIf(!usable)(
     await page.goto(new URL(`/changes/${BARE}/subagents`, page.url()).href, {
       waitUntil: "domcontentloaded",
     });
-    await page.locator(".change-tabs .tab.current").waitFor();
-    expect(await page.locator(".change-tabs .views .tab.current").getAttribute("title")).toBe("Plan");
+    await page.locator(".tool-strip .tool-tab.current").waitFor();
+    expect(await page.locator(".tool-strip .tool-tab.current").getAttribute("title")).toBe("Plan");
   },
   budget(60_000),
 );
