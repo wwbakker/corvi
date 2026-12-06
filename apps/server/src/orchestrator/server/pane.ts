@@ -1,8 +1,10 @@
 /**
  * The orchestrator's own pane: one harness window that belongs to the workspace, not to a change.
  *
- * It is started by hand, on a prompt that tells the agent what it is; from there its tools carry
- * the recipe. It has one window with one pane — no tabs, no splits — and when its harness exits
+ * It is started by hand, with no prompt: the harness opens idle, and the user sends the prompt
+ * that tells the agent what it is (`submitOrchestratorPrompt`, the tab's Submit prompt) when they
+ * are ready — after checking the harness, its model, or anything else first. From there its
+ * tools carry the recipe. It has one window with one pane — no tabs, no splits — and when its harness exits
  * the window goes with it, so "is it running" is "does the workspace have a window".
  */
 import { mkdir } from "node:fs/promises";
@@ -12,8 +14,15 @@ import { BadRequestError, InternalError } from "@corvi/contracts/errors";
 import type { OrchestratorPaneDto } from "@corvi/contracts/orchestrator";
 
 import { messageOf } from "../../capabilities/effect/support.ts";
-import { harnessWindowCommand, workspaceHarnessProfileLaunch } from "../../harnesses/server/env.ts";
-import { orchestratorOwner, listWindows, stopHostTerminals } from "../../terminals/server/index.ts";
+import { typedTurn } from "@corvi/agents/harness";
+
+import { harnessWindowCommand, orchestratorHarnessProfileLaunch } from "../../harnesses/server/env.ts";
+import {
+  orchestratorOwner,
+  listWindows,
+  stopHostTerminals,
+  typeIntoSession,
+} from "../../terminals/server/index.ts";
 import { ownerKey } from "../../terminals/server/owner.ts";
 import { orchestratorDirectory } from "../../terminals/server/window-env.ts";
 import { newWindowRunningAsync } from "../../terminals/server/windows.ts";
@@ -58,8 +67,9 @@ export const orchestratorPane = (workspace: Workspace): Effect.Effect<Orchestrat
     };
   });
 
-/** Start the orchestrator: the workspace's default harness, in the orchestrator's own directory,
- * on its prompt. One that is already running is answered as it is, never started twice. */
+/** Start the orchestrator: its harness profile (`orchestratorHarnessProfileKey`), in the
+ * orchestrator's own directory, without a prompt. One that is already running is answered as it
+ * is, never started twice. */
 export const startOrchestrator = (
   workspace: Workspace,
 ): Effect.Effect<OrchestratorPaneDto, BadRequestError | InternalError> =>
@@ -73,13 +83,8 @@ export const startOrchestrator = (
         try: () => mkdir(directory, { recursive: true }),
         catch: (cause) => new InternalError({ message: `could not make ${directory}: ${messageOf(cause)}` }),
       });
-      const { profile, launch } = yield* workspaceHarnessProfileLaunch(workspace, ownerKey(owner));
-      const command = harnessWindowCommand(
-        profile,
-        launch.warningsLine,
-        directory,
-        orchestratorPrompt(workspace),
-      );
+      const { profile, launch } = yield* orchestratorHarnessProfileLaunch(workspace, ownerKey(owner));
+      const command = harnessWindowCommand(profile, launch.warningsLine, directory);
       yield* Effect.tryPromise({
         try: () =>
           newWindowRunningAsync(owner, directory, command, {
@@ -112,4 +117,31 @@ const stopNow = (workspace: Workspace): Effect.Effect<OrchestratorPaneDto, Inter
         new InternalError({ message: `could not stop the orchestrator: ${messageOf(cause)}` }),
     });
     return yield* orchestratorPane(workspace);
+  });
+
+/** Send the orchestrator its prompt: typed into its running pane and submitted, as a turn is
+ * typed into a subagent's (the line cleared, a bracketed paste, then Enter). The user's to press,
+ * once the harness is ready; it may be pressed again, after a `/clear` for instance. */
+export const submitOrchestratorPrompt = (
+  workspace: Workspace,
+): Effect.Effect<OrchestratorPaneDto, BadRequestError | InternalError> =>
+  // Under the start's permit: two sends from two open pages must not interleave their paste and
+  // Enter, and a send must not type into a window a stop is ending.
+  oneStartAtATime.withPermits(1)(promptNow(workspace));
+
+const promptNow = (
+  workspace: Workspace,
+): Effect.Effect<OrchestratorPaneDto, BadRequestError | InternalError> =>
+  Effect.gen(function* () {
+    const pane = yield* orchestratorPane(workspace);
+    if (!pane.running || pane.sessionId === undefined) {
+      return yield* new BadRequestError({ message: "the orchestrator is not running: start it first" });
+    }
+    yield* typeIntoSession(pane.sessionId, typedTurn(orchestratorPrompt(workspace))).pipe(
+      Effect.mapError(
+        (failure) =>
+          new InternalError({ message: `could not send the orchestrator its prompt: ${failure.message}` }),
+      ),
+    );
+    return pane;
   });

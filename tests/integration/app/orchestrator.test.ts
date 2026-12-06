@@ -19,14 +19,16 @@ import { awaitStatusChange } from "../../../apps/server/src/orchestrator/server/
 import {
   START_GRACE_MS,
   queueOf,
+  standingOf,
   startRefusal,
-  stateOf,
   statusFrom,
   type ChangeObservation,
 } from "../../../apps/server/src/orchestrator/server/model.ts";
 import { copyBuiltins } from "../../../apps/server/src/settings/server/builtinCopies.ts";
 import { problems } from "../../../apps/server/src/settings/server/settings.ts";
+import { submitOrchestratorPrompt } from "../../../apps/server/src/orchestrator/server/pane.ts";
 import { startEntry } from "../../../apps/server/src/orchestrator/server/start.ts";
+import { forgetChange, noteWorking } from "../../../apps/server/src/orchestrator/server/started.ts";
 import { orchestratorStatus } from "../../../apps/server/src/orchestrator/server/status.ts";
 import {
   changeOwner,
@@ -74,8 +76,20 @@ const statusOf = (
   observations: readonly ChangeObservation[],
   maxActive = 3,
   now = 1_000_000,
+  caps: { readonly maxOpen?: number; readonly cooldownSeconds?: number } = {},
 ): OrchestratorStatusDto =>
-  statusFrom({ workspace: "ws", maxActive, entries, observations: observed(observations), now });
+  statusFrom({
+    workspace: "ws",
+    maxActive,
+    ...(caps.maxOpen === undefined ? {} : { maxOpen: caps.maxOpen }),
+    cooldownSeconds: caps.cooldownSeconds ?? 0,
+    entries,
+    observations: observed(observations),
+    now,
+  });
+
+const stateOf = (observation: ChangeObservation, now: number, cooldownMs = 0): string =>
+  standingOf(observation, now, cooldownMs).state;
 
 test("the queue is the marked entries that are still open and not yet a change, oldest first", () => {
   const entries = [
@@ -150,6 +164,80 @@ test("only working changes hold a slot: waiting ones free it, done and missing o
   expect(over.freeSlots).toBe(0);
 });
 
+test("a change whose agents stopped keeps its slot through the cooldown, then waits", () => {
+  const now = 5_000_000;
+  const stopped = { changeId: "c", open: true, title: "C", agentWorking: false, agentReported: true };
+  // Seen working 10 s ago, a 60 s cooldown: still holding the slot, and saying until when.
+  expect(standingOf({ ...stopped, lastWorkingAt: now - 10_000 }, now, 60_000)).toEqual({
+    state: "working",
+    coolingUntil: now + 50_000,
+  });
+  expect(stateOf({ ...stopped, lastWorkingAt: now - 60_000 }, now, 60_000)).toBe("waiting");
+  // No cooldown: today's behaviour, the slot frees at once.
+  expect(stateOf({ ...stopped, lastWorkingAt: now - 1 }, now, 0)).toBe("waiting");
+  // A working agent is just working, with no cooldown to report; a closed change is done.
+  expect(standingOf({ ...stopped, agentWorking: true, lastWorkingAt: now }, now, 60_000)).toEqual({
+    state: "working",
+  });
+  expect(stateOf({ ...stopped, open: false, lastWorkingAt: now }, now, 60_000)).toBe("done");
+
+  const entries = [entryOf({ id: "a", pickup, convertedTo: "c-a" }), entryOf({ id: "q", pickup })];
+  const cooling = statusOf(entries, [{ ...stopped, changeId: "c-a", lastWorkingAt: now - 10_000 }], 1, now, {
+    cooldownSeconds: 60,
+  });
+  expect(cooling.changes[0]).toMatchObject({
+    state: "working",
+    coolingUntil: new Date(now + 50_000).toISOString(),
+  });
+  expect(cooling.freeSlots).toBe(0);
+  expect(cooling.cooldownSeconds).toBe(60);
+  expect(startRefusal(cooling, entries[1], "q")).toBe(
+    "no free slot: 1 of 1 changes are working (1 of them cooling down after their agent stopped)",
+  );
+});
+
+test("a change seen working is remembered through its cooldown, then forgotten; a finished one at once", () => {
+  const now = 7_000_000;
+  // Never seen working: nothing to cool down from.
+  expect(noteWorking("cool-a", false, 60_000, now)).toBeUndefined();
+  expect(noteWorking("cool-a", true, 60_000, now)).toBe(now);
+  // Stopped since: the last sighting stands while it is within the cooldown…
+  expect(noteWorking("cool-a", false, 60_000, now + 10_000)).toBe(now);
+  // …and is forgotten after it, so a later stop does not revive it.
+  expect(noteWorking("cool-a", false, 60_000, now + 60_000)).toBeUndefined();
+  expect(noteWorking("cool-a", false, 60_000, now + 61_000)).toBeUndefined();
+
+  noteWorking("cool-b", true, 60_000, now);
+  forgetChange("cool-b");
+  expect(noteWorking("cool-b", false, 60_000, now + 1)).toBeUndefined();
+});
+
+test("the open cap counts waiting changes too: a start needs room under both caps", () => {
+  const entries = [
+    entryOf({ id: "a", pickup, convertedTo: "c-a", createdAt: "2026-12-01T01:00:00.000Z" }),
+    entryOf({ id: "b", pickup, convertedTo: "c-b", createdAt: "2026-12-01T02:00:00.000Z" }),
+    entryOf({ id: "q", pickup }),
+  ];
+  const waiting = [
+    { changeId: "c-a", open: true, title: "A", agentWorking: false, agentReported: true },
+    { changeId: "c-b", open: true, title: "B", agentWorking: false, agentReported: true },
+  ];
+  const unbounded = statusOf(entries, waiting, 3);
+  expect(unbounded.maxOpen).toBeUndefined();
+  expect(unbounded.open).toBe(2);
+  expect(unbounded.freeSlots).toBe(3);
+
+  const capped = statusOf(entries, waiting, 3, 1_000_000, { maxOpen: 3 });
+  expect(capped.freeSlots).toBe(1);
+  const full = statusOf(entries, waiting, 3, 1_000_000, { maxOpen: 2 });
+  expect(full.freeSlots).toBe(0);
+  expect(startRefusal(full, entries[2], "q")).toBe(
+    "no free slot: 2 of 2 started changes are still open — one has to be completed or cancelled first",
+  );
+  // The cap is part of the status's name: lowering it wakes a parked wait.
+  expect(full.revision).not.toBe(capped.revision);
+});
+
 test("the revision names one status: it moves with a change's state, the queue and the cap, and with nothing else", () => {
   const entries = [entryOf({ id: "a", pickup, convertedTo: "c-a" }), entryOf({ id: "q", pickup })];
   const working = [{ changeId: "c-a", open: true, title: "A", agentWorking: true, agentReported: true }];
@@ -164,6 +252,22 @@ test("the revision names one status: it moves with a change's state, the queue a
   expect(statusOf([entries[0]!], working).revision).not.toBe(base.revision);
   const edited = [entries[0]!, { ...entries[1]!, updatedAt: "2026-12-02T00:00:00.000Z" }];
   expect(statusOf(edited, working).revision).not.toBe(base.revision);
+});
+
+test("the cooldown does not move the revision: entering it or sitting in it wakes no wait, ending it does", () => {
+  const now = 9_000_000;
+  const entries = [entryOf({ id: "a", pickup, convertedTo: "c-a" })];
+  const change = { changeId: "c-a", open: true, title: "A", agentReported: true };
+  const at = (observation: ChangeObservation, cooldownSeconds = 60): string =>
+    statusOf(entries, [observation], 3, now, { cooldownSeconds }).revision;
+  const working = at({ ...change, agentWorking: true, lastWorkingAt: now });
+  // The agent stopped: it still holds its slot, and an orchestrator has nothing new to act on.
+  expect(at({ ...change, agentWorking: false, lastWorkingAt: now - 1_000 })).toBe(working);
+  expect(at({ ...change, agentWorking: false, lastWorkingAt: now - 30_000 })).toBe(working);
+  // The cooldown ended: the slot is free, and that is news.
+  expect(at({ ...change, agentWorking: false, lastWorkingAt: now - 60_000 })).not.toBe(working);
+  // So is a different cooldown setting.
+  expect(at({ ...change, agentWorking: true, lastWorkingAt: now }, 30)).not.toBe(working);
 });
 
 test("a start is refused for an entry that cannot be started, and when no slot is free", () => {
@@ -231,6 +335,26 @@ test("orchestratorMaxActive is a whole number of at least one, globally and in a
   ).toContain("orchestratorMaxActive must be a whole number, at least 1");
 });
 
+test("the open cap, the cooldown and the orchestrator's harness profile are checked like the other settings", () => {
+  expect(
+    problems({
+      orchestratorMaxOpen: 2,
+      orchestratorCooldownSeconds: 0,
+      orchestratorHarnessProfile: "global:x",
+    }),
+  ).toEqual([]);
+  for (const bad of [0, 1.5]) {
+    expect(problems({ orchestratorMaxOpen: bad }).join("\n")).toContain(
+      "orchestratorMaxOpen must be a whole number, at least 1",
+    );
+  }
+  for (const bad of [-1, 2.5]) {
+    expect(problems({ orchestratorCooldownSeconds: bad }).join("\n")).toContain(
+      "orchestratorCooldownSeconds must be a whole number, 0 or more",
+    );
+  }
+});
+
 let tmp: string;
 let repo: string;
 const previousData = process.env.CORVI_WORKSPACES_DATA;
@@ -294,6 +418,14 @@ const recordingOpener = (): { readonly open: OpenHarnessWindow; readonly command
     },
   };
 };
+
+test("the prompt is refused while the orchestrator is not running: there is no pane to type it into", async () => {
+  await withRuntimeConfig({ workspaces: [{ id: "idle", name: "Idle" }] }, async () => {
+    await expect(runEffect(submitOrchestratorPrompt(workspaceById("idle")))).rejects.toThrow(
+      "the orchestrator is not running: start it first",
+    );
+  });
+});
 
 test("marking an entry for pickup needs a workflow and a repository, and null takes the mark off", async () => {
   await withRuntimeConfig({ workspaces: [{ id: "marks", name: "Marks" }] }, async () => {

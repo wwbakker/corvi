@@ -24,7 +24,7 @@ import { keepStoredSecrets, redactSecrets } from "./secrets.ts";
 import { redactDeviceHashes } from "./deviceSecrets.ts";
 import { keepStoredRemoteTokens, redactRemoteTokens } from "./remoteSecrets.ts";
 import { BadRequestError } from "@corvi/contracts/errors";
-import { OrchestratorMaxActive, RemoteAccess } from "@corvi/contracts/config";
+import { OrchestratorCooldownSeconds, OrchestratorMaxActive, RemoteAccess } from "@corvi/contracts/config";
 import {
   runtimeCache,
   runtimeReconcileRemoteAccess,
@@ -113,10 +113,25 @@ export function problems(next: Settings): string[] {
     if (duplicates.length) at(`"${duplicates[0]}" is named twice`);
 
     if (
-      scope.orchestratorMaxActive !== undefined &&
+      scope.orchestratorMaxActive != null &&
       !Schema.is(OrchestratorMaxActive)(scope.orchestratorMaxActive)
     ) {
       at("orchestratorMaxActive must be a whole number, at least 1");
+    }
+    if (scope.orchestratorMaxOpen != null && !Schema.is(OrchestratorMaxActive)(scope.orchestratorMaxOpen)) {
+      at("orchestratorMaxOpen must be a whole number, at least 1");
+    }
+    if (
+      scope.orchestratorCooldownSeconds != null &&
+      !Schema.is(OrchestratorCooldownSeconds)(scope.orchestratorCooldownSeconds)
+    ) {
+      at("orchestratorCooldownSeconds must be a whole number, 0 or more");
+    }
+    if (
+      scope.orchestratorHarnessProfile !== undefined &&
+      typeof (scope.orchestratorHarnessProfile as unknown) !== "string"
+    ) {
+      at("orchestratorHarnessProfile must be a harness profile key");
     }
 
     // Hand-edited defaults: each kind is a discovery key (`global:review-env`), or absent.
@@ -185,13 +200,14 @@ export function problems(next: Settings): string[] {
 const isHttpUrl = (value: string): boolean => parseHttpUrl(value) !== undefined;
 
 /** Values nobody set are left out, so the file stays a page of decisions rather than a dump of
- * every default. An empty string is "not set": that is what clearing a field on the page means. */
+ * every default. An empty string is "not set": that is what clearing a field on the page means;
+ * `null` is the same for a number, which has no empty string. */
 function prune(value: unknown): unknown {
   if (Array.isArray(value)) return value;
   if (value && typeof value === "object") {
     const kept = Object.entries(value as Record<string, unknown>)
       .map(([k, v]) => [k, prune(v)] as const)
-      .filter(([, v]) => v !== undefined && v !== "");
+      .filter(([, v]) => v !== undefined && v !== null && v !== "");
     return kept.length ? Object.fromEntries(kept) : undefined;
   }
   return value;
@@ -219,7 +235,9 @@ export const writeSettings = (next: Settings): Effect.Effect<SettingsView, BadRe
     // workspace's device token.
     yield* updateConfigFile((stored) => {
       const kept = keepStoredRemoteTokens(keepStoredSecrets(next, stored, loaded), stored);
-      return prune({
+      // Everything cleared prunes to nothing, and the file is then an empty object, not the
+      // text `undefined`.
+      return (prune({
         ...stored,
         ...kept,
         // Devices are managed by the device API, never by a settings-page save: a page that
@@ -227,7 +245,7 @@ export const writeSettings = (next: Settings): Effect.Effect<SettingsView, BadRe
         devices: stored.devices,
         // The record of the built-ins copied is Corvi's own bookkeeping, never the page's.
         builtinsCopied: stored.builtinsCopied,
-      }) as ConfigFile;
+      }) ?? {}) as ConfigFile;
     });
 
     yield* reloadConfig;

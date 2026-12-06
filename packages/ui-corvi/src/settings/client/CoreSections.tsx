@@ -100,6 +100,26 @@ export function WorktreesSection({
   );
 }
 
+/** A whole-number setting typed into a field: empty is "not set here" (the workspace inherits,
+ * the global level takes the default); anything else is kept only when it is a whole number of
+ * at least `min`. Cleared at the global level it is `null`, not `undefined`: the save merges over
+ * the file, and JSON would drop an `undefined` and keep the old number. */
+const wholeNumberSetting = (
+  scope: SettingsScope,
+  key: "orchestratorMaxActive" | "orchestratorMaxOpen" | "orchestratorCooldownSeconds",
+  raw: string,
+  min: number,
+): void => {
+  const text = raw.trim();
+  if (text === "") {
+    if (scope.at === "global") scope.set(key, null);
+    else scope.drop(key);
+    return;
+  }
+  const count = Number(text);
+  if (Number.isInteger(count) && count >= min) scope.set(key, count);
+};
+
 export function IdeationSection({ scope }: { scope: SettingsScope }): JSX.Element {
   return (
     <div className="form wide">
@@ -124,16 +144,36 @@ export function IdeationSection({ scope }: { scope: SettingsScope }): JSX.Elemen
         value={scope.value("orchestratorMaxActive")?.toString()}
         placeholder={String(scope.inherited("orchestratorMaxActive") ?? 3)}
         locked={scope.lock("orchestratorMaxActive")}
+        onChange={(raw) => wholeNumberSetting(scope, "orchestratorMaxActive", raw, 1)}
+      />
+      <Field
+        label="Orchestrator: changes open at most"
+        hint="How many of the changes the feedback orchestrator started may be open at once, working or waiting for you. A change frees its place when it is completed or cancelled. A whole number, 1 or more; empty: no limit."
+        value={scope.value("orchestratorMaxOpen")?.toString()}
+        placeholder={scope.inherited("orchestratorMaxOpen")?.toString() ?? "no limit"}
+        locked={scope.lock("orchestratorMaxOpen")}
+        onChange={(raw) => wholeNumberSetting(scope, "orchestratorMaxOpen", raw, 1)}
+      />
+      <Field
+        label="Orchestrator: cooldown, in seconds"
+        hint="How long a change the orchestrator started keeps its slot after its agent stops working, so an answer you type straight away does not let another change start in between. 0 frees the slot at once."
+        value={scope.value("orchestratorCooldownSeconds")?.toString()}
+        placeholder={String(scope.inherited("orchestratorCooldownSeconds") ?? 60)}
+        locked={scope.lock("orchestratorCooldownSeconds")}
+        onChange={(raw) => wholeNumberSetting(scope, "orchestratorCooldownSeconds", raw, 0)}
+      />
+      <Field
+        label="Orchestrator: harness profile"
+        hint="The harness profile the feedback orchestrator's own pane runs, by key (global:claude-opus). Empty: the default user harness profile. The Orchestrator tab offers the profiles to pick from."
+        value={scope.value("orchestratorHarnessProfile")}
+        placeholder={scope.inherited("orchestratorHarnessProfile") || "default user harness profile"}
+        locked={scope.lock("orchestratorHarnessProfile")}
         onChange={(raw) => {
-          const text = raw.trim();
-          // Empty is "not set here": the workspace inherits, the global level takes the default.
-          if (text === "") {
-            if (scope.at === "global") scope.set("orchestratorMaxActive", undefined);
-            else scope.drop("orchestratorMaxActive");
-            return;
-          }
-          const count = Number(text);
-          if (Number.isInteger(count) && count >= 1) scope.set("orchestratorMaxActive", count);
+          const key = raw.trim();
+          if (key !== "") scope.set("orchestratorHarnessProfile", key);
+          // An empty string at the global level, which the save prunes: see wholeNumberSetting.
+          else if (scope.at === "global") scope.set("orchestratorHarnessProfile", "");
+          else scope.drop("orchestratorHarnessProfile");
         }}
       />
     </div>

@@ -5,10 +5,13 @@
 import {
   OrchestratorAwaitResultSchema,
   OrchestratorPaneSchema,
+  OrchestratorSettingsSchema,
   OrchestratorStartResultSchema,
   OrchestratorStatusSchema,
   type OrchestratorAwaitResultDto,
   type OrchestratorPaneDto,
+  type OrchestratorSettingsDto,
+  type OrchestratorSettingsPatchDto,
   type OrchestratorStartResultDto,
   type OrchestratorStatusDto,
 } from "@corvi/contracts/orchestrator";
@@ -47,6 +50,16 @@ export interface OrchestratorApi {
   readonly startPane: (workspace?: string, options?: RequestOptions) => Promise<OrchestratorPaneDto>;
   /** Stop the orchestrator's harness. The changes it started keep running. */
   readonly stopPane: (workspace?: string, options?: RequestOptions) => Promise<OrchestratorPaneDto>;
+  /** Type the orchestrator's prompt into its running pane and submit it. */
+  readonly submitPrompt: (workspace?: string, options?: RequestOptions) => Promise<OrchestratorPaneDto>;
+  /** The caps, the cooldown and the harness profile: the workspace's own, and in effect. */
+  readonly settings: (workspace?: string, options?: RequestOptions) => Promise<OrchestratorSettingsDto>;
+  /** Change the workspace's own orchestrator settings; `null` makes one inherit again. */
+  readonly writeSettings: (
+    patch: OrchestratorSettingsPatchDto,
+    workspace?: string,
+    options?: RequestOptions,
+  ) => Promise<OrchestratorSettingsDto>;
 }
 
 export const makeOrchestratorApi = (send: Send): OrchestratorApi => ({
@@ -71,4 +84,13 @@ export const makeOrchestratorApi = (send: Send): OrchestratorApi => ({
     request(send, "POST", `/orchestrator/pane${query(workspace)}`, OrchestratorPaneSchema, options),
   stopPane: (workspace, options) =>
     request(send, "DELETE", `/orchestrator/pane${query(workspace)}`, OrchestratorPaneSchema, options),
+  submitPrompt: (workspace, options) =>
+    request(send, "POST", `/orchestrator/pane/prompt${query(workspace)}`, OrchestratorPaneSchema, options),
+  settings: (workspace, options) =>
+    request(send, "GET", `/orchestrator/settings${query(workspace)}`, OrchestratorSettingsSchema, options),
+  writeSettings: (patch, workspace, options) =>
+    request(send, "PATCH", `/orchestrator/settings${query(workspace)}`, OrchestratorSettingsSchema, {
+      ...options,
+      body: patch,
+    }),
 });

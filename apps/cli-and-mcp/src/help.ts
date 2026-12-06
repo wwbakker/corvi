@@ -111,7 +111,9 @@ user works by hand — it keeps its place and history — and 'workflow on' pick
 with, and they work from any shell. An entry is queued by marking it for automated pickup on the
 Feedback page, which names the workflow its change follows. start turns one into a change, attaches
 that workflow and starts an agent on it, and is refused (exit 4) when no slot is free: at most
-orchestratorMaxActive (a setting, 3 unless set) of the changes it started may have an agent working.
+orchestratorMaxActive (a setting, 3 unless set) of the changes it started may have an agent working,
+and at most orchestratorMaxOpen (no limit unless set) may be open, working or waiting. A change whose
+agent stopped keeps its slot for orchestratorCooldownSeconds (60 unless set).
 await answers timeout (exit 6) after five minutes; pass --since the revision status printed, so a
 change between the two is not missed.`,
   },
