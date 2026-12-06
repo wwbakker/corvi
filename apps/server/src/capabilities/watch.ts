@@ -20,7 +20,7 @@ import { runtimeConfig } from "../workspace/server/index.ts";
  * rather than a wrong screen. The one exception is `notify`, which carries the sentence a
  * notification shows — it has no route to re-read.
  */
-export type EventName = "changes" | "windows" | "notify" | "update" | "power" | "feedback";
+export type EventName = "changes" | "windows" | "notify" | "update" | "power" | "feedback" | "questions";
 
 export type News = { event: EventName; data?: string };
 

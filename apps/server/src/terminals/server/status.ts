@@ -36,6 +36,7 @@ export type StatusInput = {
   readonly name?: string;
   readonly sessionName?: string;
   readonly message?: string;
+  readonly blocked?: boolean;
 };
 
 const NAME_CAP = 120;
@@ -57,10 +58,30 @@ export const markState = async (sessionId: string, state: "working" | "waiting")
   if (!hostRunning()) return;
   const session = (await (await hostClient()).list()).find((entry) => entry.id === sessionId && entry.alive);
   if (session === undefined) return;
-  // The mark is the server's own and says nothing about why: a reason the reporter gave for an
-  // earlier wait does not carry over to it.
-  const { reason: _reason, ...previous } = statusOf(sessionId, session.incarnation) ?? {};
+  // The mark is the server's own: what it saw is a turn starting or settling, never a prompt, and
+  // it says nothing about why — so neither a prompt nor a reason the reporter gave for an earlier
+  // wait carries over to it.
+  const { blocked: _blocked, reason: _reason, ...previous } = statusOf(sessionId, session.incarnation) ?? {};
   setStatus(sessionId, session.incarnation, { ...previous, state, at: new Date().toISOString() });
+};
+
+/** Whether a session is at its prompt with nothing else on screen, so a line typed into it starts
+ * a turn: alive in this incarnation, reported waiting, and not waiting on a prompt of its own (a
+ * permission prompt would take the typed return as its answer). A session that never reported,
+ * or whose host cannot be asked, is not known to be idle. */
+export const idleAtPrompt = async (sessionId: string, incarnation: number): Promise<boolean> => {
+  if (!hostRunning()) return false;
+  const session = (await (await hostClient()).list()).find((entry) => entry.id === sessionId);
+  if (session === undefined || !session.alive || session.incarnation !== incarnation) return false;
+  const status = presentStatus(statusOf(sessionId, incarnation), session.status);
+  return status?.state === "waiting" && status.blocked !== true;
+};
+
+/** The agent a live session was opened for (`claude`, `pi`, …), as its window recorded it. */
+export const agentOfSession = async (sessionId: string): Promise<string | undefined> => {
+  if (!hostRunning()) return undefined;
+  const session = (await (await hostClient()).list()).find((entry) => entry.id === sessionId && entry.alive);
+  return session?.metadata?.agent;
 };
 
 /** A reporter's `waiting` for a session, with what the session belongs to. */
@@ -149,6 +170,7 @@ export const applyStatus = async (input: StatusInput): Promise<void> => {
     ...(capped(input.name, NAME_CAP) ? { name: capped(input.name, NAME_CAP) } : {}),
     ...(capped(input.sessionName, NAME_CAP) ? { sessionName: capped(input.sessionName, NAME_CAP) } : {}),
     ...(capped(input.message, MESSAGE_CAP) ? { message: capped(input.message, MESSAGE_CAP) } : {}),
+    ...(input.status === "waiting" && input.blocked === true ? { blocked: true } : {}),
     at: new Date().toISOString(),
   });
   if (input.status === "waiting") {

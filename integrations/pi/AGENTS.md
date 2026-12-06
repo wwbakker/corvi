@@ -18,6 +18,10 @@ pi's extensions directory (`scripts/extension.ts` owns the mechanics).
   wiring) — the CLI protocol parsing, reconnect with exponential backoff and jitter, the log gate and
   the abortable waits. Byte-for-byte the same file as `integrations/opencode/src/relay-core.ts`, pinned
   by `tests/integration/app/relayParity.test.ts`: a fix goes into both copies, in the same commit.
+- `src/inbox-core.ts`: the inbox loop of a pane whose questions go through Corvi
+  (`CORVI_QUESTIONS=corvi`): it waits in `corvi inbox next` and submits the notice it answers as a
+  turn (`src/inbox.ts` keeps only the harness wiring). Byte-for-byte the same file as
+  `integrations/opencode/src/inbox-core.ts`, pinned by the same parity test.
 - `./node/log`: the extension log sink — Corvi's own errors (a failed command, a failed publish)
   are appended to the app log (`CORVI_LOG`) rather than written to the pane's screen, which Corvi
   parses and persists. Duplicated in `integrations/opencode/src/node/log.ts` and pinned equal by

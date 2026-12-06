@@ -1,4 +1,4 @@
-/** The Workflow templates and Workflow steps pages' file operations, over the shared file store:
+/** The Workflows page's file operations (its Templates and Steps tabs), over the shared file store:
  * the scopes, the write and delete, and the repository half. A file that does not parse — or a
  * template that parses but cannot be followed — is listed with its reasons, and a write of one is
  * refused with them. */

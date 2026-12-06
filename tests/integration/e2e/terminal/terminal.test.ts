@@ -1086,7 +1086,7 @@ test.skipIf(!usable)(
     // Back to the dashboard, then the "+" dialog: the page is off the terminal view before the
     // observation starts, so nothing it records can come from the empty view it was legitimately
     // showing a moment ago.
-    await page.locator(".change-tabs .tab", { hasText: "Dashboard" }).click();
+    await page.locator('.change-tabs .views .tab[title="Dashboard"]').click();
     await page.waitForURL(`**/changes/${createOnly}/dashboard`, { timeout: budget(20_000) });
     await page.locator(".change-tabs button.window-tab.new").click();
     await page.waitForSelector(".new-terminal-dialog[open]");

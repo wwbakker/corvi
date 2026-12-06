@@ -156,6 +156,8 @@ process.env.CORVI_WORKSPACES_DATA = join(ownRoot, "workspaces-data");
 process.env.PI_CODING_AGENT_DIR = join(ownRoot, "pi-agent");
 process.env.OPENCODE_DB = join(ownRoot, "opencode", "opencode.db");
 process.env.CLAUDE_CONFIG_DIR = join(ownRoot, "claude");
+process.env.OPENCODE_PLUGIN_DIR = join(ownRoot, "opencode-plugins");
+process.env.ANTIGRAVITY_PLUGIN_DIR = join(ownRoot, "agy-plugins");
 
 /** What a test may state on the config snapshot for a body: any resolved field. */
 export type RuntimeConfigPatch = Partial<Config>;
@@ -216,6 +218,8 @@ export const serverEnv = (
   PI_CODING_AGENT_DIR: join(tmp, "pi-agent"),
   OPENCODE_DB: join(tmp, "opencode", "opencode.db"),
   CLAUDE_CONFIG_DIR: join(tmp, "claude"),
+  OPENCODE_PLUGIN_DIR: join(tmp, "opencode-plugins"),
+  ANTIGRAVITY_PLUGIN_DIR: join(tmp, "agy-plugins"),
   CORVI_CACHE: join(tmp, "cache.json"),
   CORVI_PORT: "0",
   ZDOTDIR: join(tmp, "zdotdir"),

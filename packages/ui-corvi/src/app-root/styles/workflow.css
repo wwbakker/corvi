@@ -570,6 +570,13 @@
   height: calc(100dvh - 150px);
 }
 
+/* The Workflows page's tabs, Templates and Steps, under the list's header: ordinary flow, as the
+   change's tabs are under its title row. The negative margin takes back the header's 16px bottom
+   margin, so the tabs sit flush against its lower edge. */
+.workflows-tabs {
+  margin-top: -16px;
+}
+
 /* What the server refused from the title row's step menu, beside it until the next move lands. */
 .workflow-step-problem {
   max-width: 280px;

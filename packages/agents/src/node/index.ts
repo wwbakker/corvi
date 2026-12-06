@@ -177,3 +177,17 @@ export {
   transcriptsLayer,
   type OpencodeCli,
 } from "./transcripts.ts";
+export {
+  GLOBAL_EXTENSIONS,
+  defaultExtensionDirs,
+  describeExtensionProblem,
+  extensionDirsEnv,
+  extensionLinked,
+  extensionsLinkedInto,
+  globalExtensionOf,
+  inspectGlobalExtension,
+  resolvesWithin,
+  type ExtensionDirs,
+  type ExtensionInspection,
+  type GlobalExtensionName,
+} from "./globalExtensions.ts";

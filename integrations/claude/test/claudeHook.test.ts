@@ -219,7 +219,7 @@ test("a turn blocked on a permission prompt is waiting, and working again once t
   await run.step(1);
   // Blocked on you: nothing is happening, so the pane says so (and a power-off may proceed).
   expect((await publishedAfter(run.published, 2)).at(-1)).toBe(
-    "status waiting --reason input --name claude --message Claude needs your permission to use Bash",
+    "status waiting --reason input --name claude --message Claude needs your permission to use Bash --blocked",
   );
   // Approved: the command starts as Claude's child, with no hook to say so.
   await run.step(2);
@@ -232,7 +232,7 @@ test("a turn blocked on a permission prompt is waiting, and working again once t
   await waitFor("the reporter's clear", async () => (await lines(run.published)).at(-1) === "status clear");
   expect(await lines(run.published)).toEqual([
     "status working --name claude",
-    "status waiting --reason input --name claude --message Claude needs your permission to use Bash",
+    "status waiting --reason input --name claude --message Claude needs your permission to use Bash --blocked",
     "status working --name claude",
     "status clear",
   ]);

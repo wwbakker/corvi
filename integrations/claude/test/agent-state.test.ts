@@ -203,8 +203,9 @@ test("corvi status is called as the protocol names it", () => {
     "Fix the build",
   ]);
   expect(statusArgs({ status: "clear", message: "ignored" })).toEqual(["status", "clear"]);
-  // Why it waits rides with waiting only.
-  expect(statusArgs({ status: "waiting", reason: "input", message: "Allow Bash?" })).toEqual([
+  // Why it waits rides with waiting only; a prompt that is open says so too, and Corvi then types
+  // nothing into it.
+  expect(statusArgs({ status: "waiting", reason: "input", message: "Allow Bash?", blocked: true })).toEqual([
     "status",
     "waiting",
     "--reason",
@@ -213,8 +214,9 @@ test("corvi status is called as the protocol names it", () => {
     "claude",
     "--message",
     "Allow Bash?",
+    "--blocked",
   ]);
-  expect(statusArgs({ status: "working", reason: "done" })).toEqual([
+  expect(statusArgs({ status: "working", reason: "done", blocked: true })).toEqual([
     "status",
     "working",
     "--name",

@@ -34,13 +34,21 @@ const queueLine = (entry: FeedbackEntryDto): string => {
   return `${entry.id}\t${entry.kind}\tworkflow=${entry.pickup?.workflow ?? ""}\trepositories=${repositories}\t${entry.description}${tags}`;
 };
 
-const slotsLine = (status: OrchestratorStatusDto): string =>
-  `${status.active} of ${status.maxActive} working, ${status.freeSlots} free; ${status.queue.length} queued (revision ${status.revision})`;
+const slotsLine = (status: OrchestratorStatusDto): string => {
+  const open = status.maxOpen === undefined ? "" : `, ${status.open} of ${status.maxOpen} open`;
+  return `${status.active} of ${status.maxActive} working${open}, ${status.freeSlots} free; ${status.queue.length} queued (revision ${status.revision})`;
+};
 
 const statusText = (status: OrchestratorStatusDto): string =>
   [
     slotsLine(status),
-    ...status.changes.map((change) => `${change.changeId}\t${change.state}\t${change.title}`),
+    ...status.changes.map((change) => {
+      const state =
+        change.coolingUntil === undefined
+          ? change.state
+          : `${change.state} (cooling down until ${change.coolingUntil})`;
+      return `${change.changeId}\t${state}\t${change.title}`;
+    }),
   ].join("\n");
 
 export const orchestratorQueue = operation({

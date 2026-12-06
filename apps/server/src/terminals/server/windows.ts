@@ -161,7 +161,7 @@ const openPane = async (
     command: [...command],
     cols: size.cols,
     rows: size.rows,
-    env: { ...paneEnv(owner, options.envDir ?? dir), ...options.env },
+    env: paneEnv(owner, options.envDir ?? dir, options.env),
     metadata: {
       change: ownerKey(owner),
       window: windowId,

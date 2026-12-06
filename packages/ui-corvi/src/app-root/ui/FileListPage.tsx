@@ -7,7 +7,7 @@ import { ChangeId } from "@corvi/contracts/changes";
 import { writeField } from "@corvi/markdown/fields";
 import { apiClient, type Change } from "../api.ts";
 import { isFinished } from "../../domain/change.ts";
-import type { LeaveGuard } from "../navigation.ts";
+import { pathOf, type LeaveGuard, type View } from "../navigation.ts";
 import { TemplatePicker } from "../../actions/TemplatePicker.tsx";
 
 /** The fields a row reads; both file DTOs have them. */
@@ -79,11 +79,13 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
   extension = ".md",
   builtins = false,
   toggles = true,
+  tabs,
 }: {
   /** The shell's leave guard slot: filled while this page is mounted (app-root/navigation.ts). */
   onGuard: (guard: LeaveGuard | null) => void;
   api: FilesApi<F, L, R>;
-  view: "actions" | "subagents" | "harnesses" | "workflow-templates" | "workflow-steps";
+  /** The view this page is, as the leave guard puts it back: a tab of a page is part of it. */
+  view: View;
   /** The files' extension, as the page names them: Markdown unless said otherwise. */
   extension?: string;
   pageClass: string;
@@ -101,6 +103,10 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
   /** Whether each row has an on/off switch: the kind's files carry `enabled` in their
    * frontmatter. Workflow templates are YAML graphs and have none. */
   toggles?: boolean;
+  /** The page's tab row, when this list is one tab of a page: under the list's header. The page's
+   * first row stays its header, the window's chrome; an open file is the whole page, as on the
+   * other file pages, and leaving it with Cancel or Save brings the tabs back. */
+  tabs?: ReactNode;
 }): JSX.Element {
   const [listing, setListing] = useState<L | null>(null);
   const [editing, setEditing] = useState<Editing<F> | null>(null);
@@ -176,17 +182,19 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
   }, [editing, draft]);
 
   // The leave guard: unsaved edits are the draft that differs from the file, and the one save
-  // that ends it is this page's own — the same write its Save button makes.
+  // that ends it is this page's own — the same write its Save button makes. The view is a value:
+  // its URL is what changes it.
+  const viewPath = pathOf(view);
   useEffect(() => {
     onGuard({
-      view: { name: view },
+      view,
       dirty: editing !== null && draft !== editing.file.text,
       subject:
         editing === null ? `Unsaved ${subjectNoun}` : `Unsaved changes to ${editing.file.id}${extension}`,
       save,
     });
     return () => onGuard(null);
-  }, [editing, draft, save, onGuard]);
+  }, [editing, draft, save, onGuard, viewPath]);
 
   const remove = (file: F, target: WriteTarget): void => {
     if (!window.confirm(`Delete ${file.id}${extension}? This cannot be undone.`)) return;
@@ -420,6 +428,7 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
           </label>
         )}
       </header>
+      {tabs}
       <p className="hint">{hint}</p>
       {builtins && showBuiltins && (
         <section className="widget builtins">

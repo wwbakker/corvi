@@ -133,7 +133,7 @@ test.skipIf(!usable)(
         expect(after.state).toBe("Cancelled");
         expect(await exists(worktree)).toBe(false);
         // A finished change offers its kept agent sessions.
-        expect(await page.locator(".change-tabs .tab", { hasText: "Transcripts" }).count()).toBe(1);
+        expect(await page.locator('.change-tabs .views .tab[title="Transcripts"]').count()).toBe(1);
 
         // Reopening: the worktree comes back, and so does the shelved file.
         await page.getByRole("button", { name: "Reopen", exact: true }).click();

@@ -364,6 +364,27 @@ export function LeftoversIcon({ title }: { title: string }): JSX.Element {
   );
 }
 
+/** Questions: what the agents of this workspace's changes asked. */
+export function QuestionsIcon({ title }: { title: string }): JSX.Element {
+  return (
+    <svg
+      {...size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      role="img"
+      aria-label={title}
+    >
+      <title>{title}</title>
+      <circle cx="8" cy="8" r="6.25" />
+      <path d="M6.2 6.3a1.9 1.9 0 0 1 3.7.6c0 1.2-1.9 1.6-1.9 2.7" />
+      <path d="M8 11.6v.1" />
+    </svg>
+  );
+}
+
 /** Feedback: issues, improvements and ideas logged for this workspace. */
 export function FeedbackIcon({ title }: { title: string }): JSX.Element {
   return (

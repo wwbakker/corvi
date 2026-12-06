@@ -129,10 +129,12 @@ export type ProxyResult = {
  * answers (up to four minutes, `SUBAGENT_LONG_POLL_SECONDS`), so the read header bound must not apply. The canonical paths are
  * `GET /api/changes/:id/subagents/await` (the fan-in) and
  * `GET /api/changes/:id/subagents/:subagent/next` (one relayed turn, the id URL-encoded by the
- * client). The feedback orchestrator's `GET /api/orchestrator/await` parks the same way. A
+ * client). The feedback orchestrator's `GET /api/orchestrator/await` parks the same way, and so
+ * does a harness extension's `GET /api/changes/:id/inbox/next`. A
  * mutation or command has no bound at all either; these are the named exceptions among reads. */
 const isParkedRead = (rest: string): boolean =>
-  /^api\/changes\/[^/]+\/subagents\/(?:await|[^/]+\/next)$/.test(rest) || rest === "api/orchestrator/await";
+  /^api\/changes\/[^/]+\/(?:subagents\/(?:await|[^/]+\/next)|inbox\/next)$/.test(rest) ||
+  rest === "api/orchestrator/await";
 
 /** What the page reads when a proxied call never reached the remote: the gateway is the page's
  * only door to it, so this sentence is the whole diagnosis. The socket names the remedy, and a

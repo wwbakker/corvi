@@ -21,6 +21,9 @@ export const OrchestratedChangeSchema = Schema.Struct({
   entryId: Schema.String,
   title: Schema.String,
   state: OrchestratedState,
+  /** While a `working` change's agents have all stopped but it still holds its slot (the
+   * `orchestratorCooldownSeconds` setting): when the slot frees, unless one starts again. */
+  coolingUntil: Schema.optional(Schema.String),
 });
 export type OrchestratedChangeDto = typeof OrchestratedChangeSchema.Type;
 
@@ -30,9 +33,17 @@ export const OrchestratorStatusSchema = Schema.Struct({
   workspace: Schema.String,
   /** How many changes may be working at once (the `orchestratorMaxActive` setting). */
   maxActive: Schema.Number,
-  /** How many are: the changes in `working`. */
+  /** How many are: the changes in `working`, cooling down included. */
   active: Schema.Number,
-  /** How many more may be started now; never below zero. */
+  /** How many of its changes may be open at once, working or waiting (the `orchestratorMaxOpen`
+   * setting); absent means no limit. */
+  maxOpen: Schema.optional(Schema.Number),
+  /** How many are: every change in `changes`. */
+  open: Schema.Number,
+  /** How long a change keeps its slot after its agents stop working, in seconds (the
+   * `orchestratorCooldownSeconds` setting). */
+  cooldownSeconds: Schema.Number,
+  /** How many more may be started now, under both caps; never below zero. */
   freeSlots: Schema.Number,
   /** The entries waiting to be picked up, oldest first. */
   queue: Schema.Array(FeedbackEntrySchema),
@@ -81,3 +92,40 @@ export const OrchestratorPaneSchema = Schema.Struct({
   harness: Schema.optional(Schema.String),
 });
 export type OrchestratorPaneDto = typeof OrchestratorPaneSchema.Type;
+
+/** The orchestrator's settings as one workspace has them: what the workspace sets itself (absent:
+ * inherited from the global level), and what is in effect. Edited from the Orchestrator tab; the
+ * same keys are on the settings page (`orchestratorMaxActive`, `orchestratorMaxOpen`,
+ * `orchestratorCooldownSeconds`, `orchestratorHarnessProfile`). */
+export const OrchestratorSettingsValuesSchema = Schema.Struct({
+  maxActive: Schema.optional(Schema.Number),
+  maxOpen: Schema.optional(Schema.Number),
+  cooldownSeconds: Schema.optional(Schema.Number),
+  harnessProfile: Schema.optional(Schema.String),
+});
+export type OrchestratorSettingsValuesDto = typeof OrchestratorSettingsValuesSchema.Type;
+
+export const OrchestratorSettingsSchema = Schema.Struct({
+  workspace: Schema.String,
+  /** What the workspace sets itself. */
+  own: OrchestratorSettingsValuesSchema,
+  /** What is in effect: `maxOpen` absent means no limit, and `harnessProfile` is the key the next
+   * Start runs, the default user harness profile's when nothing names one. */
+  effective: Schema.Struct({
+    maxActive: Schema.Number,
+    maxOpen: Schema.optional(Schema.Number),
+    cooldownSeconds: Schema.Number,
+    harnessProfile: Schema.String,
+  }),
+});
+export type OrchestratorSettingsDto = typeof OrchestratorSettingsSchema.Type;
+
+/** A change to the workspace's own orchestrator settings: a value sets it, `null` takes the
+ * workspace's own value away so the global one applies, and an absent key is left as it is. */
+export const OrchestratorSettingsPatchSchema = Schema.Struct({
+  maxActive: Schema.optional(Schema.NullOr(Schema.Number)),
+  maxOpen: Schema.optional(Schema.NullOr(Schema.Number)),
+  cooldownSeconds: Schema.optional(Schema.NullOr(Schema.Number)),
+  harnessProfile: Schema.optional(Schema.NullOr(Schema.String)),
+});
+export type OrchestratorSettingsPatchDto = typeof OrchestratorSettingsPatchSchema.Type;

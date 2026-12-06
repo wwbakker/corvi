@@ -37,7 +37,7 @@ jobs:
           bun-version: 1.4.5
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.13.1
+          node-version: 26.14.0
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun run lint
@@ -66,7 +66,7 @@ jobs:
           bun-version: 1.4.5
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.13.1
+          node-version: 26.14.0
       - run: bun install --frozen-lockfile
       - id: select
         # Listed to a file first: a failing list must fail the job, not read as "nothing selected".
@@ -110,7 +110,7 @@ jobs:
           bun-version: 1.4.5
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.13.1
+          node-version: 26.14.0
       - run: bun install --frozen-lockfile
       - id: select
         # Listed to a file first: a failing list must fail the job, not read as "nothing selected".
@@ -124,7 +124,7 @@ jobs:
         run: echo "version=$(bun -e 'console.log(require("playwright/package.json").version)')" >> "$GITHUB_OUTPUT"
       - if: steps.select.outputs.files != '0'
         id: playwright-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
@@ -134,10 +134,10 @@ jobs:
         run: bunx playwright install-deps chromium
       - if: steps.select.outputs.files != '0'
         run: bun scripts/test-run.ts e2e-rest $AFFECTED --shard=${{ matrix.shard }}/2
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          # upload-artifact@v4 rejects a duplicate name within a run, so each shard has its own.
+          # upload-artifact rejects a duplicate name within a run, so each shard has its own.
           name: e2e-failure-artifacts-${{ matrix.shard }}
           path: test-artifacts/
           if-no-files-found: ignore
@@ -156,7 +156,7 @@ jobs:
 
   e2e-terminal:
     # The terminal browser end-to-end files (tests/integration/e2e/terminal/) on their own. Same setup,
-    # waits and no retry as `e2e`, and its own artifact name — upload-artifact@v4 rejects a
+    # waits and no retry as `e2e`, and its own artifact name — upload-artifact rejects a
     # duplicate name within a single run. It must be a required status check alongside `e2e` in
     # branch protection, or a terminal-only failure will not block a merge.
     runs-on: ubuntu-latest
@@ -175,7 +175,7 @@ jobs:
           bun-version: 1.4.5
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.13.1
+          node-version: 26.14.0
       - run: bun install --frozen-lockfile
       - id: select
         # Listed to a file first: a failing list must fail the job, not read as "nothing selected".
@@ -189,7 +189,7 @@ jobs:
         run: echo "version=$(bun -e 'console.log(require("playwright/package.json").version)')" >> "$GITHUB_OUTPUT"
       - if: steps.select.outputs.files != '0'
         id: playwright-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
@@ -199,7 +199,7 @@ jobs:
         run: bunx playwright install-deps chromium
       - if: steps.select.outputs.files != '0'
         run: bun scripts/test-run.ts e2e-terminal $AFFECTED
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: e2e-terminal-failure-artifacts

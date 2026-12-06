@@ -1,6 +1,6 @@
 import { type JSX, type RefObject, useCallback, useEffect, useState } from "react";
 import type { CorviClient } from "@corvi/client";
-import { apiClient, type Branches, type Listing, type Selection } from "../../app-root/api.ts";
+import { apiClient, type Branches, type Entry, type Listing, type Selection } from "../../app-root/api.ts";
 import { DirectoryListing } from "./DirectoryListing.tsx";
 import { fetchListing } from "./repoListing.ts";
 
@@ -8,7 +8,10 @@ import { fetchListing } from "./repoListing.ts";
  * can walk anywhere from there. Browsing and selecting are separate actions on every row,
  * because a directory can be both a repository and a parent of others. How a repository is
  * worked on is two questions per selected repository on the right — where its checkout lives,
- * and which branch it uses — plus what that branch starts from and merges into. */
+ * and which branch it uses — plus what that branch starts from and merges into.
+ *
+ * Above the listing sits a strip of the repositories this context's recent changes used, so the
+ * one worked on last week is a click away rather than a walk through the tree. */
 export function RepoBrowser({
   selected,
   onAdd,
@@ -38,6 +41,9 @@ export function RepoBrowser({
   const [showHidden, setShowHidden] = useState(false);
   // Branches per repository, fetched once each: the base selector needs somewhere to choose from.
   const [branches, setBranches] = useState<Record<string, Branches>>({});
+  // The repositories recent changes used. A convenience: when the server cannot say, the strip is
+  // simply absent and browsing works as before.
+  const [recent, setRecent] = useState<readonly Entry[]>([]);
 
   // No argument opens the configured starting directory; an explicit path is an absolute
   // directory to browse, which is how "up" and a click on a name both work.
@@ -52,6 +58,23 @@ export function RepoBrowser({
   // Opens the start directory once and whenever the context changes; the hidden flag is read at
   // that moment, so a later tick refetches the directory on screen rather than resetting here.
   useEffect(() => open(undefined, showHidden), [open]);
+
+  // Each context asks its own server, and one context's recents never stand in for another's:
+  // the strip empties first, stays empty when the answer fails, and a superseded request is
+  // cancelled rather than left to land late.
+  useEffect(() => {
+    const request = new AbortController();
+    setRecent([]);
+    client.repositories
+      .recent(workspace, { signal: request.signal })
+      .then(({ entries }) => {
+        if (!request.signal.aborted) setRecent(entries);
+      })
+      .catch(() => {
+        if (!request.signal.aborted) setRecent([]);
+      });
+    return () => request.abort();
+  }, [workspace, client]);
 
   const show = (next: boolean): void => {
     setShowHidden(next);
@@ -78,6 +101,24 @@ export function RepoBrowser({
       {error && <div className="error-banner">{error}</div>}
       <div className="panes">
         <div className="pane">
+          {recent.length > 0 && (
+            <div className="recent" role="group" aria-label="Recent repositories">
+              <span className="caption">Recent</span>
+              {recent.map(({ path, name }) => (
+                <button
+                  key={path}
+                  type="button"
+                  className="chip"
+                  title={added(path) ? `${path} (added)` : path}
+                  disabled={added(path)}
+                  onClick={() => onAdd(path)}
+                >
+                  {added(path) && <span aria-hidden="true">✓ </span>}
+                  {name}
+                </button>
+              ))}
+            </div>
+          )}
           <DirectoryListing
             listing={listing}
             filterRef={filterRef}

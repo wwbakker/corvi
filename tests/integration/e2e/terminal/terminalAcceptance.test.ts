@@ -414,7 +414,7 @@ test.skipIf(!usable)(
     // than clear the URL and reconnect when the terminal page comes back.
     // (Through its tab: the sidebar's entry now comes back to the terminal, where it was left.)
     const group = page.locator(".sidebar .change-entry", { hasText: id });
-    await page.locator(".change-tabs .tab", { hasText: "Plan" }).click();
+    await page.locator('.change-tabs .views .tab[title="Plan"]').click();
     await page.waitForURL(new RegExp(`/changes/${id}(/plan)?$`), { timeout: budget(20_000) });
     await group.locator(".activity").click();
     await page.waitForURL(`**/changes/${id}/terminals`, { timeout: budget(20_000) });

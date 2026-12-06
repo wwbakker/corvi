@@ -12,6 +12,8 @@ workflow step (see [workflows](changes.md#workflows)), marked when the workflow 
 for you. The workspace switcher sits beside the
 **Workspace** heading, with the pages that belong to that context. A waiting
 agent shows as the change's dot in the list and on its terminal tab, not as an entry of its own.
+Among the pages are **Feedback** and, below it, **Questions**, which counts the questions agents
+asked that you have not answered (see [Questions](#questions)).
 At the bottom sit Settings — a gear — **New feedback** (see [Feedback](#feedback)), the power control (see [Power down when
 done](terminals.md#power-down-when-done)), the terminal host's restart icon, and the update icon:
 yellow when a new version of the app is waiting, grey when there is none, and absent when this run
@@ -29,8 +31,8 @@ title you typed; opening it restores its draft. Only one destination is highligh
 draft being edited, or a page.
 
 Selecting a change opens its **Plan** — the first of its views. **Plan**, **Workflow**,
-**Dashboard** and **Changes** are views of that change; its terminal windows are tabs in the same
-row, and the activity icon in the navigation column opens the one that matters most. Each view has a URL, so deep links,
+**Dashboard** and **Changes** are views of that change, shown in its tab row as icons with their
+names as tooltips; its terminal windows are tabs in the same row, and the activity icon in the navigation column opens the one that matters most. Each view has a URL, so deep links,
 reload, and browser Back work.
 Coming back to a change's overview — from a terminal window, or by opening the change again —
 lands on the view you last had open there, within the running app: restarting opens the plan
@@ -60,7 +62,7 @@ follow where the controls are, not what they are called, so they move with the l
 that is not there takes no key. In the column they share one lane, so the keys read as a single
 rail however far each entry reaches. Press one and it does what the control does. On the pages with
 no keys of their own — the overview, Actions, Subagents, Settings — and for the column's
-**Workflow templates** and **Workflow steps**, which the lane has no keys left for, the column's keys are still the
+**Workflows**, which the lane has no key left for, the column's keys are still the
 way around.
 
 The groups are picked from a key on the group itself: `E` sits at the middle of the **Ideas** list,
@@ -69,15 +71,20 @@ while the keys are showing, and a group with nothing in it takes no key and no b
 item goes straight to it; a longer one is numbered `1`–`9` and `0`, with the arrows to walk it and
 `Enter` to choose. Picking an idea or a change leaves the keys up — it is somewhere to go, so the
 next key is the view or terminal you were on your way to. A terminal or a menu item ends the mode,
-because that is where you type or where the action is. The view's own keys sit above their
-control's trailing corner, in the line over the tabs, where the label under them stays readable.
+because that is where you type or where the action is. The view's own keys, and the
+views' numbers, sit above their control's trailing corner, in the line over the tabs, where they
+cover neither a label nor an icon.
 
-In a change's row (`A` **Plan**, `S` **Workflow**, `D` **Dashboard**, then the extensions' views) the
-first key after the views is **+** — `G` with one extension view — and its dialog opens with the
-keys it answers to showing; the next, over the window tabs, opens **Select terminal**, the change's windows one row each with the icon, the
-name and where it is. A digit `1`–`9` picks a row (`0` the tenth), the arrows walk the list, `Enter`
-opens the row they are on, and `Esc` closes it without moving. With no windows there is nothing to
-pick, so the entry takes no key.
+In a change's row the views are one key: `A` numbers them, so `A` then `1` is **Plan**, `2`
+**Workflow**, `3` **Dashboard** and `4` **Changes**, then any other extension views (and a finished
+change's **Transcripts**) in the row's order. `S` is **+**, and its dialog opens with the keys it
+answers to showing. `D`, over the window tabs, opens **Select terminal**, the change's windows one
+row each with the icon, the name and where it is. A digit `1`–`9` picks a row (`0` the tenth), the
+arrows walk the list, `Enter` opens the row they are on, and `Esc` closes it without moving.
+
+The title row's menus come after the row: `F` the workflow's current step, `G` the state, `H`
+**Actions**. A key whose control is not there — no windows to pick from, no workflow — does nothing,
+and the others keep their letters.
 
 `Escape` puts a layer away at a time — a number selection, then an open menu, then the keycaps
 themselves — and `Ctrl+Space` leaves the mode outright. `[` and `]` are Back and Forward while the
@@ -193,8 +200,8 @@ Every change page begins with a **title row**: the change's name, id and branch 
 its state selector and **Actions** menu on the right — a finished change shows how it ended and,
 when cancelled, **Reopen** instead of that menu. Renaming is the menu's **Rename change**
 entry, which opens a field in place of the name. Under the title row is the change's one **tab
-row**: **Plan**, **Dashboard**, **Changes** and any other tab an extension contributes, a
-separator, then **+** for a new window and the change's terminal windows with their status marks.
+row**: **Plan**, **Workflow**, **Dashboard**, **Changes** and any other tab an extension
+contributes, each an icon whose name is its tooltip, a separator, then **+** for a new window and the change's terminal windows with their status marks.
 A window you open takes the leading place in that group; background work — an action run, a
 subagent — appears at its end.
 In the desktop app the title row is the window's title bar — the part you drag the window by — and
@@ -279,9 +286,12 @@ changes** applies it. Marked entries carry a `pickup` tag in the list. **Convert
 marked entry is you taking it yourself: the mark goes, and the change is not the orchestrator's. Once
 the orchestrator has turned an entry into a change, its mark is fixed.
 
-The page's second tab, **Orchestrator**, is the agent that picks them up. **Start** runs the
-workspace's default harness profile in a pane of its own, which belongs to the workspace rather than
-to a change; **Stop** ends it, and the changes it started keep running. The orchestrator reads the
+The page's second tab, **Orchestrator**, is the agent that picks them up. **Start** runs its harness
+profile (the tab's **Harness profile**, the workspace's default user profile unless one is chosen) in
+a pane of its own, which belongs to the workspace rather than to a change. Start does not send the
+agent anything: once its harness is ready, **Submit prompt** types the orchestrator's instructions
+into the pane and sends them (press it again after clearing the session). **Stop** ends it, and the
+changes it started keep running. The orchestrator reads the
 queue of marked entries, oldest first, and for each one it starts: the entry becomes a change (as
 **Convert to change** makes it), the change gets the entry's workflow, and an agent is started in it
 on the "Follow the workflow" action's prompt, with the change's own harness profile. The
@@ -289,11 +299,16 @@ orchestrator decides the order, holds back entries that would edit the same code
 refactor alone.
 
 At most `orchestratorMaxActive` of those changes (3 unless set, see
-[configuration](configuration.md#workflow-templates-and-workflow-steps)) have an agent working at once;
-the server refuses a start beyond that. A change whose agent waits — for an answer, a permission,
-at a workflow halt, or with its work finished — holds no slot, so the next entry can start. The tab
-shows the count (`1 of 3 working · 2 queued`) and the changes the orchestrator started with their
-state; selecting one opens it. The orchestrator does not reach into a running change: a change that
+[configuration](configuration.md#workflow-templates-and-workflow-steps)) have an agent working at once,
+and, when `orchestratorMaxOpen` is set, at most that many are open, working or waiting; the server
+refuses a start beyond either. A change whose agent waits — for an answer, a permission, at a
+workflow halt, or with its work finished — holds no working slot, so the next entry can start, but
+only after a cooldown (`orchestratorCooldownSeconds`, 60 unless set): an answer you type straight
+away finds the slot still the change's own. The tab shows the count (`1 of 3 working · 4 of 5 open ·
+2 queued`, the open part only when capped) and the changes the orchestrator started with their
+state (`cooling down` while a slot is held only by the cooldown); selecting one opens it. The row
+above lets you change the caps, the cooldown and the harness profile for this workspace; an empty
+field inherits the global setting. The orchestrator does not reach into a running change: a change that
 waits is yours to answer. Its own agent is not counted by
 [Power down when done](terminals.md#power-down-when-done); the agents it started are.
 
@@ -304,6 +319,35 @@ workspace's `feedback`, and `change` to list and show. They are on the command l
 Entries are stored on the machine that hosts the workspace, one JSON file per entry with its images
 in a sibling directory: `~/.local/share/corvi/workspaces/<workspace-id>/feedback/<id>.json` (and
 `<id>/`). A remote workspace's feedback lives on, and is served by, that remote server.
+
+## Questions
+
+Below Feedback sits **Questions** (`/questions`), a built-in page for every workspace, with the
+number of questions still waiting for you beside its name. It is where an agent's questions go
+when its change's workflow says so (**Questions: In Corvi** on the workflow, `questions: corvi` in
+its file; see [workflows](changes.md#questions)): the agent posts them, each with a few options
+and the one it recommends, and keeps working on its recommendations instead of stopping in its
+terminal.
+
+The page lists the workspace's active changes, those with something to answer first. Under each
+are its questions: the options with the agent's recommendation selected, and a field for an answer
+in your own words. Nothing is sent while you choose. **Send answers** sends the change's answers
+together: an open question you did not touch confirms its recommendation, and an answered one is
+sent again only if you moved its selection. Confirming a recommendation tells the agent nothing,
+since it changes nothing for it. An answer that differs is put in the agent's inbox: its next
+Corvi tool call ends with a line saying so, and an agent that has stopped and sits at its prompt is
+given that line as a new turn, so it picks the answer up and redoes what it changes. Corvi types
+the line into a Claude Code or agy window; pi and opencode take it from Corvi's extension, which
+waits for it (`corvi inbox next`). You can answer again later; the agent is told again if the answer moved. A question
+the agent took back reads **withdrawn** and cannot be answered.
+
+A change whose agent cannot ask through Corvi is listed too, with the reason: its workflow does
+not say `questions: corvi`, or it has no workflow. Such an agent asks in its own terminal, as
+before. The change's **Dashboard** carries the same list for that change in a **Questions** card,
+answerable in place, shown once its agent has asked something.
+
+Nothing waits for your answers. To hold a change back until you have looked, use the workflow: a
+halt before a step, or a user step ([workflows](changes.md#workflows)).
 
 ## Desktop and browser
 

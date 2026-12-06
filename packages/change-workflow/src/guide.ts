@@ -78,6 +78,12 @@ export const renderWorkflowOverview = (workflow: ChangeWorkflow, fill: Fill): st
     "finish it with `workflow done` (naming the outcome when it has several ways out, with an",
     "optional note). When a step is halted, stop and wait for the user; when they say continue,",
     "call `workflow proceed`. A user step is the user's to finish: stop and wait.",
+    ...(workflow.questions === "corvi"
+      ? [
+          "Ask the user through Corvi's inbox (`inbox ask`, or `corvi inbox ask` in a shell), never in",
+          "the terminal: nobody is watching it. Give each question your recommendation and continue on it.",
+        ]
+      : []),
   );
   return lines.join("\n");
 };

@@ -27,6 +27,8 @@ const globalConfig: Config = {
   defaultWorkflow: "",
   harnessProfileDefaults: { user: "global:review", subagents: "global:worker" },
   orchestratorMaxActive: 3,
+  orchestratorCooldownSeconds: 60,
+  orchestratorHarnessProfile: "",
   worktreeCopy: [".global"],
   extensions: ["jira"],
   extensionSettings: { jira: { project: "GLOBAL" } },
@@ -56,6 +58,10 @@ const leafCases: {
   { key: "contextMenu", global: true, own: false },
   { key: "planTemplate", global: "global template", own: "ws template" },
   { key: "worktreeCopy", global: [".global"], own: [".ws"] },
+  { key: "orchestratorMaxActive", global: 3, own: 1 },
+  // Zero is a value, not silence: a workspace that turns the cooldown off beats the global 60.
+  { key: "orchestratorCooldownSeconds", global: 60, own: 0 },
+  { key: "orchestratorHarnessProfile", global: "", own: "global:opus" },
 ];
 
 for (const { key, global, own } of leafCases) {
@@ -69,12 +75,12 @@ for (const { key, global, own } of leafCases) {
     try {
       // The workspace overrides it…
       const overridden = settingsFor(globalConfig, workspaceOf({ [key]: own }), ENV_OVERRIDES);
-      expect(overridden[key]).toEqual(own);
+      expect<unknown>(overridden[key]).toEqual(own);
       // …and a workspace that says nothing gets the global level's answer.
       const inherited = settingsFor(globalConfig, workspaceOf({}), ENV_OVERRIDES);
-      expect(inherited[key]).toEqual(global);
+      expect<unknown>(inherited[key]).toEqual(global);
       // The global scope is the same shape without a workspace in the way.
-      expect(settingsFor(globalConfig, undefined, ENV_OVERRIDES)[key]).toEqual(global);
+      expect<unknown>(settingsFor(globalConfig, undefined, ENV_OVERRIDES)[key]).toEqual(global);
     } finally {
       if (variable && before !== undefined) process.env[variable] = before;
     }
@@ -157,4 +163,31 @@ test("the extensions list resolves down the same chain: the workspace's, the glo
     true,
   );
   expect(extensionsFor(globalConfig, workspaceOf({}))).toEqual(["jira"]);
+});
+
+test("orchestratorMaxOpen is no limit unless a level sets one, and the workspace's cap wins", () => {
+  expect(settingsFor(globalConfig, workspaceOf({}), ENV_OVERRIDES)).not.toHaveProperty("orchestratorMaxOpen");
+  const capped = { ...globalConfig, orchestratorMaxOpen: 5 };
+  expect(settingsFor(capped, workspaceOf({}), ENV_OVERRIDES).orchestratorMaxOpen).toBe(5);
+  expect(
+    settingsFor(capped, workspaceOf({ orchestratorMaxOpen: 2 }), ENV_OVERRIDES).orchestratorMaxOpen,
+  ).toBe(2);
+  // A cleared value (null) is silence: the global cap applies.
+  expect(
+    settingsFor(capped, workspaceOf({ orchestratorMaxOpen: null }), ENV_OVERRIDES).orchestratorMaxOpen,
+  ).toBe(5);
+});
+
+test("an empty or blank orchestrator harness profile is silence, and the global one applies", () => {
+  const named = { ...globalConfig, orchestratorHarnessProfile: "global:everyday" };
+  for (const blank of ["", "   "]) {
+    expect(
+      settingsFor(named, workspaceOf({ orchestratorHarnessProfile: blank }), ENV_OVERRIDES)
+        .orchestratorHarnessProfile,
+    ).toBe("global:everyday");
+  }
+  expect(
+    settingsFor(named, workspaceOf({ orchestratorHarnessProfile: " global:opus " }), ENV_OVERRIDES)
+      .orchestratorHarnessProfile,
+  ).toBe("global:opus");
 });

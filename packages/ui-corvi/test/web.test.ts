@@ -5,6 +5,7 @@ import { aborted } from "../src/app-root/api.ts";
 import { stateClass } from "../src/app-root/stateClass.ts";
 import { changeNav, resolveChangePage } from "../src/change-page/client/changeTabs.ts";
 import { moment } from "../src/app-root/moment.ts";
+import { pathOf, viewOf } from "../src/app-root/navigation.ts";
 import { getPref, setPref } from "../src/app-root/prefs.ts";
 import {
   ALL,
@@ -243,4 +244,17 @@ test("a finished change's nav ends with its transcripts, and only a finished cha
   expect(resolveChangePage("transcripts", [])).toEqual({ kind: "plan" });
   // And an extension cannot claim the core's id.
   expect(changeNav([{ id: "transcripts", title: "Theirs", extension: "x" }])).toHaveLength(3);
+});
+
+test("the Workflows page's tab is in its URL, and the two pages it replaced open their tab", () => {
+  expect(viewOf("/workflows/templates")).toEqual({ name: "workflows", tab: "templates" });
+  expect(viewOf("/workflows/steps")).toEqual({ name: "workflows", tab: "steps" });
+  expect(viewOf("/workflows/steps/")).toEqual({ name: "workflows", tab: "steps" });
+  // No tab, or one it does not have, is the templates.
+  expect(viewOf("/workflows")).toEqual({ name: "workflows", tab: "templates" });
+  expect(viewOf("/workflows/other")).toEqual({ name: "workflows", tab: "templates" });
+  expect(viewOf("/workflow-templates")).toEqual({ name: "workflows", tab: "templates" });
+  expect(viewOf("/workflow-steps")).toEqual({ name: "workflows", tab: "steps" });
+  expect(pathOf({ name: "workflows", tab: "templates" })).toBe("/workflows/templates");
+  expect(pathOf({ name: "workflows", tab: "steps" })).toBe("/workflows/steps");
 });

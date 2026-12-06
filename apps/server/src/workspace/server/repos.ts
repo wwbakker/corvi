@@ -1,5 +1,5 @@
 import { readdir, stat } from "node:fs/promises";
-import { isAbsolute, join, normalize } from "node:path";
+import { basename, isAbsolute, join, normalize } from "node:path";
 import { Effect } from "effect";
 import { expandTilde } from "./config.ts";
 import { runtimeConfig } from "../../capabilities/runtime.ts";
@@ -7,6 +7,8 @@ import type { DirectoryEntryDto as Entry } from "@corvi/contracts/api";
 import { remoteDefaultBranch } from "../../change/checkouts.ts";
 import { BadRequestError } from "@corvi/contracts/errors";
 import { fs, shSoft } from "../../capabilities/effect/support.ts";
+import type { WorkspaceDto as Workspace } from "@corvi/contracts/config";
+import { workspaceOf } from "./workspaces.ts";
 
 /** An absolute directory as the browser and the settings page speak it: `~` expanded and
  * normalized. There is no root to stay inside — the browser is unbounded — so the only rule left
@@ -17,6 +19,16 @@ export function resolveDirectory(path: string): string {
   if (!isAbsolute(full)) throw new BadRequestError({ message: `not an absolute path: ${path}` });
   return full;
 }
+
+/** Whether `path` is a git checkout. A clone has .git as a directory, a worktree as a file: stat
+ * covers both. */
+const isRepository = (path: string): Effect.Effect<boolean> =>
+  fs(() =>
+    stat(join(path, ".git")).then(
+      () => true,
+      () => false,
+    ),
+  );
 
 /** Directories directly under `dir`. `undefined` means "wherever the browser should open", which
  * is the configured repositories directory. Dot-directories are withheld unless `hidden` asks
@@ -45,13 +57,7 @@ export const browse = (
             ),
           );
           if (!directory) return undefined;
-          // A clone has .git as a directory, a worktree as a file: stat covers both.
-          const isRepo = yield* fs(() =>
-            stat(join(path, ".git")).then(
-              () => true,
-              () => false,
-            ),
-          );
+          const isRepo = yield* isRepository(path);
           return { path, name: e.name, isRepo } satisfies Entry;
         }),
       // Unbounded concurrency is deliberate: these per-entry stats are independent.
@@ -85,4 +91,34 @@ export const remoteBranches = (repo: string): Effect.Effect<{ branches: string[]
     // The default first: it is what nearly every change starts from.
     const branches = fallback ? [fallback, ...found.filter((b) => b !== fallback)] : found;
     return { branches, default: fallback };
+  });
+
+/** How many recent repositories the browser offers: enough for the handful a person keeps coming
+ * back to, few enough to stay one glance above the listing. */
+const RECENT_REPOSITORIES_LIMIT = 8;
+
+/** The repositories this workspace's changes used, newest change first, each once. A change
+ * without a workspace belongs to the default one, the way every other read places it. A path that
+ * is no longer a git checkout is skipped rather than offered: it could not be added. */
+export const recentRepositories = (
+  changes: readonly {
+    readonly workspace?: string;
+    readonly createdAt: string;
+    readonly checkouts?: readonly { readonly path: string }[];
+  }[],
+  workspace: Workspace,
+): Effect.Effect<{ readonly entries: readonly Entry[] }> =>
+  Effect.gen(function* () {
+    const newestFirst = changes
+      .filter((change) => workspaceOf(change).id === workspace.id)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const paths = [
+      ...new Set(newestFirst.flatMap((change) => (change.checkouts ?? []).map(({ path }) => path))),
+    ];
+    const entries: Entry[] = [];
+    for (const path of paths) {
+      if (entries.length === RECENT_REPOSITORIES_LIMIT) break;
+      if (yield* isRepository(path)) entries.push({ path, name: basename(path), isRepo: true });
+    }
+    return { entries };
   });

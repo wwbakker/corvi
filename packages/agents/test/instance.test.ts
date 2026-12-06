@@ -389,8 +389,78 @@ test("replyOverdueOf names a turn in flight whose pane has been waiting since af
   expect(replyOverdueOf(inFlight, { ...waiting, agentStatus: "working" }, now)).toBeUndefined();
   expect(replyOverdueOf(inFlight, { ...waiting, attached: false }, now)).toBeUndefined();
   expect(replyOverdueOf(inFlight, { attached: true, agentStatus: "waiting" }, now)).toBeUndefined();
-  // A `waiting` from before the turn was sent is the previous turn's: the new one has just begun.
+  // A `waiting` from before the turn was sent is the previous turn's: it says nothing about this
+  // one, which has been silent since it was sent once the silent grace is up.
+  const before = { ...waiting, agentStatusAt: "2026-12-05T14:00:00Z" };
+  expect(replyOverdueOf(inFlight, before, now, 60_000, 60 * 60_000)).toBeUndefined();
+  expect(replyOverdueOf(inFlight, before, now)).toEqual({ turn: 3, silentSince: "2026-12-05T14:20:00.000Z" });
+});
+
+test("replyOverdueOf names a turn silent when its pane has reported nothing since it was sent", () => {
+  const sent = { number: 1, role: "orchestrator" as const, body: "Review it", at: "2026-12-06T10:00:00Z" };
+  const inFlight = { inFlight: 1, messages: [sent] };
+  const attached = { attached: true };
+  // agy without Corvi's plugin: no status ever, past the silent grace.
+  expect(replyOverdueOf(inFlight, attached, Date.parse("2026-12-06T10:05:00Z"))).toEqual({
+    turn: 1,
+    silentSince: "2026-12-06T10:00:00.000Z",
+  });
+  // Queued while the subagent was closed and handed over when its window opened: the silence
+  // counts from the opening, not from when the message was queued.
+  const reopened = {
+    ...inFlight,
+    log: [
+      { kind: "opened", at: "2026-12-06T10:30:00Z" },
+      { kind: "turn_started", at: "2026-12-06T10:30:01Z", note: "message 1" },
+    ],
+  };
+  expect(replyOverdueOf(reopened, attached, Date.parse("2026-12-06T10:31:00Z"))).toBeUndefined();
+  expect(replyOverdueOf(reopened, attached, Date.parse("2026-12-06T10:33:00Z"))).toEqual({
+    turn: 1,
+    silentSince: "2026-12-06T10:30:01.000Z",
+  });
+  // Another message's turn start says nothing about this one.
+  const otherTurn = {
+    ...inFlight,
+    log: [{ kind: "turn_started", at: "2026-12-06T10:30:00Z", note: "message 7" }],
+  };
+  expect(replyOverdueOf(otherTurn, attached, Date.parse("2026-12-06T10:31:00Z"))).toEqual({
+    turn: 1,
+    silentSince: "2026-12-06T10:00:00.000Z",
+  });
+  // Inside the grace, detached, or settled: not silent.
+  expect(replyOverdueOf(inFlight, attached, Date.parse("2026-12-06T10:01:00Z"))).toBeUndefined();
+  expect(replyOverdueOf(inFlight, { attached: false }, Date.parse("2026-12-06T10:05:00Z"))).toBeUndefined();
+  expect(replyOverdueOf({ messages: [sent] }, attached, Date.parse("2026-12-06T10:05:00Z"))).toBeUndefined();
+  // A reporter that said `working` after the turn was sent is listening: not silent, not overdue.
   expect(
-    replyOverdueOf(inFlight, { ...waiting, agentStatusAt: "2026-12-05T14:00:00Z" }, now),
+    replyOverdueOf(
+      inFlight,
+      { attached: true, agentStatus: "working", agentStatusAt: "2026-12-06T10:00:02Z" },
+      Date.parse("2026-12-06T10:30:00Z"),
+    ),
   ).toBeUndefined();
+});
+
+test("replyOverdueOf reads a status from before the turn was handed over as the previous turn's", () => {
+  // Turn 2 was queued at 10:01 behind turn 1; turn 1 settled (`waiting`) at 10:05:00 and turn 2 was
+  // handed over a second later. That `waiting` says nothing about turn 2.
+  const queued = { number: 2, role: "orchestrator" as const, body: "Next", at: "2026-12-06T10:01:00Z" };
+  const record = {
+    inFlight: 2,
+    messages: [queued],
+    log: [{ kind: "turn_started", at: "2026-12-06T10:05:01Z", note: "message 2" }],
+  };
+  const settledBefore = {
+    attached: true,
+    agentStatus: "waiting" as const,
+    agentStatusAt: "2026-12-06T10:05:00Z",
+  };
+  // Never `waiting` overdue on the previous turn's status, however long ago.
+  expect(replyOverdueOf(record, settledBefore, Date.parse("2026-12-06T10:06:30Z"))).toBeUndefined();
+  // Silent once the silent grace has passed since the turn was handed over.
+  expect(replyOverdueOf(record, settledBefore, Date.parse("2026-12-06T10:08:00Z"))).toEqual({
+    turn: 2,
+    silentSince: "2026-12-06T10:05:01.000Z",
+  });
 });

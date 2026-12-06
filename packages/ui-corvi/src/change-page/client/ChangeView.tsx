@@ -201,9 +201,9 @@ export function ChangeView({
   const active = resolveChangePage(page, tabs ?? [], { finished });
   const activeId = active.kind === "tab" ? active.tab.id : active.kind;
 
-  // The row's controls, in the order the leader reads them: the views, then the terminals and
-  // their "+", then the title row's two menus — which sit above the row but come last, so the
-  // views keep the keys nearest the row's start (app-root/keyboard/leader.tsx).
+  // The row's controls, in the order the leader reads them: the views (one key, then a number),
+  // then the terminals' "+" and their list, then the title row's three menus — which sit above the
+  // row but come last, so the row keeps the keys nearest its start (app-root/keyboard/leader.tsx).
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
   const tabRowRef = useRef<HTMLDivElement>(null);
   const newWindowRef = useRef<HTMLButtonElement>(null);
@@ -214,6 +214,7 @@ export function ChangeView({
     setNewTerminal(opener);
   };
   const hasWindows = windows.length > 0;
+  const workflowRef = useRef<HTMLButtonElement>(null);
   const statusRef = useRef<HTMLButtonElement>(null);
   const actionsRef = useRef<HTMLButtonElement>(null);
   /** The element the window list's key sits on: the row's last window, because the strip around it
@@ -227,17 +228,21 @@ export function ChangeView({
     return tabs === null || tabs === undefined || tabs.length === 0 ? null : (tabs[tabs.length - 1] ?? null);
   };
   // The view row's keys, in the order the controls are drawn: the views, "+", the window list, then
-  // the title row's two menus (which sit above the row but come last). The wizard registers the
+  // the title row's three menus (which sit above the row but come last). The wizard registers the
   // same letters under its own id: the two surfaces never mount together, so one row serves both
   // and a key means the same position in each. Each cap sits above its control's trailing corner:
-  // the tabs are 2px apart, so a cap to the right of one would land on the next, and the label
-  // under an inside cap reads as part of the key.
+  // the tabs are 2px apart, so a cap to the right of one would land on the next, and a cap inside
+  // an icon-only tab would cover the icon.
   useLeaderGroup("view", "asdfghjkl", () => [
-    ...nav.map((tab) => ({
-      kind: "target" as const,
-      element: tabRefs.current.get(tab.id) ?? null,
-      align: "above" as const,
-    })),
+    // The views are one key: it numbers them, so the row spends a single letter however many
+    // extensions add a view, and a view's number is its place in the row. Their box is the tabs'
+    // own union: the nav around them is `display: contents` and has none.
+    {
+      kind: "selector",
+      align: "above",
+      items: () =>
+        nav.map((tab) => ({ element: tabRefs.current.get(tab.id) ?? null, align: "above" as const })),
+    },
     // "+" opens the new-terminal dialog with its key hints showing: the leader is what advertised
     // the keys, so the dialog keeps the promise.
     {
@@ -249,6 +254,7 @@ export function ChangeView({
     // The window list is one control to pick from, not a group of numbered tabs: its key opens the
     // dialog, which lists the windows with their places, one row each.
     { kind: "target", element: windowListTarget(), align: "above", run: () => setSelectTerminalOpen(true) },
+    { kind: "target", element: workflowRef.current, keep: true },
     { kind: "target", element: statusRef.current, keep: true },
     { kind: "target", element: actionsRef.current, keep: true },
   ]);
@@ -272,7 +278,8 @@ export function ChangeView({
 
   /** The change's views, and its terminal windows beside them, in one row under the title: a view
    * and a window are both one click away, and the separator is what says they are different kinds
-   * of thing. The key reference belongs to the terminal alone. */
+   * of thing. A view is its icon alone — the row's width is the windows' — and its name is the
+   * tooltip and the button's accessible name. The key reference belongs to the terminal alone. */
   const changeTabs = (
     <div className="change-tabs" ref={tabRowRef}>
       <nav className="tabs views">
@@ -284,6 +291,8 @@ export function ChangeView({
               else tabRefs.current.set(tab.id, element);
             }}
             className={activeId === tab.id ? "tab current" : "tab"}
+            title={tab.title}
+            aria-label={tab.title}
             onClick={() => onOpenPage(tab.id)}
           >
             <span className="ic" aria-hidden="true">
@@ -299,7 +308,6 @@ export function ChangeView({
                 <PageIcon title={tab.title} />
               )}
             </span>
-            {tab.title}
           </button>
         ))}
       </nav>
@@ -344,6 +352,7 @@ export function ChangeView({
               onOpen={() => onOpenPage("workflow")}
               follow={terminalActions.named("workflow")}
               onMenuOpen={terminalActions.refresh}
+              triggerRef={workflowRef}
             />
           }
           statusRef={statusRef}

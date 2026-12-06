@@ -37,6 +37,7 @@ import { asCorviError } from "../../capabilities/effect/http.ts";
 import { errorDetail } from "../../capabilities/effect/support.ts";
 import { messageOf } from "@corvi/shell/cli";
 import { lifecycleLayer } from "../lifecycle-layer.ts";
+import { preserveChangeExtensionLinks } from "./extensions.ts";
 
 // The page reads the same completion types; they live in the domain so both halves agree.
 export type { Completion, CompletionReason, CompletionRefusal };
@@ -299,6 +300,10 @@ const runCompletion = (
         },
       };
 
+    // Before anything is removed: a global agent extension linked into this change's worktree
+    // would dangle once it goes.
+    const extensionNotes = yield* preserveChangeExtensionLinks(change);
+
     const overridden =
       assessment._tag === "AcknowledgementRequired"
         ? assessment.reasons.filter((reason) => reason.kind === "forceable").map((reason) => reason.text)
@@ -355,6 +360,7 @@ const runCompletion = (
       const notes = [
         ...(overridden.length > 0 ? [`completed with overrides: ${overridden.join("; ")}`] : []),
         ...outcome.notes,
+        ...extensionNotes,
       ];
       return { _tag: "Done" as const, change: updated, notes };
     }

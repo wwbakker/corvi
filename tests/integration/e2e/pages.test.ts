@@ -1462,7 +1462,7 @@ test.skipIf(!usable)(
         await page.locator(".sidebar .entry.change", { hasText: `${other}-x` }).click();
         await page.waitForFunction((want) => location.pathname === `/changes/${want}`, other);
         // A change opens on its plan now; its notes are on the dashboard beside it.
-        await page.locator(".change-tabs .tab", { hasText: "Dashboard" }).click();
+        await page.locator('.change-tabs .views .tab[title="Dashboard"]').click();
         await page.waitForURL(`**/changes/${other}/dashboard`);
         expect(await notesAre(opened)).toBe(opened);
 
@@ -1516,7 +1516,7 @@ test.skipIf(!usable)(
         await page.locator(".sidebar .entry.change", { hasText: `${other}-x` }).click();
         await page.waitForFunction((want) => location.pathname === `/changes/${want}`, other);
         // A change opens on its plan now; its notes are on the dashboard beside it.
-        await page.locator(".change-tabs .tab", { hasText: "Dashboard" }).click();
+        await page.locator('.change-tabs .views .tab[title="Dashboard"]').click();
         await page.waitForURL(`**/changes/${other}/dashboard`);
 
         // The change you opened answered first, and stays: the late answer is for a page that is gone.
@@ -1576,12 +1576,11 @@ test.skipIf(!usable)(
         // The one tab row: the change's views, a separator, then its terminal windows.
         const tabsRow = page.locator(".change-tabs");
         await tabsRow.locator(".tabs .tab").first().waitFor();
-        expect((await tabsRow.locator(".tabs .tab").allInnerTexts()).map((s) => s.trim())).toEqual([
-          "Plan",
-          "Workflow",
-          "Dashboard",
-          "Changes",
-        ]);
+        expect(
+          await tabsRow
+            .locator(".views .tab")
+            .evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("title"))),
+        ).toEqual(["Plan", "Workflow", "Dashboard", "Changes"]);
         expect(await tabsRow.locator(".tab-separator").count()).toBe(1);
         expect(await tabsRow.locator(".window-tabs").count()).toBe(1);
         const parts = await tabsRow.evaluate((el) => [...el.children].map((child) => child.className));
@@ -2026,6 +2025,37 @@ test.skipIf(!usable)(
   60_000,
 );
 
+/** Where the column's line starts, in pixels from the top of the window: its custom property, resolved
+ * by laying out a probe as tall as it. */
+const columnEdgeTop = (page: Page): Promise<number> =>
+  page.locator(".sidebar").evaluate((el) => {
+    const probe = document.createElement("div");
+    probe.style.cssText = "position: absolute; width: 0; height: var(--column-edge-top)";
+    el.append(probe);
+    const height = Math.round(probe.getBoundingClientRect().height);
+    probe.remove();
+    return height;
+  });
+
+test.skipIf(!usable)(
+  "away from a change, the column's line starts under the title row",
+  async () => {
+    // Only a change's bar has the tab row under its title row; every other page's bar is the title
+    // row alone, and the line meets that row's own line.
+    await withPage(
+      browser,
+      async (page) => {
+        await page.goto(url, { waitUntil: "domcontentloaded" });
+        await page.waitForSelector(".sidebar");
+        expect(await page.locator(".change-chrome").count()).toBe(0);
+        expect(await columnEdgeTop(page)).toBe(TITLE_BAR_HEIGHT);
+      },
+      VIEWPORT,
+    );
+  },
+  30_000,
+);
+
 test.skipIf(!usable)(
   "the dashboard fills the window even when the tab row wraps",
   async () => {
@@ -2033,13 +2063,13 @@ test.skipIf(!usable)(
     // room is less than a one-row constant assumes. The fill is the flex chain's, so the chrome
     // costs the cards exactly its own height and the page stays inside the window.
     const fill = "PROJ-PAGES-FILL";
-    await terminalWindows(fill, 4, "A long window title number");
+    await terminalWindows(fill, 6, "A long window title number");
     await withPage(
       browser,
       async (page) => {
         await page.goto(`${url}/changes/${fill}/dashboard`, { waitUntil: "domcontentloaded" });
         await page.waitForSelector(".widget");
-        await page.waitForFunction(() => document.querySelectorAll(".window-tab").length >= 5);
+        await page.waitForFunction(() => document.querySelectorAll(".window-tab").length >= 7);
 
         // Wrapped: this is the case a one-row constant would have got wrong.
         const tops = await page
@@ -2257,15 +2287,19 @@ test.skipIf(!usable)(
           workspaceRow.x + workspaceRow.width + 1,
         );
 
-        // The column's line runs the whole edge, the brand row included: the column and the page
-        // beside it are two surfaces, and the line is what says where one ends. It is drawn (a
-        // pseudo-element) rather than a border, because the resize handle shares that edge.
+        // The column's line runs the edge under the change's bar: the bar — the title row and the
+        // tab row — runs across the window, so the line leaves it alone and starts where the bar's
+        // own line is. It is a layer of the column's background, not a border (the resize handle
+        // shares that edge) and not a positioned pseudo-element (the column scrolls under it).
         const column = page.locator(".sidebar");
         expect(await column.evaluate((el) => getComputedStyle(el).borderRightWidth)).toBe("0px");
-        expect(await column.evaluate((el) => getComputedStyle(el, "::after").top)).toBe("0px");
-        expect(await column.evaluate((el) => getComputedStyle(el, "::after").backgroundColor)).not.toBe(
-          "rgba(0, 0, 0, 0)",
+        expect(await column.evaluate((el) => getComputedStyle(el).backgroundImage)).toContain(
+          "linear-gradient",
         );
+        const chromeBottom = await page
+          .locator(".change-chrome")
+          .evaluate((el) => Math.round(el.getBoundingClientRect().bottom));
+        expect(await columnEdgeTop(page)).toBe(chromeBottom);
 
         // The switcher's list opens below its row and inside the window rather than past its edge.
         await switcher.click();
@@ -2621,25 +2655,26 @@ test.skipIf(!usable)(
         await waitFor(
           "the change's view tabs",
           async () =>
-            (await page.locator(".change-tabs .tabs .tab").allInnerTexts())
-              .map((text) => text.trim())
-              .join("|") === "Plan|Workflow|Dashboard|Changes",
+            (
+              await page
+                .locator(".change-tabs .views .tab")
+                .evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("title")))
+            ).join("|") === "Plan|Workflow|Dashboard|Changes",
           budget(15_000),
         );
 
         // Plan first, then the workflow and the dashboard, then the extensions' tabs in load order.
-        expect((await page.locator(".change-tabs .tabs .tab").allInnerTexts()).map((s) => s.trim())).toEqual([
-          "Plan",
-          "Workflow",
-          "Dashboard",
-          "Changes",
-        ]);
-        expect((await page.locator(".change-tabs .tabs .tab.current").innerText()).trim()).toBe("Plan");
+        expect(
+          await page
+            .locator(".change-tabs .views .tab")
+            .evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("title"))),
+        ).toEqual(["Plan", "Workflow", "Dashboard", "Changes"]);
+        expect(await page.locator(".change-tabs .views .tab.current").getAttribute("title")).toBe("Plan");
 
-        const review = page.locator(".change-tabs .tabs .tab", { hasText: "Changes" });
+        const review = page.locator('.change-tabs .views .tab[title="Changes"]');
         await review.click();
         await page.waitForURL(`**/changes/${id}/review`);
-        expect((await page.locator(".change-tabs .tabs .tab.current").innerText()).trim()).toBe("Changes");
+        expect(await page.locator(".change-tabs .views .tab.current").getAttribute("title")).toBe("Changes");
         // A view showing means no window tab is current: there is one answer to "where am I".
         expect(await page.locator(".change-tabs .window-tab.current").count()).toBe(0);
 
@@ -2673,9 +2708,9 @@ test.skipIf(!usable)(
       await page.waitForSelector(".change-card");
       await page.locator(".change-card", { hasText: `${other}-x` }).click();
       await page.waitForURL(`**/changes/${other}`);
-      expect((await page.locator(".change-tabs .tab.current").innerText()).trim()).toBe("Plan");
+      expect(await page.locator(".change-tabs .views .tab.current").getAttribute("title")).toBe("Plan");
 
-      await page.locator(".change-tabs .tab", { hasText: "Dashboard" }).click();
+      await page.locator('.change-tabs .views .tab[title="Dashboard"]').click();
       await page.waitForURL(`**/changes/${other}/dashboard`);
 
       // Leave for home and come back: the view you left, not the plan again.
@@ -2683,7 +2718,7 @@ test.skipIf(!usable)(
       await page.waitForSelector(".change-card");
       await page.locator(".change-card", { hasText: `${other}-x` }).click();
       await page.waitForURL(`**/changes/${other}/dashboard`);
-      expect((await page.locator(".change-tabs .tab.current").innerText()).trim()).toBe("Dashboard");
+      expect(await page.locator(".change-tabs .views .tab.current").getAttribute("title")).toBe("Dashboard");
 
       // The terminals are remembered too: coming back lands on them, not on the last view.
       await page.goto(`${url}/changes/${other}/terminals`, { waitUntil: "domcontentloaded" });
@@ -2737,9 +2772,9 @@ test.skipIf(!usable)(
       const left = await rested();
 
       // …leave for the dashboard, and come back: the same place in the document.
-      await page.locator(".change-tabs .tab", { hasText: "Dashboard" }).click();
+      await page.locator('.change-tabs .views .tab[title="Dashboard"]').click();
       await page.waitForURL(`**/changes/${other}/dashboard`);
-      await page.locator(".change-tabs .tab", { hasText: "Plan" }).click();
+      await page.locator('.change-tabs .views .tab[title="Plan"]').click();
       await page.waitForURL(`**/changes/${other}`);
       await page.waitForSelector(".plan-page .md-editor .cm-placeholder", { state: "detached" });
       const restored = await rested();

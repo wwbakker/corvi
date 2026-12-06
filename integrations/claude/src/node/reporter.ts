@@ -114,7 +114,7 @@ type PublishFailure = { readonly detail: string; readonly usage: boolean };
  * why it failed, or undefined when it landed. The caller tries a state that failed again after a
  * backoff: a `waiting` has no heartbeat to repeat it, and the server would never hear it. */
 const publish = (
-  state: Pick<ReportedState, "status" | "reason" | "message" | "sessionName">,
+  state: Pick<ReportedState, "status" | "reason" | "message" | "sessionName" | "blocked">,
 ): Promise<PublishFailure | undefined> =>
   new Promise((resolve) => {
     execFile("corvi", [...statusArgs(state)], { timeout: 10_000 }, (error, _stdout, stderr) => {
@@ -166,7 +166,7 @@ const main = async (): Promise<void> => {
   const logged = publishLog();
   /** Publish a state and log how it went; answers whether Corvi took it. */
   const send = async (
-    state: Pick<ReportedState, "status" | "reason" | "message" | "sessionName">,
+    state: Pick<ReportedState, "status" | "reason" | "message" | "sessionName" | "blocked">,
   ): Promise<boolean> => {
     let failure = await publish(state);
     // A `corvi` older than this plugin refuses `--reason` as a usage error; the wait itself still

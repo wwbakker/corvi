@@ -91,10 +91,16 @@ const pause = (ms: number, signal: AbortSignal | undefined): Promise<void> =>
     signal?.addEventListener("abort", done, { once: true });
   });
 
-/** What to say about a subagent whose turn looks finished without a recorded reply. */
+/** What to say about a subagent whose turn looks finished without a recorded reply, or whose
+ * pane has reported nothing at all since the turn was sent. */
 const overdueLine = (id: string, overdue: SubagentReplyOverdueDto): string =>
-  `${id}: turn ${overdue.turn} has been waiting since ${overdue.waitingSince} with no recorded reply — ` +
-  "its reply may not have reached Corvi, or it is asking a question. Read its pane before you spawn another.";
+  "silentSince" in overdue
+    ? `${id}: turn ${overdue.turn} was sent at ${overdue.silentSince} and its agent has reported nothing ` +
+      "since — Corvi's extension is likely not loaded in it, so its reply will never arrive" +
+      (overdue.cause === undefined ? "" : ` (${overdue.cause})`) +
+      ". Read its pane, then close it and create a new subagent once the extension is fixed."
+    : `${id}: turn ${overdue.turn} has been waiting since ${overdue.waitingSince} with no recorded reply — ` +
+      "its reply may not have reached Corvi, or it is asking a question. Read its pane before you spawn another.";
 
 export const subagentList = operation({
   name: "subagent.list",
@@ -136,6 +142,7 @@ export const subagentShow = operation({
           : `harness profile: ${value.harnessProfileKey}${
               value.harnessProfileFrom === undefined ? "" : ` (${value.harnessProfileFrom})`
             }`,
+        ...(value.replyOverdue === undefined ? [] : [overdueLine(value.id, value.replyOverdue)]),
       ].join("\n"),
     );
   },

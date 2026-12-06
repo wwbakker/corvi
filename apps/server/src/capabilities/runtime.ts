@@ -9,6 +9,18 @@ import { DEFAULT_GATEWAY_TIMEOUTS, type GatewayTimeouts } from "../gateway/serve
 import type { RemoteObservation } from "../remote-events/model.ts";
 import { readConfig } from "../workspace/server/config.ts";
 import { createRedeemLimiter, type RedeemLimiter } from "../devices/server/rate-limit.ts";
+import type { ExtensionDirs } from "@corvi/agents/node";
+
+/** Where Corvi's global agent extensions are installed, and the checkout the app runs from: what
+ * a subagent start checks before it relies on agy's or opencode's plugin, and what a change's
+ * completion repoints a link at before it removes the worktree the link points into. */
+export type AgentExtensions = {
+  readonly dirs: ExtensionDirs;
+  readonly appRoot: string;
+  /** Whether this process may repoint the links: only the installed app owns them. A development
+   * instance only reads them, and reports a link it would leave dangling. */
+  readonly repoint: boolean;
+};
 
 /**
  * The process's runtime services: constructed once by the server entrypoint and installed for the
@@ -40,6 +52,9 @@ export type Runtime = {
   readonly remoteAvailabilityObserve: (source: string, observation: RemoteObservation) => void;
   /** The gateway's bounded waits. */
   readonly gatewayTimeouts: GatewayTimeouts;
+  /** The global agent extensions, when this process manages them: the server entrypoint names
+   * them; a test runtime names none, so no check reads or repoints the user's real plugins. */
+  readonly agentExtensions: AgentExtensions | undefined;
 };
 
 /** Build a runtime from the config file as written, with `overrides` (reads config on call, never on import). */
@@ -56,6 +71,7 @@ export const createRuntime = (overrides: Partial<Runtime> = {}): Runtime => ({
     Effect.fail(new NotFoundError({ message: `no such remote workspace: ${source}` })),
   remoteAvailabilityObserve: () => undefined,
   gatewayTimeouts: DEFAULT_GATEWAY_TIMEOUTS,
+  agentExtensions: undefined,
   ...overrides,
 });
 
@@ -148,3 +164,6 @@ export const reloadConfigSync = (): Config => {
 
 /** The same snapshot reload as an Effect, for the settings write path. */
 export const reloadConfig: Effect.Effect<Config> = Effect.sync(reloadConfigSync);
+
+/** The global agent extensions this process manages, or undefined when it manages none. */
+export const runtimeAgentExtensions = (): AgentExtensions | undefined => runtime().agentExtensions;

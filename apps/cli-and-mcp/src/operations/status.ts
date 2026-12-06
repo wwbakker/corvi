@@ -23,6 +23,9 @@ export const status = operation({
     message: Schema.optionalKey(Schema.String).annotate({
       description: "the first sentence of the last answer",
     }),
+    blocked: Schema.optionalKey(Schema.Boolean).annotate({
+      description: "waiting on a prompt the user has to answer, not at the end of a turn",
+    }),
   }),
   cli: { positionals: ["status"] },
   check: (params, name) =>
@@ -47,6 +50,7 @@ export const status = operation({
       ...(params.name === undefined ? {} : { name: params.name }),
       ...(params.sessionName === undefined ? {} : { sessionName: params.sessionName }),
       ...(params.message === undefined ? {} : { message: params.message }),
+      ...(params.blocked === true ? { blocked: true } : {}),
     });
     return done({ ok: true, status: params.status }, `status ${params.status}`);
   },

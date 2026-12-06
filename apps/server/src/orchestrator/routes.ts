@@ -1,6 +1,6 @@
 /**
- * The feedback orchestrator's routes: its status, a start, the wait, and its own pane with the
- * terminal socket.
+ * The feedback orchestrator's routes: its status, a start, the wait, its settings, and its own
+ * pane with the prompt it is sent and the terminal socket.
  *
  * Every route names its workspace with `?workspace=<id>` (the page's selected workspace, or the
  * one the orchestrator's pane carries in its environment), falling back to the first workspace
@@ -10,7 +10,7 @@
 import { Effect } from "effect";
 
 import { BadRequestError, type CorviError } from "@corvi/contracts/errors";
-import { OrchestratorStartSchema } from "@corvi/contracts/orchestrator";
+import { OrchestratorSettingsPatchSchema, OrchestratorStartSchema } from "@corvi/contracts/orchestrator";
 import type { TerminalSession, TerminalSocket } from "@corvi/terminals/node/terminal-socket";
 
 import { runRoute } from "../capabilities/effect/run.ts";
@@ -20,7 +20,13 @@ import { openSession } from "../terminals/server/window-session.ts";
 import { NoTerminalWindowError } from "../terminals/server/windows.ts";
 import { workspaceById, type Workspace } from "../workspace/server/index.ts";
 import { awaitStatusChange } from "./server/await.ts";
-import { orchestratorPane, startOrchestrator, stopOrchestrator } from "./server/pane.ts";
+import {
+  orchestratorPane,
+  startOrchestrator,
+  stopOrchestrator,
+  submitOrchestratorPrompt,
+} from "./server/pane.ts";
+import { orchestratorSettings, writeOrchestratorSettings } from "./server/settings.ts";
 import { startEntry } from "./server/start.ts";
 import { orchestratorStatus } from "./server/status.ts";
 
@@ -71,6 +77,23 @@ export const orchestratorRoutes = guard({
     POST: (req) =>
       inWorkspace(req, (workspace) => Effect.map(startOrchestrator(workspace), (pane) => json(pane, 201))),
     DELETE: (req) => inWorkspace(req, (workspace) => Effect.map(stopOrchestrator(workspace), json)),
+  },
+
+  // The caps, the cooldown and the harness profile, at the workspace's own level.
+  "/api/orchestrator/settings": {
+    GET: (req) => inWorkspace(req, (workspace) => Effect.succeed(json(orchestratorSettings(workspace)))),
+    PATCH: (req) =>
+      inWorkspace(req, (workspace) =>
+        Effect.gen(function* () {
+          const patch = yield* bodyAs(req, OrchestratorSettingsPatchSchema);
+          return json(yield* writeOrchestratorSettings(workspace, patch));
+        }),
+      ),
+  },
+
+  // The orchestrator's prompt, typed into its running pane and submitted: the user's to send.
+  "/api/orchestrator/pane/prompt": {
+    POST: (req) => inWorkspace(req, (workspace) => Effect.map(submitOrchestratorPrompt(workspace), json)),
   },
 
   // The orchestrator's terminal socket, attached to the window it already has. As for a change's
