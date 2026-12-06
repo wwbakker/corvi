@@ -57,11 +57,19 @@ export const WorkflowEdgeSchema = Schema.Struct({
 });
 export type WorkflowEdge = typeof WorkflowEdgeSchema.Type;
 
+/** Where the agent of a workflow's change asks its questions. `corvi`: through its `inbox` tool,
+ * answered on the Questions page while it works on its own recommendations. `harness`: in its own
+ * terminal, as a harness does unasked. */
+export const WorkflowQuestions = Schema.Literals(["corvi", "harness"]);
+export type WorkflowQuestions = typeof WorkflowQuestions.Type;
+
 /** The graph itself: what a workflow template holds, and what a change's workflow copies. */
 export const WorkflowDefinitionSchema = Schema.Struct({
   label: Schema.String,
   /** Instructions for every step, read once with the overview ("commit between steps"). */
   instructions: Schema.String,
+  /** Where the agent's questions go. Absent is `harness`. */
+  questions: Schema.optionalKey(WorkflowQuestions),
   /** The step a fresh workflow starts at. */
   start: Schema.String,
   steps: Schema.Array(WorkflowStepSchema),

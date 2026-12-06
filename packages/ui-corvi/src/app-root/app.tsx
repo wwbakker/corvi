@@ -48,6 +48,8 @@ import { SubagentsPage } from "../subagents/SubagentsPage.tsx";
 import { WorkflowsPage } from "../workflow/WorkflowFilesPages.tsx";
 import { FeedbackPage } from "../feedback/FeedbackPage.tsx";
 import { NewFeedbackDialog } from "../feedback/NewFeedbackDialog.tsx";
+import { QuestionsPage } from "../questions/QuestionsPage.tsx";
+import { useOpenQuestions } from "../questions/useOpenQuestions.ts";
 import { HarnessProfilesPage } from "../harnesses/HarnessProfilesPage.tsx";
 import { LeaderProvider, useLeaderActive } from "./keyboard/leader.tsx";
 
@@ -215,6 +217,14 @@ function App(): JSX.Element {
   // The workspace-scoped page list is keyed by its source's generation: a retarget clears it.
   const pageSource = workspace?.remote ? workspace.id : "";
   const pageAvailability = useSourceAvailability(pageSource);
+  // The sidebar's count of questions still waiting for an answer, in the selected workspace.
+  const openQuestions = useOpenQuestions({
+    client: pageClient,
+    source: pageSource,
+    workspace: pageWorkspace,
+    generation: pageAvailability.generation,
+    available: pageAvailability.status._tag === "available",
+  });
   // The sidebar's new-feedback dialog: written in the selected workspace, over whatever is open.
   const [newFeedback, setNewFeedback] = useState(false);
   // A new idea is created in the selected context: a remote that cannot be reached disables the
@@ -639,6 +649,9 @@ function App(): JSX.Element {
         workflows={view.name === "workflows"}
         onFeedback={() => setView({ name: "feedback" })}
         feedback={view.name === "feedback"}
+        onQuestions={() => setView({ name: "questions" })}
+        questions={view.name === "questions"}
+        openQuestions={openQuestions}
         onNewFeedback={() => {
           // The narrow window's drawer closes behind a modal, as it does for a page: its own
           // Escape would otherwise take the dialog's.
@@ -742,6 +755,20 @@ function App(): JSX.Element {
                     void reload();
                     setView({ name: "change", source, id, page: "plan" });
                   }}
+                />
+              </fieldset>
+            </WorkspaceSourceContext.Provider>
+          )}
+          {view.name === "questions" && (
+            <WorkspaceSourceContext.Provider value={pageSource}>
+              <fieldset
+                key={`${pageSource}\u0000${pageAvailability.generation}\u0000${pageWorkspace ?? ""}\u0000questions`}
+                className="widgets-fieldset"
+                disabled={pageAvailability.status._tag !== "available"}
+              >
+                <QuestionsPage
+                  workspace={pageWorkspace}
+                  onOpenChange={(source, id) => setView({ name: "change", source, id, page: "plan" })}
                 />
               </fieldset>
             </WorkspaceSourceContext.Provider>

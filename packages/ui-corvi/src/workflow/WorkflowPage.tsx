@@ -24,19 +24,9 @@ import { WorkflowCanvas } from "./WorkflowCanvas.tsx";
 import { OpenIcon, SaveIcon, ToggleOffIcon, ToggleOnIcon, TrashIcon } from "../app-root/ui/icons.tsx";
 import { SaveAsDialog, useExistingWorkflowFiles } from "./WorkflowDialogs.tsx";
 import { useChangeWorkflow, useWorkflowLibrary } from "./useChangeWorkflow.ts";
+import { withDefinition } from "./withDefinition.ts";
 
 const STATUS_TEXT = { running: "running", waiting: "halted: waiting for you", finished: "finished" } as const;
-
-/** A change's workflow with an edited graph: the pointer follows a step that was renamed. */
-const withDefinition = (workflow: ChangeWorkflow, next: WorkflowDefinition): ChangeWorkflow => {
-  const ids = new Set(next.steps.map((step) => step.id));
-  let current = workflow.current;
-  if (!ids.has(current)) {
-    const fresh = next.steps.filter((step) => !workflow.steps.some((old) => old.id === step.id));
-    if (fresh.length === 1 && fresh[0] !== undefined) current = fresh[0].id;
-  }
-  return { ...workflow, ...next, current };
-};
 
 const when = (at: string): string => {
   const date = new Date(at);

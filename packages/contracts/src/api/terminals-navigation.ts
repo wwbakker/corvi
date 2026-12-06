@@ -82,6 +82,8 @@ export const TerminalStatusSchema = Schema.Struct({
   name: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(120)))),
   sessionName: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(120)))),
   message: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(400)))),
+  /** Waiting on a prompt the user has to answer (a permission prompt), not at the end of a turn. */
+  blocked: Schema.optional(Schema.Boolean),
 });
 export type TerminalStatusDto = typeof TerminalStatusSchema.Type;
 

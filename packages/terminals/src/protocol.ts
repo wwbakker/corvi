@@ -14,6 +14,10 @@ export type SessionStatus = {
   readonly name?: string;
   readonly message?: string;
   readonly sessionName?: string;
+  /** Waiting because the turn is blocked on the user (a permission prompt), not because it ended:
+   * whatever is typed into the session then answers the prompt. Only a reporter that knows says
+   * so; absent is not known. */
+  readonly blocked?: boolean;
   readonly at: string;
 };
 

@@ -615,6 +615,7 @@ test("the harness window route translates sentinels and runs the harness's own a
     agent?: string;
     envDir?: string;
     intent?: "activate" | "background";
+    env?: Readonly<Record<string, string>>;
   }[] = [];
   const fake = async (
     _changeId: string,
@@ -625,6 +626,7 @@ test("the harness window route translates sentinels and runs the harness's own a
       readonly agent?: string;
       readonly envDir?: string;
       readonly intent?: "activate" | "background";
+      readonly env?: Readonly<Record<string, string>>;
     },
   ): Promise<string> => {
     opened.push({ directory, command, ...options });
@@ -655,6 +657,46 @@ test("the harness window route translates sentinels and runs the harness's own a
   );
   expect(opened[0]?.harness).toBe("builtin:antigravity");
   expect(opened[0]?.agent).toBe("antigravity");
+
+  // A change whose workflow sends questions through Corvi: the window's environment says so (which
+  // is what offers the inbox tool), and claude starts without its own question tool.
+  const workflowFile = join(changeDir(change), "workflow.yaml");
+  await mkdir(changeDir(change), { recursive: true });
+  await writeFile(
+    workflowFile,
+    [
+      "label: Feature",
+      "questions: corvi",
+      "start: plan",
+      "steps:",
+      "  - id: plan",
+      "    label: Plan",
+      "edges:",
+      "  - from: plan",
+      "current: plan",
+      "status: running",
+      "history: []",
+      "",
+    ].join("\n"),
+  );
+  for (const [profile, command] of [
+    ["builtin:pi", "exec pi"],
+    ["builtin:claude", "exec claude --disallowedTools AskUserQuestion"],
+  ] as const) {
+    opened.length = 0;
+    await withEnv({ CLAUDE_CONFIG_DIR: join(own, "claude-asking") }, () =>
+      runEffect(openHarnessWindow(change, { harnessProfile: profile, directory: "change" }, fake as never)),
+    );
+    expect(opened[0]?.command).toBe(command);
+    expect(opened[0]?.env?.CORVI_QUESTIONS).toBe("corvi");
+  }
+  // Without the setting the change is left to its harness.
+  await rm(workflowFile);
+  opened.length = 0;
+  await runEffect(
+    openHarnessWindow(change, { harnessProfile: "builtin:pi", directory: "change" }, fake as never),
+  );
+  expect(opened[0]?.env?.CORVI_QUESTIONS).toBeUndefined();
 
   // claude has no flag that trusts its directory: the changes root is trusted in its
   // configuration (here a directory of this test's own, not made yet) before the window opens.
@@ -708,6 +750,24 @@ test("a harness window runs its agent, with opencode's model and claude's model 
   expect(
     harnessWindowCommand({ harness: "claude", fields: { effort: "minimal" } as never }, undefined, dir),
   ).toBe("exec claude");
+});
+
+test("a pane whose questions go through Corvi starts claude without its own question tool", () => {
+  const claude = { harness: "claude", fields: { model: "opus" } as never } as const;
+  // The flag takes a list, so it stands last before the `--` that begins the first message.
+  expect(harnessWindowCommand(claude, undefined, "/w", "Start now", "corvi")).toBe(
+    "exec claude --model 'opus' --disallowedTools AskUserQuestion -- 'Start now'",
+  );
+  expect(harnessWindowCommand(claude, undefined, "/w", undefined, "corvi")).toBe(
+    "exec claude --model 'opus' --disallowedTools AskUserQuestion",
+  );
+  expect(harnessWindowCommand(claude, undefined, "/w", undefined, "harness")).toBe(
+    "exec claude --model 'opus'",
+  );
+  // The other harnesses have no such tool to take away: they are told through the tool's guidance.
+  expect(
+    harnessWindowCommand({ harness: "pi", fields: {} as never }, undefined, "/w", undefined, "corvi"),
+  ).toBe("exec pi");
 });
 
 test("a harness window started on a prompt takes it on its command line, quoted as one word", () => {

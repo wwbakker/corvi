@@ -1,0 +1,158 @@
+/* Questions: a change's questions with their options, on the Questions page (one card per
+   change) and on the change's dashboard card. */
+
+.questions-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.questions-intro {
+  margin: 0;
+  max-width: 70ch;
+}
+
+/* The change's title opens the change: a heading that is also a link, in the heading's own type. */
+.questions-change h3 button {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.questions-change h3 button:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.questions-change > .hint {
+  margin: 0.5rem 0 0;
+}
+
+.questions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.question {
+  margin: 0;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.question.open {
+  border-color: var(--warn);
+}
+
+.question.withdrawn {
+  opacity: 0.6;
+}
+
+/* The header chip and the question on one line; the question is the agent's text, so it wraps. */
+.question legend {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0 0.25rem;
+  max-width: 100%;
+}
+
+.question legend .badge {
+  flex: none;
+  white-space: nowrap;
+}
+
+.question-text {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.question-state {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.question-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.25rem 0.35rem;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.question-option:hover {
+  background: var(--raise);
+}
+
+.question-option > input[type="radio"] {
+  flex: none;
+  margin-top: 0.2rem;
+}
+
+.question-option-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.question-option-label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.question-option-body .hint {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.question-recommended {
+  flex: none;
+  font-style: normal;
+  font-size: 11.5px;
+  color: var(--ok);
+}
+
+.question-option.own {
+  align-items: center;
+}
+
+.question-option.own > input[type="radio"] {
+  margin-top: 0;
+}
+
+.question-own {
+  flex: 1;
+  min-width: 0;
+}
+
+.questions-send {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.questions-send .hint {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.questions-send button {
+  flex: none;
+}

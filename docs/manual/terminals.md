@@ -125,6 +125,7 @@ not a pane; a crashed agent's status is cleared when its host session ends.
 | name | `pi` \| `opencode` \| `claude` \| `antigravity` | which agent reports from this session. |
 | session name | free text | the session's own name, once the agent has one. |
 | message | free text | the first sentence (at most 180 characters) of the last answer. |
+| blocked | present or absent, with `waiting` | the turn waits on a prompt of its own (a permission prompt), not at its end: `corvi status waiting --blocked`. Only Claude Code's reporter says so. Corvi types nothing into such a session, since the typed return would answer the prompt. |
 
 Corvi's window tabs read those facts (as the `@agent_*` window options the presenter declares),
 through the CLI/HTTP store first and the host's OSC parse as the fallback: the session name

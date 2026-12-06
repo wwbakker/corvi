@@ -43,6 +43,8 @@ import { powerMonitorLoop } from "./power/server/index.ts";
 import { harnessProfileRoutes } from "./harnesses/routes.ts";
 import { subagentsRoutes } from "./subagents/routes.ts";
 import { feedbackRoutes } from "./feedback/routes.ts";
+import { questionsRoutes } from "./questions/routes.ts";
+import { watchWaitingAskers } from "./questions/server/push.ts";
 import { orchestratorRoutes } from "./orchestrator/routes.ts";
 import { watchWaitingSubagents } from "./subagents/server/typed.ts";
 import { terminalsRoutes } from "./terminals/routes.ts";
@@ -132,6 +134,7 @@ const routes: Record<string, unknown> = {
   ...harnessProfileRoutes,
   ...subagentsRoutes,
   ...feedbackRoutes,
+  ...questionsRoutes,
   ...orchestratorRoutes,
   ...tailscaleRoutes,
   ...terminalsRoutes,
@@ -273,6 +276,8 @@ await inAppScope(
     yield* Effect.forkScoped(updateChecksLoop(appUpdate));
     // A typed subagent's (agy's) message held back while it worked goes in when it says it waits.
     yield* watchWaitingSubagents;
+    // An agent told of an answer while it worked hears of it when it says it waits.
+    yield* watchWaitingAskers;
   }),
 );
 const remoteStatus = runtimeRemoteAccessStatus();

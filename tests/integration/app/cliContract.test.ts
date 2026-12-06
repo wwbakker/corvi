@@ -194,6 +194,7 @@ test("turn --idempotency-key relays once, however often it is retried", async ()
 const STATUS_ARGVS: readonly (readonly string[])[] = [
   statusArgs({ status: "working" }),
   statusArgs({ status: "waiting", message: "Done.", sessionName: "Fix the build" }),
+  statusArgs({ status: "waiting", message: "Allow Bash?", blocked: true }),
   statusArgs({ status: "clear" }),
   ["status", "working", "--name", "pi", "--session-name", "Fix login", "--message", "Reading files."],
   ["status", "waiting", "--name", "opencode"],

@@ -105,6 +105,20 @@ user works by hand — it keeps its place and history — and 'workflow on' pick
   { name: "setup", title: "the reusable workflow template and workflow step files" },
   { name: "feedback", title: "issues, improvements and ideas for this workspace" },
   {
+    name: "inbox",
+    title: "this change's questions for its user, and the answers that come back",
+    notes: `For a change whose workflow says questions: corvi. ask posts questions and returns at once: go on
+working on your recommendations. The questions are JSON, from --from <file> or stdin:
+
+  [{ "question": "Which store?", "header": "Store",
+     "options": [{ "label": "SQLite", "description": "One file.", "recommended": true },
+                 { "label": "Postgres", "description": "A server to run." }] }]
+
+One to four questions, two to four options each, exactly one recommended. The user answers on
+Corvi's Questions page. An answer that differs from your recommendation is announced after a later
+command's output; 'inbox read' prints the unread answers and marks them read.`,
+  },
+  {
     name: "orchestrator",
     title: "the feedback orchestrator: the pickup queue, the changes it started, and the cap",
     notes: `The orchestrator is an agent started from the Feedback page; these are the operations it works

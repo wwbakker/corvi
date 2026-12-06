@@ -6,6 +6,7 @@ import {
   BoltIcon,
   ChangesIcon,
   FeedbackIcon,
+  QuestionsIcon,
   GearIcon,
   HarnessIcon,
   LeftoversIcon,
@@ -72,6 +73,9 @@ export function Sidebar({
   workflows,
   onFeedback,
   feedback,
+  onQuestions,
+  questions,
+  openQuestions,
   onNewFeedback,
   newFeedbackOpen,
   newFeedbackBlocked,
@@ -130,6 +134,12 @@ export function Sidebar({
   onFeedback: () => void;
   /** Whether the Feedback page is the one open. */
   feedback: boolean;
+  /** The core's own Questions page: what the agents of this workspace's changes asked. */
+  onQuestions: () => void;
+  /** Whether the Questions page is the one open. */
+  questions: boolean;
+  /** How many questions in this workspace the user has not answered yet. */
+  openQuestions: number;
   /** Write a feedback entry in a dialog, without leaving the screen that is open. */
   onNewFeedback: () => void;
   /** Whether that dialog is open. */
@@ -188,6 +198,7 @@ export function Sidebar({
   const harnessProfilesRef = useRef<HTMLButtonElement>(null);
   const subagentsRef = useRef<HTMLButtonElement>(null);
   const feedbackRef = useRef<HTMLButtonElement>(null);
+  const questionsRef = useRef<HTMLButtonElement>(null);
   const pageRefs = useRef(new Map<string, HTMLButtonElement>());
   const settingsRef = useRef<HTMLButtonElement>(null);
   const newFeedbackRef = useRef<HTMLButtonElement>(null);
@@ -345,6 +356,7 @@ export function Sidebar({
         align: "rail" as const,
       })),
       { kind: "target", element: feedbackRef.current, align: "rail" },
+      { kind: "target", element: questionsRef.current, align: "rail" },
     ],
     () => railRef.current,
   );
@@ -383,6 +395,7 @@ export function Sidebar({
           subagents ||
           workflows ||
           feedback ||
+          questions ||
           settings ||
           wizard
             ? "entry"
@@ -525,6 +538,18 @@ export function Sidebar({
           <FeedbackIcon title="feedback" />
         </span>
         <span className="label">Feedback</span>
+      </button>
+      <button ref={questionsRef} className={`entry${questions ? " current" : ""}`} onClick={onQuestions}>
+        <span className="ic" aria-hidden="true">
+          <QuestionsIcon title="questions" />
+        </span>
+        <span className="label">Questions</span>
+        {/* How many wait for an answer: drawn for the eye, as the changes' count is. */}
+        {openQuestions > 0 && (
+          <em className="count" aria-hidden="true">
+            {openQuestions}
+          </em>
+        )}
       </button>
 
       {/* At the bottom of the column, not below the list: it is where you go once in a while,

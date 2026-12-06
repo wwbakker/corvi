@@ -195,6 +195,17 @@ test("corvi status is called as the protocol names it", () => {
     "Fix the build",
   ]);
   expect(statusArgs({ status: "clear", message: "ignored" })).toEqual(["status", "clear"]);
+  // A turn blocked on a prompt says so, and only while it waits: Corvi then types nothing into it.
+  expect(statusArgs({ status: "waiting", message: "Allow Bash?", blocked: true })).toEqual([
+    "status",
+    "waiting",
+    "--name",
+    "claude",
+    "--message",
+    "Allow Bash?",
+    "--blocked",
+  ]);
+  expect(statusArgs({ status: "working", blocked: true })).toEqual(["status", "working", "--name", "claude"]);
 });
 
 test("the last answer is found in a transcript, skipping tool calls and unreadable lines", () => {

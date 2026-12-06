@@ -16,6 +16,7 @@ import type {
   WorkflowEventKind,
   WorkflowHistoryEntry,
   WorkflowPosition,
+  WorkflowQuestions,
   WorkflowStatus,
   WorkflowStep,
   WorkflowStepKind,
@@ -29,6 +30,7 @@ export type {
   WorkflowEdge,
   WorkflowHistoryEntry,
   WorkflowPosition,
+  WorkflowQuestions,
   WorkflowStatus,
   WorkflowStep,
   WorkflowStepKind,
@@ -81,6 +83,22 @@ const phaseField = (
   reasons.push(`${where}phase: ${PHASES.join(", ")} or none`);
   return {};
 };
+
+/** Where questions go: absent is the harness's own way, which is left out of the value too. */
+const questionsField = (
+  fields: Record<string, unknown>,
+  reasons: string[],
+): { questions?: WorkflowQuestions } => {
+  const raw = fields["questions"];
+  if (raw === undefined || raw === null || raw === "" || raw === "harness") return {};
+  if (raw === "corvi") return { questions: "corvi" };
+  reasons.push("questions: corvi or harness");
+  return {};
+};
+
+/** Where a workflow's agent asks its questions: what the file says, or the harness's own way. */
+export const questionsOf = (definition: Pick<WorkflowDefinition, "questions">): WorkflowQuestions =>
+  definition.questions ?? "harness";
 
 const STATUSES: readonly WorkflowStatus[] = ["running", "waiting", "finished"];
 const isStatus = (value: unknown): value is WorkflowStatus =>
@@ -246,6 +264,7 @@ const definitionOf = (
   return {
     label: textField(fields, "label", "", reasons, fallbackLabel).trim() || fallbackLabel,
     instructions: textField(fields, "instructions", "", reasons).trim(),
+    ...questionsField(fields, reasons),
     start,
     steps,
     edges,
@@ -262,7 +281,7 @@ const yamlMapping = (text: string): Result.Result<Record<string, unknown>, Inval
     });
   }
   if (!isRecord(parsed))
-    return Result.fail({ reasons: ["a YAML mapping (label, instructions, start, steps, edges)"] });
+    return Result.fail({ reasons: ["a YAML mapping (label, instructions, questions, start, steps, edges)"] });
   return Result.succeed(parsed);
 };
 
@@ -366,6 +385,7 @@ const stepDocument = (step: WorkflowStep): Record<string, unknown> => ({
 const definitionDocument = (definition: WorkflowDefinition, role: FileRole): Record<string, unknown> => ({
   label: definition.label,
   ...(definition.instructions === "" ? {} : { instructions: definition.instructions }),
+  ...(questionsOf(definition) === "corvi" ? { questions: "corvi" } : {}),
   start: definition.start,
   steps: definition.steps.map((step) =>
     role === "template" && step.step !== undefined
@@ -401,6 +421,7 @@ export const serializeChangeWorkflow = (workflow: ChangeWorkflow): string =>
 export const definitionOfWorkflow = (workflow: ChangeWorkflow): WorkflowDefinition => ({
   label: workflow.label,
   instructions: workflow.instructions,
+  ...(workflow.questions === undefined ? {} : { questions: workflow.questions }),
   start: workflow.start,
   steps: workflow.steps,
   edges: workflow.edges,

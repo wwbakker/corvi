@@ -108,7 +108,7 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
  * why it failed, or undefined when it landed. The caller tries a state that failed again after a
  * backoff: a `waiting` has no heartbeat to repeat it, and the server would never hear it. */
 const publish = (
-  state: Pick<ReportedState, "status" | "message" | "sessionName">,
+  state: Pick<ReportedState, "status" | "message" | "sessionName" | "blocked">,
 ): Promise<string | undefined> =>
   new Promise((resolve) => {
     execFile("corvi", [...statusArgs(state)], { timeout: 10_000 }, (error, _stdout, stderr) => {
@@ -155,7 +155,9 @@ const main = async (): Promise<void> => {
   const beat = heartbeatMs(process.env);
   const logged = publishLog();
   /** Publish a state and log how it went; answers whether Corvi took it. */
-  const send = async (state: Pick<ReportedState, "status" | "message" | "sessionName">): Promise<boolean> => {
+  const send = async (
+    state: Pick<ReportedState, "status" | "message" | "sessionName" | "blocked">,
+  ): Promise<boolean> => {
     const failure = await publish(state);
     logged(state.status, failure);
     return failure === undefined;

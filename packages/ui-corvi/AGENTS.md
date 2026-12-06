@@ -4,7 +4,7 @@
 
 The Corvi UI in the page: the app shell (`src/app-root`: sources, state, navigation, sidebar,
 leader mode, notifications, theme and fonts), the change pages, dashboard, settings, wizard,
-workflow, editors, feedback, power and pairing screens, the windows' tabs and dialogs
+workflow, editors, feedback, questions, power and pairing screens, the windows' tabs and dialogs
 (`src/terminals/client`), the client registry that binds the included integrations' components
 (`src/integrations/client.tsx`), the page's stylesheet (`src/app-root/styles.css`), and the host
 contract the desktop app implements (`src/domain/host.ts`, `src/domain/chrome.ts`).

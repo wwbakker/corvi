@@ -245,6 +245,23 @@ next moves; a change created with a workflow keeps the phase you chose for it. T
 put Plan in Ideation, Implement in Implementation, and the reviews and Commit, PR, checks in
 Verification.
 
+### Questions
+
+A workflow says where its agent's questions go: **Questions** in the inspector when nothing is
+selected, `questions: corvi` or `questions: harness` at the top of the file, carried by a template
+to every workflow copied from it. Absent is `harness`: the agent asks in its own terminal and
+waits there, as a harness does unasked. With `corvi` the agent asks through its `inbox` tool
+([agent tools](install.md#agent-tools)) and keeps working on its own recommendations while you
+answer on the **Questions** page ([interface](interface.md#questions)), so a change can run from
+plan to pull request without you at the terminal.
+
+The setting is read when an agent's window is opened, and stays as it was for that window:
+changing it applies to the agents you start afterwards. A window opened with `corvi` is offered
+the `inbox` tool, and Claude Code is started without its own question tool
+(`--disallowedTools AskUserQuestion`), so it cannot stop to ask in the terminal. The other
+harnesses keep theirs and are told by the tool's description to ask through Corvi. A subagent's
+window is not affected: its questions are its replies to the agent that delegated to it.
+
 An agent reads the workflow through the `workflow` tool or `corvi workflow`: `show` once for the
 overview and the workflow's own instructions, `step` for the current step's instructions (with
 the note it arrived with), and `done [outcome] --note …` when it is finished. `corvi change show`
