@@ -14,7 +14,7 @@ import { clientProbe, resolveServer, serverCandidates } from "./discovery.ts";
 import { CliFailure, EXIT } from "./errors.ts";
 import { COMMANDS, GROUP_HELP, USAGE, needsChange } from "./help.ts";
 import { runMcpServer } from "./mcp/server.ts";
-import { perform, prepare } from "./operations/index.ts";
+import { inboxNoticeFor, perform, prepare } from "./operations/index.ts";
 import { forceRefusal } from "./operations/shared.ts";
 
 export type Io = {
@@ -130,18 +130,18 @@ export const run = async (
       changeId: needsChange(args.positionals) && role.role === "change" ? role.changeId : undefined,
       probe: clientProbe(),
     });
+    const client = makeCorviClient({ baseUrl: server.url });
     const outcome = await perform(
       command.operation,
-      {
-        client: makeCorviClient({ baseUrl: server.url }),
-        role,
-        env,
-        cwd: options.cwd ?? process.cwd(),
-        surface: CLI_SURFACE,
-      },
+      { client, role, env, cwd: options.cwd ?? process.cwd(), surface: CLI_SURFACE },
       params,
     );
+    // JSON output is one value for a program to parse: the notice is for a reader.
+    const notice = json
+      ? undefined
+      : await inboxNoticeFor(command.operation, { client, role, env, surface: CLI_SURFACE });
     io.out(json ? JSON.stringify(outcome.value) : outcome.human);
+    if (notice !== undefined) io.out(`\n${notice}`);
     return outcome.exitCode;
   } catch (error) {
     return report(error, io, json);

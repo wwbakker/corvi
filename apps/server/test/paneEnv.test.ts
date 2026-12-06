@@ -26,6 +26,19 @@ test("a pane's environment registers corvi mcp for opencode, with the pane's cha
   expect(env.PATH!.split(":")[0]!.endsWith("apps/cli-and-mcp/bin")).toBe(true);
 });
 
+test("a window's own variables reach opencode's copy of the environment too", () => {
+  // opencode starts `corvi mcp` with the environment its config names, not the pane's: a variable
+  // merged in after that config was written would never reach Corvi's tools there.
+  const env = paneEnv(changeOwner("PROJ-1"), "/changes/PROJ-1", { CORVI_QUESTIONS: "corvi", OWN: "1" });
+  expect(env.CORVI_QUESTIONS).toBe("corvi");
+  expect(env.OWN).toBe("1");
+  const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT!) as {
+    mcp: Record<string, { environment: Record<string, string> }>;
+  };
+  expect(config.mcp.corvi!.environment.CORVI_QUESTIONS).toBe("corvi");
+  expect(config.mcp.corvi!.environment.OWN).toBeUndefined();
+});
+
 test("an orchestrator's pane names its workspace and no change", () => {
   const env = paneEnv(orchestratorOwner("personal"), "/data/workspaces/personal/orchestrator");
   expect(env.CORVI_ORCHESTRATOR_WORKSPACE).toBe("personal");

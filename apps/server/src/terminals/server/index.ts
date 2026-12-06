@@ -37,4 +37,4 @@ export { changeOwner, orchestratorOwner, type TerminalOwner } from "./owner.ts";
 export { presentWindow, type PresentedWindow } from "./presenter.ts";
 export { storeAttachment } from "./attachments.ts";
 export { typeIntoSession } from "./typing.ts";
-export { markState, onWaiting, type WaitingReport } from "./status.ts";
+export { agentOfSession, idleAtPrompt, markState, onWaiting, type WaitingReport } from "./status.ts";

@@ -12,6 +12,8 @@ workflow step (see [workflows](changes.md#workflows)), marked when the workflow 
 for you. The workspace switcher sits beside the
 **Workspace** heading, with the pages that belong to that context. A waiting
 agent shows as the change's dot in the list and on its terminal tab, not as an entry of its own.
+Among the pages are **Feedback** and, below it, **Questions**, which counts the questions agents
+asked that you have not answered (see [Questions](#questions)).
 At the bottom sit Settings — a gear — **New feedback** (see [Feedback](#feedback)), the power control (see [Power down when
 done](terminals.md#power-down-when-done)), the terminal host's restart icon, and the update icon:
 yellow when a new version of the app is waiting, grey when there is none, and absent when this run
@@ -304,6 +306,34 @@ workspace's `feedback`, and `change` to list and show. They are on the command l
 Entries are stored on the machine that hosts the workspace, one JSON file per entry with its images
 in a sibling directory: `~/.local/share/corvi/workspaces/<workspace-id>/feedback/<id>.json` (and
 `<id>/`). A remote workspace's feedback lives on, and is served by, that remote server.
+
+## Questions
+
+Below Feedback sits **Questions** (`/questions`), a built-in page for every workspace, with the
+number of questions still waiting for you beside its name. It is where an agent's questions go
+when its change's workflow says so (**Questions: In Corvi** on the workflow, `questions: corvi` in
+its file; see [workflows](changes.md#questions)): the agent posts them, each with a few options
+and the one it recommends, and keeps working on its recommendations instead of stopping in its
+terminal.
+
+The page lists the workspace's active changes, those with something to answer first. Under each
+are its questions: the options with the agent's recommendation selected, and a field for an answer
+in your own words. Nothing is sent while you choose. **Send answers** sends the change's answers
+together: an open question you did not touch confirms its recommendation, and an answered one is
+sent again only if you moved its selection. Confirming a recommendation tells the agent nothing,
+since it changes nothing for it. An answer that differs is put in the agent's inbox: its next
+Corvi tool call ends with a line saying so, and a Claude Code or agy agent that has stopped and
+sits at its prompt has that line typed into its window, so it picks the answer up and redoes what
+it changes. You can answer again later; the agent is told again if the answer moved. A question
+the agent took back reads **withdrawn** and cannot be answered.
+
+A change whose agent cannot ask through Corvi is listed too, with the reason: its workflow does
+not say `questions: corvi`, or it has no workflow. Such an agent asks in its own terminal, as
+before. The change's **Dashboard** carries the same list for that change in a **Questions** card,
+answerable in place, shown once its agent has asked something.
+
+Nothing waits for your answers. To hold a change back until you have looked, use the workflow: a
+halt before a step, or a user step ([workflows](changes.md#workflows)).
 
 ## Desktop and browser
 

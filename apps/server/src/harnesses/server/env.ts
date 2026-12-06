@@ -25,11 +25,13 @@ import { antigravityArgs, isClaudeEffort, OPENCODE_PANE_FLAGS } from "@corvi/age
 import { discoverHarnessProfiles, discoverSubagentProfiles, generateEnvironment } from "@corvi/agents/node";
 import { harnessProfileFieldsOf } from "@corvi/agents/subagent-profile";
 import type { SubagentRecord } from "@corvi/agents/instance";
+import type { WorkflowQuestions } from "@corvi/contracts/change-workflow";
 import type { OpenHarnessWindowDto } from "@corvi/contracts/harness-profiles";
 import { BadRequestError } from "@corvi/contracts/errors";
 import type { Change } from "@corvi/changes/record";
 import { stateDir } from "@corvi/configuration/node";
 import { changeDir } from "../../change/server/index.ts";
+import { questionsModeOf } from "../../questions/server/mode.ts";
 import { trustClaudeLaunch } from "./claudeTrust.ts";
 import { fileRootsFor, workspaceFileRoots } from "../../capabilities/fileRoots.ts";
 import { settingsOf, type Workspace } from "../../workspace/server/index.ts";
@@ -313,6 +315,7 @@ export const harnessWindowCommand = (
   warningsLine: string | undefined,
   directory: string,
   prompt?: string,
+  questions: WorkflowQuestions = "harness",
 ): string => {
   if (harnessProfile.harness === "pi") return piCommand(warningsLine, prompt);
   const { model, effort } = harnessProfile.fields;
@@ -323,6 +326,9 @@ export const harnessWindowCommand = (
           ...(model === undefined ? [] : [`--model ${shellWord(model)}`]),
           // A level claude does not accept is a warning on the profile, and is not passed.
           ...(effort === undefined || !isClaudeEffort(effort) ? [] : [`--effort ${shellWord(effort)}`]),
+          // Questions go through Corvi: without its own question tool the agent cannot stop to ask
+          // in the terminal, which is the point.
+          ...(questions === "corvi" ? [`--disallowedTools ${CLAUDE_QUESTION_TOOL}`] : []),
         ]
       : harnessProfile.harness === "antigravity"
         ? antigravityArgs({
@@ -346,6 +352,13 @@ export const harnessWindowCommand = (
     ...firstMessage,
   ].join(" ");
 };
+
+/** The environment variable that tells a pane's Corvi tools where its questions go. Set only for
+ * `corvi`: a pane without it asks the way its harness does. */
+export const QUESTIONS_ENV = "CORVI_QUESTIONS";
+
+/** Claude Code's own tool for asking the user, which blocks the turn until they answer. */
+const CLAUDE_QUESTION_TOOL = "AskUserQuestion";
 
 /** What opens a window: the real host, or a test's capture. */
 export type OpenHarnessWindow = (
@@ -403,14 +416,23 @@ export const openHarnessWindow = (
         : input.directory === undefined || input.directory === "change"
           ? root
           : input.directory;
-    const command = harnessWindowCommand(harnessProfile, launch.warningsLine, directory, start.prompt);
+    // Read when the pane is launched: the pane's tools and flags are fixed from here on.
+    const mode = yield* questionsModeOf(change);
+    const questions: WorkflowQuestions = mode === "corvi" ? "corvi" : "harness";
+    const command = harnessWindowCommand(
+      harnessProfile,
+      launch.warningsLine,
+      directory,
+      start.prompt,
+      questions,
+    );
     if (harnessProfile.harness === "claude") yield* trustClaudeLaunch(change, directory, launch.env);
     const window = yield* Effect.tryPromise({
       try: () =>
         open(changeOwner(change.id), directory, command, {
           cwd: directory,
           envDir: root,
-          env: launch.env,
+          env: questions === "corvi" ? { ...launch.env, [QUESTIONS_ENV]: "corvi" } : launch.env,
           harness: launch.key,
           agent: harnessProfile.harness,
           // A harness window the user opened is their terminal: it takes the active tab. Its label

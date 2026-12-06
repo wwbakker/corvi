@@ -13,6 +13,7 @@ import { makeFeedbackApi, type FeedbackApi } from "./feedback.ts";
 import { makeHarnessProfilesApi, type HarnessProfilesApi } from "./harnessProfiles.ts";
 import { makeOrchestratorApi, type OrchestratorApi } from "./orchestrator.ts";
 import { makePowerApi, type PowerApi } from "./power.ts";
+import { makeQuestionsApi, type QuestionsApi } from "./questions.ts";
 import { makeRemotesApi, type RemotesApi } from "./remotes.ts";
 import { makeRepositoriesApi, type RepositoriesApi } from "./repositories.ts";
 import { makeServerApi, type ServerApi } from "./server.ts";
@@ -33,6 +34,7 @@ export interface CorviClient {
   readonly feedback: FeedbackApi;
   readonly orchestrator: OrchestratorApi;
   readonly power: PowerApi;
+  readonly questions: QuestionsApi;
   readonly remotes: RemotesApi;
   readonly terminals: TerminalsApi;
   readonly repositories: RepositoriesApi;
@@ -57,6 +59,7 @@ export const makeCorviClient = (options: ClientOptions): CorviClient => {
     feedback: makeFeedbackApi(send),
     orchestrator: makeOrchestratorApi(send),
     power: makePowerApi(send),
+    questions: makeQuestionsApi(send),
     remotes: makeRemotesApi(send),
     terminals: makeTerminalsApi(send),
     repositories: makeRepositoriesApi(send),

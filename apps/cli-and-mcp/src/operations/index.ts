@@ -11,6 +11,7 @@ import { parameterSpecs } from "./parameters.ts";
 import { ACTION_OPERATIONS } from "./action.ts";
 import { CHANGE_OPERATIONS } from "./change.ts";
 import { FEEDBACK_OPERATIONS } from "./feedback.ts";
+import { INBOX_OPERATIONS } from "./inbox.ts";
 import { ORCHESTRATOR_OPERATIONS } from "./orchestrator.ts";
 import { SETUP_OPERATIONS } from "./setup.ts";
 import { STATUS_OPERATIONS } from "./status.ts";
@@ -30,6 +31,7 @@ export type {
   ToolGroup,
 } from "./types.ts";
 export { parameterSpecs, type ParameterSpec, type ParameterType } from "./parameters.ts";
+export { inboxNoticeFor, questionsThroughCorvi } from "./inbox.ts";
 
 export const OPERATIONS: readonly AnyOperation[] = [
   ...CHANGE_OPERATIONS,
@@ -39,6 +41,7 @@ export const OPERATIONS: readonly AnyOperation[] = [
   ...SETUP_OPERATIONS,
   ...WORKFLOW_FILE_OPERATIONS,
   ...FEEDBACK_OPERATIONS,
+  ...INBOX_OPERATIONS,
   ...ORCHESTRATOR_OPERATIONS,
   ...STATUS_OPERATIONS,
 ];

@@ -17,6 +17,7 @@ import { clientProbe, resolveServer, serverCandidates } from "../discovery.ts";
 import { CliFailure } from "../errors.ts";
 import {
   OPERATIONS,
+  inboxNoticeFor,
   parameterSpecs,
   perform,
   prepare,
@@ -59,9 +60,20 @@ const ORCHESTRATOR_OPERATION_NAMES: ReadonlySet<string> = new Set([
   "change.show",
 ]);
 
+/** What a pane was set up with, beyond whose it is. */
+export type PaneSetup = {
+  /** Its questions go through Corvi (`questions: corvi` in its change's workflow, read when the
+   * pane was launched): it is offered the `inbox` tool. Otherwise it asks the way its harness does. */
+  readonly questionsThroughCorvi?: boolean;
+};
+
 /** The tool groups a pane of this role is offered. */
-export const toolGroupsFor = (role: Role): readonly ToolGroup[] =>
-  role.role === "orchestrator" ? ORCHESTRATOR_TOOL_GROUPS : CHANGE_TOOL_GROUPS;
+export const toolGroupsFor = (role: Role, setup: PaneSetup = {}): readonly ToolGroup[] =>
+  role.role === "orchestrator"
+    ? ORCHESTRATOR_TOOL_GROUPS
+    : role.role === "change" && setup.questionsThroughCorvi === true
+      ? [...CHANGE_TOOL_GROUPS, "inbox"]
+      : CHANGE_TOOL_GROUPS;
 
 /** Whether a pane of this role is offered the operation as a tool. The CLI offers everything. */
 const offered = (role: Role, op: AnyOperation): boolean =>
@@ -154,6 +166,16 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role) => string>> = {
       "points to a workflow step (`{ id: review, step: agent-review, position: … }`) and then takes",
       "its label, kind, halt, phase and instructions from that file; a step without `step` is written",
       "out in full. A change's own workflow is under the workflow tool, not here.",
+    ].join(" "),
+  inbox: () =>
+    [
+      "Your questions for the user, and their answers. In this pane, ask the user through this tool and",
+      "never in the terminal: nobody is watching it. ask posts your questions, each with a few options",
+      "and the one you recommend, and returns at once; continue on your recommendations without waiting.",
+      "The user confirms or changes the answers in Corvi when they get to it. A confirmed recommendation",
+      "tells you nothing new. An answer that differs is announced at the end of a later Corvi tool result",
+      "(or typed to you when you have stopped): read it with read, then redo the work it changes.",
+      "Ask only what you cannot decide from the code and the plan, and only what changes what you build.",
     ].join(" "),
   feedback: (role) =>
     role.role === "orchestrator"
@@ -254,8 +276,8 @@ const operationLine = (group: ToolGroup, op: AnyOperation): string => {
 
 /** The tools a pane of this role is offered: a change agent's name its change (in the `change`
  * tool), the orchestrator's are its own smaller set. */
-export const toolDefinitions = (role: Role): readonly ToolDefinition[] =>
-  toolGroupsFor(role).map((group) => {
+export const toolDefinitions = (role: Role, setup: PaneSetup = {}): readonly ToolDefinition[] =>
+  toolGroupsFor(role, setup).map((group) => {
     const ops = OPERATIONS.filter(
       (op) => op.audience !== "integration" && op.audience.agent === group && offered(role, op),
     );
@@ -385,9 +407,11 @@ export const callTool = async (
       },
       params,
     );
+    const text = outcome.human === "" ? "(none)" : outcome.human;
+    const notice = await inboxNoticeFor(op, { client, role, env: context.env, surface: MCP_SURFACE });
     return {
       isError: false,
-      text: outcome.human === "" ? "(none)" : outcome.human,
+      text: notice === undefined ? text : `${text}\n\n${notice}`,
       structured: { value: outcome.value },
     };
   } catch (error) {

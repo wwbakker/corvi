@@ -340,7 +340,7 @@ export const turnArgs = (subagentId: string, turn: SettledTurn): readonly string
 
 /** The arguments `corvi status` takes for a state. */
 export const statusArgs = (
-  state: Pick<ReportedState, "status" | "message" | "sessionName">,
+  state: Pick<ReportedState, "status" | "message" | "sessionName" | "blocked">,
 ): readonly string[] =>
   state.status === "clear"
     ? ["status", "clear"]
@@ -353,6 +353,8 @@ export const statusArgs = (
           ? []
           : ["--session-name", state.sessionName]),
         ...(state.message === undefined || state.message === "" ? [] : ["--message", state.message]),
+        // Typing into a session that waits on a prompt answers the prompt: Corvi holds back then.
+        ...(state.status === "waiting" && state.blocked === true ? ["--blocked"] : []),
       ];
 
 /** What the reporter last did. */

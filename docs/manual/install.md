@@ -195,7 +195,8 @@ it where it was started.
 
 An agent running in a Corvi terminal — pi, opencode, Claude Code or agy — has the change's operations
 as tools, served by `corvi mcp`: an MCP server over stdio that the harness starts as a child
-process and that ends with it. Six tools, each with an `operation` field:
+process and that ends with it. Six tools, each with an `operation` field, and a seventh in a pane
+whose questions go through Corvi:
 
 - `change`: the change's record, phase and repositories.
 - `workflow`: the change's workflow — `show` once for the whole of it, `step` for the step it is
@@ -212,6 +213,16 @@ process and that ends with it. Six tools, each with an `operation` field:
   Requires a change context (`CORVI_CHANGE_ID`, `--change` or a `change.json`); context metadata
   (workspace, machine, change, repositories, harness, agent, session) is filled in by the server,
   and local image paths are copied into the entry.
+- `inbox`: only in a pane opened for a change whose workflow says `questions: corvi`
+  ([workflows](changes.md#questions)), which the pane's environment records as
+  `CORVI_QUESTIONS=corvi`. `ask` posts one to four questions, each with a short `header`, two to
+  four `options` (`label`, `description`) and `recommended: true` on exactly one of them, and
+  returns at once: the agent goes on working on its recommendations. `read` returns the user's
+  answers that differ from what the agent was working on and marks them read, `questions` lists
+  every question with what to work on, and `withdraw` takes one back. While there are unread
+  answers, every other tool result (and every `corvi` command's output in that pane) ends with a
+  line saying so. On the command line the questions are JSON: `corvi inbox ask --from <file>`, or
+  on stdin.
 
 The [feedback orchestrator](interface.md#automated-pickup-and-the-orchestrator)'s pane is not a
 change's, and is offered a different, smaller set: `orchestrator` (`queue`, `status`, `start`,

@@ -322,6 +322,25 @@ export const SURFACES: readonly Surface[] = [
     },
   },
   {
+    // The Questions page: a change whose agent asked (one question still open, one answered in
+    // the user's own words) above a change that will receive none, with the reason.
+    name: "questions",
+    route: "/questions",
+    ready: ".questions-page",
+    setup: async (page: Page, context: SurfaceContext): Promise<void> => {
+      const listed = page.locator(".questions-page .questions-change").first().waitFor();
+      const answered = context.answered("/api/questions");
+      try {
+        await Promise.race([listed, answered]);
+      } finally {
+        // The loser is not needed, and must not reject unhandled when its own deadline passes.
+        listed.catch(() => undefined);
+        answered.catch(() => undefined);
+      }
+      await afterRender(page);
+    },
+  },
+  {
     // The new-feedback dialog the page's "New" (and the sidebar's feedback icon) opens: the
     // entry's fields, the repositories behind "Edit…", and Cancel beside Add.
     name: "feedback-new",
