@@ -60,7 +60,7 @@ follow where the controls are, not what they are called, so they move with the l
 that is not there takes no key. In the column they share one lane, so the keys read as a single
 rail however far each entry reaches. Press one and it does what the control does. On the pages with
 no keys of their own — the overview, Actions, Subagents, Settings — and for the column's
-**Workflow templates** and **Workflow steps**, which the lane has no keys left for, the column's keys are still the
+**Workflows**, which the lane has no key left for, the column's keys are still the
 way around.
 
 The groups are picked from a key on the group itself: `E` sits at the middle of the **Ideas** list,

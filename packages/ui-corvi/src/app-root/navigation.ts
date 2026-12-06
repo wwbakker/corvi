@@ -7,6 +7,9 @@
 import type { ProvisionResult } from "./api.ts";
 import type { Page } from "./Sidebar.tsx";
 
+/** The Workflows page's tabs: the workflow templates, and the workflow steps they are made of. */
+export type WorkflowsTab = "templates" | "steps";
+
 /** The views, switched by state: a router library would add a dependency to save nothing. */
 export type View =
   | { name: "home" }
@@ -14,8 +17,7 @@ export type View =
   | { name: "actions" }
   | { name: "harnesses" }
   | { name: "subagents" }
-  | { name: "workflow-templates" }
-  | { name: "workflow-steps" }
+  | { name: "workflows"; tab: WorkflowsTab }
   | { name: "feedback" }
   | { name: "ext-page"; id: string; extension: string }
   | { name: "settings" }
@@ -39,8 +41,12 @@ export function viewOf(location: string, pages: { id: string; extension: string 
   if (path === "/actions") return { name: "actions" };
   if (path === "/harnesses") return { name: "harnesses" };
   if (path === "/subagents") return { name: "subagents" };
-  if (path === "/workflow-templates") return { name: "workflow-templates" };
-  if (path === "/workflow-steps") return { name: "workflow-steps" };
+  // The Workflows page is `/workflows/<tab>`, Templates without a tab it knows. The two pages it
+  // replaced keep their URLs, each to its tab.
+  if (path === "/workflows/steps" || path === "/workflows/steps/" || path === "/workflow-steps")
+    return { name: "workflows", tab: "steps" };
+  if (path === "/workflows" || path.startsWith("/workflows/") || path === "/workflow-templates")
+    return { name: "workflows", tab: "templates" };
   if (path === "/feedback") return { name: "feedback" };
   if (path === "/settings") return { name: "settings" };
   const m = /^\/changes\/([^/]+)(?:\/([^/]+))?/.exec(path);
@@ -65,7 +71,7 @@ export function viewOf(location: string, pages: { id: string; extension: string 
 }
 
 export const pathOf = (view: View): string =>
-  view.name === "workflow-templates" || view.name === "workflow-steps" ? `/${view.name}` : pathOfOther(view);
+  view.name === "workflows" ? `/workflows/${view.tab}` : pathOfOther(view);
 
 const pathOfOther = (view: View): string =>
   view.name === "new"

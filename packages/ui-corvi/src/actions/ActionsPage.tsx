@@ -22,7 +22,7 @@ export function ActionsPage({
       onGuard={onGuard}
       builtins
       api={apiClient.actions}
-      view="actions"
+      view={{ name: "actions" }}
       pageClass="actions-page"
       title="Actions"
       hint="The change's Actions menu runs these. Each action is one file — YAML frontmatter for where it goes, the body for what it says — and saving writes that file at once."
