@@ -143,6 +143,17 @@ Corvi yet; it can also be asking a question. Read its pane before you spawn anot
 own plugins keep a reply Corvi did not take and send it again once Corvi answers, so a briefly
 unreachable app does not lose it.
 
+A turn whose pane has reported nothing at all for two minutes since the turn was sent is
+*silent*: `<id>: turn <n> was sent at <time> and its agent has reported nothing since`. The agent
+most likely runs without Corvi's extension, so its reply will never arrive. When Corvi can tell why
+(agy's or opencode's plugin link is missing or points at a removed checkout), the line names it and
+the command that fixes it.
+
+agy and opencode load Corvi's plugin from a link in their own plugin folder (see
+[terminals](terminals.md)). Creating or reopening an agy or opencode subagent is refused while that
+link is missing, dangling or incomplete, with the link, where it points, and the
+`bun run extension:install:<agent>` that fixes it — rather than a subagent whose turns never settle.
+
 When you delegate, await the turn you sent instead of polling `show`/`result` with sleeps; keep one
 outstanding request per subagent where practical; and check the `(answers turn n)` identity on a
 result before treating it as the answer to the request you meant. A reply with no

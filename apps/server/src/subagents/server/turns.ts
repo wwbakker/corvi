@@ -24,6 +24,7 @@ import { BadRequestError, NotFoundError } from "@corvi/contracts/errors";
 import { announce } from "../../capabilities/bus.ts";
 import { changeDir } from "../../change/server/index.ts";
 import type { Change } from "@corvi/changes/record";
+import type { GlobalExtensionName } from "@corvi/agents/node";
 import { claimIsStale, deliverTyped, markSettled } from "./typed.ts";
 import { liveSubagents } from "../../terminals/server/index.ts";
 import { notify, subscribe } from "./waiters.ts";
@@ -33,6 +34,7 @@ import {
   viewInputOf,
   notFound,
   replyOverdueFor,
+  currentExtensionProblems,
   requireInstance,
   type Live,
 } from "./instances.ts";
@@ -300,11 +302,16 @@ export const awaitReady = (
 
     /** The live windows and the records, read once: everything one answer says comes from one
      * snapshot, so its outcomes, `overdue` and `subagents` cannot contradict each other. */
-    type Snapshot = { readonly live: Map<string, Live>; readonly latest: readonly SubagentWithMessages[] };
+    type Snapshot = {
+      readonly live: Map<string, Live>;
+      readonly latest: readonly SubagentWithMessages[];
+      readonly problems: ReadonlyMap<GlobalExtensionName, string>;
+    };
     const snapshot: Effect.Effect<Snapshot> = Effect.gen(function* () {
       const live = yield* liveBySubagent(change.id);
       const latest = yield* listInstances(changeDir(change));
-      return { live, latest };
+      const problems = yield* currentExtensionProblems();
+      return { live, latest, problems };
     });
     /** Every target as it stands in the snapshot, in the order awaited: part of every answer. */
     const statusesIn = (snap: Snapshot): SubagentAwaitStatusDto[] =>
@@ -320,7 +327,8 @@ export const awaitReady = (
     const timedOutIn = (snap: Snapshot): SubagentAwaitResponseDto => {
       const overdue = targets.flatMap((id) => {
         const record = snap.latest.find((one) => one.id === id);
-        const late = record === undefined ? undefined : replyOverdueFor(record, snap.live.get(id));
+        const late =
+          record === undefined ? undefined : replyOverdueFor(record, snap.live.get(id), snap.problems);
         // An await for one named turn speaks only of that turn.
         return late === undefined || (input.turn !== undefined && late.turn !== input.turn)
           ? []
