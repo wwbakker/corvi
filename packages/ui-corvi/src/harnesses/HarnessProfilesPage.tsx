@@ -20,7 +20,7 @@ export function HarnessProfilesPage({
     <FileListPage
       onGuard={onGuard}
       api={apiClient.harnessProfiles}
-      view="harnesses"
+      view={{ name: "harnesses" }}
       pageClass="harnesses-page"
       title="Harness profiles"
       hint={

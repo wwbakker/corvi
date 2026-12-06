@@ -15,7 +15,6 @@ import {
   RefreshIcon,
   SubagentsIcon,
   WorkflowIcon,
-  PlanIcon,
   UpdateIcon,
 } from "./ui/icons.tsx";
 import { byWorkOrder, IDEATION, isFinished, isIdeation, type ChangeSummary } from "../domain/change.ts";
@@ -69,8 +68,8 @@ export function Sidebar({
   harnesses,
   onSubagents,
   subagents,
-  onWorkflowView,
-  workflowView,
+  onWorkflows,
+  workflows,
   onFeedback,
   feedback,
   onNewFeedback,
@@ -123,10 +122,10 @@ export function Sidebar({
   onSubagents: () => void;
   /** Whether the Subagents page is the one open. */
   subagents: boolean;
-  /** The core's Workflow templates and Workflow steps pages: the files workflows are built from. */
-  onWorkflowView: (name: "workflow-templates" | "workflow-steps") => void;
-  /** Which of the two is open, if one is. */
-  workflowView: "workflow-templates" | "workflow-steps" | undefined;
+  /** The core's Workflows page: the templates and steps workflows are built from, a tab each. */
+  onWorkflows: () => void;
+  /** Whether the Workflows page is the one open, on either tab. */
+  workflows: boolean;
   /** The core's own Feedback page: issues, improvements and ideas for this workspace. */
   onFeedback: () => void;
   /** Whether the Feedback page is the one open. */
@@ -382,7 +381,7 @@ export function Sidebar({
           actions ||
           harnesses ||
           subagents ||
-          workflowView ||
+          workflows ||
           feedback ||
           settings ||
           wizard
@@ -499,23 +498,11 @@ export function Sidebar({
         </span>
         <span className="label">Subagents</span>
       </button>
-      <button
-        className={`entry${workflowView === "workflow-templates" ? " current" : ""}`}
-        onClick={() => onWorkflowView("workflow-templates")}
-      >
+      <button className={`entry${workflows ? " current" : ""}`} onClick={onWorkflows}>
         <span className="ic" aria-hidden="true">
-          <WorkflowIcon title="workflow templates" />
+          <WorkflowIcon title="workflows" />
         </span>
-        <span className="label">Workflow templates</span>
-      </button>
-      <button
-        className={`entry${workflowView === "workflow-steps" ? " current" : ""}`}
-        onClick={() => onWorkflowView("workflow-steps")}
-      >
-        <span className="ic" aria-hidden="true">
-          <PlanIcon title="workflow steps" />
-        </span>
-        <span className="label">Workflow steps</span>
+        <span className="label">Workflows</span>
       </button>
       {pages.map((p) => (
         <button

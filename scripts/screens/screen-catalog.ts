@@ -404,14 +404,14 @@ export const SURFACES: readonly Surface[] = [
     ready: ".workflow-page .workflow-node.current",
   },
   {
-    // The workflow templates page: the scopes a template can be written to.
-    name: "workflow-templates",
-    route: "/workflow-templates",
+    // The Workflows page's Templates tab: the scopes a template can be written to.
+    name: "workflows-templates",
+    route: "/workflows/templates",
     ready: ".workflow-templates-page .widget",
   },
   {
-    name: "workflow-steps",
-    route: "/workflow-steps",
+    name: "workflows-steps",
+    route: "/workflows/steps",
     ready: ".workflow-steps-page .widget",
   },
   {
