@@ -110,7 +110,7 @@ test.skipIf(!usable)(
     await page.locator(".tool-strip .tool-tab.current").waitFor();
     expect(await page.locator(".tool-strip .tool-tab.current").getAttribute("title")).toBe("Plan");
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -153,7 +153,7 @@ test.skipIf(!usable)(
       title: 'Its next start will be refused: unknown harness profile "global:gone"',
     });
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -171,7 +171,7 @@ test.skipIf(!usable)(
     expect(fake().requests.filter((r) => r.path === `${listPath}/reviewer-1/open`)).toHaveLength(1);
     expect(await card(page).count()).toBe(0);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -194,7 +194,7 @@ test.skipIf(!usable)(
     expect(await reviewer.getByRole("button", { name: "Open" }).count()).toBe(1);
     expect(await reviewer.getByRole("button", { name: "Close" }).count()).toBe(0);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -222,5 +222,5 @@ test.skipIf(!usable)(
     expect(String((request!.body as { text?: unknown }).text)).toContain("interrupted mid-task");
     expect(request!.headers.get("idempotency-key")).toMatch(/^[0-9a-f-]{36}$/);
   },
-  budget(60_000),
+  60_000,
 );

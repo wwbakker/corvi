@@ -9,7 +9,7 @@ import type {
   PowerPhase,
   PowerStateDto,
 } from "@corvi/contracts/power";
-import { budget, until } from "@corvi/test-support/wait";
+import { until } from "@corvi/test-support/wait";
 import { usePageHarness } from "./page/harness.ts";
 import type { FakeRequest } from "./page/server.ts";
 
@@ -126,7 +126,7 @@ test.skipIf(!usable)(
     await dialog.getByRole("button", { name: "Close" }).click();
     await dialog.waitFor({ state: "detached" });
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -154,7 +154,7 @@ test.skipIf(!usable)(
     const arms = fake().requests.filter((r) => r.path === "/api/power/arm");
     expect(arms.map((r) => (r.body as PowerArmRequestDto).targets)).toEqual([[""]]);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -175,5 +175,5 @@ test.skipIf(!usable)(
     fake().push("source", remotePower);
     expect(await until(async () => machines.remoteReads > beforeRemote, true)).toBe(true);
   },
-  budget(60_000),
+  60_000,
 );

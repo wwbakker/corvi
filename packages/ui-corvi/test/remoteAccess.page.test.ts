@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import type { Page } from "playwright";
 import type { Settings } from "@corvi/contracts/settings-view";
 import type { TailscaleStatusDto } from "@corvi/contracts/tailscale";
-import { budget } from "@corvi/test-support/wait";
 import { settings } from "./page/answers.ts";
 import { usePageHarness } from "./page/harness.ts";
 
@@ -55,7 +54,7 @@ test.skipIf(!usable)(
     expect(writes).toHaveLength(1);
     expect((writes[0]!.body as Settings).remoteAccess).toEqual({ enabled: true, port: 4123 });
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -93,5 +92,5 @@ test.skipIf(!usable)(
     expect(await page.getByText("tailscale serve --https=443 off").count()).toBe(0);
     expect(await page.getByRole("button", { name: "Publish to Tailscale" }).isDisabled()).toBe(true);
   },
-  budget(60_000),
+  60_000,
 );

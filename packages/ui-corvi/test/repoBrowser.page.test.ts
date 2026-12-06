@@ -6,7 +6,6 @@ import type {
   DirectoryListingDto,
   RecentRepositoriesDto,
 } from "@corvi/contracts/api";
-import { budget } from "@corvi/test-support/wait";
 import { usePageHarness } from "./page/harness.ts";
 import { CHANGE } from "./page/server.ts";
 
@@ -134,7 +133,7 @@ test.skipIf(!usable)(
       expect(await selected(page)).toBe("alpha/");
     }
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -191,7 +190,7 @@ test.skipIf(!usable)(
       expect(await selected(page)).toBe("alpha/");
     }
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -228,7 +227,7 @@ test.skipIf(!usable)(
       expect(await strip.getByRole("button", { name: "alpha" }).isDisabled()).toBe(true);
     }
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -255,5 +254,5 @@ test.skipIf(!usable)(
       expect(await focusedName(page)).toBe("Filter directories");
     }
   },
-  budget(120_000),
+  120_000,
 );

@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
-import { budget } from "@corvi/test-support/wait";
 import { editorText, fillEditor } from "./page/editor.ts";
 import { fakeFileStore, type FakeFileStore } from "./page/files.ts";
 import { usePageHarness } from "./page/harness.ts";
@@ -91,7 +90,7 @@ test.skipIf(!usable)(
       expect(stored(actions)).toContain("# shown in the terminal menu\nlabel: Check it\n");
     }
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -113,7 +112,7 @@ test.skipIf(!usable)(
       expect(await page.locator(".field-form").getByLabel("label").inputValue()).toBe("Check");
     }
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -182,7 +181,7 @@ test.skipIf(!usable)(
       ].join("\n"),
     );
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -202,5 +201,5 @@ test.skipIf(!usable)(
     await page.locator(".widget p.file-row.off", { hasText: "check.md" }).waitFor({ state: "detached" });
     expect(stored(actions)).toBe(source);
   },
-  budget(60_000),
+  60_000,
 );

@@ -126,5 +126,5 @@ test.skipIf(!usable)(
     await page.locator(".local .image-view figcaption").waitFor();
     expect((await page.locator(".local .image-view figcaption").innerText()).trim()).toBe("1 × 1");
   },
-  budget(60_000),
+  60_000,
 );

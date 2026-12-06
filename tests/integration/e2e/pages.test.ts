@@ -1909,9 +1909,7 @@ test.skipIf(!usable)(
       { width: 1000, height: 600 },
     );
   },
-  // The scaled budget, not a raw number: this test walks ten pages and opens four terminal windows,
-  // so a slow runner must get the same factor as the waits inside it (CI triples both).
-  budget(30_000),
+  45_000,
 );
 
 /** A change with `count` terminal windows, created idempotently, so a test body can run again
@@ -2075,7 +2073,7 @@ test.skipIf(!usable)(
       VIEWPORT,
     );
   },
-  30_000,
+  45_000,
 );
 
 test.skipIf(!usable)(

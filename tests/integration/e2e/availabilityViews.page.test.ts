@@ -56,7 +56,7 @@ beforeAll(async () => {
     }),
   );
   ({ server, url } = await startTestServer(tmp));
-}, budget(120_000));
+}, 120_000);
 
 afterAll(async () => {
   if (!usable) return;
@@ -65,7 +65,7 @@ afterAll(async () => {
   remote?.close();
   await stopTestServer(server, tmp);
   await rm(tmp, { recursive: true, force: true });
-}, budget(60_000));
+}, 60_000);
 
 test.skipIf(!usable)(
   "a change opened while its remote is down banners, is read-only, and recovers in place",
@@ -92,5 +92,5 @@ test.skipIf(!usable)(
       { width: 1440, height: 900 },
     );
   },
-  budget(180_000),
+  180_000,
 );

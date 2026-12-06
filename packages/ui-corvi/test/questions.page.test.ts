@@ -110,7 +110,7 @@ test.skipIf(!usable)(
     await quiet.getByText("its workflow does not say").waitFor({ timeout: budget(5_000) });
     expect(await change.locator(".question").count()).toBe(0);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -134,7 +134,7 @@ test.skipIf(!usable)(
     expect(await storage.getByRole("radio", { name: /A database/ }).isChecked()).toBe(true);
     expect(api.sent.length).toBe(0);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -164,7 +164,7 @@ test.skipIf(!usable)(
     await own.waitFor({ timeout: budget(5_000) });
     expect(await own.inputValue()).toBe("In the plan, under Approach");
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -210,7 +210,7 @@ test.skipIf(!usable)(
     await other.getByText("This change has no terminal open.").waitFor({ timeout: budget(5_000) });
     expect(await demo.locator(".plan-page").count()).toBe(0);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -234,5 +234,5 @@ test.skipIf(!usable)(
     await card.getByRole("group", { name: /Where are they stored\?/ }).waitFor({ timeout: budget(5_000) });
     expect(await card.getByRole("radio", { name: /A file per change/ }).isChecked()).toBe(true);
   },
-  budget(60_000),
+  60_000,
 );

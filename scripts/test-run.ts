@@ -56,6 +56,7 @@
 import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { claimRunPidFile, testTempBase } from "@corvi/test-support/temp";
+import { budget } from "@corvi/test-support/wait";
 import { affectedBy, discoverWorkspaces, workspaceOf, type Affected, type Workspace } from "./graph.ts";
 
 export type Mode = "all" | "unit" | "e2e" | "e2e-terminal" | "e2e-rest";
@@ -463,7 +464,8 @@ const USAGE =
 /** A test's default timeout. A browser test's must be longer than Playwright's own default wait
  * (30s): when the two are equal a stuck wait is cut off by Bun instead of failing inside the test,
  * and Bun then kills the processes the file started — its test server — so every later test in
- * the file fails too (docs/guides/testing.md). */
+ * the file fails too (docs/guides/testing.md). Both are passed through `budget`, as the
+ * `bun:test` preload does with a test's own timeout (scripts/test-timeouts.ts). */
 const UNIT_TIMEOUT_MS = 30_000;
 const BROWSER_TIMEOUT_MS = 45_000;
 
@@ -472,7 +474,7 @@ const BROWSER_TIMEOUT_MS = 45_000;
  * that is not parallel may drive a browser and gets the browser timeout. `--parallel` is omitted
  * for the e2e modes (they contend for one machine) and when `CORVI_TEST_SERIAL=1` forces a single
  * process, where a stalled teardown cannot hang the run. */
-const testArgs = (
+export const testArgs = (
   files: readonly string[],
   passthrough: readonly string[],
   parallel: boolean,
@@ -481,7 +483,7 @@ const testArgs = (
   "bun",
   "test",
   "--timeout",
-  String(parallel ? UNIT_TIMEOUT_MS : BROWSER_TIMEOUT_MS),
+  String(budget(parallel ? UNIT_TIMEOUT_MS : BROWSER_TIMEOUT_MS)),
   ...(parallel && process.env.CORVI_TEST_SERIAL !== "1" ? ["--parallel"] : []),
   ...timings,
   ...files,

@@ -23,7 +23,8 @@ const loadFactor = (): number => {
  * idle machine, scaled by its load and by `CORVI_TEST_WAIT_SCALE` (CI's own factor: `3` triples
  * every deadline and every test timeout). The scaling is multiplicative on purpose: a wait's
  * deadline must stay inside its test's timeout, and scaling both together keeps that true whatever
- * the factor. */
+ * the factor. Test timeouts get it without calling this: they are literals, which the `bun:test`
+ * preload passes through here (`./timeouts.ts`). */
 export const budget = (ms: number): number =>
   Math.round(ms * loadFactor() * (Number(process.env.CORVI_TEST_WAIT_SCALE) || 1));
 

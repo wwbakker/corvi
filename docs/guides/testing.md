@@ -185,6 +185,15 @@ every later test in the file fails with `ERR_CONNECTION_REFUSED`. The runner giv
 modes a 45s default test timeout for this reason (30s for the unit pass); a test that sets its own
 keeps it above 30s.
 
+A test's own timeout is a plain number literal: `test("…", async () => {…}, 45_000)`, never
+`budget(45_000)` or a named constant built from it. Test timeouts scale like wait deadlines: the
+runner passes its default through `budget()`, and the `bun:test` preload
+(`scripts/test-timeouts.ts`) passes every timeout given to `test`, `it`, their modifiers and the
+hooks through `budget()`, so `CORVI_TEST_WAIT_SCALE` and the machine's load stretch a test and its
+waits together. A `budget()` written at the call site would be scaled twice, and Prettier
+re-indents the whole test body around anything but a literal; lint rejects it. A test that waits
+with the default 30s budget sets a timeout above 30s, so the wait, not Bun, reports the failure.
+
 CI splits the non-terminal browser files across two jobs with `--shard=<i>/<n>` (also with
 `--list` and after `--affected`), balanced by recorded per-file durations. A file without one
 counts as the median, so stale timings only unbalance the shards. The `e2e` job after the shards

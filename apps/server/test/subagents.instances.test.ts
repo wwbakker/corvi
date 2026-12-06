@@ -1447,7 +1447,7 @@ test("an antigravity subagent starts on its first message and has the rest typed
   expect((await run(resultOfSubagent(own, created.id, 1)))?.body).toBe("Reviewed.");
 
   await closeAndWait(own, created.id);
-}, 30_000);
+}, 40_000);
 
 test("a typed message to a subagent that has not reported waits until its window is past starting", () => {
   const opened = "2026-12-02T10:00:00.000Z";
@@ -1505,7 +1505,7 @@ test("a message held back by the reporter's lag after a settle goes in when the 
   } finally {
     await Effect.runPromise(Scope.close(watching, Exit.void));
   }
-}, 30_000);
+}, 40_000);
 
 const heldBackThenDelivered = async (): Promise<void> => {
   const { own, id, typedText } = await typedSubagent();
@@ -1564,7 +1564,7 @@ test("a turn whose window is gone is taken over by the next message (Continue), 
   expect(record.inFlight).toBe(sent.number);
   expect(record.log.some((entry) => entry.kind === "continued")).toBe(true);
   await closeAndWait(own, id);
-}, 30_000);
+}, 40_000);
 
 test("Continue on an interrupted subagent whose window is gone reopens it on the new message, with no open", async () => {
   const { own, id } = await typedSubagent();
@@ -1583,7 +1583,7 @@ test("Continue on an interrupted subagent whose window is gone reopens it on the
   } finally {
     await closeAndWait(own, id);
   }
-}, 30_000);
+}, 40_000);
 
 test("an agy subagent pins its harness profile's effort: agy takes it only on its command line", async () => {
   const base = dirname(configPath());

@@ -24,7 +24,7 @@ test.skipIf(!usable)(
       .first()
       .waitFor({ timeout: budget(15_000) });
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -44,7 +44,7 @@ test.skipIf(!usable)(
     // The window the pane shows is the tab the UI draws for it.
     await page.locator(".window-tab", { hasText: WINDOW.label }).waitFor({ timeout: budget(5_000) });
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -103,7 +103,7 @@ test.skipIf(!usable)(
       .waitFor({ state: "attached", timeout: budget(5_000) });
     expect(await page.locator(".change-panel").count()).toBe(0);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -151,7 +151,7 @@ test.skipIf(!usable)(
     await page.locator(".change-panel").waitFor({ timeout: budget(15_000) });
     expect(await until(panelWidth, 480, budget(5_000))).toBe(480);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -179,7 +179,7 @@ test.skipIf(!usable)(
       .waitFor({ state: "attached", timeout: budget(5_000) });
     expect(await page.locator(".change-panel").count()).toBe(0);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -214,7 +214,7 @@ test.skipIf(!usable)(
         .evaluate((fieldset) => getComputedStyle(fieldset).overflowY),
     ).toBe("auto");
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -235,5 +235,5 @@ test.skipIf(!usable)(
       .locator(`.stub-terminal[data-focus-request="${before + 1}"]`)
       .waitFor({ timeout: budget(5_000) });
   },
-  budget(60_000),
+  60_000,
 );

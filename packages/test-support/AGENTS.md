@@ -4,8 +4,9 @@
 
 The fixtures any workspace's tests share: the test temp base (short on macOS, `tmpdir()`
 elsewhere), the run token and its pid-file, token-named temp dirs, condition waits and deadlines,
-and the browser a page test drives. Test-only: no product code imports it. Nothing here has
-import-time side effects, so the screenshot scripts can import it without looking like a test run.
+test timeouts scaled like those deadlines, and the browser a page test drives. Test-only: no
+product code imports it. Nothing here has import-time side effects, so the screenshot scripts can
+import it without looking like a test run.
 
 ## Does not own
 
@@ -17,6 +18,8 @@ A workspace's own fixtures (the server's are `apps/server/test/helpers.ts`), and
 - `@corvi/test-support/temp`: `testTempBase`, `testTempBaseFor`, `testRun`, `testTempDir`,
   `isRunToken`, `RUN_TOKEN_PATTERN`, `runPidPath`, `claimRunPidFile`, `pidAlive`
 - `@corvi/test-support/wait`: `budget`, `until` (reports a wait that runs out on stderr), `waitFor`
+- `@corvi/test-support/timeouts`: `scaleTestTimeouts` (the `bun:test` functions with every
+  timeout scaled by `budget`; `scripts/test-timeouts.ts` installs it as a preload)
 - `@corvi/test-support/browser`: `browserAvailable`, `launchBrowser`, `headlessFor`, `watchPage`,
   `capturePageFailure`, `closePages`, `VIEWPORT`, `withPage`, `settleLayout`
 

@@ -76,7 +76,7 @@ beforeAll(async () => {
       checkouts: checkoutsOf([repo]),
     }),
   });
-}, budget(120_000));
+}, 120_000);
 
 afterAll(async () => {
   if (!usable) return;
@@ -85,7 +85,7 @@ afterAll(async () => {
   remote?.close();
   await stopTestServer(server, tmp);
   await rm(tmp, { recursive: true, force: true });
-}, budget(60_000));
+}, 60_000);
 
 test.skipIf(!usable)(
   "an offline remote is named unavailable, gated, and recovers on Retry now",
@@ -130,5 +130,5 @@ test.skipIf(!usable)(
       { width: 1400, height: 900 },
     );
   },
-  budget(180_000),
+  180_000,
 );

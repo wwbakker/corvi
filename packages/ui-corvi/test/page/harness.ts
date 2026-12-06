@@ -20,7 +20,6 @@ import {
   watchPage,
 } from "@corvi/test-support/browser";
 import { testTempDir } from "@corvi/test-support/temp";
-import { budget } from "@corvi/test-support/wait";
 import { startFakeCorvi, type FakeCorvi, type FakeOverrides } from "./server.ts";
 
 export type PageHarness = {
@@ -73,7 +72,7 @@ export const usePageHarness = async (label: string): Promise<PageHarness> => {
     await buildPage(bundle);
     fake = startFakeCorvi(bundle);
     browser = await launchBrowser();
-  }, budget(120_000));
+  }, 120_000);
 
   afterEach(async () => {
     if (!usable) return;
@@ -90,7 +89,7 @@ export const usePageHarness = async (label: string): Promise<PageHarness> => {
     await browser?.close();
     await fake?.stop();
     if (tmp !== undefined) await rm(tmp, { recursive: true, force: true });
-  }, budget(60_000));
+  }, 60_000);
 
   const started = (): FakeCorvi => {
     if (fake === undefined)
