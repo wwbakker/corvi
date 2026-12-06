@@ -6,6 +6,7 @@
 import { Schema } from "effect";
 
 import { TerminalWindowSchema } from "./api.ts";
+import { TranscriptHarness } from "./transcripts.ts";
 
 /** A harness: the program a pane runs. Pi is first: it is the one Corvi generates an environment for. */
 export const Harness = Schema.Literals(["pi", "opencode", "claude", "antigravity"]);
@@ -220,10 +221,20 @@ export const HarnessProfileListResponseSchema = Schema.Struct({
 });
 export type HarnessProfileListResponseDto = typeof HarnessProfileListResponseSchema.Type;
 
-/** A new harness window: which harness profile to start, and where. */
+/** A session a new harness window resumes instead of starting one: the harness it belongs to,
+ * which must be the profile's, and the id that harness resumes it by. */
+export const ResumeHarnessSessionSchema = Schema.Struct({
+  harness: TranscriptHarness,
+  sessionId: Schema.String.pipe(Schema.check(Schema.isMinLength(1))),
+});
+export type ResumeHarnessSessionDto = typeof ResumeHarnessSessionSchema.Type;
+
+/** A new harness window: which harness profile to start, and where. With `resume`, the window
+ * resumes that session; `directory` is then the directory it ran in. */
 export const OpenHarnessWindowSchema = Schema.Struct({
   harnessProfile: Schema.String,
   directory: Schema.optional(Schema.String),
+  resume: Schema.optional(ResumeHarnessSessionSchema),
 });
 export type OpenHarnessWindowDto = typeof OpenHarnessWindowSchema.Type;
 

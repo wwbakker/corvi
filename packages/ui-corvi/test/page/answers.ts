@@ -8,6 +8,7 @@
  * A test answers differently for itself through the harness's overrides; these are what every page
  * reads to draw the shell, the home page and the change.
  */
+import type { HarnessSessionDto } from "@corvi/contracts/transcripts";
 import type { ActionSummaryDto } from "@corvi/contracts/actions";
 import type {
   AppUpdateStatusDto,
@@ -303,6 +304,8 @@ export const changePage = (id: string, title: string): Record<string, unknown> =
     skipped: [],
     selection: { userDefault: "builtin:pi", subagentDefault: "builtin:pi" },
   } satisfies HarnessProfileListResponseDto,
+  // No agent has run in the change yet: the new-terminal dialog has no session to resume.
+  [`/api/changes/${id}/harness-sessions`]: [] satisfies HarnessSessionDto[],
   [`/api/changes/${id}/plan`]: { text: `# ${title}\n`, revision: "r1" } satisfies PlanDocDto,
 });
 
