@@ -91,12 +91,12 @@ export type ToolDefinition = {
   readonly operations: ReadonlyMap<string, AnyOperation>;
 };
 
-/** What a tool call answers: the human summary for the model, the operation's value for a
- * program, and whether it failed. */
+/** What a tool call answers: the human summary, and whether it failed. Only the text: a harness
+ * that is sent structured content shows the model that instead (Claude Code does), and the
+ * operation's value is written for programs, not for a model — they read it with `corvi --json`. */
 export type ToolResult = {
   readonly isError: boolean;
   readonly text: string;
-  readonly structured?: { readonly value: unknown };
 };
 
 /** The guidance each tool carries. Every harness shows a tool's description to the model (pi
@@ -415,7 +415,6 @@ export const callTool = async (
     return {
       isError: false,
       text: notice === undefined ? text : `${text}\n\n${notice}`,
-      structured: { value: outcome.value },
     };
   } catch (error) {
     if (error instanceof CliFailure) return failure(error.message);

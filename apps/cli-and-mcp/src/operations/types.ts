@@ -74,8 +74,8 @@ export type Surface = {
   readonly awaitWaitSeconds: number;
 };
 
-/** A finished operation: the machine value (`--json`, an MCP tool's structured content), the
- * human summary, and the exit code it ends with. A refusal or failure is not an outcome: it is
+/** A finished operation: the machine value (`--json`), the human summary (the CLI's output and
+ * an MCP tool's answer), and the exit code it ends with. A refusal or failure is not an outcome: it is
  * thrown as a `CliFailure` (or a `ClientError`), which each surface reports its own way. */
 export type Outcome = {
   readonly value: unknown;

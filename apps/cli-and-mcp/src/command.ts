@@ -2,8 +2,9 @@
  * argv → the operation it names and that operation's raw parameters, generated from the table.
  *
  * The command words are each operation's `cliPath`; every parameter is a `--flag` spelled from
- * its key (`branchName` → `--branch-name`), except those its `cli` shape takes positionally, by
- * another flag (`--subagent <id>`), or as a file's text (`--from <path>`, or stdin). Values are
+ * its key (`branchName` → `--branch-name`), except one its `cli` shape takes as a file's text
+ * (`--from <path>`, or stdin). Its `cli` shape may also take some positionally (and still by their
+ * flag) or by another flag (`--subagent <id>`). Values are
  * coerced by the parameter's type and then decoded by the operation's schema in `prepare`, so a
  * mistake is a usage failure (exit 2) before any server is asked.
  */
@@ -35,7 +36,7 @@ export type Command = {
 
 const kebab = (key: string): string => key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
-/** Whether an operation takes `key` positionally rather than as a flag. */
+/** Whether an operation takes `key` positionally (as well as by its flag). */
 const isPositional = (op: AnyOperation, key: string): boolean => op.cli?.positionals?.includes(key) === true;
 
 /** How the CLI spells one operation's parameter in a message: `<id>` for a positional, the
@@ -104,11 +105,13 @@ export const operationAt = (
   return node.operation === undefined ? undefined : { operation: node.operation, words: positionals.length };
 };
 
-/** Every flag an operation takes, by name, with the parameter key it sets. */
+/** Every flag an operation takes, by name, with the parameter key it sets. A positional
+ * parameter may be given as its flag too (`workflow done --outcome approved`): the MCP tools
+ * name it so, and the positional is then skipped. */
 const flagsOf = (op: AnyOperation): ReadonlyMap<string, string> => {
   const flags = new Map<string, string>();
   for (const spec of parameterSpecs(op)) {
-    if (!isPositional(op, spec.key) && spec.key !== op.cli?.text) flags.set(kebab(spec.key), spec.key);
+    if (spec.key !== op.cli?.text) flags.set(kebab(spec.key), spec.key);
   }
   for (const [flag, key] of Object.entries(op.cli?.aliases ?? {})) flags.set(flag, key);
   return flags;

@@ -5,6 +5,8 @@
  * `setup` (`./setup.ts`), never here: this group only ever touches the change's own copy. */
 import { Schema } from "effect";
 
+import type { ChangeWorkflow } from "@corvi/contracts/change-workflow";
+
 import { CliFailure, EXIT } from "../errors.ts";
 import { done, fileKey, inChange, profileFileOperations } from "./shared.ts";
 import { operation, type Operation, type OperationContext, type Outcome } from "./types.ts";
@@ -14,6 +16,23 @@ const NoParameters = Schema.Struct({});
 const StepParameter = Schema.NonEmptyString.annotate({
   description: "a step's id, as workflow show lists it",
 });
+
+const stepName = (workflow: ChangeWorkflow, id: string): string => {
+  const label = workflow.steps.find((step) => step.id === id)?.label;
+  return label === undefined || label === id ? `"${id}"` : `"${label}" (${id})`;
+};
+
+/** What `workflow done` did, in one line: the step it finished, through which outcome, and where
+ * the workflow is now — so the answer says it worked before it shows the next step. */
+const finished = (workflow: ChangeWorkflow | null): string => {
+  const last = workflow?.history.at(-1);
+  if (workflow === null || last === undefined || last.event !== "done") return "step finished";
+  const via = last.outcome === undefined ? "" : ` via ${last.outcome}`;
+  if (workflow.status === "finished")
+    return `Finished ${stepName(workflow, last.step)}${via}: the workflow is finished.`;
+  const now = workflow.status === "waiting" ? "halted before" : "now at";
+  return `Finished ${stepName(workflow, last.step)}${via} → ${now} ${stepName(workflow, workflow.current)}.`;
+};
 
 /** After a move, what the agent needs next is the step it is at now: print it at once rather than
  * make it ask. */
@@ -85,7 +104,7 @@ export const workflowDone = operation({
       },
       "agent",
     );
-    return stepAfter(context, "step finished", answer.workflow);
+    return stepAfter(context, finished(answer.workflow), answer.workflow);
   },
 });
 
