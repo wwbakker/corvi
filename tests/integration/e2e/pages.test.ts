@@ -1210,13 +1210,16 @@ test.skipIf(!usable)(
   "the documents sit left of the status cards",
   async () => {
     // The dashboard's two regions: the change's documents (notes and any document widget) on the
-    // left, the status cards on the right — the plan is a tab of its own now. At this width both
-    // are present, so the grid has two columns and
-    // the status region starts where the documents end.
+    // left, the status cards on the right — the plan is a view of its own now. In a panel this
+    // wide both are present, so the grid has two columns and the status region starts where the
+    // documents end.
     await withPage(
       browser,
       async (page) => {
         await page.goto(`${url}/changes/${id}/dashboard`, { waitUntil: "domcontentloaded" });
+        await page.locator(".change-body").evaluate((body) => {
+          (body as HTMLElement).style.setProperty("--panel-width", "800px");
+        });
         const documents = page.locator(".column.documents");
         await documents.locator(".md-editor").waitFor();
         const status = page.locator(".column.status");
@@ -1342,21 +1345,23 @@ test.skipIf(!usable)(
                   textOverflow: style.textOverflow,
                 };
               };
-              // The page itself is clipped to the window, so the content column is what says
+              // The panel is clipped to its width, so the dashboard's own scroller is what says
               // whether anything inside it is wider than the room it has.
-              const content = document.querySelector<HTMLElement>(".content");
+              const panel = document.querySelector<HTMLElement>(".change-panel");
+              const scroller = document.querySelector<HTMLElement>(".change-panel .widgets-fieldset");
               return {
                 prose: layout(prose),
                 identity: layout(identityLabel),
-                cardStaysInPage: card.getBoundingClientRect().right <= document.documentElement.clientWidth,
-                pageScrollWidth: content?.scrollWidth ?? document.documentElement.scrollWidth,
-                layoutWidth: content?.clientWidth ?? document.documentElement.clientWidth,
+                cardStaysInPage:
+                  card.getBoundingClientRect().right <= (panel?.getBoundingClientRect().right ?? 0) + 0.5,
+                pageScrollWidth: scroller?.scrollWidth ?? Number.POSITIVE_INFINITY,
+                layoutWidth: scroller?.clientWidth ?? 0,
               };
             },
             { title: cardTitle, identity: identityLabel },
           );
 
-        /** The two-column grid starts when both sides have content and the window is at least 1280px
+        /** The two-column grid starts when both sides have content and the panel is at least 640px
          * wide. Waited for rather than slept through: the reflow is what the measurement depends on. */
         const waitForColumns = (columns: "two" | "one"): Promise<unknown> =>
           page.waitForFunction((want: boolean) => {
@@ -1369,7 +1374,9 @@ test.skipIf(!usable)(
           }, columns === "two");
 
         const check = async (width: number, columns: "two" | "one"): Promise<void> => {
-          await page.setViewportSize({ width, height: 900 });
+          await page.locator(".change-body").evaluate((body, w) => {
+            (body as HTMLElement).style.setProperty("--panel-width", `${String(w)}px`);
+          }, width);
           await waitForColumns(columns);
           const layout = await measure();
           if (!layout) throw new Error(`the stubbed ticket card did not render at ${width}px`);
@@ -1394,10 +1401,12 @@ test.skipIf(!usable)(
         await page.goto(`${url}/changes/${id}/dashboard`, { waitUntil: "domcontentloaded" });
         await page.locator(".widget", { hasText: cardTitle }).first().waitFor({ timeout: 15_000 });
         await page.locator(".column.documents .md-editor").waitFor({ timeout: 15_000 });
-        await check(1440, "two");
-        // 1280 is the narrowest two-column width: the squeeze on each column is at its worst there.
-        await check(1280, "two");
-        await check(1100, "one");
+        await check(900, "two");
+        // 640 is the narrowest two-column panel: the squeeze on each column is at its worst there.
+        await check(640, "two");
+        await check(560, "one");
+        // The narrowest panel there is: one column, and still nothing past its edge.
+        await check(320, "one");
       },
       { width: 1440, height: 900 },
     );
@@ -1462,7 +1471,7 @@ test.skipIf(!usable)(
         await page.locator(".sidebar .entry.change", { hasText: `${other}-x` }).click();
         await page.waitForFunction((want) => location.pathname === `/changes/${want}`, other);
         // A change opens on its plan now; its notes are on the dashboard beside it.
-        await page.locator('.change-tabs .views .tab[title="Dashboard"]').click();
+        await page.locator('.tool-strip .tool-tab[title="Dashboard"]').click();
         await page.waitForURL(`**/changes/${other}/dashboard`);
         expect(await notesAre(opened)).toBe(opened);
 
@@ -1516,7 +1525,7 @@ test.skipIf(!usable)(
         await page.locator(".sidebar .entry.change", { hasText: `${other}-x` }).click();
         await page.waitForFunction((want) => location.pathname === `/changes/${want}`, other);
         // A change opens on its plan now; its notes are on the dashboard beside it.
-        await page.locator('.change-tabs .views .tab[title="Dashboard"]').click();
+        await page.locator('.tool-strip .tool-tab[title="Dashboard"]').click();
         await page.waitForURL(`**/changes/${other}/dashboard`);
 
         // The change you opened answered first, and stays: the late answer is for a page that is gone.
@@ -1573,21 +1582,21 @@ test.skipIf(!usable)(
         expect(Math.abs(stripBox.width - columnBox.width)).toBeLessThanOrEqual(1);
         expect(Math.round(stripBox.height)).toBe(TITLE_BAR_HEIGHT);
 
-        // The one tab row: the change's views, a separator, then its terminal windows.
+        // The tab row is the terminal windows'; the change's views are the strip down the right edge.
         const tabsRow = page.locator(".change-tabs");
-        await tabsRow.locator(".tabs .tab").first().waitFor();
-        expect(
-          await tabsRow
-            .locator(".views .tab")
-            .evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("title"))),
-        ).toEqual(["Plan", "Workflow", "Dashboard", "Changes"]);
-        expect(await tabsRow.locator(".tab-separator").count()).toBe(1);
+        await tabsRow.locator(".window-tabs").waitFor();
         expect(await tabsRow.locator(".window-tabs").count()).toBe(1);
-        const parts = await tabsRow.evaluate((el) => [...el.children].map((child) => child.className));
-        const separator = parts.findIndex((name) => name.includes("tab-separator"));
-        const windows = parts.findIndex((name) => name.includes("window-tabs"));
-        expect(separator).toBeGreaterThan(0);
-        expect(windows).toBeGreaterThan(separator);
+        expect(await tabsRow.locator(".tool-tab, .tab-separator").count()).toBe(0);
+        await waitFor(
+          "the change's views",
+          async () =>
+            (
+              await page
+                .locator(".tool-strip .tool-tab")
+                .evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("title")))
+            ).join("|") === "Plan|Workflow|Dashboard|Changes",
+          budget(15_000),
+        );
 
         // The state and the actions are the title row's, not the tabs': two menus, the state's
         // first.
@@ -1605,12 +1614,12 @@ test.skipIf(!usable)(
         expect(await tabsRow.evaluate((el) => getComputedStyle(el).top)).toBe("0px");
 
         // Both stay put while the cards scroll under them: they are the window's chrome, not part
-        // of what you read. The dashboard's page does not scroll — its columns do.
+        // of what you read. The page does not scroll — the dashboard in its panel does.
         const resting = await Promise.all([titleRow.boundingBox(), tabsRow.boundingBox()]);
         const scrolled = await page.evaluate(() => {
-          const scroller = [...document.querySelectorAll<HTMLElement>(".column, .content")].find(
-            (element) => element.scrollHeight > element.clientHeight + 1,
-          );
+          const scroller = [
+            ...document.querySelectorAll<HTMLElement>(".column, .content, .change-panel .widgets-fieldset"),
+          ].find((element) => element.scrollHeight > element.clientHeight + 1);
           if (scroller === undefined) return false;
           scroller.scrollBy(0, 400);
           return scroller.scrollTop > 0;
@@ -1655,29 +1664,38 @@ test.skipIf(!usable)(
         const dashboard = await page.evaluate(() => {
           const chrome = document.querySelector<HTMLElement>(".change-chrome");
           const card = document.querySelector<HTMLElement>(".widgets .widget");
-          if (chrome === null || card === null) return null;
+          const panel = document.querySelector<HTMLElement>(".change-panel");
+          const header = document.querySelector<HTMLElement>(".change-panel-header");
+          if (chrome === null || card === null || panel === null || header === null) return null;
           const chromeBox = chrome.getBoundingClientRect();
           return {
             chromeTop: Math.round(chromeBox.top),
-            air: Math.round(card.getBoundingClientRect().top - chromeBox.bottom),
+            panelGap: Math.round(panel.getBoundingClientRect().top - chromeBox.bottom),
+            air: Math.round(card.getBoundingClientRect().top - header.getBoundingClientRect().bottom),
           };
         });
         if (dashboard === null) throw new Error("the dashboard's chrome did not lay out");
         expect(dashboard.chromeTop).toBe(0);
-        expect(dashboard.air).toBe(16);
+        // The panel starts where the chrome ends, and the dashboard keeps its inset under the
+        // panel's header — the air the terminal's frame beside it keeps too.
+        expect(dashboard.panelGap).toBe(0);
+        expect(dashboard.air).toBe(14);
 
-        // The columns, not the page, are what the dashboard scrolls. Shrink the window until they
-        // must, then scroll one: the cards move by exactly the scroll and the chrome does not,
-        // because the chrome is not part of what a column carries.
+        // The dashboard, not the page, is what scrolls (its columns, or the one list in a narrow
+        // panel). Shrink the window until it must, then scroll it: the cards move by exactly the
+        // scroll and the chrome does not, because the chrome is not part of what it carries.
         await page.setViewportSize({ width: 1000, height: 320 });
         await settleLayout(page);
         const column = await page.evaluate(() => {
           const chrome = document.querySelector<HTMLElement>(".change-chrome");
           const card = document.querySelector<HTMLElement>(".widgets .widget");
-          // The column the first card is in, so the card is the thing the scroll moves.
-          const scroller = card?.closest<HTMLElement>(".column") ?? null;
+          // What the first card scrolls in — its column, or the dashboard as one list — so the card
+          // is the thing the scroll moves.
+          const scroller =
+            [card?.closest<HTMLElement>(".column"), card?.closest<HTMLElement>(".widgets-fieldset")].find(
+              (element) => element != null && element.scrollHeight > element.clientHeight + 1,
+            ) ?? null;
           if (chrome === null || card === null || scroller === null) return null;
-          if (scroller.scrollHeight <= scroller.clientHeight + 1) return null;
           const chromeTop = chrome.getBoundingClientRect().top;
           const cardTop = card.getBoundingClientRect().top;
           scroller.scrollBy(0, 150);
@@ -1688,7 +1706,7 @@ test.skipIf(!usable)(
             chromeTopAfter: Math.round(chrome.getBoundingClientRect().top),
           };
         });
-        if (column === null) throw new Error("the dashboard's columns did not scroll");
+        if (column === null) throw new Error("the dashboard did not scroll");
         expect(column.scrolled).toBeGreaterThan(0);
         expect(column.moved).toBe(Math.round(column.scrolled));
         expect(column.chromeTop).toBe(0);
@@ -1766,18 +1784,22 @@ test.skipIf(!usable)(
           const chrome = document.querySelector<HTMLElement>(".change-chrome");
           const card = document.querySelector<HTMLElement>(".widgets .widget");
           const tabs = [...document.querySelectorAll<HTMLElement>(".window-tabs .window-tab")];
-          if (chrome === null || card === null) return null;
+          const panel = document.querySelector<HTMLElement>(".change-panel");
+          const header = document.querySelector<HTMLElement>(".change-panel-header");
+          if (chrome === null || card === null || panel === null || header === null) return null;
           const chromeBox = chrome.getBoundingClientRect();
           return {
             chromeTop: Math.round(chromeBox.top),
-            air: Math.round(card.getBoundingClientRect().top - chromeBox.bottom),
+            panelGap: Math.round(panel.getBoundingClientRect().top - chromeBox.bottom),
+            air: Math.round(card.getBoundingClientRect().top - header.getBoundingClientRect().bottom),
             rows: new Set(tabs.map((tab) => Math.round(tab.getBoundingClientRect().top))).size,
           };
         });
         if (wrapping === null) throw new Error("the wrapped chrome did not lay out");
         expect(wrapping.rows).toBeGreaterThanOrEqual(2);
         expect(wrapping.chromeTop).toBe(0);
-        expect(wrapping.air).toBe(16);
+        expect(wrapping.panelGap).toBe(0);
+        expect(wrapping.air).toBe(14);
 
         // The wizard's body ends where the page's padding begins. It is the flex chain's remainder,
         // not a viewport subtraction, so it cannot drift away from the window's bottom edge.
@@ -1993,9 +2015,9 @@ test.skipIf(!usable)(
         // The regression the shared sticky wrapper exists to prevent: with two rows, a hard-coded
         // second offset would leave the tab row at one title bar instead of under the taller row.
         const scrolled = await page.evaluate(() => {
-          const scroller = [...document.querySelectorAll<HTMLElement>(".column, .content")].find(
-            (element) => element.scrollHeight > element.clientHeight + 1,
-          );
+          const scroller = [
+            ...document.querySelectorAll<HTMLElement>(".column, .content, .change-panel .widgets-fieldset"),
+          ].find((element) => element.scrollHeight > element.clientHeight + 1);
           if (scroller === undefined) return false;
           scroller.scrollBy(0, 400);
           return scroller.scrollTop > 0;
@@ -2081,7 +2103,7 @@ test.skipIf(!usable)(
         // machine's font metrics happen to produce: grow the rows beyond the wrapped case before
         // measuring, so the assertion holds where the CI's fonts wrap further than a Mac's.
         await page.addStyleTag({
-          content: ".change-tabs .tab, .change-tabs .window-tab { padding-block: 40px; }",
+          content: ".change-tabs .window-tab { padding-block: 40px; }",
         });
         await settleLayout(page);
 
@@ -2092,15 +2114,18 @@ test.skipIf(!usable)(
         ]);
         expect(scrollHeight).toBeLessThanOrEqual(innerHeight);
 
-        // And the columns reach the content's bottom edge: the last card took what was left.
-        const [widgets, content] = await Promise.all([
+        // And in a panel wide enough for two columns, the columns reach the panel's bottom edge
+        // (inside the dashboard's own padding): the last card took what was left.
+        await page.locator(".change-body").evaluate((body) => {
+          (body as HTMLElement).style.setProperty("--panel-width", "720px");
+        });
+        await settleLayout(page);
+        const [widgets, panel] = await Promise.all([
           page.locator(".widgets").boundingBox(),
-          page.locator(".content").boundingBox(),
+          page.locator(".change-panel").boundingBox(),
         ]);
-        if (!widgets || !content) throw new Error("the dashboard did not lay out");
-        expect(Math.abs(widgets.y + widgets.height - (content.y + content.height - 48))).toBeLessThanOrEqual(
-          2,
-        );
+        if (!widgets || !panel) throw new Error("the dashboard did not lay out");
+        expect(Math.abs(widgets.y + widgets.height - (panel.y + panel.height - 14))).toBeLessThanOrEqual(2);
       },
       { width: 1280, height: 1000 },
     );
@@ -2201,7 +2226,7 @@ test.skipIf(!usable)(
         // On the terminal page the toggle sits clear of the window's first tab.
         await page.setViewportSize({ width: 600, height: 800 });
         await page.goto(`${url}/changes/${id}/terminals`, { waitUntil: "domcontentloaded" });
-        const firstTab = page.locator(".change-tabs .tab").first();
+        const firstTab = page.locator(".change-tabs .window-tab").first();
         await firstTab.waitFor();
         const [toggleBox, tabBox] = await Promise.all([
           page.locator(".drawer-toggle").boundingBox(),
@@ -2640,56 +2665,46 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "the tab row is the plan first, then the views, then the windows",
+  "the views run down the right edge: the plan first, and the diff takes the whole page",
   async () => {
-    // One row, two kinds of thing: the change's views first (Plan, where a change opens), then a
-    // separator, then the terminal windows. A view's tab says where you are; a window's says which
-    // terminal, and only one of the two can be current.
+    // The change's views are a strip down the page's right edge (the windows have the row under
+    // the title). A split view opens in a panel beside the terminal; the review extension's
+    // Changes needs the width, so it has the page and the terminal is hidden while it shows.
     await withPage(
       browser,
       async (page) => {
         await page.goto(`${url}/changes/${id}`, { waitUntil: "domcontentloaded" });
-        await page.locator(".change-tabs .tabs .tab").first().waitFor();
-        // The extension's tab is part of the row the server tells the page about; the first tab
-        // can paint before that answer arrives. Wait for the row, not just its first item.
+        await page.locator(".tool-strip .tool-tab").first().waitFor();
+        // The extension's view is part of the strip the server tells the page about; the first
+        // button can paint before that answer arrives. Wait for the strip, not just its first item.
         await waitFor(
-          "the change's view tabs",
+          "the change's views",
           async () =>
             (
               await page
-                .locator(".change-tabs .views .tab")
+                .locator(".tool-strip .tool-tab")
                 .evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("title")))
             ).join("|") === "Plan|Workflow|Dashboard|Changes",
           budget(15_000),
         );
+        expect(await page.locator(".tool-strip .tool-tab.current").getAttribute("title")).toBe("Plan");
+        // Plan splits: the panel and the terminal's side are both there.
+        expect(await page.locator(".change-panel").count()).toBe(1);
+        expect(await page.locator(".change-main").getAttribute("hidden")).toBeNull();
 
-        // Plan first, then the workflow and the dashboard, then the extensions' tabs in load order.
-        expect(
-          await page
-            .locator(".change-tabs .views .tab")
-            .evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("title"))),
-        ).toEqual(["Plan", "Workflow", "Dashboard", "Changes"]);
-        expect(await page.locator(".change-tabs .views .tab.current").getAttribute("title")).toBe("Plan");
-
-        const review = page.locator('.change-tabs .views .tab[title="Changes"]');
+        const review = page.locator('.tool-strip .tool-tab[title="Changes"]');
         await review.click();
         await page.waitForURL(`**/changes/${id}/review`);
-        expect(await page.locator(".change-tabs .views .tab.current").getAttribute("title")).toBe("Changes");
-        // A view showing means no window tab is current: there is one answer to "where am I".
+        expect(await page.locator(".tool-strip .tool-tab.current").getAttribute("title")).toBe("Changes");
+        expect(await page.locator(".change-main").getAttribute("hidden")).not.toBeNull();
+        // The terminal is hidden, so no window tab is current: there is one answer to "where am I".
         expect(await page.locator(".change-tabs .window-tab.current").count()).toBe(0);
 
-        // The separator is between the views and the windows, in that order.
-        const row = await page.locator(".change-tabs").evaluate((el) => {
-          const parts = [...el.children].map((child) => child.className);
-          return {
-            separator: parts.findIndex((name) => name.includes("tab-separator")),
-            windows: parts.findIndex((name) => name.includes("window-tabs")),
-            views: parts.findIndex((name) => name.includes("views")),
-          };
-        });
-        expect(row.views).toBeGreaterThanOrEqual(0);
-        expect(row.separator).toBeGreaterThan(row.views);
-        expect(row.windows).toBeGreaterThan(row.separator);
+        // The open view's button again hides it: the terminal alone.
+        await review.click();
+        await page.waitForURL(`**/changes/${id}/terminals`);
+        expect(await page.locator(".change-panel").count()).toBe(0);
+        expect(await page.locator(".tool-strip .tool-tab.current").count()).toBe(0);
       },
       VIEWPORT,
     );
@@ -2708,9 +2723,9 @@ test.skipIf(!usable)(
       await page.waitForSelector(".change-card");
       await page.locator(".change-card", { hasText: `${other}-x` }).click();
       await page.waitForURL(`**/changes/${other}`);
-      expect(await page.locator(".change-tabs .views .tab.current").getAttribute("title")).toBe("Plan");
+      expect(await page.locator(".tool-strip .tool-tab.current").getAttribute("title")).toBe("Plan");
 
-      await page.locator('.change-tabs .views .tab[title="Dashboard"]').click();
+      await page.locator('.tool-strip .tool-tab[title="Dashboard"]').click();
       await page.waitForURL(`**/changes/${other}/dashboard`);
 
       // Leave for home and come back: the view you left, not the plan again.
@@ -2718,9 +2733,9 @@ test.skipIf(!usable)(
       await page.waitForSelector(".change-card");
       await page.locator(".change-card", { hasText: `${other}-x` }).click();
       await page.waitForURL(`**/changes/${other}/dashboard`);
-      expect(await page.locator(".change-tabs .views .tab.current").getAttribute("title")).toBe("Dashboard");
+      expect(await page.locator(".tool-strip .tool-tab.current").getAttribute("title")).toBe("Dashboard");
 
-      // The terminals are remembered too: coming back lands on them, not on the last view.
+      // No view is remembered too: coming back lands on the terminal alone, not on the last view.
       await page.goto(`${url}/changes/${other}/terminals`, { waitUntil: "domcontentloaded" });
       await page.waitForSelector(".change-tabs");
       await page.locator(".sidebar > button.entry", { hasText: "Changes" }).click();
@@ -2772,9 +2787,9 @@ test.skipIf(!usable)(
       const left = await rested();
 
       // …leave for the dashboard, and come back: the same place in the document.
-      await page.locator('.change-tabs .views .tab[title="Dashboard"]').click();
+      await page.locator('.tool-strip .tool-tab[title="Dashboard"]').click();
       await page.waitForURL(`**/changes/${other}/dashboard`);
-      await page.locator('.change-tabs .views .tab[title="Plan"]').click();
+      await page.locator('.tool-strip .tool-tab[title="Plan"]').click();
       await page.waitForURL(`**/changes/${other}`);
       await page.waitForSelector(".plan-page .md-editor .cm-placeholder", { state: "detached" });
       const restored = await rested();

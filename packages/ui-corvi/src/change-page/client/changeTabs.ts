@@ -1,31 +1,45 @@
 /**
- * The tabs on a change's page, and which one a URL names. Pure, so the fallback rule can be
+ * The views on a change's page, and which one a URL names. Pure, so the fallback rule can be
  * pinned without a renderer: an id that is not one of the core's pages, and not a tab an
- * extension offered, is the plan — the tab a change opens on — so a stale URL still shows
- * something rather than a blank page. "Changes" is an extension tab now, so the URL follows the extension's enablement
- * rather than being core.
+ * extension offered, is the plan — the view a change opens on — so a stale URL still shows
+ * something rather than a blank page. "Changes" is an extension tab now, so the URL follows the
+ * extension's enablement rather than being core.
+ *
+ * The terminal is not one of the views: it is always there, and `terminals` is the page with no
+ * view open beside it.
  */
+import type { ChangeViewLayout } from "@corvi/contracts/integration";
 
 /** A tab an extension contributes, as the server lists it for the change's workspace. */
-export type ChangeTabInfo = { id: string; title: string; extension: string };
+export type ChangeTabInfo = { id: string; title: string; extension: string; layout?: ChangeViewLayout };
+
+/** One view in the strip: where it goes, what it is called, and whether it takes the whole page
+ * (the terminal hidden while it shows) or the panel beside the terminal. */
+export type ChangeNavItem = { readonly id: string; readonly title: string; readonly full: boolean };
+
+/** The page with no view open: the terminal alone. */
+export const NO_VIEW = "terminals";
 
 /** The core's page ids. A contributed tab may not shadow one: the core addressed it first. */
 const CORE: ReadonlySet<string> = new Set(["dashboard", "plan", "workflow", "terminals", "transcripts"]);
 
-/** The tabs the nav shows: the change's Plan first — where a change opens — then its Workflow
- * (the steps an agent follows, and where it is), then the core's Dashboard, then the extensions' tabs in load order — the review extension's
- * "Changes" among them when it is enabled. A finished change ends with its Transcripts: the
- * agent sessions kept when it was archived. A contributed id that would shadow a core page is
- * dropped. */
+/** The views the strip shows: the change's Plan first — where a change opens — then its Workflow
+ * (the steps an agent follows, and where it is), then the core's Dashboard, then the extensions'
+ * tabs in load order — the review extension's "Changes" among them when it is enabled. A finished
+ * change ends with its Transcripts: the agent sessions kept when it was archived. A contributed id
+ * that would shadow a core page is dropped. The core's views all split with the terminal; a tab
+ * takes the whole page when its extension says it needs the width. */
 export const changeNav = (
-  tabs: ChangeTabInfo[],
+  tabs: readonly ChangeTabInfo[],
   options: { readonly finished?: boolean } = {},
-): { id: string; title: string }[] => [
-  { id: "plan", title: "Plan" },
-  { id: "workflow", title: "Workflow" },
-  { id: "dashboard", title: "Dashboard" },
-  ...tabs.filter((tab) => !CORE.has(tab.id)).map(({ id, title }) => ({ id, title })),
-  ...(options.finished ? [{ id: "transcripts", title: "Transcripts" }] : []),
+): ChangeNavItem[] => [
+  { id: "plan", title: "Plan", full: false },
+  { id: "workflow", title: "Workflow", full: false },
+  { id: "dashboard", title: "Dashboard", full: false },
+  ...tabs
+    .filter((tab) => !CORE.has(tab.id))
+    .map(({ id, title, layout }) => ({ id, title, full: layout === "full" })),
+  ...(options.finished ? [{ id: "transcripts", title: "Transcripts", full: false }] : []),
 ];
 
 /** Which page of the change the URL names: a core page, an offered tab, or — anything else,
@@ -37,7 +51,7 @@ export type ResolvedChangePage =
 
 export const resolveChangePage = (
   page: string,
-  tabs: ChangeTabInfo[],
+  tabs: readonly ChangeTabInfo[],
   options: { readonly finished?: boolean } = {},
 ): ResolvedChangePage => {
   if (page === "dashboard" || page === "plan" || page === "workflow" || page === "terminals") {
@@ -47,4 +61,26 @@ export const resolveChangePage = (
   if (page === "transcripts" && options.finished) return { kind: "transcripts" };
   const tab = tabs.find((t) => t.id === page);
   return tab ? { kind: "tab", tab } : { kind: "plan" };
+};
+
+/** The page a click on a view's button opens: that view, or — when it is the one already open —
+ * none, which hides the panel and leaves the terminal. */
+export const toggledPage = (current: string, clicked: string): string =>
+  current === clicked ? NO_VIEW : clicked;
+
+/** How the open view sits on the page: `none` (the terminal alone), `split` (the panel beside the
+ * terminal) or `full` (the view alone, the terminal hidden) — for a view that needs the width, and
+ * for every view in a page too narrow to split. */
+export type PanelLayout = "none" | ChangeViewLayout;
+
+export const panelLayout = (
+  shown: ResolvedChangePage,
+  nav: readonly ChangeNavItem[],
+  options: { readonly narrow?: boolean } = {},
+): PanelLayout => {
+  if (shown.kind === "terminals") return "none";
+  // Too narrow for a panel beside the terminal: every view takes the page.
+  if (options.narrow) return "full";
+  const id = shown.kind === "tab" ? shown.tab.id : shown.kind;
+  return nav.find((item) => item.id === id)?.full === true ? "full" : "split";
 };

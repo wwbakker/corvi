@@ -75,7 +75,8 @@ export const fakeChanges = (
       if (at[2] === undefined) return found;
       if (at[2] === "/actions") return actions;
       // The review extension's tab, as a fresh install has it: the change row's keys count it.
-      if (at[2] === "/tabs") return { tabs: [{ id: "review", title: "Changes", extension: "review" }] };
+      if (at[2] === "/tabs")
+        return { tabs: [{ id: "review", title: "Changes", extension: "review", layout: "full" }] };
       const plan = plans.get(id);
       if (at[2] === "/plan" && plan !== undefined) return { text: plan, revision: "r1" };
       return changePage(id, found.title ?? id)[request.path];

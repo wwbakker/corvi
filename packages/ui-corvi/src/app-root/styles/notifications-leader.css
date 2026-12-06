@@ -150,58 +150,56 @@
   min-inline-size: 0;
 }
 
-/* The dashboard is the page: its columns run to the bottom of the window, and the last card in
-   each takes what is left, so a wide window does not end in a band of empty page under the cards.
-   The height is the flex chain's, not an arithmetic: the content is a sized column
-   (`.app-body`'s flex child), the page and the fieldset and the grid each take what is left, so a
-   wrapped tab row, a notice or an error banner above the view costs the cards exactly its own
-   height — nothing to restate when the chrome grows. */
-.content.dashboard {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  /* The columns below are the scrollers; a page scrollbar here would be a second, empty one. */
-  overflow: hidden;
-}
-
-.page.dashboard-page {
+/* The dashboard fills its panel. In one column — a panel narrower than two cards side by side —
+   the cards are one list the panel scrolls. */
+.change-panel .widgets-fieldset {
   flex: 1;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.page.dashboard-page .widgets-fieldset {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.page.dashboard-page .widgets {
-  flex: 1;
-  min-height: 0;
-  align-items: stretch;
-}
-
-.page.dashboard-page .column {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-height: 0;
-  /* The two-column rule aligns its columns at the top; on the dashboard they reach the bottom of
-     the window instead, which is what gives the last card in each its share of the height. */
-  align-self: stretch;
-  /* The column, not the document, is what scrolls when the cards need more room than the window
-     has left — a tab row that wraps to a third line costs the cards their height, and the page
-     must not grow past the window for it. */
+  padding: 14px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
-/* The last card grows into the column's leftover height; it never shrinks below its content. */
-.page.dashboard-page .column > *:last-child {
-  flex: 1 0 auto;
+/* One column may be narrower than a card's widest control: the track shrinks, and the card's own
+   rules wrap what is in it. */
+.change-panel .widgets,
+.change-panel .widgets > .column {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* In two columns the columns run to the bottom of the panel, and the last card in each takes what
+   is left, so a tall panel does not end in a band of empty space under the cards. The height is
+   the flex chain's: the fieldset and the grid each take what is left, and each column — not the
+   panel — scrolls when its cards need more room. */
+@container change-panel (min-width: 640px) {
+  .change-panel
+    .widgets-fieldset:has(> .widgets > .column.documents > *):has(> .widgets > .column.status > *) {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .change-panel .widgets:has(> .column.documents > *):has(> .column.status > *) {
+    flex: 1;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  .change-panel .widgets:has(> .column.documents > *):has(> .column.status > *) > .column {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-height: 0;
+    align-self: stretch;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  /* The last card grows into the column's leftover height; it never shrinks below its content. */
+  .change-panel .widgets:has(> .column.documents > *):has(> .column.status > *) > .column > *:last-child {
+    flex: 1 0 auto;
+  }
 }
 
 /* A view arrives with a short fade. Only the view does: the chrome above it is where you already
@@ -215,16 +213,15 @@
   }
 }
 
-/* The view slot is the act of arriving, whatever the view is: the wrapper is keyed by the view, so
-   a core view, an extension's tab and a return to the terminal all fade. Without a box of its own
+/* The view slot is the act of arriving, whatever the view is: the panel is keyed by the view, so
+   a core view and an extension's tab alike fade in. Without a box of its own
    the view stays the page's child for the flex chains above it. */
 .view-slot {
   display: contents;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .view-slot > *,
-  .terminal-host.view-arrives {
+  .view-slot > * {
     animation: view-arrive 140ms ease-out;
   }
 }
@@ -347,6 +344,6 @@ a:focus-visible {
 .menu-items button:focus-visible,
 .tabs .tab:focus-visible,
 .window-tab:focus-visible,
-.change-tabs .tab:focus-visible {
+.tool-tab:focus-visible {
   outline-offset: -2px;
 }

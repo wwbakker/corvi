@@ -141,12 +141,13 @@ test.skipIf(!usable)(
       await loaded(page);
 
       // The editor is the tab's content, exactly: the document is a surface inset from the
-      // window's edge by the page's margin (14px) and its hairline, and fills what it is given.
+      // panel's edge (the views strip beyond it) by the page's margin (14px) and its hairline, and fills what it is given.
       // (Briefing the agent is the change's Actions menu now, so there is no floating button over
       // the corner.)
       const frame = await page.locator(".plan-page .md-editor").boundingBox();
-      if (!frame) throw new Error("the plan editor did not lay out");
-      expect(Math.abs(frame.x + frame.width - (1280 - 15))).toBeLessThan(5);
+      const panel = await page.locator(".change-panel").boundingBox();
+      if (!frame || !panel) throw new Error("the plan editor did not lay out");
+      expect(Math.abs(frame.x + frame.width - (panel.x + panel.width - 15))).toBeLessThan(5);
       expect(Math.abs(frame.y + frame.height - (900 - 15))).toBeLessThan(5);
       // The two tab rows are one block of chrome on this tab too: nothing between them.
       const bar = await page.locator(".change-bar").boundingBox();

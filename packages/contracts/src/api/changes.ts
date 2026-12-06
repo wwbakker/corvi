@@ -135,6 +135,8 @@ export const ChangeTabInfoSchema = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
   extension: Schema.String,
+  /** The tab's `ChangeTab.layout`; absent is `split`. */
+  layout: Schema.optional(Schema.Literals(["split", "full"])),
 });
 export type ChangeTabInfoDto = typeof ChangeTabInfoSchema.Type;
 

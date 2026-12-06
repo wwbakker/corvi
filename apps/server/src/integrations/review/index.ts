@@ -52,8 +52,8 @@ export default {
   title: "Changes",
 
   // The change's local-changes tab: uncommitted work across every repository, and the diff of
-  // the selected file.
-  changeTabs: [{ id: "review", title: "Changes" }],
+  // the selected file. A file list beside a diff needs the width, so it takes the whole page.
+  changeTabs: [{ id: "review", title: "Changes", layout: "full" }],
 
   routes: [
     {

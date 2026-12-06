@@ -320,14 +320,12 @@ function App(): JSX.Element {
   // mounted reads and cache-backed state; a same-generation outage does not remount.
   const selectedGeneration = useSourceAvailability(selectedSource).generation;
   const change = (everything ?? []).find((c) => c.id === selected && (c.source ?? "") === selectedSource);
-  const onTerminal = view.name === "change" && view.page === "terminals";
-  // The plan is the tab's content and takes its frame, so its page gives up the padding the
-  // way the terminal's does — the editor is the content area, exactly. The workflow's canvas is
-  // the same kind of frame.
-  const onPlan = view.name === "change" && (view.page === "plan" || view.page === "workflow");
-  // The dashboard is the page: its content column is sized so the cards can fill what the chrome
-  // leaves instead of guessing the chrome's height.
-  const onDashboard = view.name === "change" && view.page === "dashboard";
+  // A change's page is a frame: its terminal and the panel beside it fill what the chrome leaves,
+  // so the page gives up the padding a normal page has.
+  const onChangePage = view.name === "change";
+  // Whether the change page's terminal is on screen — alone or beside a view, not under one that
+  // takes the whole page. The page reports it; until it does, nothing is assumed seen.
+  const [terminalShown, setTerminalShown] = useState(false);
   // The terminals belong to the changes, not to the page you are on: the column lists every
   // change's windows, whichever change you are looking at. Pushed by the server, so this costs
   // one connection and no polling.
@@ -336,20 +334,13 @@ function App(): JSX.Element {
   // shows its empty terminal view instead, and nothing asks the server for a socket URL.
   const changeWindows =
     selected === null ? undefined : terminals.windows[changeKey(selectedSource, selected)];
-  // The page's own intent keeps a terminal page live. The remembered flag keeps a terminal that
-  // was opened earlier attached while the same change shows a non-terminal view, so Plan and back
-  // do not clear the URL and close the socket. The OR is what makes a direct A -> B terminal
-  // switch work without giving up the hidden-pane behavior.
-  const [wantsTerminal, setWantsTerminal] = useState(false);
-  useEffect(() => setWantsTerminal(false), [selected]);
-  useEffect(() => {
-    if (onTerminal) setWantsTerminal(true);
-  }, [onTerminal]);
+  // A change's terminal is on its page whichever view is open beside it (a full-page view only
+  // hides it), so a change with a window keeps its socket for as long as it is open.
   const terminal = useTerminal(
     selectedSource,
     selected,
     Boolean(change?.completedAt),
-    (onTerminal || wantsTerminal) && (changeWindows?.length ?? 0) > 0,
+    onChangePage && (changeWindows?.length ?? 0) > 0,
   );
 
   // Spaces lights the page with the open change's own colour pair; the overview, the wizard and
@@ -606,7 +597,7 @@ function App(): JSX.Element {
       <Notifier
         change={selected}
         source={selectedSource}
-        page={view.name === "change" ? view.page : "dashboard"}
+        terminalShown={onChangePage && terminalShown}
         windows={selected ? (terminals.windows[changeKey(selectedSource, selected)] ?? []) : []}
         onOpen={openWindow}
       />
@@ -623,7 +614,7 @@ function App(): JSX.Element {
         chosen={chosen}
         onChooseWorkspace={choose}
         current={change ?? (selected ? ({ id: selected, source: selectedSource } as Change) : undefined)}
-        page={view.name === "change" ? view.page : "dashboard"}
+        terminalShown={onChangePage && terminalShown}
         windows={terminals.windows}
         onHome={() => setView({ name: "home" })}
         onNew={() => setView({ name: "new" })}
@@ -691,7 +682,7 @@ function App(): JSX.Element {
           name={viewedName}
           onSettings={() => setView({ name: "settings" })}
         />
-        <main className={`content${onTerminal || onPlan ? " flush" : ""}${onDashboard ? " dashboard" : ""}`}>
+        <main className={`content${onChangePage ? " flush" : ""}`}>
           {view.name === "home" && (
             <Home
               changes={changes}
@@ -833,22 +824,15 @@ function App(): JSX.Element {
                 windowsKnown={terminals.fresh[selectedSource] === true}
                 windowError={terminals.errors[changeKey(selectedSource, view.id)]}
                 onWindowsCreated={(windows) => terminals.adopt(selectedSource, view.id, windows)}
-                onSelectWindow={(windowId) => {
-                  terminals.select(selectedSource, view.id, windowId);
-                  // On the dashboard the tab is the way in: selecting a window you cannot see would
-                  // be a click that does nothing visible.
-                  setView({ name: "change", source: view.source, id: view.id, page: "terminals" });
-                }}
-                onNewWindow={() => {
-                  // The dialog is the one place a terminal is created; this only brings its page
-                  // up. The dialog's own action creates the window once a choice is made.
-                  setView({ name: "change", source: view.source, id: view.id, page: "terminals" });
-                }}
+                // The terminal is beside the open view, so choosing a window keeps the page; the
+                // change page itself gives up a full-page view for it.
+                onSelectWindow={(windowId) => terminals.select(selectedSource, view.id, windowId)}
                 onMoveWindow={(from, to) => terminals.move(selectedSource, view.id, from, to)}
                 onRenameWindow={(windowId, title) =>
                   terminals.rename(selectedSource, view.id, windowId, title)
                 }
                 onChanged={reload}
+                onTerminalShown={setTerminalShown}
               />
             </SourceContext.Provider>
           )}

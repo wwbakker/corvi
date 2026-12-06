@@ -153,7 +153,7 @@ test.skipIf(!usable)(
     await own.fill("In the plan");
 
     await change.getByRole("button", { name: "Open change" }).click();
-    await page.locator(".tabs.views .tab", { hasText: "Dashboard" }).click();
+    await page.locator('.tool-strip .tool-tab[title="Dashboard"]').click();
     const card = page.locator('[data-testid="questions-card"]');
     const cardOwn = card.getByRole("group", { name: /Where are they stored\?/ }).getByRole("textbox");
     await cardOwn.waitFor({ timeout: budget(5_000) });

@@ -9,6 +9,7 @@ import { changeDir, createChange } from "../src/change/server/index.ts";
 import { provisionRepositories } from "../src/change/provisioning.ts";
 import { visibleChangeTabs } from "../src/integrations/selectors.ts";
 import { runtimeConfig, workspaceById } from "../src/workspace/server/index.ts";
+import type { ChangeTabInfoDto } from "@corvi/contracts/api";
 import { checkoutsOf, runEffect, runSh, useOwnChangeRoot, callGuarded } from "./helpers.ts";
 /**
  * E2's new surface and capability, with no consumer yet: the change-tab route and the read-only
@@ -29,7 +30,7 @@ afterAll(async () => {
   await rm(tmp, { recursive: true, force: true });
 });
 /** The route as server.ts mounts it, called with the path parameter Bun would have filled in. */
-const tabsOf = async (id: string): Promise<{ id: string; title: string; extension: string }[]> => {
+const tabsOf = async (id: string): Promise<ChangeTabInfoDto[]> => {
   const response = await callGuarded(integrationRoutes, "GET", "/api/changes/:id/tabs", {
     params: { id },
   });
@@ -63,7 +64,9 @@ test("the tabs route lists the included tab for the workspace that has it, and h
     const disabled = await runEffect(
       createChange({ id: "PROJ-TAB-OFF", checkouts: checkoutsOf([repo]), workspace: "without-tab" }),
     );
-    expect(await tabsOf(enabled.id)).toEqual([{ id: "review", title: "Changes", extension: "review" }]);
+    expect(await tabsOf(enabled.id)).toEqual([
+      { id: "review", title: "Changes", extension: "review", layout: "full" },
+    ]);
     // A workspace that dropped review has no tab for it, not an empty one.
     expect(await tabsOf(disabled.id)).toEqual([]);
   } finally {

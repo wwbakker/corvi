@@ -16,10 +16,9 @@
   resize: none;
 }
 
-/* The plan is the tab's content rather than a card on it, and the content is all editor: it
-   takes the flush frame the terminal takes (app.tsx gives the page its padding back), fills
-   what the tab row leaves, and touches the edges — no border, no rounding, as the terminal's
-   screen does on its page. */
+/* The plan is the view's content rather than a card on it, and the content is all editor: it
+   fills the panel it opens in (or the page, full) and sits in the same inset frame as the
+   terminal beside it. */
 .plan-page {
   position: relative;
   flex: 1;
@@ -86,9 +85,8 @@
   margin-top: 16px;
 }
 
-/* The one tab row: the change's views, a line, then its terminal windows and "+". A view and a
-   window are different kinds of thing — the line says so — and both are one click from anywhere in
-   the change. Ordinary flow inside `.change-chrome` (which bleeds and sticks), so the row carries
+/* The tab row: the change's terminal windows and "+" (its views are the strip down the page's
+   right edge). Ordinary flow inside `.change-chrome` (which bleeds and sticks), so the row carries
    neither its own full-bleed margins nor an offset. Its `--tab-row-height` is what a window strip
    wraps against. */
 .change-tabs {
@@ -96,8 +94,8 @@
   position: relative;
   z-index: 1;
   display: flex;
-  /* One bar: the views, the separator and the windows are all items of this row, so a window that
-     does not fit continues on the next line at the row's own left edge. */
+  /* The windows are the row's own items, so a window that does not fit continues on the next line
+     at the row's own left edge. */
   flex-wrap: wrap;
   align-items: flex-start;
   column-gap: 2px;
@@ -107,52 +105,9 @@
   border-bottom: 1px solid var(--line);
 }
 
-/* The two lists are one list here: their children are laid out by the row above, not by a box of
-   their own — which is what lets a wrapped window start at the row's edge instead of staying
-   indented under the views. */
-.change-tabs .views,
+/* The window list is laid out by the row above, not by a box of its own. */
 .change-tabs .window-tabs {
   display: contents;
-}
-
-.change-tabs .tabs {
-  border-bottom: 0;
-  margin-bottom: 0;
-}
-
-.change-tabs .tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 8px 11px 9px;
-  font-size: 13px;
-}
-
-.change-tabs .tab .ic {
-  display: flex;
-}
-
-/* A view is its icon alone — its name is the tooltip — so its tab is a square around the icon,
-   the height of the window tabs beside it. */
-.change-tabs .views .tab {
-  padding-inline: 10px;
-}
-
-.change-tabs .tab .ic svg {
-  display: block;
-  width: 14px;
-  height: 14px;
-}
-
-/* What separates the change's views from its windows: the two are both tabs, and the line is what
-   says they are not the same list. */
-.tab-separator {
-  flex: none;
-  align-self: center;
-  width: 1px;
-  height: 18px;
-  margin: 0 8px;
-  background: var(--line);
 }
 
 /* The terminal's own menu, at the row's right: dressed as a tab, because it belongs to the row
@@ -221,7 +176,7 @@
   border-bottom-color: var(--tab-on);
 }
 
-/* The terminal page: this change's windows where its title bar would be, and the terminal
+/* A change's page: its windows where its title bar would be, and the terminal and the open view
    filling everything under them. `.content.flush` gives back the padding that normally frames
    a page, so both run to the edges of the window.
 
@@ -240,8 +195,8 @@
   overflow: hidden;
 }
 
-/* In the flush frame — the terminal's and the plan's — the page is the chain that hands what is
-   left of the window to the view that fills it. */
+/* In the flush frame the page is the chain that hands what is left of the window to the terminal
+   and the view that fill it. */
 .content.flush > .page {
   flex: 1;
   min-height: 0;
@@ -249,19 +204,196 @@
   flex-direction: column;
 }
 
-.page.terminal-page {
+.page.change-page {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
-/* The terminal page's chrome is one block, and it must not shrink out of the flex chain: the pane
+/* The page's body: the terminal, the open view's panel beside it, and the strip of views down the
+   right edge — one row, under the chrome. */
+.change-body {
+  --tool-strip-width: 40px;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+/* The terminal's side: what the panel leaves. Hidden (not unmounted) under a full-page view. */
+.change-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.change-main[hidden] {
+  display: none;
+}
+
+/* The open view. One width for every view (dragged, and stored: ChangePanel.tsx), never so wide
+   that the terminal beside it is gone, nor so narrow a view cannot lay itself out. It is a size
+   container: a view reads the panel's width, not the window's, for its narrow layout. */
+.change-panel {
+  flex: none;
+  width: var(--panel-width, 560px);
+  min-width: min(320px, 100%);
+  max-width: calc(100% - 240px - var(--tool-strip-width));
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  /* The frame views (the plan, the workflow, the dashboard) fill it and scroll inside; anything
+     else an extension draws scrolls here rather than being cut off. */
+  overflow: hidden auto;
+  container: change-panel / inline-size;
+}
+
+/* Views that size themselves against the window — the review's two panes, a finished change's
+   transcripts — fill the panel instead, inset like the terminal beside them. */
+.change-panel :is(.local, .transcripts) {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  margin: 14px;
+}
+
+/* Too narrow for their list beside their content: the list above it. */
+@container change-panel (max-width: 639px) {
+  .change-panel :is(.local, .transcripts) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
+  }
+}
+
+/* A view that needs the width has the page: the terminal is hidden and the panel takes its place. */
+.change-body.panel-full .change-panel {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+}
+
+/* The panel's header: the open view's name, and the button that hides the panel. A div, not a
+   `header`: a page's header is its title bar (layout.css). */
+.change-panel-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 0 18px;
+}
+
+.change-panel-header .change-panel-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.change-panel-hide {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.change-panel-hide:hover {
+  background: var(--selection);
+  color: var(--text);
+}
+
+/* A view's own state line (loading, nothing yet) is inset from the panel's edges like its views. */
+.change-panel .view-slot > .hint {
+  margin: 14px 18px;
+}
+
+/* The edge between the terminal and the panel: the whole edge is the handle, as the sidebar's is. */
+.change-panel-resize {
+  flex: none;
+  width: 6px;
+  margin-inline: -1px;
+  cursor: col-resize;
+  border-radius: 3px;
+}
+
+.change-panel-resize:hover {
+  background: var(--accent);
+}
+
+/* The change's views down the page's right edge, each its icon over its name written downwards:
+   a column of buttons, the open one marked on the side the panel opens from. */
+.tool-strip {
+  flex: none;
+  width: var(--tool-strip-width);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding-block: 10px;
+  border-left: 1px solid var(--line);
+  overflow-y: auto;
+}
+
+.tool-tab {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  width: 32px;
+  padding: 9px 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.tool-tab .ic svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+.tool-tab-label {
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+}
+
+.tool-tab:hover:not(.current) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.tool-tab.current,
+.tool-tab.current:hover {
+  background: var(--selection);
+  color: var(--text);
+  box-shadow: inset 2px 0 0 var(--tab-on);
+}
+
+/* The change page's chrome is one block, and it must not shrink out of the flex chain: the pane
    takes what is left. Above xterm's own layers: its stylesheet paints helpers (z-index 5) and
    overlays (10) into the root stacking context (`.xterm` creates none of its own), so the block's
    z-index 2 left the actions menu's dropdown under them — visible but un-clickable over the
    terminal. */
-.page.terminal-page .change-chrome {
+.page.change-page .change-chrome {
   flex: none;
   z-index: 12;
 }
@@ -369,7 +501,7 @@
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-.page.terminal-page .terminal-host {
+.change-main .terminal-host {
   flex: 1;
   min-height: 0;
   display: flex;
@@ -381,7 +513,7 @@
 
 /* The terminal view of a change that has no window: the same frame the pane sits in, so the row's
    + and the hint read as one page rather than a stray line under the tabs. */
-.page.terminal-page .terminal-empty {
+.change-main .terminal-empty {
   flex: 1;
   min-height: 0;
   display: grid;
@@ -395,14 +527,14 @@
 
 /* The frame fills what is left of the page rather than the viewport arithmetic it needs when a
    header sits above it, and touches the edges: no border, no rounding. */
-.page.terminal-page .terminal {
+.change-main .terminal {
   flex: 1;
   min-height: 0;
   height: auto;
   gap: 0;
 }
 
-.page.terminal-page .terminal-screen {
+.change-main .terminal-screen {
   border: 0;
   border-radius: 13px;
 }

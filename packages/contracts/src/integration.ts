@@ -40,9 +40,14 @@ export type Card = {
  * exporting `page`. The page exists for a workspace when the integration does. */
 export type Page = { id: string; title: string };
 
+/** How a change view takes the page: `split` (the default) opens it in the panel beside the
+ * terminal; `full` gives it the whole page, the terminal hidden while it shows — for a view that
+ * needs the width, such as a diff. */
+export type ChangeViewLayout = "split" | "full";
+
 /** A tab an integration adds to a change's page, beside the core's Dashboard. The tab exists
  * for a workspace when the integration does, and its client half exports `tab`. */
-export type ChangeTab = { id: string; title: string };
+export type ChangeTab = { id: string; title: string; layout?: ChangeViewLayout };
 
 /** One step of the "Create change" wizard, as the server declares it. Steps run in phases:
  * `issue` steps come before the change details (they prefill the id and branch), `repos`

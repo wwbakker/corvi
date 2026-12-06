@@ -52,7 +52,7 @@ test("a change's identity for suppression is its source as well as its id", () =
   const onScreen = {
     source: "remote-client",
     change: NOTICE.change,
-    page: "terminals" as const,
+    terminalShown: true,
     windows: [WINDOW],
   };
   const remote: Notice = { ...NOTICE, source: "remote-client" };

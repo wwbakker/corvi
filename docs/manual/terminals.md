@@ -62,7 +62,7 @@ window tabs, the status channel, and attaching all work the same way wherever th
 
 ## Windows and navigation
 
-Windows appear as tabs in the change's one tab row, after its views; in the navigation column a
+Windows appear as tabs in the row under the change's title; in the navigation column a
 change's activity icon opens the one that matters most. A default label is where the shell is, named relative to the change —
 `corvi`,
 `corvi/packages/terminals` — with the process in its foreground in brackets: `corvi (gradle)` while

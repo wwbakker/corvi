@@ -842,7 +842,7 @@ test.skipIf(!usable)(
       await route.continue();
     });
     await page.goto(`${url}/changes/${id}/terminals`);
-    await page.waitForSelector(".change-tabs .tab");
+    await page.waitForSelector(".change-tabs .window-tab");
     expect(held).toBeGreaterThan(0);
     expect(await page.locator(".terminal-screen").count()).toBe(0);
     expect(await page.locator(".terminal-empty").count()).toBe(0);
@@ -933,7 +933,7 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "exiting the only shell leaves no window, starts nothing, and lands on the dashboard",
+  "exiting the only shell leaves no window, starts nothing, and says how to open one",
   async () => {
     const { page } = await openTerminal(exits);
     await awaitAttached(page);
@@ -944,9 +944,10 @@ test.skipIf(!usable)(
     expect(await hostSessionsOf(exits)).toHaveLength(1);
 
     await page.keyboard.type("exit\n");
-    // The shell that was the whole terminal view is gone, so the change has no window left and the
-    // terminal view has nothing to show: the dashboard is where the change still is.
-    await page.waitForURL(`**/changes/${exits}/dashboard`, { timeout: budget(20_000) });
+    // The shell is gone, so the change has no window left: the terminal's place says so, with the
+    // "+" the way back in, and the page stays where it was.
+    await page.locator(".terminal-empty .hint").waitFor({ timeout: budget(20_000) });
+    expect(new URL(page.url()).pathname).toBe(`/changes/${exits}/terminals`);
     expect(await windowsOf(exits)).toEqual([]);
     // And no shell was started in its place. The list already said so; this is the pty count, which
     // a window the page never attached to would have shown up in.
@@ -1005,7 +1006,7 @@ test.skipIf(!usable)(
       await route.continue();
     });
     await page.goto(`${url}/changes/${empty}/terminals`);
-    await page.waitForSelector(".change-tabs .tab");
+    await page.waitForSelector(".change-tabs .window-tab");
     expect(await page.locator(".terminal-empty").count()).toBe(0);
     expect(await page.locator(".terminal-screen").count()).toBe(0);
     release();
@@ -1056,12 +1057,11 @@ test.skipIf(!usable)(
     await page.waitForSelector(".new-terminal-dialog[open]", { state: "detached" });
     expect(await windowsOf(dialogOnly)).toEqual([]);
 
-    // OK is what opens it: the dialog's success lands on the terminal view for its new window.
+    // OK is what opens it: the new window shows beside the view the dialog was opened from.
     await page.locator(".change-tabs button.window-tab.new").click();
     await page.waitForSelector(".new-terminal-dialog[open]");
     await page.keyboard.press("1");
     await page.waitForSelector(".new-terminal-dialog[open]", { state: "detached" });
-    await page.waitForURL(`**/changes/${dialogOnly}/terminals`, { timeout: budget(20_000) });
     await page.waitForSelector(".terminal-screen[data-attached]", { timeout: budget(30_000) });
     expect(await windowsOf(dialogOnly)).toHaveLength(1);
     await page.close();
@@ -1083,23 +1083,24 @@ test.skipIf(!usable)(
       await route.continue();
     });
 
-    // Back to the dashboard, then the "+" dialog: the page is off the terminal view before the
-    // observation starts, so nothing it records can come from the empty view it was legitimately
-    // showing a moment ago.
-    await page.locator('.change-tabs .views .tab[title="Dashboard"]').click();
-    await page.waitForURL(`**/changes/${createOnly}/dashboard`, { timeout: budget(20_000) });
+    // The "+" dialog, over the empty view it is legitimately showing: the claim is true until OK.
     await page.locator(".change-tabs button.window-tab.new").click();
     await page.waitForSelector(".new-terminal-dialog[open]");
-    // Every commit from here on is checked — the dashboard, the dialog, and the terminal view OK
-    // lands on: the claim must never be painted, not merely be gone by the end.
-    expect(await page.locator(".terminal-empty").count()).toBe(0);
+    // Every commit from here on is checked: once the dialog has closed on OK, the claim must never
+    // be painted, not merely be gone by the end.
     await page.evaluate(() => {
       const seen: boolean[] = [];
       (window as unknown as { __empty: boolean[] }).__empty = seen;
       const record = (): void => {
-        seen.push(document.querySelector(".terminal-empty") !== null);
+        const dialogOpen = document.querySelector(".new-terminal-dialog[open]") !== null;
+        seen.push(!dialogOpen && document.querySelector(".terminal-empty") !== null);
       };
-      new MutationObserver(record).observe(document.body, { subtree: true, childList: true });
+      new MutationObserver(record).observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ["open"],
+      });
       record();
     });
     // OK: the create's own answer is what the window list is made of, so there is no moment where
@@ -1107,7 +1108,6 @@ test.skipIf(!usable)(
     await page.keyboard.press("1");
     await page.waitForSelector(".new-terminal-dialog[open]", { state: "detached" });
     await page.locator(".window-tab:not(.new)").first().waitFor({ timeout: 20_000 });
-    await page.waitForURL(`**/changes/${createOnly}/terminals`, { timeout: budget(20_000) });
     await page.waitForSelector(".terminal-screen[data-attached]", { timeout: budget(30_000) });
     expect(
       await page.evaluate(() => (window as unknown as { __empty: boolean[] }).__empty.some(Boolean)),

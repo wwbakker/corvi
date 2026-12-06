@@ -482,37 +482,35 @@ test("a change's own row is keyed, and its menus are numbered", async () => {
     await page.keyboard.press("Escape");
     await page.waitForSelector(".leader-layer", { state: "detached" });
 
-    // A numbers the views in the row's order — Plan, Workflow, Dashboard, then the extension's
-    // Changes — and 3 is Dashboard: the row goes where its number says, and the mode ends there.
+    // A numbers the views in the strip's order — Plan, Workflow, Dashboard, then the extension's
+    // Changes — and 3 is Dashboard: the strip goes where its number says, and the mode ends there.
     await page.keyboard.press("Control+Space");
     await page.waitForSelector(".leader-layer");
-    // A sits above the views' trailing corner — the union of the tabs, since their nav has no box.
-    const tabBoxes = (): Promise<{ right: number; top: number }[]> =>
-      page.locator(".change-tabs .views .tab").evaluateAll((tabs) =>
+    // A sits in the strip's top leading corner — the union of its buttons.
+    const tabBoxes = (): Promise<{ left: number; top: number }[]> =>
+      page.locator(".tool-strip .tool-tab").evaluateAll((tabs) =>
         tabs.map((tab) => {
           const box = tab.getBoundingClientRect();
-          return { right: Math.round(box.right), top: Math.round(box.top) };
+          return { left: Math.round(box.left), top: Math.round(box.top) };
         }),
       );
     const viewsKey = await capAt(page, "A");
     const views = await tabBoxes();
-    const lastView = views.at(-1)!;
-    expect(Math.abs(viewsKey.x + 9 - lastView.right)).toBeLessThanOrEqual(1);
-    expect(Math.abs(viewsKey.y + 9 - views[0]!.top)).toBeLessThanOrEqual(1);
+    expect(Math.abs(viewsKey.x - 2 - views[0]!.left)).toBeLessThanOrEqual(1);
+    expect(Math.abs(viewsKey.y - 2 - views[0]!.top)).toBeLessThanOrEqual(1);
 
     await page.keyboard.press("a");
     await page.waitForFunction(() => document.querySelectorAll(".leader-key.number").length === 4, null, {
       timeout: 5000,
     });
-    // Each view's number sits above its tab's trailing corner, not inside a tab that is only its
-    // icon; and the caps are drawn after the boxes, so the outline and the highlight that cross
-    // them are under them.
+    // Each view's number sits in its button's top leading corner; and the caps are drawn after
+    // the boxes, so the outline and the highlight that cross them are under them.
     const numbered = (await layer(page)).keys.filter((key) => /^[0-9]$/.test(key.label));
     views.forEach((tab, index) => {
       const cap = numbered.find((key) => key.label === String(index + 1));
       if (cap === undefined) throw new Error(`no ${String(index + 1)} cap`);
-      expect(Math.abs(cap.x + 9 - tab.right)).toBeLessThanOrEqual(1);
-      expect(Math.abs(cap.y + 9 - tab.top)).toBeLessThanOrEqual(1);
+      expect(Math.abs(cap.x - 2 - tab.left)).toBeLessThanOrEqual(1);
+      expect(Math.abs(cap.y - 2 - tab.top)).toBeLessThanOrEqual(1);
     });
     expect(
       await page.evaluate(() => {
@@ -523,31 +521,42 @@ test("a change's own row is keyed, and its menus are numbered", async () => {
       }),
     ).toBe(true);
     await page.keyboard.press("3");
-    await page.waitForSelector(".dashboard-page");
-    expect(await page.locator(".change-tabs .tab.current").getAttribute("aria-label")).toBe("Dashboard");
+    await page.waitForSelector(".change-panel .widgets-fieldset");
+    expect(await page.locator(".tool-strip .tool-tab.current").getAttribute("aria-label")).toBe("Dashboard");
     await page.waitForSelector(".leader-layer", { state: "detached" });
   });
 }, 30_000);
 
-test("the views are icons named by their tooltips", async () => {
+test("the views run down the page's right edge, out of the windows' row", async () => {
   if (!usable) return;
   await withPage(async (page) => {
     await page.goto(`${url}/changes/STARTED-1`, { waitUntil: "domcontentloaded" });
-    await page.waitForSelector(".change-tabs .views .tab");
-    const views = page.locator(".change-tabs .views .tab");
-    await page.waitForFunction(() => document.querySelectorAll(".change-tabs .views .tab").length === 4);
-    expect(await views.evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("title")))).toEqual([
+    await page.waitForSelector(".tool-strip .tool-tab");
+    const views = page.locator(".tool-strip .tool-tab");
+    await page.waitForFunction(() => document.querySelectorAll(".tool-strip .tool-tab").length === 4);
+    expect(await views.evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("aria-label")))).toEqual([
       "Plan",
       "Workflow",
       "Dashboard",
       "Changes",
     ]);
-    // No label beside the icon: the row's width is the windows'.
-    expect(
-      await views.evaluateAll((tabs) => tabs.map((tab) => (tab as HTMLElement).innerText.trim())),
-    ).toEqual(["", "", "", ""]);
+    // The strip is the page's right edge, one button under the next; the windows' row has none.
+    const edge = await page.evaluate(() => {
+      const strip = document.querySelector(".tool-strip")!.getBoundingClientRect();
+      const [first, second] = [...document.querySelectorAll(".tool-strip .tool-tab")].map((tab) =>
+        tab.getBoundingClientRect(),
+      );
+      return {
+        right: Math.round(strip.right),
+        width: window.innerWidth,
+        stacked: second!.top >= first!.bottom,
+      };
+    });
+    expect(edge.right).toBe(edge.width);
+    expect(edge.stacked).toBe(true);
+    expect(await page.locator(".change-tabs .tool-tab, .change-tabs .views").count()).toBe(0);
     await page.getByRole("button", { name: "Dashboard", exact: true }).click();
-    await page.waitForSelector(".dashboard-page");
+    await page.waitForSelector(".change-panel .widgets-fieldset");
   });
 }, 30_000);
 

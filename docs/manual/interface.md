@@ -31,12 +31,13 @@ title you typed; opening it restores its draft. Only one destination is highligh
 draft being edited, or a page.
 
 Selecting a change opens its **Plan** — the first of its views. **Plan**, **Workflow**,
-**Dashboard** and **Changes** are views of that change, shown in its tab row as icons with their
-names as tooltips; its terminal windows are tabs in the same row, and the activity icon in the navigation column opens the one that matters most. Each view has a URL, so deep links,
-reload, and browser Back work.
+**Dashboard** and **Changes** are views of that change, in a strip down the right edge of its page;
+its terminal windows are tabs in the row under its title, and the activity icon in the navigation
+column opens the one that matters most. A view opens in a panel beside the terminal; clicking its
+button again hides it. Each view has a URL, so deep links, reload, and browser Back work.
 Coming back to a change's overview — from a terminal window, or by opening the change again —
-lands on the view you last had open there, within the running app: restarting opens the plan
-again. Leaving Settings with unsaved edits asks first however you go — clicking or Back — see
+lands on the view you last had open there (or on the terminal alone, if you had hidden it), within
+the running app: restarting opens the plan again. Leaving Settings with unsaved edits asks first however you go — clicking or Back — see
 [configuration](configuration.md).
 
 A terminal window is created only by an explicit open. **+**, or its leader key, opens the dialog
@@ -71,13 +72,13 @@ while the keys are showing, and a group with nothing in it takes no key and no b
 item goes straight to it; a longer one is numbered `1`–`9` and `0`, with the arrows to walk it and
 `Enter` to choose. Picking an idea or a change leaves the keys up — it is somewhere to go, so the
 next key is the view or terminal you were on your way to. A terminal or a menu item ends the mode,
-because that is where you type or where the action is. The view's own keys, and the
-views' numbers, sit above their control's trailing corner, in the line over the tabs, where they
-cover neither a label nor an icon.
+because that is where you type or where the action is. The view's own keys sit above their
+control's trailing corner, in the line over the tabs, where they cover neither a label nor an icon;
+the views' numbers sit in the top corner of their buttons in the strip.
 
-In a change's row the views are one key: `A` numbers them, so `A` then `1` is **Plan**, `2`
+On a change's page the views are one key: `A` numbers them, so `A` then `1` is **Plan**, `2`
 **Workflow**, `3` **Dashboard** and `4` **Changes**, then any other extension views (and a finished
-change's **Transcripts**) in the row's order. `S` is **+**, and its dialog opens with the keys it
+change's **Transcripts**) in the strip's order. `S` is **+**, and its dialog opens with the keys it
 answers to showing. `D`, over the window tabs, opens **Select terminal**, the change's windows one
 row each with the icon, the name and where it is. A digit `1`–`9` picks a row (`0` the tenth), the
 arrows walk the list, `Enter` opens the row they are on, and `Esc` closes it without moving.
@@ -199,23 +200,38 @@ boxes, and the Appearance section says so; `bun run fonts` then `bun run build:w
 Every change page begins with a **title row**: the change's name, id and branch on the left, and
 its state selector and **Actions** menu on the right — a finished change shows how it ended and,
 when cancelled, **Reopen** instead of that menu. Renaming is the menu's **Rename change**
-entry, which opens a field in place of the name. Under the title row is the change's one **tab
-row**: **Plan**, **Workflow**, **Dashboard**, **Changes** and any other tab an extension
-contributes, each an icon whose name is its tooltip, a separator, then **+** for a new window and the change's terminal windows with their status marks.
+entry, which opens a field in place of the name. Under the title row is the change's **tab
+row**: **+** for a new window and the change's terminal windows with their status marks.
 A window you open takes the leading place in that group; background work — an action run, a
 subagent — appears at its end.
 In the desktop app the title row is the window's title bar — the part you drag the window by — and
-the tab row under it is not part of that drag area. The **Plan** tab is
-`PLAN.md` as Markdown source filling the tab — the markup stays visible, in a monospace face,
+the tab row under it is not part of that drag area.
+
+Under the tab row is the terminal, and down the page's right edge the strip of the change's views:
+**Plan**, **Workflow**, **Dashboard**, **Changes** and any other view an extension contributes,
+each its icon over its name. Clicking a view opens it in a panel beside the terminal, under a
+header with its name; clicking it again, or the header's **×**, hides the panel. One view is open
+at a time. Drag the edge between the terminal and the
+panel to resize it, as you would the navigation column: the width is remembered, one for every
+view, and the terminal always keeps some room. A view that needs the width — **Changes**, whose
+file list sits beside its diff — takes the whole page instead, the terminal hidden (its shells
+keep running) until you click the view again or pick a window. When the room beside the
+navigation column is too narrow for a panel and a usable terminal side by side, every view takes
+the whole page this way. Views lay themselves out for the panel's width rather
+than the window's.
+
+The **Plan** view is
+`PLAN.md` as Markdown source filling the panel — the markup stays visible, in a monospace face,
 colored as an editor colors it. Tab indents in the editor (Escape, then Tab, moves focus on
 instead). The text follows the file when it changes outside Corvi — an agent or an IDE editing
 it — and when edits are in flight it asks before either version goes away. How far into the plan
 you were is remembered as you move around, within the running app. The dashboard places notes
-documents in the left column and status cards in the right; narrow windows stack the documents
-first. Its columns run to the bottom of the window and the last card in each grows into the
-leftover height, so the page does not end in an empty band under the cards; a wrapped tab row, a
-notice or an error banner takes its height from the cards rather than pushing them past the
-window. Status cards load independently, so one slow integration does not block the whole page.
+documents in the left column and status cards in the right when its panel is wide enough for two;
+a narrower panel stacks the documents first, as one list that scrolls. In two columns they run to
+the bottom of the panel and the last card in each grows into the leftover height, so the panel
+does not end in an empty band under the cards; a wrapped tab row, a notice or an error banner takes
+its height from the cards rather than pushing them past the window. The **Workflow** view puts its
+steps and inspector under the canvas when the panel is narrow. Status cards load independently, so one slow integration does not block the whole page.
 The dashboard's **Subagents** card lists the change's subagent sessions, attached or not: each row
 says whether its window is live and how busy it is, and carries the one action it
 needs — **Open** a closed one, **Close** a live one, **Continue** an interrupted turn. Open brings

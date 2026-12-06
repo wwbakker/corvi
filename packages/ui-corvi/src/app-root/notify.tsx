@@ -3,7 +3,6 @@ import { useServerEvent } from "./events.ts";
 import { hostOf } from "./host.ts";
 import { changeKey } from "./sources/sources.ts";
 import type { TerminalWindow } from "../domain/terminal.ts";
-import type { Page } from "./Sidebar.tsx";
 
 /**
  * What a window wanting you turns into: a native notification in the app's window, the browser's
@@ -38,7 +37,7 @@ export type Notice = {
 };
 
 /** The suppression rule, pure so it can be pinned: notify unless you are actually looking at the
- * window that wants you — its change, its terminals page, that window, and a document that is
+ * window that wants you — its change, its terminal on screen, that window, and a document that is
  * visible and focused. Backgrounded, minimized, another change or another page: notify. */
 export const shouldNotify = (looking: { viewing: boolean; visible: boolean; focused: boolean }): boolean =>
   !(looking.viewing && looking.visible && looking.focused);
@@ -47,12 +46,12 @@ export const shouldNotify = (looking: { viewing: boolean; visible: boolean; focu
  * identity are compared: a local change and a remote one sharing an id are different changes, so
  * neither is mistaken for the one you are looking at (which would wrongly silence its notice). */
 export const isViewing = (
-  onScreen: { source: string; change: string | null; page: Page; windows: TerminalWindow[] },
+  onScreen: { source: string; change: string | null; terminalShown: boolean; windows: TerminalWindow[] },
   notice: Notice,
 ): boolean =>
   onScreen.change === notice.change &&
   onScreen.source === (notice.source ?? "") &&
-  onScreen.page === "terminals" &&
+  onScreen.terminalShown &&
   onScreen.windows.some((window) => window.active && window.id === notice.window);
 
 /** The notification's words: the session's name, and what it said (or that it is waiting). */
@@ -140,7 +139,7 @@ function deliver(notice: Notice, text: { title: string; body: string }, onOpen: 
 export function Notifier({
   change,
   source,
-  page,
+  terminalShown,
   windows,
   onOpen,
 }: {
@@ -148,7 +147,9 @@ export function Notifier({
   change: string | null;
   /** The source the on-screen change belongs to: `""` for the local server. */
   source: string;
-  page: Page;
+  /** Whether that change's terminal is on screen: alone, or beside a view in the panel — not
+   * under a view that takes the whole page. */
+  terminalShown: boolean;
   /** The on-screen change's windows, for telling the window being looked at from the others. */
   windows: TerminalWindow[];
   /** Where a click should take you: the change's source, the change, and the window. */
@@ -157,8 +158,8 @@ export function Notifier({
   const [toast, setToast] = useState<Notice | null>(null);
   // The listener subscribes once; what it needs to decide changes every render, so it reads the
   // latest from here rather than being rebuilt (and resubscribed) each time.
-  const latest = useRef({ change, source, page, windows, onOpen });
-  latest.current = { change, source, page, windows, onOpen };
+  const latest = useRef({ change, source, terminalShown, windows, onOpen });
+  latest.current = { change, source, terminalShown, windows, onOpen };
 
   // One handler for both spellings — a local `notify`, and a remote `notify` carried in the
   // fan-in's `source` envelope. The source is the only difference; the decision and the showing
