@@ -171,6 +171,13 @@ export interface Interface {
     readonly branchStatus: (repository: Repository) => Effect.Effect<BranchStatus, OperationError>;
     /** Every path that differs from HEAD, one entry per file (untracked directories expanded). */
     readonly changedPaths: (repository: Repository) => Effect.Effect<readonly ChangedPath[], OperationError>;
+    /** Every file git would show someone browsing the checkout under `under` (a directory
+     * relative to the worktree, "" for all of it): tracked files and untracked ones that are not
+     * ignored, as worktree-relative paths, sorted. Ignored files and `.git` are never listed. */
+    readonly listedFiles: (
+      repository: Repository,
+      under: string,
+    ) => Effect.Effect<readonly string[], OperationError>;
   };
   readonly diff: {
     /** One file's diff as `git diff` writes it: the index against HEAD (`staged`), the working tree

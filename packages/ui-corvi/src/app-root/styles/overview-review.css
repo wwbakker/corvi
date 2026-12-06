@@ -719,3 +719,151 @@ dialog .hint.error {
 .diff .line.meta {
   color: var(--muted);
 }
+
+/* A repository's name is also the way to see everything uncommitted in it. */
+.local .group h4 .repo-name {
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 6px;
+  margin-left: -6px;
+  color: var(--text);
+  font-weight: inherit;
+  cursor: pointer;
+}
+
+.local .group h4 .repo-name:hover {
+  background: var(--raise);
+}
+
+.local .group h4 .repo-name.selected {
+  background: var(--selection);
+}
+
+/* The checkout's files under its changes: folded until opened, one row per entry, indented by
+   depth. */
+.local .tree {
+  margin-top: 4px;
+}
+
+.local .tree-toggle {
+  background: transparent;
+  border: 0;
+  padding: 2px 6px;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.local .tree-toggle:hover {
+  color: var(--text);
+}
+
+.local .tree .chevron {
+  display: inline-flex;
+  flex: 0 0 13px;
+  width: 13px;
+  align-self: center;
+  color: var(--muted);
+  transform: rotate(-90deg);
+  transition: transform 0.12s ease;
+}
+
+.local .tree .chevron.open {
+  transform: none;
+}
+
+.local .tree-row .mark {
+  margin-left: auto;
+}
+
+.local .tree .hint,
+.local .tree .state {
+  margin: 2px 6px;
+  font-size: 12px;
+}
+
+/* A file of the checkout fills the right pane: its path, then the editor or the image. */
+.local .diff-pane.showing-file {
+  display: flex;
+  flex-direction: column;
+}
+
+.local .viewer {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 8px;
+}
+
+.local .viewer-heading-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.local .viewer-heading-row .summary {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.local .viewer-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.local .viewer-path {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+.local .viewer-size {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.local .image-view {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* Scaled down to fit, never up: a 16-pixel icon stays 16 pixels, on a checkerboard so a
+   transparent image's edges show. */
+.local .image-view img {
+  max-width: 100%;
+  height: auto;
+  image-rendering: auto;
+  background-color: var(--raise);
+  background-image:
+    linear-gradient(45deg, var(--line) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--line) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--line) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--line) 75%);
+  background-size: 16px 16px;
+  background-position:
+    0 0,
+    0 8px,
+    8px -8px,
+    -8px 0;
+  border-radius: 4px;
+}
+
+.local .image-view figcaption {
+  color: var(--muted);
+  font-size: 11px;
+}

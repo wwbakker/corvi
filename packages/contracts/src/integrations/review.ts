@@ -54,3 +54,47 @@ export const CommitResultSchema = Schema.Struct({
   error: Schema.optional(Schema.String),
 });
 export type CommitResult = typeof CommitResultSchema.Type;
+
+/** One row of a checkout's file tree: a file, or a directory that has browsable files in it. */
+export const TreeEntrySchema = Schema.Struct({
+  name: Schema.String,
+  /** Worktree-relative path, `/`-separated: what the file route is asked with. */
+  path: Schema.String,
+  kind: Schema.Literals(["file", "directory"]),
+});
+export type TreeEntry = typeof TreeEntrySchema.Type;
+
+/** One directory level of a checkout: directories first, then files, each by name. Ignored files
+ * and `.git` are never in it. */
+export const TreeListingSchema = Schema.Struct({
+  entries: Schema.Array(TreeEntrySchema),
+});
+export type TreeListing = typeof TreeListingSchema.Type;
+
+/** A file of a checkout as the browser shows it. Text carries the revision its edits are based on,
+ * so a save over a file that changed underneath is refused; an image travels as base64, because
+ * the wire carries JSON; anything else is described rather than shown. */
+export const FileContentSchema = Schema.Union([
+  Schema.TaggedStruct("Text", { text: Schema.String, revision: Schema.String, bytes: Schema.Number }),
+  Schema.TaggedStruct("Image", { mime: Schema.String, base64: Schema.String, bytes: Schema.Number }),
+  Schema.TaggedStruct("Binary", { bytes: Schema.Number }),
+  Schema.TaggedStruct("TooLarge", { bytes: Schema.Number, limit: Schema.Number }),
+]);
+export type FileContent = typeof FileContentSchema.Type;
+
+/** Saving a text file of a checkout, against the revision it was read at. */
+export const FileWriteBodySchema = Schema.Struct({
+  /** The repository, as the change names it; absent for the change's own folder. */
+  path: Schema.optional(Schema.String),
+  /** The file, relative to the change's checkout of the repository, or to the change folder. */
+  file: Schema.String,
+  text: Schema.String,
+  /** The revision the text was edited from; absent writes unconditionally. */
+  baseRevision: Schema.optional(Schema.String),
+});
+export type FileWriteBody = typeof FileWriteBodySchema.Type;
+
+/** What a save answers: the revision the written text has. A file that changed on disk since it
+ * was read is not written; that is a conflict at the transport, as it is for the plan. */
+export const FileSavedSchema = Schema.Struct({ revision: Schema.String });
+export type FileSaved = typeof FileSavedSchema.Type;

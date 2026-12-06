@@ -84,6 +84,26 @@ the archive and back with the change. Ignored files are never shelved. A name is
 output that should be ignored. Nothing is discarded until the shelf is written, and the checkout
 is checked again just before: a file that changed in between stops the shelving with nothing lost.
 
+Selecting a repository's name shows every uncommitted diff in it at once, staged first.
+**Change folder**, at the top, opens the change's own folder as a tree: its plan, its workflow,
+its record and anything else kept there, without the checkouts, which have their own trees.
+The `.json` files at its top are the change's own records and open read-only. Under each
+repository, **Files** opens the change's checkout as a tree. The tree lists what git would
+show: tracked files and untracked files that are not ignored, so `node_modules`, build output and
+`.git` are left out. Files with uncommitted changes carry their status letter, and folders that
+contain one carry a dot. Selecting a file opens it on the right:
+
+- An image (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, SVG) is shown at most at its own size,
+  with its dimensions underneath.
+- A text file opens in the source editor, colored when its language is one the plan editor knows.
+  It saves shortly after you stop typing, like the plan. A file that changed on disk since it was
+  read, for example because an agent wrote it, is not overwritten: a banner offers **Reload** or
+  **Keep mine**.
+- A binary file, a text file over 1 MB, or an image over 10 MB is described but not opened.
+
+A finished change's files are read-only. Paths are confined to the checkout: nothing outside it,
+or inside `.git`, is read or written, even through a symlink.
+
 The **Shelves** list shows every shelf of the change; selecting one shows its patch. **Apply**
 puts the work back on a clean checkout, with a three-way merge when the branch has moved since; a
 clean application removes the shelf, and conflicts leave their markers and keep the shelf. A

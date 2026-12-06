@@ -490,6 +490,42 @@ export const layer: Layer.Layer<Git.Service, never, Command> = Layer.effect(
       return found.sort((a, b) => a.path.localeCompare(b.path));
     });
 
+    const listedFiles = Effect.fn("Git.status.listedFiles")(function* (
+      repository: Git.Repository,
+      under: string,
+    ) {
+      // The directory is a literal path, never a pattern: `app/[id]` is a folder name, not a
+      // character class.
+      const pathspec = under === "" ? "." : `:(literal)${under}`;
+      // Tracked files and untracked ones git does not ignore, NUL-separated so no path is quoted.
+      const listed = yield* run("status", repository.worktree, [
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--full-name",
+        "--",
+        pathspec,
+      ]);
+      yield* expectOk(listed, "status", repository.worktree, listed.stderr.trim() || "git ls-files failed");
+      // A tracked file deleted from the working tree is still in the index, so it is taken away
+      // again: git's own list of them, rather than a look at every file on disk.
+      const deleted = yield* run("status", repository.worktree, [
+        "ls-files",
+        "-z",
+        "--deleted",
+        "--full-name",
+        "--",
+        pathspec,
+      ]);
+      yield* expectOk(deleted, "status", repository.worktree, deleted.stderr.trim() || "git ls-files failed");
+      const gone = new Set(deleted.stdout.split("\0"));
+      // A conflicted file is listed once per stage: the set folds it to one.
+      const paths = new Set(listed.stdout.split("\0").filter((path) => path !== "" && !gone.has(path)));
+      return [...paths].sort();
+    });
+
     const writePatch = Effect.fn("Git.patch.write")(function* (
       repository: Git.Repository,
       input: { readonly file: AbsolutePath; readonly untracked: readonly string[] },
@@ -808,7 +844,7 @@ export const layer: Layer.Layer<Git.Service, never, Command> = Layer.effect(
         upstreamCommits,
         countCommitsSince,
       },
-      status: { workingTree: statusWorkingTree, branchStatus, changedPaths },
+      status: { workingTree: statusWorkingTree, branchStatus, changedPaths, listedFiles },
       diff: { file: fileDiff },
       commit: { paths: commitPaths },
       patch: { write: writePatch, applies: patchApplies, apply: applyPatch },
