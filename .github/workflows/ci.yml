@@ -12,6 +12,11 @@ permissions:
 # the base it merges into: a changed workspace selects itself and everything that depends on it;
 # a change outside every workspace selects everything). A push to main runs the whole suite, so a
 # selection that missed something is caught at merge at the latest.
+#
+# A push to main also records how long each test file took (`--record-timings`, in the `RECORD`
+# step env of each test run) and the `timings` job keeps the merge in the Actions cache. The e2e
+# shards balance by that cache (see `e2e-plan`), so their split follows main without a commit;
+# `bun run timings:pull` brings the same file into scripts/timings.json, the fallback.
 env:
   AFFECTED: ${{ github.event_name == 'pull_request' && format('--affected={0}', github.event.pull_request.base.sha) || '' }}
 
@@ -76,11 +81,52 @@ jobs:
       - if: steps.select.outputs.files != '0'
         run: bun run electron:install
       - if: steps.select.outputs.files != '0'
-        run: bun scripts/test-run.ts unit $AFFECTED
+        env:
+          RECORD: ${{ github.event_name == 'push' && format('--record-timings={0}/timings.json', runner.temp) || '' }}
+        run: bun scripts/test-run.ts unit $AFFECTED $RECORD
+      # A failed run's times include the timeouts that failed it, so only a green run's are kept.
+      - uses: actions/upload-artifact@v7
+        if: success() && github.event_name == 'push'
+        with:
+          name: timings-unit
+          path: ${{ runner.temp }}/timings.json
+          if-no-files-found: ignore
+          retention-days: 7
+          # A rerun of a green job uploads again under the same name.
+          overwrite: true
+
+  e2e-plan:
+    # The timings both e2e shards split by, read once: CI's newest merged copy from the cache (a
+    # pull request reads main's), or the committed scripts/timings.json when there is none. Read
+    # by each shard on its own, a cache main saved between the two would split them differently,
+    # running some files twice and others never.
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      timings: ${{ steps.timings.outputs.timings }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/timings.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: ci-timings.json
+          # Never saved under this key: it always falls through to the newest `timings-` cache.
+          key: timings-plan-${{ github.run_id }}
+          restore-keys: timings-
+      - id: timings
+        run: |
+          file=ci-timings.json
+          [ -s "$file" ] || file=scripts/timings.json
+          echo "timings from $file"
+          # The newline before the delimiter: a file without a final one would end on its line.
+          { echo 'timings<<TIMINGS_EOF'; cat "$file"; printf '\nTIMINGS_EOF\n'; } >> "$GITHUB_OUTPUT"
 
   e2e-shard:
     # The non-terminal browser end-to-end files, one file at a time, split across two jobs
-    # (`--shard`, balanced by scripts/timings.json) so the group's wall clock is half its length.
+    # (`--shard`, balanced by the timings from `e2e-plan`) so the group's wall clock is half its
+    # length.
     # They are the most timing-sensitive part of the suite, so they get generous wait budgets
     # (CORVI_TEST_WAIT_SCALE scales every wait deadline and test timeout) and no retry. A retry
     # would let a flake pass, which is how the same defect survives for months; a red test is the
@@ -89,6 +135,7 @@ jobs:
     # runs the terminal files and must be a required check too, or a terminal-only failure will
     # not block a merge.
     name: e2e (shard ${{ matrix.shard }}/2)
+    needs: e2e-plan
     runs-on: ubuntu-latest
     # More than the jobs above — scaled waits — but still a budget before a hang is a failure: one
     # pass of a shard takes a few minutes.
@@ -101,6 +148,8 @@ jobs:
     env:
       CORVI_TEST_WAIT_SCALE: "3"
       CORVI_TEST_ARTIFACTS: test-artifacts
+      # Outside the checkout: a changed scripts/timings.json would make `--affected` select everything.
+      CORVI_TEST_TIMINGS: ${{ github.workspace }}/../shard-timings.json
     steps:
       - uses: actions/checkout@v7
         with:
@@ -112,6 +161,9 @@ jobs:
         with:
           node-version: 26.14.0
       - run: bun install --frozen-lockfile
+      - env:
+          TIMINGS: ${{ needs.e2e-plan.outputs.timings }}
+        run: printf '%s\n' "$TIMINGS" > "$CORVI_TEST_TIMINGS"
       - id: select
         # Listed to a file first: a failing list must fail the job, not read as "nothing selected".
         run: |
@@ -133,7 +185,18 @@ jobs:
       - if: steps.select.outputs.files != '0' && steps.playwright-cache.outputs.cache-hit == 'true'
         run: bunx playwright install-deps chromium
       - if: steps.select.outputs.files != '0'
-        run: bun scripts/test-run.ts e2e-rest $AFFECTED --shard=${{ matrix.shard }}/2
+        env:
+          RECORD: ${{ github.event_name == 'push' && format('--record-timings={0}/timings.json', runner.temp) || '' }}
+        run: bun scripts/test-run.ts e2e-rest $AFFECTED --shard=${{ matrix.shard }}/2 $RECORD
+      - uses: actions/upload-artifact@v7
+        if: success() && github.event_name == 'push'
+        with:
+          name: timings-e2e-rest-${{ matrix.shard }}
+          path: ${{ runner.temp }}/timings.json
+          if-no-files-found: ignore
+          retention-days: 7
+          # A rerun of a green job uploads again under the same name.
+          overwrite: true
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -198,10 +261,66 @@ jobs:
       - if: steps.select.outputs.files != '0' && steps.playwright-cache.outputs.cache-hit == 'true'
         run: bunx playwright install-deps chromium
       - if: steps.select.outputs.files != '0'
-        run: bun scripts/test-run.ts e2e-terminal $AFFECTED
+        env:
+          RECORD: ${{ github.event_name == 'push' && format('--record-timings={0}/timings.json', runner.temp) || '' }}
+        run: bun scripts/test-run.ts e2e-terminal $AFFECTED $RECORD
+      - uses: actions/upload-artifact@v7
+        if: success() && github.event_name == 'push'
+        with:
+          name: timings-e2e-terminal
+          path: ${{ runner.temp }}/timings.json
+          if-no-files-found: ignore
+          retention-days: 7
+          # A rerun of a green job uploads again under the same name.
+          overwrite: true
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: e2e-terminal-failure-artifacts
           path: test-artifacts/
           if-no-files-found: ignore
+
+  timings:
+    # On a push to main: merge what the test jobs measured onto the previous merge (the newest
+    # `timings-` cache, or the committed scripts/timings.json) and save it as the next cache, which
+    # `e2e-plan` reads. A job that failed recorded nothing, so its files keep their old times. The
+    # result is also uploaded as `timings`, for `bun run timings:pull`. Not a required check: a
+    # failure here only leaves the shards on the previous timings.
+    if: ${{ !cancelled() && github.event_name == 'push' }}
+    needs: [test, e2e-shard, e2e-terminal]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - uses: actions/cache/restore@v6
+        with:
+          path: ci-timings.json
+          key: timings-plan-${{ github.run_id }}
+          restore-keys: timings-
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: timings-*
+          path: ${{ runner.temp }}/recorded
+      - id: merge
+        run: |
+          [ -s ci-timings.json ] || cp scripts/timings.json ci-timings.json
+          shopt -s nullglob
+          recorded=("$RUNNER_TEMP"/recorded/*/timings.json)
+          echo "recorded=${#recorded[@]}" >> "$GITHUB_OUTPUT"
+          if [ "${#recorded[@]}" -gt 0 ]; then bun scripts/timings.ts merge ci-timings.json "${recorded[@]}"; fi
+      # A cache key is written once, so each run (and each rerun) saves its own; the newest wins.
+      - if: steps.merge.outputs.recorded != '0'
+        uses: actions/cache/save@v6
+        with:
+          path: ci-timings.json
+          key: timings-${{ github.run_id }}-${{ github.run_attempt }}
+      - if: steps.merge.outputs.recorded != '0'
+        uses: actions/upload-artifact@v7
+        with:
+          name: timings
+          path: ci-timings.json
+          overwrite: true
