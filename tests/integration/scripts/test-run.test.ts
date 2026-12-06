@@ -15,13 +15,16 @@ import {
   importsBrowserAtRuntime,
   isMode,
   isTerminalGroup,
+  recordTimingsOf,
   repeatOf,
   runPlan,
   selectAffected,
   shardFiles,
   shardOf,
   shardProblem,
+  timingsArgs,
   withoutAffected,
+  withoutRecordTimings,
   withoutRepeat,
   withoutShard,
 } from "../../../scripts/test-run.ts";
@@ -438,9 +441,15 @@ test("the guide's generated graph is replaced between its markers", () => {
 /** The runner as a command, in `cwd`, with a run token of its own: an inner run's cleanup must
  * never reach the outer run's resources. */
 const RUNNER = join(import.meta.dir, "..", "..", "..", "scripts", "test-run.ts");
-const runner = (cwd: string, args: readonly string[]): { code: number; stdout: string; stderr: string } => {
-  const env = { ...process.env };
+const runner = (
+  cwd: string,
+  args: readonly string[],
+  extraEnv: Readonly<Record<string, string>> = {},
+): { code: number; stdout: string; stderr: string } => {
+  const env: Record<string, string | undefined> = { ...process.env };
   delete env.CORVI_TEST_RUN;
+  delete env.CORVI_TEST_TIMINGS;
+  Object.assign(env, extraEnv);
   const result = Bun.spawnSync(["bun", RUNNER, ...args], { cwd, env, stdout: "pipe", stderr: "pipe" });
   return { code: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
 };
@@ -578,6 +587,18 @@ test("--shard is the runner's flag, not Bun's, and a malformed shard is refused"
   expect(withoutShard(["-t", "a name", "--shard=1/2"])).toEqual(["-t", "a name"]);
 });
 
+test("--record-timings is the runner's flag: Bun reads and writes that file alone", () => {
+  expect(recordTimingsOf([])).toEqual({ path: undefined });
+  expect(recordTimingsOf(["--record-timings=/tmp/t.json"])).toEqual({ path: "/tmp/t.json" });
+  expect(recordTimingsOf(["--record-timings"])).toBeUndefined();
+  expect(recordTimingsOf(["--record-timings="])).toBeUndefined();
+  expect(withoutRecordTimings(["-t", "a name", "--record-timings=/tmp/t.json"])).toEqual(["-t", "a name"]);
+  // Without it the committed file is only read; with it, the committed file is not read at all,
+  // so the recording holds what was measured and not a copy of everything else.
+  expect(timingsArgs(undefined)).toEqual(["--timings=scripts/timings.json"]);
+  expect(timingsArgs("/tmp/t.json")).toEqual(["--timings=/tmp/t.json", "--update-timings"]);
+});
+
 test("shards split the files by recorded time, each file in exactly one", () => {
   const files = ["a", "b", "c", "d", "e", "f"];
   const durations = { a: 100, b: 60, c: 50, d: 10, e: 5 };
@@ -639,6 +660,42 @@ test("the runner lists a shard, and refuses a shard it cannot honour before buil
     const refused = runner(process.cwd(), args);
     expect({ args, code: refused.code }).toEqual({ args, code: 2 });
     expect(refused.stderr).toContain("scripts/test-run.ts: --");
+  }
+});
+
+test("the runner's shards balance by the file CORVI_TEST_TIMINGS names, if it names one", async () => {
+  const dir = await testTempDir("shard-timings");
+  try {
+    const rest = discoverGroups().e2eRest;
+    const heavy = rest[0] ?? "";
+    // One file outweighing all the others together: it is a shard on its own, and the rest is the
+    // other. (The others need a time too: an unknown file counts as the median.)
+    const timings = join(dir, "timings.json");
+    const files = Object.fromEntries(rest.map((file) => [file, file === heavy ? 1e9 : 1]));
+    writeFileSync(timings, JSON.stringify({ version: 1, files }));
+    const shard = (index: number, env: Record<string, string>): string[] =>
+      lines(runner(process.cwd(), ["--list", "e2e-rest", `--shard=${index}/2`], env).stdout);
+    expect(shard(1, { CORVI_TEST_TIMINGS: timings })).toEqual([heavy]);
+    expect(shard(2, { CORVI_TEST_TIMINGS: timings })).toHaveLength(rest.length - 1);
+    // A missing or unreadable file is no times at all: the shards still cover the group.
+    for (const bad of [join(dir, "missing.json"), join(dir, "garbage.json")]) {
+      writeFileSync(join(dir, "garbage.json"), "not json");
+      const both = [...shard(1, { CORVI_TEST_TIMINGS: bad }), ...shard(2, { CORVI_TEST_TIMINGS: bad })];
+      expect(both.sort()).toEqual([...rest].sort());
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the runner refuses a malformed --record-timings, and --list takes none", () => {
+  for (const args of [
+    ["unit", "--record-timings"],
+    ["unit", "--record-timings="],
+    ["--list", "unit", "--record-timings=/tmp/t.json"],
+  ]) {
+    const refused = runner(process.cwd(), args);
+    expect({ args, code: refused.code }).toEqual({ args, code: 2 });
   }
 });
 

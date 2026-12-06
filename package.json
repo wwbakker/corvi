@@ -41,6 +41,8 @@
     "test:coverage": "trap 'status=$?; bun scripts/clean-test.ts --kill; exit $status' EXIT; CORVI_ROOT=\"${TMPDIR:-/tmp}/corvi-test-root\" CORVI_ARCHIVE_ROOT=\"${TMPDIR:-/tmp}/corvi-test-archive\" CORVI_CONFIG=\"${TMPDIR:-/tmp}/corvi-test-config.json\" XDG_STATE_HOME=\"${TMPDIR:-/tmp}/corvi-test-state\" bun run build:web && bun test --coverage --timeout 30000",
     "test:clean": "bun scripts/clean-test.ts",
     "flakes": "bun scripts/ci-flakes.ts",
+    "timings": "bun scripts/timings.ts refresh",
+    "timings:pull": "bun scripts/timings.ts pull",
     "typecheck": "tsc --noEmit",
     "boundaries": "bun scripts/architecture.ts",
     "graph": "bun scripts/graph.ts",

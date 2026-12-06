@@ -9,6 +9,7 @@
  *   bun scripts/test-run.ts --list <mode> # that mode's files, one per line, without running anything
  *   bun scripts/test-run.ts <mode> --affected[=<ref>]  # only the files the changes since <ref> need
  *   bun scripts/test-run.ts <mode> --shard=<i>/<n>     # the i-th of n parts of the mode's files
+ *   bun scripts/test-run.ts <mode> --record-timings=<path>  # write the measured file durations to <path>
  *
  * Any further arguments go to `bun test` (`--retry=2`, a file filter, …). A positional argument
  * is a file filter: the mode's own list is dropped and `bun test` discovers the files the filter
@@ -27,8 +28,14 @@
  * selected, and why, goes to stderr. An empty selection exits 0 without running `bun test`.
  *
  * `--shard=<i>/<n>` (also with `--list`, after `--affected`) keeps the i-th of n parts of one
- * group's files, balanced by the durations in `scripts/timings.json`, so CI can run a slow group
- * as parallel jobs. An empty shard exits 0. It is refused for `all` and `e2e`, which span groups.
+ * group's files, balanced by the durations in `scripts/timings.json` (or the file
+ * `CORVI_TEST_TIMINGS` names), so CI can run a slow group as parallel jobs. An empty shard exits
+ * 0. It is refused for `all` and `e2e`, which span groups.
+ *
+ * `--record-timings=<path>` writes the durations this run measured, and only those, to `<path>`
+ * (Bun's `--update-timings` on a file of its own; the two passes of `all` add to it). CI records
+ * them on main and keeps the merged result in its cache; scripts/timings.ts merges a recording
+ * into `scripts/timings.json`, which a run without the flag only reads.
  *
  * A named mode whose group matched no test files exits 3 with a message on stderr; it never falls
  * through to `bun test` with an empty argument list, which would run the whole suite instead. A
@@ -358,11 +365,15 @@ export const shardFiles = (
   return files.filter((file) => owner.get(file) === shard.index);
 };
 
-/** The last recorded duration of each file, from `scripts/timings.json`; empty when it is missing
- * or unreadable, which only unbalances the shards. */
+/** The last recorded duration of each file, from `CORVI_TEST_TIMINGS` (CI points it at its cached
+ * copy, which a pull request must not write over `scripts/timings.json`: a changed file there would
+ * make `--affected` select everything) or else `scripts/timings.json`; empty when it is missing or
+ * unreadable, which only unbalances the shards. */
 const recordedDurations = (): Readonly<Record<string, number>> => {
   try {
-    const parsed = JSON.parse(readFileSync("scripts/timings.json", "utf8")) as {
+    const parsed = JSON.parse(
+      readFileSync(process.env.CORVI_TEST_TIMINGS || "scripts/timings.json", "utf8"),
+    ) as {
       files?: Record<string, number>;
     };
     return parsed.files ?? {};
@@ -370,6 +381,28 @@ const recordedDurations = (): Readonly<Record<string, number>> => {
     return {};
   }
 };
+
+/** Where `--record-timings=<path>` asks this run's measured durations to go: `{ path: undefined }`
+ * when the flag is absent, undefined when it is malformed (no `=` or an empty path), which the
+ * caller reports. */
+export const recordTimingsOf = (
+  args: readonly string[],
+): { readonly path: string | undefined } | undefined => {
+  const flag = args.find((arg) => arg === "--record-timings" || arg.startsWith("--record-timings="));
+  if (flag === undefined) return { path: undefined };
+  const path = flag.slice("--record-timings=".length);
+  return flag === "--record-timings" || path === "" ? undefined : { path };
+};
+
+/** The arguments without the runner's own `--record-timings` flag: it is not Bun's. */
+export const withoutRecordTimings = (args: readonly string[]): readonly string[] =>
+  args.filter((arg) => arg !== "--record-timings" && !arg.startsWith("--record-timings="));
+
+/** Bun's timings flags for a run: read `scripts/timings.json` (the parallel pass starts the
+ * slowest files first), or, when recording, read and write `path` alone, so it holds only what
+ * was measured rather than a copy of the committed file. */
+export const timingsArgs = (record: string | undefined): readonly string[] =>
+  record === undefined ? ["--timings=scripts/timings.json"] : [`--timings=${record}`, "--update-timings"];
 
 /** Why `--shard` cannot be used as given, or undefined when it can: malformed, or on a mode that
  * spans groups (`all`, `e2e`), whose files run as more than one `bun test`. */
@@ -425,7 +458,7 @@ export const runPlan = (
 });
 
 const USAGE =
-  "usage: scripts/test-run.ts [--list] [all|unit|e2e|e2e-terminal|e2e-rest] [--affected[=<ref>]] [--shard=<i>/<n>] [bun test arguments...]";
+  "usage: scripts/test-run.ts [--list] [all|unit|e2e|e2e-terminal|e2e-rest] [--affected[=<ref>]] [--shard=<i>/<n>] [--record-timings=<path>] [bun test arguments...]";
 
 /** A test's default timeout. A browser test's must be longer than Playwright's own default wait
  * (30s): when the two are equal a stuck wait is cut off by Bun instead of failing inside the test,
@@ -434,18 +467,23 @@ const USAGE =
 const UNIT_TIMEOUT_MS = 30_000;
 const BROWSER_TIMEOUT_MS = 45_000;
 
-/** `bun test --timeout <ms> [--parallel] --timings=scripts/timings.json <files> <args>`. Only the
+/** `bun test --timeout <ms> [--parallel] <timings flags> <files> <args>`. Only the
  * unit pass runs in parallel and only it has no browser files, so the two go together: a run
  * that is not parallel may drive a browser and gets the browser timeout. `--parallel` is omitted
  * for the e2e modes (they contend for one machine) and when `CORVI_TEST_SERIAL=1` forces a single
  * process, where a stalled teardown cannot hang the run. */
-const testArgs = (files: readonly string[], passthrough: readonly string[], parallel: boolean): string[] => [
+const testArgs = (
+  files: readonly string[],
+  passthrough: readonly string[],
+  parallel: boolean,
+  timings: readonly string[],
+): string[] => [
   "bun",
   "test",
   "--timeout",
   String(parallel ? UNIT_TIMEOUT_MS : BROWSER_TIMEOUT_MS),
   ...(parallel && process.env.CORVI_TEST_SERIAL !== "1" ? ["--parallel"] : []),
-  "--timings=scripts/timings.json",
+  ...timings,
   ...files,
   ...passthrough,
 ];
@@ -479,11 +517,14 @@ const stopIfTerminating = async (): Promise<void> => {
   if (terminating) await new Promise<never>(() => {});
 };
 
+/** The run's Bun timings flags (`timingsArgs`), set once by `main` before anything runs. */
+let runTimings: readonly string[] = timingsArgs(undefined);
+
 const runTests = (
   files: readonly string[],
   passthrough: readonly string[],
   parallel: boolean,
-): Promise<number> => spawnRun(testArgs(files, passthrough, parallel));
+): Promise<number> => spawnRun(testArgs(files, passthrough, parallel, runTimings));
 
 const SIGNAL_EXIT_CODES: ReadonlyArray<readonly [NodeJS.Signals, number]> = [
   ["SIGINT", 130],
@@ -659,8 +700,14 @@ const main = async (): Promise<number> => {
     console.error(`scripts/test-run.ts: ${problem ?? USAGE}`);
     return 2;
   }
+  const record = recordTimingsOf(args.slice(1));
+  if (record === undefined) {
+    console.error("scripts/test-run.ts: --record-timings must be --record-timings=<path>");
+    return 2;
+  }
+  runTimings = timingsArgs(record.path);
   const base = affectedBaseOf(args.slice(1));
-  const passthrough = withoutShard(withoutAffected(withoutRepeat(args.slice(1))));
+  const passthrough = withoutRecordTimings(withoutShard(withoutAffected(withoutRepeat(args.slice(1)))));
   if (base !== undefined && fileFiltersOf(passthrough).length > 0) {
     // A file filter replaces the mode's list, so it would silently undo the selection.
     console.error("scripts/test-run.ts: --affected selects the files itself; drop the file filter");

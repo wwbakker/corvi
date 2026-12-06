@@ -186,9 +186,20 @@ modes a 45s default test timeout for this reason (30s for the unit pass); a test
 keeps it above 30s.
 
 CI splits the non-terminal browser files across two jobs with `--shard=<i>/<n>` (also with
-`--list` and after `--affected`), balanced by the durations Bun records in `scripts/timings.json`.
-The `e2e` job after the shards is the one required status check for all of them, so changing the
-number of shards needs no change to the branch rules.
+`--list` and after `--affected`), balanced by recorded per-file durations. A file without one
+counts as the median, so stale timings only unbalance the shards. The `e2e` job after the shards
+is the one required status check for all of them, so changing the number of shards needs no
+change to the branch rules.
+
+The durations keep themselves fresh in CI, without commits. On a push to main, every test job runs
+with `--record-timings=<path>`, which writes only what that run measured, and uploads the result.
+The `timings` job merges these recordings onto the previous merge and saves the result to the
+Actions cache. On every run, `e2e-plan` restores the newest cached copy once and hands it to both
+shards through `CORVI_TEST_TIMINGS`, so the two shards always split by the same copy. When the
+cache is empty, the shards use the committed `scripts/timings.json` instead. Local runs also read
+the committed file. Two commands refresh it: `bun run timings:pull` fetches CI's latest merge (the
+`timings` artifact, through `gh`), and `bun run timings` runs the whole suite locally and merges
+its times (`bun run timings e2e-rest` runs one mode). A merge drops files that no longer exist.
 
 `bun run flakes [--limit=N]` reads the last N CI runs through `gh` and reports which
 tests failed and which passed only on a later attempt. It is how the flake rate is checked after
