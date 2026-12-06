@@ -137,6 +137,13 @@ export const DirectoryListingSchema = Schema.Struct({
 });
 export type DirectoryListingDto = typeof DirectoryListingSchema.Type;
 
+/** The repositories the context's changes have used, newest change first: the browser's shortcut
+ * to the ones worked on time and again. Every entry is a repository that still exists. */
+export const RecentRepositoriesSchema = Schema.Struct({
+  entries: Schema.Array(DirectoryEntrySchema),
+});
+export type RecentRepositoriesDto = typeof RecentRepositoriesSchema.Type;
+
 /** The query a listing request may name: an explicit path, a context's start directory, and
  * whether dot-directories are wanted. */
 export type DirectoryListingSpec = {

@@ -534,6 +534,32 @@ dialog textarea.message {
   background: var(--selection);
 }
 
+/* The repositories recent changes used: one wrapping row of chips above the listing, each adding
+   its repository. A long name is cut rather than widening the pane. */
+.browser .recent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.browser .recent .caption {
+  color: var(--muted);
+  font-size: 13px;
+  margin-right: 2px;
+}
+
+.browser .recent button.chip {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+
 .browser .filter {
   margin-bottom: 8px;
 }
