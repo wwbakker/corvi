@@ -138,7 +138,7 @@ export const runMcpServer = async (options: {
   const serverLayer = McpServer.layerStdio({
     name: "corvi",
     version: "1.0.0",
-    instructions: serverInstructions(role),
+    instructions: serverInstructions(role, setup),
     protocols: PROTOCOLS,
     registrations,
   }).pipe(Layer.provide(nodeStdio()));

@@ -424,8 +424,10 @@ export const callTool = async (
   }
 };
 
-/** The server's instructions: the shortened guidance, for the harnesses that show them. */
-export const serverInstructions = (role: Role): string => {
+/** The server's instructions: the shortened guidance, for the harnesses that show them. A
+ * harness shows them at session start, before it loads any tool, so a rule every turn needs (where
+ * questions go) belongs here as well as in its tool's description. */
+export const serverInstructions = (role: Role, setup: PaneSetup = {}): string => {
   if (role.role === "orchestrator") {
     return [
       `This pane is the feedback orchestrator of the Corvi workspace ${role.workspace}; it belongs to no change.`,
@@ -437,5 +439,11 @@ export const serverInstructions = (role: Role): string => {
       ? `This pane belongs to Corvi change ${role.changeId}. These tools are its control plane: the change's record, subagents, actions and configuration.`
       : "Corvi's control plane for a change: its record, subagents, actions and configuration.",
     "To delegate work, use the subagent tool: create or send, then await the turn you sent, then read its result.",
+    ...(role.role === "change" && setup.questionsThroughCorvi === true
+      ? [
+          "Ask the user through the inbox tool (`inbox ask`, or `corvi inbox ask` in a shell), never in the terminal: nobody is watching it.",
+          "Give each question your recommendation and continue on it.",
+        ]
+      : []),
   ].join(" ");
 };
