@@ -188,13 +188,69 @@ test("a command in the shell you are on is pasted and submitted; nowhere is a re
 
   const none = recording();
   const failure = Effect.runSync(
-    deliverAction(
-      none.sessions,
-      request({ action: { ...command, target: "active" }, candidates: [], text: "bun test" }),
-    ).pipe(
-      Effect.map(() => "ran"),
-      Effect.catch((e) => Effect.succeed("_tag" in e ? "refused" : "other")),
+    Effect.flip(
+      deliverAction(
+        none.sessions,
+        request({ action: { ...command, target: "active" }, candidates: [], text: "bun test" }),
+      ),
     ),
   );
-  expect(failure).toBe("refused");
+  expect(failure).toEqual({ _tag: "NoWindowForAction" });
+  expect(none.calls).toEqual([]);
+});
+
+test("a prompt for the window you are on is pasted there only when it is an agent", () => {
+  const active: Action = { ...prompt, target: "active", start: undefined };
+
+  const onAgent = recording();
+  const delivery: Delivery = Effect.runSync(deliverAction(onAgent.sessions, request({ action: active })));
+  expect(delivery.window).toEqual({ id: "w-2", label: "pi working" });
+  expect(onAgent.calls).toEqual(["paste:w-2:Look at it"]);
+
+  // The menu was opened on a shell (or the CLI named one): refused, nothing written, no agent
+  // borrowed from elsewhere.
+  const onShell = recording();
+  const failure = Effect.runSync(
+    Effect.flip(deliverAction(onShell.sessions, request({ action: active, explicitWindow: "w-1" }))),
+  );
+  expect(failure).toEqual({ _tag: "WrongWindowKind", want: "agent", window: { id: "w-1", label: "shell" } });
+  expect(onShell.calls).toEqual([]);
+  expect(onShell.started).toEqual([]);
+
+  // The window you are on is a shell, with an agent beside it: still refused.
+  const shellActive = recording();
+  const besideAgent = windows.map((w) => ({ ...w, active: w.window === "w-3" }));
+  expect(
+    Effect.runSync(
+      Effect.flip(deliverAction(shellActive.sessions, request({ action: active, candidates: besideAgent }))),
+    ),
+  ).toEqual({ _tag: "WrongWindowKind", want: "agent", window: { id: "w-3", label: "tests" } });
+  expect(shellActive.calls).toEqual([]);
+
+  // No window at all: nothing to paste into, and a `start` does not make one — that is `agent`'s.
+  const empty = recording();
+  expect(
+    Effect.runSync(
+      Effect.flip(
+        deliverAction(empty.sessions, request({ action: { ...active, start: "pi" }, candidates: [] })),
+      ),
+    ),
+  ).toEqual({ _tag: "NoWindowForAction" });
+  expect(empty.started).toEqual([]);
+});
+
+test("a command for the window you are on is refused when that window is an agent", () => {
+  const { sessions, calls, started } = recording();
+  const failure = Effect.runSync(
+    Effect.flip(
+      deliverAction(sessions, request({ action: { ...command, target: "active" }, text: "bun test" })),
+    ),
+  );
+  expect(failure).toEqual({
+    _tag: "WrongWindowKind",
+    want: "plain",
+    window: { id: "w-2", label: "pi working" },
+  });
+  expect(calls).toEqual([]);
+  expect(started).toEqual([]);
 });

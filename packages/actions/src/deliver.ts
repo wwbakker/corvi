@@ -5,9 +5,12 @@
  * submitted (there, the keystroke is the user's to keep is *reading* it: no completion signal is
  * promised) or run in a new window of its own.
  *
- * Window choice (the agreed rule): the window you are on when it is of the action's kind,
- * otherwise the leftmost window of the right kind; `agent` with none running starts the action's
- * `start`, and without one there is no window to deliver to. Which
+ * Window choice (the agreed rule): `target: active` names the window you are on, and it must be of
+ * the action's kind — a prompt into an agent, a command into a plain shell — or the delivery is
+ * refused (`WrongWindowKind`) with nothing written; the menu, the CLI and the HTTP route all share
+ * that refusal here. `target: agent` takes the window you are on when it is an agent, otherwise
+ * the leftmost agent; with none running it starts the action's `start`, and without one there is
+ * no window to deliver to. Which
  * windows are agent windows is the caller's knowledge — the app's presenters read `@agent_status`
  * and agent launch metadata — so candidates arrive already sorted by window index and tagged. */
 import { Effect } from "effect";
@@ -59,7 +62,36 @@ export type NoWindowForAction = {
   readonly _tag: "NoWindowForAction";
 };
 
-export type DeliveryFailure = CommandFailure | NoWindowForAction;
+/** A `target: active` action whose window is of the other kind: a prompt for a plain shell, or a
+ * command for an agent. Nothing was written to it. */
+export type WrongWindowKind = {
+  readonly _tag: "WrongWindowKind";
+  /** The kind the action needs. */
+  readonly want: WindowKind;
+  readonly window: { readonly id: string; readonly label: string };
+};
+
+export type DeliveryFailure = CommandFailure | NoWindowForAction | WrongWindowKind;
+
+/** The kind of window an action delivered into an existing window belongs in: a prompt goes to an
+ * agent, a command to a plain shell. This is the rule for `target: active`, which names the window
+ * you are on — every caller (the menu, the CLI, the HTTP route) shares it through `deliverAction`. */
+const windowKindFor = (action: Action): WindowKind => (action.kind === "prompt" ? "agent" : "plain");
+
+/** The window you are on, when it is of the action's kind. */
+const activeWindowFor = (
+  action: Action,
+  candidates: readonly CandidateWindow[],
+  explicit: string | undefined,
+): Effect.Effect<CandidateWindow, NoWindowForAction | WrongWindowKind> => {
+  const here = selectTargetWindow(candidates, "here", explicit);
+  if (!here) return Effect.fail({ _tag: "NoWindowForAction" });
+  const want = windowKindFor(action);
+  if (here.kind !== want) {
+    return Effect.fail({ _tag: "WrongWindowKind", want, window: { id: here.window, label: here.label } });
+  }
+  return Effect.succeed(here);
+};
 
 /** The terminal operations action delivery needs: start a window and write to one. The host
  * implements it for every window now; delivery does not care how, only that a window can be
@@ -89,8 +121,9 @@ export const selectTargetWindow = (
   return candidates.find((c) => c.kind === want);
 };
 
-/** Run one action over the terminal operations. The session exists before this is called (the
- * route ensures it, as the brief always did), so there is always a pane to ask. */
+/** Run one action over the terminal operations. The caller lists the change's windows; a
+ * `target: active` command in a change with none gets a shell from the route first, and any other
+ * delivery that finds no window it may use is a `NoWindowForAction`. */
 export const deliverAction = (
   sessions: ActionSessions,
   request: DeliverRequest,
@@ -115,8 +148,10 @@ export const deliverAction = (
         if (action.submit) yield* sessions.submit(started);
         return { submitted: action.submit, started: true, window: { id: started } };
       }
-      const want = action.target === "agent" ? "agent" : "here";
-      const target = selectTargetWindow(candidates, want, request.explicitWindow);
+      const target =
+        action.target === "active"
+          ? yield* activeWindowFor(action, candidates, request.explicitWindow)
+          : selectTargetWindow(candidates, "agent", request.explicitWindow);
       if (target) {
         yield* sessions.pastePromptTo(target.window, text);
         if (action.submit) yield* sessions.submit(target.window);
@@ -156,8 +191,7 @@ export const deliverAction = (
       const started = yield* sessions.newWindowRunning(changeId, changeDir, text, options);
       return { submitted: true, started: true, window: { id: started } };
     }
-    const target = selectTargetWindow(candidates, "here", request.explicitWindow);
-    if (!target) return yield* Effect.fail<NoWindowForAction>({ _tag: "NoWindowForAction" });
+    const target = yield* activeWindowFor(action, candidates, request.explicitWindow);
     yield* sessions.pastePromptTo(target.window, text);
     yield* sessions.submit(target.window);
     return {

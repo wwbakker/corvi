@@ -51,14 +51,24 @@ export const listActionsFor = (change: Change): Effect.Effect<readonly ActionSum
 
 /** A delivery with nowhere to go, or a write that would not land: both are refusals at the
  * route boundary, not server faults. */
-const asBadRequest = (failure: BadRequestError | DeliveryFailure): BadRequestError => {
+const asBadRequest = (failure: BadRequestError | DeliveryFailure, label?: string): BadRequestError => {
   if (failure instanceof BadRequestError) return failure;
-  if ("_tag" in failure) return new BadRequestError({ message: "no window to run this in" });
-  return new BadRequestError({ message: failure.message });
+  if (!("_tag" in failure)) return new BadRequestError({ message: failure.message });
+  if (failure._tag === "NoWindowForAction")
+    return new BadRequestError({ message: "no window to run this in" });
+  const action = label === undefined ? "this action" : `"${label}"`;
+  return new BadRequestError({
+    message:
+      failure.want === "agent"
+        ? `${action} pastes into an agent window; "${failure.window.label}" is a shell`
+        : `${action} runs in a shell; "${failure.window.label}" is an agent window`,
+  });
 };
 
-/** Run one action of this change. The session is ensured first, as the brief always did, so an
- * action works without opening the terminal first. */
+/** Run one action of this change, without opening the terminal first: a command for the window
+ * you are on gets a shell when the change has none, and the other targets start or find their own
+ * window. A prompt for the window you are on needs the agent you are looking at, so it is refused
+ * on a shell or in a windowless change. */
 export const runActionFor = (
   change: Change,
   key: string,
@@ -104,12 +114,13 @@ export const runActionFor = (
       ),
     );
     const harnessEnv = harness?.env;
-    // An action for the window you are on, in a change with no window at all, gets a shell to
-    // deliver into; a window it already has — a subagent's included — is what it pastes into.
-    // Finding the window and opening one are one registry step, so two runs arriving together
-    // cannot each open a shell. Any other target starts its own window or finds an agent's, and a
-    // shell opened for it would be left behind unused.
-    if (found.action.target === "active") {
+    // A command for the window you are on, in a change with no window at all, gets a shell to
+    // deliver into; a window it already has is what it runs in. Finding the window and opening
+    // one are one registry step, so two runs arriving together cannot each open a shell. A prompt
+    // for the window you are on needs an agent there, which a fresh shell is not — delivery
+    // refuses it — and any other target starts its own window or finds an agent's, so a shell
+    // opened for them would be left behind unused.
+    if (found.action.target === "active" && found.action.kind === "command") {
       yield* ensureActiveHostWindow(changeOwner(change.id), dir, { cols: 100, rows: 30 }, async () =>
         harness === undefined ? {} : { env: harness.env, harness: harness.key },
       ).pipe(Effect.mapError((failure) => new BadRequestError({ message: failure.message })));
@@ -130,7 +141,7 @@ export const runActionFor = (
       explicitWindow,
       ...(harnessEnv === undefined ? {} : { env: harnessEnv }),
       ...(harness?.key === undefined ? {} : { harness: harness.key }),
-    }).pipe(Effect.mapError((failure) => asBadRequest(failure)));
+    }).pipe(Effect.mapError((failure) => asBadRequest(failure, found.action.label)));
 
     return {
       kind: found.action.kind,

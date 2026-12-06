@@ -29,7 +29,9 @@ export const kindOf = (window?: TerminalWindow): WindowKind => (window?.icon ===
 
 /** Which actions this window may run. `agent` and `new` targets are offered anywhere; an
  * `active` target only where its delivery makes sense — a prompt into the agent you are looking
- * at, a command into a plain shell. Pure, so the rule is pin-able. */
+ * at, a command into a plain shell. The server's delivery (`deliverAction`) enforces the same
+ * rule for every caller; this filter only keeps the menu from offering what it would refuse.
+ * Pure, so the rule is pin-able. */
 export const applicableActions = (
   actions: readonly ActionSummaryDto[],
   active?: TerminalWindow,

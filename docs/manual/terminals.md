@@ -84,8 +84,10 @@ absolute path for a pane outside it. A digit picks a row (`0` is the tenth), the
 list, `Enter` takes the row they are on, and a click takes the one under the pointer; `Esc` closes
 the list without moving. Work that opens a window in the background — an action run, a subagent —
 does not: it lands at the row's end and leaves the terminal you are looking at selected, so an idle
-shell is never taken over by something you did not open. An action run pasted into a change that
-has no window at all creates the one it needs. Explicitly opening a terminal — a window tab, a
+shell is never taken over by something you did not open. A command run in the window you are on,
+in a change that has no window at all, creates the shell it needs; a prompt for the window you are
+on is pasted only into an agent window, and is refused on a shell — from the menu, the CLI or the
+API alike. Explicitly opening a terminal — a window tab, a
 notification, or a subagent entry — selects it. Keyboard focus stays with the terminal while
 switching windows.
 
