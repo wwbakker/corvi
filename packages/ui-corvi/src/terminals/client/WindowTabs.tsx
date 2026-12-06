@@ -10,6 +10,11 @@ import { AgentIcon, PlusIcon, TerminalIcon } from "../../app-root/ui/icons.tsx";
 import { WINDOW_TITLE_MAX, type TerminalWindow } from "../../domain/terminal.ts";
 import type { NewTerminalOpener } from "./NewTerminalDialog.tsx";
 
+/** The icon's colour class: green while working, the warning colour while the agent is blocked
+ * on your input, quiet otherwise (done, or at a prompt). */
+const windowStateClass = (w: Pick<TerminalWindow, "state" | "attention" | "attentionReason">): string =>
+  w.state === "ok" ? "state-ok" : w.attention && w.attentionReason === "input" ? "state-warn" : "state-idle";
+
 /** The change's terminal windows as tabs, under the change's views: the same icon in the same
  * colour as the column's window rows, the same name, and "+" to open another. They share the
  * row with the views because a window is one click from any of them. "+" comes first in the group
@@ -195,7 +200,7 @@ export function WindowTabs({
             onClick={() => onSelectWindow(w.id)}
             onContextMenu={(e) => openMenu(e, w)}
           >
-            <span className={w.state === "ok" ? "state-ok" : "state-idle"}>
+            <span className={windowStateClass(w)}>
               {w.icon === "agent" ? <AgentIcon title={w.label} /> : <TerminalIcon title={w.label} />}
             </span>
             <span className="label">{w.label}</span>

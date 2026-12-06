@@ -2,7 +2,7 @@ import { type JSX, useCallback, useRef, useState } from "react";
 import { useServerEvent } from "./events.ts";
 import { hostOf } from "./host.ts";
 import { changeKey } from "./sources/sources.ts";
-import type { TerminalWindow } from "../domain/terminal.ts";
+import type { AttentionReason, TerminalWindow } from "../domain/terminal.ts";
 import type { Page } from "./Sidebar.tsx";
 
 /**
@@ -30,6 +30,8 @@ export type Notice = {
   label: string;
   /** The presenter's own words, e.g. the first sentence of the agent's last answer. */
   note?: string;
+  /** Why it wants you, when its agent said: its turn is `done`, or it needs your `input`. */
+  reason?: AttentionReason;
   /** Whether the host should play a sound; the settings file decides. */
   sound: boolean;
   /** Which source the change belongs to: the local workspace id for a remote one, absent on a
@@ -55,11 +57,20 @@ export const isViewing = (
   onScreen.page === "terminals" &&
   onScreen.windows.some((window) => window.active && window.id === notice.window);
 
-/** The notification's words: the session's name, and what it said (or that it is waiting). */
-export const noticeText = (notice: Notice): { title: string; body: string } => ({
-  title: notice.label,
-  body: notice.note?.trim() || "waiting for you",
-});
+/** The notification's words: the session's name, and what it said — or, when it said nothing,
+ * why it stopped. A window that needs your input says so first, because that is the news: the
+ * text after it is the question or the prompt. */
+export const noticeText = (notice: Notice): { title: string; body: string } => {
+  const note = notice.note?.trim();
+  switch (notice.reason) {
+    case "input":
+      return { title: notice.label, body: note ? `Needs your input: ${note}` : "needs your input" };
+    case "done":
+      return { title: notice.label, body: note || "done" };
+    default:
+      return { title: notice.label, body: note || "waiting for you" };
+  }
+};
 
 /** The event that carries a notice, read into the notice and its source. A local `notify` is the
  * payload itself, with no source; a remote one rides the fan-in's `source` envelope, whose inner
@@ -102,6 +113,7 @@ export const hostNotice = (notice: Notice, text: { title: string; body: string }
   subtitle: notice.source ? `${notice.source} · ${notice.change}` : notice.change,
   body: text.body,
   sound: notice.sound,
+  ...(notice.reason === undefined ? {} : { reason: notice.reason }),
   change: notice.change,
   window: notice.window,
   source: notice.source ?? "",

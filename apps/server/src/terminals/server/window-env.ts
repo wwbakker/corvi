@@ -111,6 +111,7 @@ export const agentOptions = (status: AgentStatus | undefined): Record<string, st
     ? {}
     : {
         "@agent_status": status.state,
+        ...(status.reason ? { "@agent_waiting_reason": status.reason } : {}),
         ...(status.name ? { "@agent_name": status.name } : {}),
         ...(status.sessionName ? { "@agent_session_name": status.sessionName } : {}),
         ...(status.message ? { "@agent_last_message": status.message } : {}),

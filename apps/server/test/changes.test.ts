@@ -590,6 +590,26 @@ test("a name you gave replaces every label the presenters compose, and the prese
   expect(
     presentWindow(raw({ options: { "@agent_status": "waiting", "@agent_last_message": "All green." } })).note,
   ).toBe("All green.");
+  // Why it waits: blocked on you, or done — said in what runs, and carried with the attention.
+  const untitled = (options: Record<string, string>): RawWindow => {
+    const { title: _title, ...rest } = raw({ options });
+    return rest;
+  };
+  const blocked = presentWindow(untitled({ "@agent_status": "waiting", "@agent_waiting_reason": "input" }));
+  expect(blocked).toMatchObject({ attention: true, attentionReason: "input" });
+  expect(blocked.label).toContain("needs you");
+  const done = presentWindow(untitled({ "@agent_status": "waiting", "@agent_waiting_reason": "done" }));
+  expect(done).toMatchObject({ attention: true, attentionReason: "done" });
+  expect(done.label).toContain("done");
+  // A reason left over beside working is no reason, and a subagent wants nobody.
+  expect(
+    presentWindow(raw({ options: { "@agent_status": "working", "@agent_waiting_reason": "input" } })),
+  ).not.toHaveProperty("attentionReason");
+  expect(
+    presentWindow(
+      raw({ subagent: true, options: { "@agent_status": "waiting", "@agent_waiting_reason": "input" } }),
+    ),
+  ).not.toHaveProperty("attentionReason");
 });
 test("a window is named where its shell is, with what runs there in brackets", async () => {
   const { presentWindow } = await import("../src/terminals/server/index.ts");

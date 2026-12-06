@@ -8,9 +8,19 @@
  */
 export const PROTOCOL = 1;
 
+/** Why an agent waits: `done` — its turn settled; `input` — it is blocked on you (a permission
+ * prompt, a question, a failed turn). */
+export type WaitingReason = "done" | "input";
+
+export const isWaitingReason = (value: unknown): value is WaitingReason =>
+  value === "done" || value === "input";
+
 /** A reporter's status as the host carries it: parsed from an OSC sequence and validated. */
 export type SessionStatus = {
   readonly state: "working" | "waiting";
+  /** Why a `waiting` session waits: its turn is `done`, or it is blocked on `input` from you.
+   * Absent when the reporter does not say, and never set with `working`. */
+  readonly reason?: WaitingReason;
   readonly name?: string;
   readonly message?: string;
   readonly sessionName?: string;

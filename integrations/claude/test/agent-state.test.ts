@@ -22,15 +22,19 @@ import {
 const working: ReportedState = { seq: 10, status: "working" };
 const waiting: ReportedState = { seq: 11, status: "waiting", message: "Done." };
 
-test("a session starts waiting, a prompt is working, and a stop is waiting with its answer", () => {
+test("a session starts waiting, a prompt is working, and a stop is done with its answer", () => {
   expect(stateAfter("SessionStart", { source: "startup" }, undefined)).toEqual({ status: "waiting" });
   expect(stateAfter("UserPromptSubmit", { prompt: "go" }, waiting)).toEqual({ status: "working" });
   expect(
     stateAfter("Stop", { last_assistant_message: "All done. The tests pass.\n\nMore detail." }, working),
-  ).toEqual({ status: "waiting", message: "All done." });
+  ).toEqual({ status: "waiting", reason: "done", message: "All done." });
   // A stop without the field says nothing here; the hook falls back to the transcript.
-  expect(stateAfter("Stop", {}, working)).toEqual({ status: "waiting" });
-  expect(stateAfter("StopFailure", { error: "rate_limit" }, working)).toEqual({ status: "waiting" });
+  expect(stateAfter("Stop", {}, working)).toEqual({ status: "waiting", reason: "done" });
+  // A failed turn will not go on by itself: it needs you, it is not done.
+  expect(stateAfter("StopFailure", { error: "rate_limit" }, working)).toEqual({
+    status: "waiting",
+    reason: "input",
+  });
   expect(stateAfter("SessionEnd", { reason: "exit" }, waiting)).toEqual({ status: "clear" });
 });
 
@@ -45,7 +49,7 @@ test("a stop that left background work running is still working, and says on wha
     message: "Waiting on 2 background tasks: Run the test suite.",
   });
   // Nothing in flight, or only scheduled wake-ups: the turn is done.
-  const done: StateChange = { status: "waiting", message: "All done." };
+  const done: StateChange = { status: "waiting", reason: "done", message: "All done." };
   const input = { last_assistant_message: "All done." };
   expect(stateAfter("Stop", { ...input, background_tasks: [] }, working)).toEqual(done);
   expect(
@@ -90,7 +94,7 @@ test("a new turn in the transcript is a user entry that opens a turn, not a loca
   expect(afterLastAssistant(accented + housekeeping)).toBe(Buffer.byteLength(accented));
 });
 
-test("a permission prompt blocks on you, and a tool call that finishes is working again", () => {
+test("a permission prompt blocks on you, needing your input, and a tool call that finishes is working again", () => {
   const asked = stateAfter(
     "Notification",
     { notification_type: "permission_prompt", message: "Claude needs your permission to use Bash" },
@@ -98,9 +102,13 @@ test("a permission prompt blocks on you, and a tool call that finishes is workin
   );
   expect(asked).toEqual({
     status: "waiting",
+    reason: "input",
     message: "Claude needs your permission to use Bash",
     blocked: true,
   });
+  expect(
+    stateAfter("Notification", { notification_type: "elicitation_dialog", message: "Pick one" }, working),
+  ).toMatchObject({ status: "waiting", reason: "input" });
   const blocked = { seq: 12, status: "waiting" as const, blocked: true };
   expect(stateAfter("PostToolUse", {}, blocked)).toEqual({ status: "working" });
   expect(stateAfter("PostToolUseFailure", {}, blocked)).toEqual({ status: "working" });
@@ -195,6 +203,33 @@ test("corvi status is called as the protocol names it", () => {
     "Fix the build",
   ]);
   expect(statusArgs({ status: "clear", message: "ignored" })).toEqual(["status", "clear"]);
+  // Why it waits rides with waiting only.
+  expect(statusArgs({ status: "waiting", reason: "input", message: "Allow Bash?" })).toEqual([
+    "status",
+    "waiting",
+    "--reason",
+    "input",
+    "--name",
+    "claude",
+    "--message",
+    "Allow Bash?",
+  ]);
+  expect(statusArgs({ status: "working", reason: "done" })).toEqual([
+    "status",
+    "working",
+    "--name",
+    "claude",
+  ]);
+});
+
+test("a numbered state keeps why it waits, and only while it waits", () => {
+  expect(numbered({ status: "waiting", reason: "done" }, working, { keepName: true })).toMatchObject({
+    status: "waiting",
+    reason: "done",
+  });
+  expect(numbered({ status: "working", reason: "input" }, waiting, { keepName: true })).not.toHaveProperty(
+    "reason",
+  );
 });
 
 test("the last answer is found in a transcript, skipping tool calls and unreadable lines", () => {

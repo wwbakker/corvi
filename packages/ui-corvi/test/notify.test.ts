@@ -34,6 +34,19 @@ test("the notice reads as the session's name and what it just said", () => {
   expect(noticeText({ ...base, note: "   " }).body).toBe("waiting for you");
 });
 
+test("a notice says whether the agent needs your input or is done", () => {
+  const base = { change: "PROJ-1681", window: "@7", label: "Build PROJ-1681", sound: true };
+  expect(noticeText({ ...base, reason: "input" }).body).toBe("needs your input");
+  expect(
+    noticeText({ ...base, reason: "input", note: "Claude needs your permission to use Bash" }).body,
+  ).toBe("Needs your input: Claude needs your permission to use Bash");
+  expect(noticeText({ ...base, reason: "done" }).body).toBe("done");
+  expect(noticeText({ ...base, reason: "done", note: "All green." }).body).toBe("All green.");
+  // The host hears why, to pick the sound; a notice that did not say carries nothing.
+  expect(hostNotice({ ...base, reason: "done" }, noticeText(base)).reason).toBe("done");
+  expect(hostNotice(base, noticeText(base))).not.toHaveProperty("reason");
+});
+
 const WINDOW = {
   index: 0,
   id: "w-1",

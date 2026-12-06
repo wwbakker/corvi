@@ -11,7 +11,7 @@
  * The trust model is the reporter's: any process inside the pty can name its own session id. A
  * later slice's per-window token is the extension point, not this one.
  */
-import type { SessionStatus } from "@corvi/terminals/protocol";
+import type { SessionStatus, WaitingReason } from "@corvi/terminals/protocol";
 import { envNumber } from "../../capabilities/effect/support.ts";
 import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
 import { ownerOfKey } from "./owner.ts";
@@ -31,6 +31,8 @@ export type StatusInput = {
   readonly sessionId: string;
   readonly incarnation: number;
   readonly status: "working" | "waiting" | "clear";
+  /** Why it waits; stored only with `waiting`. */
+  readonly reason?: WaitingReason;
   readonly name?: string;
   readonly sessionName?: string;
   readonly message?: string;
@@ -55,8 +57,10 @@ export const markState = async (sessionId: string, state: "working" | "waiting")
   if (!hostRunning()) return;
   const session = (await (await hostClient()).list()).find((entry) => entry.id === sessionId && entry.alive);
   if (session === undefined) return;
-  const previous = statusOf(sessionId, session.incarnation);
-  setStatus(sessionId, session.incarnation, { ...(previous ?? {}), state, at: new Date().toISOString() });
+  // The mark is the server's own and says nothing about why: a reason the reporter gave for an
+  // earlier wait does not carry over to it.
+  const { reason: _reason, ...previous } = statusOf(sessionId, session.incarnation) ?? {};
+  setStatus(sessionId, session.incarnation, { ...previous, state, at: new Date().toISOString() });
 };
 
 /** A reporter's `waiting` for a session, with what the session belongs to. */
@@ -141,6 +145,7 @@ export const applyStatus = async (input: StatusInput): Promise<void> => {
   if (!session.alive) throw new Error(`the session has ended: ${input.sessionId}#${input.incarnation}`);
   setStatus(input.sessionId, input.incarnation, {
     state: input.status,
+    ...(input.status === "waiting" && input.reason !== undefined ? { reason: input.reason } : {}),
     ...(capped(input.name, NAME_CAP) ? { name: capped(input.name, NAME_CAP) } : {}),
     ...(capped(input.sessionName, NAME_CAP) ? { sessionName: capped(input.sessionName, NAME_CAP) } : {}),
     ...(capped(input.message, MESSAGE_CAP) ? { message: capped(input.message, MESSAGE_CAP) } : {}),
