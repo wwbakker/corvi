@@ -1,4 +1,4 @@
-import type { TerminalPresenter } from "@corvi/contracts/terminal";
+import type { AttentionReason, TerminalPresenter } from "@corvi/contracts/terminal";
 
 /**
  * What a coding agent in a terminal window is doing, as it says itself.
@@ -26,6 +26,15 @@ type AgentState = (typeof AGENT_STATES)[number];
 
 const agentOf = (option: string | undefined): AgentState | undefined =>
   AGENT_STATES.find((state) => state === option);
+
+/** Why a waiting agent waits, from `@agent_waiting_reason`; anything else is no reason. */
+const reasonOf = (option: string | undefined): AttentionReason | undefined =>
+  option === "done" || option === "input" ? option : undefined;
+
+/** What the window is doing, said the way a person would: "claude working", "claude needs you",
+ * "claude done", or "claude waiting" when its reporter does not say why. */
+const doing = (agent: AgentState, reason: AttentionReason | undefined): string =>
+  agent === "working" ? "working" : reason === "input" ? "needs you" : reason === "done" ? "done" : "waiting";
 
 /** The presenter: reads `@agent_status` from every window's facts and answers for windows where an
  * agent speaks, or for panes launched directly as an agent before their reporter speaks. Everything
@@ -58,13 +67,14 @@ export const agentsWindowPresenter: TerminalPresenter = {
     const who = window.options["@agent_name"]?.trim() || window.agent?.trim() || "agent";
     const name = window.options["@agent_session_name"]?.trim();
     const note = window.options["@agent_last_message"]?.trim();
+    const reason = agent === "waiting" ? reasonOf(window.options["@agent_waiting_reason"]) : undefined;
     return {
       // The session's own name, when the agent has given it one; otherwise the core composes the
       // label from the repository, exactly as it does for a plain shell.
       label: name || undefined,
       // An agent is `node` as far as the process table is concerned, which says nothing; what it told us
       // about itself says everything.
-      running: `${who} ${agent}`,
+      running: `${who} ${doing(agent, reason)}`,
       icon: "agent",
       state: agent === "working" ? "ok" : "idle",
       busy: agent === "working",
@@ -75,6 +85,9 @@ export const agentsWindowPresenter: TerminalPresenter = {
       // Waiting for you is what a notification is for; working is not. The edge into this is
       // the one thing the core looks at.
       attention: agent === "waiting",
+      // Why: a finished turn and one blocked on you are different news, and the notification
+      // and the tab say which.
+      attentionReason: reason,
       // What it just answered, in its own words.
       note: note || undefined,
     };

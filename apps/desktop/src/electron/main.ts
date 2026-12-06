@@ -19,7 +19,13 @@ import { answers, createOwnedServer, logPath, pickFreePort } from "./server-laun
 import { readThemeBackground, writeThemeBackground } from "./theme-bg.ts";
 
 const DEFAULT_TITLE = PRODUCT;
-const SOUND_EVENT = "message-new-instant";
+/** The sound theme events a notice plays: an agent that needs your input asks for you; one whose
+ * turn is done only says so, more quietly. */
+const SOUND_EVENTS = { input: "message-new-instant", done: "complete" } as const;
+/** The macOS system sounds for the same two (`/System/Library/Sounds`). */
+const MAC_SOUNDS = { input: "default", done: "Glass" } as const;
+
+type SoundKind = keyof typeof SOUND_EVENTS;
 
 const isMac = process.platform === "darwin";
 const isLinux = process.platform === "linux";
@@ -55,16 +61,17 @@ const which = (command: string): string | null => {
   return null;
 };
 
-const soundCommand = (): string[] | null => {
+const soundCommand = (kind: SoundKind): string[] | null => {
+  const event = SOUND_EVENTS[kind];
   const canberra = which("canberra-gtk-play");
-  if (canberra) return [canberra, "-i", SOUND_EVENT];
-  const themeFile = `/usr/share/sounds/freedesktop/stereo/${SOUND_EVENT}.oga`;
+  if (canberra) return [canberra, "-i", event];
+  const themeFile = `/usr/share/sounds/freedesktop/stereo/${event}.oga`;
   const paplay = which("paplay");
   return paplay && existsSync(themeFile) ? [paplay, themeFile] : null;
 };
 
-const playSound = (): void => {
-  const command = soundCommand();
+const playSound = (kind: SoundKind): void => {
+  const command = soundCommand(kind);
   const [exe, ...args] = command ?? [];
   if (!exe) return;
   try {
@@ -101,6 +108,8 @@ const notify = (win: BrowserWindow, body: HostNotice): void => {
   const window = body.window ?? "";
   const source = body.source ?? "";
   const key = body.id || `${source}\n${change}\n${window}`;
+  // A notice that does not say why sounds like one that needs you, as every notice did before.
+  const kind: SoundKind = body.reason === "done" ? "done" : "input";
   const options: Electron.NotificationConstructorOptions = {
     title: body.title || DEFAULT_TITLE,
     id: key,
@@ -109,12 +118,12 @@ const notify = (win: BrowserWindow, body: HostNotice): void => {
   };
   if (isMac) {
     options.subtitle = body.subtitle ?? "";
-    options.sound = body.sound ? "default" : undefined;
+    options.sound = body.sound ? MAC_SOUNDS[kind] : undefined;
     options.silent = false;
   } else {
     options.body = [body.subtitle, body.body].filter(Boolean).join("\n");
     options.silent = true;
-    if (body.sound) playSound();
+    if (body.sound) playSound(kind);
   }
 
   const notice = new Notification(options);

@@ -83,10 +83,17 @@ export type WindowPresentation = {
   /** Whether this window wants the user now — what notifications are made of. The core only
    * sees the edge into it; the presenter owns what it means and when it clears. */
   attention?: boolean;
+  /** Why the window wants the user, when the agent said: its turn is `done`, or it is blocked on
+   * your `input`. Only meaningful with `attention`. */
+  attentionReason?: AttentionReason;
   /** A line of the presenter's own words to carry beside the name: an agent can say what it
    * just answered, instead of only that it stopped. */
   note?: string;
 };
+
+/** Why a window wants the user: its agent's turn is `done`, or the agent is blocked on `input`
+ * from you (a permission prompt, a question, a failed turn). */
+export type AttentionReason = "done" | "input";
 
 /** Says how a window is presented: which facts to read for it, and what those facts mean. Pure —
  * plain window data in, plain data out — so it runs wherever the windows are listed, with no
@@ -117,6 +124,8 @@ export type TerminalWindow = {
   /** Whether this window wants the user now; the server reports the edges, the page decides
    * what to do with them. */
   attention: boolean;
+  /** Why it wants the user, when the agent said: `done`, or blocked on your `input`. */
+  attentionReason?: AttentionReason;
   /** The presenter's own words to carry beside the name, e.g. what the agent just answered. */
   note?: string;
   active: boolean;

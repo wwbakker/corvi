@@ -10,6 +10,7 @@
  * This file is the vocabulary both sides speak; the transport is the preload's
  * `contextBridge` (`window.corviHost`, apps/desktop/src/electron/preload.ts), and nothing here runs.
  */
+import type { AttentionReason } from "./terminal.ts";
 
 /** One window that has started wanting the user, in the shape the host shows it. */
 export type HostNotice = {
@@ -25,6 +26,9 @@ export type HostNotice = {
   body: string;
   /** Whether the host should play the notification sound; the settings file decides. */
   sound: boolean;
+  /** Why the window wants you, when its agent said: the host plays a quieter sound for a turn
+   * that is `done` than for one blocked on your `input`. Absent is treated as `input`. */
+  reason?: AttentionReason;
   /** The change the window belongs to. */
   change: string;
   /** The window's backing session id — stable across reordering, unlike the index. */

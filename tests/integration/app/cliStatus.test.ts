@@ -50,7 +50,15 @@ const openWindow = async (): Promise<{ sessionId: string; incarnation: number }>
 const windowsOf = async (): Promise<
   Record<
     string,
-    { id: string; icon?: string; label: string; busy: boolean; attention: boolean; state?: string }[]
+    {
+      id: string;
+      icon?: string;
+      label: string;
+      busy: boolean;
+      attention: boolean;
+      attentionReason?: string;
+      state?: string;
+    }[]
   >
 > => (await fetch(`${url}/api/terminals`).then((response) => response.json())) as never;
 
@@ -96,6 +104,35 @@ test("the corvi status CLI reports from the pty environment and fails without it
   const [err, bareCode] = await Promise.all([new Response(bare.stderr).text(), bare.exited]);
   expect(bareCode).not.toBe(0);
   expect(err).toContain("no Corvi session");
+}, 40_000);
+
+test("corvi status says why it waits, and refuses a reason without waiting as a usage error", async () => {
+  const { sessionId, incarnation } = await openWindow();
+  const run = async (args: readonly string[]): Promise<{ code: number; err: string }> => {
+    const cli = Bun.spawn(["bun", "apps/cli-and-mcp/src/main.ts", "status", ...args, "--server", url], {
+      env: { ...process.env, CORVI_SESSION_ID: sessionId, CORVI_SESSION_INCARNATION: String(incarnation) },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [err, code] = await Promise.all([new Response(cli.stderr).text(), cli.exited]);
+    return { code, err };
+  };
+  const reasonOf = async (): Promise<string | undefined> =>
+    (await windowsOf())[id]?.find((entry) => entry.id === sessionId)?.attentionReason;
+
+  expect((await run(["waiting", "--reason", "input", "--name", "claude"])).code).toBe(0);
+  expect(await reasonOf()).toBe("input");
+  expect((await run(["waiting", "--reason", "done", "--name", "claude"])).code).toBe(0);
+  expect(await reasonOf()).toBe("done");
+
+  // A reason goes with waiting only, and only a known one: the caller's mistake, exit 2.
+  const working = await run(["working", "--reason", "input"]);
+  expect(working.code).toBe(2);
+  expect(working.err).toContain("--reason goes with waiting");
+  expect((await run(["clear", "--reason", "done"])).code).toBe(2);
+  expect((await run(["waiting", "--reason", "bored"])).code).toBe(2);
+  // None of the refused calls reached the server: the window still says done.
+  expect(await reasonOf()).toBe("done");
 }, 40_000);
 
 test("a reporter inside the pty updates the window and fires the notify edge once", async () => {
@@ -165,6 +202,19 @@ test("a reporter inside the pty updates the window and fires the notify edge onc
     client.write(sessionId, "corvi status waiting --name pi --session-name 'Fix login'\n");
     await Bun.sleep(3000);
     expect(events.filter((event) => event["label"] === "Fix login")).toHaveLength(1);
+    // Saying it is done is no new edge; a question opening after it is, and says why.
+    client.write(sessionId, "corvi status waiting --reason done --name pi --session-name 'Fix login'\n");
+    await Bun.sleep(3000);
+    expect(events.filter((event) => event["label"] === "Fix login")).toHaveLength(1);
+    client.write(sessionId, "corvi status waiting --reason input --name pi --session-name 'Fix login'\n");
+    await waitFor(
+      "the needs-input notice",
+      async () => events.filter((event) => event["label"] === "Fix login").length === 2,
+      20_000,
+    );
+    expect(events.filter((event) => event["label"] === "Fix login").at(-1)).toMatchObject({
+      reason: "input",
+    });
   } finally {
     controller.abort();
     await stream;

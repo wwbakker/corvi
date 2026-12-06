@@ -8,9 +8,20 @@
  */
 export const PROTOCOL = 1;
 
+/** Why an agent waits: `done` — its turn settled; `input` — it wants you to act (a permission
+ * prompt, a question, a failed turn). Wider than `blocked`, which says only that a prompt is open
+ * and would take typed keys as its answer: a failed turn needs you but is not blocked. */
+export type WaitingReason = "done" | "input";
+
+export const isWaitingReason = (value: unknown): value is WaitingReason =>
+  value === "done" || value === "input";
+
 /** A reporter's status as the host carries it: parsed from an OSC sequence and validated. */
 export type SessionStatus = {
   readonly state: "working" | "waiting";
+  /** Why a `waiting` session waits: its turn is `done`, or it needs your `input`.
+   * Absent when the reporter does not say, and never set with `working`. */
+  readonly reason?: WaitingReason;
   readonly name?: string;
   readonly message?: string;
   readonly sessionName?: string;
