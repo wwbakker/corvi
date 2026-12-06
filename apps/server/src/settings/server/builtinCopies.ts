@@ -13,10 +13,10 @@
  * its text becomes the body of `brief.md` at the same scope — global, or a workspace's own — when
  * that file is missing or still the untouched copy, and the key leaves the config file.
  *
- * It also brings untouched copies of the review instructions up to date: the review step used to
- * name `builtin:reviewer`, a profile agents could always run. A global or workspace copy that is
- * still exactly an old shipped text (by its pinned hash) is replaced by the new one; an edited
- * copy is left alone.
+ * It also brings untouched copies of shipped texts that changed up to date (the review
+ * instructions, which used to name `builtin:reviewer`, and the plan step). A global or workspace
+ * copy that is still exactly an old shipped text (by its pinned hash) is replaced by the new one;
+ * an edited copy is left alone.
  *
  * Runs once at server start, inside the config file's serialized mutation, so two starts cannot
  * both copy and a settings save cannot write back a stale record.
@@ -113,10 +113,12 @@ const retirePrompt = (prompt: string | undefined, briefPath: string): void => {
   if (existing === undefined || existing === shipped) writeOwnerOnly(briefPath, briefWith(prompt));
 };
 
-/** The shipped files whose earlier text named `builtin:reviewer`, by the SHA-256 of each exact
+/** The shipped files whose text changed since they were copied, by the SHA-256 of each exact
  * earlier version: a copy with one of these hashes was never touched, and becomes the text that
- * ships now. Pinned, so a later edit of the shipped file cannot quietly stop the update. */
-const REVIEW_UPDATES: readonly {
+ * ships now. Pinned, so a later edit of the shipped file cannot quietly stop the update. The review
+ * texts used to name `builtin:reviewer`; the plan step learned to ask through the inbox, then to
+ * check a dependency's names in its installed source. */
+const SHIPPED_UPDATES: readonly {
   readonly kind: Kind;
   readonly id: string;
   readonly before: readonly string[];
@@ -130,6 +132,14 @@ const REVIEW_UPDATES: readonly {
     kind: WORKFLOW_TEMPLATES,
     id: "feature",
     before: ["beafed50696e0f6b8dc5e329d0b87ecf08ff3dceafbed7c90e2398969e78da60"],
+  },
+  {
+    kind: WORKFLOW_STEPS,
+    id: "plan",
+    before: [
+      "bdf82f57f5733291b032898b06bd4186f3f64641c8d559a75de485e36601fb3e",
+      "54f395591a3ce3dd4c680fba3554cfae9d09f272a2d397ea8ca845a84808fa3d",
+    ],
   },
 ];
 
@@ -146,10 +156,10 @@ const scopeDirs = (configDir: string, dirName: string): readonly string[] => {
   return [join(configDir, dirName), ...workspaces.map((id) => join(configDir, "workspaces", id, dirName))];
 };
 
-/** Replace each copy that is still an old shipped review text with the one shipped now. A
+/** Replace each copy that is still an old shipped text with the one shipped now. A
  * shipped file that is gone updates nothing. */
-const updateUntouchedReviewCopies = (configDir: string): void => {
-  for (const update of REVIEW_UPDATES) {
+const updateUntouchedCopies = (configDir: string): void => {
+  for (const update of SHIPPED_UPDATES) {
     const shipped = readIfThere(join(update.kind.builtinDir(), `${update.id}${update.kind.extension}`));
     if (shipped === undefined) continue;
     for (const dir of scopeDirs(configDir, update.kind.dirName)) {
@@ -163,7 +173,7 @@ const updateUntouchedReviewCopies = (configDir: string): void => {
 /** The config file after the copy: the record extended, the legacy prompt gone. The files are
  * written as a side effect; the same object back means there was nothing to do. */
 export const withBuiltinsCopied = (current: ConfigFile, configDir: string): ConfigFile => {
-  updateUntouchedReviewCopies(configDir);
+  updateUntouchedCopies(configDir);
   let changed = false;
   const copied: Record<BuiltinCopyKind, readonly string[]> = {
     actions: current.builtinsCopied?.actions ?? [],

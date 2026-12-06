@@ -124,6 +124,8 @@ const connect = (env: Record<string, string | undefined>, cwd: string = resolve(
 const paneEnv = (extra: Record<string, string> = {}): Record<string, string | undefined> => {
   const env = serverEnv(tmp, { CORVI_CHANGE_ID: CHANGE_ID, CORVI_PORT: "1", ...extra });
   delete env.CORVI_URL;
+  // A suite run from a Corvi pane inherits the pane's question channel, which adds a tool.
+  delete env.CORVI_QUESTIONS;
   return env;
 };
 
