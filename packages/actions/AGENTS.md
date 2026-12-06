@@ -36,7 +36,8 @@ ones included, is the server's (`apps/server/src/actions/server/files.ts`).
 - `@corvi/actions/fields`: `actionFields`
 - `@corvi/actions/render`: `renderActionBody`, `shellQuote`, `ActionFacts`, `RenderMode`
 - `@corvi/actions/discovery`: `mergeActionFiles`, `keyOf`, the file and discovery types
-- `@corvi/actions/deliver`: `deliverAction`, `selectTargetWindow`, `CandidateWindow`, `Delivery`
+- `@corvi/actions/deliver`: `deliverAction`, `selectTargetWindow`, `CandidateWindow`, `Delivery`,
+  `DeliveryFailure` (`NoWindowForAction`, `WrongWindowKind`)
 - `@corvi/actions/node`: `discoverActions`, `builtinActionsDir`, `ActionRoots`
 
 ## Dependencies

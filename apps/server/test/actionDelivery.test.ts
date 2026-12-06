@@ -74,22 +74,79 @@ test("an action runs in a host window and its command takes effect", async () =>
   expect((await Bun.file(stamp).text()).trim()).toBe("ran");
 }, 30_000);
 
-test("a prompt action pastes into a host window without submitting", async () => {
-  const stamp = join(own, "prompt-stamp.txt");
+test("a prompt for the window you are on is refused in a windowless change, and opens no shell", async () => {
+  const bare: Change = { ...change, id: "PROJ-action-active-prompt" };
+  await mkdir(join(process.env.CORVI_ROOT ?? "", bare.id), { recursive: true });
   await Effect.runPromise(
     writeActionFile({
       scope: "global",
       id: "note",
-      text: `---\nlabel: Note\nkind: prompt\ntarget: active\n---\necho pasted > ${stamp}\n`,
+      text: "---\nlabel: Note\nkind: prompt\ntarget: active\n---\nhello\n",
     }),
   );
-  const result = await Effect.runPromise(runActionFor(change, "global:note"));
+  // A fresh shell is not an agent: pasting the prompt there would hand it to the shell.
+  await expect(Effect.runPromise(runActionFor(bare, "global:note"))).rejects.toThrow(
+    "no window to run this in",
+  );
+  expect(await listWindowsAsync(changeOwner(bare.id))).toHaveLength(0);
+}, 30_000);
+
+test("a prompt for the window you are on is refused when that window is a shell", async () => {
+  const shelled: Change = { ...change, id: "PROJ-action-shell-prompt" };
+  await mkdir(join(process.env.CORVI_ROOT ?? "", shelled.id), { recursive: true });
+  await newWindowAsync(changeOwner(shelled.id), join(process.env.CORVI_ROOT ?? own, shelled.id));
+  await Effect.runPromise(
+    writeActionFile({
+      scope: "global",
+      id: "shell-note",
+      text: "---\nlabel: Shell note\nkind: prompt\ntarget: active\n---\nhello\n",
+    }),
+  );
+  await expect(Effect.runPromise(runActionFor(shelled, "global:shell-note"))).rejects.toThrow(
+    /"Shell note" pastes into an agent window; ".*" is a shell/,
+  );
+}, 30_000);
+
+test("a prompt for the window you are on pastes into the agent there, unsubmitted, and opens no shell", async () => {
+  const agented: Change = { ...change, id: "PROJ-action-agent-prompt" };
+  await mkdir(join(process.env.CORVI_ROOT ?? "", agented.id), { recursive: true });
+  const session = await newWindowAsync(
+    changeOwner(agented.id),
+    join(process.env.CORVI_ROOT ?? own, agented.id),
+  );
+  const hostSession = (await (await hostClient()).list()).find((entry) => entry.id === session.id);
+  expect(hostSession).toBeDefined();
+  setStatus(session.id, hostSession!.incarnation, {
+    state: "working",
+    name: "pi",
+    at: new Date().toISOString(),
+  });
+  await Effect.runPromise(
+    writeActionFile({
+      scope: "global",
+      id: "agent-active-note",
+      text: "---\nlabel: Agent active note\nkind: prompt\ntarget: active\n---\nhello\n",
+    }),
+  );
+  const result = await Effect.runPromise(runActionFor(agented, "global:agent-active-note"));
   expect(result.started).toBe(false);
   expect(result.submitted).toBe(false);
-  // Not submitted, so the prompt sits in the shell's input; the text is in the terminal, not the
-  // file. Submitting is the user's keystroke and the next test covers the delivered write path.
-  expect(await Bun.file(stamp).exists()).toBe(false);
-}, 30_000);
+  expect(result.window?.id).toBe(session.id);
+  expect(await listWindowsAsync(changeOwner(agented.id))).toHaveLength(1);
+
+  // A command for the window you are on is refused there: an agent is not a shell.
+  await Effect.runPromise(
+    writeActionFile({
+      scope: "global",
+      id: "agent-active-command",
+      text: "---\nlabel: Agent active command\nkind: command\ntarget: active\n---\necho no\n",
+    }),
+  );
+  await expect(Effect.runPromise(runActionFor(agented, "global:agent-active-command"))).rejects.toThrow(
+    /"Agent active command" runs in a shell; ".*" is an agent window/,
+  );
+  expect(await listWindowsAsync(changeOwner(agented.id))).toHaveLength(1);
+}, 40_000);
 
 test("a kept command window freezes with its label and fires the notify edge", async () => {
   const stamp = join(own, "frozen-output.txt");
@@ -142,7 +199,7 @@ test("two runs arriving together on a windowless change open one window", async 
       writeActionFile({
         scope: "global",
         id,
-        text: `---\nlabel: ${label}\nkind: prompt\ntarget: active\n---\n${label} prompt\n`,
+        text: `---\nlabel: ${label}\nkind: command\ntarget: active\n---\necho ${label}\n`,
       }),
     );
   }
