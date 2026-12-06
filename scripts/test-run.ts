@@ -691,6 +691,8 @@ const main = async (): Promise<number> => {
   process.env.PI_CODING_AGENT_DIR = join(root, "pi-agent");
   process.env.OPENCODE_DB = join(root, "opencode", "opencode.db");
   process.env.CLAUDE_CONFIG_DIR = join(root, "claude");
+  process.env.OPENCODE_PLUGIN_DIR = join(root, "opencode-plugins");
+  process.env.ANTIGRAVITY_PLUGIN_DIR = join(root, "agy-plugins");
 
   installCleanup(token);
 

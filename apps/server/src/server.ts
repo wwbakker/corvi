@@ -48,7 +48,7 @@ import { watchWaitingSubagents } from "./subagents/server/typed.ts";
 import { terminalsRoutes } from "./terminals/routes.ts";
 import { workspaceRoutes } from "./workspace/routes.ts";
 import { appUpdateRoutes } from "./app-update/routes.ts";
-import { defaultExtensionDirs } from "./app-update/extensions.ts";
+import { defaultExtensionDirs } from "@corvi/agents/node";
 import { closeInterruptedUpdate, updateChecksLoop, type AppUpdateOptions } from "./app-update/update.ts";
 import { terminalSockets, type TerminalSocket } from "@corvi/terminals/node/terminal-socket";
 import { closeAttachments, flushScreens } from "@corvi/terminals/node/session";
@@ -101,10 +101,12 @@ const envMs = (name: string, fallback: number): number => envNumber(env(name), f
 // from its own checkout. The interrupted-run sweep closes a journal the last server left open,
 // before any page can read it as a run that is still going (below).
 const appBundle = process.env[env("APP_BUNDLE")]?.trim();
+// Corvi's global agent extensions (agy's and opencode's plugin links), read once here.
+const extensionDirs = defaultExtensionDirs();
 const appUpdate: AppUpdateOptions = {
   root: resolve("."),
   app: process.env[env("APP_KIND")] === "app",
-  extensionDirs: defaultExtensionDirs(),
+  extensionDirs,
   // The window says where the app it serves is installed, so the update can replace that bundle
   // in place rather than quit the app it is running in (apps/server/src/app-update/update.ts).
   ...(appBundle ? { bundle: appBundle } : {}),
@@ -190,6 +192,11 @@ await inAppScope(
         // listener reconciles: a restart that follows a configured-port change while published
         // still recognizes the 443 mapping as its own and offers the one-click stop.
         tailscalePublishedPort: readPublishedPort(),
+        agentExtensions: {
+          dirs: extensionDirs,
+          appRoot: appUpdate.root,
+          repoint: appUpdate.app,
+        },
         reconcileRemoteAccess: remoteAccess.reconcile,
         reconcileRemoteEvents: remoteEvents.reconcile,
         remoteAvailabilitySnapshot: remoteEvents.snapshot,

@@ -1,7 +1,9 @@
 import { runtimeCache } from "../src/capabilities/runtime.ts";
 import { runtimeConfig } from "../src/workspace/server/index.ts";
 import { test, expect, beforeAll, afterAll } from "bun:test";
-import { lstat, rm, realpath } from "node:fs/promises";
+import { lstat, mkdir, readlink, rm, realpath, symlink, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { inspectGlobalExtension } from "@corvi/agents/node";
 import { join, basename } from "node:path";
 import {
   changePairs,
@@ -31,6 +33,7 @@ import {
   runSetRepos,
   until,
   runSh,
+  withRuntime,
   withRuntimeConfig,
   useOwnChangeRoot,
   gitRepo,
@@ -1454,3 +1457,36 @@ test("the capability store and the app store serialize on the one record lock", 
   );
   expect(after.revision).toBe(expected + 1);
 });
+
+test("removing a worktree that Corvi's agy plugin is linked into repoints the link at the app first", async () => {
+  // The app's checkout: this one. The install is the real `scripts/extension.ts`, run from it, into
+  // the run's own plugin folders — never the user's.
+  const appRoot = fileURLToPath(new URL("../../..", import.meta.url));
+  const repo = await gitRepo(tmp, "ext-link");
+  const change = await runEffect(createChange({ id: "PROJ-EXTLINK", checkouts: checkoutsOf([repo]) }));
+  await Effect.runPromise(provisionRepositories(change));
+  const worktree = (await runEffect(checkoutFor(change, repo)))!;
+  // The plugin as a worktree switch would have linked it: a folder inside the change's worktree.
+  const plugin = join(worktree, "agy-plugin");
+  await mkdir(plugin, { recursive: true });
+  await writeFile(join(plugin, "plugin.json"), "{}");
+  await writeFile(join(plugin, "hooks.json"), "{}");
+  const dirs = { opencode: join(tmp, "ext-opencode"), antigravity: join(tmp, "ext-agy") };
+  await mkdir(dirs.opencode, { recursive: true });
+  await mkdir(dirs.antigravity, { recursive: true });
+  await symlink(plugin, join(dirs.antigravity, "corvi"));
+
+  await withRuntime({ agentExtensions: { dirs, appRoot, repoint: true } }, () =>
+    Effect.runPromise(gitRun(change, "remove", repo)),
+  );
+
+  expect(await Bun.file(join(worktree, "README.md")).exists()).toBe(false);
+  // The link survived the worktree: it points into the app's checkout, and agy would load it.
+  const target = await readlink(join(dirs.antigravity, "corvi"));
+  expect(target.startsWith(appRoot)).toBe(true);
+  expect((await Effect.runPromise(inspectGlobalExtension("antigravity", dirs)))._tag).toBe("Installed");
+  // opencode was never installed, so it is not installed now.
+  expect(await Effect.runPromise(inspectGlobalExtension("opencode", dirs))).toMatchObject({
+    _tag: "Missing",
+  });
+}, 60_000);

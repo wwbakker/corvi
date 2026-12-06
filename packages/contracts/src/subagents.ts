@@ -205,12 +205,14 @@ export const SubagentMessageSchema = Schema.Struct({
 export type SubagentMessageDto = typeof SubagentMessageSchema.Type;
 
 /** A turn whose reply looks overdue: still in flight while its pane has said it is waiting for a
- * while (`waitingSince`). The reply most likely did not reach Corvi — or the turn is blocked on a
- * question; the pane shows which. */
-export const SubagentReplyOverdueSchema = Schema.Struct({
-  turn: MessageNumber,
-  waitingSince: Schema.String,
-});
+ * while (`waitingSince`) — the reply most likely did not reach Corvi, or the turn is blocked on a
+ * question; the pane shows which — or while its pane has reported nothing at all since the turn
+ * was sent (`silentSince`): the agent most likely runs without Corvi's extension, and `cause`
+ * names what the server found wrong with it, when it found something. */
+export const SubagentReplyOverdueSchema = Schema.Union([
+  Schema.Struct({ turn: MessageNumber, waitingSince: Schema.String }),
+  Schema.Struct({ turn: MessageNumber, silentSince: Schema.String, cause: Schema.optional(Schema.String) }),
+]);
 export type SubagentReplyOverdueDto = typeof SubagentReplyOverdueSchema.Type;
 
 /** One instance as the list and show routes answer: the record, the derived view, and the whole
@@ -241,7 +243,8 @@ export const SubagentInstanceSchema = Schema.Struct({
   activity: Schema.Literals(["idle", "working"]),
   interrupted: Schema.Boolean,
   awaitingReply: Schema.Boolean,
-  /** Set when the turn in flight looks finished without a recorded reply. */
+  /** Set when the turn in flight looks finished without a recorded reply, or when its pane has
+   * reported nothing at all since the turn started (a silent turn). */
   replyOverdue: Schema.optional(SubagentReplyOverdueSchema),
   /** The window index of the live window, for the page to focus it. Positional and only a
    * fallback: prefer `windowId`/`paneId`, which survive a reorder. */
@@ -340,9 +343,20 @@ export const SubagentAwaitResponseSchema = Schema.Struct({
    * from a server that predates it. */
   subagents: Schema.optional(Schema.Array(SubagentAwaitStatusSchema)),
   /** On a `timeout`: the awaited subagents whose turn in flight looks finished without a recorded
-   * reply, so the caller looks at their panes before it decides they are gone. */
+   * reply, or is silent (nothing reported since it started), so the caller looks at their panes
+   * before it decides they are gone. */
   overdue: Schema.optional(
-    Schema.Array(Schema.Struct({ id: Schema.String, ...SubagentReplyOverdueSchema.fields })),
+    Schema.Array(
+      Schema.Union([
+        Schema.Struct({ id: Schema.String, turn: MessageNumber, waitingSince: Schema.String }),
+        Schema.Struct({
+          id: Schema.String,
+          turn: MessageNumber,
+          silentSince: Schema.String,
+          cause: Schema.optional(Schema.String),
+        }),
+      ]),
+    ),
   ),
 });
 export type SubagentAwaitResponseDto = typeof SubagentAwaitResponseSchema.Type;

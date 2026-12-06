@@ -8,7 +8,7 @@ import { isRunToken } from "@corvi/test-support/temp";
 import { Effect } from "effect";
 import { testTempBase } from "@corvi/test-support/temp";
 import { claudeGlobalConfigFile } from "@corvi/agents/claude-trust";
-import { opencodeDatabase, piSessionRoots } from "@corvi/agents/node";
+import { defaultExtensionDirs, opencodeDatabase, piSessionRoots } from "@corvi/agents/node";
 
 /**
  * The tripwire under the isolation itself.
@@ -33,6 +33,10 @@ test("the suite runs against its own tree, never the user's", async () => {
   expect(
     resolve(claudeGlobalConfigFile(process.env, homedir())).startsWith(`${resolve(testTempBase())}/`),
   ).toBe(true);
+  // Corvi's global agent extension links: a server inspects them, and the app repoints them.
+  const dirs = defaultExtensionDirs();
+  for (const dir of [dirs.opencode, dirs.antigravity])
+    expect(resolve(dir).startsWith(`${resolve(testTempBase())}/`)).toBe(true);
   // And the run is attributable: its token is the shape scripts/clean-test.ts reads, so a
   // crashed run's resources can be swept without touching a live one's.
   expect(isRunToken(process.env.CORVI_TEST_RUN ?? "")).toBe(true);

@@ -40,6 +40,10 @@ const ISOLATED = [
   // Claude Code's configuration directory: Corvi writes workspace trust into its `.claude.json`
   // when it starts claude.
   "CLAUDE_CONFIG_DIR",
+  // Where Corvi's global agent extensions are linked (agy's and opencode's plugin folders): a
+  // server inspects them, and the installed app's code path repoints them.
+  "OPENCODE_PLUGIN_DIR",
+  "ANTIGRAVITY_PLUGIN_DIR",
 ] as const;
 
 // pi's session directory override names a real store, and it wins over the agent directory.
@@ -68,6 +72,9 @@ if (missing) {
   // Set even when exported: outside the wrapper a shell's `CLAUDE_CONFIG_DIR` is the user's own
   // (an account the shell chose), never a test's.
   process.env.CLAUDE_CONFIG_DIR = join(root, "claude");
+  // Likewise: an exported plugin folder is the user's real one, never a test's.
+  process.env.OPENCODE_PLUGIN_DIR = join(root, "opencode-plugins");
+  process.env.ANTIGRAVITY_PLUGIN_DIR = join(root, "agy-plugins");
   // The empty config file a machine would not have: reads as "nothing configured", which is
   // where every test starts.
   writeFileSync(join(root, "config.json"), "{}");
