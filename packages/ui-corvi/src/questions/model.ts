@@ -16,6 +16,7 @@ export type Draft =
  * the agent's recommendation until then. */
 export const draftOf = (question: QuestionDto): Draft => effectiveAnswer(question);
 
+/** Whether two selections say the same: an own answer compares without its surrounding space. */
 const sameDraft = (one: Draft, other: Draft): boolean =>
   one.kind === "option"
     ? other.kind === "option" && other.label === one.label
@@ -46,6 +47,16 @@ export const answersToSend = (
   }
   return { answers, incomplete };
 };
+
+/** Whether a question shows folded to one line: a withdrawn one always (nothing can be sent for
+ * it), an answered one while nothing unsent is in it. An open question, or one whose selection
+ * moved since its answer, stays unfolded so what still has to be sent is in view. */
+export const foldsByDefault = (question: QuestionDto, draft: Draft | undefined): boolean =>
+  question.state === "withdrawn" ||
+  (question.state === "answered" && (draft === undefined || sameDraft(draft, draftOf(question))));
+
+/** The answer as one line of text: the chosen option's label, or the user's own words. */
+export const answerText = (draft: Draft): string => (draft.kind === "option" ? draft.label : draft.text);
 
 export const openCount = (questions: readonly QuestionDto[]): number =>
   questions.filter((question) => question.state === "open").length;

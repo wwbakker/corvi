@@ -60,7 +60,13 @@ export function QuestionsCard({ changeId }: { changeId: string }): JSX.Element |
       <h3>Questions</h3>
       {notice && <div className="summary">{notice}</div>}
       {(questions ?? []).length > 0 && (
-        <QuestionsList client={client} changeId={changeId} questions={questions ?? []} onSent={sent} />
+        <QuestionsList
+          client={client}
+          source={source}
+          changeId={changeId}
+          questions={questions ?? []}
+          onSent={sent}
+        />
       )}
     </section>
   );

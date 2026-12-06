@@ -12,25 +12,118 @@
   max-width: 70ch;
 }
 
-/* The change's title opens the change: a heading that is also a link, in the heading's own type. */
-.questions-change h3 button {
+/* A change's card header: the whole row folds and unfolds it; "Open change" goes to the change. */
+.questions-change-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.questions-change-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   border: 0;
   padding: 0;
   background: none;
   color: inherit;
   font: inherit;
   text-align: left;
-  overflow-wrap: anywhere;
   cursor: pointer;
 }
 
-.questions-change h3 button:hover {
-  color: var(--accent);
-  text-decoration: underline;
+.questions-change-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.questions-change > .hint {
-  margin: 0.5rem 0 0;
+.questions-change-toggle:hover .questions-change-title {
+  color: var(--accent);
+}
+
+.questions-change-toggle .badge {
+  flex: none;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.questions-change-open {
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+/* A chevron points right while folded and down while open. */
+.question-chevron {
+  flex: none;
+  display: inline-flex;
+  color: var(--muted);
+  transform: rotate(-90deg);
+  transition: transform 120ms ease;
+}
+
+.question-chevron svg {
+  width: 12px;
+  height: 12px;
+}
+
+.questions-change.open .questions-change-toggle .question-chevron,
+.question-chevron.open {
+  transform: none;
+}
+
+/* Open: the questions on the left, what they came out of on the right; stacked when narrow. */
+.questions-change-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem;
+  margin-top: 0.75rem;
+}
+
+@media (width < 1100px) {
+  .questions-change-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.questions-change-questions > .hint {
+  margin: 0;
+}
+
+.questions-change-context {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.questions-change-context .tabs {
+  margin-bottom: 0.5rem;
+}
+
+/* The terminal and the plan have a box of their own to fill, so the terminal has a size to fit. */
+.questions-change-context-view {
+  display: flex;
+  flex-direction: column;
+  height: 60vh;
+  min-height: 320px;
+  overflow: hidden;
+}
+
+/* The plan's editor fills the box and scrolls itself, without the frame its own tab gives it. */
+.questions-change-context-view .plan-page {
+  margin: 0;
+}
+
+.questions-terminal,
+.questions-terminal .terminal {
+  height: 100%;
+}
+
+.questions-change-context-view > .hint {
+  margin: 0;
 }
 
 .questions-list {
@@ -155,4 +248,61 @@
 
 .questions-send button {
   flex: none;
+}
+
+/* An answered question folded to one line: what was asked and what it was answered. */
+.question.folded {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.4rem 0.75rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.question.folded:hover {
+  background: var(--raise);
+}
+
+.question.folded .question-number {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.question.folded .badge {
+  flex: none;
+  white-space: nowrap;
+}
+
+.question.folded .question-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.question.folded .question-answer {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ok);
+}
+
+.question.folded.withdrawn .question-answer {
+  color: var(--muted);
+}
+
+/* The fold control in an unfolded answered question's legend. */
+.question legend .question-chevron {
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
 }

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { budget, until } from "@corvi/test-support/wait";
 import { usePageHarness } from "./page/harness.ts";
-import { CHANGE, type FakeHandler } from "./page/server.ts";
+import { CHANGE, WINDOW, type FakeHandler } from "./page/server.ts";
 
 /**
  * The Questions page, in the page: a change's questions show the agent's recommendation selected,
@@ -70,7 +70,9 @@ test.skipIf(!usable)(
       .waitFor({ timeout: budget(5_000) });
     // The sidebar counts what waits for an answer.
     const entry = page.locator(".sidebar .entry", { hasText: "Questions" });
-    await entry.locator(".count", { hasText: "2" }).waitFor({ timeout: budget(5_000) });
+    await entry.locator(".count.alarm", { hasText: "2" }).waitFor({ timeout: budget(5_000) });
+    // The only change with something to answer starts open; it says how many wait.
+    await change.getByText("2 open · 2 total").waitFor({ timeout: budget(5_000) });
 
     const storage = change.getByRole("group", { name: /Where are they stored\?/ });
     expect(await storage.getByRole("radio", { name: /A file per change/ }).isChecked()).toBe(true);
@@ -91,10 +93,122 @@ test.skipIf(!usable)(
     // Everything is answered: there is nothing to send until a selection moves.
     await change.getByText("Every question is answered.").waitFor({ timeout: budget(5_000) });
     expect(await change.getByRole("button", { name: "Send answers" }).isDisabled()).toBe(true);
+    // An answered question folds to its question and answer, and opens again to change it.
+    const folded = change.locator(".question.folded", { hasText: "In which format?" });
+    await folded.getByText("→ YAML, like the workflow").waitFor({ timeout: budget(5_000) });
+    await folded.click();
+    await change
+      .getByRole("group", { name: /In which format\?/ })
+      .getByRole("radio", { name: /A database/ })
+      .check();
+    await change.getByText("Sends 1 changed answer").waitFor({ timeout: budget(5_000) });
 
-    // The change that asks in its terminal says why nothing will arrive from it.
+    // The change that asks in its terminal says why nothing will arrive from it, once opened; opening
+    // it closes the other card.
     const quiet = page.locator(".questions-change", { hasText: "Asks in its terminal" });
+    await quiet.getByRole("button", { name: /Asks in its terminal/ }).click();
     await quiet.getByText("its workflow does not say").waitFor({ timeout: budget(5_000) });
+    expect(await change.locator(".question").count()).toBe(0);
+  },
+  budget(60_000),
+);
+
+test.skipIf(!usable)(
+  "what was selected or typed and not sent is still there after going to another page and back",
+  async () => {
+    const api = questionsApi();
+    const page = await open("/questions", { handle: api.handle });
+    const change = page.locator(".questions-change", { hasText: "Ask through Corvi" });
+    const format = change.getByRole("group", { name: /In which format\?/ });
+    await format.getByRole("textbox").fill("TOML");
+    const storage = change.getByRole("group", { name: /Where are they stored\?/ });
+    await storage.getByRole("radio", { name: /A database/ }).check();
+
+    await page.locator(".sidebar .entry", { hasText: "Workflows" }).click();
+    await page.locator(".questions-page").waitFor({ state: "detached", timeout: budget(5_000) });
+    await page.locator(".sidebar .entry", { hasText: "Questions" }).click();
+
+    await format.getByRole("textbox").waitFor({ timeout: budget(5_000) });
+    expect(await format.getByRole("textbox").inputValue()).toBe("TOML");
+    expect(await format.getByRole("radio", { name: "Your own answer" }).isChecked()).toBe(true);
+    expect(await storage.getByRole("radio", { name: /A database/ }).isChecked()).toBe(true);
+    expect(api.sent.length).toBe(0);
+  },
+  budget(60_000),
+);
+
+test.skipIf(!usable)(
+  "the change's dashboard card shows the draft typed on the Questions page, and the page keeps what was typed there",
+  async () => {
+    const asked = [question(1, "Storage", "Where are they stored?")];
+    const page = await open("/questions", {
+      answers: { [`/api/changes/${CHANGE.id}/questions`]: { questions: asked, unread: 0 } },
+      handle: (request) =>
+        `${request.method} ${request.path}` === "GET /api/questions"
+          ? { changes: [{ id: CHANGE.id, title: CHANGE.title, mode: "corvi", questions: asked }], open: 1 }
+          : undefined,
+    });
+    const change = page.locator(".questions-change", { hasText: CHANGE.title });
+    const own = change.getByRole("group", { name: /Where are they stored\?/ }).getByRole("textbox");
+    await own.fill("In the plan");
+
+    await change.getByRole("button", { name: "Open change" }).click();
+    await page.locator(".tabs.views .tab", { hasText: "Dashboard" }).click();
+    const card = page.locator('[data-testid="questions-card"]');
+    const cardOwn = card.getByRole("group", { name: /Where are they stored\?/ }).getByRole("textbox");
+    await cardOwn.waitFor({ timeout: budget(5_000) });
+    expect(await cardOwn.inputValue()).toBe("In the plan");
+    await cardOwn.fill("In the plan, under Approach");
+
+    await page.locator(".sidebar .entry", { hasText: "Questions" }).click();
+    await own.waitFor({ timeout: budget(5_000) });
+    expect(await own.inputValue()).toBe("In the plan, under Approach");
+  },
+  budget(60_000),
+);
+
+test.skipIf(!usable)(
+  "an open card shows the terminal of the agent that asked, or the plan; a change without one says so",
+  async () => {
+    const asked = {
+      ...question(1, "Storage", "Where are they stored?"),
+      asker: { sessionId: WINDOW.pane, incarnation: 1 },
+    };
+    const page = await open("/questions", {
+      handle: (request) =>
+        `${request.method} ${request.path}` === "GET /api/questions"
+          ? {
+              changes: [
+                { id: CHANGE.id, title: CHANGE.title, mode: "corvi", questions: [asked] },
+                {
+                  id: "PROJ-1",
+                  title: "Ask through Corvi",
+                  mode: "corvi",
+                  questions: [question(1, "Format", "Which?")],
+                },
+              ],
+              open: 2,
+            }
+          : undefined,
+    });
+    // Two changes ask: both start folded.
+    const demo = page.locator(".questions-change", { hasText: CHANGE.title });
+    await demo.getByText("1 open · 1 total").waitFor({ timeout: budget(5_000) });
+    expect(await page.locator(".question").count()).toBe(0);
+
+    await demo.getByRole("button", { name: new RegExp(CHANGE.title) }).click();
+    const pane = demo.locator(`[data-session="${WINDOW.pane}"]`);
+    await pane.waitFor({ timeout: budget(5_000) });
+    expect(await pane.getAttribute("data-change")).toBe(CHANGE.id);
+
+    await demo.getByRole("button", { name: "Plan", exact: true }).click();
+    await demo.locator(".plan-page").waitFor({ timeout: budget(5_000) });
+
+    // Opening the other card folds this one; its change has no terminal window.
+    const other = page.locator(".questions-change", { hasText: "Ask through Corvi" });
+    await other.getByRole("button", { name: /Ask through Corvi/ }).click();
+    await other.getByText("This change has no terminal open.").waitFor({ timeout: budget(5_000) });
+    expect(await demo.locator(".plan-page").count()).toBe(0);
   },
   budget(60_000),
 );
