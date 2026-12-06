@@ -29,7 +29,9 @@ button over the directory browser. Repositories are optional for an idea; the br
 opens with the cursor in the filter and the first row selected, `↑`/`↓` move the selection (round
 the ends), `Enter` walks into it, `Alt+↑` goes up a directory, and `Shift+Enter` presses the row's
 button. The keyboard mark beside the hidden-directories switch lists the same chords, and the settings'
-directory picker behaves the same way.
+directory picker behaves the same way. Above the listing, **Recent** offers the repositories this
+workspace's changes used, newest change first (up to eight, only those still on disk): a click adds
+one, and one already selected shows a ✓.
 
 Leaving the wizard preserves one draft in the page. It appears under **Ideas** as *New idea* or
 its title. Reopening restores the fields and selections. **Discard** removes it; closing/reloading

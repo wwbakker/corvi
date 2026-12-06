@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
-import type { BranchesDto, CardInfoDto, DirectoryListingDto } from "@corvi/contracts/api";
+import type {
+  BranchesDto,
+  CardInfoDto,
+  DirectoryListingDto,
+  RecentRepositoriesDto,
+} from "@corvi/contracts/api";
 import { budget } from "@corvi/test-support/wait";
 import { usePageHarness } from "./page/harness.ts";
 import { CHANGE } from "./page/server.ts";
@@ -32,8 +37,18 @@ const listings: Record<string, DirectoryListingDto> = {
   [`${REPOS}/beta`]: { path: `${REPOS}/beta`, entries: [] },
 };
 
+/** The repositories recent changes used, as the server answers them: one in the listing, one
+ * elsewhere — the strip is how that one is reached without walking there. */
+const recent: RecentRepositoriesDto["entries"] = [
+  { path: "/work/gamma", name: "gamma", isRepo: true },
+  { path: `${REPOS}/alpha`, name: "alpha", isRepo: true },
+];
+
 /** The change's dashboard with the Local changes card, whose Edit opens the browser. */
-const openDashboard = async (): Promise<Page> => {
+const openDashboard = async (
+  /** What the recent strip is answered, per request: a Response body can be read only once. */
+  recentAnswer: () => RecentRepositoriesDto | Response = () => ({ entries: recent }),
+): Promise<Page> => {
   const page = await open(`/changes/${CHANGE.id}/dashboard`, {
     answers: {
       [`/api/changes/${CHANGE.id}/cards`]: [
@@ -43,9 +58,11 @@ const openDashboard = async (): Promise<Page> => {
     handle: (request) =>
       request.path === "/api/repos"
         ? listings[request.search.get("path") ?? REPOS]
-        : request.path === "/api/repos/branches"
-          ? ({ branches: ["main"], default: "main" } satisfies BranchesDto)
-          : undefined,
+        : request.path === "/api/repos/recent"
+          ? recentAnswer()
+          : request.path === "/api/repos/branches"
+            ? ({ branches: ["main"], default: "main" } satisfies BranchesDto)
+            : undefined,
   });
   return page;
 };
@@ -172,6 +189,70 @@ test.skipIf(!usable)(
       await rows(page).first().waitFor();
       expect(await focusedName(page)).toBe("Filter directories");
       expect(await selected(page)).toBe("alpha/");
+    }
+  },
+  budget(120_000),
+);
+
+test.skipIf(!usable)(
+  "the recent strip adds a repository with one click, and says which are added",
+  async () => {
+    {
+      const page = await openDashboard();
+      await page.waitForSelector('button[title="Edit Local changes"]');
+      await page.locator('button[title="Edit Local changes"]').click();
+      const strip = page.locator('dialog[open] .browser [aria-label="Recent repositories"]');
+      await strip.locator("button.chip").first().waitFor();
+
+      // The strip does not take the keyboard: the browser still opens in the filter.
+      await rows(page).first().waitFor();
+      expect(await focusedName(page)).toBe("Filter directories");
+
+      // Each chip is a repository by name, with its full path on hover.
+      const gamma = strip.getByRole("button", { name: "gamma" });
+      expect(await strip.locator("button.chip").allInnerTexts()).toEqual(["gamma", "alpha"]);
+      expect(await gamma.getAttribute("title")).toBe("/work/gamma");
+
+      // A click adds it, outside the directory on screen, and the chip then says it is added.
+      await gamma.click();
+      await page.locator("dialog[open] .selected-pane .selection").first().waitFor();
+      expect(await chosen(page)).toBe(1);
+      expect(await page.locator("dialog[open] .selected-pane .path").innerText()).toBe("/work/gamma");
+      expect(await gamma.isDisabled()).toBe(true);
+      expect(await gamma.innerText()).toContain("✓");
+
+      // Adding from the listing marks the same repository's chip, so the two never disagree.
+      await filter(page).fill("alpha");
+      await page.keyboard.press("Shift+Enter");
+      await page.waitForFunction(() => document.querySelectorAll("dialog[open] .selection").length === 2);
+      expect(await strip.getByRole("button", { name: "alpha" }).isDisabled()).toBe(true);
+    }
+  },
+  budget(120_000),
+);
+
+test.skipIf(!usable)(
+  "no strip when there is nothing recent, and no error when the server cannot say",
+  async () => {
+    for (const answer of [
+      (): RecentRepositoriesDto => ({ entries: [] }),
+      (): Response => Response.json({ error: "recent repositories are unavailable" }, { status: 500 }),
+    ]) {
+      const page = await openDashboard(answer);
+      await page.waitForSelector('button[title="Edit Local changes"]');
+      // The strip's request is independent of the listing's, so an absence only means something
+      // once its answer has arrived and the page has drawn what it made of it.
+      const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/repos/recent");
+      await page.locator('button[title="Edit Local changes"]').click();
+      await answered;
+      await rows(page).first().waitFor();
+      await page.evaluate(
+        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+      );
+      // The listing is there and usable; the strip is simply absent, and nothing is reported.
+      expect(await page.locator("dialog[open] .browser .recent").count()).toBe(0);
+      expect(await page.locator("dialog[open] .error-banner").count()).toBe(0);
+      expect(await focusedName(page)).toBe("Filter directories");
     }
   },
   budget(120_000),

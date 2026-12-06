@@ -7,6 +7,7 @@ import { PairRemoteWorkspaceRequestSchema } from "@corvi/contracts/api";
 import {
   browse,
   pairRemoteWorkspace,
+  recentRepositories,
   remoteBranches,
   repositoriesDirectoryOf,
   resolveDirectory,
@@ -14,6 +15,7 @@ import {
   workspaceViews,
 } from "./server/index.ts";
 import { attempt, bodyAs, json, withWorkspaceParam, workspaceParam } from "../capabilities/web.ts";
+import { listChanges } from "../change/server/index.ts";
 
 export const workspaceRoutes = guard({
   // The contexts you switch between: a client, your own projects. Configured, not discovered.
@@ -61,6 +63,20 @@ export const workspaceRoutes = guard({
               : resolveDirectory(asked),
           );
           return json(yield* browse(dir, params.get("hidden") === "1"));
+        }),
+      ),
+  },
+
+  // The repositories the context's changes used, newest change first: the browser's shortcut to
+  // the ones worked on again and again. Derived from the change records, so there is nothing to
+  // keep in step; `?workspace=` names the context, as it does for the listing.
+  "/api/repos/recent": {
+    GET: (req) =>
+      withWorkspaceParam(
+        req,
+        Effect.gen(function* () {
+          const changes = yield* listChanges();
+          return json(yield* recentRepositories(changes, workspaceById(workspaceParam(req))));
         }),
       ),
   },
