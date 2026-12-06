@@ -185,6 +185,31 @@ test("an untouched copy of the old review instructions is updated; an edited one
   await rm(join(own, "workspaces"), { recursive: true, force: true });
 });
 
+test("an untouched copy of an earlier plan step is updated; an edited one is kept", async () => {
+  const stepsDir = join(own, "workflow-steps");
+  const workspaceSteps = join(own, "workspaces", "ws", "workflow-steps");
+  for (const dir of [stepsDir, workspaceSteps]) await mkdir(dir, { recursive: true });
+  const shipped = await readFile(join(builtinWorkflowStepsDir(), "plan.md"), "utf8");
+  expect(shipped).toContain("installed source");
+
+  // Each text exactly as it shipped before, kept as fixtures.
+  const before = join(import.meta.dir, "fixtures", "plan-before");
+  const first = await readFile(join(before, "plan-first.md"), "utf8");
+  const inbox = await readFile(join(before, "plan-inbox.md"), "utf8");
+  const edited = `${inbox}Mine.\n`;
+  await writeFile(join(stepsDir, "plan.md"), first);
+  await writeFile(join(workspaceSteps, "plan.md"), edited);
+
+  await runEffect(copyBuiltins);
+  expect(await readFile(join(stepsDir, "plan.md"), "utf8")).toBe(shipped);
+  expect(await readFile(join(workspaceSteps, "plan.md"), "utf8")).toBe(edited);
+
+  await writeFile(join(workspaceSteps, "plan.md"), inbox);
+  await runEffect(copyBuiltins);
+  expect(await readFile(join(workspaceSteps, "plan.md"), "utf8")).toBe(shipped);
+  await rm(join(own, "workspaces"), { recursive: true, force: true });
+});
+
 test("an id that is a path is refused rather than written outside the scope", async () => {
   await expect(
     runEffect(writeSubagentFile({ scope: "global", id: "../escape", text: mine })),

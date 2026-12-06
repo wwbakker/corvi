@@ -425,7 +425,10 @@ const buildPage = async (out: string): Promise<void> => {
 const startServer = async (): Promise<void> => {
   const bundle = join(tmp, "page");
   await buildPage(bundle);
+  // An empty `.zshrc`, not an empty folder: zsh with no startup files at all runs
+  // zsh-newuser-install, whose menu swallows the first key a test types into a fresh shell.
   await mkdir(join(tmp, "zdotdir"), { recursive: true });
+  await Bun.write(join(tmp, "zdotdir", ".zshrc"), "");
   server = Bun.spawn(
     [
       "node",
