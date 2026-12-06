@@ -31,8 +31,8 @@ title you typed; opening it restores its draft. Only one destination is highligh
 draft being edited, or a page.
 
 Selecting a change opens its **Plan** — the first of its views. **Plan**, **Workflow**,
-**Dashboard** and **Changes** are views of that change; its terminal windows are tabs in the same
-row, and the activity icon in the navigation column opens the one that matters most. Each view has a URL, so deep links,
+**Dashboard** and **Changes** are views of that change, shown in its tab row as icons with their
+names as tooltips; its terminal windows are tabs in the same row, and the activity icon in the navigation column opens the one that matters most. Each view has a URL, so deep links,
 reload, and browser Back work.
 Coming back to a change's overview — from a terminal window, or by opening the change again —
 lands on the view you last had open there, within the running app: restarting opens the plan
@@ -71,15 +71,20 @@ while the keys are showing, and a group with nothing in it takes no key and no b
 item goes straight to it; a longer one is numbered `1`–`9` and `0`, with the arrows to walk it and
 `Enter` to choose. Picking an idea or a change leaves the keys up — it is somewhere to go, so the
 next key is the view or terminal you were on your way to. A terminal or a menu item ends the mode,
-because that is where you type or where the action is. The view's own keys sit above their
-control's trailing corner, in the line over the tabs, where the label under them stays readable.
+because that is where you type or where the action is. The view's own keys, and the
+views' numbers, sit above their control's trailing corner, in the line over the tabs, where they
+cover neither a label nor an icon.
 
-In a change's row (`A` **Plan**, `S` **Workflow**, `D` **Dashboard**, then the extensions' views) the
-first key after the views is **+** — `G` with one extension view — and its dialog opens with the
-keys it answers to showing; the next, over the window tabs, opens **Select terminal**, the change's windows one row each with the icon, the
-name and where it is. A digit `1`–`9` picks a row (`0` the tenth), the arrows walk the list, `Enter`
-opens the row they are on, and `Esc` closes it without moving. With no windows there is nothing to
-pick, so the entry takes no key.
+In a change's row the views are one key: `A` numbers them, so `A` then `1` is **Plan**, `2`
+**Workflow**, `3` **Dashboard** and `4` **Changes**, then any other extension views (and a finished
+change's **Transcripts**) in the row's order. `S` is **+**, and its dialog opens with the keys it
+answers to showing. `D`, over the window tabs, opens **Select terminal**, the change's windows one
+row each with the icon, the name and where it is. A digit `1`–`9` picks a row (`0` the tenth), the
+arrows walk the list, `Enter` opens the row they are on, and `Esc` closes it without moving.
+
+The title row's menus come after the row: `F` the workflow's current step, `G` the state, `H`
+**Actions**. A key whose control is not there — no windows to pick from, no workflow — does nothing,
+and the others keep their letters.
 
 `Escape` puts a layer away at a time — a number selection, then an open menu, then the keycaps
 themselves — and `Ctrl+Space` leaves the mode outright. `[` and `]` are Back and Forward while the
@@ -195,8 +200,8 @@ Every change page begins with a **title row**: the change's name, id and branch 
 its state selector and **Actions** menu on the right — a finished change shows how it ended and,
 when cancelled, **Reopen** instead of that menu. Renaming is the menu's **Rename change**
 entry, which opens a field in place of the name. Under the title row is the change's one **tab
-row**: **Plan**, **Dashboard**, **Changes** and any other tab an extension contributes, a
-separator, then **+** for a new window and the change's terminal windows with their status marks.
+row**: **Plan**, **Workflow**, **Dashboard**, **Changes** and any other tab an extension
+contributes, each an icon whose name is its tooltip, a separator, then **+** for a new window and the change's terminal windows with their status marks.
 A window you open takes the leading place in that group; background work — an action run, a
 subagent — appears at its end.
 In the desktop app the title row is the window's title bar — the part you drag the window by — and

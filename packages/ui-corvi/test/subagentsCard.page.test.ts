@@ -108,7 +108,7 @@ test.skipIf(!usable)(
       waitUntil: "domcontentloaded",
     });
     await page.locator(".change-tabs .tab.current").waitFor();
-    expect((await page.locator(".change-tabs .tab.current").innerText()).trim()).toBe("Plan");
+    expect(await page.locator(".change-tabs .views .tab.current").getAttribute("title")).toBe("Plan");
   },
   budget(60_000),
 );

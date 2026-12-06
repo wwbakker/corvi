@@ -1,7 +1,9 @@
 import { beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Page } from "playwright";
+import type { ChangeWorkflow, ChangeWorkflowResponseDto } from "@corvi/contracts/change-workflow";
 import { fakeChanges } from "./page/changes.ts";
 import { usePageHarness } from "./page/harness.ts";
+import type { FakeHandler } from "./page/server.ts";
 
 /**
  * Leader mode through the page: `Ctrl+Space` lays the column's keys over the controls, the next
@@ -400,6 +402,33 @@ test("R numbers the active changes, and a digit picks one", async () => {
   });
 }, 30_000);
 
+/** A running workflow, for the change whose title row has the workflow's menu. */
+const runningWorkflow: ChangeWorkflow = {
+  label: "Feature",
+  instructions: "",
+  start: "plan",
+  steps: [
+    { id: "plan", label: "Plan", kind: "agent", halt: false, instructions: "", position: { x: 0, y: 0 } },
+  ],
+  edges: [{ from: "plan" }],
+  questions: "corvi",
+  current: "plan",
+  status: "running",
+  active: true,
+  history: [{ event: "start", step: "plan", by: "user", at: "2026-12-06T10:00:00.000Z" }],
+};
+
+/** The changes, with KEYS-1 following that workflow. */
+const withWorkflow: FakeHandler = (request) =>
+  request.method === "GET" && request.path === "/api/changes/KEYS-1/workflow"
+    ? ({ workflow: runningWorkflow, text: "", revision: "r1" } satisfies ChangeWorkflowResponseDto)
+    : changes.handle(request);
+
+const shownKeys = (page: Page): Promise<(string | null)[]> =>
+  page.evaluate(() =>
+    [...document.querySelectorAll(".leader-key:not(.number)")].map((badge) => badge.textContent),
+  );
+
 test("a change's own row is keyed, and its menus are numbered", async () => {
   if (!usable) return;
   await withPage(async (page) => {
@@ -412,24 +441,23 @@ test("a change's own row is keyed, and its menus are numbered", async () => {
     await page.waitForSelector(".leader-layer");
     // The badges are computed at render from the controls; wait for the set rather than reading
     // once, which can land on the commit that is still adding them.
-    // G is "+", which is always there; H is the window list, and this change has no windows to
-    // pick from, so that entry has no element and takes no key.
+    // A numbers the views, S is "+", which is always there; D is the window list, and this change
+    // has no windows to pick from, so that entry takes no key. F is the workflow's menu, and this
+    // change follows none. G and H are the state and actions menus, in their places all the same.
     await page.waitForFunction(
       () => {
         const shown = [...document.querySelectorAll(".leader-key")].map((badge) => badge.textContent);
-        return ["A", "S", "D", "F", "G", "J", "K"].every((key) => shown.includes(key));
+        return ["A", "S", "G", "H"].every((key) => shown.includes(key));
       },
       null,
       { timeout: 5000 },
     );
-    expect(
-      await page.evaluate(() =>
-        [...document.querySelectorAll(".leader-key")].map((badge) => badge.textContent),
-      ),
-    ).not.toContain("H");
+    const shown = await shownKeys(page);
+    expect(shown).not.toContain("D");
+    expect(shown).not.toContain("F");
 
-    // K opens the actions menu, which is numbered; the mode stays.
-    await page.keyboard.press("k");
+    // H opens the actions menu, which is numbered; the mode stays.
+    await page.keyboard.press("h");
     await page.waitForSelector(".change-bar [data-leader-menu]");
     await page.waitForSelector(".leader-key.number");
     await page.keyboard.press("Escape");
@@ -438,11 +466,11 @@ test("a change's own row is keyed, and its menus are numbered", async () => {
     await page.keyboard.press("Escape");
     await page.waitForSelector(".leader-layer", { state: "detached" });
 
-    // J opens the state menu, which is numbered like any other list; the current state is
+    // G opens the state menu, which is numbered like any other list; the current state is
     // disabled, so only the states that can be moved to are numbered.
     await page.keyboard.press("Control+Space");
     await page.waitForSelector(".leader-layer");
-    await page.keyboard.press("j");
+    await page.keyboard.press("g");
     await page.waitForSelector(".change-bar [data-leader-menu]");
     await page.waitForSelector(".leader-key.number");
     expect(await page.locator(".leader-key.number").count()).toBe(
@@ -454,13 +482,102 @@ test("a change's own row is keyed, and its menus are numbered", async () => {
     await page.keyboard.press("Escape");
     await page.waitForSelector(".leader-layer", { state: "detached" });
 
-    // D is Dashboard: the row goes where its badge says.
+    // A numbers the views in the row's order — Plan, Workflow, Dashboard, then the extension's
+    // Changes — and 3 is Dashboard: the row goes where its number says, and the mode ends there.
     await page.keyboard.press("Control+Space");
     await page.waitForSelector(".leader-layer");
-    await page.keyboard.press("d");
+    // A sits above the views' trailing corner — the union of the tabs, since their nav has no box.
+    const tabBoxes = (): Promise<{ right: number; top: number }[]> =>
+      page.locator(".change-tabs .views .tab").evaluateAll((tabs) =>
+        tabs.map((tab) => {
+          const box = tab.getBoundingClientRect();
+          return { right: Math.round(box.right), top: Math.round(box.top) };
+        }),
+      );
+    const viewsKey = await capAt(page, "A");
+    const views = await tabBoxes();
+    const lastView = views.at(-1)!;
+    expect(Math.abs(viewsKey.x + 9 - lastView.right)).toBeLessThanOrEqual(1);
+    expect(Math.abs(viewsKey.y + 9 - views[0]!.top)).toBeLessThanOrEqual(1);
+
+    await page.keyboard.press("a");
+    await page.waitForFunction(() => document.querySelectorAll(".leader-key.number").length === 4, null, {
+      timeout: 5000,
+    });
+    // Each view's number sits above its tab's trailing corner, not inside a tab that is only its
+    // icon; and the caps are drawn after the boxes, so the outline and the highlight that cross
+    // them are under them.
+    const numbered = (await layer(page)).keys.filter((key) => /^[0-9]$/.test(key.label));
+    views.forEach((tab, index) => {
+      const cap = numbered.find((key) => key.label === String(index + 1));
+      if (cap === undefined) throw new Error(`no ${String(index + 1)} cap`);
+      expect(Math.abs(cap.x + 9 - tab.right)).toBeLessThanOrEqual(1);
+      expect(Math.abs(cap.y + 9 - tab.top)).toBeLessThanOrEqual(1);
+    });
+    expect(
+      await page.evaluate(() => {
+        const drawn = [...document.querySelectorAll(".leader-layer > *")];
+        const lastBox = drawn.findLastIndex((part) => !part.classList.contains("leader-key"));
+        const firstCap = drawn.findIndex((part) => part.classList.contains("leader-key"));
+        return lastBox < firstCap;
+      }),
+    ).toBe(true);
+    await page.keyboard.press("3");
     await page.waitForSelector(".dashboard-page");
-    expect(await page.locator(".change-tabs .tab.current").innerText()).toContain("Dashboard");
+    expect(await page.locator(".change-tabs .tab.current").getAttribute("aria-label")).toBe("Dashboard");
+    await page.waitForSelector(".leader-layer", { state: "detached" });
   });
+}, 30_000);
+
+test("the views are icons named by their tooltips", async () => {
+  if (!usable) return;
+  await withPage(async (page) => {
+    await page.goto(`${url}/changes/STARTED-1`, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector(".change-tabs .views .tab");
+    const views = page.locator(".change-tabs .views .tab");
+    await page.waitForFunction(() => document.querySelectorAll(".change-tabs .views .tab").length === 4);
+    expect(await views.evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("title")))).toEqual([
+      "Plan",
+      "Workflow",
+      "Dashboard",
+      "Changes",
+    ]);
+    // No label beside the icon: the row's width is the windows'.
+    expect(
+      await views.evaluateAll((tabs) => tabs.map((tab) => (tab as HTMLElement).innerText.trim())),
+    ).toEqual(["", "", "", ""]);
+    await page.getByRole("button", { name: "Dashboard", exact: true }).click();
+    await page.waitForSelector(".dashboard-page");
+  });
+}, 30_000);
+
+test("F opens the workflow's menu when the change follows one", async () => {
+  if (!usable) return;
+  const page = await openPage("/", { handle: withWorkflow });
+  await page.goto(`${url}/changes/KEYS-1`, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector(".change-bar .workflow-step");
+  await page.waitForSelector(".change-bar button.actions");
+
+  await page.keyboard.press("Control+Space");
+  await page.waitForSelector(".leader-layer");
+  await page.waitForFunction(
+    () => {
+      const shown = [...document.querySelectorAll(".leader-key")].map((badge) => badge.textContent);
+      return ["A", "S", "F", "G", "H"].every((key) => shown.includes(key));
+    },
+    null,
+    { timeout: 5000 },
+  );
+  await page.keyboard.press("f");
+  await page.waitForSelector(".change-bar [data-leader-menu]");
+  await page.waitForSelector(".leader-key.number");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".change-bar [data-leader-menu]", { state: "detached" });
+  // The menu was the next layer of the mode, as the state's and the actions' are: Escape puts the
+  // menu away and leaves the keys up.
+  expect(await page.locator(".leader-layer").count()).toBe(1);
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".leader-layer", { state: "detached" });
 }, 30_000);
 
 test("a dialog that opens under the mode takes the keyboard", async () => {

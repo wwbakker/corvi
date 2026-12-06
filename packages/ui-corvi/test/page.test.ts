@@ -53,7 +53,7 @@ test.skipIf(!usable)(
     const page = await open(`/changes/${CHANGE.id}/terminals`);
     const pane = page.locator(".stub-terminal");
     await pane.waitFor({ timeout: budget(15_000) });
-    await page.locator(".change-tabs .tab", { hasText: "Plan" }).click();
+    await page.locator('.change-tabs .views .tab[title="Plan"]').click();
     // The shells live on while another page shows: hidden, not unmounted, and told so.
     await page
       .locator('.stub-terminal[data-visible="false"]')

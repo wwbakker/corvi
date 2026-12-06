@@ -5,7 +5,7 @@
  *
  * Its first entry hands the workflow to the agent: the `workflow` action, which pastes a prompt
  * telling the agent to read the workflow and its current step through Corvi's tools, and go on. */
-import { type JSX, useState } from "react";
+import { type JSX, type RefObject, useState } from "react";
 
 import type { ChangeWorkflow } from "@corvi/contracts/change-workflow";
 import { edgesFrom } from "@corvi/change-workflow/validate";
@@ -27,6 +27,7 @@ export function WorkflowStepButton({
   onOpen,
   follow,
   onMenuOpen,
+  triggerRef,
 }: {
   changeId: string;
   blocked?: boolean;
@@ -38,6 +39,8 @@ export function WorkflowStepButton({
   follow?: { readonly label: string; readonly fits: boolean; readonly run: () => void };
   /** The menu opened: the action list is read again, so an edited action shows. */
   onMenuOpen?: () => void;
+  /** The menu's button, for the leader key that opens it. */
+  triggerRef?: RefObject<HTMLButtonElement | null>;
 }): JSX.Element | null {
   const state = useChangeWorkflow(changeId);
   const [finishing, setFinishing] = useState<{ outcome?: string } | null>(null);
@@ -54,6 +57,7 @@ export function WorkflowStepButton({
       <>
         <ActionsMenu
           className="workflow-step off"
+          {...(triggerRef === undefined ? {} : { triggerRef })}
           label="○ Workflow disabled"
           actions={[
             {
@@ -148,6 +152,7 @@ export function WorkflowStepButton({
     <>
       <ActionsMenu
         className={`workflow-step ${workflow.status}`}
+        {...(triggerRef === undefined ? {} : { triggerRef })}
         label={label}
         actions={actions}
         {...(onMenuOpen === undefined ? {} : { onOpen: onMenuOpen })}
