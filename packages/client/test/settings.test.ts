@@ -18,6 +18,8 @@ test("the settings view decodes, and writing it names the settings route", async
       defaultWorkflow: "",
       harnessProfileDefaults: {},
       orchestratorMaxActive: 3,
+      orchestratorCooldownSeconds: 60,
+      orchestratorHarnessProfile: "",
       workspaces: [],
       worktreeCopy: [],
       env: {},

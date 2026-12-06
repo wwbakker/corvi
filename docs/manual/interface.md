@@ -279,9 +279,12 @@ changes** applies it. Marked entries carry a `pickup` tag in the list. **Convert
 marked entry is you taking it yourself: the mark goes, and the change is not the orchestrator's. Once
 the orchestrator has turned an entry into a change, its mark is fixed.
 
-The page's second tab, **Orchestrator**, is the agent that picks them up. **Start** runs the
-workspace's default harness profile in a pane of its own, which belongs to the workspace rather than
-to a change; **Stop** ends it, and the changes it started keep running. The orchestrator reads the
+The page's second tab, **Orchestrator**, is the agent that picks them up. **Start** runs its harness
+profile (the tab's **Harness profile**, the workspace's default user profile unless one is chosen) in
+a pane of its own, which belongs to the workspace rather than to a change. Start does not send the
+agent anything: once its harness is ready, **Submit prompt** types the orchestrator's instructions
+into the pane and sends them (press it again after clearing the session). **Stop** ends it, and the
+changes it started keep running. The orchestrator reads the
 queue of marked entries, oldest first, and for each one it starts: the entry becomes a change (as
 **Convert to change** makes it), the change gets the entry's workflow, and an agent is started in it
 on the "Follow the workflow" action's prompt, with the change's own harness profile. The
@@ -289,11 +292,16 @@ orchestrator decides the order, holds back entries that would edit the same code
 refactor alone.
 
 At most `orchestratorMaxActive` of those changes (3 unless set, see
-[configuration](configuration.md#workflow-templates-and-workflow-steps)) have an agent working at once;
-the server refuses a start beyond that. A change whose agent waits — for an answer, a permission,
-at a workflow halt, or with its work finished — holds no slot, so the next entry can start. The tab
-shows the count (`1 of 3 working · 2 queued`) and the changes the orchestrator started with their
-state; selecting one opens it. The orchestrator does not reach into a running change: a change that
+[configuration](configuration.md#workflow-templates-and-workflow-steps)) have an agent working at once,
+and, when `orchestratorMaxOpen` is set, at most that many are open, working or waiting; the server
+refuses a start beyond either. A change whose agent waits — for an answer, a permission, at a
+workflow halt, or with its work finished — holds no working slot, so the next entry can start, but
+only after a cooldown (`orchestratorCooldownSeconds`, 60 unless set): an answer you type straight
+away finds the slot still the change's own. The tab shows the count (`1 of 3 working · 4 of 5 open ·
+2 queued`, the open part only when capped) and the changes the orchestrator started with their
+state (`cooling down` while a slot is held only by the cooldown); selecting one opens it. The row
+above lets you change the caps, the cooldown and the harness profile for this workspace; an empty
+field inherits the global setting. The orchestrator does not reach into a running change: a change that
 waits is yours to answer. Its own agent is not counted by
 [Power down when done](terminals.md#power-down-when-done); the agents it started are.
 

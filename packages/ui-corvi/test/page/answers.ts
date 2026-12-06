@@ -92,6 +92,8 @@ export const settings: SettingsView = {
     defaultWorkflow: "",
     harnessProfileDefaults: {},
     orchestratorMaxActive: 3,
+    orchestratorCooldownSeconds: 60,
+    orchestratorHarnessProfile: "",
     workspaces: [
       {
         id: "default",
