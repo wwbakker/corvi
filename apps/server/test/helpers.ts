@@ -182,6 +182,44 @@ export const stopRunHost = async (tmp: string): Promise<void> => {
   client?.close();
 };
 
+/** Open a live host session for a seeded subagent, in the terminal host of the test server started
+ * on `tmp`: a session that sleeps, carrying the change and subagent id the server discovers a
+ * subagent's window by. A seeded record whose window the host does not have reads as gone (as
+ * after a reboot), so a fixture that must park — its message not yet picked up — needs one.
+ * Answers the session id, which is also the window to name in the record; `kill` ends it and the
+ * connection. */
+export const openLiveSubagentSession = async (
+  tmp: string,
+  changeId: string,
+  subagentId: string,
+): Promise<{ readonly window: string; readonly kill: () => Promise<void> }> => {
+  const { ensureHost } = await import("@corvi/terminals/node/host-client");
+  const { client } = await ensureHost({
+    socket: join(tmp, "state", "corvi", "host.sock"),
+    checkout: process.cwd(),
+    buildId: hostBuildId(),
+    runtime: "node",
+  });
+  const window = `live-${subagentId}`;
+  try {
+    await client.open(window, {
+      cwd: tmp,
+      command: ["sh", "-c", "sleep 600"],
+      metadata: { change: changeId, subagentId },
+    });
+  } catch (error) {
+    client.close();
+    throw error;
+  }
+  return {
+    window,
+    kill: async () => {
+      await client.kill(window).catch(() => undefined);
+      client.close();
+    },
+  };
+};
+
 /** Run `body` with a variant of the installed runtime: `overrides` applied, installed in a scope
  * that closes when the body settles (even when it throws), restoring the runtime that was installed
  * before — and discarding anything the body set on the variant. */

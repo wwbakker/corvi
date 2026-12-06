@@ -14,7 +14,7 @@ import {
 
 import { EXIT } from "../errors.ts";
 import { done, inChange } from "./shared.ts";
-import { operation } from "./types.ts";
+import { operation, type Surface } from "./types.ts";
 
 const MessageNumber = Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0)));
 const SubagentId = Schema.NonEmptyString.annotate({ description: "the subagent's id, as list prints it" });
@@ -47,14 +47,20 @@ const unpinnedHarnessProfileLine = (
   return `harness profile: ${value.currentHarnessProfileKey} (not pinned: ${from} decides at each start)`;
 };
 
-const awaitOutcomeLine = (outcome: SubagentAwaitOutcomeDto): string => {
-  if (outcome.status !== "ready") {
-    return `${outcome.status} ${outcome.id}${outcome.turn === undefined ? "" : ` (turn ${outcome.turn})`}`;
-  }
-  if (outcome.reason !== "replied") return `ready ${outcome.id} (idle)`;
-  const turn = outcome.turn === undefined ? "" : `turn ${outcome.turn}, `;
-  return `ready ${outcome.id} (replied ${turn}reply ${outcome.reply ?? "?"})`;
-};
+const awaitOutcomeLine =
+  (surface: Surface) =>
+  (outcome: SubagentAwaitOutcomeDto): string => {
+    if (outcome.status !== "ready") {
+      const line = `${outcome.status} ${outcome.id}${outcome.turn === undefined ? "" : ` (turn ${outcome.turn})`}`;
+      // Lost with a turn is a message no window will deliver: `open` starts the subagent on it.
+      return outcome.status === "lost" && outcome.turn !== undefined
+        ? `${line}: its window is gone; ${surface.invocation(subagentOpen, { id: outcome.id })} delivers what is pending`
+        : line;
+    }
+    if (outcome.reason !== "replied") return `ready ${outcome.id} (idle)`;
+    const turn = outcome.turn === undefined ? "" : `turn ${outcome.turn}, `;
+    return `ready ${outcome.id} (replied ${turn}reply ${outcome.reply ?? "?"})`;
+  };
 
 /** One awaited subagent as it stands, for a timeout's answer: `reviewer: working on turn 3 (sent
  * 2026-12-05T21:03:12Z)`. */
@@ -179,7 +185,7 @@ export const subagentOpen = operation({
   name: "subagent.open",
   cliPath: ["subagent", "open"],
   audience: { agent: "subagent" },
-  summary: "open a subagent's window (presence only; never starts work)",
+  summary: "open a subagent's window; it starts only on a message still waiting for it",
   scope: "change",
   parameters: Schema.Struct({ id: SubagentId }),
   cli: BY_ID,
@@ -305,7 +311,7 @@ export const subagentAwait = operation({
             ...(result.subagents ?? []).map(statusLine),
             ...(result.overdue ?? []).map((late) => overdueLine(late.id, late)),
           ].join("\n")
-        : result.outcomes.map(awaitOutcomeLine).join("\n"),
+        : result.outcomes.map(awaitOutcomeLine(context.surface)).join("\n"),
       result.status === "lost" || result.status === "interrupted"
         ? EXIT.lost
         : result.status === "timeout"

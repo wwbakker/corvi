@@ -39,9 +39,8 @@ in the background (a shell, a monitor) wakes it again later, and that turn's las
 A turn that fails (an API error) is relayed as `(the turn failed: <error>)`, so the orchestrator is
 not left waiting. Claude Code runs no hook when you interrupt a turn with Esc, so an interrupted
 turn never settles and the subagent keeps reading working; messages sent after it wait. Close the
-subagent's window and open it again, then **Continue** (or `send`): the interrupted turn belongs to
-a window that is gone, so the new message takes its place and is typed into the new window.
-(`send` never opens a window: after a close alone, the message waits for the next open.) Claude Code asks whether you trust the subagent's directory unless it, or a folder
+subagent's window, then **Continue** (or `send`): the interrupted turn belongs to a window that is
+gone, so the new message takes its place, and the window is reopened to start on it. Claude Code asks whether you trust the subagent's directory unless it, or a folder
 above it such as the change's, is already trusted; answer it in the window, and the message it
 started on goes in after. A permission
 prompt blocks the turn as in any Claude Code window: the subagent reads waiting, and its turn
@@ -76,7 +75,7 @@ corvi subagent send <id> "Now look at the tests"
 # prints: sent to <id> (message n)           <- await that n
 corvi subagent await <id> --turn <n>         # until turn n is settled
 corvi subagent result <id> --turn <n>        # the reply that answers turn n
-corvi subagent open <id>                     # recreate the window; never starts work
+corvi subagent open <id>                     # recreate the window; starts only on a waiting message
 corvi subagent close <id>                    # presence only; the conversation stays
 ```
 
@@ -85,8 +84,9 @@ first message. That message is the profile body rendered with the change facts a
 task fills `{prompt}`, or is appended under `## Task`; with no task, `{prompt}` becomes "Please
 await your initial instructions." (a body-less profile, that text alone) — create always sends a
 first message. After that, **opening the session and starting work are separate acts**: `open`
-recreates the window and resumes the harness session for you to read and type into, and never
-triggers a turn.
+recreates the window and resumes the harness session for you to read and type into, and starts no
+turn of its own — only a message already waiting for the subagent goes in. A message sent to a
+subagent whose window is gone reopens it the same way.
 
 The subagent behaves as if it were talking to an ordinary user. There is no `ask`/`done` protocol:
 a turn is just the subagent's reply, and deciding whether it is a question or a result is the
@@ -105,7 +105,8 @@ tighter default is the behavior change turn identity was added for.
 already-parked reply even while newer work continues. It cannot be combined with several ids or
 `--all`. Every await answers per target: `ready <id> (replied turn <t>, reply <r>)`, or
 `ready <id> (replied reply <r>)` for an unattributed legacy reply; `ready <id> (idle)`;
-`lost <id>` with `(turn <t>)` when one is known; `interrupted <id> (turn <t>)`; or `timeout` at
+`lost <id>` with `(turn <t>)` when one is known — a message no window will deliver, which `open`
+(or the next `send`) delivers; `interrupted <id> (turn <t>)`; or `timeout` at
 the horizon. It takes several ids — `--any` (the default) answers for the first target that
 settles, `--all` waits for every one and orders the aggregate `lost` > `interrupted` > `ready`.
 
@@ -177,11 +178,14 @@ record and travels into the archive with it. The server is the only writer.
 ## Later, unchanged (interruption, reboot)
 
 A subagent lives until you close it, the machine reboots, or the change is completed or cancelled.
-After a reboot, the session is gone but everything else is on disk: the subagent reads as **detached**,
-and one with a turn in flight reads as **interrupted**. `open` recreates the window and resumes the
-harness session, and does no work; **Continue** on the dashboard's subagent card (or `corvi
-subagent send`) restarts the interrupted turn explicitly.
-Nothing is restarted behind your back.
+After a reboot (or a restart of the terminal host), the session is gone but everything else is on
+disk: the subagent reads as **detached**, and one with a turn in flight reads as **interrupted**.
+`open` recreates the window and resumes the harness session, and starts only on a message still
+waiting for it. A message sent to a detached subagent — **Continue** on the dashboard's subagent
+card, or `corvi subagent send` — reopens its window the same way and is delivered there; for an
+interrupted subagent that message takes the place of the lost turn. An `await` on a detached
+subagent with a message still undelivered answers `lost` at once instead of waiting out its time.
+Nothing else restarts a subagent behind your back.
 
 ## The relay
 

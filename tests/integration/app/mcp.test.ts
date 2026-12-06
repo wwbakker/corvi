@@ -6,7 +6,13 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-import { serverEnv, startTestServer, stopTestServer, testTempDir } from "../helpers.ts";
+import {
+  openLiveSubagentSession,
+  serverEnv,
+  startTestServer,
+  stopTestServer,
+  testTempDir,
+} from "../helpers.ts";
 
 const CHANGE_ID = "MCP-1";
 const SUBAGENT_ID = "seed-1";
@@ -165,8 +171,8 @@ beforeAll(async () => {
     }),
     "utf8",
   );
-  // A second subagent whose prompt is not picked up yet, with its window open: nobody to
-  // deliver to and nothing lost, so an await on it parks.
+  // A second subagent whose prompt is not picked up yet. With its window live
+  // (`openLiveSubagentSession`) nothing is lost, so an await on it parks.
   const parkedDir = join(changeDir, "subagents", "parked-1");
   await mkdir(parkedDir, { recursive: true });
   await writeFile(
@@ -179,7 +185,7 @@ beforeAll(async () => {
       harness: "pi",
       createdBy: "orchestrator",
       createdAt: "2026-01-01T00:00:00.000Z",
-      window: "parked-1-window",
+      window: "live-parked-1",
       log: [{ kind: "created", at: "2026-01-01T00:00:00.000Z" }],
     }),
     "utf8",
@@ -331,7 +337,8 @@ test("mistakes and refusals are error results naming what went wrong", async () 
 
 test("a long call sends progress, a cancelled one stops, and stdin closing ends the process", async () => {
   await ensureServer();
-  // The parked subagent is never ready, so the await runs until it is cancelled.
+  // The parked subagent is live and never ready, so the await runs until it is cancelled.
+  const live = await openLiveSubagentSession(tmp, CHANGE_ID, "parked-1");
   const client = connect(paneEnv({ CORVI_MCP_PROGRESS_MS: "200" }));
   let exited = false;
   try {
@@ -364,11 +371,13 @@ test("a long call sends progress, a cancelled one stops, and stdin closing ends 
     expect(await disconnect(client)).toBe(0);
   } finally {
     if (!exited) await disconnect(client);
+    await live.kill();
   }
 });
 
 test("an await with waitSeconds 0 answers at once with how each subagent stands", async () => {
   await ensureServer();
+  const live = await openLiveSubagentSession(tmp, CHANGE_ID, "parked-1");
   const client = connect(paneEnv());
   try {
     await client.initialize();
@@ -376,9 +385,7 @@ test("an await with waitSeconds 0 answers at once with how each subagent stands"
     const answer = await client.call("subagent", { operation: "await", ids: ["parked-1"], waitSeconds: 0 });
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(answer.isError).toBe(false);
-    expect(answer.content[0]?.text).toBe(
-      "timeout\nparked-1: idle on turn 1 (sent 2026-01-01T00:00:00.000Z), window closed",
-    );
+    expect(answer.content[0]?.text).toBe("timeout\nparked-1: idle on turn 1 (sent 2026-01-01T00:00:00.000Z)");
     const value = answer.structuredContent?.value as { status: string; subagents: readonly { id: string }[] };
     expect(value.status).toBe("timeout");
     expect(value.subagents.map((one) => one.id)).toEqual(["parked-1"]);
@@ -391,5 +398,6 @@ test("an await with waitSeconds 0 answers at once with how each subagent stands"
     expect(tooLong.isError).toBe(true);
   } finally {
     await disconnect(client);
+    await live.kill();
   }
 });
