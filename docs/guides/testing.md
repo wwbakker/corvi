@@ -219,9 +219,9 @@ Electron binary, which `bun install` leaves for first use: run `bun run electron
 test does not skip when the binary is missing or does not match the installed `electron` package;
 it fails and names the command, because a skip would hide the only proof of the app's runtime.
 
-That version is pinned for a reason the suite cannot see
-([the Electron version](../decisions/electron-version.md)); `bun run electron:check` is what says
-whether a newer one can be used.
+Before moving to another Electron version, run `bun run electron:check`, with the candidate's
+binary as its argument: it asks Chromium whether it still accepts the canvas font xterm's WebGL
+renderer builds, which no headless test can see because they all take the DOM renderer.
 
 Report skipped browser/native/platform checks separately from passes. Do not claim macOS coverage
 from a Linux run.

@@ -12,9 +12,8 @@
  * reads as tiny and airily spaced (electron/electron#55616). The DOM renderer, and with it every
  * headless test, builds its font without the leading space and is unaffected.
  *
- * `apps/desktop/package.json` pins `electron` below the regression for that reason
- * (docs/decisions/electron-version.md). This is the check that says when the pin can move: it
- * exits non-zero while the font is rejected, and names both reports.
+ * Electron 45.6.1 accepts it again. Run this against a candidate before moving `electron` in
+ * `apps/desktop/package.json`: it exits non-zero while the font is rejected, and names both reports.
  */
 import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";

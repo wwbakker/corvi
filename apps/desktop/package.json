@@ -11,8 +11,8 @@
   "dependencies": {
     "@corvi/configuration": "workspace:*",
     "@corvi/web": "workspace:*",
-    "@electron/packager": "20.3.0",
-    "electron": "45.2.2",
+    "@electron/packager": "20.3.1",
+    "electron": "45.6.1",
     "esbuild": "^0.28.2"
   },
   "devDependencies": {

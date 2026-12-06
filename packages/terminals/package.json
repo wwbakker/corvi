@@ -22,7 +22,7 @@
     "@corvi/contracts": "workspace:*",
     "@xterm/addon-serialize": "0.14.0",
     "@xterm/headless": "6.0.0",
-    "node-pty": "1.2.0-beta.18"
+    "node-pty": "1.2.0-beta.19"
   },
   "devDependencies": {
     "@corvi/test-support": "workspace:*"
