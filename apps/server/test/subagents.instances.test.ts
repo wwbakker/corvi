@@ -125,6 +125,12 @@ const fresh = async (): Promise<string> => {
   return created.id;
 };
 
+/** A subagent with a live window — a host session running `sleep` — whose first message no relay
+ * picks up: busy, with nothing to settle it. A window the host does not have (`fakeLauncher`) is
+ * gone, as after a reboot, and its pending message answers lost. Close it with `closeAndWait`. */
+const liveBusy = async (own: Change, prompt = "Review it"): Promise<string> =>
+  (await run(createSubagent(own, { profile: "global:reviewer", prompt }, hostLauncher))).id;
+
 /** Mark an instance's inbound messages through `through` as delivered without claiming a turn:
  * the durable state a settled run leaves behind, so a reply can be attributed to a turn the relay
  * handed over without an open `inFlight` or a live window. */
@@ -276,7 +282,9 @@ test("next hands over the inbound message once, then reports the open turn as in
 test("a new send sets an interrupted turn aside so next delivers the new message", async () => {
   const id = await fresh();
   await run(nextForSubagent(change, id)); // consume #1, leaves inFlight=1
-  const sent = await run(sendToSubagent(change, id, "Actually, focus on tests", "orchestrator"));
+  const sent = await run(
+    sendToSubagent(change, id, "Actually, focus on tests", "orchestrator", undefined, fakeLauncher),
+  );
   expect(sent.number).toBe(2);
   const next = await run(nextForSubagent(change, id));
   expect(next.status).toBe("message");
@@ -357,49 +365,56 @@ test("an await with no wait answers from state at once, with how the subagent st
 });
 
 test("a check-in answers timeout with how a busy target stands, and all waits for every target", async () => {
-  // Its first message is not picked up and it has no live window: nothing settles it.
-  const busy = await fresh();
-  const settled = await fresh();
-  await run(nextForSubagent(change, settled)); // claimed with no live window: interrupted
-  const checked = await run(awaitReady(change, { ids: [busy], mode: "any", waitMs: 0 }));
-  expect(checked.status).toBe("timeout");
-  expect(checked.subagents).toEqual([
-    expect.objectContaining({
-      id: busy,
-      presence: "detached",
-      activity: "idle",
-      interrupted: false,
-      turn: 1,
-    }),
-  ]);
-  // `all` with one of two settled is still a timeout; `any` answers for the settled one.
-  const all = await run(awaitReady(change, { ids: [busy, settled], mode: "all", waitMs: 0 }));
-  expect(all.status).toBe("timeout");
-  expect(all.subagents?.map((one) => one.id)).toEqual([busy, settled]);
-  const any = await run(awaitReady(change, { ids: [busy, settled], mode: "any", waitMs: 0 }));
-  expect(any.status).toBe("interrupted");
-  expect(any.outcomes).toEqual([{ id: settled, status: "interrupted", turn: 1 }]);
-});
+  const own = await isolatedChange();
+  // Its first message is not picked up while its window lives: nothing settles it.
+  const busy = await liveBusy(own);
+  const settled = (await run(createSubagent(own, { profile: "global:reviewer", prompt: "b" }, fakeLauncher)))
+    .id;
+  await run(nextForSubagent(own, settled)); // claimed with no live window: interrupted
+  try {
+    const checked = await run(awaitReady(own, { ids: [busy], mode: "any", waitMs: 0 }));
+    expect(checked.status).toBe("timeout");
+    expect(checked.subagents).toEqual([
+      expect.objectContaining({
+        id: busy,
+        presence: "attached",
+        interrupted: false,
+        turn: 1,
+      }),
+    ]);
+    // `all` with one of two settled is still a timeout; `any` answers for the settled one.
+    const all = await run(awaitReady(own, { ids: [busy, settled], mode: "all", waitMs: 0 }));
+    expect(all.status).toBe("timeout");
+    expect(all.subagents?.map((one) => one.id)).toEqual([busy, settled]);
+    const any = await run(awaitReady(own, { ids: [busy, settled], mode: "any", waitMs: 0 }));
+    expect(any.status).toBe("interrupted");
+    expect(any.outcomes).toEqual([{ id: settled, status: "interrupted", turn: 1 }]);
+  } finally {
+    await closeAndWait(own, busy);
+  }
+}, 30_000);
 
 test("a wait is cut to the long poll's park, and a shorter one is honoured", async () => {
   const savedPollMs = process.env.CORVI_SUBAGENT_POLL_MS;
+  const own = await isolatedChange();
+  const busy = await liveBusy(own);
   try {
-    const busy = await fresh();
     process.env.CORVI_SUBAGENT_POLL_MS = "60";
     let started = performance.now();
-    const cut = await run(awaitReady(change, { ids: [busy], mode: "any", waitMs: 60_000 }));
+    const cut = await run(awaitReady(own, { ids: [busy], mode: "any", waitMs: 60_000 }));
     expect(cut.status).toBe("timeout");
     expect(performance.now() - started).toBeLessThan(5_000);
     process.env.CORVI_SUBAGENT_POLL_MS = "60000";
     started = performance.now();
-    const short = await run(awaitReady(change, { ids: [busy], mode: "any", waitMs: 100 }));
+    const short = await run(awaitReady(own, { ids: [busy], mode: "any", waitMs: 100 }));
     expect(short.status).toBe("timeout");
     expect(performance.now() - started).toBeLessThan(5_000);
   } finally {
     if (savedPollMs === undefined) delete process.env.CORVI_SUBAGENT_POLL_MS;
     else process.env.CORVI_SUBAGENT_POLL_MS = savedPollMs;
+    await closeAndWait(own, busy);
   }
-});
+}, 30_000);
 
 test("await on a closed subagent resolves lost rather than blocking", async () => {
   const id = await fresh();
@@ -460,24 +475,26 @@ test("await --all reports a lost subagent even though another becomes ready", as
 
 test("a parked reply is held back while a newer message of yours is queued", async () => {
   const savedPollMs = process.env.CORVI_SUBAGENT_POLL_MS;
+  const own = await isolatedChange();
+  const id = await liveBusy(own);
   try {
-    const id = await fresh();
     // Turn 1 is settled by an attributed reply; the queued message is a newer turn, so the parked
     // reply is not the current completion and the await is held to the horizon.
-    await deliveredThrough(change, id, 1);
-    await run(recordTurn(change, id, { text: "the answer", inReplyTo: 1 }));
-    await run(sendToSubagent(change, id, "More work", "orchestrator"));
-    const record = (await run(readInstance(changeDir(change), id)))!;
+    await deliveredThrough(own, id, 1);
+    await run(recordTurn(own, id, { text: "the answer", inReplyTo: 1 }));
+    await run(sendToSubagent(own, id, "More work", "orchestrator", undefined, fakeLauncher));
+    const record = (await run(readInstance(changeDir(own), id)))!;
     expect(pendingInbound(record)).toBeDefined();
     process.env.CORVI_SUBAGENT_POLL_MS = "60";
-    const awaited = await run(awaitReady(change, { ids: [id], mode: "any" }));
+    const awaited = await run(awaitReady(own, { ids: [id], mode: "any" }));
     expect(awaited.status).toBe("timeout");
     expect(awaited.outcomes).toEqual([]);
   } finally {
     if (savedPollMs === undefined) delete process.env.CORVI_SUBAGENT_POLL_MS;
     else process.env.CORVI_SUBAGENT_POLL_MS = savedPollMs;
+    await closeAndWait(own, id);
   }
-});
+}, 30_000);
 
 test("recordTurn persists the inbound number a reply answers", async () => {
   const id = await fresh();
@@ -491,7 +508,7 @@ test("recordTurn persists the inbound number a reply answers", async () => {
 test("a reply for a superseded turn does not clear a newer claim", async () => {
   const id = await fresh();
   await run(nextForSubagent(change, id)); // claim #1
-  await run(sendToSubagent(change, id, "More work", "orchestrator")); // inbound #2
+  await run(sendToSubagent(change, id, "More work", "orchestrator", undefined, fakeLauncher)); // inbound #2
   await run(nextForSubagent(change, id)); // claim #2
   // A late reply for turn 1 arrives while turn 2 is in flight: it appends, but the claim stays
   // and the log records the mismatch.
@@ -509,19 +526,111 @@ test("a reply for a superseded turn does not clear a newer claim", async () => {
 test("await holds back while a message is still undelivered, and answers timeout", async () => {
   const savedPollMs = process.env.CORVI_SUBAGENT_POLL_MS;
   process.env.CORVI_SUBAGENT_POLL_MS = "60";
+  const own = await isolatedChange();
+  const id = await liveBusy(own);
   try {
-    const id = await fresh();
     // The prompt was appended but the relay has not picked it up: not "idle with nothing
     // pending", so the answer is the horizon — never a false ready on the pre-claim gap.
-    const awaited = await run(awaitReady(change, { ids: [id], mode: "any" }));
+    const awaited = await run(awaitReady(own, { ids: [id], mode: "any" }));
     expect(awaited.status).toBe("timeout");
     expect(awaited.outcomes).toEqual([]);
   } finally {
     if (savedPollMs === undefined) delete process.env.CORVI_SUBAGENT_POLL_MS;
     else process.env.CORVI_SUBAGENT_POLL_MS = savedPollMs;
+    await closeAndWait(own, id);
   }
   // The parked requests were cleaned up when they timed out.
   expect(waiterCount()).toBe(0);
+}, 30_000);
+
+test("await answers lost at once when the host no longer has the window the record names (a reboot)", async () => {
+  // The record still names a window (`@fake`), as one does after a reboot or a host restart, but
+  // the host has no such session: the pending message has nothing to deliver it.
+  const id = await fresh();
+  expect((await run(readInstance(changeDir(change), id)))!.window).toBe("@fake");
+  const started = performance.now();
+  const awaited = await run(awaitReady(change, { ids: [id], mode: "any" }));
+  expect(awaited.status).toBe("lost");
+  expect(awaited.outcomes).toEqual([{ id, status: "lost", turn: 1 }]);
+  expect(performance.now() - started).toBeLessThan(5_000);
+  // A check-in says the same.
+  const checked = await run(awaitReady(change, { ids: [id], mode: "any", waitMs: 0 }));
+  expect(checked.outcomes).toEqual([{ id, status: "lost", turn: 1 }]);
+  expect(checked.subagents).toEqual([expect.objectContaining({ id, presence: "detached" })]);
+});
+
+test("a message sent to a subagent whose window is gone reopens it, which starts on that message", async () => {
+  const own = await isolatedChange();
+  const id = await liveBusy(own);
+  await run(nextForSubagent(own, id)); // the relay took #1
+  await run(recordTurn(own, id, { text: "first answer", inReplyTo: 1 })); // reply #2
+  // The machine reboots: the window is gone, and the record still names it.
+  const window = (await run(readInstance(changeDir(own), id)))!.window;
+  await closeAndWait(own, id);
+  const record = (await run(readInstance(changeDir(own), id)))!;
+  // agy, whose turns are typed: its launch starts on the message from its command line.
+  await run(writeRecord(changeDir(own), { ...record, window, harness: "antigravity" }));
+  // Sent as the orchestrator does: the window is reopened and its launch claims the message.
+  const typed = join(tmp, `${id}.resent`);
+  const sent = await run(
+    sendToSubagent(own, id, "More work", "orchestrator", undefined, typingRecorder(typed)),
+  );
+  try {
+    expect(await Bun.file(`${typed}.prompt`).text()).toBe("More work");
+    const after = (await run(readInstance(changeDir(own), id)))!;
+    expect(after.log.at(-1)?.kind).toBe("opened");
+    expect(after.inFlight).toBe(3);
+    expect((await Effect.runPromise(liveSubagents(changeOwner(own.id)))).has(id)).toBe(true);
+    // Live and busy on the message: the await parks rather than answering lost.
+    const checked = await run(awaitReady(own, { ids: [id], mode: "any", waitMs: 0 }));
+    expect(checked.status).toBe("timeout");
+    expect(checked.outcomes).toEqual([]);
+    expect(sent.number).toBe(3);
+  } finally {
+    await closeAndWait(own, id);
+  }
+}, 30_000);
+
+/** A launcher that counts its launches and opens nothing. */
+const countingLauncher = (): { readonly launcher: SubagentLauncher; readonly launches: () => number } => {
+  let launches = 0;
+  return {
+    launcher: () =>
+      Effect.sync(() => {
+        launches += 1;
+        return "@fake";
+      }),
+    launches: () => launches,
+  };
+};
+
+test("a retried send changes nothing, and opens nothing", async () => {
+  const id = await fresh();
+  const counting = countingLauncher();
+  const sent = await run(sendToSubagent(change, id, "once", "orchestrator", "retry-1", counting.launcher));
+  expect(counting.launches()).toBe(1);
+  const again = await run(sendToSubagent(change, id, "once", "orchestrator", "retry-1", counting.launcher));
+  expect(again.number).toBe(sent.number);
+  expect(counting.launches()).toBe(1);
+});
+
+test("a message to a subagent of a finished change opens nothing", async () => {
+  const own = await isolatedChange();
+  const id = (await run(createSubagent(own, { profile: "global:reviewer", prompt: "x" }, fakeLauncher))).id;
+  const finished = { ...own, completedAt: "2026-01-02T00:00:00.000Z" } as Change;
+  const counting = countingLauncher();
+  await run(sendToSubagent(finished, id, "More work", "orchestrator", undefined, counting.launcher));
+  expect(counting.launches()).toBe(0);
+});
+
+test("a message whose reopen fails is kept, and the await answers lost", async () => {
+  const id = await fresh();
+  const failing: SubagentLauncher = () => Effect.fail(new BadRequestError({ message: "no harness" }));
+  const sent = await run(sendToSubagent(change, id, "More work", "orchestrator", undefined, failing));
+  const record = (await run(readInstance(changeDir(change), id)))!;
+  expect(record.messages.some((message) => message.number === sent.number)).toBe(true);
+  const awaited = await run(awaitReady(change, { ids: [id], mode: "any", waitMs: 0 }));
+  expect(awaited.outcomes).toEqual([{ id, status: "lost", turn: 1 }]);
 });
 
 test("list answers every instance with its conversation", async () => {
@@ -540,8 +649,8 @@ test("two concurrent next calls claim the pending message once", async () => {
 
 test("a send and a turn with the same idempotency key append once", async () => {
   const id = await fresh();
-  const sent = await run(sendToSubagent(change, id, "one", "orchestrator", "k1"));
-  const sentAgain = await run(sendToSubagent(change, id, "one", "orchestrator", "k1"));
+  const sent = await run(sendToSubagent(change, id, "one", "orchestrator", "k1", fakeLauncher));
+  const sentAgain = await run(sendToSubagent(change, id, "one", "orchestrator", "k1", fakeLauncher));
   expect(sentAgain.number).toBe(sent.number);
   const reply = await run(recordTurn(change, id, { text: "r", key: "k2" }));
   const replyAgain = await run(recordTurn(change, id, { text: "r", key: "k2" }));
@@ -667,7 +776,7 @@ test("await --turn returns an earlier reply while a newer turn is in flight", as
   try {
     await run(nextForSubagent(own, created.id)); // claim #1
     await run(recordTurn(own, created.id, { text: "first answer", inReplyTo: 1 })); // reply #2
-    await run(sendToSubagent(own, created.id, "More detail", "orchestrator")); // inbound #3
+    await run(sendToSubagent(own, created.id, "More detail", "orchestrator", undefined, fakeLauncher)); // inbound #3
     await run(nextForSubagent(own, created.id)); // claim #3, live window attached
     const awaited = await run(awaitReady(own, { ids: [created.id], mode: "any", turn: 1 }));
     expect(awaited.status).toBe("ready");
@@ -688,7 +797,7 @@ test("await --turn waits for an unsettled turn and wakes on its reply", async ()
   try {
     await run(nextForSubagent(own, created.id)); // claim #1
     await run(recordTurn(own, created.id, { text: "first answer", inReplyTo: 1 })); // reply #2
-    await run(sendToSubagent(own, created.id, "More detail", "orchestrator")); // inbound #3
+    await run(sendToSubagent(own, created.id, "More detail", "orchestrator", undefined, fakeLauncher)); // inbound #3
     await run(nextForSubagent(own, created.id)); // claim #3, live window attached
     // The horizon has to outlast the write below by a wide margin, not by a factor of two: both
     // tests using it park an await while a concurrent append is in flight, and a loaded machine
@@ -745,7 +854,7 @@ test("await --turn keeps waiting for an earlier turn while the default answers t
   const savedPollMs = process.env.CORVI_SUBAGENT_POLL_MS;
   try {
     const id = await fresh(); // #1 orchestrator
-    await run(sendToSubagent(change, id, "More work", "orchestrator")); // #2 orchestrator
+    await run(sendToSubagent(change, id, "More work", "orchestrator", undefined, fakeLauncher)); // #2 orchestrator
     await deliveredThrough(change, id, 2); // the relay handed over both turns
     await run(recordTurn(change, id, { text: "the answer", inReplyTo: 2 })); // #3 reply
     process.env.CORVI_SUBAGENT_POLL_MS = "60";
@@ -766,7 +875,7 @@ test("await --turn returns a parked earlier reply even while a newer claim is de
   const id = await fresh(); // #1 orchestrator
   await run(nextForSubagent(change, id)); // claim #1
   await run(recordTurn(change, id, { text: "first answer", inReplyTo: 1 })); // reply #2
-  await run(sendToSubagent(change, id, "More work", "orchestrator")); // inbound #3
+  await run(sendToSubagent(change, id, "More work", "orchestrator", undefined, fakeLauncher)); // inbound #3
   await run(nextForSubagent(change, id)); // claim #3, no live window
   const record = (await run(readInstance(changeDir(change), id)))!;
   expect(record.inFlight).toBe(3);
@@ -780,7 +889,7 @@ test("an interrupted wait names the in-flight turn, never a newer pending messag
   const id = await fresh(); // #1 orchestrator
   await run(nextForSubagent(change, id)); // claim #1
   await run(recordTurn(change, id, { text: "first answer", inReplyTo: 1 })); // reply #2
-  await run(sendToSubagent(change, id, "More work", "orchestrator")); // inbound #3
+  await run(sendToSubagent(change, id, "More work", "orchestrator", undefined, fakeLauncher)); // inbound #3
   await run(nextForSubagent(change, id)); // claim #3
   // A newer inbound (#4) is queued while the claim on #3 stands. `send` itself clears the claim
   // (D8 is deferred), so append it through the store patch that keeps the in-flight marker: the
@@ -803,22 +912,24 @@ test("an interrupted wait names the in-flight turn, never a newer pending messag
 
 test("a reply cannot credit a turn the relay never delivered", async () => {
   const savedPollMs = process.env.CORVI_SUBAGENT_POLL_MS;
+  const own = await isolatedChange();
+  const id = await liveBusy(own); // #1 orchestrator
   try {
-    const id = await fresh(); // #1 orchestrator
-    await run(sendToSubagent(change, id, "More work", "orchestrator")); // inbound #2
-    await deliveredThrough(change, id, 1); // but the relay delivered only turn 1
-    await run(recordTurn(change, id, { text: "stray", inReplyTo: 2 })); // reply #3 names turn 2
+    await run(sendToSubagent(own, id, "More work", "orchestrator", undefined, fakeLauncher)); // inbound #2
+    await deliveredThrough(own, id, 1); // but the relay delivered only turn 1
+    await run(recordTurn(own, id, { text: "stray", inReplyTo: 2 })); // reply #3 names turn 2
     // The gated reply is invisible to both reads.
-    expect(await run(resultOfSubagent(change, id, 2))).toBeNull();
+    expect(await run(resultOfSubagent(own, id, 2))).toBeNull();
     process.env.CORVI_SUBAGENT_POLL_MS = "60";
-    const awaited = await run(awaitReady(change, { ids: [id], mode: "any", turn: 2 }));
+    const awaited = await run(awaitReady(own, { ids: [id], mode: "any", turn: 2 }));
     expect(awaited.status).toBe("timeout");
     expect(awaited.outcomes).toEqual([]);
   } finally {
     if (savedPollMs === undefined) delete process.env.CORVI_SUBAGENT_POLL_MS;
     else process.env.CORVI_SUBAGENT_POLL_MS = savedPollMs;
+    await closeAndWait(own, id);
   }
-});
+}, 30_000);
 
 test("await --all returns one outcome per target with lost over interrupted over ready", async () => {
   const own = await isolatedChange();
@@ -843,10 +954,10 @@ test("await --all returns one outcome per target with lost over interrupted over
 
 test("await --all discards a settled sibling when the horizon expires", async () => {
   const savedPollMs = process.env.CORVI_SUBAGENT_POLL_MS;
+  const own = await isolatedChange();
+  const settled = await run(createSubagent(own, { profile: "global:reviewer", prompt: "a" }, fakeLauncher));
+  const waiting = { id: await liveBusy(own, "b") };
   try {
-    const own = await isolatedChange();
-    const settled = await run(createSubagent(own, { profile: "global:reviewer", prompt: "a" }, fakeLauncher));
-    const waiting = await run(createSubagent(own, { profile: "global:reviewer", prompt: "b" }, fakeLauncher));
     await deliveredThrough(own, settled.id, 1);
     await run(recordTurn(own, settled.id, { text: "a", inReplyTo: 1 })); // ready
     process.env.CORVI_SUBAGENT_POLL_MS = "60";
@@ -862,15 +973,16 @@ test("await --all discards a settled sibling when the horizon expires", async ()
   } finally {
     if (savedPollMs === undefined) delete process.env.CORVI_SUBAGENT_POLL_MS;
     else process.env.CORVI_SUBAGENT_POLL_MS = savedPollMs;
+    await closeAndWait(own, waiting.id);
   }
-});
+}, 30_000);
 
 test("await --all parks every target concurrently", async () => {
   const savedPollMs = process.env.CORVI_SUBAGENT_POLL_MS;
+  const own = await isolatedChange();
+  const a = { id: await liveBusy(own, "a") };
+  const b = { id: await liveBusy(own, "b") };
   try {
-    const own = await isolatedChange();
-    const a = await run(createSubagent(own, { profile: "global:reviewer", prompt: "a" }, fakeLauncher));
-    const b = await run(createSubagent(own, { profile: "global:reviewer", prompt: "b" }, fakeLauncher));
     // A horizon with room to sample: both targets are far from settled, so both must park.
     process.env.CORVI_SUBAGENT_POLL_MS = "2000";
     const awaited = Effect.runPromise(awaitReady(own, { ids: [a.id, b.id], mode: "all" }));
@@ -885,12 +997,14 @@ test("await --all parks every target concurrently", async () => {
   } finally {
     if (savedPollMs === undefined) delete process.env.CORVI_SUBAGENT_POLL_MS;
     else process.env.CORVI_SUBAGENT_POLL_MS = savedPollMs;
+    await closeAndWait(own, a.id);
+    await closeAndWait(own, b.id);
   }
-});
+}, 30_000);
 
 test("result names the reply for an explicit turn, or null when none has landed", async () => {
   const id = await fresh(); // #1 orchestrator
-  await run(sendToSubagent(change, id, "More work", "orchestrator")); // inbound #2
+  await run(sendToSubagent(change, id, "More work", "orchestrator", undefined, fakeLauncher)); // inbound #2
   await deliveredThrough(change, id, 2); // turn 2 was handed over
   const reply = await run(recordTurn(change, id, { text: "the answer", inReplyTo: 2 })); // reply #3
   expect((await run(resultOfSubagent(change, id, 2)))?.number).toBe(reply.number);
@@ -1023,7 +1137,9 @@ test("a subagent on a host session is discovered, presented, relays, and closes"
   const relayed = await run(nextForSubagent(own, created.id));
   expect(relayed.message?.body).toContain("Review the change");
   expect(relayed.message?.body).toContain("Review it");
-  const sent = await run(sendToSubagent(own, created.id, "More detail", "orchestrator"));
+  const sent = await run(
+    sendToSubagent(own, created.id, "More detail", "orchestrator", undefined, fakeLauncher),
+  );
   expect(sent.number).toBe(2);
   const next = await run(nextForSubagent(own, created.id));
   expect(next.status).toBe("message");
@@ -1053,7 +1169,7 @@ test("an attributed reply for turn 1 does not settle the claimed turn 3", async 
   try {
     await run(nextForSubagent(own, created.id)); // claim #1
     await run(recordTurn(own, created.id, { text: "first answer", inReplyTo: 1 })); // reply #2
-    await run(sendToSubagent(own, created.id, "More detail", "orchestrator")); // inbound #3
+    await run(sendToSubagent(own, created.id, "More detail", "orchestrator", undefined, fakeLauncher)); // inbound #3
     await run(nextForSubagent(own, created.id)); // claim #3, live window attached
     process.env.CORVI_SUBAGENT_POLL_MS = "1000";
     // Turn 1's reply is older than the claimed turn 3: the await holds to the horizon.
@@ -1305,7 +1421,9 @@ test("an antigravity subagent starts on its first message and has the rest typed
     name: "antigravity",
     at: new Date().toISOString(),
   });
-  await run(sendToSubagent(own, created.id, "Now the tests.\nAll of them.", "orchestrator"));
+  await run(
+    sendToSubagent(own, created.id, "Now the tests.\nAll of them.", "orchestrator", undefined, fakeLauncher),
+  );
   await Bun.sleep(500);
   expect(await typedText()).toBe("");
 
@@ -1399,7 +1517,7 @@ const heldBackThenDelivered = async (): Promise<void> => {
   // The reporter's last heartbeat lands after the settle: the window reads working again.
   const { window, incarnation } = await sessionOf(own, id);
   setStatus(window, incarnation, { state: "working", name: "antigravity", at: new Date().toISOString() });
-  const sent = await run(sendToSubagent(own, id, "Two.", "orchestrator"));
+  const sent = await run(sendToSubagent(own, id, "Two.", "orchestrator", undefined, fakeLauncher));
   await Bun.sleep(400);
   expect(await typedText()).toBe("");
   // Its `waiting` lets the message in.
@@ -1433,7 +1551,7 @@ test("a turn whose window is gone is taken over by the next message (Continue), 
   await run(openSubagent(own, id, typingRecorder(typed)));
   await waitFor("the reopened pane to be raw", () => Bun.file(`${typed}.ready`).exists());
   expect(await Bun.file(`${typed}.prompt`).text()).toBe("");
-  const sent = await run(sendToSubagent(own, id, "Continue.", "user"));
+  const sent = await run(sendToSubagent(own, id, "Continue.", "user", undefined, fakeLauncher));
   const next = typedTurn("Continue.");
   await waitFor(
     "the continuing message typed",
@@ -1446,6 +1564,25 @@ test("a turn whose window is gone is taken over by the next message (Continue), 
   expect(record.inFlight).toBe(sent.number);
   expect(record.log.some((entry) => entry.kind === "continued")).toBe(true);
   await closeAndWait(own, id);
+}, 30_000);
+
+test("Continue on an interrupted subagent whose window is gone reopens it on the new message, with no open", async () => {
+  const { own, id } = await typedSubagent();
+  expect((await run(readInstance(changeDir(own), id)))!.inFlight).toBe(1);
+  await closeAndWait(own, id);
+  // The interrupted turn's window is gone: the message sets it aside and reopens the window,
+  // which starts on the message from its command line.
+  const typed = join(tmp, `${id}.continued`);
+  const sent = await run(sendToSubagent(own, id, "Continue.", "user", undefined, typingRecorder(typed)));
+  try {
+    expect(await Bun.file(`${typed}.prompt`).text()).toBe("Continue.");
+    const record = (await run(readInstance(changeDir(own), id)))!;
+    expect(record.inFlight).toBe(sent.number);
+    expect(record.log.some((entry) => entry.kind === "continued")).toBe(true);
+    expect(record.log.at(-1)?.kind).toBe("opened");
+  } finally {
+    await closeAndWait(own, id);
+  }
 }, 30_000);
 
 test("an agy subagent pins its harness profile's effort: agy takes it only on its command line", async () => {

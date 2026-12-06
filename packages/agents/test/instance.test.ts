@@ -260,14 +260,36 @@ test("awaitDecisionOf labels an interruption with the claimed turn", () => {
   expect(awaitDecisionOf(claimed, { attached: false })).toEqual({ status: "interrupted", turn: 2 });
 });
 
-test("awaitDecisionOf calls a cleared window with pending work lost, naming the pending turn", () => {
+test("awaitDecisionOf calls a closed window with pending work lost, naming the pending turn", () => {
   const gone = {
     ...record(),
     deliveredThrough: 1,
     messages: [message(1, "orchestrator"), message(2, "orchestrator"), message(3, "orchestrator")],
   };
   // The lowest undelivered inbound is 2, not the latest inbound 3.
-  expect(awaitDecisionOf(gone, attached)).toEqual({ status: "lost", turn: 2 });
+  expect(awaitDecisionOf(gone, { attached: false })).toEqual({ status: "lost", turn: 2 });
+  // A window live before its id is written (an open in progress) is no loss: the wait goes on.
+  expect(awaitDecisionOf(gone, attached)).toBeUndefined();
+});
+
+test("awaitDecisionOf calls pending work lost when the window the record names is gone (a reboot)", () => {
+  const stale = {
+    ...record(),
+    window: "@before-reboot",
+    deliveredThrough: 1,
+    messages: [message(1, "orchestrator"), reply(2, 1), message(3, "orchestrator")],
+  };
+  // The record still names a window, but the host has none: nothing will deliver turn 3.
+  expect(awaitDecisionOf(stale, { attached: false })).toEqual({ status: "lost", turn: 3 });
+  // While the window lives, the pending turn is a wait.
+  expect(awaitDecisionOf(stale, attached)).toBeUndefined();
+  // An explicit turn whose reply is on disk still settles first.
+  expect(awaitDecisionOf(stale, { attached: false }, 1)).toEqual({
+    status: "ready",
+    reason: "replied",
+    turn: 1,
+    reply: 2,
+  });
 });
 
 test("awaitDecisionOf returns the default target's attributed reply, legacy reply or idle", () => {

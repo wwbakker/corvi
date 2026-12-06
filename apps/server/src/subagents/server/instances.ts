@@ -552,6 +552,31 @@ export const openSubagent = (
     }),
   );
 
+/** Open a detached subagent's window in the background, for a message sent to it: after a reboot
+ * or a terminal-host restart its session is gone, and nothing else would deliver the message. The
+ * launch resumes the harness session and starts on the pending message as any open does. Unlike
+ * `openSubagent` it leaves the current terminal selected, as a create does. Presence is read
+ * strictly: a host that cannot be read says nothing, and opens nothing. Answers whether it opened
+ * a window. A finished change opens none. */
+export const reopenDetached = (
+  change: Change,
+  id: string,
+  launcher: SubagentLauncher = startWindow,
+): Effect.Effect<boolean, NotFoundError | BadRequestError | CommandFailure> =>
+  change.completedAt
+    ? Effect.succeed(false)
+    : openLock(`${change.id}\u0000${id}`).withPermits(1)(
+        Effect.gen(function* () {
+          const live = yield* liveSubagents(changeOwner(change.id));
+          if (live.has(id)) return false;
+          const record = yield* requireInstance(change, id);
+          const window = yield* launcher(change, record);
+          yield* opened(change, id, window);
+          yield* Effect.sync(() => announce("windows"));
+          return true;
+        }),
+      );
+
 export const closeSubagent = (
   change: Change,
   id: string,

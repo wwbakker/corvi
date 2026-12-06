@@ -40,7 +40,14 @@ import {
   type Candidate,
 } from "../../../apps/cli-and-mcp/src/discovery.ts";
 import { pruneInstanceRecords } from "../../../apps/server/src/app-root/instance.ts";
-import { runSh, testTempDir, startTestServer, stopTestServer, rememberEnv } from "../helpers.ts";
+import {
+  openLiveSubagentSession,
+  runSh,
+  testTempDir,
+  startTestServer,
+  stopTestServer,
+  rememberEnv,
+} from "../helpers.ts";
 
 const CHANGE_ID = "CLI-1";
 
@@ -1244,7 +1251,9 @@ test("subagent await prints one line per outcome, with the turn and reply", asyn
   expect(
     await run(["--server", baseUrl, "--change", CHANGE_ID, "subagent", "await", "seed-5"], lost.io),
   ).toBe(5);
-  expect(lost.out.join("\n")).toBe("lost seed-5 (turn 1)");
+  expect(lost.out.join("\n")).toBe(
+    "lost seed-5 (turn 1): its window is gone; corvi subagent open seed-5 delivers what is pending",
+  );
 });
 
 test("subagent await --turn refuses a bad number or several targets (usage 2)", async () => {
@@ -1332,9 +1341,18 @@ test("the exit codes are the documented contract, not an implementation detail",
 });
 
 test("an await that finds nothing ready answers timeout with its own exit code (6)", async () => {
-  // A second seeded instance whose prompt is still undelivered: the hold-back keeps it from
-  // answering ready, so the await runs to the horizon (the run's short CORVI_SUBAGENT_POLL_MS)
-  // and the orchestrator's cue is timeout/6 — check in, then await again.
+  // A second seeded instance whose prompt is still undelivered while its window lives: the
+  // hold-back keeps it from answering ready, so the await runs to the horizon (the run's short
+  // CORVI_SUBAGENT_POLL_MS) and the orchestrator's cue is timeout/6 — check in, then await again.
+  const live = await openLiveSubagentSession(tmp, CHANGE_ID, "seed-2");
+  try {
+    await awaitTimesOut();
+  } finally {
+    await live.kill();
+  }
+}, 30_000);
+
+const awaitTimesOut = async (): Promise<void> => {
   const dir = join(tmp, "changes", CHANGE_ID, "subagents", "seed-2");
   await mkdir(dir, { recursive: true });
   await writeFile(
@@ -1347,9 +1365,9 @@ test("an await that finds nothing ready answers timeout with its own exit code (
       harness: "pi",
       createdBy: "orchestrator",
       createdAt: "2026-01-01T00:00:00.000Z",
-      // Its window is open (a created instance always carries one) while the relay has not
-      // picked the prompt up: nobody to deliver to yet, not a lost window.
-      window: "seed-2-window",
+      // Its window is live while the relay has not picked the prompt up: nobody to deliver to
+      // yet, not a lost window.
+      window: "live-seed-2",
       log: [{ kind: "created", at: "2026-01-01T00:00:00.000Z" }],
     }),
     "utf8",
@@ -1390,11 +1408,11 @@ test("an await that finds nothing ready answers timeout with its own exit code (
   expect(timedOut.status).toBe("timeout");
   // The horizon carries no outcome, so re-issuing re-derives settled targets from state.
   expect(timedOut.outcomes).toEqual([]);
-  // It says how the subagent stands: its window is not live, and the prompt is not picked up.
+  // It says how the subagent stands: its window is live, and the prompt is not picked up.
   expect(timedOut.subagents).toEqual([
     {
       id: "seed-2",
-      presence: "detached",
+      presence: "attached",
       activity: "idle",
       interrupted: false,
       awaitingReply: false,
@@ -1410,9 +1428,7 @@ test("an await that finds nothing ready answers timeout with its own exit code (
       human.io,
     ),
   ).toBe(6);
-  expect(human.out.join("\n")).toBe(
-    "timeout\nseed-2: idle on turn 1 (sent 2026-01-01T00:00:00.000Z), window closed",
-  );
+  expect(human.out.join("\n")).toBe("timeout\nseed-2: idle on turn 1 (sent 2026-01-01T00:00:00.000Z)");
   // Past the longest wait is a usage error, before any server is asked.
   const tooLong = capture();
   expect(
@@ -1421,7 +1437,7 @@ test("an await that finds nothing ready answers timeout with its own exit code (
       tooLong.io,
     ),
   ).toBe(2);
-});
+};
 
 test("a repository profile is written and deleted through the checkout, and an unknown repository is refused", async () => {
   const text = "---\nlabel: Repo action\nkind: prompt\ntarget: active\n---\nhello\n";

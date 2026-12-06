@@ -30,13 +30,14 @@ import { liveSubagents } from "../../terminals/server/index.ts";
 import { notify, subscribe } from "./waiters.ts";
 import {
   now,
-  liveBySubagent,
   viewInputOf,
   notFound,
   replyOverdueFor,
   currentExtensionProblems,
+  reopenDetached,
   requireInstance,
   type Live,
+  type SubagentLauncher,
 } from "./instances.ts";
 import { changeOwner } from "../../terminals/server/owner.ts";
 
@@ -48,13 +49,16 @@ const longPollMs = (): number =>
 
 /** Append an inbound message and wake `next`. An open `inFlight` — an interrupted turn — is set
  * aside first, with a `continued` entry, so the new message is what the extension receives; this
- * is what the one-click Continue sends. */
+ * is what the one-click Continue sends. A subagent whose window is gone (a reboot, a host restart)
+ * is reopened to deliver it (`reopenDetached`); a reopen that fails leaves the message stored and
+ * the send answered, and `await` then answers lost. */
 export const sendToSubagent = (
   change: Change,
   id: string,
   text: string,
   from: "orchestrator" | "user",
   key?: string,
+  launcher?: SubagentLauncher,
 ): Effect.Effect<SubagentMessage, NotFoundError | BadRequestError> =>
   Effect.gen(function* () {
     const instance = yield* requireInstance(change, id);
@@ -62,14 +66,16 @@ export const sendToSubagent = (
     // A typed harness's (claude's, agy's) new message waits for the turn in flight to settle, so
     // that turn is still the one its next reply answers — unless its window is gone, when nothing
     // will ever settle it and the new message takes its place, as for any harness. Gone means seen
-    // gone: a host that cannot be read says nothing, and leaves the claim alone.
-    const stale = typed
+    // gone: a host that cannot be read says nothing, and leaves the claim alone — and then opens
+    // nothing either, since a window opened over a claim kept would start on nothing.
+    const seen = typed
       ? yield* liveSubagents(changeOwner(change.id)).pipe(
-          Effect.map((live) => claimIsStale(instance, live.get(id))),
-          Effect.orElseSucceed(() => false),
+          Effect.map((live) => ({ read: true, stale: claimIsStale(instance, live.get(id)) })),
+          Effect.orElseSucceed(() => ({ read: false, stale: false })),
         )
-      : true;
-    const { message } = yield* appendMessageAndPatch(
+      : { read: true, stale: true };
+    const stale = seen.stale;
+    const { message, replayed } = yield* appendMessageAndPatch(
       changeDir(change),
       id,
       { role: from, body: text, at: now(), ...(key === undefined ? {} : { key }) },
@@ -91,9 +97,28 @@ export const sendToSubagent = (
               log: [...record.log, { kind: "continued", at: now(), note: "a new message arrived" }],
             },
     ).pipe(Effect.mapError((error) => new BadRequestError({ message: error.message })));
+    // A retried send changed nothing: it wakes, opens and delivers nothing either.
+    if (replayed) return message;
+    const reopened = !seen.read
+      ? false
+      : yield* reopenDetached(change, id, launcher).pipe(
+          Effect.catch((failure) =>
+            Effect.as(
+              Effect.sync(() =>
+                console.error(
+                  `subagent ${id}: reopening to deliver message ${message.number} failed: ${failure.message}`,
+                ),
+              ),
+              false,
+            ),
+          ),
+        );
+    // Woken only now, so an await parked on a detached subagent reads the reopened window rather
+    // than the gap before it.
     yield* notify(change.id, id, { kind: "inbound", id, message });
     yield* Effect.sync(() => announce("changes"));
-    yield* deliverTyped(change, id);
+    // A reopened typed harness starts on the message (`launchPrompt`); any other window is told.
+    if (!reopened) yield* deliverTyped(change, id);
     return message;
   });
 
@@ -300,18 +325,28 @@ export const awaitReady = (
     }
     const horizonMs = Math.min(input.waitMs ?? longPollMs(), longPollMs());
 
+    /** The live windows, read strictly: a window the host does not list is gone, so a host that
+     * cannot be read must not read as every window gone. */
+    const livePresence: Effect.Effect<{ readonly live: Map<string, Live>; readonly hostRead: boolean }> =
+      liveSubagents(changeOwner(change.id)).pipe(
+        Effect.map((live) => ({ live, hostRead: true })),
+        Effect.orElseSucceed(() => ({ live: new Map<string, Live>(), hostRead: false })),
+      );
+
     /** The live windows and the records, read once: everything one answer says comes from one
      * snapshot, so its outcomes, `overdue` and `subagents` cannot contradict each other. */
     type Snapshot = {
       readonly live: Map<string, Live>;
+      /** Whether the host answered: when it did not, `live` is empty without saying anything. */
+      readonly hostRead: boolean;
       readonly latest: readonly SubagentWithMessages[];
       readonly problems: ReadonlyMap<GlobalExtensionName, string>;
     };
     const snapshot: Effect.Effect<Snapshot> = Effect.gen(function* () {
-      const live = yield* liveBySubagent(change.id);
+      const { live, hostRead } = yield* livePresence;
       const latest = yield* listInstances(changeDir(change));
       const problems = yield* currentExtensionProblems();
-      return { live, latest, problems };
+      return { live, hostRead, latest, problems };
     });
     /** Every target as it stands in the snapshot, in the order awaited: part of every answer. */
     const statusesIn = (snap: Snapshot): SubagentAwaitStatusDto[] =>
@@ -348,8 +383,15 @@ export const awaitReady = (
 
     type Decision = { readonly outcome?: SubagentAwaitOutcomeDto; readonly targetTurn: number };
     /** One target's decision from its record (null: it is gone) and its live window: its outcome
-     * when it is settled, and the turn it is on. */
-    const decideIn = (id: string, record: SubagentWithMessages | null, live: Live | undefined): Decision => {
+     * when it is settled, and the turn it is on. With a host that could not be read, the window is
+     * not known, so only a reply on disk settles it — never idle, lost or interrupted: the wait goes
+     * on and the next read decides. */
+    const decideIn = (
+      id: string,
+      record: SubagentWithMessages | null,
+      live: Live | undefined,
+      hostRead: boolean,
+    ): Decision => {
       if (record === null) {
         const outcome = {
           id,
@@ -360,14 +402,22 @@ export const awaitReady = (
       }
       const decision = awaitDecisionOf(record, viewInputOf(live), input.turn);
       const targetTurn = input.turn ?? latestInboundNumber(record.messages);
-      return decision === undefined ? { targetTurn } : { outcome: { id, ...decision }, targetTurn };
+      // Unread presence leaves only what is on disk: a reply. Idle, lost and interrupted all read
+      // the window.
+      if (
+        decision === undefined ||
+        (!hostRead && !(decision.status === "ready" && decision.reason === "replied"))
+      ) {
+        return { targetTurn };
+      }
+      return { outcome: { id, ...decision }, targetTurn };
     };
     /** One target as it is now, read on its own: the park re-reads only its own record. */
     const decideNow = (id: string): Effect.Effect<Decision> =>
       Effect.gen(function* () {
-        const live = yield* liveBySubagent(change.id);
+        const { live, hostRead } = yield* livePresence;
         const record = yield* requireInstance(change, id).pipe(Effect.catch(() => Effect.succeed(null)));
-        return decideIn(id, record, live.get(id));
+        return decideIn(id, record, live.get(id), hostRead);
       });
 
     /** One subagent's own wait: settled by the read whenever it is ready, woken by the next
@@ -415,7 +465,12 @@ export const awaitReady = (
       // A check-in: the state as it is, with no park at all, from one snapshot.
       const snap = yield* snapshot;
       const settled = targets.flatMap((id) => {
-        const { outcome } = decideIn(id, snap.latest.find((one) => one.id === id) ?? null, snap.live.get(id));
+        const { outcome } = decideIn(
+          id,
+          snap.latest.find((one) => one.id === id) ?? null,
+          snap.live.get(id),
+          snap.hostRead,
+        );
         return outcome === undefined ? [] : [outcome];
       });
       if (input.mode === "all" ? settled.length === targets.length : settled.length > 0) {
