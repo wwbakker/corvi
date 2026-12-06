@@ -237,7 +237,7 @@ mistake or a refusal comes back as an error result saying what went wrong, in th
 names (`branchName`, `force: true`). An operation acts on the pane's change unless the call names
 another as `change` — the next steps `change create` answers do, since the creating session
 usually belongs to a different change.
-The extensions' own protocol (`corvi status`, `subagent next` and `turn`) stays on the command
+The extensions' own protocol (`corvi status`, `subagent next` and `turn`, `inbox next`) stays on the command
 line and is not offered as a tool. Each call finds the server the way the CLI does, so a pane
 outlives a restarted app; with the app closed, the tools still list and a call answers that no
 server answered. A call that takes long (an `await` waits up to 30 minutes as a tool) sends

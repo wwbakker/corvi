@@ -20,7 +20,7 @@ import { bodyAs, guard, json, withChange, workspaceParam } from "../capabilities
 import { listChanges } from "../change/server/index.ts";
 import { workspaceById, workspaceOf } from "../workspace/server/index.ts";
 import { questionsModeOf } from "./server/mode.ts";
-import { pushUnread } from "./server/push.ts";
+import { nextNotice, pushUnread } from "./server/push.ts";
 import { answer, ask, questionsOf, readUnread, withdraw } from "./server/store.ts";
 
 const questionId = (raw: string): Effect.Effect<number, BadRequestError> => {
@@ -90,6 +90,23 @@ export const questionsRoutes = guard({
           // Reading an empty inbox changed nothing: no page has anything to read again.
           if (items.length > 0) announce("questions");
           return json({ items });
+        }),
+      ),
+  },
+
+  // A harness extension's long poll: the notice to submit into its own session once that sits
+  // idle with unread answers. Parked up to four minutes (the gateway knows it as a parked read).
+  "/api/changes/:id/inbox/next": {
+    GET: (req) =>
+      withChange(req.params.id, (change) =>
+        Effect.gen(function* () {
+          const query = new URL(req.url).searchParams;
+          const sessionId = query.get("session") ?? "";
+          const incarnation = Number(query.get("incarnation") ?? "");
+          if (sessionId === "" || !Number.isInteger(incarnation) || incarnation < 0) {
+            return yield* new BadRequestError({ message: "inbox next needs session and incarnation" });
+          }
+          return json(yield* nextNotice(change, { sessionId, incarnation }));
         }),
       ),
   },

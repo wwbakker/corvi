@@ -174,7 +174,26 @@ export const inboxWithdraw = operation({
   },
 });
 
-export const INBOX_OPERATIONS = [inboxAsk, inboxRead, inboxQuestions, inboxWithdraw] as const;
+/** The extensions' half, for the harnesses whose turns come from their extension (pi, opencode):
+ * a long poll for the notice to submit into this pane's own session. Not offered as a tool. */
+export const inboxNext = operation({
+  name: "inbox.next",
+  cliPath: ["inbox", "next"],
+  audience: "integration",
+  summary: "the extension's long poll: the inbox notice to submit once this pane sits idle",
+  scope: "change",
+  parameters: Schema.Struct({}),
+  run: async (context) => {
+    const session = sessionFrom(context.env);
+    if (session === undefined) {
+      throw new CliFailure("inbox next runs in a Corvi pane (CORVI_SESSION_ID is not set)", EXIT.failure);
+    }
+    const result = await context.client.questions.next(inChange(context), session);
+    return done(result, result.status === "notice" ? result.text : "none");
+  },
+});
+
+export const INBOX_OPERATIONS = [inboxAsk, inboxRead, inboxQuestions, inboxWithdraw, inboxNext] as const;
 
 /** The line a finished operation's output ends with while the change's agent has unread answers,
  * for a pane whose questions go through Corvi. None after `read` itself, for an operation that

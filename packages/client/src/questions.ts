@@ -2,16 +2,19 @@
 import type { ChangeId } from "@corvi/contracts/changes";
 import {
   ChangeQuestionsSchema,
+  InboxNextSchema,
   InboxReadSchema,
   InboxUnreadSchema,
   QuestionSchema,
   QuestionsAskedSchema,
   QuestionsOverviewSchema,
   type ChangeQuestionsDto,
+  type InboxNextDto,
   type InboxReadDto,
   type InboxUnreadDto,
   type QuestionAnswerInputDto,
   type QuestionDto,
+  type QuestionSessionDto,
   type QuestionsAskRequestDto,
   type QuestionsAskedDto,
   type QuestionsOverviewDto,
@@ -40,6 +43,13 @@ export interface QuestionsApi {
   readonly unread: (changeId: ChangeId, options?: RequestOptions) => Promise<InboxUnreadDto>;
   /** The unread inbox items, which this call marks read. */
   readonly readInbox: (changeId: ChangeId, options?: RequestOptions) => Promise<InboxReadDto>;
+  /** A harness extension's long poll: the notice to submit into this pane's session once it sits
+   * idle with unread answers, or `none` after the park. */
+  readonly next: (
+    changeId: ChangeId,
+    session: QuestionSessionDto,
+    options?: RequestOptions,
+  ) => Promise<InboxNextDto>;
 }
 
 export const makeQuestionsApi = (send: Send): QuestionsApi => ({
@@ -66,4 +76,12 @@ export const makeQuestionsApi = (send: Send): QuestionsApi => ({
     request(send, "GET", `${changePath(changeId)}/inbox`, InboxUnreadSchema, options),
   readInbox: (changeId, options) =>
     request(send, "POST", `${changePath(changeId)}/inbox/read`, InboxReadSchema, options),
+  next: (changeId, session, options) =>
+    request(
+      send,
+      "GET",
+      `${changePath(changeId)}/inbox/next?session=${encodeURIComponent(session.sessionId)}&incarnation=${session.incarnation}`,
+      InboxNextSchema,
+      options,
+    ),
 });

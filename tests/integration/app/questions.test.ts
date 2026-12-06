@@ -334,3 +334,38 @@ test("the inbox tool is offered only to a change's pane whose questions go throu
   expect(result.isError).toBe(true);
   expect(result.text).toContain("ask, read, questions, withdraw");
 });
+
+test("an extension's long poll answers nothing yet for a pane that is not idle, without claiming", async () => {
+  await withRuntimeConfig({ workspaces: [{ id: "q-ws", name: "Questions" }] }, async () => {
+    const change = await runEffect(createChange({ id: "Q-NEXT", workspace: "q-ws", state: "Ideation" }));
+    const context = contextFor(change.id);
+    const id = ChangeId.make(change.id);
+    await run("inbox.ask", context, { questions: [STORE] });
+    await client.questions.answer(id, [{ id: 1, kind: "option", label: "A database" }]);
+
+    // No terminal host knows this pane, so it is not known to sit at its prompt: the park runs
+    // out, and the answer stays unread and untold for the agent's next tool call.
+    const before = process.env.CORVI_INBOX_POLL_MS;
+    process.env.CORVI_INBOX_POLL_MS = "50";
+    try {
+      const next = await run("inbox.next", context);
+      expect(next.value).toEqual({ status: "none" });
+      expect(next.human).toBe("none");
+    } finally {
+      if (before === undefined) delete process.env.CORVI_INBOX_POLL_MS;
+      else process.env.CORVI_INBOX_POLL_MS = before;
+    }
+    expect(await inboxNoticeFor(operationNamed("change.show"), context)).toContain("1 unread answer");
+
+    // Outside a Corvi pane there is no session to hand a notice to.
+    await expect(run("inbox.next", contextFor(change.id, { CORVI_CHANGE_ID: change.id }))).rejects.toThrow(
+      "CORVI_SESSION_ID is not set",
+    );
+    // It is the extensions' own: no tool offers it.
+    const inbox = toolDefinitions(
+      { role: "change", changeId: change.id },
+      { questionsThroughCorvi: true },
+    ).find((tool) => tool.name === "inbox")!;
+    expect([...inbox.operations.keys()]).not.toContain("next");
+  });
+});

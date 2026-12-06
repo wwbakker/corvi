@@ -40,9 +40,9 @@ test("every CLI command is an operation", () => {
   }
 });
 
-test("the integrations' protocol is integration-only: status, subagent next and turn", () => {
+test("the integrations' protocol is integration-only: status, inbox next, subagent next and turn", () => {
   const integration = OPERATIONS.filter((op) => op.audience === "integration").map((op) => op.name);
-  expect(integration.toSorted()).toEqual(["status", "subagent.next", "subagent.turn"]);
+  expect(integration.toSorted()).toEqual(["inbox.next", "status", "subagent.next", "subagent.turn"]);
 });
 
 test("a rule is worded with the surface's parameter names, and is usage", () => {

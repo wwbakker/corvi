@@ -322,9 +322,10 @@ in your own words. Nothing is sent while you choose. **Send answers** sends the 
 together: an open question you did not touch confirms its recommendation, and an answered one is
 sent again only if you moved its selection. Confirming a recommendation tells the agent nothing,
 since it changes nothing for it. An answer that differs is put in the agent's inbox: its next
-Corvi tool call ends with a line saying so, and a Claude Code or agy agent that has stopped and
-sits at its prompt has that line typed into its window, so it picks the answer up and redoes what
-it changes. You can answer again later; the agent is told again if the answer moved. A question
+Corvi tool call ends with a line saying so, and an agent that has stopped and sits at its prompt is
+given that line as a new turn, so it picks the answer up and redoes what it changes. Corvi types
+the line into a Claude Code or agy window; pi and opencode take it from Corvi's extension, which
+waits for it (`corvi inbox next`). You can answer again later; the agent is told again if the answer moved. A question
 the agent took back reads **withdrawn** and cannot be answered.
 
 A change whose agent cannot ask through Corvi is listed too, with the reason: its workflow does

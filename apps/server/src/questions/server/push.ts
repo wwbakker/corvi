@@ -6,7 +6,9 @@
  * is known to sit at its prompt (`idleAtPrompt`): a working pane is told when its reporter next
  * says it waits, and a pane blocked on a permission prompt is left alone, because the typed
  * return would answer the prompt. Only harnesses whose turns Corvi already types (Claude Code,
- * agy) are typed into; the others hear of it through the notice.
+ * agy) are typed into. The others (pi, opencode) take their turns from their extension, so there
+ * the extension asks for the line (`nextNotice`, a long poll) and submits it itself; the rule for
+ * when is the same.
  *
  * An item is told about once (`notifiedAt`), marked before the line is typed: a line typed twice
  * would start two turns, while one that failed to type is still read on the next tool call.
@@ -16,7 +18,13 @@ import { Effect, FiberSet, Schema, type Scope } from "effect";
 import { turnsTypedIntoPane, typedTurn } from "@corvi/agents/harness";
 import { Harness } from "@corvi/contracts/harness-profiles";
 import type { Change } from "@corvi/changes/record";
-import { unreadNotice } from "@corvi/contracts/questions";
+import {
+  INBOX_LONG_POLL_SECONDS,
+  INBOX_READ_WITH,
+  unreadNotice,
+  type InboxNextDto,
+  type QuestionSessionDto,
+} from "@corvi/contracts/questions";
 
 import { messageOf } from "../../capabilities/effect/support.ts";
 import { readChange } from "../../change/server/index.ts";
@@ -28,15 +36,42 @@ import {
   typeIntoSession,
 } from "../../terminals/server/index.ts";
 import { askersToNotify } from "../model.ts";
-import { claimUnnotified, readQuestionsFile } from "./store.ts";
+import { claimUnnotified, readQuestionsFile, type QuestionsFailure } from "./store.ts";
 
 const logged =
   (change: string, what: string) =>
   (failure: { readonly message: string }): Effect.Effect<void> =>
     Effect.sync(() => console.error(`questions of ${change}: ${what} failed: ${failure.message}`));
 
-/** How the typed line names the way to read the inbox: the tool, and the command beside it. */
-const READ_WITH = "the Corvi inbox tool's read operation (`corvi inbox read`)";
+/** The longest `inbox next` parks. `CORVI_INBOX_POLL_MS`, read per call, shortens it for a test. */
+const longPollMs = (): number => Number(process.env.CORVI_INBOX_POLL_MS) || INBOX_LONG_POLL_SECONDS * 1000;
+
+/** The extensions parked in `nextNotice`, by session: woken when there may be something to hand
+ * them (answers were sent, or their pane said it waits). */
+const parked = new Map<string, Set<() => void>>();
+
+const wake = (sessionId: string): void => {
+  for (const resume of parked.get(sessionId) ?? []) resume();
+};
+
+/** Park until this session is woken. Registered when the effect is built, so a wake between the
+ * caller's check and its wait is not lost. */
+const park = (sessionId: string): { readonly woken: Effect.Effect<void>; readonly leave: () => void } => {
+  let resume: () => void = () => {};
+  const woken = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const waiters = parked.get(sessionId) ?? new Set();
+  parked.set(sessionId, waiters);
+  waiters.add(resume);
+  return {
+    woken: Effect.promise(() => woken),
+    leave: () => {
+      waiters.delete(resume);
+      if (waiters.size === 0) parked.delete(sessionId);
+    },
+  };
+};
 
 const isHarness = Schema.is(Harness);
 
@@ -58,11 +93,16 @@ export const pushUnread = (change: Change, only?: string): Effect.Effect<void> =
     const file = yield* readQuestionsFile(change);
     for (const { session } of askersToNotify(file)) {
       if (only !== undefined && session.sessionId !== only) continue;
-      if (!(yield* typedInto(session.sessionId))) continue;
+      if (!(yield* typedInto(session.sessionId))) {
+        // Not a harness Corvi types into: its extension, parked in `nextNotice`, submits the
+        // notice itself. Wake it; it claims what there is.
+        wake(session.sessionId);
+        continue;
+      }
       if (!(yield* asked(() => idleAtPrompt(session.sessionId, session.incarnation)))) continue;
       // The file above only said whom to look at. What is typed is what this claim got: another
       // push, or the agent reading its inbox, may have been first.
-      const notice = unreadNotice(yield* claimUnnotified(change, session), READ_WITH);
+      const notice = unreadNotice(yield* claimUnnotified(change, session), INBOX_READ_WITH);
       if (notice === undefined) continue;
       yield* typeIntoSession(session.sessionId, typedTurn(notice)).pipe(
         // The turn has begun, whatever its reporter has said so far: a second push is held back.
@@ -71,6 +111,37 @@ export const pushUnread = (change: Change, only?: string): Effect.Effect<void> =
       );
     }
   }).pipe(Effect.catch(logged(change.id, "telling the agent about its inbox")));
+
+/** A harness extension's half, for the harnesses Corvi does not type into (pi, opencode): the
+ * notice to submit as a turn of its own session, once that session sits idle at its prompt with
+ * unread answers it was not told about. Parks until then, at most the long poll; `none` after it,
+ * and the extension asks again. A notice is claimed before it is answered, so it is handed out
+ * once: one the extension then fails to submit is still read on the agent's next tool call. */
+export const nextNotice = (
+  change: Change,
+  session: QuestionSessionDto,
+): Effect.Effect<InboxNextDto, QuestionsFailure> =>
+  Effect.gen(function* () {
+    const deadline = Date.now() + longPollMs();
+    for (;;) {
+      // Park before looking: a wake that comes while this looks is then not lost.
+      const waiting = park(session.sessionId);
+      const step = yield* Effect.gen(function* () {
+        const idle = yield* asked(() => idleAtPrompt(session.sessionId, session.incarnation)).pipe(
+          Effect.catch(() => Effect.succeed(false)),
+        );
+        if (idle) {
+          const notice = unreadNotice(yield* claimUnnotified(change, session), INBOX_READ_WITH);
+          if (notice !== undefined) return { status: "notice" as const, text: notice };
+        }
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) return { status: "none" as const };
+        const woken = yield* waiting.woken.pipe(Effect.timeoutOption(remaining));
+        return woken._tag === "None" ? { status: "none" as const } : undefined;
+      }).pipe(Effect.ensuring(Effect.sync(waiting.leave)));
+      if (step !== undefined) return step;
+    }
+  });
 
 /** While the app runs: a pane that says it waits may have unread answers sent while it worked,
  * so tell it then. Scoped: the subscription and every push it started end with the scope. */

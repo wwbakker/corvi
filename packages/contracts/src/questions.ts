@@ -119,6 +119,23 @@ export type InboxReadDto = typeof InboxReadSchema.Type;
 export const InboxUnreadSchema = Schema.Struct({ unread: Schema.Number });
 export type InboxUnreadDto = typeof InboxUnreadSchema.Type;
 
+/** How to read the inbox, as a notice delivered into a pane spells it: the tool, and the command
+ * beside it. */
+export const INBOX_READ_WITH = "the Corvi inbox tool's read operation (`corvi inbox read`)";
+
+/** The longest `inbox next` parks before it answers "nothing yet", in seconds: below the five
+ * minutes Node's `fetch` waits for response headers. The caller re-issues. */
+export const INBOX_LONG_POLL_SECONDS = 240;
+
+/** What `inbox next` answers a harness's extension: a notice to submit as a turn of its own
+ * session, now that the session sits idle with unread answers nobody told it about, or nothing
+ * yet. A notice is handed out once. */
+export const InboxNextSchema = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("notice"), text: Schema.String }),
+  Schema.Struct({ status: Schema.Literal("none") }),
+]);
+export type InboxNextDto = typeof InboxNextSchema.Type;
+
 /** Whether a change's agent can ask through Corvi at all: its workflow says `corvi`, says
  * `harness` (or nothing), or the change has no workflow. */
 export const QuestionsMode = Schema.Union([WorkflowQuestions, Schema.Literal("no-workflow")]);
