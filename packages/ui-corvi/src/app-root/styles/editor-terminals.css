@@ -457,6 +457,11 @@
   color: var(--faint);
 }
 
+/* Blocked on you: a permission prompt or a question, told apart from a turn that is done. */
+.window-tab .state-warn {
+  color: var(--warn);
+}
+
 .window-tab:hover:not(.current) {
   background: transparent;
   color: var(--text);

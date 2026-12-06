@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect, Layer, Result } from "effect";
 
@@ -158,6 +158,47 @@ test(
         expect(refused.failure.operation).toBe("push");
         expect(refused.failure.message).toMatch(/rejected|non-fast-forward|fetch first/);
         expect(refused.failure.exitCode).toBeGreaterThan(0);
+      }),
+    ),
+  TEST_TIMEOUT_MS,
+);
+
+test(
+  "listing files shows tracked and untracked ones under a directory, never ignored files or .git",
+  () =>
+    withRepositories(
+      Effect.gen(function* () {
+        const { repo } = yield* Fixture;
+        const repositories = yield* Repositories;
+        const directory = AbsolutePath.make(repo);
+        const before = yield* repositories.listFiles({ directory, under: "" });
+
+        yield* Effect.promise(() => writeFile(join(repo, ".gitignore"), "build/\n"));
+        yield* Effect.promise(() => mkdir(join(repo, "build"), { recursive: true }));
+        yield* Effect.promise(() => writeFile(join(repo, "build", "out.js"), "ignored\n"));
+        yield* Effect.promise(() => mkdir(join(repo, "src", "deep"), { recursive: true }));
+        yield* Effect.promise(() => writeFile(join(repo, "src", "a.ts"), "tracked\n"));
+        yield* Effect.promise(() => writeFile(join(repo, "src", "deep", "b.ts"), "untracked\n"));
+        git(repo, "add", ".gitignore", "src/a.ts");
+        git(repo, "commit", "--quiet", "-m", "files");
+
+        const all = yield* repositories.listFiles({ directory, under: "" });
+        expect(all).toEqual([...before, ".gitignore", "src/a.ts", "src/deep/b.ts"].sort());
+        expect(all.some((path) => path.startsWith("build/") || path.startsWith(".git/"))).toBe(false);
+        expect(yield* repositories.listFiles({ directory, under: "src/deep" })).toEqual(["src/deep/b.ts"]);
+
+        // A folder named like a pattern is still a folder: its brackets are not a character class.
+        yield* Effect.promise(() => mkdir(join(repo, "app", "[id]"), { recursive: true }));
+        yield* Effect.promise(() => writeFile(join(repo, "app", "[id]", "page.tsx"), "page\n"));
+        // As a pattern, `app/[id]` would match this file too.
+        yield* Effect.promise(() => writeFile(join(repo, "app", "i"), "decoy\n"));
+        expect(yield* repositories.listFiles({ directory, under: "app/[id]" })).toEqual([
+          "app/[id]/page.tsx",
+        ]);
+
+        // A tracked file deleted from the working tree is no longer there to browse.
+        yield* Effect.promise(() => rm(join(repo, "src", "a.ts")));
+        expect(yield* repositories.listFiles({ directory, under: "src" })).toEqual(["src/deep/b.ts"]);
       }),
     ),
   TEST_TIMEOUT_MS,

@@ -55,12 +55,16 @@ export const readState = (path: string): ReportedState | undefined => {
     return undefined;
   }
   if (typeof parsed !== "object" || parsed === null) return undefined;
-  const { seq, status, message, blocked, sessionName, resumeWatch } = parsed as Record<string, unknown>;
+  const { seq, status, reason, message, blocked, sessionName, resumeWatch } = parsed as Record<
+    string,
+    unknown
+  >;
   if (typeof seq !== "number" || !isStatus(status)) return undefined;
   const watch = resumeWatchOf(resumeWatch);
   return {
     seq,
     status,
+    ...(status === "waiting" && (reason === "done" || reason === "input") ? { reason } : {}),
     ...(typeof message === "string" ? { message } : {}),
     ...(blocked === true ? { blocked: true } : {}),
     ...(typeof sessionName === "string" ? { sessionName } : {}),

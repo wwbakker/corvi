@@ -9,7 +9,6 @@ import {
   indentUnit,
   syntaxHighlighting,
 } from "@codemirror/language";
-import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import {
@@ -24,12 +23,16 @@ import {
   scrollPastEnd,
 } from "@codemirror/view";
 import { editorChrome, markdownHighlighting } from "./theme.ts";
-import { fencedCodeLanguages } from "./languages.ts";
+import { markdownSource } from "./languages.ts";
 import { scrollOf, seeScroll, type DocumentKey } from "../../app-root/remember.ts";
 
 /** Read-only is a prop that changes (a finished change's plan is a record), so it lives in a
  * compartment the view can be reconfigured through. */
 const readOnlyCompartment = new Compartment();
+
+/** The grammar is a prop that changes too: the file browser keeps one editor and opens another
+ * file in it. */
+const languageCompartment = new Compartment();
 
 /** Tab inserts a tab and Shift-Tab takes one out, consuming the keystroke instead of moving to
  * the next control. Read-only text has nothing to insert, so the keystroke falls through to the
@@ -61,7 +64,19 @@ export type MarkdownEditorKeyboard = {
  * standard keymap binds on every platform — the behavior the notes widget used to implement
  * by hand.
  */
-export function MarkdownEditor({
+export function MarkdownEditor(props: Omit<CodeEditorProps, "language">): JSX.Element {
+  return <CodeEditor {...props} />;
+}
+
+type CodeEditorProps = Parameters<typeof CodeEditor>[0];
+
+/**
+ * The same source editor over any grammar: the file browser's, which opens a checkout's source
+ * files in it. Everything but the grammar — the save contract, the keys, the theme — is the
+ * Markdown editor's, because this is that editor; `language` absent is Markdown.
+ */
+export function CodeEditor({
+  language,
   value,
   onChange,
   readOnly = false,
@@ -75,6 +90,9 @@ export function MarkdownEditor({
   initialFocus,
   extensions = [],
 }: {
+  /** The grammar to color the document with; Markdown when absent, and none at all for a
+   * language the bundle does not carry (an empty array). */
+  language?: Extension;
   /** The document; applied whenever it differs from what the editor holds. */
   value: string;
   /** Every edit, as the whole document. */
@@ -168,7 +186,7 @@ export function MarkdownEditor({
             ...historyKeymap,
           ]),
           EditorView.lineWrapping,
-          markdown({ base: markdownLanguage, codeLanguages: fencedCodeLanguages }),
+          languageCompartment.of(language ?? markdownSource),
           syntaxHighlighting(markdownHighlighting),
           editorChrome,
           ...extensions,
@@ -244,6 +262,10 @@ export function MarkdownEditor({
       });
     }
   }, [value, remember]);
+
+  useEffect(() => {
+    editor.current?.dispatch({ effects: languageCompartment.reconfigure(language ?? markdownSource) });
+  }, [language]);
 
   useEffect(() => {
     editor.current?.dispatch({

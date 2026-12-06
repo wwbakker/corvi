@@ -52,10 +52,11 @@ export function Icons({ summary }: { summary?: ChangeSummary }): JSX.Element {
   );
 }
 
-/** Whether anything in the change is working: an agent if it has one (green while one works), a
- * terminal otherwise (green while one runs something). Nothing when it has no windows. Clicking it
- * opens the window it is about — a working agent first — without leaving the column's row: it is
- * inside the change's button, so it stops the click there. */
+/** Whether anything in the change needs you or is working: an agent if it has one (the warning
+ * colour while one is blocked on your input, else green while one works), a terminal otherwise
+ * (green while one runs something). Nothing when it has no windows. Clicking it opens the window
+ * it is about — an agent that needs your input first, then a working one — without leaving the
+ * column's row: it is inside the change's button, so it stops the click there. */
 export function Activity({
   windows,
   viewing,
@@ -70,17 +71,22 @@ export function Activity({
   const agents = windows.filter((w) => w.icon === "agent");
   const pool = agents.length > 0 ? agents : windows;
   const working = pool.filter((w) => w.state === "ok");
-  const target = working[0] ?? pool.find((w) => w.active) ?? pool[0];
+  // An agent blocked on you is what to open first: nothing happens until you answer it.
+  const blocked = pool.filter((w) => w.attention && w.attentionReason === "input");
+  const target = blocked[0] ?? working[0] ?? pool.find((w) => w.active) ?? pool[0];
   if (target === undefined) return null;
   const what = agents.length > 0 ? "agent" : "terminal";
   const title =
-    working.length > 0
-      ? `${working.length} ${what}${working.length === 1 ? "" : "s"} working — open ${target.label}`
-      : `${pool.length} ${what}${pool.length === 1 ? "" : "s"}, none working — open ${target.label}`;
+    blocked.length > 0
+      ? `${blocked.length} ${what}${blocked.length === 1 ? " needs" : "s need"} your input — open ${target.label}`
+      : working.length > 0
+        ? `${working.length} ${what}${working.length === 1 ? "" : "s"} working — open ${target.label}`
+        : `${pool.length} ${what}${pool.length === 1 ? "" : "s"}, none working — open ${target.label}`;
+  const stateClass = blocked.length > 0 ? "state-warn" : working.length > 0 ? "state-ok" : "state-idle";
   const bell = !viewing && windows.some((w) => w.activity);
   return (
     <span
-      className={`activity ${working.length > 0 ? "state-ok" : "state-idle"}`}
+      className={`activity ${stateClass}`}
       data-window-id={target.id}
       title={title}
       onMouseDown={(e) => e.preventDefault()}

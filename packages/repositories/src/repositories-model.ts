@@ -253,6 +253,12 @@ export interface Interface {
     readonly directory: AbsolutePath;
     readonly from: string;
   }) => Effect.Effect<number, NotARepository | CheckoutError>;
+  /** The files of the checkout under `under` (worktree-relative, "" for the whole checkout) that
+   * someone browsing it would want: tracked and untracked, never ignored ones or `.git`. */
+  readonly listFiles: (input: {
+    readonly directory: AbsolutePath;
+    readonly under: string;
+  }) => Effect.Effect<readonly string[], NotARepository | CheckoutError>;
   /** One file's diff: the staged half against HEAD, or the working tree against the index; an
    * untracked file — the caller read the status and knows — against nothing. */
   readonly diffFile: (input: {

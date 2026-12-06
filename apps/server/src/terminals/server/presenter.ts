@@ -41,6 +41,7 @@ const merged = (raw: RawWindow): WindowPresentation =>
       working: acc.working ?? answer.working,
       agent: acc.agent ?? answer.agent,
       attention: acc.attention ?? answer.attention,
+      attentionReason: acc.attentionReason ?? answer.attentionReason,
       note: acc.note ?? answer.note,
     };
   }, {});
@@ -89,6 +90,10 @@ export const presentWindow = (raw: RawWindow): PresentedWindow => {
     active: raw.active,
     activity: raw.activity,
     attention: raw.subagent === true ? false : (said.attention ?? false),
+    // The reason rides with the attention it explains: none for a subagent, none without it.
+    ...(raw.subagent !== true && said.attention === true && said.attentionReason !== undefined
+      ? { attentionReason: said.attentionReason }
+      : {}),
     note: said.note,
     busy: said.busy ?? (Boolean(raw.command) && !SHELLS.includes(raw.command)),
     // A subagent's host window is not the agent: its own view carries the activity, so the

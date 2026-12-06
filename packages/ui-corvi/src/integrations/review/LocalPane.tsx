@@ -1,5 +1,6 @@
 import { type JSX, useEffect, useState } from "react";
-import { useChangeWireClient } from "../../app-root/sources/sources.ts";
+import { ClientError } from "@corvi/client";
+import { changeKey, useChangeWireClient, useSource } from "../../app-root/sources/sources.ts";
 import { Schema } from "effect";
 import { TextSchema } from "@corvi/contracts/api";
 import type { Change } from "../../domain/change.ts";
@@ -14,6 +15,45 @@ import {
   type Selection,
 } from "@corvi/contracts/integrations/review";
 import { Diff, FileRow, applied } from "./LocalRows.tsx";
+import { FileTree } from "./FileTree.tsx";
+import { FileViewer } from "./FileViewer.tsx";
+
+/** What the right-hand pane is showing: one file's diff, a whole repository's, a file of a
+ * checkout as it is, or a shelf's patch. One of them at a time, so picking one is leaving the
+ * others. */
+export type Focus =
+  | { readonly kind: "diff"; readonly selection: Selection }
+  | { readonly kind: "repository"; readonly repo: string }
+  /** A file of a repository's checkout, or — with no repository — of the change's own folder. */
+  | { readonly kind: "file"; readonly repo: string | undefined; readonly file: string }
+  | { readonly kind: "shelf"; readonly id: string };
+
+/** Whether a file of the change folder is the store's own record — `change.json` and the other
+ * JSON at its top — which the server refuses to write, so the editor does not offer to. */
+export const isStoreRecord = (file: string): boolean =>
+  !file.includes("/") && file.toLowerCase().endsWith(".json");
+
+/** The letter a file's row and its place in the tree carry: what happened to it in the working
+ * tree, else in the index. */
+export const letterOf = (file: LocalStatus["files"][number]): string =>
+  file.untracked ? "?" : file.worktree !== "." ? file.worktree : file.index;
+
+/** How many diffs a repository's heading asks for at once: the page shares its few connections
+ * to the server with the event stream and the terminals. */
+const REPOSITORY_DIFF_BATCH = 4;
+
+/** Every item's answer, in order, asking for at most `size` at a time. */
+export const inBatches = async <A, B>(
+  items: readonly A[],
+  size: number,
+  work: (item: A) => Promise<B>,
+): Promise<B[]> => {
+  const answers: B[] = [];
+  for (let start = 0; start < items.length; start += size) {
+    answers.push(...(await Promise.all(items.slice(start, start + size).map(work))));
+  }
+  return answers;
+};
 
 /** The transport: the page's classified `ClientError`, with this extension's own DTOs. */
 const commitResultsSchema = Schema.mutable(Schema.Array(CommitResultSchema));
@@ -39,7 +79,9 @@ export const summarise = (status?: LocalStatus): { text: string; state: string }
 /**
  * Uncommitted work across the change: every repository in one list on the left, the diff of the
  * selected file on the right — an IDE's local-changes window, for a unit of work that spans
- * repositories rather than for one checkout.
+ * repositories rather than for one checkout. It is the change's file browser too: a repository's
+ * heading shows everything uncommitted in it at once, and its Files tree opens any file of the
+ * checkout — an image as the image, a text file in the source editor.
  *
  * A repository with nothing uncommitted still gets its heading, because "nothing here" is an
  * answer: a change where one repository is clean and another is not is the normal case, and the
@@ -50,24 +92,32 @@ export const summarise = (status?: LocalStatus): { text: string; state: string }
  */
 export function LocalPane({ change, workspace }: { change: Change; workspace?: string }): JSX.Element {
   const wire = useChangeWireClient();
+  // The tab stays mounted when the page moves to another change, so what is shown and what is
+  // remembered are keyed by which change, on which server, this is.
+  const source = useSource();
+  const thisChange = changeKey(source, change.id);
   const changeId = change.id;
   const repos = repoPathsOf(change);
   // What people write anyway, so it is there to edit rather than to type.
   const suggestion = change.title ? `${changeId} ${change.title}` : changeId;
 
   const [statuses, setStatuses] = useState<Record<string, LocalStatus>>({});
-  const [selected, setSelected] = useState<Selection | null>(null);
+  const [focus, setFocus] = useState<Focus | null>(null);
+  const selected = focus?.kind === "diff" ? focus.selection : null;
+  const viewing = focus?.kind === "shelf" ? focus.id : null;
   const [diff, setDiff] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
   const [pushing, setPushing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  // Each poll's count: the change folder's tree reads its open folders again on it, since no git
+  // status says when a file there came or went.
+  const [polls, setPolls] = useState(0);
   // The work put aside, and what is being done with it: which repository the shelve dialog is
   // for, which shelf the diff pane shows, and which one is one click from being deleted.
   const [shelves, setShelves] = useState<readonly ShelfDto[]>([]);
   const [shelving, setShelving] = useState<string | null>(null);
-  const [viewing, setViewing] = useState<string | null>(null);
   const [patch, setPatch] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [busyShelf, setBusyShelf] = useState<string | null>(null);
@@ -76,8 +126,9 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
 
   useEffect(() => {
     let alive = true;
-    const load = (): Promise<(false | void)[]> =>
-      Promise.all([
+    const load = (): Promise<(false | void)[]> => {
+      setPolls((n) => n + 1);
+      return Promise.all([
         wire
           .request("GET", url(`/ext/review/changes/${changeId}/shelves`, workspace), ShelfListSchema)
           .then((next) => alive && setShelves(next))
@@ -93,6 +144,7 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
             .catch((e: Error) => alive && setError(e.message)),
         ),
       ]);
+    };
     void load();
     // You edit in the terminal or an IDE while this is open; the list has to keep up, and `git
     // status` costs about five milliseconds.
@@ -101,12 +153,21 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
       alive = false;
       clearInterval(timer);
     };
-  }, [changeId, repos.join("|"), reload, workspace]);
+  }, [changeId, repos.join("|"), reload, workspace, wire]);
+
+  // Another change: nothing of the last one's stays on show.
+  useEffect(() => {
+    setFocus(null);
+    setStatuses({});
+  }, [thisChange]);
 
   // The diff follows the selection, and is re-read whenever the file changes underneath: the
   // point of the pane is watching your own edits appear.
-  const files = selected ? (statuses[selected.repo]?.files ?? []) : [];
-  const fingerprint = files.map((f) => `${f.path}${f.index}${f.worktree}`).join("|");
+  const fingerprintOf = (repo: string): string =>
+    (statuses[repo]?.files ?? []).map((f) => `${f.path}${f.index}${f.worktree}`).join("|");
+  const focusedRepo =
+    focus?.kind === "diff" ? focus.selection.repo : focus?.kind === "repository" ? focus.repo : null;
+  const fingerprint = focusedRepo ? fingerprintOf(focusedRepo) : "";
   useEffect(() => {
     if (!selected) return setDiff(null);
     const query =
@@ -125,6 +186,46 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
     fingerprint,
     workspace,
   ]);
+
+  // A repository's heading shows all of it: every uncommitted file's diff, staged first, in the
+  // order the list has them — the same diffs a click on each row would show, one after another.
+  const [repoDiff, setRepoDiff] = useState<string | null>(null);
+  const wholeRepo = focus?.kind === "repository" ? focus.repo : null;
+  const wholeRepoRead = wholeRepo !== null && statuses[wholeRepo] !== undefined;
+  useEffect(() => {
+    setRepoDiff(null);
+    const status = wholeRepo === null ? undefined : statuses[wholeRepo];
+    if (wholeRepo === null || !status) return;
+    let alive = true;
+    const parts = [
+      ...status.files.filter((f) => f.staged).map((f) => ({ file: f, staged: true })),
+      ...status.files.filter((f) => f.unstaged || f.untracked).map((f) => ({ file: f, staged: false })),
+    ];
+    const diffOf = ({ file, staged }: (typeof parts)[number]): Promise<string> =>
+      wire
+        .request(
+          "GET",
+          url(
+            `/ext/review/changes/${changeId}/local/diff?path=${encodeURIComponent(wholeRepo)}` +
+              `&file=${encodeURIComponent(file.path)}&staged=${staged ? 1 : 0}&untracked=${file.untracked ? 1 : 0}`,
+            workspace,
+          ),
+          TextSchema,
+        )
+        .then((r) => r.text ?? "")
+        // A file that went between the status and its diff is simply not in this picture; any
+        // other failure is said.
+        .catch((e: unknown) => {
+          if (e instanceof ClientError && e.status === 404) return "";
+          throw e;
+        });
+    inBatches(parts, REPOSITORY_DIFF_BATCH, diffOf)
+      .then((texts) => alive && setRepoDiff(texts.filter((text) => text.trim()).join("\n")))
+      .catch((e: Error) => alive && setError(e.message));
+    return () => {
+      alive = false;
+    };
+  }, [changeId, wholeRepo, wholeRepoRead, fingerprint, workspace, wire]);
 
   // The shelf the diff pane shows: its patch, read when it is picked.
   useEffect(() => {
@@ -157,7 +258,7 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
         const said = applied(shelf, outcome);
         if (said.error) setError(said.text);
         else setNotice(said.text);
-        if (outcome._tag === "Applied" && viewing === shelf.id) setViewing(null);
+        if (outcome._tag === "Applied" && viewing === shelf.id) setFocus(null);
         setReload((n) => n + 1);
       })
       .catch((e: Error) => setError(e.message))
@@ -174,7 +275,7 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
         Schema.Struct({}),
       )
       .then(() => {
-        if (viewing === shelf.id) setViewing(null);
+        if (viewing === shelf.id) setFocus(null);
         setDeleting(null);
         setReload((n) => n + 1);
       })
@@ -248,7 +349,8 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
           suggestion={suggestion}
           onClose={() => setCommitting(false)}
           onCommitted={() => {
-            setSelected(null); // the file it was showing may be gone now
+            // The file it was showing may be gone now.
+            setFocus((now) => (now?.kind === "diff" ? null : now));
             setReload((n) => n + 1);
           }}
         />
@@ -258,7 +360,8 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
           repository={shelving}
           onClose={() => setShelving(null)}
           onShelved={(result) => {
-            setSelected(null); // the file it was showing is shelved now
+            // The file it was showing is shelved now.
+            setFocus((now) => (now?.kind === "diff" ? null : now));
             if (result._tag === "Shelved") {
               const count = result.shelf.files.length;
               setNotice(
@@ -268,6 +371,23 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
             setReload((n) => n + 1);
           }}
         />
+        {/* The change's own folder — its plan, its workflow, its record — above its repositories:
+            the checkouts inside it are browsed under their repositories, through git. */}
+        <div className="group change-folder">
+          <div className="heading">
+            <h4>Change folder</h4>
+          </div>
+          <FileTree
+            key={thisChange}
+            changeId={changeId}
+            workspace={workspace}
+            repo={undefined}
+            changed={new Map()}
+            generation={String(polls)}
+            selected={focus?.kind === "file" && focus.repo === undefined ? focus.file : null}
+            onOpen={(file) => setFocus({ kind: "file", repo: undefined, file })}
+          />
+        </div>
         {repos.map((repo) => {
           const status = statuses[repo];
           const { text, state } = summarise(status);
@@ -282,7 +402,18 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
           return (
             <div key={repo} className="group">
               <div className="heading">
-                <h4>{repo.split("/").pop()}</h4>
+                <h4>
+                  <button
+                    type="button"
+                    className={
+                      focus?.kind === "repository" && focus.repo === repo ? "repo-name selected" : "repo-name"
+                    }
+                    title="everything uncommitted in this repository"
+                    onClick={() => setFocus({ kind: "repository", repo })}
+                  >
+                    {repo.split("/").pop()}
+                  </button>
+                </h4>
                 {!finished && (status?.files.length ?? 0) > 0 && (
                   <button
                     type="button"
@@ -306,12 +437,24 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
                   selected={
                     selected?.repo === repo && selected.file === file.path && selected.staged === staged
                   }
-                  onSelect={() => {
-                    setViewing(null);
-                    setSelected({ repo, file: file.path, staged, untracked: file.untracked });
-                  }}
+                  onSelect={() =>
+                    setFocus({
+                      kind: "diff",
+                      selection: { repo, file: file.path, staged, untracked: file.untracked },
+                    })
+                  }
                 />
               ))}
+              <FileTree
+                key={`${thisChange}\n${repo}`}
+                changeId={changeId}
+                workspace={workspace}
+                repo={repo}
+                changed={new Map((status?.files ?? []).map((f) => [f.path, letterOf(f)]))}
+                generation={fingerprintOf(repo)}
+                selected={focus?.kind === "file" && focus.repo === repo ? focus.file : null}
+                onOpen={(file) => setFocus({ kind: "file", repo, file })}
+              />
             </div>
           );
         })}
@@ -324,10 +467,7 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
                   type="button"
                   className="shelf-name"
                   title={shelf.files.map((file) => file.path).join("\n")}
-                  onClick={() => {
-                    setSelected(null);
-                    setViewing(shelf.id);
-                  }}
+                  onClick={() => setFocus({ kind: "shelf", id: shelf.id })}
                 >
                   {shelf.name}
                 </button>
@@ -373,8 +513,29 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
           </div>
         )}
       </div>
-      <div className="diff-pane">
-        {viewing ? (
+      <div className={focus?.kind === "file" ? "diff-pane showing-file" : "diff-pane"}>
+        {focus?.kind === "file" ? (
+          <FileViewer
+            key={`${thisChange}\n${focus.repo ?? ""}\n${focus.file}`}
+            changeId={changeId}
+            workspace={workspace}
+            repo={focus.repo}
+            file={focus.file}
+            readOnly={finished || (focus.repo === undefined && isStoreRecord(focus.file))}
+          />
+        ) : focus?.kind === "repository" ? (
+          repoDiff === null ? (
+            <p className="hint">loading…</p>
+          ) : statuses[focus.repo]?.error ? (
+            <div className="error-banner">{statuses[focus.repo]?.error}</div>
+          ) : (statuses[focus.repo]?.files.length ?? 0) === 0 ? (
+            <p className="hint">nothing uncommitted in {focus.repo.split("/").pop()}</p>
+          ) : repoDiff.trim() === "" ? (
+            <p className="hint">no textual difference — binary files, or mode changes</p>
+          ) : (
+            <Diff text={repoDiff} />
+          )
+        ) : viewing ? (
           patch === null ? (
             <p className="hint">loading…</p>
           ) : (
@@ -387,7 +548,10 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
             <Diff text={diff} />
           )
         ) : (
-          <p className="hint">select a file to see what changed in it</p>
+          <p className="hint">
+            select a file to see what changed in it, a repository for all of it, or open its Files to browse
+            the checkout
+          </p>
         )}
       </div>
     </div>

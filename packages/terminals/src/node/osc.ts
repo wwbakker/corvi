@@ -14,8 +14,12 @@
  * own name for itself, and the display is entitled to the same bytes it would get from any
  * terminal; the scanner only reads along.
  */
+import { isWaitingReason, type WaitingReason } from "../protocol.ts";
+
 export type OscStatus = {
   readonly status: "working" | "waiting" | "clear";
+  /** Why it waits; kept only with `waiting`. */
+  readonly reason?: WaitingReason;
   readonly name?: string;
   readonly message?: string;
   readonly sessionName?: string;
@@ -58,8 +62,10 @@ export const sanitizeStatus = (raw: unknown): OscStatus | undefined => {
   const name = text(value.name, NAME_CAP);
   const message = text(value.message, MESSAGE_CAP);
   const sessionName = text(value.sessionName, NAME_CAP);
+  const reason = value.status === "waiting" && isWaitingReason(value.reason) ? value.reason : undefined;
   return {
     status: value.status,
+    ...(reason ? { reason } : {}),
     ...(name ? { name } : {}),
     ...(message ? { message } : {}),
     ...(sessionName ? { sessionName } : {}),
