@@ -109,7 +109,10 @@ test("an agent follows the attached workflow through the CLI; the user finishes 
 
   const step = await cli("workflow", "step");
   expect(step.out).toContain(`Read the change's plan (${join(tmp, "changes", CHANGE_ID, "PLAN.md")})`);
-  expect((await cli("workflow", "done")).out).toContain('Current step: "Implement"');
+  const planned = await cli("workflow", "done");
+  // It says first that it worked, then shows the step it is at now.
+  expect(planned.out).toStartWith('Finished "Plan" (plan) → now at "Implement" (implement).');
+  expect(planned.out).toContain('Current step: "Implement"');
   expect(await phase()).toBe("Implementation");
   expect((await cli("workflow", "done")).out).toContain('Current step: "Agent review"');
   expect(await phase()).toBe("Verification");
@@ -121,11 +124,25 @@ test("an agent follows the attached workflow through the CLI; the user finishes 
   const vague = await cli("workflow", "done");
   expect(vague.code).not.toBe(0);
   expect(vague.err).toContain("needs an outcome: changes-requested, approved");
-  const looped = await cli("workflow", "done", "changes-requested", "--note", "add a test for the halt");
+  // The outcome as a flag, as the MCP tool names it, as well as positionally.
+  const looped = await cli(
+    "workflow",
+    "done",
+    "--outcome",
+    "changes-requested",
+    "--note",
+    "add a test for the halt",
+  );
+  expect(looped.out).toStartWith(
+    'Finished "Agent review" (review) via changes-requested → now at "Implement"',
+  );
   expect(looped.out).toContain('Arrived from "Agent review" via changes-requested: add a test for the halt');
   expect(await phase()).toBe("Implementation");
   await cli("workflow", "done");
   const halted = await cli("workflow", "done", "approved");
+  expect(halted.out).toStartWith(
+    'Finished "Agent review" (review) via approved → halted before "Human review"',
+  );
   expect(halted.out).toContain("HALTED");
   expect((await cli("workflow", "show")).out).toContain('Halted before "Human review"');
   // The sidebar's badge sees the same thing.

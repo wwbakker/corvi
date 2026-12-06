@@ -59,7 +59,6 @@ const toCallToolResult = (result: Awaited<ReturnType<typeof callTool>>): McpSche
   new McpSchema.CallToolResult({
     isError: result.isError,
     content: [{ type: "text", text: result.text }],
-    ...(result.structured === undefined ? {} : { structuredContent: result.structured }),
   });
 
 /** Register one tool: its handler runs the call, aborting it when the client cancels, and sends

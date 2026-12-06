@@ -5,11 +5,19 @@
  */
 import { expect, test } from "bun:test";
 
-import { CLI_SURFACE } from "../src/command.ts";
+import { parseArgs } from "../src/args.ts";
+import {
+  CLI_SURFACE,
+  commandFor,
+  flagNames,
+  GLOBAL_SWITCHES,
+  GLOBAL_VALUE_FLAGS,
+  TEXT_FLAG,
+} from "../src/command.ts";
 import { EXIT } from "../src/errors.ts";
 import { MCP_SURFACE } from "../src/mcp/tools.ts";
 import { COMMANDS } from "../src/help.ts";
-import { OPERATIONS, operationNamed, prepare } from "../src/operations/index.ts";
+import { OPERATIONS, operationNamed, parameterSpecs, prepare } from "../src/operations/index.ts";
 
 test("operation names and CLI paths are unique", () => {
   const names = OPERATIONS.map((op) => op.name);
@@ -79,4 +87,33 @@ test("each surface spells messages and next steps its own way", () => {
   );
   expect(CLI_SURFACE.enabled("force")).toBe("--force");
   expect(MCP_SURFACE.enabled("force")).toBe("force: true");
+});
+
+test("a positional parameter may be given as its flag, as the MCP tools name it", () => {
+  const byFlag = commandFor(
+    parseArgs(["workflow", "done", "--outcome", "changes-requested", "--note", "fix it"]),
+  );
+  expect(byFlag.operation.name).toBe("workflow.done");
+  expect(byFlag.raw).toEqual({ outcome: "changes-requested", note: "fix it" });
+  const positional = commandFor(parseArgs(["workflow", "done", "approved"]));
+  expect(positional.raw).toEqual({ outcome: "approved" });
+  // The flag sets it, so a word left over is not taken for it.
+  expect(() => commandFor(parseArgs(["workflow", "done", "--outcome", "approved", "extra"]))).toThrow(
+    "takes no more arguments: extra",
+  );
+});
+
+test("flags read one way: a value or a switch, never a global's name, never the text flag's", () => {
+  const { values, switches } = flagNames();
+  expect([...values].filter((flag) => switches.has(flag))).toEqual([]);
+  const globals = new Set([...GLOBAL_VALUE_FLAGS, ...GLOBAL_SWITCHES]);
+  for (const op of OPERATIONS) {
+    const keys = parameterSpecs(op).map((spec) => spec.key);
+    expect({ op: op.name, clashes: keys.filter((key) => globals.has(key)) }).toEqual({
+      op: op.name,
+      clashes: [],
+    });
+    if (op.cli?.text !== undefined)
+      expect({ op: op.name, from: keys.includes(TEXT_FLAG) }).toEqual({ op: op.name, from: false });
+  }
 });

@@ -31,7 +31,7 @@ type Message = {
 type ToolAnswer = {
   readonly isError?: boolean;
   readonly content: readonly { readonly text: string }[];
-  readonly structuredContent?: { readonly value: unknown };
+  readonly structuredContent?: unknown;
 };
 
 type Harness = {
@@ -259,7 +259,8 @@ test("a call round-trips through the server, and a restarted server is found aga
     const shown = await client.call("change", { operation: "show" });
     expect(shown.isError).toBe(false);
     expect(shown.content[0]!.text).toContain(`id:      ${CHANGE_ID}`);
-    expect((shown.structuredContent?.value as { id: string }).id).toBe(CHANGE_ID);
+    // Text only: a harness sent structured content shows the model that instead of the text.
+    expect(shown.structuredContent).toBeUndefined();
 
     // The server goes away and comes back on another port: the next call finds it.
     await stopTestServer(server, tmp);
@@ -280,7 +281,7 @@ test("a call can name another change, and messages use the tools' own names", as
     await client.initialize();
     const shown = await client.call("change", { operation: "show", change: CHANGE_ID });
     expect(shown.isError).toBe(false);
-    expect((shown.structuredContent?.value as { id: string }).id).toBe(CHANGE_ID);
+    expect(shown.content[0]!.text).toContain(`id:      ${CHANGE_ID}`);
     const listed = await client.call("subagent", { operation: "list", change: CHANGE_ID });
     expect(listed.content[0]!.text).toContain(SUBAGENT_ID);
 
@@ -386,9 +387,6 @@ test("an await with waitSeconds 0 answers at once with how each subagent stands"
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(answer.isError).toBe(false);
     expect(answer.content[0]?.text).toBe("timeout\nparked-1: idle on turn 1 (sent 2026-01-01T00:00:00.000Z)");
-    const value = answer.structuredContent?.value as { status: string; subagents: readonly { id: string }[] };
-    expect(value.status).toBe("timeout");
-    expect(value.subagents.map((one) => one.id)).toEqual(["parked-1"]);
     // Past the longest wait is refused, not cut.
     const tooLong = await client.call("subagent", {
       operation: "await",
@@ -399,5 +397,30 @@ test("an await with waitSeconds 0 answers at once with how each subagent stands"
   } finally {
     await disconnect(client);
     await live.kill();
+  }
+});
+
+test("workflow step answers the current step as text, its placeholders filled", async () => {
+  await ensureServer();
+  const client = connect(paneEnv());
+  try {
+    await client.initialize();
+    const attached = await client.call("workflow", { operation: "attach", template: "feature" });
+    expect(attached.isError).toBe(false);
+    const step = await client.call("workflow", { operation: "step" });
+    expect(step.isError).toBe(false);
+    expect(step.structuredContent).toBeUndefined();
+    const text = step.content[0]!.text;
+    expect(text).toStartWith('Current step: "Plan" (plan, agent step)');
+    expect(text).toContain(`Read the change's plan (${join(tmp, "changes", CHANGE_ID, "PLAN.md")})`);
+    expect(text).not.toContain("{plan}");
+    // Only the current step, not the whole workflow.
+    expect(text).not.toContain("implement:");
+
+    const finished = await client.call("workflow", { operation: "done" });
+    expect(finished.content[0]!.text).toStartWith('Finished "Plan" (plan) → now at "Implement" (implement).');
+  } finally {
+    await client.call("workflow", { operation: "detach", force: true });
+    await disconnect(client);
   }
 });
