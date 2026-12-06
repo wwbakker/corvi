@@ -156,17 +156,28 @@ export type HarnessProfileLaunch = {
   readonly launch: EnvironmentLaunch;
 };
 
-/** The harness a workspace's orchestrator runs: the workspace's default user harness profile,
- * from the global and workspace scopes. No change is involved, so there is no change selector
- * and no repository scope. `stateId` names where its generated environment is kept. */
-export const workspaceHarnessProfileLaunch = (
+/** The harness profile key a workspace's orchestrator runs: the `orchestratorHarnessProfile`
+ * setting, else the workspace's default user harness profile, else the built-in default. */
+export const orchestratorHarnessProfileKey = (workspace: Workspace): string => {
+  const settings = settingsOf(workspace);
+  return (
+    (settings.orchestratorHarnessProfile || undefined) ??
+    settings.harnessProfileDefaults?.user ??
+    DEFAULT_HARNESS_PROFILE_KEY
+  );
+};
+
+/** The harness a workspace's orchestrator runs (`orchestratorHarnessProfileKey`), from the global
+ * and workspace scopes. No change is involved, so there is no change selector and no repository
+ * scope. `stateId` names where its generated environment is kept. */
+export const orchestratorHarnessProfileLaunch = (
   workspace: Workspace,
   stateId: string,
 ): Effect.Effect<HarnessProfileLaunch, BadRequestError> =>
   Effect.gen(function* () {
     const roots = workspaceFileRoots(workspace, "harnesses");
     const discovery = yield* discoverHarnessProfiles(roots);
-    const key = settingsOf(workspace).harnessProfileDefaults?.user ?? DEFAULT_HARNESS_PROFILE_KEY;
+    const key = orchestratorHarnessProfileKey(workspace);
     const resolved = resolveHarnessProfileByKey(discovery, key);
     if (Result.isFailure(resolved)) {
       return yield* badHarness(`harness profile "${key}": ${describeHarnessProfileError(resolved.failure)}`);

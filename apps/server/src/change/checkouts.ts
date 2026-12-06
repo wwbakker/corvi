@@ -9,11 +9,12 @@ import { Effect } from "effect";
 import type { Change, CheckoutSpec } from "@corvi/changes/record";
 import { effectiveBranchOf, specFor, targetOf } from "@corvi/changes/record";
 import { freshnessTargetOf } from "@corvi/changes/rules";
-import type { CliError } from "@corvi/contracts/errors";
+import type { BadRequestError, CliError } from "@corvi/contracts/errors";
 import { parseStatus, parseWorktrees, type ExistingBranch } from "@corvi/repositories";
 import { shOrThrow } from "../capabilities/shell.ts";
 import { fs, messageOf, shSoft } from "../capabilities/effect/support.ts";
 import { changeDir } from "./server/store.ts";
+import { preserveCheckoutExtensionLinks } from "./server/extensions.ts";
 import { existingBranch, removalSafety } from "./repositories-layer.ts";
 
 /** One worktree, as dashboard and checkout readers inspect it. */
@@ -401,13 +402,21 @@ export const repoStates = (
   );
 
 /** Drop a checkout: unlink an in-place repository, or remove a linked worktree and delete its
- * Corvi-created branch when its content is provably in the default branch. */
-export const removeWorktree = (change: Change, repo: string): Effect.Effect<void, CliError> =>
+ * Corvi-created branch when its content is provably in the default branch. A global agent
+ * extension linked into the worktree is repointed first (`preserveCheckoutExtensionLinks`). */
+export const removeWorktree = (
+  change: Change,
+  repo: string,
+): Effect.Effect<void, CliError | BadRequestError> =>
   Effect.gen(function* () {
     const spec = specFor(change, repo);
     if (spec?.location === "original") return yield* unlinkRepo(change, repo);
     const path = yield* checkoutFor(change, repo);
     if (!path) return yield* unlinkRepo(change, repo);
+    // The notes have no result to ride on here: a repoint is said in the log, as is a link a
+    // development instance leaves to dangle.
+    const notes = yield* preserveCheckoutExtensionLinks(path);
+    for (const note of notes) yield* Effect.sync(() => console.warn(`${basename(path)}: ${note}`));
     yield* shOrThrow(["git", "worktree", "remove", "--force", path], repo);
     if (spec?.branch.kind !== "change") return;
     const base = yield* defaultBranch(repo);

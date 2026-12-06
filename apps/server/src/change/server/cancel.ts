@@ -25,6 +25,7 @@ import type { ForceReason } from "../provisioning.ts";
 import { lifecycleLayer } from "../lifecycle-layer.ts";
 import { changePairs, readChange, type ChangeRoots } from "./store.ts";
 import { removeEnvironmentState } from "../../harnesses/server/cleanup.ts";
+import { preserveChangeExtensionLinks } from "./extensions.ts";
 
 /** Names of the repositories whose work would be lost, when that needs asking about first, and
  * what that work is. */
@@ -113,6 +114,10 @@ export const cancelChange = (
     if (readiness._tag === "Blocked") return yield* refusal(links, readiness.reasons);
     if (readiness._tag === "AcknowledgementRequired" && !force) return needsForce(links, readiness.reasons);
 
+    // Before anything is removed: a global agent extension linked into this change's worktree
+    // would dangle once it goes.
+    const extensionNotes = yield* preserveChangeExtensionLinks(change);
+
     // The change directory's browse links: an idea's symlinks are Corvi's own, so they go before
     // the checkout removal, which then finds nothing at that path rather than failing on a
     // directory Git does not know as a worktree. A real worktree is untouched by this.
@@ -130,7 +135,11 @@ export const cancelChange = (
       if (!updated)
         return yield* new InternalError({ message: "the cancelled change could not be read back" });
       yield* removeEnvironmentState(change.id);
-      return { _tag: "Done", change: updated, loose: [...outcome.loose] } satisfies Cancelled;
+      return {
+        _tag: "Done",
+        change: updated,
+        loose: [...outcome.loose, ...extensionNotes],
+      } satisfies Cancelled;
     }
     if (outcome._tag === "NeedsAcknowledgement") return needsForce(links, outcome.reasons);
     return yield* refusal(links, outcome.reasons);

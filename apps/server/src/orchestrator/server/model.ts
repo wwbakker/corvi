@@ -54,18 +54,36 @@ export type ChangeObservation = {
   readonly agentReported: boolean;
   /** When the orchestrator started its agent, while this server remembers it. */
   readonly startedAt?: number;
+  /** When one of its agents was last seen working, while this server remembers it: the start of
+   * the cooldown once none is. */
+  readonly lastWorkingAt?: number;
+};
+
+/** Where one started change stands: its state, and while it cools down, when that ends. */
+export type ChangeStanding = {
+  readonly state: OrchestratedState;
+  /** When the slot frees, for a change that holds it only through the cooldown. */
+  readonly coolingUntil?: number;
 };
 
 /** The state of one started change. A change that is gone or closed is done; an open one is
  * working while an agent says so, or while it was started too recently for one to have spoken.
- * The grace ends with the first report: an agent that asks a question ten seconds in is waiting,
- * and its slot is free. */
-export const stateOf = (observation: ChangeObservation, now: number): OrchestratedState => {
-  if (!observation.open) return "done";
-  if (observation.agentWorking) return "working";
-  if (observation.agentReported) return "waiting";
+ * The grace ends with the first report: an agent that asks a question ten seconds in is waiting.
+ * A change whose agents were working and stopped keeps its slot for `cooldownMs` more, so an
+ * answer typed straight away finds the slot still its own rather than taken by a new start. */
+export const standingOf = (
+  observation: ChangeObservation,
+  now: number,
+  cooldownMs: number,
+): ChangeStanding => {
+  if (!observation.open) return { state: "done" };
+  if (observation.agentWorking) return { state: "working" };
+  const coolingUntil =
+    observation.lastWorkingAt === undefined ? undefined : observation.lastWorkingAt + cooldownMs;
+  if (coolingUntil !== undefined && now < coolingUntil) return { state: "working", coolingUntil };
+  if (observation.agentReported) return { state: "waiting" };
   const inGrace = observation.startedAt !== undefined && now - observation.startedAt < START_GRACE_MS;
-  return inGrace ? "working" : "waiting";
+  return { state: inGrace ? "working" : "waiting" };
 };
 
 /** FNV-1a over the text's UTF-16 units, from `seed`, as eight hex digits. */
@@ -84,17 +102,25 @@ const fnv1a = (text: string, seed: number): string => {
 const revisionOf = (status: Omit<OrchestratorStatusDto, "revision">): string => {
   const text = JSON.stringify([
     status.maxActive,
+    status.maxOpen ?? null,
+    status.cooldownSeconds,
     status.queue.map((entry) => [entry.id, entry.updatedAt]),
+    // Not `coolingUntil`: a change entering or leaving its cooldown still holds its slot, so a
+    // parked wait has nothing to act on until its state flips to waiting.
     status.changes.map((change) => [change.changeId, change.state]),
   ]);
   return `${fnv1a(text, 0x811c9dc5)}${fnv1a(text, 0x9747b28c)}`;
 };
 
 /** The orchestrator's status from what was read. Changes that are done are counted out and left
- * out: they hold no slot and there is nothing left to watch. */
+ * out: they hold no slot and there is nothing left to watch. A start needs a slot under both
+ * caps: fewer than `maxActive` working, and — when it is set — fewer than `maxOpen` open. */
 export const statusFrom = (input: {
   readonly workspace: string;
   readonly maxActive: number;
+  /** The cap on open changes, working or waiting; absent means none. */
+  readonly maxOpen?: number;
+  readonly cooldownSeconds: number;
   readonly entries: readonly FeedbackEntryDto[];
   /** One observation per started entry's change. A change with none is gone. */
   readonly observations: ReadonlyMap<string, ChangeObservation>;
@@ -104,16 +130,28 @@ export const statusFrom = (input: {
   for (const entry of startedEntriesOf(input.entries)) {
     const observation = input.observations.get(entry.convertedTo);
     if (observation === undefined) continue;
-    const state = stateOf(observation, input.now);
+    const { state, coolingUntil } = standingOf(observation, input.now, input.cooldownSeconds * 1000);
     if (state === "done") continue;
-    changes.push({ changeId: entry.convertedTo, entryId: entry.id, title: observation.title, state });
+    changes.push({
+      changeId: entry.convertedTo,
+      entryId: entry.id,
+      title: observation.title,
+      state,
+      ...(coolingUntil === undefined ? {} : { coolingUntil: new Date(coolingUntil).toISOString() }),
+    });
   }
   const active = changes.filter((change) => change.state === "working").length;
+  const open = changes.length;
+  const freeUnderActive = input.maxActive - active;
+  const freeUnderOpen = input.maxOpen === undefined ? freeUnderActive : input.maxOpen - open;
   const status = {
     workspace: input.workspace,
     maxActive: input.maxActive,
     active,
-    freeSlots: Math.max(0, input.maxActive - active),
+    ...(input.maxOpen === undefined ? {} : { maxOpen: input.maxOpen }),
+    open,
+    cooldownSeconds: input.cooldownSeconds,
+    freeSlots: Math.max(0, Math.min(freeUnderActive, freeUnderOpen)),
     queue: queueOf(input.entries),
     changes,
   };
@@ -137,7 +175,12 @@ export const startRefusal = (
     return `feedback ${entry.id} names no repository: a change made from it would have nothing to work in`;
   }
   if (status.freeSlots === 0) {
-    return `no free slot: ${status.active} of ${status.maxActive} changes are working`;
+    if (status.active >= status.maxActive) {
+      const cooling = status.changes.filter((change) => change.coolingUntil !== undefined).length;
+      const coolingNote = cooling === 0 ? "" : ` (${cooling} of them cooling down after their agent stopped)`;
+      return `no free slot: ${status.active} of ${status.maxActive} changes are working${coolingNote}`;
+    }
+    return `no free slot: ${status.open} of ${status.maxOpen ?? status.open} started changes are still open — one has to be completed or cancelled first`;
   }
   return undefined;
 };

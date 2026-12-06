@@ -4,7 +4,10 @@ import { chmod, copyFile, mkdir } from "node:fs/promises";
 import { dirname, join, isAbsolute } from "node:path";
 import { Effect, Schema } from "effect";
 import { decodePreserving } from "@corvi/contracts/body";
-import { DEFAULT_ORCHESTRATOR_MAX_ACTIVE } from "@corvi/contracts/config";
+import {
+  DEFAULT_ORCHESTRATOR_COOLDOWN_SECONDS,
+  DEFAULT_ORCHESTRATOR_MAX_ACTIVE,
+} from "@corvi/contracts/config";
 import { writeAtomic } from "../../capabilities/files.ts";
 import { fs } from "../../capabilities/effect/support.ts";
 import {
@@ -191,11 +194,14 @@ const withResolvedPaths = (workspace: Workspace): Workspace => {
 export function readConfig(): Config {
   const file = readFileSync();
   const workspaces = workspacesFrom(file.workspaces).map(withResolvedPaths);
+  // The open cap is the one known field that may stay absent when resolved, so its raw value is
+  // kept out of the spread rather than overridden: a cleared (null) cap is no cap.
+  const { orchestratorMaxOpen: maxOpenInFile, ...fileFields } = file;
   return {
     // The file's unknown keys ride along into the resolved config: every boundary that decodes a
     // file keeps the keys it does not know about. Every known field below overrides its raw
     // counterpart.
-    ...file,
+    ...fileFields,
     changesRoot: resolvePath(
       resolveSetting({
         env: ENV_OVERRIDES.changesRoot,
@@ -227,8 +233,19 @@ export function readConfig(): Config {
     defaultWorkflow: resolveSetting({ global: file.defaultWorkflow, fallback: "" }),
     harnessProfileDefaults: file.harnessProfileDefaults ?? {},
     orchestratorMaxActive: resolveSetting({
-      global: file.orchestratorMaxActive,
+      global: file.orchestratorMaxActive ?? undefined,
       fallback: DEFAULT_ORCHESTRATOR_MAX_ACTIVE,
+    }),
+    // No cap on open changes unless one is set: the key stays absent rather than undefined.
+    ...(maxOpenInFile === undefined || maxOpenInFile === null ? {} : { orchestratorMaxOpen: maxOpenInFile }),
+    orchestratorCooldownSeconds: resolveSetting({
+      global: file.orchestratorCooldownSeconds ?? undefined,
+      fallback: DEFAULT_ORCHESTRATOR_COOLDOWN_SECONDS,
+    }),
+    // Empty is the scope's default user harness profile, as an absent value is.
+    orchestratorHarnessProfile: resolveSetting({
+      global: file.orchestratorHarnessProfile?.trim() || undefined,
+      fallback: "",
     }),
     workspaces: workspaces.length ? workspaces : [DEFAULT_WORKSPACE],
     // The extensions' own settings, passed through untouched: the core does not look inside.

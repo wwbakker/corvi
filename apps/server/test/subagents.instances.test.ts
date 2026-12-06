@@ -3,7 +3,7 @@
  * so most of these run without a host or a harness; one test opens a real host session to pin
  * discovery, presentation and close. */
 import { beforeAll, afterAll, expect, test } from "bun:test";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { join } from "node:path";
 import { Effect, Exit, Scope } from "effect";
@@ -51,7 +51,7 @@ import {
 import { AWAIT_INSTRUCTIONS } from "../src/subagents/server/prompt.ts";
 import { changeDir, writeChange } from "../src/change/server/index.ts";
 import type { Change } from "@corvi/changes/record";
-import { testTempDir, waitFor } from "./helpers.ts";
+import { testTempDir, waitFor, withRuntime } from "./helpers.ts";
 import { configPath } from "../src/workspace/server/index.ts";
 import { builtinSubagentProfilesDir } from "@corvi/agents/node";
 import { changeOwner } from "../src/terminals/server/owner.ts";
@@ -1180,6 +1180,75 @@ test("a turn whose pane has long been waiting without a reply is named overdue b
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
+    await run(closeSubagent(own, created.id));
+    await waitFor(
+      "the subagent's host session to die",
+      async () => !(await Effect.runPromise(liveSubagents(changeOwner(own.id)))).has(created.id),
+      15_000,
+    );
+  }
+}, 30_000);
+
+/** An agy subagent profile, and plugin folders whose agy link points into a removed worktree: what
+ * a machine looked like after `update-dependencies-2` was completed. */
+const brokenAgyExtension = async (): Promise<{
+  readonly dirs: { readonly opencode: string; readonly antigravity: string };
+  readonly gone: string;
+}> => {
+  const base = dirname(configPath());
+  await mkdir(join(base, "subagents"), { recursive: true });
+  await writeFile(
+    join(base, "subagents", "agy-reviewer.md"),
+    "---\nlabel: agy reviewer\nharness: antigravity\n---\nReview it.\n",
+  );
+  const dirs = { opencode: join(tmp, "opencode-plugins"), antigravity: join(tmp, "agy-plugins") };
+  await mkdir(dirs.opencode, { recursive: true });
+  await mkdir(dirs.antigravity, { recursive: true });
+  const gone = join(tmp, "removed-worktree", "agy-plugin");
+  await rm(join(dirs.antigravity, "corvi"), { force: true });
+  await symlink(gone, join(dirs.antigravity, "corvi"));
+  return { dirs, gone };
+};
+
+test("an agy subagent is refused while its plugin link dangles, and leaves nothing behind", async () => {
+  const own = await isolatedChange();
+  const { dirs, gone } = await brokenAgyExtension();
+  await withRuntime({ agentExtensions: { dirs, appRoot: tmp, repoint: false } }, async () => {
+    // The server's own launcher: the refusal comes before a message is claimed or a window opens.
+    const refused = run(createSubagent(own, { profile: "global:agy-reviewer", prompt: "Review it" }));
+    await expect(refused).rejects.toThrow("Antigravity plugin is not installed");
+    await expect(refused).rejects.toThrow(gone);
+    await expect(refused).rejects.toThrow("bun run extension:install:antigravity");
+    // The create was rolled back: no instance is left to look `working` for ever.
+    expect(await run(listSubagents(own))).toEqual([]);
+  });
+});
+
+test("a silent agy turn names its plugin's problem as the cause, in await and the view", async () => {
+  const own = await isolatedChange();
+  const { dirs } = await brokenAgyExtension();
+  const created = await run(
+    createSubagent(own, { profile: "global:agy-reviewer", prompt: "Review it" }, hostLauncher),
+  );
+  const saved = process.env.CORVI_REPLY_SILENT_MS;
+  try {
+    process.env.CORVI_REPLY_SILENT_MS = "50";
+    await run(nextForSubagent(own, created.id)); // claim #1; no reporter ever says anything
+    await Bun.sleep(100);
+    await withRuntime({ agentExtensions: { dirs, appRoot: tmp, repoint: false } }, async () => {
+      const awaited = await run(awaitReady(own, { ids: [created.id], mode: "any", waitMs: 0 }));
+      expect(awaited.status).toBe("timeout");
+      const [late] = awaited.overdue ?? [];
+      expect(late).toMatchObject({ id: created.id, turn: 1 });
+      expect(late !== undefined && "silentSince" in late ? late.cause : undefined).toContain(
+        "Antigravity plugin is not installed",
+      );
+      const [view] = (await run(listSubagents(own))).filter((one) => one.id === created.id);
+      expect(view?.replyOverdue).toMatchObject({ turn: 1 });
+    });
+  } finally {
+    if (saved === undefined) delete process.env.CORVI_REPLY_SILENT_MS;
+    else process.env.CORVI_REPLY_SILENT_MS = saved;
     await run(closeSubagent(own, created.id));
     await waitFor(
       "the subagent's host session to die",

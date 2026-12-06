@@ -230,6 +230,12 @@ plugin folder `integrations/antigravity/plugin`, and the `plugins` folder is mad
 pi picks a changed extension up with `/reload` or a new session; opencode takes a restart, and agy
 a new session.
 
+A link outlives the checkout it points into. The installed app keeps them working: its update
+repoints every installed link at the updated checkout (a dangling one included), and completing or
+cancelling a change first repoints a link that points into the change's worktree at the app's
+checkout — or refuses, when the app itself runs from that worktree. A development instance leaves
+the links alone and only says which will dangle.
+
 An extension's own errors — a failed `corvi` command, a report that could not be published — are
 Corvi's problem, not the agent's conversation, so they go to the app's log
 (`~/.local/state/corvi/log`, the same file the app pipes the server's output into, seeded into

@@ -38,7 +38,12 @@ import { shOrThrow } from "../capabilities/shell.ts";
 import { commandAvailable } from "../capabilities/os.ts";
 import { announce } from "../capabilities/bus.ts";
 import { layer as repositoriesLayer } from "@corvi/repositories/node";
-import { detectInstalledExtensions, type ExtensionDirs, type GlobalExtensionName } from "./extensions.ts";
+import {
+  detectInstalledExtensions,
+  installExtensionCommand,
+  type ExtensionDirs,
+  type GlobalExtensionName,
+} from "./extensions.ts";
 import { readJournal, writeJournal, type UpdateJournalError, type UpdateJournalRecord } from "./journal.ts";
 
 /** Where the running app's checkout is, whether this run is the installed app's own, and — where
@@ -122,11 +127,16 @@ export const comparePage = (remoteUrl: string | undefined, from: string, to: str
 
 type StepDef = { readonly id: string; readonly label: string };
 
-/** The update plan, in the order it runs, as the journal shows it. */
-const STEP_PLAN: readonly StepDef[] = [
+const EXTENSIONS_STEP: StepDef = { id: "extensions", label: "update agent extensions" };
+
+/** The update plan, in the order it runs, as the journal shows it. Every global agent extension
+ * Corvi linked — working or dangling — is repointed at the updated checkout last: a link left in
+ * a removed worktree is repaired, and every extension runs the code the app now runs. */
+const updateStepPlan = (includeExtensions: boolean): readonly StepDef[] => [
   { id: "pull", label: "pull the latest code" },
   { id: "install", label: "install dependencies" },
   { id: "reinstall", label: "rebuild and reinstall the app" },
+  ...(includeExtensions ? [EXTENSIONS_STEP] : []),
 ];
 
 /** The worktree-install plan: install dependencies, rebuild/reinstall the app, and optionally
@@ -136,7 +146,7 @@ const worktreeStepPlan = (includeExtensions: boolean): readonly StepDef[] =>
     ? [
         { id: "install", label: "install dependencies" },
         { id: "reinstall", label: "rebuild and reinstall the app" },
-        { id: "extensions", label: "update agent extensions" },
+        EXTENSIONS_STEP,
       ]
     : [
         { id: "install", label: "install dependencies" },
@@ -177,10 +187,14 @@ const runStep = (
   if (id === "pull")
     return Effect.flatMap(Repositories, (repositories) => repositories.pullFastForward(root));
   if (id === "install") return shOrThrow(["bun", "install"], root, STEP_LIMITS);
-  if (id === "extensions")
-    return Effect.forEach(extensions, (name) =>
-      shOrThrow(["bun", "scripts/extension.ts", `install:${name}`], root, STEP_LIMITS),
-    );
+  if (id === "extensions") {
+    const dirs = options.extensionDirs;
+    return dirs === undefined
+      ? Effect.void
+      : Effect.forEach(extensions, (name) =>
+          shOrThrow(installExtensionCommand(name, dirs), root, STEP_LIMITS),
+        );
+  }
   return shOrThrow(reinstallCommand(options.bundle), root, STEP_LIMITS);
 };
 
@@ -448,16 +462,17 @@ export const startUpdate = (
     if (!(yield* takeGuard())) return yield* new UpdateBusy({ reason: "an update is already running" });
     // An opening that fails has taken its last step: release at once, so a refusal costs the
     // next start nothing.
-    const opening = yield* openUpdate(options).pipe(
+    const opened = yield* openUpdate(options).pipe(
       Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : releaseGuard())),
     );
+    const { opening } = opened;
     if (opening._tag === "AlreadyUpToDate") {
       yield* releaseGuard();
       return opening;
     }
     // The run owns the guard from here to its own end, and says so in the journal as it goes.
     yield* Effect.forkDetach(
-      runSteps(options, AbsolutePath.make(options.root), STEP_PLAN, []).pipe(
+      runSteps(options, AbsolutePath.make(options.root), opened.plan, opened.extensions).pipe(
         Effect.catch((error) =>
           Effect.sync(() => console.error("the update stopped:", errorDetail(error, "the update failed"))),
         ),
@@ -566,9 +581,19 @@ const openWorktreeInstall = (
  * from the top. */
 const openUpdate = (
   options: AppUpdateOptions,
-): Effect.Effect<UpdateStart, UpdateRefused | UpdateJournalError, Repositories> =>
+): Effect.Effect<
+  {
+    readonly opening: UpdateStart;
+    readonly plan: readonly StepDef[];
+    readonly extensions: readonly GlobalExtensionName[];
+  },
+  UpdateRefused | UpdateJournalError,
+  Repositories
+> =>
   Effect.gen(function* () {
     const snapshot = yield* assess(options, true);
+    const extensions = yield* detectInstalledExtensions(options.extensionDirs);
+    const plan = updateStepPlan(extensions.length > 0);
     lastChecked = new Date().toISOString();
     const previous = yield* readJournal();
     const continuing =
@@ -580,8 +605,12 @@ const openUpdate = (
     if (!continuing) {
       if (snapshot.behind === 0)
         return {
-          _tag: "AlreadyUpToDate" as const,
-          status: statusFrom(snapshot, previous, lastChecked),
+          opening: {
+            _tag: "AlreadyUpToDate" as const,
+            status: statusFrom(snapshot, previous, lastChecked),
+          },
+          plan,
+          extensions,
         };
       if (snapshot.refusal !== undefined) return yield* new UpdateRefused({ reason: snapshot.refusal });
     }
@@ -592,12 +621,16 @@ const openUpdate = (
     );
     const progress: UpdateJournalRecord = {
       startedAt: new Date().toISOString(),
-      steps: STEP_PLAN.map((step) =>
+      steps: plan.map((step) =>
         kept.has(step.id) ? { ...step, state: "done" as const } : { ...step, state: "waiting" as const },
       ),
     };
     yield* writeJournal(progress);
-    return { _tag: "Started" as const, status: statusFrom(snapshot, progress, lastChecked) };
+    return {
+      opening: { _tag: "Started" as const, status: statusFrom(snapshot, progress, lastChecked) },
+      plan,
+      extensions,
+    };
   });
 
 /** The run itself: every step the opening plan has not recorded as done, in order, journaled as

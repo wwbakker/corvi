@@ -119,6 +119,11 @@ export function overriddenExtensionSettings(
   return found;
 }
 
+/** The open cap is optional all the way down: absent at every level is no limit, and stays a
+ * missing key rather than an `undefined` one. */
+const optionalMaxOpen = (value: number | null | undefined): { orchestratorMaxOpen?: number } =>
+  value === undefined || value === null ? {} : { orchestratorMaxOpen: value };
+
 /** The record-shaped settings resolve per key: a workspace entry beats the global entry for its
  * key and leaves the others inherited. */
 const merged = <T extends Record<string, unknown>>(global: T | undefined, workspace: T | undefined): T =>
@@ -186,9 +191,20 @@ export function settingsFor(
       ...(own?.harnessProfileDefaults ?? {}),
     },
     orchestratorMaxActive: resolveSetting({
-      workspace: own?.orchestratorMaxActive,
+      workspace: own?.orchestratorMaxActive ?? undefined,
       global: config.orchestratorMaxActive,
       fallback: config.orchestratorMaxActive,
+    }),
+    ...optionalMaxOpen(own?.orchestratorMaxOpen ?? config.orchestratorMaxOpen),
+    orchestratorCooldownSeconds: resolveSetting({
+      workspace: own?.orchestratorCooldownSeconds ?? undefined,
+      global: config.orchestratorCooldownSeconds,
+      fallback: config.orchestratorCooldownSeconds,
+    }),
+    orchestratorHarnessProfile: resolveSetting({
+      workspace: own?.orchestratorHarnessProfile?.trim() || undefined,
+      global: config.orchestratorHarnessProfile,
+      fallback: config.orchestratorHarnessProfile,
     }),
     worktreeCopy: at("worktreeCopy", {
       workspace: own?.worktreeCopy,
