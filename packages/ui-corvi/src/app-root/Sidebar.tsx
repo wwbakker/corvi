@@ -544,9 +544,10 @@ export function Sidebar({
           <QuestionsIcon title="questions" />
         </span>
         <span className="label">Questions</span>
-        {/* How many wait for an answer: drawn for the eye, as the changes' count is. */}
+        {/* How many wait for an answer: a badge in the error colour, since each one is the user's
+            to answer. Drawn for the eye, as the changes' count is. */}
         {openQuestions > 0 && (
-          <em className="count" aria-hidden="true">
+          <em className="count alarm" aria-hidden="true">
             {openQuestions}
           </em>
         )}

@@ -2,7 +2,19 @@ import { expect, test } from "bun:test";
 
 import type { QuestionDto, QuestionsOverviewChangeDto } from "@corvi/contracts/questions";
 
-import { answersToSend, draftOf, inPageOrder, whyNoQuestions, type Draft } from "../src/questions/model.ts";
+import { forgetChange, openQuestionsCardOf, seeOpenQuestionsCard } from "../src/app-root/remember.ts";
+import { changeKey } from "../src/app-root/sources/sources.ts";
+import type { TerminalWindow } from "../src/domain/terminal.ts";
+import { clearDrafts, draftsOf, setDraft } from "../src/questions/drafts.ts";
+import {
+  answersToSend,
+  draftOf,
+  foldsByDefault,
+  inPageOrder,
+  whyNoQuestions,
+  type Draft,
+} from "../src/questions/model.ts";
+import { contextPaneOf } from "../src/questions/QuestionsChangeCard.tsx";
 
 /** The Questions page's own rules: what is selected before the user touches a question, and what
  * "Send answers" sends. */
@@ -75,4 +87,69 @@ test("the page lists what waits for an answer first, and says why a change recei
   expect(whyNoQuestions("corvi")).toBeUndefined();
   expect(whyNoQuestions("harness")).toContain("its workflow does not say");
   expect(whyNoQuestions("no-workflow")).toContain("it has no workflow");
+});
+
+test("an answered question folds until its selection moves away from its answer", () => {
+  const answered = question(1, { state: "answered", answer: { kind: "option", label: "first", at: AT } });
+  expect(foldsByDefault(question(2), undefined)).toBe(false);
+  expect(foldsByDefault(answered, undefined)).toBe(true);
+  expect(foldsByDefault(answered, { kind: "option", label: "first" })).toBe(true);
+  expect(foldsByDefault(answered, { kind: "option", label: "second" })).toBe(false);
+  expect(foldsByDefault(question(3, { state: "withdrawn" }), undefined)).toBe(true);
+  // A withdrawn question folds even with a draft in it: nothing can be sent for it.
+  expect(foldsByDefault(question(3, { state: "withdrawn" }), { kind: "text", text: "mine" })).toBe(true);
+});
+
+test("drafts are kept per source and change, keep typed text, and go when sent or forgotten", () => {
+  setDraft("", "PROJ-1", 1, { kind: "text", text: "my words" });
+  setDraft("", "PROJ-1", 1, { kind: "option", label: "first" });
+  setDraft("remote", "PROJ-1", 1, { kind: "option", label: "second" });
+  expect(draftsOf("", "PROJ-1").selections.get(1)).toEqual({ kind: "option", label: "first" });
+  // The own answer's text stays while an option is selected.
+  expect(draftsOf("", "PROJ-1").ownTexts.get(1)).toBe("my words");
+  expect(draftsOf("remote", "PROJ-1").selections.get(1)).toEqual({ kind: "option", label: "second" });
+  expect(draftsOf("", "PROJ-2").selections.size).toBe(0);
+
+  clearDrafts("", "PROJ-1");
+  expect(draftsOf("", "PROJ-1").selections.size).toBe(0);
+  expect(draftsOf("remote", "PROJ-1").selections.size).toBe(1);
+  forgetChange(changeKey("remote", "PROJ-1"));
+  expect(draftsOf("remote", "PROJ-1").selections.size).toBe(0);
+});
+
+test("the terminal beside the questions is the pane that asked, while it exists", () => {
+  const window = (id: string, panes: string[], active: boolean): TerminalWindow => ({
+    index: 0,
+    id,
+    label: id,
+    detail: "",
+    attention: false,
+    active,
+    activity: false,
+    panes,
+    activePane: panes[0] ?? id,
+  });
+  const windows = [window("w-1", ["%1"], true), window("w-2", ["%2", "%3"], false)];
+  const asked = (id: number, pane: string, state: QuestionDto["state"] = "open"): QuestionDto =>
+    question(id, { state, asker: { sessionId: pane, incarnation: 1 } });
+  // The newest open question's asker.
+  expect(contextPaneOf([asked(1, "%2"), asked(2, "%3"), asked(3, "%1", "answered")], windows)).toBe("%3");
+  // None open: the newest question's.
+  expect(contextPaneOf([asked(1, "%2", "answered")], windows)).toBe("%2");
+  // An asker that is gone: the active window's pane.
+  expect(contextPaneOf([asked(1, "%9")], windows)).toBe("%1");
+  expect(contextPaneOf([], [])).toBeNull();
+});
+
+test("a draft for a question that is no longer listed sends nothing", () => {
+  const { answers } = answersToSend([question(1)], drafts([7, { kind: "option", label: "first" }]));
+  expect(answers).toEqual([{ id: 1, kind: "option", label: "second" }]);
+});
+
+test("the Questions page remembers which card was open, and that none was, per context", () => {
+  expect(openQuestionsCardOf("ctx-a")).toBeUndefined();
+  seeOpenQuestionsCard("ctx-a", "PROJ-1");
+  seeOpenQuestionsCard("ctx-b", null);
+  expect(openQuestionsCardOf("ctx-a")).toBe("PROJ-1");
+  expect(openQuestionsCardOf("ctx-b")).toBeNull();
 });

@@ -769,6 +769,9 @@ function App(): JSX.Element {
                 <QuestionsPage
                   workspace={pageWorkspace}
                   onOpenChange={(source, id) => setView({ name: "change", source, id, page: "plan" })}
+                  windows={terminals.windows}
+                  windowsKnown={terminals.fresh}
+                  platform={platform}
                 />
               </fieldset>
             </WorkspaceSourceContext.Provider>

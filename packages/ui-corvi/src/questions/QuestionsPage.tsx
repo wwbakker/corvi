@@ -7,23 +7,46 @@
 import { type JSX, useCallback, useEffect, useRef, useState } from "react";
 
 import type { ChangeQuestionsDto, QuestionsOverviewDto } from "@corvi/contracts/questions";
+import type { Platform } from "@corvi/terminals/model";
+import { openQuestionsCardOf, seeOpenQuestionsCard } from "../app-root/remember.ts";
 import { gateFailureOf } from "../app-root/sources/sourceOwner.ts";
 import {
+  changeKey,
   useSourceAvailability,
   useWorkspaceClient,
   useWorkspaceSource,
 } from "../app-root/sources/sources.ts";
-import { inPageOrder, openCount, whyNoQuestions } from "./model.ts";
-import { QuestionsList } from "./QuestionsList.tsx";
+import type { TerminalWindow } from "../domain/terminal.ts";
+import { inPageOrder, openCount } from "./model.ts";
+import { QuestionsChangeCard } from "./QuestionsChangeCard.tsx";
 import { useQuestionsEvent } from "./useQuestionsEvent.ts";
 
 export type QuestionsPageProps = {
   /** The workspace id on the server that hosts it (for a remote workspace, its remote id). */
   readonly workspace?: string;
   readonly onOpenChange: (source: string, changeId: string) => void;
+  /** Every change's terminal windows, by `changeKey`: an open card shows its change's terminal. */
+  readonly windows: Readonly<Record<string, readonly TerminalWindow[]>>;
+  /** By source: whether its windows have been read. An empty list and no list are different. */
+  readonly windowsKnown: Readonly<Record<string, boolean>>;
+  /** The server's platform: the terminal's key chords. */
+  readonly platform: Platform;
 };
 
-export function QuestionsPage({ workspace, onOpenChange }: QuestionsPageProps): JSX.Element {
+/** Which card is open before the user opened or closed one: the only change with something to
+ * answer, when exactly one has; none otherwise. */
+const defaultOpen = (overview: QuestionsOverviewDto | null): string | null => {
+  const asking = (overview?.changes ?? []).filter((change) => openCount(change.questions) > 0);
+  return asking.length === 1 ? (asking[0]?.id ?? null) : null;
+};
+
+export function QuestionsPage({
+  workspace,
+  onOpenChange,
+  windows,
+  windowsKnown,
+  platform,
+}: QuestionsPageProps): JSX.Element {
   const client = useWorkspaceClient();
   const source = useWorkspaceSource();
   const [overview, setOverview] = useState<QuestionsOverviewDto | null>(null);
@@ -78,6 +101,25 @@ export function QuestionsPage({ workspace, onOpenChange }: QuestionsPageProps): 
     [load],
   );
 
+  // One card open at a time, remembered per page context so coming back finds it as it was.
+  // The generation is in it too: a retargeted source's changes were never this one's.
+  const context = `${changeKey(source, workspace ?? "")}\u0000${generation}`;
+  const [chosen, setChosen] = useState<string | null | undefined>(() => openQuestionsCardOf(context));
+  // The default is decided once, from the first list: answering the only open change's questions
+  // must not fold its card under the user. A remembered change that is no longer listed (it was
+  // completed or cancelled) gives way to the default too.
+  useEffect(() => {
+    if (overview === null) return;
+    const listed = chosen === null || overview.changes.some((change) => change.id === chosen);
+    if (chosen === undefined || !listed) setChosen(defaultOpen(overview));
+  }, [chosen, overview]);
+  const openId = chosen ?? null;
+  const toggle = (changeId: string): void => {
+    const next = openId === changeId ? null : changeId;
+    seeOpenQuestionsCard(context, next);
+    setChosen(next);
+  };
+
   return (
     <div className="page questions-page" data-testid="questions-page">
       <header>
@@ -91,31 +133,23 @@ export function QuestionsPage({ workspace, onOpenChange }: QuestionsPageProps): 
       {overview !== null && overview.changes.length === 0 && (
         <p className="hint">No active changes in this workspace.</p>
       )}
-      {inPageOrder(overview?.changes ?? []).map((change) => {
-        const why = whyNoQuestions(change.mode);
-        const open = openCount(change.questions);
-        return (
-          <section className="widget questions-change" key={change.id} data-change={change.id}>
-            <h3>
-              <button type="button" className="link" onClick={() => onOpenChange(source, change.id)}>
-                {change.title}
-              </button>
-              {open > 0 && <span className="badge warn">{open} open</span>}
-            </h3>
-            {why !== undefined && <p className="hint">{why}</p>}
-            {change.questions.length > 0 ? (
-              <QuestionsList
-                client={client}
-                changeId={change.id}
-                questions={change.questions}
-                onSent={(view) => sent(change.id, view)}
-              />
-            ) : (
-              why === undefined && <p className="hint">Its agent has asked nothing yet.</p>
-            )}
-          </section>
-        );
-      })}
+      {inPageOrder(overview?.changes ?? []).map((change) => (
+        <QuestionsChangeCard
+          key={change.id}
+          client={client}
+          source={source}
+          generation={generation}
+          change={change}
+          open={openId === change.id}
+          onToggle={() => toggle(change.id)}
+          onOpenChange={() => onOpenChange(source, change.id)}
+          onSent={(view) => sent(change.id, view)}
+          windows={windows[changeKey(source, change.id)] ?? []}
+          windowsKnown={windowsKnown[source] ?? false}
+          platform={platform}
+          readOnly={blocked}
+        />
+      ))}
     </div>
   );
 }
