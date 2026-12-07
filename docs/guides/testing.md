@@ -247,11 +247,15 @@ The runner refuses a Bun older than `engines.bun` in `package.json` (exit 4): ol
 `ws` and `node:http` shims that fail the gateway, socket and pairing tests for reasons of their
 own. CI installs the newest Bun that satisfies the range; locally, `bun upgrade`.
 
-Install dependencies with `bun install --frozen-lockfile`. Browser tests need
-`bunx playwright install chromium`. The test that runs the server on Electron's Node needs the
-Electron binary, which `bun install` leaves for first use: run `bun run electron:install`. That
-test does not skip when the binary is missing or does not match the installed `electron` package;
-it fails and names the command, because a skip would hide the only proof of the app's runtime.
+A fresh checkout or worktree is set up with `bun run setup` (`scripts/setup.ts`): it runs
+`bun install --frozen-lockfile`, `bunx playwright install chromium` (browser tests) and
+`bun run electron:install` (the Electron binary, which `bun install` leaves for first use), and is
+quick and safe to run again. The test that runs the server on Electron's Node does not skip when
+the binary is missing or does not match the installed `electron` package, because a skip would
+hide the only proof of the app's runtime. So the runner checks before the web build: without
+`node_modules`, or, when that test is selected, without a matching Electron binary, it exits 5
+listing what is missing and naming `bun run setup`. A missing Chromium is only a note on stderr,
+since the browser tests skip without it.
 
 Before moving to another Electron version, run `bun run electron:check`, with the candidate's
 binary as its argument: it asks Chromium whether it still accepts the canvas font xterm's WebGL

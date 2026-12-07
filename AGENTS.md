@@ -60,9 +60,9 @@ bun run test
 `bun run test --affected` runs only the tests your changes need, chosen from the workspace
 dependency graph ([testing](docs/guides/testing.md)). Use `bun run test`, not bare `bun test`: the
 script isolates data and cleans up owned test resources. Report failures and skips honestly.
-A fresh checkout or worktree needs `bun install --frozen-lockfile`, `bunx playwright install
-chromium` and `bun run electron:install` first: the Electron runtime test fails rather than skips
-without its binary ([testing](docs/guides/testing.md)).
+A fresh checkout or worktree needs `bun run setup` first (dependencies, Playwright's Chromium and
+the Electron binary; quick and safe to repeat). The runner refuses a checkout that is not set up
+and names it ([testing](docs/guides/testing.md)).
 For documentation changes, also check local links and remove references to deleted guidance.
 Do not claim target boundary checks exist before they are implemented.
 

@@ -39,7 +39,10 @@
  *
  * A named mode whose group matched no test files exits 3 with a message on stderr; it never falls
  * through to `bun test` with an empty argument list, which would run the whole suite instead. A
- * Bun older than package.json's `engines.bun` exits 4 before anything runs.
+ * Bun older than package.json's `engines.bun` exits 4 before anything runs. A checkout that is not
+ * set up — no `node_modules`, or, when the Electron runtime test is selected, no Electron binary of
+ * the installed package's version — exits 5 before the web build, naming `bun run setup`; missing
+ * Chromium is only a note, since the browser tests skip without it.
  *
  * The terminal group is a directory convention, not a semantic one: browser files that merely
  * drive terminal UI stay in the rest group.
@@ -53,7 +56,7 @@
  * tests/integration/scripts/test-run.test.ts, so the rule
  * has one home and the test pins the partition rather than restating it.
  */
-import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { PANE_ROLE_VARIABLES } from "@corvi/contracts/pane-role";
 import { claimRunPidFile, testTempBase } from "@corvi/test-support/temp";
@@ -272,6 +275,84 @@ export const bunVersionProblem = (version: string, range: string | undefined): s
   range === undefined || Bun.semver.satisfies(version, range)
     ? undefined
     : `bun ${version} does not satisfy package.json engines.bun (${range}): run \`bun upgrade\``;
+
+/** The one test that needs this checkout's Electron binary: it fails rather than skips without it
+ * (its own comment says why), so the runner checks the binary only when this file is selected. */
+export const ELECTRON_RUNTIME_TEST = "tests/integration/app/node-runtime.test.ts";
+
+/** What the runner found of a checkout's setup. `electron` is absent when the run does not need
+ * it; `browserFiles` counts the selected browser files, which skip without Chromium. */
+export type SetupFacts = {
+  readonly nodeModules: boolean;
+  readonly electron?:
+    | { readonly _tag: "NoPackage" }
+    | { readonly _tag: "Package"; readonly binaryVersion?: string; readonly packageVersion?: string };
+  readonly chromium: boolean;
+  readonly browserFiles: number;
+};
+
+/** What stops a run before it starts — each a line, empty when the checkout can run it — and what
+ * only weakens it (`notes`). A fresh checkout or worktree has none of it; one command,
+ * `bun run setup`, provides all of it, so every line points there. */
+export const setupProblems = (
+  facts: SetupFacts,
+): { readonly problems: readonly string[]; readonly notes: readonly string[] } => {
+  if (!facts.nodeModules) {
+    return { problems: ["no node_modules: the dependencies are not installed"], notes: [] };
+  }
+  const problems: string[] = [];
+  const electron = facts.electron;
+  if (electron?._tag === "NoPackage") {
+    problems.push("the electron package is not installed");
+  } else if (electron?._tag === "Package" && electron.binaryVersion === undefined) {
+    problems.push(`the Electron binary is not downloaded (${ELECTRON_RUNTIME_TEST} needs it)`);
+  } else if (electron?._tag === "Package" && electron.binaryVersion !== electron.packageVersion) {
+    problems.push(
+      `the Electron binary is ${electron.binaryVersion} but the electron package is ` +
+        `${electron.packageVersion ?? "of unknown version"}`,
+    );
+  }
+  const notes =
+    !facts.chromium && facts.browserFiles > 0
+      ? [`Playwright's Chromium is not installed: ${facts.browserFiles} browser test files will skip`]
+      : [];
+  return { problems, notes };
+};
+
+/** The files a run will hand to `bun test`: the mode's list, or — with a file filter, which drops
+ * that list and lets `bun test` discover — every discovered file the filter names, whatever its
+ * group, matched as `bun test` matches them (by path substring). */
+export const runFiles = (mode: Mode, groups: Groups, filters: readonly string[]): readonly string[] =>
+  filters.length === 0
+    ? filesForMode(mode, groups)
+    : [...groups.unit, ...groups.e2e].filter((file) => filters.some((filter) => file.includes(filter)));
+
+/** Read the setup facts off this checkout. The workspace and Playwright modules are imported here,
+ * not at the top: this only runs once `node_modules` is known to be there. */
+const readSetupFacts = async (files: readonly string[], groups: Groups): Promise<SetupFacts> => {
+  const browser = new Set(groups.e2e);
+  const browserFiles = files.filter((file) => browser.has(file)).length;
+  if (!existsSync("node_modules")) return { nodeModules: false, chromium: false, browserFiles };
+  const electron = files.includes(ELECTRON_RUNTIME_TEST)
+    ? await import("@corvi/desktop/binary").then(
+        ({ installedElectron, electronBinaryVersion, electronPackageVersion }): SetupFacts["electron"] => {
+          const found = installedElectron();
+          if (found === undefined) return { _tag: "NoPackage" };
+          const binaryVersion = existsSync(found.binary) ? electronBinaryVersion(found) : undefined;
+          const packageVersion = electronPackageVersion(found);
+          return {
+            _tag: "Package",
+            ...(binaryVersion === undefined ? {} : { binaryVersion }),
+            ...(packageVersion === undefined ? {} : { packageVersion }),
+          };
+        },
+      )
+    : undefined;
+  const chromium =
+    browserFiles === 0 ||
+    (await import("@corvi/test-support/browser").then(({ browserAvailable }) => browserAvailable()));
+  return { nodeModules: true, ...(electron === undefined ? {} : { electron }), chromium, browserFiles };
+};
 
 const requiredBun = (): string | undefined =>
   (JSON.parse(readFileSync("package.json", "utf8")) as { engines?: { bun?: string } }).engines?.bun;
@@ -761,6 +842,20 @@ const main = async (): Promise<number> => {
   // Nothing affected (or an empty shard) is a pass, not a reason to let `bun test` discover the
   // whole suite: an empty file list would run everything.
   if ((base !== undefined || shard.count > 1) && filesForMode(mode, groups).length === 0) return 0;
+
+  const setup = setupProblems(
+    await readSetupFacts(runFiles(mode, groups, fileFiltersOf(passthrough)), groups),
+  );
+  for (const note of setup.notes) console.error(`scripts/test-run.ts: ${note} — run \`bun run setup\``);
+  if (setup.problems.length > 0) {
+    console.error(
+      [
+        "scripts/test-run.ts: this checkout is not set up:",
+        ...setup.problems.map((problem) => `  - ${problem}`),
+      ].join("\n") + "\nrun `bun run setup` (scripts/setup.ts), then run the tests again",
+    );
+    return 5;
+  }
 
   const buildCode = await spawnRun(["bun", "run", "build:web"]);
   await stopIfTerminating();
