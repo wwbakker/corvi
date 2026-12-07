@@ -41,10 +41,11 @@
 
 /* The frame's title is the file's id, a name we did not write, and the row above the editor is one
    title bar: it truncates rather than pushing Save and Delete off the frame. */
-.page.actions-page.editing > header h2,
-.page.subagents-page.editing > header h2,
-.page.harnesses-page.editing > header h2,
-.page.workflow-steps-page.editing > header h2 {
+.page.actions-page.editing > .page-chrome h2,
+.page.subagents-page.editing > .page-chrome h2,
+.page.harnesses-page.editing > .page-chrome h2,
+.page.workflow-steps-page.editing > .page-chrome h2,
+.page.workflow-templates-page.editing > .page-chrome h2 {
   display: block;
   min-width: 0;
   overflow: hidden;
@@ -307,7 +308,7 @@
 
 /* The header is the page's own first row and bleeds to the window's edges as everywhere else; in
    the split it keeps its height and gives the rest to the two columns. */
-.page.settings > header {
+.page.settings > .page-chrome {
   flex: none;
 }
 

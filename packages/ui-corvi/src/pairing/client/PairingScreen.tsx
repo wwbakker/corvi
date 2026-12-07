@@ -1,5 +1,6 @@
 import { type FormEvent, type JSX, useState } from "react";
 import { apiClient } from "../../app-root/api.ts";
+import { PageChrome } from "../../app-root/ui/PageChrome.tsx";
 
 /**
  * The remote page's way in: the external listener refuses an unauthenticated `/api/*` request,
@@ -34,9 +35,7 @@ export function PairingScreen({ onPaired }: { onPaired: () => void }): JSX.Eleme
 
   return (
     <div className="page pairing">
-      <header>
-        <h2>Pair this device</h2>
-      </header>
+      <PageChrome title="Pair this device" />
       <p className="hint">
         This Corvi server only accepts paired devices. On the machine that runs it, open Settings → Devices
         and create a pairing code, then enter it here.

@@ -27,6 +27,7 @@ import {
 } from "./model.ts";
 import { NewFeedbackDialog } from "./NewFeedbackDialog.tsx";
 import { OrchestratorPanel } from "./OrchestratorPanel.tsx";
+import { PageChrome } from "../app-root/ui/PageChrome.tsx";
 
 /** A workflow template an entry's change can follow, as the wizard lists them. */
 type WorkflowChoice = { readonly key: string; readonly label: string };
@@ -175,23 +176,28 @@ export function FeedbackPage({ workspace, changes, platform, onOpenChange }: Fee
 
   return (
     <div className="page feedback-page">
+      <PageChrome
+        title="Feedback"
+        tabs={
+          <nav className="tabs feedback-tabs" aria-label="Feedback">
+            {(["entries", "orchestrator"] as const).map((one) => (
+              <button
+                key={one}
+                type="button"
+                className={tab === one ? "tab current" : "tab"}
+                aria-current={tab === one ? "page" : undefined}
+                onClick={() => {
+                  setTab(one);
+                  if (one === "orchestrator") setOrchestratorOpened(true);
+                }}
+              >
+                {one === "entries" ? "Entries" : "Orchestrator"}
+              </button>
+            ))}
+          </nav>
+        }
+      />
       {error && <div className="error-banner">{error}</div>}
-      <nav className="tabs feedback-tabs" aria-label="Feedback">
-        {(["entries", "orchestrator"] as const).map((one) => (
-          <button
-            key={one}
-            type="button"
-            className={tab === one ? "tab current" : "tab"}
-            aria-current={tab === one ? "page" : undefined}
-            onClick={() => {
-              setTab(one);
-              if (one === "orchestrator") setOrchestratorOpened(true);
-            }}
-          >
-            {one === "entries" ? "Entries" : "Orchestrator"}
-          </button>
-        ))}
-      </nav>
       {orchestratorOpened && (
         <div hidden={tab !== "orchestrator"}>
           <OrchestratorPanel

@@ -26,6 +26,7 @@ import {
 } from "./CoreSections.tsx";
 import { SettingsTree, type SettingsTreeNode } from "./SettingsTree.tsx";
 import { scopeDraft } from "./settingsScope.ts";
+import { PageChrome } from "../../app-root/ui/PageChrome.tsx";
 
 /**
  * Everything that lives in the config file, edited here rather than in an editor.
@@ -133,9 +134,7 @@ export function SettingsPage({
   if (!view) {
     return (
       <div className="page">
-        <header>
-          <h2>Settings</h2>
-        </header>
+        <PageChrome title="Settings" />
         {error ? <div className="error-banner">{error}</div> : <p className="hint">loading…</p>}
       </div>
     );
@@ -298,14 +297,13 @@ export function SettingsPage({
 
   return (
     <div className="page settings">
-      <header>
-        <h2>Settings</h2>
+      <PageChrome title="Settings">
         <span className="spacer" />
         {saved && !dirty && <span className="hint saved">saved</span>}
         <button className="create" disabled={!dirty || saving} onClick={() => void save()}>
           {saving ? "Saving…" : "Save"}
         </button>
-      </header>
+      </PageChrome>
       <p className="hint intro">
         Written to <code>{view.path}</code>, which stays hand-editable. Saving takes effect at once — no
         restart.

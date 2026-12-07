@@ -384,11 +384,6 @@
   margin-top: 1rem;
 }
 
-/* The page's two tabs: the entries, and the orchestrator that picks the marked ones up. */
-.feedback-tabs {
-  margin-bottom: 0;
-}
-
 .feedback-pickup-filter,
 .feedback-pickup-switch {
   display: inline-flex;
