@@ -344,10 +344,12 @@ const logIds = (
         "-o",
         "json",
       ],
-      Schema.Struct({ logs: Schema.optional(Schema.Array(Schema.Struct({ id: Schema.Number }))) }),
-      {} as { logs?: { id: number }[] },
+      // The list is required: an answer without it is not "no logs", and must not be kept as a
+      // run that printed no version.
+      Schema.Struct({ logs: Schema.Array(Schema.Struct({ id: Schema.Number })) }),
+      { logs: [] },
     );
-    return parsed.logs?.map((l) => l.id) ?? [];
+    return parsed.logs.map((l) => l.id);
   });
 
 const logLines = (
@@ -376,10 +378,10 @@ const logLines = (
         "-o",
         "json",
       ],
-      Schema.Struct({ value: Schema.optional(Schema.Array(Schema.String)) }),
-      {} as { value?: string[] },
+      Schema.Struct({ value: Schema.Array(Schema.String) }),
+      { value: [] },
     );
-    return log.value ?? [];
+    return log.value;
   });
 
 /** A finished run's logs never change, so a version is looked up once and kept — in the

@@ -643,6 +643,7 @@ const settledList = {
     },
   ],
   environments: ["accept"],
+  target: { organization: "https://dev.azure.com/example", project: "proj" },
 };
 const settledRow = {
   environments: [

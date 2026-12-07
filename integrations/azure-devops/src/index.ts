@@ -8,6 +8,7 @@ import type { IncludedIntegration } from "@corvi/contracts/integration";
 import type { SummaryContribution, SummaryContributor } from "@corvi/contracts/integration";
 import { BadRequestError } from "@corvi/contracts/errors";
 import { bodyAs } from "@corvi/contracts/body";
+import { DeployTargetSchema } from "@corvi/contracts/integrations/azure-devops";
 import {
   serviceList,
   serviceDeployments,
@@ -33,14 +34,16 @@ import { DEPLOY_ENVIRONMENTS_ENV } from "./deploySettings.ts";
  * this module only describes it.
  */
 
-/** The deploy the page asks for: a version and an environment, both required by the handler, and
- * the pipeline version to run — a branch of the definition — optional. */
+/** The deploy the page asks for: a version, an environment and the target the page read, all
+ * required by the handler, and the pipeline version to run — a branch of the definition —
+ * optional. */
 const DeployBody = Schema.Union([
   Schema.Null,
   Schema.Struct({
     version: Schema.optional(Schema.String),
     environment: Schema.optional(Schema.String),
     branch: Schema.optional(Schema.String),
+    target: Schema.optional(DeployTargetSchema),
   }),
 ]);
 
@@ -223,11 +226,17 @@ export default {
           // A JSON body may be null or a primitive, not only an object: "no version or
           // environment to read" is the caller's mistake, whichever shape it arrived in.
           const body = yield* bodyAs(req, DeployBody);
-          if (!body?.version || !body.environment) {
-            return yield* new BadRequestError({ message: "version and environment required" });
+          if (!body?.version || !body.environment || !body.target) {
+            return yield* new BadRequestError({ message: "version, environment and target required" });
           }
           return Response.json(
-            yield* deploy(params.service!, body.version, body.environment, body.branch?.trim() || undefined),
+            yield* deploy(
+              params.service!,
+              body.version,
+              body.environment,
+              body.branch?.trim() || undefined,
+              body.target,
+            ),
           );
         }),
     },

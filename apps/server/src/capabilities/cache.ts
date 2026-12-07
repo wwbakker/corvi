@@ -20,7 +20,7 @@
 import { join } from "node:path";
 import { cacheDir, env } from "@corvi/configuration/node";
 import { mkdir } from "node:fs/promises";
-import { Cause, Clock, Deferred, Effect, Exit, pipe } from "effect";
+import { Cause, Clock, Deferred, Effect, Exit, Option, pipe } from "effect";
 import { fs } from "./effect/support.ts";
 import { file, write } from "./files.ts";
 
@@ -46,6 +46,9 @@ export interface CacheStore {
    * then not written back, so the newest read is the one that stays. For an answer that must not
    * come from the cache: what a decision is made on, or what a Refresh click asks for. */
   readonly revalidate: <T, E, R>(key: string, work: Effect.Effect<T, E, R>) => Effect.Effect<T, E, R>;
+  /** The last good answer for the key, however old; none for a key never answered or whose
+   * first read is still in flight. Runs, starts and joins nothing. */
+  readonly held: <T>(key: string) => Effect.Effect<Option.Option<T>>;
   /** Milliseconds since this key was last produced; undefined when it was never asked for. */
   readonly ageOf: (key: string) => number | undefined;
   /** Forget everything under a prefix, for when an action has just made it wrong. */
@@ -231,5 +234,11 @@ export const createCache = (): CacheStore => {
   const revalidate = <T, E, R>(key: string, work: Effect.Effect<T, E, R>): Effect.Effect<T, E, R> =>
     refresh(key, work, true);
 
-  return { swr, revalidate, ageOf, invalidate, clear, load, save };
+  const held = <T>(key: string): Effect.Effect<Option.Option<T>> =>
+    Effect.sync(() => {
+      const found = store.get(key);
+      return found && found.at !== 0 ? Option.some(found.value as T) : Option.none();
+    });
+
+  return { swr, revalidate, held, ageOf, invalidate, clear, load, save };
 };

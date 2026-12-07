@@ -21,12 +21,14 @@ import {
   runWithShell,
   runWithShellEither,
   runWithShellWithTestClock,
+  withRuntimeConfig,
   type FakeShell,
 } from "./helpers.ts";
 import {
   autoDeployedApp,
   comparedWithMain,
   type Deployed,
+  type DeployTarget,
   type MainBuildResponse,
 } from "@corvi/contracts/integrations/azure-devops";
 import type { Az } from "@corvi/azure-devops/azure";
@@ -43,6 +45,8 @@ afterEach(() => {
   runtimeCache().clear();
 });
 const az: Az = { key: "test", args: [], organization: "org", project: "proj" };
+/** What the page read `example-service` from, with `az` configured as `AZ_CONFIGURED` says. */
+const TARGET: DeployTarget = { organization: "https://dev.azure.com/org", project: "proj", pipelineId: 7 };
 
 const run = (
   id: number,
@@ -185,13 +189,13 @@ const deployCommand = (calls: { cmd: readonly string[] }[]): string | undefined 
 
 test("a deploy runs the pipeline's default branch unless one is named", async () => {
   const plain = deployShell();
-  await runWithShell(plain, deploy("example-service", "v1", "accept", undefined));
+  await runWithShell(plain, deploy("example-service", "v1", "accept", undefined, TARGET));
   // No `--branch` at all, not `--branch` with an empty value: az would look for a branch called "".
   expect(deployCommand(plain.calls)).not.toContain("--branch");
   expect(deployCommand(plain.calls)).toContain("--parameters dockerTag=v1 environment=accept");
 
   const named = deployShell();
-  await runWithShell(named, deploy("example-service", "v1", "accept", "SBS-1527-try-upload"));
+  await runWithShell(named, deploy("example-service", "v1", "accept", "SBS-1527-try-upload", TARGET));
   expect(deployCommand(named.calls)).toContain("--branch SBS-1527-try-upload");
   // The parameters are the same run either way: the branch chooses which YAML deploys them.
   expect(deployCommand(named.calls)).toContain("--parameters dockerTag=v1 environment=accept");
@@ -199,7 +203,7 @@ test("a deploy runs the pipeline's default branch unless one is named", async ()
 
 test("a blank pipeline version is the default, not a branch called nothing", async () => {
   const shell = deployShell();
-  await runWithShell(shell, deploy("example-service", "v1", "accept", "   "));
+  await runWithShell(shell, deploy("example-service", "v1", "accept", "   ", TARGET));
   expect(deployCommand(shell.calls)).not.toContain("--branch");
 });
 
@@ -207,7 +211,7 @@ test("the promotion gate refuses before it reaches az, whatever the pipeline ver
   const shell = deployShell();
   const refused = await runWithShellEither(
     shell,
-    deploy("example-service", "v9", "production", "SBS-1527-try-upload"),
+    deploy("example-service", "v9", "production", "SBS-1527-try-upload", TARGET),
   );
   expect(refused._tag).toBe("Failure");
   // Nothing was started: the gate is about what accept holds, and accept holds nothing here.
@@ -234,7 +238,10 @@ test("the promotion gate decides on what accept holds now, not on what the page 
   await runWithShell(shell, serviceDeployments("example-service", false));
   // Since then somebody deployed v2 to accept.
   deployed.runs = JSON.stringify([run(2, "v2"), run(1, "v1")]);
-  const refused = await runWithShellEither(shell, deploy("example-service", "v1", "production", undefined));
+  const refused = await runWithShellEither(
+    shell,
+    deploy("example-service", "v1", "production", undefined, TARGET),
+  );
   expect(Result.isFailure(refused) && refused.failure.message).toContain("v1 is not on accept (v2 is");
   expect(deployCommand(shell.calls)).toBeUndefined();
 });
@@ -244,7 +251,10 @@ test("a deploy whose runs cannot be read now is refused, whatever the cache hold
   const shell = promotionShell(deployed);
   await runWithShell(shell, serviceDeployments("example-service", false));
   deployed.runs = { code: 1, stderr: "ERROR: please run az login" };
-  const refused = await runWithShellEither(shell, deploy("example-service", "v1", "production", undefined));
+  const refused = await runWithShellEither(
+    shell,
+    deploy("example-service", "v1", "production", undefined, TARGET),
+  );
   expect(Result.isFailure(refused) && refused.failure.message).toBe(
     "example-service: could not read what deploy-example-service deployed where, so nothing was deployed — az pipelines runs list failed: ERROR: please run az login",
   );
@@ -274,25 +284,67 @@ test("a live row read that fails keeps showing what the cache held", async () =>
   ]);
 });
 
-test("a deploy goes to the project az devops configure names now, not the one it named a minute ago", async () => {
-  const cli = { configured: "organization = https://dev.azure.com/org\nproject = before\n" };
-  const shell = fakeShell((cmd): Scripted | undefined => {
+/** `az` configured as `cli.configured` says when asked, with `example-service`'s deploy pipeline
+ * listed as `pipeline.id`. */
+const targetShell = (cli: { configured: string }, pipeline: { id: number }): FakeShell =>
+  fakeShell((cmd): Scripted | undefined => {
     const line = cmd.join(" ");
     if (line === "az devops configure -l") return cli.configured;
     if (line.startsWith("az pipelines list")) {
-      return JSON.stringify([{ id: 7, name: "deploy-example-service", path: "\\example-service" }]);
+      return JSON.stringify([{ id: pipeline.id, name: "deploy-example-service", path: "\\example-service" }]);
     }
     if (line.startsWith("az pipelines runs list")) return "[]";
     if (line.startsWith("az pipelines run ")) return JSON.stringify({ id: 42 });
     return undefined;
   });
-  // The page read the services while `before` was the default, and cached it.
-  await runWithShell(shell, serviceList(false));
-  cli.configured = "organization = https://dev.azure.com/org\nproject = after\n";
-  await runWithShell(shell, deploy("example-service", "v1", "accept", undefined));
-  expect(deployCommand(shell.calls)).toContain("--project after");
-  expect(deployCommand(shell.calls)).not.toContain("--project before");
+
+test("a deploy is refused when az devops configure now names another project than the page showed", async () => {
+  const cli = { configured: AZ_CONFIGURED };
+  const shell = targetShell(cli, { id: 7 });
+  const page = await runWithShell(shell, serviceList(false));
+  expect(page.target).toEqual({ organization: "https://dev.azure.com/org", project: "proj" });
+  cli.configured = "organization = https://dev.azure.com/org\nproject = other\n";
+  const refused = await runWithShellEither(
+    shell,
+    deploy("example-service", "v1", "accept", undefined, { ...page.target!, pipelineId: 7 }),
+  );
+  expect(Result.isFailure(refused) && refused.failure.message).toBe(
+    "Azure DevOps is now https://dev.azure.com/org other, not the https://dev.azure.com/org proj this page showed — reload the page and deploy again",
+  );
+  expect(deployCommand(shell.calls)).toBeUndefined();
 });
+
+test("a deploy is refused when the deploy pipeline is not the one the page showed", async () => {
+  const shell = targetShell({ configured: AZ_CONFIGURED }, { id: 70 });
+  const refused = await runWithShellEither(
+    shell,
+    deploy("example-service", "v1", "accept", undefined, TARGET),
+  );
+  expect(Result.isFailure(refused) && refused.failure.message).toBe(
+    "deploy-example-service is pipeline 70 now, not the 7 this page showed — reload the page and deploy again",
+  );
+  expect(deployCommand(shell.calls)).toBeUndefined();
+});
+
+test("a deploy is refused when the organisation is left to an az devops configure that fails", () =>
+  withRuntimeConfig({ extensionSettings: { "azure-devops": { project: "proj" } } }, async () => {
+    const shell = targetShell({ configured: "" }, { id: 7 });
+    const failing: FakeShell = {
+      calls: shell.calls,
+      run: (cmd, opts) =>
+        cmd.join(" ") === "az devops configure -l"
+          ? Effect.succeed({ code: 1, stdout: "", stderr: "ERROR: az is broken" })
+          : shell.run(cmd, opts),
+    };
+    const refused = await runWithShellEither(
+      failing,
+      deploy("example-service", "v1", "accept", undefined, TARGET),
+    );
+    expect(Result.isFailure(refused) && refused.failure.message).toBe(
+      "az devops configure failed: ERROR: az is broken",
+    );
+    expect(shell.calls.some((c) => c.cmd.join(" ").startsWith("az pipelines"))).toBe(false);
+  }));
 
 test("the branches offered are the ones of the repository the definition is defined in", async () => {
   const shell = deployShell((line) => {
@@ -426,6 +478,7 @@ test("the services list is rows and columns, and reads no runs", async () => {
       },
     ],
     environments: ["accept", "production"],
+    target: { organization: "https://dev.azure.com/org", project: "proj" },
   });
   expect(asked(shell, "az pipelines runs list")).toEqual([]);
 });

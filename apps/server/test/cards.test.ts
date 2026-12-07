@@ -1208,7 +1208,10 @@ test("the deploy route refuses a body that is not JSON", async () => {
   }
 });
 
-test("the deploy route refuses a body missing the version or the environment, or not an object at all", async () => {
+/** What a page read with `az` configured as `AZ_CONFIGURED` would send a deploy to. */
+const DEPLOY_TARGET = { organization: "https://dev.azure.com/org", project: "proj", pipelineId: 1 };
+
+test("the deploy route refuses a body missing the version, the environment or the target, or not an object at all", async () => {
   const call = (body: unknown): Promise<Result.Result<Response, unknown>> =>
     runRoute(
       fakeShell(),
@@ -1223,13 +1226,19 @@ test("the deploy route refuses a body missing the version or the environment, or
     );
 
   // An empty object, a missing field and a body that is not an object at all are the same
-  // caller's mistake: the version and the environment have to be there.
-  for (const body of [{}, { version: "v1" }, { environment: "accept" }, null]) {
+  // caller's mistake: the version, the environment and the target the page read have to be there.
+  for (const body of [
+    {},
+    { version: "v1", target: DEPLOY_TARGET },
+    { environment: "accept", target: DEPLOY_TARGET },
+    { version: "v1", environment: "accept" },
+    null,
+  ]) {
     const result = await call(body);
     expect(Result.isFailure(result)).toBe(true);
     if (Result.isFailure(result)) {
       expect(result.failure).toBeInstanceOf(Error);
-      expect((result.failure as Error).message).toBe("version and environment required");
+      expect((result.failure as Error).message).toBe("version, environment and target required");
     }
   }
 });
@@ -1255,12 +1264,12 @@ test("the deploy route passes a complete body to the promotion-guarded deploy", 
     );
 
   // The known environment gets as far as the pipeline lookup; the unknown one is refused first.
-  const known = await call({ version: "v1", environment: "accept" });
+  const known = await call({ version: "v1", environment: "accept", target: DEPLOY_TARGET });
   expect(Result.isFailure(known)).toBe(true);
   if (Result.isFailure(known))
     expect((known.failure as Error).message).toBe("no deploy pipeline for example-api");
 
-  const unknown = await call({ version: "v1", environment: "staging" });
+  const unknown = await call({ version: "v1", environment: "staging", target: DEPLOY_TARGET });
   expect(Result.isFailure(unknown)).toBe(true);
   if (Result.isFailure(unknown))
     expect((unknown.failure as Error).message).toBe("unknown environment: staging");

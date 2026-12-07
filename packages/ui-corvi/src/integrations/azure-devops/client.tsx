@@ -10,6 +10,7 @@ import {
   autoDeployedApp,
   comparedWithMain,
   type Deployed,
+  type DeployTarget,
   type MainBuildResponse,
   type Service,
 } from "@corvi/contracts/integrations/azure-devops";
@@ -84,9 +85,17 @@ export function AzureDevopsPage({ workspace }: { workspace?: string }): JSX.Elem
 function DeploymentsTable({ workspace }: { workspace?: string }): JSX.Element {
   const reads = useServiceReads(workspace);
   const [notice, setNotice] = useState<string | null>(null);
-  const [deploying, setDeploying] = useState<{ service: string; preset?: DeployPreset } | null>(null);
+  // The target is taken when the dialog opens, not read again while it is open: a later read of
+  // the list that names another project must not move a deploy somebody is already looking at.
+  const [deploying, setDeploying] = useState<{
+    service: string;
+    preset?: DeployPreset;
+    target: DeployTarget | null;
+  } | null>(null);
 
   const services = reads.listing?.services;
+  // Where a deploy goes is what the page read: the server refuses one whose target has changed.
+  const target = reads.listing?.target;
   const columns = reads.listing?.environments ?? [];
   const error = reads.listError;
 
@@ -123,7 +132,13 @@ function DeploymentsTable({ workspace }: { workspace?: string }): JSX.Element {
                 columns={columns}
                 deployments={reads.deployments.get(service.name)}
                 mainBuild={reads.mainBuilds.get(service.name)}
-                onDeploy={(preset) => setDeploying({ service: service.name, ...(preset ? { preset } : {}) })}
+                onDeploy={(preset) =>
+                  setDeploying({
+                    service: service.name,
+                    ...(preset ? { preset } : {}),
+                    target: target ? { ...target, pipelineId: service.pipeline.id } : null,
+                  })
+                }
               />
             ))}
           </tbody>
@@ -132,6 +147,7 @@ function DeploymentsTable({ workspace }: { workspace?: string }): JSX.Element {
       <DeployDialog
         workspace={workspace}
         service={deploying?.service ?? null}
+        target={deploying?.target ?? null}
         environments={columns}
         preset={deploying?.preset}
         open={deploying !== null}

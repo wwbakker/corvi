@@ -478,6 +478,19 @@ test("versionOf reads a run's logs in its own organisation, and keeps the answer
   expect(await runWithShell(shell, versionOf(run, first))).toBe("20260818.1");
   expect(await runWithShell(shell, versionOf(run, second))).toBe("20260818.2");
 });
+test("versionOf does not keep a log answer of the wrong shape as a run that printed no version", async () => {
+  const answer = { log: JSON.stringify({ message: "not a log" }) };
+  const shell = fakeShell((cmd) => {
+    const line = cmd.join(" ");
+    if (line.includes("--area pipelines --resource logs")) return JSON.stringify({ logs: [{ id: 1 }] });
+    if (line.includes("--area build --resource logs")) return answer.log;
+    return undefined;
+  });
+  const run = runRow(700012, "completed", "succeeded", 85);
+  expect(await runWithShell(shell, versionOf(run, az()))).toBeUndefined();
+  answer.log = JSON.stringify({ value: ["Version is: '20260818.3'"] });
+  expect(await runWithShell(shell, versionOf(run, az()))).toBe("20260818.3");
+});
 test("versionOf finds nothing when no log printed a version", async () => {
   const shell = fakeShell((cmd) => {
     const line = cmd.join(" ");

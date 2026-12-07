@@ -1,9 +1,10 @@
-import { Effect, Result, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import {
   Cache,
   Settings,
   Shell,
   Workspace,
+  held,
   invalidate,
   revalidate,
   swr,
@@ -28,6 +29,7 @@ import type {
   BranchesResponse,
   Buildable,
   Deployed,
+  DeployTarget,
   MainBuild,
   MainBuildResponse,
   Service,
@@ -170,10 +172,16 @@ const runsOf = (query: RunsQuery): Effect.Effect<readonly Run[], AzFailure, Capa
 /** Read runs now and make that the cached answer. A failed read leaves the cache alone and
  * answers with what it holds, so one bad CLI call cannot turn a deploying environment into "never
  * deployed", and cannot hide a finished deploy behind that answer for a ttl. With nothing held, the
- * failure is the answer: `swr` over that failure serves what the cache has, and otherwise fails
- * with it, without asking the CLI a second time. */
+ * failure is the answer — without asking the CLI a second time, and without registering anything
+ * a concurrent poll could join. */
 const rereadRuns = (query: RunsQuery): Effect.Effect<readonly Run[], AzFailure, Capabilities> =>
-  liveRuns(query).pipe(Effect.catch((failed) => swr(query.key, RUNS_TTL, Effect.fail(failed))));
+  liveRuns(query).pipe(
+    Effect.catch((failed) =>
+      Effect.flatMap(held<readonly Run[]>(query.key), (last) =>
+        Option.match(last, { onNone: () => Effect.fail(failed), onSome: Effect.succeed }),
+      ),
+    ),
+  );
 
 /** Runs read now, and made the cached answer when the read succeeded; a failure when the CLI could
  * not answer, with the cache left alone. For a caller that must not fall back to what the cache
@@ -296,6 +304,7 @@ export const serviceList = (refresh: boolean): Effect.Effect<ServicesResponse, n
     }
 
     const byName = new Map(pipelines.map((p) => [p.name, p]));
+    const target = az.organization ? { target: { organization: az.organization, project: az.project } } : {};
     const services = deployPipelinesIn(pipelines, settings).map((pipeline): Service => {
       const name = serviceName(pipeline.name, settings);
       const build = byName.get(buildPipelineName(name, settings));
@@ -305,7 +314,7 @@ export const serviceList = (refresh: boolean): Effect.Effect<ServicesResponse, n
         ...(build === undefined ? {} : { build: { id: build.id, name: build.name } }),
       };
     });
-    return { services, environments };
+    return { services, environments, ...target };
   });
 
 /** What each environment of one service holds. `latestFor` stays the only judge of that.
@@ -674,6 +683,7 @@ export const deploy = (
   version: string,
   environment: string,
   pipelineBranch: string | undefined,
+  expected: DeployTarget,
 ): Effect.Effect<{ runId: number; url?: string }, BadRequestError, Capabilities> =>
   Effect.gen(function* () {
     const settings = yield* deploySettings();
@@ -684,8 +694,16 @@ export const deploy = (
     const workspace = yield* Workspace;
     // Which project this goes to is part of the decision: read now, not from the cache.
     const az = yield* azForNow(workspace);
-    if (!az.project) {
-      return yield* new BadRequestError({ message: az.unresolved ?? NO_PROJECT });
+    // Anything left to a CLI default that could not be read is refused: the CLI would otherwise
+    // pick the organisation itself.
+    if (az.unresolved !== undefined) return yield* new BadRequestError({ message: az.unresolved });
+    if (!az.project) return yield* new BadRequestError({ message: NO_PROJECT });
+    // The page offered this deploy for the Azure DevOps it was reading; one that has changed since
+    // is not where the user meant to deploy.
+    if (az.organization !== expected.organization || az.project !== expected.project) {
+      return yield* new BadRequestError({
+        message: `Azure DevOps is now ${az.organization ?? "?"} ${az.project}, not the ${expected.organization} ${expected.project} this page showed — reload the page and deploy again`,
+      });
     }
     // The gate decides on what Azure DevOps says now, never on the cache: a cached acceptance run
     // may since have been replaced by another version. A read that fails refuses the deploy.
@@ -695,6 +713,11 @@ export const deploy = (
     const pipeline = deployPipelineIn(pipelines, settings, service);
     if (!pipeline) {
       return yield* new BadRequestError({ message: `no deploy pipeline for ${service}` });
+    }
+    if (pipeline.id !== expected.pipelineId) {
+      return yield* new BadRequestError({
+        message: `${pipeline.name} is pipeline ${pipeline.id} now, not the ${expected.pipelineId} this page showed — reload the page and deploy again`,
+      });
     }
 
     const runs = yield* liveRuns(pipelineRuns(az, pipeline.id)).pipe(

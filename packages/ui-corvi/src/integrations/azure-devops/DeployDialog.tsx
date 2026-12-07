@@ -9,6 +9,7 @@ import {
   BuildableSchema,
   type BranchesResponse,
   type Buildable,
+  type DeployTarget,
 } from "@corvi/contracts/integrations/azure-devops";
 
 export type { BranchesResponse, Buildable };
@@ -47,6 +48,7 @@ export type DeployPreset = {
 export function DeployDialog({
   workspace,
   service,
+  target,
   environments,
   preset,
   open,
@@ -56,6 +58,9 @@ export function DeployDialog({
   /** The context these pipelines belong to. */
   workspace?: string;
   service: string | null;
+  /** Where the page read this service: the deploy names it, so a target that changed since is
+   * refused rather than deployed to. Null when the page could not tell. */
+  target: DeployTarget | null;
   environments: readonly string[];
   /** What the row you clicked was offering: a version to promote, and where to. */
   preset?: DeployPreset;
@@ -217,7 +222,7 @@ export function DeployDialog({
   const last = index === environments.length - 1;
 
   const start = (): void => {
-    if (!service) return;
+    if (!service || !target) return;
     setBusy(true);
     setError(null);
     const from = pipelineBranch.trim();
@@ -226,7 +231,7 @@ export function DeployDialog({
         "POST",
         `/ext/azure-devops/services/${encodeURIComponent(service)}/deploy${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ""}`,
         Schema.Struct({ runId: Schema.Number }),
-        { body: { version, environment, ...(from ? { branch: from } : {}) } },
+        { body: { version, environment, target, ...(from ? { branch: from } : {}) } },
       )
       .then(() => {
         onStarted(`deploying ${version} to ${environment}${from ? ` from ${from}` : ""}`);
@@ -300,6 +305,11 @@ export function DeployDialog({
       </div>
 
       {blocked && <p className="hint warn">{blocked}: deploy it there first.</p>}
+      {!target && (
+        <p className="hint warn">
+          This page does not know which Azure DevOps organisation it was read from — set it in the settings.
+        </p>
+      )}
 
       {/* Where the pipeline's definition is read from. Inert until Change is pressed: the default
           branch is what you want almost always, and the list is two CLI calls. The build rows above
@@ -355,7 +365,7 @@ export function DeployDialog({
         <button onClick={onClose}>Cancel</button>
         <button
           className={last ? "danger" : "create"}
-          disabled={busy || !version || !environment || Boolean(blocked)}
+          disabled={busy || !version || !environment || Boolean(blocked) || !target}
           onClick={start}
         >
           {busy ? "Starting…" : `Deploy ${version || "…"} to ${environment}`}

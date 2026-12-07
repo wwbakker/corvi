@@ -6,7 +6,7 @@
  * (`apps/server/src/integrations/services.ts`). `Shell`'s Node implementation is `@corvi/shell`, which
  * re-exports the tag for callers that want one import.
  */
-import { Context, Effect } from "effect";
+import { Context, Effect, Option } from "effect";
 
 import type { ChangeWireDto } from "./api.ts";
 import type { ResolvedDto } from "./config.ts";
@@ -53,13 +53,16 @@ export class Cache extends Context.Service<
      * not kept — and answer its outcome: a success is cached, a failure keeps the last good
      * answer. For an answer a decision or a Refresh click is made on, never served from cache. */
     revalidate<A, E, R>(key: string, work: Effect.Effect<A, E, R>): Effect.Effect<A, E, R>;
+    /** The last good answer for the key, however old, without running, starting or joining any
+     * work: for a caller whose own read just failed and that wants what was there. */
+    held<A>(key: string): Effect.Effect<Option.Option<A>>;
     invalidate(prefix: string): Effect.Effect<void>;
   }
 >()("corvi/Cache") {}
 
 /** Use the answer cache without resolving it first: `swr` reads through the capability,
- * `revalidate` reads now and keeps the answer, and `invalidate` drops what an action has just made
- * wrong. All require `Cache` — there is no uncached fallback; a caller outside the host's
+ * `revalidate` reads now and keeps the answer, `held` looks without reading, and `invalidate`
+ * drops what an action has just made wrong. All require `Cache` — there is no uncached fallback; a caller outside the host's
  * composition provides the capability. */
 export const swr = <A, E, R>(
   key: string,
@@ -71,6 +74,9 @@ export const revalidate = <A, E, R>(
   key: string,
   work: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R | Cache> => Effect.flatMap(Cache, (cache) => cache.revalidate(key, work));
+
+export const held = <A>(key: string): Effect.Effect<Option.Option<A>, never, Cache> =>
+  Effect.flatMap(Cache, (cache) => cache.held<A>(key));
 
 export const invalidate = (prefix: string): Effect.Effect<void, never, Cache> =>
   Effect.flatMap(Cache, (cache) => cache.invalidate(prefix));

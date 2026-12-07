@@ -480,6 +480,22 @@ test("a revalidate supersedes a read in flight, so the older read finishing last
   );
 });
 
+test("held answers what the cache has, without running or joining any work", async () => {
+  const cache = createCache();
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      expect(yield* cache.held("k")).toEqual(Option.none());
+      const started = yield* Deferred.make<void>();
+      yield* Effect.forkChild(cache.swr("k", 1000, staged(started, Effect.never)));
+      yield* Deferred.await(started);
+      // A first read still in flight is nothing held, and looking does not wait for it.
+      expect(yield* cache.held("k")).toEqual(Option.none());
+      yield* cache.swr("other", 1000, Effect.succeed("good"));
+      expect(yield* cache.held("other")).toEqual(Option.some("good"));
+    }),
+  );
+});
+
 test("an action forgets what it just made wrong", async () => {
   await runSwr("gh:pr:PROJ-1:/a", 60_000, async () => "no pull request");
   await runSwr("gh:pr:PROJ-2:/a", 60_000, async () => "other change");
