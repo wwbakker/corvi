@@ -6,8 +6,8 @@ The named actions a change runs from the terminal page: their files, their vocab
 their delivery.
 
 - `./model`: the action file vocabulary — Markdown with YAML frontmatter (`label`, `kind`,
-  `target`, `start`, `submit`, `phases`, `notify`, `keepOpen`, `enabled`) and the body — parsed
-  pure and total: a file is one `Action` or a list of reasons it is not.
+  `target`, `start`, `submit`, `phases`, `notify`, `keepOpen`, `onCreate`, `enabled`) and the
+  body — parsed pure and total: a file is one `Action` or a list of reasons it is not.
 - `./fields`: that vocabulary's field specs (`@corvi/markdown/fields`) — what each field is for,
   the input it takes, what an absent one means — read by the docs panel, the form and the text
   editor's completion and lint (its entries are keyed by `./model`'s `Action` fields and its

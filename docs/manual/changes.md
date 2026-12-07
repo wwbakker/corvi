@@ -160,6 +160,11 @@ rewritten to the destination without replacing unrelated path prefixes. Existing
 settings are left alone. Build outputs such as `target` and `node_modules` are not copied, and a
 copy failure does not make worktree creation fail.
 
+Anything a new worktree has to build or download first — dependencies, a browser, a binary — is a
+command action with `onCreate: true` ([actions](configuration.md#actions)): Corvi runs it once,
+in a window of its own, when a change is created with a new worktree. A repository carries its
+own in `.corvi/actions/`; Corvi's runs `bun run setup`.
+
 ## Dashboard and review
 
 A change's page is its title row — name, id, branch, state and actions — over a row of its terminal

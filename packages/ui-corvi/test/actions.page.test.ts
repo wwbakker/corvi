@@ -148,6 +148,7 @@ test.skipIf(!usable)(
       "phases",
       "notify",
       "keepOpen",
+      "onCreate",
       "enabled",
       "body",
     ]);

@@ -35,6 +35,9 @@ export type Action = {
   readonly notify: boolean;
   /** Command only: freeze the pane over its output instead of closing the window at the end. */
   readonly keepOpen: boolean;
+  /** Command into a new window only: also run once by itself when a change is created, after its
+   * checkouts are made — a fresh worktree's setup, say. */
+  readonly onCreate: boolean;
   /** Whether it is offered at all; `enabled: false` turns it off without deleting it. */
   readonly enabled: boolean;
   /** The prompt text or the shell command. */
@@ -108,6 +111,11 @@ export const parseActionFile = (text: string): Result.Result<Action, InvalidActi
     rawKeepOpen === undefined ? false : typeof rawKeepOpen === "boolean" ? rawKeepOpen : undefined;
   if (keepOpen === undefined) reasons.push("keepOpen: a boolean");
 
+  const rawOnCreate = fields["onCreate"];
+  const onCreate =
+    rawOnCreate === undefined ? false : typeof rawOnCreate === "boolean" ? rawOnCreate : undefined;
+  if (onCreate === undefined) reasons.push("onCreate: a boolean");
+
   const rawEnabled = fields["enabled"];
   const enabled = rawEnabled === undefined ? true : typeof rawEnabled === "boolean" ? rawEnabled : undefined;
   if (enabled === undefined) reasons.push("enabled: a boolean");
@@ -119,6 +127,7 @@ export const parseActionFile = (text: string): Result.Result<Action, InvalidActi
     submit === undefined ||
     notify === undefined ||
     keepOpen === undefined ||
+    onCreate === undefined ||
     enabled === undefined
   ) {
     return invalid(...reasons);
@@ -133,6 +142,10 @@ export const parseActionFile = (text: string): Result.Result<Action, InvalidActi
     if (keepOpen) reasons.push("keepOpen: applies to commands");
     if (target === "new" && !start) reasons.push("start: required, or the prompt would land in a shell");
   }
+  // Nobody is at the change when it is created: no agent to prompt, no window to be on.
+  if (onCreate && (kind !== "command" || target !== "new")) {
+    reasons.push("onCreate: applies to a command with target: new");
+  }
   if (reasons.length > 0) return invalid(...reasons);
 
   return Result.succeed({
@@ -144,6 +157,7 @@ export const parseActionFile = (text: string): Result.Result<Action, InvalidActi
     phases,
     notify,
     keepOpen,
+    onCreate,
     enabled,
     body: split.body,
   });

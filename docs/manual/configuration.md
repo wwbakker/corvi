@@ -109,9 +109,9 @@ say): its environment variable is a fallback rather than an override, so a store
 ## Actions
 
 Actions are files, one per action: YAML frontmatter for the delivery (`label`, `kind`,
-`target`, `start`, `submit`, `phases`, `notify`, `keepOpen`, `enabled`) and the body for the prompt text or
-command. The terminal page's **Actions** menu runs them; the **Actions** page (in the sidebar)
-lists them by scope and edits the ones Corvi may write:
+`target`, `start`, `submit`, `phases`, `notify`, `keepOpen`, `onCreate`, `enabled`) and the body
+for the prompt text or command. The terminal page's **Actions** menu runs them; the **Actions**
+page (in the sidebar) lists them by scope and edits the ones Corvi may write:
 
 | Scope | Where | On the Actions page |
 | --- | --- | --- |
@@ -132,6 +132,17 @@ on. Run from the **Actions** menu (or `corvi action run`) on a change with no wo
 refused: attach one on the **Workflow** tab first. An agent that reads the workflow before it is
 attached is told none is attached yet, to read it again in a moment, and to ask you rather than
 pick a template itself.
+
+A command into a new window (`kind: command`, `target: new`) can also say `onCreate: true`: Corvi
+then runs it by itself, once, when a change is created — in the wizard or from feedback — to set a
+fresh worktree up. It runs only when every checkout was made and at least one is a new worktree,
+and a repository's own `onCreate` action only when that repository's checkout is new: a checkout
+used in place is yours, already set up. It runs from the change's directory, like any action, in
+a window of its own, so creating the change does not wait for it; `notify: true` tells you when it
+ends. One that is turned off, or not offered in the new change's phase, does not run, and one that
+cannot start is reported with the change's other provisioning problems without undoing the
+change. It does not run when a repository is added later, when a checkout is retried, or when a
+change is reopened: run it from the **Actions** menu then.
 
 Creating is one template picker: **Blank**, or a copy of a built-in — its text previewed, the
 id defaulting to the template's own.
