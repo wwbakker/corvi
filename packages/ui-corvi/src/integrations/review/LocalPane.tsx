@@ -1,67 +1,29 @@
 import { type JSX, useEffect, useState } from "react";
-import { ClientError } from "@corvi/client";
 import { changeKey, useChangeWireClient, useSource } from "../../app-root/sources/sources.ts";
 import { Schema } from "effect";
-import { TextSchema } from "@corvi/contracts/api";
 import type { Change } from "../../domain/change.ts";
 import { repoPathsOf } from "../../domain/change.ts";
 import { CommitDialog } from "./CommitDialog.tsx";
-import { ShelveDialog, sizeOf } from "./ShelveDialog.tsx";
+import { ShelveDialog } from "./ShelveDialog.tsx";
 import { ApplyShelfResultSchema, ShelfListSchema, type ShelfDto } from "@corvi/contracts/shelves";
 import {
   CommitResultSchema,
   LocalStatusSchema,
   type LocalStatus,
-  type Selection,
 } from "@corvi/contracts/integrations/review";
-import { Diff, FileRow, applied } from "./LocalRows.tsx";
+import { FileRow, applied } from "./LocalRows.tsx";
 import { FileTree } from "./FileTree.tsx";
-import { FileViewer } from "./FileViewer.tsx";
-
-/** What the right-hand pane is showing: one file's diff, a whole repository's, a file of a
- * checkout as it is, or a shelf's patch. One of them at a time, so picking one is leaving the
- * others. */
-export type Focus =
-  | { readonly kind: "diff"; readonly selection: Selection }
-  | { readonly kind: "repository"; readonly repo: string }
-  /** A file of a repository's checkout, or — with no repository — of the change's own folder. */
-  | { readonly kind: "file"; readonly repo: string | undefined; readonly file: string }
-  | { readonly kind: "shelf"; readonly id: string };
-
-/** Whether a file of the change folder is the store's own record — `change.json` and the other
- * JSON at its top — which the server refuses to write, so the editor does not offer to. */
-export const isStoreRecord = (file: string): boolean =>
-  !file.includes("/") && file.toLowerCase().endsWith(".json");
+import { FocusPane, fingerprintOf, type Focus } from "./FocusPane.tsx";
+import { reviewUrl } from "./reviewUrl.ts";
+import { ShelvesList } from "./ShelvesList.tsx";
 
 /** The letter a file's row and its place in the tree carry: what happened to it in the working
  * tree, else in the index. */
 export const letterOf = (file: LocalStatus["files"][number]): string =>
   file.untracked ? "?" : file.worktree !== "." ? file.worktree : file.index;
 
-/** How many diffs a repository's heading asks for at once: the page shares its few connections
- * to the server with the event stream and the terminals. */
-const REPOSITORY_DIFF_BATCH = 4;
-
-/** Every item's answer, in order, asking for at most `size` at a time. */
-export const inBatches = async <A, B>(
-  items: readonly A[],
-  size: number,
-  work: (item: A) => Promise<B>,
-): Promise<B[]> => {
-  const answers: B[] = [];
-  for (let start = 0; start < items.length; start += size) {
-    answers.push(...(await Promise.all(items.slice(start, start + size).map(work))));
-  }
-  return answers;
-};
-
 /** The transport: the page's classified `ClientError`, with this extension's own DTOs. */
 const commitResultsSchema = Schema.mutable(Schema.Array(CommitResultSchema));
-
-/** The extension's routes live under its own namespace, and the request names the workspace the
- * change belongs to, so the server's git calls inherit the right environment. */
-const url = (path: string, workspace?: string): string =>
-  workspace ? `${path}${path.includes("?") ? "&" : "?"}workspace=${encodeURIComponent(workspace)}` : path;
 
 /** How a repository is doing: what is uncommitted in it, and what is committed but only here. */
 export const summarise = (status?: LocalStatus): { text: string; state: string } => {
@@ -105,7 +67,6 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
   const [focus, setFocus] = useState<Focus | null>(null);
   const selected = focus?.kind === "diff" ? focus.selection : null;
   const viewing = focus?.kind === "shelf" ? focus.id : null;
-  const [diff, setDiff] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
   const [pushing, setPushing] = useState(false);
@@ -115,11 +76,9 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
   // status says when a file there came or went.
   const [polls, setPolls] = useState(0);
   // The work put aside, and what is being done with it: which repository the shelve dialog is
-  // for, which shelf the diff pane shows, and which one is one click from being deleted.
+  // for, and which shelf is being applied or deleted.
   const [shelves, setShelves] = useState<readonly ShelfDto[]>([]);
   const [shelving, setShelving] = useState<string | null>(null);
-  const [patch, setPatch] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
   const [busyShelf, setBusyShelf] = useState<string | null>(null);
   // A finished change's shelves are a record: listed, not applied or deleted.
   const finished = Boolean(change.completedAt);
@@ -130,14 +89,14 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
       setPolls((n) => n + 1);
       return Promise.all([
         wire
-          .request("GET", url(`/ext/review/changes/${changeId}/shelves`, workspace), ShelfListSchema)
+          .request("GET", reviewUrl(`/ext/review/changes/${changeId}/shelves`, workspace), ShelfListSchema)
           .then((next) => alive && setShelves(next))
           .catch((e: Error) => alive && setError(e.message)),
         ...repos.map((repo) =>
           wire
             .request(
               "GET",
-              url(`/ext/review/changes/${changeId}/local?path=${encodeURIComponent(repo)}`, workspace),
+              reviewUrl(`/ext/review/changes/${changeId}/local?path=${encodeURIComponent(repo)}`, workspace),
               LocalStatusSchema,
             )
             .then((next) => alive && setStatuses((all) => ({ ...all, [repo]: next })))
@@ -161,85 +120,7 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
     setStatuses({});
   }, [thisChange]);
 
-  // The diff follows the selection, and is re-read whenever the file changes underneath: the
-  // point of the pane is watching your own edits appear.
-  const fingerprintOf = (repo: string): string =>
-    (statuses[repo]?.files ?? []).map((f) => `${f.path}${f.index}${f.worktree}`).join("|");
-  const focusedRepo =
-    focus?.kind === "diff" ? focus.selection.repo : focus?.kind === "repository" ? focus.repo : null;
-  const fingerprint = focusedRepo ? fingerprintOf(focusedRepo) : "";
-  useEffect(() => {
-    if (!selected) return setDiff(null);
-    const query =
-      `path=${encodeURIComponent(selected.repo)}&file=${encodeURIComponent(selected.file)}` +
-      `&staged=${selected.staged ? 1 : 0}&untracked=${selected.untracked ? 1 : 0}`;
-    wire
-      .request("GET", url(`/ext/review/changes/${changeId}/local/diff?${query}`, workspace), TextSchema)
-      .then((r) => setDiff(r.text ?? ""))
-      .catch((e: Error) => setError(e.message));
-  }, [
-    changeId,
-    selected?.repo,
-    selected?.file,
-    selected?.staged,
-    selected?.untracked,
-    fingerprint,
-    workspace,
-  ]);
-
-  // A repository's heading shows all of it: every uncommitted file's diff, staged first, in the
-  // order the list has them — the same diffs a click on each row would show, one after another.
-  const [repoDiff, setRepoDiff] = useState<string | null>(null);
-  const wholeRepo = focus?.kind === "repository" ? focus.repo : null;
-  const wholeRepoRead = wholeRepo !== null && statuses[wholeRepo] !== undefined;
-  useEffect(() => {
-    setRepoDiff(null);
-    const status = wholeRepo === null ? undefined : statuses[wholeRepo];
-    if (wholeRepo === null || !status) return;
-    let alive = true;
-    const parts = [
-      ...status.files.filter((f) => f.staged).map((f) => ({ file: f, staged: true })),
-      ...status.files.filter((f) => f.unstaged || f.untracked).map((f) => ({ file: f, staged: false })),
-    ];
-    const diffOf = ({ file, staged }: (typeof parts)[number]): Promise<string> =>
-      wire
-        .request(
-          "GET",
-          url(
-            `/ext/review/changes/${changeId}/local/diff?path=${encodeURIComponent(wholeRepo)}` +
-              `&file=${encodeURIComponent(file.path)}&staged=${staged ? 1 : 0}&untracked=${file.untracked ? 1 : 0}`,
-            workspace,
-          ),
-          TextSchema,
-        )
-        .then((r) => r.text ?? "")
-        // A file that went between the status and its diff is simply not in this picture; any
-        // other failure is said.
-        .catch((e: unknown) => {
-          if (e instanceof ClientError && e.status === 404) return "";
-          throw e;
-        });
-    inBatches(parts, REPOSITORY_DIFF_BATCH, diffOf)
-      .then((texts) => alive && setRepoDiff(texts.filter((text) => text.trim()).join("\n")))
-      .catch((e: Error) => alive && setError(e.message));
-    return () => {
-      alive = false;
-    };
-  }, [changeId, wholeRepo, wholeRepoRead, fingerprint, workspace, wire]);
-
-  // The shelf the diff pane shows: its patch, read when it is picked.
-  useEffect(() => {
-    if (!viewing) return setPatch(null);
-    setPatch(null);
-    wire
-      .request(
-        "GET",
-        url(`/ext/review/changes/${changeId}/shelves/patch?shelf=${encodeURIComponent(viewing)}`, workspace),
-        TextSchema,
-      )
-      .then((r) => setPatch(r.text ?? ""))
-      .catch((e: Error) => setError(e.message));
-  }, [changeId, viewing, workspace]);
+  const fingerprint = (repo: string): string => fingerprintOf(statuses[repo]);
 
   const applyShelf = (shelf: ShelfDto): void => {
     setBusyShelf(shelf.id);
@@ -248,7 +129,7 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
     wire
       .request(
         "POST",
-        url(`/ext/review/changes/${changeId}/shelves/apply`, workspace),
+        reviewUrl(`/ext/review/changes/${changeId}/shelves/apply`, workspace),
         ApplyShelfResultSchema,
         {
           body: { shelf: shelf.id },
@@ -271,12 +152,11 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
     wire
       .request(
         "DELETE",
-        url(`/ext/review/changes/${changeId}/shelves?shelf=${encodeURIComponent(shelf.id)}`, workspace),
+        reviewUrl(`/ext/review/changes/${changeId}/shelves?shelf=${encodeURIComponent(shelf.id)}`, workspace),
         Schema.Struct({}),
       )
       .then(() => {
         if (viewing === shelf.id) setFocus(null);
-        setDeleting(null);
         setReload((n) => n + 1);
       })
       .catch((e: Error) => setError(e.message))
@@ -301,7 +181,7 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
     setError(null);
     setNotice(null);
     wire
-      .request("POST", url(`/ext/review/changes/${changeId}/push`, workspace), commitResultsSchema, {
+      .request("POST", reviewUrl(`/ext/review/changes/${changeId}/push`, workspace), commitResultsSchema, {
         body: { repos: behind.map((s) => s.repo) },
       })
       .then((results) => {
@@ -451,109 +331,32 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
                 workspace={workspace}
                 repo={repo}
                 changed={new Map((status?.files ?? []).map((f) => [f.path, letterOf(f)]))}
-                generation={fingerprintOf(repo)}
+                generation={fingerprint(repo)}
                 selected={focus?.kind === "file" && focus.repo === repo ? focus.file : null}
                 onOpen={(file) => setFocus({ kind: "file", repo, file })}
               />
             </div>
           );
         })}
-        {shelves.length > 0 && (
-          <div className="group shelves">
-            <h4>Shelves</h4>
-            {shelves.map((shelf) => (
-              <div key={shelf.id} className={viewing === shelf.id ? "shelf selected" : "shelf"}>
-                <button
-                  type="button"
-                  className="shelf-name"
-                  title={shelf.files.map((file) => file.path).join("\n")}
-                  onClick={() => setFocus({ kind: "shelf", id: shelf.id })}
-                >
-                  {shelf.name}
-                </button>
-                <span
-                  className="shelf-meta"
-                  title={`${shelf.reason === "cancel" ? "shelved by cancelling" : "shelved by hand"}, ${sizeOf(shelf.patchBytes)}`}
-                >
-                  {shelf.repository} · {shelf.files.length} file{shelf.files.length === 1 ? "" : "s"}
-                </span>
-                {!finished && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={busyShelf !== null}
-                      title="put this work back on the clean checkout"
-                      onClick={() => applyShelf(shelf)}
-                    >
-                      Apply
-                    </button>
-                    {deleting === shelf.id ? (
-                      <button
-                        type="button"
-                        className="danger"
-                        disabled={busyShelf !== null}
-                        title="the work on this shelf is gone for good"
-                        onClick={() => deleteShelf(shelf)}
-                      >
-                        Delete for good
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={busyShelf !== null}
-                        onClick={() => setDeleting(shelf.id)}
-                      >
-                        Delete
-                      </button>
-                    )}
-                  </>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
+        <ShelvesList
+          shelves={shelves}
+          viewing={viewing}
+          finished={finished}
+          busy={busyShelf !== null}
+          onView={(shelf) => setFocus({ kind: "shelf", id: shelf.id })}
+          onApply={applyShelf}
+          onDelete={deleteShelf}
+        />
       </div>
-      <div className={focus?.kind === "file" ? "diff-pane showing-file" : "diff-pane"}>
-        {focus?.kind === "file" ? (
-          <FileViewer
-            key={`${thisChange}\n${focus.repo ?? ""}\n${focus.file}`}
-            changeId={changeId}
-            workspace={workspace}
-            repo={focus.repo}
-            file={focus.file}
-            readOnly={finished || (focus.repo === undefined && isStoreRecord(focus.file))}
-          />
-        ) : focus?.kind === "repository" ? (
-          repoDiff === null ? (
-            <p className="hint">loading…</p>
-          ) : statuses[focus.repo]?.error ? (
-            <div className="error-banner">{statuses[focus.repo]?.error}</div>
-          ) : (statuses[focus.repo]?.files.length ?? 0) === 0 ? (
-            <p className="hint">nothing uncommitted in {focus.repo.split("/").pop()}</p>
-          ) : repoDiff.trim() === "" ? (
-            <p className="hint">no textual difference — binary files, or mode changes</p>
-          ) : (
-            <Diff text={repoDiff} />
-          )
-        ) : viewing ? (
-          patch === null ? (
-            <p className="hint">loading…</p>
-          ) : (
-            <Diff text={patch} />
-          )
-        ) : selected ? (
-          diff === null ? (
-            <p className="hint">loading…</p>
-          ) : (
-            <Diff text={diff} />
-          )
-        ) : (
-          <p className="hint">
-            select a file to see what changed in it, a repository for all of it, or open its Files to browse
-            the checkout
-          </p>
-        )}
-      </div>
+      <FocusPane
+        focus={focus}
+        statuses={statuses}
+        changeId={changeId}
+        workspace={workspace}
+        changeKey={thisChange}
+        finished={finished}
+        onError={setError}
+      />
     </div>
   );
 }
