@@ -149,9 +149,12 @@ export function ChangeView({
   const [selectTerminalOpen, setSelectTerminalOpen] = useState(false);
   const [harnessProfileDialogOpen, setHarnessDialogOpen] = useState(false);
   const [cheatSheet, setCheatSheet] = useState(false);
-  // Bumped when the cheat sheet closes: it is a modal dialog, so the browser moves the focus into it
-  // and nothing puts it back (the terminal slot's pane, `terminalSlot.ts`).
+  // Bumped whenever something outside the terminal took the keyboard and is done with it: a modal
+  // dialog closing (the browser moved the focus into it and nothing puts it back), a menu action,
+  // a click in the views strip. The terminal slot's pane takes the focus back (`terminalSlot.ts`).
   const [focusRequest, setFocusRequest] = useState(0);
+  /** Hands the keyboard back to the terminal after a control outside it took it. */
+  const refocusTerminal = (): void => setFocusRequest((n) => n + 1);
   // Which view of the change is open, and the one to come back to: opening a change lands where
   // you left it — its Plan until there is a memory. Remembered for the session and deliberately
   // forgotten by a restart (remember.ts). No view counts: coming back lands on the terminal alone,
@@ -180,7 +183,7 @@ export function ChangeView({
     windows,
     disabled: blocked,
     onOpenCheatSheet: () => setCheatSheet(true),
-    onRan: () => setFocusRequest((n) => n + 1),
+    onRan: refocusTerminal,
     onNotice: setNotice,
   });
 
@@ -291,7 +294,7 @@ export function ChangeView({
         onRenameClosed={() => {
           // The dialog held the keyboard; once it has closed the terminal takes it back. The pane's
           // refocus only runs while it is visible, so a full-page view is unaffected.
-          setFocusRequest((n) => n + 1);
+          refocusTerminal();
         }}
       />
     </div>
@@ -345,7 +348,7 @@ export function ChangeView({
         open={cheatSheet}
         onClose={() => {
           setCheatSheet(false);
-          setFocusRequest((n) => n + 1);
+          refocusTerminal();
         }}
         platform={platform}
       />
@@ -431,7 +434,13 @@ export function ChangeView({
             the views lay themselves out for its width, not the window's. */}
         {layout !== "none" && (
           <section className="change-panel" key={activeId} aria-label={activeTitle}>
-            <PanelHeader title={activeTitle} onHide={() => onOpenPage(NO_VIEW)} />
+            <PanelHeader
+              title={activeTitle}
+              onHide={() => {
+                onOpenPage(NO_VIEW);
+                refocusTerminal();
+              }}
+            />
             <div className="view-slot">
               {active.kind === "dashboard" && (
                 <ChangeDashboard
@@ -489,7 +498,14 @@ export function ChangeView({
         <ToolStrip
           nav={nav}
           activeId={layout === "none" ? null : activeId}
-          onToggle={(view) => onOpenPage(toggledPage(activeId, view))}
+          onToggle={(view) => {
+            onOpenPage(toggledPage(activeId, view));
+            // A mouse click focuses the strip's button (the leader's key runs this same handler),
+            // and a split panel leaves the terminal visible, so nothing else gives it back. Typing
+            // in a view starts with a click into it. A full-page view hides the pane, which then
+            // ignores this until it shows again.
+            refocusTerminal();
+          }}
           buttonRef={(view, element) => {
             if (element === null) tabRefs.current.delete(view);
             else tabRefs.current.set(view, element);
@@ -521,7 +537,7 @@ export function ChangeView({
             await onWindowsCreated(windows);
             // A new window is a terminal to look at: a full-page view gives the page back.
             if (!terminalShows) onOpenPage(NO_VIEW);
-            setFocusRequest((n) => n + 1);
+            refocusTerminal();
           }}
         />
       )}
