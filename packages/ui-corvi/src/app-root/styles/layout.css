@@ -723,7 +723,7 @@ body.drawer-open {
    contents are centred: the row is taller than they are, and on the terminal page — whose row
    stretches its tabs to fill it — this is what keeps the name in the middle of it rather than at
    its top. */
-.page header h2,
+:is(.page-chrome, .change-chrome) > header h2,
 .wizard header h2 {
   display: flex;
   align-items: center;
@@ -741,11 +741,13 @@ body.drawer-open {
   max-width: 100%;
 }
 
-/* The page's first row is also the window's title bar in the app (packages/ui-corvi/src/domain/chrome.ts): one height
+/* The chrome's rows only — a page's (`PageChrome`), the change's, the wizard's: a `<header>` elsewhere
+   in a page is ordinary flow, and a dialog's header says what it is itself.
+   The page's first row is also the window's title bar in the app (packages/ui-corvi/src/domain/chrome.ts): one height
    everywhere, so it lines up with the column beside it and no row of tabs can make it taller than
    its neighbours. The panel colour is what says chrome rather than content, and it stays put while
    the page scrolls under it — as the change's own row does, just below. */
-.page header,
+:is(.page-chrome, .change-chrome) > header,
 .wizard header {
   display: flex;
   align-items: center;
@@ -757,7 +759,7 @@ body.drawer-open {
 }
 
 /* A page header's own switch ("Show built-ins"): the box beside its words, in the row's height. */
-.page header label.check {
+:is(.page-chrome, .change-chrome) > header label.check {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -768,7 +770,7 @@ body.drawer-open {
 /* The page header's refresh control: a small square beside the title, no taller than the heading,
    so the row keeps its height. It reads what the page shows again, and its tooltip says how old
    that is. */
-.page header .refresh {
+:is(.page-chrome, .change-chrome) > header .refresh {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -780,7 +782,7 @@ body.drawer-open {
   border: 1px solid transparent;
 }
 
-.page header .refresh:hover:not([aria-disabled="true"]) {
+:is(.page-chrome, .change-chrome) > header .refresh:hover:not([aria-disabled="true"]) {
   background: none;
   border-color: var(--line);
   color: var(--text);
@@ -789,7 +791,7 @@ body.drawer-open {
 /* Reading. `aria-disabled` rather than `disabled`, so the tooltip and the focus stay: the spin is
    the feedback, and it keeps its colour for that. A click meanwhile does nothing — and a control
    that ignores clicks must not light up either, so the global button hover does not apply here. */
-.page header .refresh[aria-disabled="true"] {
+:is(.page-chrome, .change-chrome) > header .refresh[aria-disabled="true"] {
   cursor: default;
   color: var(--text);
   background: none;
@@ -806,7 +808,7 @@ body.drawer-open {
    ten-second cadence that is a fraction of the time, so the arrow says "reading now" rather than
    turning into a permanent spinner. */
 @media (prefers-reduced-motion: no-preference) {
-  .page header .refresh.refreshing svg {
+  :is(.page-chrome, .change-chrome) > header .refresh.refreshing svg {
     animation: refresh-spin 900ms linear infinite;
   }
 }
@@ -1066,7 +1068,7 @@ body.drawer-open {
   font-size: 20px;
 }
 
-.page header span {
+:is(.page-chrome, .change-chrome) > header span {
   color: var(--muted);
 }
 
