@@ -24,6 +24,15 @@ export class ClaudeTrustError extends Schema.TaggedError<ClaudeTrustError>()("Cl
   cause: Schema.optional(Schema.Unknown),
 }) {}
 
+/** The account a claude will run as could not be looked up: `helper` was there but failed, timed
+ * out, or did not answer with one absolute directory. The caller still has the launch's own
+ * environment to trust in. */
+export class ClaudeAccountError extends Schema.TaggedError<ClaudeAccountError>()("ClaudeAccountError", {
+  helper: Schema.String,
+  message: Schema.String,
+  cause: Schema.optional(Schema.Unknown),
+}) {}
+
 /** Claude Code's global configuration file: `.claude.json` in `CLAUDE_CONFIG_DIR` when that is
  * set, else in the home directory (not in `~/.claude`, where its sessions are). */
 export const claudeGlobalConfigFile = (

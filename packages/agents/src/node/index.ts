@@ -150,7 +150,7 @@ export const discoverHarnessProfiles = (roots: HarnessProfileRoots): Effect.Effe
 
 export * from "./instance.ts";
 export { CLAUDE_PLUGIN_DIRS_ENV, claudePluginDirs, corviClaudePluginDir } from "./claudePlugin.ts";
-export { trustClaudeDirectory } from "./claudeTrust.ts";
+export { claudeAccountEnvironment, trustClaudeDirectory } from "./claudeTrust.ts";
 export {
   CORVI_MCP_SERVER,
   CORVI_MCP_TIMEOUT_MS,

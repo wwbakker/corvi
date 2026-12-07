@@ -200,9 +200,14 @@ That covers the change and subagent directories under it, but not a git reposito
 where Claude Code stops looking at the repository's root, so a `claude` started inside a
 repository worktree also trusts that worktree's root. Entries under the changes root whose
 directory is gone (a change completed or cancelled) are removed at the same time. A directory
-outside the changes root is never trusted for you: `claude` asks there as it always does. A
-wrapper that sets `CLAUDE_CONFIG_DIR` only when it runs `claude` (another account's
-configuration) points it at a file Corvi does not see, and that `claude` still asks once.
+outside the changes root is never trusted for you: `claude` asks there as it always does. With
+Omarchy's agent accounts, `claude` is a dispatcher that sets `CLAUDE_CONFIG_DIR` only when it runs
+the real `claude`; when `CLAUDE_CONFIG_DIR` is not set and `omarchy-agent-account-home` is on the
+pane's `PATH` and the `claude` there is Omarchy's dispatcher, Corvi asks it for the selected
+account, so trust goes into that account's configuration. If that lookup fails or takes longer than
+two seconds, Corvi trusts the default configuration instead, and that `claude` asks once. Another
+wrapper that sets `CLAUDE_CONFIG_DIR` only when it runs `claude` points it at a file Corvi does not
+see, and that `claude` still asks once.
 
 agy has hooks too, and its reporter works the same way (`~/.local/state/corvi/antigravity-reporter/`,
 one reporter per running `agy`, which publishes `clear` when it ends — agy has no hook for its own
