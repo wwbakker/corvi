@@ -387,7 +387,9 @@ bunx playwright install chromium
 bun run screens                   # against the branch point with main
 bun run screens --against <ref>   # against main, origin/main, a sha, HEAD~1
 bun run screens --only dashboard  # one surface, while iterating
+bun run sandbox:server            # an isolated instance with one change; prints its URL
 bun run shot                      # the same surfaces on a running instance
+bun run shot settings --click '.settings-tree .node:text-is("Ideation")'  # one, in a state
 bun run shot:fake <route> --click <selector>  # one surface against the page tests' fake
 bun run app:permissions
 bun run app:run
@@ -415,8 +417,26 @@ change pages need a change on the instance — seed an isolated one — and are 
 the output, when there is none. A brand-new instance is a normal target: a surface whose setup
 needs content it does not have (an action file to edit, an uncommitted change to review) is
 skipped with the reason, and the rest are still pictures. A surface that does not arrive is
-reported and fails the command. `shot` holds `shots/live.lock` while it runs, so two shots cannot
+reported and fails the command. Words on the command line choose surfaces by part of their name (`bun run shot feedback settings`;
+a word that matches nothing is refused with the list of names), and `--click <selector>`, repeated,
+clicks the one chosen surface into a state after its own setup — a tab, a settings section — before
+it is captured; a single word that is a whole name (`settings`) picks that one among longer
+matches. A chosen change page on an instance with no started change, or a click that cannot be made,
+fails the command (the click with a `-failed.png`), and the other chosen surfaces are still
+captured: both were asked for by name. A filtered run still clears
+`shots/live`, and leaves the check for pages without a catalog entry to the full walk.
+`shot` holds `shots/live.lock` while it runs, so two shots cannot
 race; it does not conflict with a `screens` run, which owns its own fixture, output and lock.
+
+`bun run sandbox:server` is the instance to point `shot` at. It makes a fresh root under the test
+temp base (`--root <dir>` names one it never removes), builds this checkout's page bundle into it,
+and starts the server with every path it writes inside that root — the variables the server tests
+use (`serverEnv` in `packages/test-support/src/node/server.ts`), so nothing reaches your own
+changes, configuration, state or agents' settings. Unless `--empty`, it seeds one change, `sandbox`,
+out of Ideation over a scratch repository, so `shot`'s change pages have something to show. It
+prints the URL (an OS-picked port, or `--port <n>`) and the `shot` command to run, stays in the
+foreground, and on Ctrl+C stops the server and its terminal host and removes the root (`--keep`
+leaves it).
 
 `bun run shot:fake <route>` is the quick look at one surface while iterating, with no instance
 running and no change in any state: it builds the ui-corvi test page and serves it from the fake

@@ -23,7 +23,7 @@
  */
 import { mkdir, rm } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
-import { errors, type Browser, type Page } from "playwright";
+import type { Browser, Page } from "playwright";
 import {
   browserAvailable,
   launchBrowser,
@@ -39,14 +39,8 @@ import {
   type FakeOverrides,
 } from "../../packages/ui-corvi/test/page/server.ts";
 import { cleanupOnce, installSignalCleanup } from "../run-lifecycle.ts";
+import { appeared, clickThrough, NotFound } from "./click-through.ts";
 import { parseShotFakeArgs, SHOT_FAKE_USAGE, shotFakeSlug, type ShotFakeArgs } from "./shot-fake-args.ts";
-
-/** How long a clicked or captured selector may take to show up. */
-const APPEAR_MS = 10_000;
-
-/** A selector that never showed up, or showed up and could not be clicked in time: the
- * run fails, with a picture of what was there instead. */
-class NotFound extends Error {}
 
 /** The fake's overrides from `--answers`: a `.json` map of GET path to body, or a module's default
  * export. */
@@ -68,27 +62,9 @@ const settle = async (page: Page): Promise<void> => {
   }
 };
 
-const appeared = async (page: Page, selector: string, what: string): Promise<void> => {
-  try {
-    await page.locator(selector).first().waitFor({ state: "visible", timeout: APPEAR_MS });
-  } catch {
-    throw new NotFound(`${what} ${selector} did not appear within ${APPEAR_MS / 1000}s`);
-  }
-};
-
 /** Capture what the arguments ask for, into `out`. */
 const capture = async (page: Page, args: ShotFakeArgs, out: string): Promise<void> => {
-  for (const selector of args.clicks) {
-    await appeared(page, selector, "--click");
-    try {
-      await page.locator(selector).first().click({ timeout: APPEAR_MS });
-    } catch (error) {
-      // Visible but covered, or moving: Playwright waits for it to take the click, then gives up.
-      if (!(error instanceof errors.TimeoutError)) throw error;
-      throw new NotFound(`--click ${selector} appeared but could not be clicked within ${APPEAR_MS / 1000}s`);
-    }
-    await settle(page);
-  }
+  await clickThrough(page, args.clicks, settle);
   if (args.element !== undefined) {
     await appeared(page, args.element, "--element");
     await page.locator(args.element).first().screenshot({ path: out, animations: "disabled" });
