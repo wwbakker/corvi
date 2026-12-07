@@ -61,6 +61,27 @@ const answerText = (question: QuestionDto): string => {
   return answer.kind === "option" ? answer.label : `"${answer.text}" (the user's own words)`;
 };
 
+/** Whether the user's answer is the option the agent recommended: nothing for it to redo. */
+const confirmsRecommendation = (question: QuestionDto): boolean =>
+  question.answer?.kind === "option" && question.answer.label === recommendedOption(question)?.label;
+
+/** How the change's questions stand, in one line: a confirmed recommendation is never an unread
+ * item, so without this "nothing unread" reads the same whether nobody answered or the user
+ * agreed. Undefined when no question is open or answered. `list` is how the surface spells the
+ * call that lists each one. */
+const standingLine = (questions: readonly QuestionDto[], list: string): string | undefined => {
+  const open = questions.filter((one) => one.state === "open").length;
+  const answered = questions.filter((one) => one.state === "answered");
+  const confirmed = answered.filter(confirmsRecommendation).length;
+  const differing = answered.length - confirmed;
+  const parts = [
+    ...(open === 0 ? [] : [`${open} open (not answered yet: keep to your recommendation)`]),
+    ...(confirmed === 0 ? [] : [`${confirmed} answered as you recommended`]),
+    ...(differing === 0 ? [] : [`${differing} answered differently`]),
+  ];
+  return parts.length === 0 ? undefined : `Questions: ${parts.join(", ")}. ${list} lists each one.`;
+};
+
 const questionLine = (question: QuestionDto): string => {
   const recommended = recommendedOption(question)?.label ?? "";
   switch (question.state) {
@@ -68,7 +89,7 @@ const questionLine = (question: QuestionDto): string => {
       return `${question.id}\topen\t${question.header}\t${question.question}\n\tworking on your recommendation: ${recommended}`;
     case "answered":
       return `${question.id}\tanswered\t${question.header}\t${question.question}\n\tthe user's answer: ${answerText(question)}${
-        question.answer?.kind === "option" && question.answer.label === recommended
+        confirmsRecommendation(question)
           ? " (your recommendation, confirmed)"
           : ` (you recommended: ${recommended})`
       }`;
@@ -123,6 +144,7 @@ export const inboxAsk = operation({
         `asked ${questions.length === 1 ? `question ${questions[0]!.id}` : `questions ${questions.map((one) => one.id).join(", ")}`}.`,
         "Do not wait for the answers: continue now, on your recommendations. The user answers in Corvi when they get to it;",
         "an answer that differs from your recommendation is announced at the end of a later Corvi tool result, and read with the read operation.",
+        "An answer that confirms your recommendation is not announced: the read operation says how many questions are still open and how many were confirmed.",
       ].join(" "),
     );
   },
@@ -132,20 +154,29 @@ export const inboxRead = operation({
   name: "inbox.read",
   cliPath: ["inbox", "read"],
   audience: { agent: "inbox" },
-  summary: "the user's answers you have not read yet, which this marks read",
+  summary:
+    "the user's answers you have not read yet, which this marks read, and how many questions are still open or confirmed",
   scope: "change",
   parameters: Schema.Struct({}),
   run: async (context) => {
-    const { items } = await context.client.questions.readInbox(inChange(context));
-    return done(
-      { items },
+    const changeId = inChange(context);
+    const { items } = await context.client.questions.readInbox(changeId);
+    // A courtesy on top of the read, which already marked its items read: never its failure.
+    const standing = await context.client.questions
+      .list(changeId)
+      .then((view) => standingLine(view.questions, context.surface.invocation(inboxQuestions, {})))
+      .catch(() => undefined);
+    const unread =
       items.length === 0
         ? "nothing unread"
         : [
             `${items.length} ${items.length === 1 ? "answer differs" : "answers differ"} from what you were working on. Redo what ${items.length === 1 ? "it changes" : "they change"}:`,
             "",
             ...items.map(itemText),
-          ].join("\n"),
+          ].join("\n");
+    return done(
+      { items },
+      standing === undefined ? unread : `${unread}${items.length === 0 ? "\n" : "\n\n"}${standing}`,
     );
   },
 });

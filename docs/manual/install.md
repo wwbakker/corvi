@@ -218,7 +218,9 @@ whose questions go through Corvi:
   `CORVI_QUESTIONS=corvi`. `ask` posts one to four questions, each with a short `header`, two to
   four `options` (`label`, `description`) and `recommended: true` on exactly one of them, and
   returns at once: the agent goes on working on its recommendations. `read` returns the user's
-  answers that differ from what the agent was working on and marks them read, `questions` lists
+  answers that differ from what the agent was working on and marks them read, and ends with how the
+  questions stand (how many are still open, answered as recommended, or answered differently): an
+  answer that confirms the recommendation is never unread. `questions` lists
   every question with what to work on, and `withdraw` takes one back. While there are unread
   answers, every other tool result (and every `corvi` command's output in that pane) ends with a
   line saying so. On the command line the questions are JSON: `corvi inbox ask --from <file>`, or

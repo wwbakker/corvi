@@ -126,6 +126,9 @@ test("an agent asks, goes on, and reads only the answers that differ from its re
     const context = contextFor(change.id);
     const id = ChangeId.make(change.id);
 
+    // With nothing asked there is nothing to say about how the questions stand.
+    expect((await run("inbox.read", context)).human).toBe("nothing unread");
+
     const asked = await run("inbox.ask", context, { questions: [STORE, NAME] });
     const questions = (asked.value as { questions: QuestionDto[] }).questions;
     expect(questions.map((one) => [one.id, one.state])).toEqual([
@@ -136,8 +139,10 @@ test("an agent asks, goes on, and reads only the answers that differ from its re
     expect(asked.human).toContain("asked questions 1, 2.");
     expect(asked.human).toContain("continue now, on your recommendations");
 
-    // Nothing to read while the user has not answered, and no notice either.
-    expect((await run("inbox.read", context)).human).toBe("nothing unread");
+    // Nothing to read while the user has not answered, which the read says, and no notice either.
+    expect((await run("inbox.read", context)).human).toBe(
+      'nothing unread\nQuestions: 2 open (not answered yet: keep to your recommendation). inbox {"operation":"questions"} lists each one.',
+    );
     expect(await inboxNoticeFor(operationNamed("inbox.questions"), context)).toBeUndefined();
 
     // The user confirms the first recommendation and answers the second otherwise, together.
@@ -198,9 +203,16 @@ test("an agent asks, goes on, and reads only the answers that differ from its re
     expect(read.human).toContain("Question 2 (Tool name): What should the tool be called?");
     expect(read.human).toContain("you recommended: question");
     expect(read.human).toContain("the user's answer: inbox");
+    // A confirmed recommendation is never an unread item: the read counts it apart.
+    expect(read.human.split("\n").at(-1)).toBe(
+      'Questions: 1 answered as you recommended, 1 answered differently. inbox {"operation":"questions"} lists each one.',
+    );
 
-    // Read once: the inbox is empty again, and so is the notice.
-    expect((await run("inbox.read", context)).human).toBe("nothing unread");
+    // Read once: the inbox is empty again, and so is the notice; how the questions stand is
+    // still said, as the command line spells the call.
+    expect((await run("inbox.read", { ...context, surface: CLI_SURFACE })).human).toBe(
+      "nothing unread\nQuestions: 1 answered as you recommended, 1 answered differently. corvi inbox questions lists each one.",
+    );
     expect((await client.questions.unread(id)).unread).toBe(0);
 
     // The user changes their mind, in their own words this time: a new item.
