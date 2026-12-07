@@ -11,6 +11,7 @@ import {
   draftOf,
   foldsByDefault,
   inPageOrder,
+  staleWindowsLine,
   whyNoQuestions,
   type Draft,
 } from "../src/questions/model.ts";
@@ -87,6 +88,17 @@ test("the page lists what waits for an answer first, and says why a change recei
   expect(whyNoQuestions("corvi")).toBeUndefined();
   expect(whyNoQuestions("harness")).toContain("its workflow does not say");
   expect(whyNoQuestions("no-workflow")).toContain("it has no workflow");
+});
+
+test("the page names the agent windows a change of the setting did not reach", () => {
+  expect(staleWindowsLine("corvi", undefined)).toBeUndefined();
+  expect(staleWindowsLine("corvi", [])).toBeUndefined();
+  expect(staleWindowsLine("corvi", [{ label: "claude" }])).toBe(
+    "The agent window “claude” was opened before this setting: restart it to ask through Corvi.",
+  );
+  expect(staleWindowsLine("no-workflow", [{ label: "claude" }, { label: "pi" }])).toBe(
+    "The agent windows “claude”, “pi” were opened before this setting: restart them to ask in their own terminal.",
+  );
 });
 
 test("an answered question folds until its selection moves away from its answer", () => {

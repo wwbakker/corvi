@@ -279,6 +279,10 @@ test("the command line takes the questions as JSON text", async () => {
     await expect(run("inbox.ask", context, { questions: "not json" })).rejects.toMatchObject({
       exitCode: EXIT.usage,
     } satisfies Partial<CliFailure>);
+    // Refused while the parameters are prepared, before any server is looked for.
+    expect(() => prepare(operationNamed("inbox.ask"), { questions: "not json" }, CLI_SURFACE)).toThrow(
+      expect.objectContaining({ exitCode: EXIT.usage }),
+    );
   });
 });
 

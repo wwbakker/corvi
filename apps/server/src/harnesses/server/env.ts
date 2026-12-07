@@ -372,10 +372,6 @@ export const harnessWindowCommand = (
   ].join(" ");
 };
 
-/** The environment variable that tells a pane's Corvi tools where its questions go. Set only for
- * `corvi`: a pane without it asks the way its harness does. */
-export const QUESTIONS_ENV = "CORVI_QUESTIONS";
-
 /** Claude Code's own tool for asking the user, which blocks the turn until they answer. */
 const CLAUDE_QUESTION_TOOL = "AskUserQuestion";
 
@@ -477,7 +473,8 @@ export const openHarnessWindow = (
         open(changeOwner(change.id), directory, command, {
           cwd: directory,
           envDir: root,
-          env: questions === "corvi" ? { ...launch.env, [QUESTIONS_ENV]: "corvi" } : launch.env,
+          // `CORVI_QUESTIONS` is the pane's own, set for every pane of the change when it opens.
+          env: launch.env,
           harness: launch.key,
           agent: harnessProfile.harness,
           // A harness window the user opened is their terminal: it takes the active tab. Its label

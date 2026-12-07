@@ -38,7 +38,13 @@ const questionsApi = (): { readonly handle: FakeHandler; readonly sent: unknown[
     if (route === "GET /api/questions") {
       return {
         changes: [
-          { id: "PROJ-1", title: "Ask through Corvi", mode: "corvi", questions },
+          {
+            id: "PROJ-1",
+            title: "Ask through Corvi",
+            mode: "corvi",
+            questions,
+            staleWindows: [{ id: "w-1", label: "Claude Code" }],
+          },
           { id: "PROJ-2", title: "Asks in its terminal", mode: "harness", questions: [] },
         ],
         open: questions.filter((one) => one["state"] === "open").length,
@@ -73,6 +79,12 @@ test.skipIf(!usable)(
     await entry.locator(".count.alarm", { hasText: "2" }).waitFor({ timeout: budget(5_000) });
     // The only change with something to answer starts open; it says how many wait.
     await change.getByText("2 open · 2 total").waitFor({ timeout: budget(5_000) });
+    // An agent window opened before the setting is named, to restart.
+    await change
+      .getByText(
+        "The agent window “Claude Code” was opened before this setting: restart it to ask through Corvi.",
+      )
+      .waitFor({ timeout: budget(5_000) });
 
     const storage = change.getByRole("group", { name: /Where are they stored\?/ });
     expect(await storage.getByRole("radio", { name: /A file per change/ }).isChecked()).toBe(true);

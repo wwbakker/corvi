@@ -21,6 +21,7 @@ import { listChanges } from "../change/server/index.ts";
 import { workspaceById, workspaceOf } from "../workspace/server/index.ts";
 import { questionsModeOf } from "./server/mode.ts";
 import { nextNotice, pushUnread } from "./server/push.ts";
+import { staleWindows } from "./server/windows.ts";
 import { answer, ask, questionsOf, readUnread, withdraw } from "./server/store.ts";
 
 const questionId = (raw: string): Effect.Effect<number, BadRequestError> => {
@@ -129,11 +130,14 @@ export const questionsRoutes = guard({
             const view = yield* questionsOf(change).pipe(
               Effect.orElseSucceed(() => ({ questions: [], unread: 0 })),
             );
+            const mode = yield* questionsModeOf(change);
+            const stale = yield* staleWindows(change, mode);
             changes.push({
               id: change.id,
               title: change.title ?? change.id,
-              mode: yield* questionsModeOf(change),
+              mode,
               questions: view.questions,
+              ...(stale.length === 0 ? {} : { staleWindows: stale }),
             });
           }
           const overview: QuestionsOverviewDto = {

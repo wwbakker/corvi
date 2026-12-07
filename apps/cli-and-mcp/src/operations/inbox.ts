@@ -42,17 +42,25 @@ const sessionFrom = (env: Readonly<Record<string, string | undefined>>): Questio
 
 const decodeAsks = Schema.decodeUnknownSync(Schema.Array(QuestionAskSchema));
 
-/** The questions as given: a list from a tool call, or JSON text from `--from` or stdin. */
-const asksOf = (given: readonly QuestionAskDto[] | string): readonly QuestionAskDto[] => {
-  if (typeof given !== "string") return given;
+/** The questions as given: a list from a tool call, or JSON text from `--from` or stdin. A
+ * problem is the text that says what is wrong with them. */
+const parsedAsks = (
+  given: readonly QuestionAskDto[] | string,
+): { readonly asks: readonly QuestionAskDto[] } | { readonly problem: string } => {
+  if (typeof given !== "string") return { asks: given };
   try {
-    return decodeAsks(JSON.parse(given));
+    return { asks: decodeAsks(JSON.parse(given)) };
   } catch (error) {
-    throw new CliFailure(
-      `the questions are not a JSON list of { question, header, options: [{ label, description, recommended }] }: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`,
-      EXIT.usage,
-    );
+    return {
+      problem: `the questions are not a JSON list of { question, header, options: [{ label, description, recommended }] }: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`,
+    };
   }
+};
+
+const asksOf = (given: readonly QuestionAskDto[] | string): readonly QuestionAskDto[] => {
+  const parsed = parsedAsks(given);
+  if ("problem" in parsed) throw new CliFailure(parsed.problem, EXIT.usage);
+  return parsed.asks;
 };
 
 const answerText = (question: QuestionDto): string => {
@@ -102,6 +110,12 @@ export const inboxAsk = operation({
     }),
   }),
   cli: { text: "questions" },
+  // Before any server is looked for: malformed JSON is the caller's mistake, not a failure to
+  // reach Corvi.
+  check: (params) => {
+    const parsed = parsedAsks(params.questions);
+    return "problem" in parsed ? parsed.problem : undefined;
+  },
   run: async (context, params) => {
     const changeId = inChange(context);
     // The asker is the pane to tell about an answer: only when it asks for its own change.

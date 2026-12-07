@@ -658,8 +658,9 @@ test("the harness window route translates sentinels and runs the harness's own a
   expect(opened[0]?.harness).toBe("builtin:antigravity");
   expect(opened[0]?.agent).toBe("antigravity");
 
-  // A change whose workflow sends questions through Corvi: the window's environment says so (which
-  // is what offers the inbox tool), and claude starts without its own question tool.
+  // A change whose workflow sends questions through Corvi: claude starts without its own question
+  // tool. (The pane's `CORVI_QUESTIONS`, which offers the inbox tool, is set for every pane of the
+  // change when it opens: `tests/integration/app/inboxPush.test.ts`.)
   const workflowFile = join(changeDir(change), "workflow.yaml");
   await mkdir(changeDir(change), { recursive: true });
   await writeFile(
@@ -688,15 +689,16 @@ test("the harness window route translates sentinels and runs the harness's own a
       runEffect(openHarnessWindow(change, { harnessProfile: profile, directory: "change" }, fake as never)),
     );
     expect(opened[0]?.command).toBe(command);
-    expect(opened[0]?.env?.CORVI_QUESTIONS).toBe("corvi");
   }
   // Without the setting the change is left to its harness.
   await rm(workflowFile);
   opened.length = 0;
-  await runEffect(
-    openHarnessWindow(change, { harnessProfile: "builtin:pi", directory: "change" }, fake as never),
+  await withEnv({ CLAUDE_CONFIG_DIR: join(own, "claude-asking") }, () =>
+    runEffect(
+      openHarnessWindow(change, { harnessProfile: "builtin:claude", directory: "change" }, fake as never),
+    ),
   );
-  expect(opened[0]?.env?.CORVI_QUESTIONS).toBeUndefined();
+  expect(opened[0]?.command).toBe("exec claude");
 
   // claude has no flag that trusts its directory: the changes root is trusted in its
   // configuration (here a directory of this test's own, not made yet) before the window opens.

@@ -20,10 +20,21 @@ test("the plugin folder is a Claude Code plugin whose hooks are the events the r
   };
   expect(manifest.name).toBe("corvi");
   const hooks = JSON.parse(await readFile(join(dir, "hooks", "hooks.json"), "utf8")) as {
-    hooks: Record<string, { hooks: { type: string; command: string; timeout: number }[] }[]>;
+    hooks: Record<
+      string,
+      { matcher?: string; hooks: { type: string; command: string; timeout: number }[] }[]
+    >;
   };
-  expect(Object.keys(hooks.hooks).sort()).toEqual([...HOOK_EVENTS].sort());
-  for (const [event, groups] of Object.entries(hooks.hooks)) {
+  const { PreToolUse: questionHook, ...reporterHooks } = hooks.hooks;
+  // The one hook that is not the reporter's: Claude's own question tool, sent to Corvi's inbox.
+  expect(questionHook).toEqual([
+    {
+      matcher: "AskUserQuestion",
+      hooks: [{ type: "command", command: `sh "\${CLAUDE_PLUGIN_ROOT}/bin/ask-user-question"`, timeout: 10 }],
+    },
+  ]);
+  expect(Object.keys(reporterHooks).sort()).toEqual([...HOOK_EVENTS].sort());
+  for (const [event, groups] of Object.entries(reporterHooks)) {
     expect(groups.flatMap((group) => group.hooks.map((hook) => hook.command))).toEqual([
       `sh "\${CLAUDE_PLUGIN_ROOT}/bin/hook" ${event}`,
     ]);
@@ -36,9 +47,41 @@ test("the plugin folder is a Claude Code plugin whose hooks are the events the r
     const [timeout] = hooks.hooks[event]!.flatMap((group) => group.hooks.map((hook) => hook.timeout));
     expect(timeout! * 1000).toBeGreaterThanOrEqual(budgetMs + 5_000);
   }
-  await access(join(dir, "bin", "hook"));
-  // Executable as committed, so a direct run works too; the hooks call it through `sh` anyway.
-  expect((await stat(join(dir, "bin", "hook"))).mode & 0o111).not.toBe(0);
+  for (const script of ["hook", "ask-user-question"]) {
+    await access(join(dir, "bin", script));
+    // Executable as committed, so a direct run works too; the hooks call it through `sh` anyway.
+    expect((await stat(join(dir, "bin", script))).mode & 0o111).not.toBe(0);
+  }
+});
+
+/** What the question hook answers in a pane with this environment: its parsed JSON, or nothing. */
+const askUserQuestion = async (env: Record<string, string>): Promise<unknown> => {
+  const hook = Bun.spawn(["sh", join(corviClaudePluginDir(), "bin", "ask-user-question")], {
+    env: { PATH: process.env.PATH ?? "", ...env },
+    stdin: new Response(JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "AskUserQuestion" }))
+      .body!,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const out = await new Response(hook.stdout).text();
+  expect(await hook.exited).toBe(0);
+  return out.trim() === "" ? undefined : JSON.parse(out);
+};
+
+test("Claude's own question tool is denied, pointing at the inbox, only where questions go through Corvi", async () => {
+  const pane = { CORVI_SESSION_ID: "pane-1", CORVI_QUESTIONS: "corvi" };
+  expect(await askUserQuestion(pane)).toEqual({
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: expect.stringContaining("corvi inbox ask"),
+    },
+  });
+  // The harness's own way, outside a Corvi pane, and a subagent's pane: the tool runs as usual.
+  expect(await askUserQuestion({ CORVI_SESSION_ID: "pane-1" })).toBeUndefined();
+  expect(await askUserQuestion({ ...pane, CORVI_QUESTIONS: "harness" })).toBeUndefined();
+  expect(await askUserQuestion({ CORVI_QUESTIONS: "corvi" })).toBeUndefined();
+  expect(await askUserQuestion({ ...pane, CORVI_SUBAGENT_ID: "sub-1" })).toBeUndefined();
 });
 
 test("a pane names Corvi's plugin first, keeps the user's own folders, and never names it twice", () => {

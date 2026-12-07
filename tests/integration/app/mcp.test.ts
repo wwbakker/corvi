@@ -19,6 +19,8 @@ const SUBAGENT_ID = "seed-1";
 
 let tmp: string;
 let server: ReturnType<typeof Bun.spawn> | undefined;
+/** The running server's address, for what a test does as the user (the page's routes). */
+let url: string;
 
 type Message = {
   readonly id?: number;
@@ -122,16 +124,18 @@ const connect = (env: Record<string, string | undefined>, cwd: string = resolve(
  * call finds the server through its instance record. The development port is one nothing
  * listens on, so a developer's own server is never found instead. */
 const paneEnv = (extra: Record<string, string> = {}): Record<string, string | undefined> => {
-  const env = serverEnv(tmp, { CORVI_CHANGE_ID: CHANGE_ID, CORVI_PORT: "1", ...extra });
+  const env = serverEnv(tmp, { CORVI_CHANGE_ID: CHANGE_ID, CORVI_PORT: "1" });
   delete env.CORVI_URL;
-  // A suite run from a Corvi pane inherits the pane's question channel, which adds a tool.
+  // A suite run from a Corvi pane inherits the pane's question channel, which adds a tool: only a
+  // test that asks for it gets it.
   delete env.CORVI_QUESTIONS;
-  return env;
+  return { ...env, ...extra };
 };
 
 /** The isolated server, started by whichever test first needs it, so each test runs alone. */
 const ensureServer = async (): Promise<void> => {
-  if (server === undefined) ({ server } = await startTestServer(tmp, { cwd: resolve("."), stderr: "pipe" }));
+  if (server === undefined)
+    ({ server, url } = await startTestServer(tmp, { cwd: resolve("."), stderr: "pipe" }));
 };
 
 /** End a harness's session: stdin closes, and the process must exit. */
@@ -266,7 +270,7 @@ test("a call round-trips through the server, and a restarted server is found aga
 
     // The server goes away and comes back on another port: the next call finds it.
     await stopTestServer(server, tmp);
-    ({ server } = await startTestServer(tmp, { cwd: resolve("."), stderr: "pipe" }));
+    ({ server, url } = await startTestServer(tmp, { cwd: resolve("."), stderr: "pipe" }));
     const listed = await client.call("subagent", { operation: "list" });
     expect(listed.isError).toBe(false);
     expect(listed.content[0]!.text).toContain(SUBAGENT_ID);
@@ -425,6 +429,58 @@ test("workflow step answers the current step as text, its placeholders filled", 
     expect(finished.content[0]!.text).toStartWith('Finished "Plan" (plan) → now at "Implement" (implement).');
   } finally {
     await client.call("workflow", { operation: "detach", force: true });
+    await disconnect(client);
+  }
+});
+
+test("a pane whose questions go through Corvi is offered the inbox, and its tool results end with the notice", async () => {
+  await ensureServer();
+  const client = connect(
+    paneEnv({ CORVI_QUESTIONS: "corvi", CORVI_SESSION_ID: "pane-inbox", CORVI_SESSION_INCARNATION: "0" }),
+  );
+  try {
+    await client.initialize();
+    const tools = (await client.request("tools/list")).result as { tools: { name: string }[] };
+    expect(tools.tools.map((tool) => tool.name)).toContain("inbox");
+    const asked = await client.call("inbox", {
+      operation: "ask",
+      questions: [
+        {
+          question: "Where are they stored?",
+          header: "Storage",
+          options: [
+            { label: "A file per change", description: "", recommended: true },
+            { label: "A database", description: "" },
+          ],
+        },
+      ],
+    });
+    expect(asked.isError).toBe(false);
+    const id = (asked.content[0]!.text.match(/asked question (\d+)/) ?? [])[1];
+    expect(id).toBeDefined();
+    // Nothing unread yet: no notice.
+    expect((await client.call("change", { operation: "show" })).content[0]!.text).not.toContain("Inbox:");
+
+    // The user answers otherwise, on the page.
+    const answered = await fetch(`${url}/api/changes/${CHANGE_ID}/questions/answers`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ answers: [{ id: Number(id), kind: "option", label: "A database" }] }),
+    });
+    expect(answered.status).toBe(200);
+
+    // The next tool result ends with the notice, naming the tool's own read; the read itself
+    // carries none, and once read the notice is gone.
+    const shown = (await client.call("change", { operation: "show" })).content[0]!.text;
+    expect(shown).toContain(`id:      ${CHANGE_ID}`);
+    expect(shown.trimEnd().split("\n").at(-1)).toStartWith(
+      "Inbox: 1 unread answer from the user. Read it with",
+    );
+    const read = (await client.call("inbox", { operation: "read" })).content[0]!.text;
+    expect(read).toContain("the user's answer: A database");
+    expect(read).not.toContain("Inbox:");
+    expect((await client.call("change", { operation: "show" })).content[0]!.text).not.toContain("Inbox:");
+  } finally {
     await disconnect(client);
   }
 });

@@ -82,3 +82,17 @@ export const whyNoQuestions = (mode: QuestionsMode): string | undefined => {
       return "This change will receive no questions: it has no workflow, so its agent asks in its own terminal.";
   }
 };
+
+/** What to say of the agent windows a change of the setting did not reach: where their questions
+ * go was fixed when they opened. Undefined when there are none. */
+export const staleWindowsLine = (
+  mode: QuestionsMode,
+  windows: readonly { readonly label: string }[] | undefined,
+): string | undefined => {
+  if (windows === undefined || windows.length === 0) return undefined;
+  const names = windows.map((window) => `“${window.label}”`).join(", ");
+  const where = mode === "corvi" ? "through Corvi" : "in their own terminal";
+  return windows.length === 1
+    ? `The agent window ${names} was opened before this setting: restart it to ask ${where}.`
+    : `The agent windows ${names} were opened before this setting: restart them to ask ${where}.`;
+};

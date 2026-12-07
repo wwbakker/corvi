@@ -17,6 +17,7 @@ import {
   type QuestionAskDto,
   type QuestionDto,
   type QuestionSessionDto,
+  type QuestionsMode,
 } from "@corvi/contracts/questions";
 
 import type { QuestionsFile, StoredInboxItem } from "./file.ts";
@@ -233,4 +234,25 @@ export const claimNotice = (
     },
     items,
   };
+};
+
+/** A live pane as the stale-window rule needs it: its window, whether it is a subagent's, and the
+ * setting it recorded when it opened (absent for a pane opened before panes recorded one). */
+export type PaneQuestions = {
+  readonly window: string;
+  readonly subagent: boolean;
+  readonly questions: string | undefined;
+};
+
+/** The windows whose questions go elsewhere than the change's setting now says: one of their
+ * panes opened under the other setting. A pane that recorded none opened before panes recorded
+ * one: what it was opened with is not known, so it is never named. A subagent's pane has no
+ * setting of its own to be stale. */
+export const staleWindowIds = (mode: QuestionsMode, panes: readonly PaneQuestions[]): ReadonlySet<string> => {
+  const now = mode === "corvi" ? "corvi" : "harness";
+  return new Set(
+    panes
+      .filter((pane) => !pane.subagent && pane.questions !== undefined && pane.questions !== now)
+      .map((pane) => pane.window),
+  );
 };
