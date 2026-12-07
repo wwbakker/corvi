@@ -2,7 +2,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { testTempDir } from "@corvi/test-support/temp";
-import { waitFor } from "@corvi/test-support/wait";
+import { waitFor, writeOnceQuiet } from "@corvi/test-support/wait";
 import { hostClient, closeHostClient } from "../src/node/server/host-connection.ts";
 import {
   closeAttachments,
@@ -99,31 +99,17 @@ const lastSeq = async (sessionId: string): Promise<number> =>
   (await (await hostClient()).list()).find((entry) => entry.id === sessionId)?.lastSeq ?? 0;
 
 /** Write a command once the shell's prompt has settled, then wait until the host has emitted the
- * command's echo *and* its output. The settle makes the byte delta unambiguous: the echo is
- * `command.length` bytes, so waiting past it plus the output line means the marker reached the
- * screen. */
-const runAndWait = async (
+ * command's echo *and* its output: the echo is `command.length` bytes, so waiting past it plus the
+ * output line means the marker reached the host's stream (`writeOnceQuiet`). */
+const runAndWait = (
   session: { sessionId: string; write: (data: string) => void },
   command: string,
-): Promise<void> => {
-  let previous = -1;
-  await waitFor(
-    "the shell's prompt to settle",
-    async () => {
-      const now = await lastSeq(session.sessionId);
-      const stable = now > 0 && now === previous;
-      previous = now;
-      return stable;
-    },
-    15_000,
+): Promise<void> =>
+  writeOnceQuiet(
+    () => lastSeq(session.sessionId),
+    () => session.write(command),
+    command.length + 12,
   );
-  session.write(command);
-  await waitFor(
-    "the host to emit the command's output",
-    async () => (await lastSeq(session.sessionId)) >= previous + command.length + 12,
-    15_000,
-  );
-};
 
 afterEach(() => {
   closeAttachments();

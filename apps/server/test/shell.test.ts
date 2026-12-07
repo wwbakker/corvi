@@ -6,7 +6,7 @@ import { currentBranch } from "../src/change/checkouts.ts";
 import { sh } from "../src/capabilities/shell.ts";
 import { Workspace as WorkspaceTag } from "@corvi/contracts/workspace";
 import { workspaceById } from "../src/workspace/server/index.ts";
-import { fakeShell, runWithShell } from "./helpers.ts";
+import { fakeShell, runWithShell, withEnv } from "./helpers.ts";
 import type { Workspace } from "@corvi/configuration/config";
 
 /**
@@ -41,10 +41,7 @@ test("with no Shell in context, sh spawns directly", async () => {
  * environment, since the server they leak from is this suite's parent when it runs inside a pane
  * — which is exactly the leak the scrub exists for. */
 test("a CLI spawn inherits neither the launcher's variables nor passes them to the workspace's", async () => {
-  const previous = { port: process.env.CORVI_PORT, electron: process.env.ELECTRON_RUN_AS_NODE };
-  process.env.CORVI_PORT = "4000";
-  process.env.ELECTRON_RUN_AS_NODE = "1";
-  try {
+  await withEnv({ CORVI_PORT: "4000", ELECTRON_RUN_AS_NODE: "1" }, async () => {
     const workspace: Workspace = {
       id: "env-test",
       name: "Env test",
@@ -57,12 +54,7 @@ test("a CLI spawn inherits neither the launcher's variables nor passes them to t
       ),
     );
     expect(result).toMatchObject({ code: 0, stdout: "::yes" });
-  } finally {
-    if (previous.port === undefined) delete process.env.CORVI_PORT;
-    else process.env.CORVI_PORT = previous.port;
-    if (previous.electron === undefined) delete process.env.ELECTRON_RUN_AS_NODE;
-    else process.env.ELECTRON_RUN_AS_NODE = previous.electron;
-  }
+  });
 });
 
 test("soft: a CliError with an empty stderr still reports its message", async () => {

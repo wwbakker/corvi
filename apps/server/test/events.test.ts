@@ -1,7 +1,15 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { checkoutsOf, runSh, testTempDir, startTestServer, stopTestServer } from "./helpers.ts";
+import {
+  budget,
+  checkoutsOf,
+  runSh,
+  testTempDir,
+  startTestServer,
+  stopTestServer,
+  waitFor,
+} from "./helpers.ts";
 
 /**
  * The push side of the pages: one connection that says when something changed, instead of every
@@ -26,11 +34,6 @@ afterAll(async () => {
   await stopTestServer(server, tmp);
   await rm(tmp, { recursive: true, force: true });
 });
-
-const until = async (has: () => boolean | Promise<boolean>, tries = 60): Promise<boolean> => {
-  for (let i = 0; i < tries && !(await has()); i++) await Bun.sleep(100);
-  return await has();
-};
 
 /** What the server says about the stream: how many listeners it has, and whether the watcher is
  * running. The tests synchronise on this rather than on a guess — a listener is counted once the
@@ -80,15 +83,27 @@ async function listen(): Promise<{ seen: string[]; stop: () => Promise<void> }> 
   })();
 
   // This client, and not a second one the retry left behind.
-  expect(await until(async () => (await listeners()).listeners === 1)).toBe(true);
+  await waitFor(
+    "the server to count this listener",
+    async () => (await listeners()).listeners === 1,
+    budget(6_000),
+  );
   // The greeting: a fresh watcher says it can see changes and windows. Waiting for both keeps
   // the hello out of what a test measures, instead of sleeping for a tick and hoping.
-  expect(await until(() => seen.includes("changes") && seen.includes("windows"))).toBe(true);
+  await waitFor(
+    "the stream's greeting (changes and windows)",
+    async () => seen.includes("changes") && seen.includes("windows"),
+    budget(6_000),
+  );
   return {
     seen,
     stop: async () => {
       aborter.abort();
-      expect(await until(async () => (await listeners()).listeners === 0)).toBe(true);
+      await waitFor(
+        "the server to drop this listener",
+        async () => (await listeners()).listeners === 0,
+        budget(6_000),
+      );
     },
   };
 }
@@ -107,7 +122,7 @@ test("a page hears about a change it did not make", async () => {
     body: JSON.stringify({ id: "PROJ-EVENT", branch: "PROJ-EVENT-x", checkouts: checkoutsOf([repo]) }),
   });
 
-  expect(await until(() => seen.length > before)).toBe(true);
+  await waitFor("an event after the change was made", async () => seen.length > before, budget(6_000));
   expect(seen.slice(before)).toContain("changes");
   await stop();
 }, 20_000);
@@ -124,7 +139,7 @@ test("a change written by anything at all is noticed", async () => {
   const json = JSON.parse(await Bun.file(change).text()) as { title?: string };
   await Bun.write(change, JSON.stringify({ ...json, title: "renamed on disk" }, null, 2));
 
-  expect(await until(() => seen.length > before)).toBe(true);
+  await waitFor("an event after the change was made", async () => seen.length > before, budget(6_000));
   expect(seen.slice(before)).toContain("changes");
   await stop();
 }, 20_000);
@@ -136,7 +151,7 @@ test("a plan edited outside Corvi is announced like a save", async () => {
   const before = seen.length;
   await Bun.write(join(tmp, "changes", "PROJ-EVENT", "PLAN.md"), "edited on disk\n");
 
-  expect(await until(() => seen.length > before)).toBe(true);
+  await waitFor("an event after the change was made", async () => seen.length > before, budget(6_000));
   expect(seen.slice(before)).toContain("changes");
   await stop();
 }, 20_000);

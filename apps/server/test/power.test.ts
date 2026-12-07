@@ -1,7 +1,7 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { rm } from "node:fs/promises";
 
-import { testTempDir, startTestServer, stopTestServer } from "./helpers.ts";
+import { budget, testTempDir, startTestServer, stopTestServer, waitFor } from "./helpers.ts";
 
 /**
  * The power API over a real server: the local machine arms, counts down, disarms, and says so on
@@ -25,11 +25,6 @@ afterAll(async () => {
   await stopTestServer(server, tmp);
   await rm(tmp, { recursive: true, force: true });
 });
-
-const until = async (has: () => boolean | Promise<boolean>, tries = 60): Promise<boolean> => {
-  for (let i = 0; i < tries && !(await has()); i++) await Bun.sleep(100);
-  return await has();
-};
 
 type State = { phase: string; deadline?: string; error?: string; agents: unknown[] };
 
@@ -69,7 +64,11 @@ async function listen(): Promise<{ seen: string[]; stop: () => Promise<void> }> 
 
   // The greeting means the client is registered, so a `power` seen later is the announce rather
   // than the hello.
-  expect(await until(() => seen.includes("changes") && seen.includes("windows"))).toBe(true);
+  await waitFor(
+    "the stream's greeting (changes and windows)",
+    async () => seen.includes("changes") && seen.includes("windows"),
+    budget(6_000),
+  );
   return {
     seen,
     stop: async () => {
@@ -117,11 +116,19 @@ test("arming and disarming each announce a power event on the stream", async () 
 
   const beforeArm = seen.length;
   await post("/api/power/arm", { targets: [""] });
-  expect(await until(() => seen.slice(beforeArm).includes("power"))).toBe(true);
+  await waitFor(
+    "a power event after arming",
+    async () => seen.slice(beforeArm).includes("power"),
+    budget(6_000),
+  );
 
   const beforeDisarm = seen.length;
   await post("/api/power/disarm", { targets: [""] });
-  expect(await until(() => seen.slice(beforeDisarm).includes("power"))).toBe(true);
+  await waitFor(
+    "a power event after disarming",
+    async () => seen.slice(beforeDisarm).includes("power"),
+    budget(6_000),
+  );
 
   await stop();
 }, 20_000);

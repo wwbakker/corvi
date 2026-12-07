@@ -128,3 +128,30 @@ export const waitFor = async (
     throw new Error(`timed out waiting for ${what} (after ${budgetMs}ms at ${callerOf(caller)})`);
   }
 };
+
+/** Write to a stream once it has gone quiet, then wait until it has grown by `grows` more. `offset`
+ * reads how far the stream has come (a terminal host's emitted byte count, which only grows); it is
+ * quiet when two reads in a row agree on a figure above zero. For a command typed at a shell: wait
+ * for the prompt to settle, write the command, and wait past its echo and its output. The settle is
+ * what makes the delta unambiguous. This waits for the stream's own counter and nothing after it: a
+ * caller that then reads what a consumer made of the bytes (a screen) waits for that itself. */
+export const writeOnceQuiet = async (
+  offset: () => Promise<number>,
+  write: () => void,
+  grows: number,
+  budgetMs = budget(15_000),
+): Promise<void> => {
+  let previous = -1;
+  await waitFor(
+    "the stream to go quiet",
+    async () => {
+      const now = await offset();
+      const stable = now > 0 && now === previous;
+      previous = now;
+      return stable;
+    },
+    budgetMs,
+  );
+  write();
+  await waitFor(`the stream to grow by ${grows}`, async () => (await offset()) >= previous + grows, budgetMs);
+};

@@ -23,7 +23,9 @@ A workspace's own fixtures (the server's are `apps/server/test/helpers.ts`), and
 - `@corvi/test-support/server`: `serverEnv` (a spawned server's isolated environment)
 - `@corvi/test-support/wait`: `budget`, `until` (throws when a wait runs out), `waitFor` (the same,
   naming what never happened), `poll` (returns the last value read for the caller to assert, and
-  reports a wait that runs out on stderr)
+  reports a wait that runs out on stderr),
+  `writeOnceQuiet` (write to a stream once it is quiet, then wait for it to grow: a command typed at
+  a shell's settled prompt)
 - `@corvi/test-support/timeouts`: `scaleTestTimeouts` (the `bun:test` functions with every
   timeout scaled by `budget`; `scripts/test-timeouts.ts` installs it as a preload)
 - `@corvi/test-support/browser`: `browserAvailable`, `launchBrowser`, `headlessFor`, `watchPage`,
