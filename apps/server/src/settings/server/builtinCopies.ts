@@ -117,7 +117,8 @@ const retirePrompt = (prompt: string | undefined, briefPath: string): void => {
  * earlier version: a copy with one of these hashes was never touched, and becomes the text that
  * ships now. Pinned, so a later edit of the shipped file cannot quietly stop the update. The review
  * texts used to name `builtin:reviewer`; the plan step learned to ask through the inbox, then to
- * check a dependency's names in its installed source. */
+ * check a dependency's names in its installed source; the commit step learned that a pull request
+ * which cannot merge runs no CI. */
 const SHIPPED_UPDATES: readonly {
   readonly kind: Kind;
   readonly id: string;
@@ -139,6 +140,14 @@ const SHIPPED_UPDATES: readonly {
     before: [
       "bdf82f57f5733291b032898b06bd4186f3f64641c8d559a75de485e36601fb3e",
       "54f395591a3ce3dd4c680fba3554cfae9d09f272a2d397ea8ca845a84808fa3d",
+    ],
+  },
+  {
+    kind: WORKFLOW_STEPS,
+    id: "commit-pr-checks",
+    before: [
+      "f9c6d79f987cada79880e6fac5b7956cfb20efabd38c372572e0c1b8c8b52cb0",
+      "8932b0a33a96a0f0dfedb845ddd9ca52e0b3275fc9fc8afe666dec32535c95b7",
     ],
   },
 ];

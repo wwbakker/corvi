@@ -3,7 +3,7 @@
  * profile the server makes, turned off. */
 import { expect, test } from "bun:test";
 import { builtinWorkflowStepsDir, builtinWorkflowTemplatesDir } from "@corvi/change-workflow/node";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
 import {
@@ -208,6 +208,28 @@ test("an untouched copy of an earlier plan step is updated; an edited one is kep
   await runEffect(copyBuiltins);
   expect(await readFile(join(workspaceSteps, "plan.md"), "utf8")).toBe(shipped);
   await rm(join(own, "workspaces"), { recursive: true, force: true });
+});
+
+test("an untouched copy of every earlier shipped step text is updated", async () => {
+  // Each text exactly as it shipped before, kept as fixtures: `steps-before/<step id>/<name>.md`.
+  const before = join(import.meta.dir, "fixtures", "steps-before");
+  const stepsDir = join(own, "workflow-steps");
+  await mkdir(stepsDir, { recursive: true });
+  for (const id of await readdir(before)) {
+    const shipped = await readFile(join(builtinWorkflowStepsDir(), `${id}.md`), "utf8");
+    for (const name of await readdir(join(before, id))) {
+      const earlier = await readFile(join(before, id, name), "utf8");
+      expect(earlier).not.toBe(shipped);
+      await writeFile(join(stepsDir, `${id}.md`), earlier);
+      await runEffect(copyBuiltins);
+      expect(await readFile(join(stepsDir, `${id}.md`), "utf8")).toBe(shipped);
+    }
+    // One the user edited is theirs, and stays.
+    await writeFile(join(stepsDir, `${id}.md`), `${shipped}Mine.\n`);
+    await runEffect(copyBuiltins);
+    expect(await readFile(join(stepsDir, `${id}.md`), "utf8")).toBe(`${shipped}Mine.\n`);
+    await writeFile(join(stepsDir, `${id}.md`), shipped);
+  }
 });
 
 test("an id that is a path is refused rather than written outside the scope", async () => {

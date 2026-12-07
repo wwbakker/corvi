@@ -297,10 +297,12 @@ Corvi ships these as files it copies into your global folders once (see
 [configuration](configuration.md#actions)), so they are yours to edit. The template **Feature** is Plan → Implement → Agent review, where the review — which the
 agent hands to a reviewer subagent — either sends the work back (`changes-requested`) or ends it
 (`approved`), with no halts. The shipped steps also include **Human review** (a user step),
-**Commit, PR, checks** (commit on the change's branch in the repository's own style, push, open
-the pull request, and watch its checks until they pass — a failure clearly unrelated to the change
-is re-run once and recorded as a flake; the pull request is never merged), and **New**, an empty
-step to fill in.
+**Commit, PR, checks** (commit on the change's branch in the repository's own style, bring it up
+to date with the default branch, push, open the pull request, confirm it can be merged and that the
+repository's CI started — a pull request that conflicts runs none, and a lone code scanner passing
+is not the checks passing — and watch its checks until they pass; a failure clearly unrelated to
+the change is re-run once and recorded as a flake; the pull request is never merged), and **New**,
+an empty step to fill in.
 
 ## Names, state, and ordering
 
