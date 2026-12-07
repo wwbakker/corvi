@@ -63,7 +63,7 @@ afterAll(async () => {
   await rm(tmp, { recursive: true, force: true });
 });
 
-test("the route answers the named context's repositories, newest change first", async () => {
+test("the route answers the named context's repositories, most recently active change first", async () => {
   const client = makeCorviClient({ baseUrl: url });
   // No workspace is the default context, which also holds the change that names none.
   expect((await client.repositories.recent()).entries.map((e) => e.name)).toEqual(["beta", "alpha"]);
