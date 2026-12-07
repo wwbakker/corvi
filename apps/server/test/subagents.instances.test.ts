@@ -52,7 +52,7 @@ import {
 import { AWAIT_INSTRUCTIONS } from "../src/subagents/server/prompt.ts";
 import { changeDir, writeChange } from "../src/change/server/index.ts";
 import type { Change } from "@corvi/changes/record";
-import { testTempDir, waitFor, withRuntime } from "./helpers.ts";
+import { testTempDir, waitFor, withEnv, withRuntime } from "./helpers.ts";
 import { configPath } from "../src/workspace/server/index.ts";
 import { builtinSubagentProfilesDir } from "@corvi/agents/node";
 import { changeOwner } from "../src/terminals/server/owner.ts";
@@ -301,15 +301,10 @@ test("a settled turn is appended, clears the open turn, and becomes the result",
   const result = await run(resultOfSubagent(change, id));
   expect(result?.body).toBe("Looks good");
   // The turn settled: no longer in flight, so `next` has nothing to hand over.
-  const savedPollMs = process.env.CORVI_SUBAGENT_POLL_MS;
-  process.env.CORVI_SUBAGENT_POLL_MS = "40";
-  try {
+  await withEnv({ CORVI_SUBAGENT_POLL_MS: "40" }, async () => {
     const next = await run(nextForSubagent(change, id));
     expect(next.status).toBe("none");
-  } finally {
-    if (savedPollMs === undefined) delete process.env.CORVI_SUBAGENT_POLL_MS;
-    else process.env.CORVI_SUBAGENT_POLL_MS = savedPollMs;
-  }
+  });
 });
 
 test("await wakes on a relayed reply and reports it parked", async () => {
@@ -396,23 +391,21 @@ test("a check-in answers timeout with how a busy target stands, and all waits fo
 }, 30_000);
 
 test("a wait is cut to the long poll's park, and a shorter one is honoured", async () => {
-  const savedPollMs = process.env.CORVI_SUBAGENT_POLL_MS;
   const own = await isolatedChange();
   const busy = await liveBusy(own);
   try {
-    process.env.CORVI_SUBAGENT_POLL_MS = "60";
-    let started = performance.now();
-    const cut = await run(awaitReady(own, { ids: [busy], mode: "any", waitMs: 60_000 }));
-    expect(cut.status).toBe("timeout");
-    expect(performance.now() - started).toBeLessThan(5_000);
-    process.env.CORVI_SUBAGENT_POLL_MS = "60000";
-    started = performance.now();
-    const short = await run(awaitReady(own, { ids: [busy], mode: "any", waitMs: 100 }));
-    expect(short.status).toBe("timeout");
-    expect(performance.now() - started).toBeLessThan(5_000);
+    await withEnv({ CORVI_SUBAGENT_POLL_MS: "60" }, async () => {
+      let started = performance.now();
+      const cut = await run(awaitReady(own, { ids: [busy], mode: "any", waitMs: 60_000 }));
+      expect(cut.status).toBe("timeout");
+      expect(performance.now() - started).toBeLessThan(5_000);
+      process.env.CORVI_SUBAGENT_POLL_MS = "60000";
+      started = performance.now();
+      const short = await run(awaitReady(own, { ids: [busy], mode: "any", waitMs: 100 }));
+      expect(short.status).toBe("timeout");
+      expect(performance.now() - started).toBeLessThan(5_000);
+    });
   } finally {
-    if (savedPollMs === undefined) delete process.env.CORVI_SUBAGENT_POLL_MS;
-    else process.env.CORVI_SUBAGENT_POLL_MS = savedPollMs;
     await closeAndWait(own, busy);
   }
 }, 30_000);
@@ -433,9 +426,7 @@ test("await on a closed subagent resolves lost rather than blocking", async () =
 });
 
 test("await answers lost from the state when the window closed before the call", async () => {
-  const savedPollMs = process.env.CORVI_SUBAGENT_POLL_MS;
-  process.env.CORVI_SUBAGENT_POLL_MS = "60";
-  try {
+  await withEnv({ CORVI_SUBAGENT_POLL_MS: "60" }, async () => {
     const id = await fresh();
     // The close lands before the await subscribes, so no event can wake it: the state read — a
     // cleared window with the prompt still undelivered — is what answers, never the horizon.
@@ -443,10 +434,7 @@ test("await answers lost from the state when the window closed before the call",
     const awaited = await run(awaitReady(change, { ids: [id], mode: "any" }));
     expect(awaited.status).toBe("lost");
     expect(awaited.outcomes).toEqual([{ id, status: "lost", turn: 1 }]);
-  } finally {
-    if (savedPollMs === undefined) delete process.env.CORVI_SUBAGENT_POLL_MS;
-    else process.env.CORVI_SUBAGENT_POLL_MS = savedPollMs;
-  }
+  });
 });
 
 test("await --all reports a lost subagent even though another becomes ready", async () => {
@@ -475,7 +463,6 @@ test("await --all reports a lost subagent even though another becomes ready", as
 });
 
 test("a parked reply is held back while a newer message of yours is queued", async () => {
-  const savedPollMs = process.env.CORVI_SUBAGENT_POLL_MS;
   const own = await isolatedChange();
   const id = await liveBusy(own);
   try {
@@ -486,13 +473,12 @@ test("a parked reply is held back while a newer message of yours is queued", asy
     await run(sendToSubagent(own, id, "More work", "orchestrator", undefined, fakeLauncher));
     const record = (await run(readInstance(changeDir(own), id)))!;
     expect(pendingInbound(record)).toBeDefined();
-    process.env.CORVI_SUBAGENT_POLL_MS = "60";
-    const awaited = await run(awaitReady(own, { ids: [id], mode: "any" }));
-    expect(awaited.status).toBe("timeout");
-    expect(awaited.outcomes).toEqual([]);
+    await withEnv({ CORVI_SUBAGENT_POLL_MS: "60" }, async () => {
+      const awaited = await run(awaitReady(own, { ids: [id], mode: "any" }));
+      expect(awaited.status).toBe("timeout");
+      expect(awaited.outcomes).toEqual([]);
+    });
   } finally {
-    if (savedPollMs === undefined) delete process.env.CORVI_SUBAGENT_POLL_MS;
-    else process.env.CORVI_SUBAGENT_POLL_MS = savedPollMs;
     await closeAndWait(own, id);
   }
 }, 30_000);
@@ -525,21 +511,19 @@ test("a reply for a superseded turn does not clear a newer claim", async () => {
 });
 
 test("await holds back while a message is still undelivered, and answers timeout", async () => {
-  const savedPollMs = process.env.CORVI_SUBAGENT_POLL_MS;
-  process.env.CORVI_SUBAGENT_POLL_MS = "60";
-  const own = await isolatedChange();
-  const id = await liveBusy(own);
-  try {
-    // The prompt was appended but the relay has not picked it up: not "idle with nothing
-    // pending", so the answer is the horizon — never a false ready on the pre-claim gap.
-    const awaited = await run(awaitReady(own, { ids: [id], mode: "any" }));
-    expect(awaited.status).toBe("timeout");
-    expect(awaited.outcomes).toEqual([]);
-  } finally {
-    if (savedPollMs === undefined) delete process.env.CORVI_SUBAGENT_POLL_MS;
-    else process.env.CORVI_SUBAGENT_POLL_MS = savedPollMs;
-    await closeAndWait(own, id);
-  }
+  await withEnv({ CORVI_SUBAGENT_POLL_MS: "60" }, async () => {
+    const own = await isolatedChange();
+    const id = await liveBusy(own);
+    try {
+      // The prompt was appended but the relay has not picked it up: not "idle with nothing
+      // pending", so the answer is the horizon — never a false ready on the pre-claim gap.
+      const awaited = await run(awaitReady(own, { ids: [id], mode: "any" }));
+      expect(awaited.status).toBe("timeout");
+      expect(awaited.outcomes).toEqual([]);
+    } finally {
+      await closeAndWait(own, id);
+    }
+  });
   // The parked requests were cleaned up when they timed out.
   expect(waiterCount()).toBe(0);
 }, 30_000);
@@ -794,7 +778,6 @@ test("await --turn waits for an unsettled turn and wakes on its reply", async ()
   const created = await run(
     createSubagent(own, { profile: "global:reviewer", prompt: "Review it" }, hostLauncher),
   );
-  const savedPollMs = process.env.CORVI_SUBAGENT_POLL_MS;
   try {
     await run(nextForSubagent(own, created.id)); // claim #1
     await run(recordTurn(own, created.id, { text: "first answer", inReplyTo: 1 })); // reply #2
@@ -803,30 +786,29 @@ test("await --turn waits for an unsettled turn and wakes on its reply", async ()
     // The horizon has to outlast the write below by a wide margin, not by a factor of two: both
     // tests using it park an await while a concurrent append is in flight, and a loaded machine
     // can take a hundred milliseconds to get to it.
-    process.env.CORVI_SUBAGENT_POLL_MS = "1000";
-    // Turn 3 has not settled: the explicit target waits to the horizon, then wakes on its reply.
-    const held = await run(awaitReady(own, { ids: [created.id], mode: "any", turn: 3 }));
-    expect(held.status).toBe("timeout");
-    expect(held.outcomes).toEqual([]);
-    const [awaited] = await Effect.runPromise(
-      Effect.all(
-        [
-          awaitReady(own, { ids: [created.id], mode: "any", turn: 3 }),
-          Effect.andThen(
-            Effect.sleep("30 millis"),
-            recordTurn(own, created.id, { text: "second answer", inReplyTo: 3 }),
-          ),
-        ],
-        { concurrency: "unbounded" },
-      ),
-    );
-    expect(awaited.status).toBe("ready");
-    expect(awaited.outcomes).toEqual([
-      { id: created.id, status: "ready", reason: "replied", turn: 3, reply: 4 },
-    ]);
+    await withEnv({ CORVI_SUBAGENT_POLL_MS: "1000" }, async () => {
+      // Turn 3 has not settled: the explicit target waits to the horizon, then wakes on its reply.
+      const held = await run(awaitReady(own, { ids: [created.id], mode: "any", turn: 3 }));
+      expect(held.status).toBe("timeout");
+      expect(held.outcomes).toEqual([]);
+      const [awaited] = await Effect.runPromise(
+        Effect.all(
+          [
+            awaitReady(own, { ids: [created.id], mode: "any", turn: 3 }),
+            Effect.andThen(
+              Effect.sleep("30 millis"),
+              recordTurn(own, created.id, { text: "second answer", inReplyTo: 3 }),
+            ),
+          ],
+          { concurrency: "unbounded" },
+        ),
+      );
+      expect(awaited.status).toBe("ready");
+      expect(awaited.outcomes).toEqual([
+        { id: created.id, status: "ready", reason: "replied", turn: 3, reply: 4 },
+      ]);
+    });
   } finally {
-    if (savedPollMs === undefined) delete process.env.CORVI_SUBAGENT_POLL_MS;
-    else process.env.CORVI_SUBAGENT_POLL_MS = savedPollMs;
     await closeAndWait(own, created.id);
   }
 }, 30_000);
@@ -852,13 +834,11 @@ test("await --turn refuses several targets or an unknown inbound", async () => {
 });
 
 test("await --turn keeps waiting for an earlier turn while the default answers the latest", async () => {
-  const savedPollMs = process.env.CORVI_SUBAGENT_POLL_MS;
-  try {
-    const id = await fresh(); // #1 orchestrator
-    await run(sendToSubagent(change, id, "More work", "orchestrator", undefined, fakeLauncher)); // #2 orchestrator
-    await deliveredThrough(change, id, 2); // the relay handed over both turns
-    await run(recordTurn(change, id, { text: "the answer", inReplyTo: 2 })); // #3 reply
-    process.env.CORVI_SUBAGENT_POLL_MS = "60";
+  const id = await fresh(); // #1 orchestrator
+  await run(sendToSubagent(change, id, "More work", "orchestrator", undefined, fakeLauncher)); // #2 orchestrator
+  await deliveredThrough(change, id, 2); // the relay handed over both turns
+  await run(recordTurn(change, id, { text: "the answer", inReplyTo: 2 })); // #3 reply
+  await withEnv({ CORVI_SUBAGENT_POLL_MS: "60" }, async () => {
     // Turn 1 was never answered, so the explicit target keeps waiting.
     const held = await run(awaitReady(change, { ids: [id], mode: "any", turn: 1 }));
     expect(held.status).toBe("timeout");
@@ -866,10 +846,7 @@ test("await --turn keeps waiting for an earlier turn while the default answers t
     // The default target is the latest inbound turn, 2, whose reply is parked.
     const latest = await run(awaitReady(change, { ids: [id], mode: "any" }));
     expect(latest.outcomes).toEqual([{ id, status: "ready", reason: "replied", turn: 2, reply: 3 }]);
-  } finally {
-    if (savedPollMs === undefined) delete process.env.CORVI_SUBAGENT_POLL_MS;
-    else process.env.CORVI_SUBAGENT_POLL_MS = savedPollMs;
-  }
+  });
 });
 
 test("await --turn returns a parked earlier reply even while a newer claim is detached", async () => {
@@ -912,7 +889,6 @@ test("an interrupted wait names the in-flight turn, never a newer pending messag
 });
 
 test("a reply cannot credit a turn the relay never delivered", async () => {
-  const savedPollMs = process.env.CORVI_SUBAGENT_POLL_MS;
   const own = await isolatedChange();
   const id = await liveBusy(own); // #1 orchestrator
   try {
@@ -921,13 +897,12 @@ test("a reply cannot credit a turn the relay never delivered", async () => {
     await run(recordTurn(own, id, { text: "stray", inReplyTo: 2 })); // reply #3 names turn 2
     // The gated reply is invisible to both reads.
     expect(await run(resultOfSubagent(own, id, 2))).toBeNull();
-    process.env.CORVI_SUBAGENT_POLL_MS = "60";
-    const awaited = await run(awaitReady(own, { ids: [id], mode: "any", turn: 2 }));
-    expect(awaited.status).toBe("timeout");
-    expect(awaited.outcomes).toEqual([]);
+    await withEnv({ CORVI_SUBAGENT_POLL_MS: "60" }, async () => {
+      const awaited = await run(awaitReady(own, { ids: [id], mode: "any", turn: 2 }));
+      expect(awaited.status).toBe("timeout");
+      expect(awaited.outcomes).toEqual([]);
+    });
   } finally {
-    if (savedPollMs === undefined) delete process.env.CORVI_SUBAGENT_POLL_MS;
-    else process.env.CORVI_SUBAGENT_POLL_MS = savedPollMs;
     await closeAndWait(own, id);
   }
 }, 30_000);
@@ -954,50 +929,46 @@ test("await --all returns one outcome per target with lost over interrupted over
 });
 
 test("await --all discards a settled sibling when the horizon expires", async () => {
-  const savedPollMs = process.env.CORVI_SUBAGENT_POLL_MS;
   const own = await isolatedChange();
   const settled = await run(createSubagent(own, { profile: "global:reviewer", prompt: "a" }, fakeLauncher));
   const waiting = { id: await liveBusy(own, "b") };
   try {
     await deliveredThrough(own, settled.id, 1);
     await run(recordTurn(own, settled.id, { text: "a", inReplyTo: 1 })); // ready
-    process.env.CORVI_SUBAGENT_POLL_MS = "60";
-    // One target is ready, the other still holds: `--all` times out and discards the settled one.
-    const awaited = await run(awaitReady(own, { ids: [settled.id, waiting.id], mode: "all" }));
-    expect(awaited.status).toBe("timeout");
-    expect(awaited.outcomes).toEqual([]);
-    // Re-issuing for the settled target re-derives its answer at once.
-    const reissued = await run(awaitReady(own, { ids: [settled.id], mode: "any" }));
-    expect(reissued.outcomes).toEqual([
-      { id: settled.id, status: "ready", reason: "replied", turn: 1, reply: 2 },
-    ]);
+    await withEnv({ CORVI_SUBAGENT_POLL_MS: "60" }, async () => {
+      // One target is ready, the other still holds: `--all` times out and discards the settled one.
+      const awaited = await run(awaitReady(own, { ids: [settled.id, waiting.id], mode: "all" }));
+      expect(awaited.status).toBe("timeout");
+      expect(awaited.outcomes).toEqual([]);
+      // Re-issuing for the settled target re-derives its answer at once.
+      const reissued = await run(awaitReady(own, { ids: [settled.id], mode: "any" }));
+      expect(reissued.outcomes).toEqual([
+        { id: settled.id, status: "ready", reason: "replied", turn: 1, reply: 2 },
+      ]);
+    });
   } finally {
-    if (savedPollMs === undefined) delete process.env.CORVI_SUBAGENT_POLL_MS;
-    else process.env.CORVI_SUBAGENT_POLL_MS = savedPollMs;
     await closeAndWait(own, waiting.id);
   }
 }, 30_000);
 
 test("await --all parks every target concurrently", async () => {
-  const savedPollMs = process.env.CORVI_SUBAGENT_POLL_MS;
   const own = await isolatedChange();
   const a = { id: await liveBusy(own, "a") };
   const b = { id: await liveBusy(own, "b") };
   try {
     // A horizon with room to sample: both targets are far from settled, so both must park.
-    process.env.CORVI_SUBAGENT_POLL_MS = "2000";
-    const awaited = Effect.runPromise(awaitReady(own, { ids: [a.id, b.id], mode: "all" }));
-    // Reading the waiter registry while they wait shows two registrations: `all` started every
-    // target rather than running them in sequence (which would have only the first parked).
-    await waitFor("both targets to park", async () => waiterCount() === 2, 1_000);
-    const settled = await awaited;
-    expect(settled.status).toBe("timeout");
-    expect(settled.outcomes).toEqual([]);
-    // The interrupt path closed every registration.
-    expect(waiterCount()).toBe(0);
+    await withEnv({ CORVI_SUBAGENT_POLL_MS: "2000" }, async () => {
+      const awaited = Effect.runPromise(awaitReady(own, { ids: [a.id, b.id], mode: "all" }));
+      // Reading the waiter registry while they wait shows two registrations: `all` started every
+      // target rather than running them in sequence (which would have only the first parked).
+      await waitFor("both targets to park", async () => waiterCount() === 2, 1_000);
+      const settled = await awaited;
+      expect(settled.status).toBe("timeout");
+      expect(settled.outcomes).toEqual([]);
+      // The interrupt path closed every registration.
+      expect(waiterCount()).toBe(0);
+    });
   } finally {
-    if (savedPollMs === undefined) delete process.env.CORVI_SUBAGENT_POLL_MS;
-    else process.env.CORVI_SUBAGENT_POLL_MS = savedPollMs;
     await closeAndWait(own, a.id);
     await closeAndWait(own, b.id);
   }
@@ -1166,37 +1137,35 @@ test("an attributed reply for turn 1 does not settle the claimed turn 3", async 
   const created = await run(
     createSubagent(own, { profile: "global:reviewer", prompt: "Review it" }, hostLauncher),
   );
-  const savedPollMs = process.env.CORVI_SUBAGENT_POLL_MS;
   try {
     await run(nextForSubagent(own, created.id)); // claim #1
     await run(recordTurn(own, created.id, { text: "first answer", inReplyTo: 1 })); // reply #2
     await run(sendToSubagent(own, created.id, "More detail", "orchestrator", undefined, fakeLauncher)); // inbound #3
     await run(nextForSubagent(own, created.id)); // claim #3, live window attached
-    process.env.CORVI_SUBAGENT_POLL_MS = "1000";
-    // Turn 1's reply is older than the claimed turn 3: the await holds to the horizon.
-    const held = await run(awaitReady(own, { ids: [created.id], mode: "any" }));
-    expect(held.status).toBe("timeout");
-    expect(held.outcomes).toEqual([]);
-    // Turn 3's own reply is what settles it, and the waiter wakes on that reply.
-    const [awaited] = await Effect.runPromise(
-      Effect.all(
-        [
-          awaitReady(own, { ids: [created.id], mode: "any" }),
-          Effect.andThen(
-            Effect.sleep("30 millis"),
-            recordTurn(own, created.id, { text: "second answer", inReplyTo: 3 }),
-          ),
-        ],
-        { concurrency: "unbounded" },
-      ),
-    );
-    expect(awaited.status).toBe("ready");
-    expect(awaited.outcomes).toEqual([
-      { id: created.id, status: "ready", reason: "replied", turn: 3, reply: 4 },
-    ]);
+    await withEnv({ CORVI_SUBAGENT_POLL_MS: "1000" }, async () => {
+      // Turn 1's reply is older than the claimed turn 3: the await holds to the horizon.
+      const held = await run(awaitReady(own, { ids: [created.id], mode: "any" }));
+      expect(held.status).toBe("timeout");
+      expect(held.outcomes).toEqual([]);
+      // Turn 3's own reply is what settles it, and the waiter wakes on that reply.
+      const [awaited] = await Effect.runPromise(
+        Effect.all(
+          [
+            awaitReady(own, { ids: [created.id], mode: "any" }),
+            Effect.andThen(
+              Effect.sleep("30 millis"),
+              recordTurn(own, created.id, { text: "second answer", inReplyTo: 3 }),
+            ),
+          ],
+          { concurrency: "unbounded" },
+        ),
+      );
+      expect(awaited.status).toBe("ready");
+      expect(awaited.outcomes).toEqual([
+        { id: created.id, status: "ready", reason: "replied", turn: 3, reply: 4 },
+      ]);
+    });
   } finally {
-    if (savedPollMs === undefined) delete process.env.CORVI_SUBAGENT_POLL_MS;
-    else process.env.CORVI_SUBAGENT_POLL_MS = savedPollMs;
     await run(closeSubagent(own, created.id));
     await waitFor(
       "the subagent's host session to die",
@@ -1211,34 +1180,32 @@ test("await times out, never ready, while a claimed turn's reporter is still wai
   const created = await run(
     createSubagent(own, { profile: "global:reviewer", prompt: "Review it" }, hostLauncher),
   );
-  const savedPollMs = process.env.CORVI_SUBAGENT_POLL_MS;
   try {
     expect(created.presence).toBe("attached");
-    process.env.CORVI_SUBAGENT_POLL_MS = "60";
-    // The relay claims the message, leaving `inFlight`, before the reporter has caught up.
-    await run(nextForSubagent(own, created.id));
-    const entry = (await Effect.runPromise(liveSubagents(changeOwner(own.id)))).get(created.id);
-    expect(entry).toBeDefined();
-    const session = (await (await hostClient()).list()).find((candidate) => candidate.id === entry?.window);
-    expect(session).toBeDefined();
-    // The reporter's status is pinned to `waiting` while the claimed turn is still running.
-    setStatus(entry!.window, session!.incarnation, {
-      state: "waiting",
-      name: "pi",
-      at: new Date().toISOString(),
+    await withEnv({ CORVI_SUBAGENT_POLL_MS: "60" }, async () => {
+      // The relay claims the message, leaving `inFlight`, before the reporter has caught up.
+      await run(nextForSubagent(own, created.id));
+      const entry = (await Effect.runPromise(liveSubagents(changeOwner(own.id)))).get(created.id);
+      expect(entry).toBeDefined();
+      const session = (await (await hostClient()).list()).find((candidate) => candidate.id === entry?.window);
+      expect(session).toBeDefined();
+      // The reporter's status is pinned to `waiting` while the claimed turn is still running.
+      setStatus(entry!.window, session!.incarnation, {
+        state: "waiting",
+        name: "pi",
+        at: new Date().toISOString(),
+      });
+      // The claimed turn holds the await to the horizon: a stale `waiting` must never read ready
+      // while the turn is still running.
+      const awaited = await run(awaitReady(own, { ids: [created.id], mode: "any" }));
+      expect(awaited.status).toBe("timeout");
+      expect(awaited.outcomes).toEqual([]);
+      // Only just waiting: not yet a reply that looks overdue.
+      expect(awaited.overdue).toBeUndefined();
+      // The parked request was cleaned up when it timed out.
+      expect(waiterCount()).toBe(0);
     });
-    // The claimed turn holds the await to the horizon: a stale `waiting` must never read ready
-    // while the turn is still running.
-    const awaited = await run(awaitReady(own, { ids: [created.id], mode: "any" }));
-    expect(awaited.status).toBe("timeout");
-    expect(awaited.outcomes).toEqual([]);
-    // Only just waiting: not yet a reply that looks overdue.
-    expect(awaited.overdue).toBeUndefined();
-    // The parked request was cleaned up when it timed out.
-    expect(waiterCount()).toBe(0);
   } finally {
-    if (savedPollMs === undefined) delete process.env.CORVI_SUBAGENT_POLL_MS;
-    else process.env.CORVI_SUBAGENT_POLL_MS = savedPollMs;
     // A regression (a false ready) must not leave the `sleep 30` host session behind.
     await run(closeSubagent(own, created.id));
     await waitFor(
@@ -1254,49 +1221,38 @@ test("a turn whose pane has long been waiting without a reply is named overdue b
   const created = await run(
     createSubagent(own, { profile: "global:reviewer", prompt: "Review it" }, hostLauncher),
   );
-  const saved = {
-    poll: process.env.CORVI_SUBAGENT_POLL_MS,
-    overdue: process.env.CORVI_REPLY_OVERDUE_MS,
-  };
   try {
-    process.env.CORVI_SUBAGENT_POLL_MS = "60";
-    process.env.CORVI_REPLY_OVERDUE_MS = "50";
-    await run(nextForSubagent(own, created.id)); // claim #1
-    const entry = (await Effect.runPromise(liveSubagents(changeOwner(own.id)))).get(created.id);
-    const session = (await (await hostClient()).list()).find((candidate) => candidate.id === entry?.window);
-    expect(session).toBeDefined();
-    const setWaiting = (at: string): void =>
-      setStatus(entry!.window, session!.incarnation, { state: "waiting", name: "claude", at });
-    // A `waiting` from before the turn was sent is the previous turn's: nothing is overdue.
-    setWaiting(new Date(Date.now() - 5 * 60_000).toISOString());
-    expect((await run(awaitReady(own, { ids: [created.id], mode: "any" }))).overdue).toBeUndefined();
-    // The turn ended after it was sent, past the grace, and its reply never arrived (the relay
-    // could not reach Corvi).
-    const waitingSince = new Date().toISOString();
-    setWaiting(waitingSince);
-    await Bun.sleep(100);
-    const awaited = await run(awaitReady(own, { ids: [created.id], mode: "any" }));
-    expect(awaited.status).toBe("timeout");
-    expect(awaited.outcomes).toEqual([]);
-    expect(awaited.overdue).toEqual([{ id: created.id, turn: 1, waitingSince }]);
-    // An await for that turn names it too.
-    expect((await run(awaitReady(own, { ids: [created.id], mode: "any", turn: 1 }))).overdue).toEqual([
-      { id: created.id, turn: 1, waitingSince },
-    ]);
-    const [view] = (await run(listSubagents(own))).filter((one) => one.id === created.id);
-    expect(view?.replyOverdue).toEqual({ turn: 1, waitingSince });
-    // The reply arrives after all: nothing is overdue any more.
-    await run(recordTurn(own, created.id, { text: "late answer", inReplyTo: 1 }));
-    const [settled] = (await run(listSubagents(own))).filter((one) => one.id === created.id);
-    expect(settled?.replyOverdue).toBeUndefined();
+    await withEnv({ CORVI_SUBAGENT_POLL_MS: "60", CORVI_REPLY_OVERDUE_MS: "50" }, async () => {
+      await run(nextForSubagent(own, created.id)); // claim #1
+      const entry = (await Effect.runPromise(liveSubagents(changeOwner(own.id)))).get(created.id);
+      const session = (await (await hostClient()).list()).find((candidate) => candidate.id === entry?.window);
+      expect(session).toBeDefined();
+      const setWaiting = (at: string): void =>
+        setStatus(entry!.window, session!.incarnation, { state: "waiting", name: "claude", at });
+      // A `waiting` from before the turn was sent is the previous turn's: nothing is overdue.
+      setWaiting(new Date(Date.now() - 5 * 60_000).toISOString());
+      expect((await run(awaitReady(own, { ids: [created.id], mode: "any" }))).overdue).toBeUndefined();
+      // The turn ended after it was sent, past the grace, and its reply never arrived (the relay
+      // could not reach Corvi).
+      const waitingSince = new Date().toISOString();
+      setWaiting(waitingSince);
+      await Bun.sleep(100);
+      const awaited = await run(awaitReady(own, { ids: [created.id], mode: "any" }));
+      expect(awaited.status).toBe("timeout");
+      expect(awaited.outcomes).toEqual([]);
+      expect(awaited.overdue).toEqual([{ id: created.id, turn: 1, waitingSince }]);
+      // An await for that turn names it too.
+      expect((await run(awaitReady(own, { ids: [created.id], mode: "any", turn: 1 }))).overdue).toEqual([
+        { id: created.id, turn: 1, waitingSince },
+      ]);
+      const [view] = (await run(listSubagents(own))).filter((one) => one.id === created.id);
+      expect(view?.replyOverdue).toEqual({ turn: 1, waitingSince });
+      // The reply arrives after all: nothing is overdue any more.
+      await run(recordTurn(own, created.id, { text: "late answer", inReplyTo: 1 }));
+      const [settled] = (await run(listSubagents(own))).filter((one) => one.id === created.id);
+      expect(settled?.replyOverdue).toBeUndefined();
+    });
   } finally {
-    for (const [name, value] of [
-      ["CORVI_SUBAGENT_POLL_MS", saved.poll],
-      ["CORVI_REPLY_OVERDUE_MS", saved.overdue],
-    ] as const) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
     await run(closeSubagent(own, created.id));
     await waitFor(
       "the subagent's host session to die",
@@ -1674,7 +1630,6 @@ const parkThenHangUp = async (
 };
 
 test("a parked next or await whose client hangs up is interrupted, freeing its waiter at once", async () => {
-  const savedPollMs = process.env.CORVI_SUBAGENT_POLL_MS;
   const own = await isolatedChange();
   // On disk, as a real change is: the route reads the change by its id.
   await Effect.runPromise(writeChange(own));
@@ -1688,22 +1643,21 @@ test("a parked next or await whose client hangs up is interrupted, freeing its w
   const busy = await liveBusy(own);
   try {
     // A horizon far beyond the waits below: only the hang-up can end these parks in time.
-    process.env.CORVI_SUBAGENT_POLL_MS = "60000";
-    await parkThenHangUp(
-      "/api/changes/:id/subagents/:subagent/next",
-      `/api/changes/${own.id}/subagents/${settled}/next`,
-      { id: own.id, subagent: settled },
-    );
-    await parkThenHangUp(
-      "/api/changes/:id/subagents/await",
-      `/api/changes/${own.id}/subagents/await?id=${busy}`,
-      {
-        id: own.id,
-      },
-    );
+    await withEnv({ CORVI_SUBAGENT_POLL_MS: "60000" }, async () => {
+      await parkThenHangUp(
+        "/api/changes/:id/subagents/:subagent/next",
+        `/api/changes/${own.id}/subagents/${settled}/next`,
+        { id: own.id, subagent: settled },
+      );
+      await parkThenHangUp(
+        "/api/changes/:id/subagents/await",
+        `/api/changes/${own.id}/subagents/await?id=${busy}`,
+        {
+          id: own.id,
+        },
+      );
+    });
   } finally {
-    if (savedPollMs === undefined) delete process.env.CORVI_SUBAGENT_POLL_MS;
-    else process.env.CORVI_SUBAGENT_POLL_MS = savedPollMs;
     await closeAndWait(own, busy);
   }
 }, 30_000);
