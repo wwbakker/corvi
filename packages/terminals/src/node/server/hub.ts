@@ -28,8 +28,6 @@ export type Held = { readonly seq: number; readonly data: Buffer };
 export type Hub = {
   /** `sessionId#incarnation`: a reused session id gets a fresh hub and screen. */
   readonly key: string;
-  /** The change the window belongs to, for the keep-open check on exit. */
-  readonly changeId: string;
   readonly id: string;
   incarnation: number;
   /** Whether the window asked for the screen to stay after its session ends; see `KeptOpen` in

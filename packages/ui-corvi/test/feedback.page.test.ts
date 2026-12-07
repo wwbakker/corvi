@@ -166,14 +166,14 @@ test.skipIf(!usable)(
 
     // A save that leaves the mark as it is does not send it again; taking it off sends null.
     await detail.getByRole("button", { name: "Save changes" }).click();
-    expect(await until(async () => api.edits.length, 2, budget(5_000), 50)).toBe(2);
+    await until(async () => api.edits.length, 2, budget(5_000), 50);
     expect(api.edits[1]).not.toHaveProperty("pickup");
     await detail.getByLabel("Automated pickup").uncheck();
     await detail.getByRole("button", { name: "Save changes" }).click();
     await marked.waitFor({ state: "detached", timeout: budget(5_000) });
     expect(api.edits[2]).toMatchObject({ pickup: null });
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -210,7 +210,7 @@ test.skipIf(!usable)(
     await pane.waitFor({ state: "detached", timeout: budget(5_000) });
     await panel.getByRole("button", { name: "Start" }).waitFor({ timeout: budget(5_000) });
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -246,13 +246,13 @@ test.skipIf(!usable)(
     expect(await broken.textContent()).toBe("Broken (global) — unknown harness");
     expect(await broken.isDisabled()).toBe(true);
     await profile.selectOption("global:opus");
-    expect(await until(async () => api.settingsWrites.length, 4, budget(5_000), 50)).toBe(4);
+    await until(async () => api.settingsWrites.length, 4, budget(5_000), 50);
     // Zero is a cooldown, not an empty field: it is written as 0.
     const cooldown = panel.getByLabel("Cooldown (s)");
     expect(await cooldown.getAttribute("placeholder")).toBe("60");
     await cooldown.fill("0");
     await cooldown.press("Enter");
-    expect(await until(async () => api.settingsWrites.length, 5, budget(5_000), 50)).toBe(5);
+    await until(async () => api.settingsWrites.length, 5, budget(5_000), 50);
     expect(api.settingsWrites).toEqual([
       { maxActive: 2 },
       { maxOpen: 4 },
@@ -288,5 +288,5 @@ test.skipIf(!usable)(
     await pane.waitFor({ state: "detached", timeout: budget(5_000) });
     await panel.getByRole("button", { name: "Start", exact: true }).waitFor({ timeout: budget(5_000) });
   },
-  budget(60_000),
+  60_000,
 );

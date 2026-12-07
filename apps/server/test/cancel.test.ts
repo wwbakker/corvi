@@ -1,11 +1,20 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
-import { readFile, readdir, rm } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { createChange, readChange, changeDir } from "../src/change/server/index.ts";
 import { checkoutFor } from "../src/change/checkouts.ts";
 import { provisionRepositories } from "../src/change/provisioning.ts";
 import { Effect } from "effect";
-import { checkoutsOf, runCancel, runEffect, runSh, useOwnChangeRoot, commitIn, gitRepo } from "./helpers.ts";
+import {
+  checkoutsOf,
+  runCancel,
+  runEffect,
+  runSh,
+  useOwnChangeRoot,
+  commitIn,
+  gitRepo,
+  withRuntime,
+} from "./helpers.ts";
 import { reopenChange } from "../src/change/server/index.ts";
 import { byWorkOrder, isFinished, CHANGE_STATES, type Change } from "@corvi/changes/record";
 /**
@@ -203,4 +212,24 @@ test("what cancelling leaves alone is said out loud", async () => {
   // loose ends are gathered from the extensions in load order, so ci's pull-request lines would
   // precede jira's ticket line.
   expect(result.loose).toContain("PROJ-LOOSE is still open in Jira");
+});
+
+test("what cancelling did to an agent extension link is a note, not a loose end", async () => {
+  const repo = await gitRepo(tmp, "cancel-linked", { remote: true });
+  const change = await runEffect(
+    createChange({ id: "PROJ-LINKED", branch: "PROJ-LINKED-x", checkouts: checkoutsOf([repo]) }),
+  );
+  await Effect.runPromise(provisionRepositories(change));
+  const worktree = (await runEffect(checkoutFor(change, repo)))!;
+  const dirs = { opencode: join(tmp, "linked-ext", "opencode"), antigravity: join(tmp, "linked-ext", "agy") };
+  await mkdir(dirs.opencode, { recursive: true });
+  await mkdir(dirs.antigravity, { recursive: true });
+  await symlink(join(worktree, "agy-plugin"), join(dirs.antigravity, "corvi"));
+  const result = (await withRuntime(
+    { agentExtensions: { dirs, appRoot: join(tmp, "app"), repoint: false } },
+    () => runCancel(change),
+  )) as { notes: readonly string[]; loose: string[] };
+  expect(result.notes).toHaveLength(1);
+  expect(result.notes[0]).toContain("Corvi's antigravity extension link points into");
+  expect(result.loose.some((line) => line.includes("extension"))).toBe(false);
 });

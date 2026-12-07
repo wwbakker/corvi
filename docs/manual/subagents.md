@@ -113,12 +113,14 @@ settles, `--all` waits for every one and orders the aggregate `lost` > `interrup
 An await waits as long as `--wait-seconds` (the tool's `waitSeconds`) says: five minutes on the
 command line when not given, which fits a foreground shell; 30 minutes as a tool, which every
 harness's MCP timeout is registered above; 30 minutes at most. When the time is up with nothing
-settled it answers `timeout` (exit 6) with how each subagent stands, so the orchestrator checks in
-and awaits again:
+settled it answers `timeout` (exit 6): how long it waited, that awaiting again goes on waiting
+(and, when the wait was short of 30 minutes, the parameter that waits longer), and how each
+subagent stands with how long ago its turn was sent, so the orchestrator checks in and awaits
+again:
 
 ```text
-timeout
-reviewer: working on turn 3 (sent 2026-12-05T21:03:12.000Z)
+timeout after 5m: nothing settled. Call subagent await again to keep waiting (--wait-seconds sets how long, up to 1800).
+reviewer: working on turn 3 (sent 2026-12-05T21:03:12.000Z, 12m ago)
 ```
 
 A reviewer still working after half an hour is normal, not a reason to spawn another. A wait of 0
@@ -126,7 +128,7 @@ answers at once: a check-in without waiting. Where the harness runs a shell in t
 wakes the agent when it exits (Claude Code), `corvi subagent await <id> --turn <n> --wait-seconds
 1800` can run there while the agent goes on with other work. A long wait is several requests to
 the server, each parked at most four minutes, so no single request outlives the HTTP client's
-own limits. With no subagents at all it answers `timeout` at once. `--all`
+own limits. With no subagents at all it answers `timeout: no subagents to wait for` at once. `--all`
 pays for that completeness: on `timeout` its already-settled siblings are discarded, so re-issue
 the await (a settled target answers again at once) or await each id separately for partial
 progress.
@@ -154,6 +156,9 @@ agy and opencode load Corvi's plugin from a link in their own plugin folder (see
 [terminals](terminals.md)). Creating or reopening an agy or opencode subagent is refused while that
 link is missing, dangling or incomplete, with the link, where it points, and the
 `bun run extension:install:<agent>` that fixes it — rather than a subagent whose turns never settle.
+Starting any subagent is likewise refused when its program (`pi`, `claude`, `agy` or `opencode`) is
+not on the PATH its pane gets — the PATH Corvi was started with, plus Corvi's own CLI — naming the
+PATH it searched, rather than a window that ends at once and a subagent reported lost.
 
 When you delegate, await the turn you sent instead of polling `show`/`result` with sleeps; keep one
 outstanding request per subagent where practical; and check the `(answers turn n)` identity on a

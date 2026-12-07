@@ -17,8 +17,9 @@ export interface RepositoriesApi {
     spec: DirectoryListingSpec,
     options?: RequestOptions,
   ) => Promise<DirectoryListingDto>;
-  /** The repositories this context's changes used, newest change first. `workspace` is the id the
-   * answering server knows the context by; undefined is its default one. */
+  /** The repositories this context's changes used, most recently active change first.
+   * `workspace` is the id the answering server knows the context by; undefined is its default
+   * one. */
   readonly recent: (workspace?: string, options?: RequestOptions) => Promise<RecentRepositoriesDto>;
   readonly branches: (path: string, options?: RequestOptions) => Promise<BranchesDto>;
 }

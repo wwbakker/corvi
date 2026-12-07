@@ -213,7 +213,7 @@ whose questions go through Corvi:
   Requires a change context (`CORVI_CHANGE_ID`, `--change` or a `change.json`); context metadata
   (workspace, machine, change, repositories, harness, agent, session) is filled in by the server,
   and local image paths are copied into the entry.
-- `inbox`: only in a pane opened for a change whose workflow says `questions: corvi`
+- `inbox`: only in a pane of a change whose workflow said `questions: corvi` when the pane opened
   ([workflows](changes.md#questions)), which the pane's environment records as
   `CORVI_QUESTIONS=corvi`. `ask` posts one to four questions, each with a short `header`, two to
   four `options` (`label`, `description`) and `recommended: true` on exactly one of them, and
@@ -243,7 +243,9 @@ outlives a restarted app; with the app closed, the tools still list and a call a
 server answered. A call that takes long (an `await` waits up to 30 minutes as a tool) sends
 progress to harnesses that ask for it, and every harness registers the server with a tool-call
 timeout past those 30 minutes (Claude Code's `timeout` in `.mcp.json`, agy's `timeoutSeconds`,
-pi's and opencode's `timeout`).
+pi's and opencode's `timeout`). For Claude Code (2.1.337) and agy (1.5.25) that was checked with a
+real 30-minute call (`scripts/mcp-timeout-probe.ts`): each answers it, holds a call for exactly the
+timeout it is given (progress does not extend it), and without the field lets a 2-minute call finish.
 
 Every pane registers the server, and outside Corvi only agy sees it. Claude Code gets it from
 Corvi's plugin (`integrations/claude/.mcp.json`); agy from its installed plugin

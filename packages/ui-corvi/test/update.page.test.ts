@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Page } from "playwright";
 import type { AppUpdateStatusDto } from "@corvi/contracts/api";
-import { budget, until } from "@corvi/test-support/wait";
+import { until } from "@corvi/test-support/wait";
 import { usePageHarness } from "./page/harness.ts";
 import type { FakeHandler } from "./page/server.ts";
 
@@ -227,7 +227,7 @@ test.skipIf(!usable)(
     expect(await restarts(page)).toBe(1);
     expect(api.starts).toBe(2);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -247,7 +247,7 @@ test.skipIf(!usable)(
     expect(await dialog.textContent()).toContain("uncommitted changes in the checkout");
     expect(await dialog.getByRole("button", { name: "Update now" }).count()).toBe(0);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -264,9 +264,9 @@ test.skipIf(!usable)(
     await dialog.waitFor();
     expect(await dialog.locator("h3").textContent()).toBe("Corvi is up to date");
     await dialog.getByRole("button", { name: "Check again" }).click();
-    expect(await until(async () => api.checks, 1)).toBe(1);
+    await until(async () => api.checks, 1);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -310,5 +310,5 @@ test.skipIf(!usable)(
     await dialog.getByRole("button", { name: "Restart now" }).click();
     expect(await restarts(page)).toBe(1);
   },
-  budget(60_000),
+  60_000,
 );

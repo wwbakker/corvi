@@ -102,7 +102,7 @@ test.skipIf(!usable)(
     await page.goto(new URL(`/changes/${BARE}/dashboard`, page.url()).href, {
       waitUntil: "domcontentloaded",
     });
-    expect(await until(async () => asked() > 0, true, budget(10_000))).toBe(true);
+    await until(async () => asked() > 0, true, budget(10_000));
     expect(await card(page).count()).toBe(0);
     await page.goto(new URL(`/changes/${BARE}/subagents`, page.url()).href, {
       waitUntil: "domcontentloaded",
@@ -110,7 +110,7 @@ test.skipIf(!usable)(
     await page.locator(".tool-strip .tool-tab.current").waitFor();
     expect(await page.locator(".tool-strip .tool-tab.current").getAttribute("title")).toBe("Plan");
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -153,7 +153,7 @@ test.skipIf(!usable)(
       title: 'Its next start will be refused: unknown harness profile "global:gone"',
     });
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -171,7 +171,7 @@ test.skipIf(!usable)(
     expect(fake().requests.filter((r) => r.path === `${listPath}/reviewer-1/open`)).toHaveLength(1);
     expect(await card(page).count()).toBe(0);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -188,13 +188,11 @@ test.skipIf(!usable)(
     );
     const reviewer = row(page, "Reviewer one");
     await reviewer.getByRole("button", { name: "Close" }).click();
-    expect(
-      await until(async () => (await reviewer.innerText()).includes("detached"), true, budget(10_000)),
-    ).toBe(true);
+    await until(async () => (await reviewer.innerText()).includes("detached"), true, budget(10_000));
     expect(await reviewer.getByRole("button", { name: "Open" }).count()).toBe(1);
     expect(await reviewer.getByRole("button", { name: "Close" }).count()).toBe(0);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -217,10 +215,10 @@ test.skipIf(!usable)(
     );
     await row(page, "Interrupted reviewer").getByRole("button", { name: "Continue" }).click();
     const sent = (): FakeRequest[] => fake().requests.filter((r) => r.path === messages);
-    expect(await until(async () => sent().length, 1, budget(10_000))).toBe(1);
+    await until(async () => sent().length, 1, budget(10_000));
     const [request] = sent();
     expect(String((request!.body as { text?: unknown }).text)).toContain("interrupted mid-task");
     expect(request!.headers.get("idempotency-key")).toMatch(/^[0-9a-f-]{36}$/);
   },
-  budget(60_000),
+  60_000,
 );

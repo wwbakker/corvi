@@ -1,0 +1,20 @@
+#!/bin/sh
+# Claude Code's PreToolUse hook for its own question tool, AskUserQuestion (hooks/hooks.json).
+#
+# In a pane whose questions go through Corvi (CORVI_QUESTIONS=corvi, set on every pane of such a
+# change), the tool is denied and the agent is pointed at Corvi's inbox: the user answers there,
+# when they get to it, and the agent goes on meanwhile. A harness window Corvi opens also passes
+# `--disallowedTools AskUserQuestion`, so there the tool is not offered at all; this covers a
+# `claude` typed into a plain shell of the change. Anywhere else, and in a subagent's pane (whose
+# questions are its replies to its orchestrator), it says nothing and the tool runs as usual.
+#
+# Plain sh, no runtime: it runs before the tool, and must answer at once.
+set -eu
+
+[ "${CORVI_QUESTIONS:-}" = "corvi" ] || exit 0
+[ -n "${CORVI_SESSION_ID:-}" ] || exit 0
+[ -z "${CORVI_SUBAGENT_ID:-}" ] || exit 0
+
+cat <<'JSON'
+{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Questions in this change go through Corvi, not the terminal: nobody is watching it. Ask with the Corvi inbox tool's ask operation (`corvi inbox ask` in a shell), give each question your recommendation, and go on working on it without waiting."}}
+JSON

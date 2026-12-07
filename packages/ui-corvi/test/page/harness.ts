@@ -3,7 +3,8 @@
  * a stub in its terminal slot, `main.tsx`, and the UI's stylesheet), the fake API it talks to
  * (`server.ts`), and a browser. A test opens a path with the answers it needs on top of the fake's
  * defaults; after each test its pages are closed (and recorded when `CORVI_TEST_ARTIFACTS` is
- * set) and the fake is reset. `CORVI_FAKE_UNANSWERED=1` prints what the fake had no answer for.
+ * set) and the fake is reset. A test whose page asked the fake for something it has no answer to
+ * fails, naming the requests: a new endpoint needs a default in `answers.ts` or the test's own.
  *
  * Skipped where the browser is missing: `usable` is false and nothing is built or started.
  */
@@ -20,7 +21,6 @@ import {
   watchPage,
 } from "@corvi/test-support/browser";
 import { testTempDir } from "@corvi/test-support/temp";
-import { budget } from "@corvi/test-support/wait";
 import { startFakeCorvi, type FakeCorvi, type FakeOverrides } from "./server.ts";
 
 export type PageHarness = {
@@ -73,16 +73,26 @@ export const usePageHarness = async (label: string): Promise<PageHarness> => {
     await buildPage(bundle);
     fake = startFakeCorvi(bundle);
     browser = await launchBrowser();
-  }, budget(120_000));
+  }, 120_000);
 
   afterEach(async () => {
     if (!usable) return;
-    await closePages(browser, label);
-    // What the fake could not answer is what a port may still be missing: printed on request,
-    // since a page that reads something optional and copes with its absence is fine.
-    if (process.env.CORVI_FAKE_UNANSWERED && fake !== undefined && fake.unanswered.length > 0)
-      console.error(`${label}: the fake had no answer for ${[...new Set(fake.unanswered)].join(", ")}`);
-    fake?.reset();
+    // Pages are closed first, so a request still in flight when the test ended is counted too. The
+    // reset happens whatever closing does, so one test's requests never fail the next.
+    let unanswered: readonly string[];
+    try {
+      await closePages(browser, label);
+    } finally {
+      unanswered = [...new Set(fake?.unanswered ?? [])];
+      fake?.reset();
+    }
+    // A page that copes with a 404 hides a read nobody answers: a test that means the failure
+    // answers it with its own `handle`, which is not counted here.
+    if (unanswered.length > 0)
+      throw new Error(
+        `${label}: the fake had no answer for ${unanswered.join(", ")}. ` +
+          "Give it a default in test/page/answers.ts, or answer it in the test.",
+      );
   });
 
   afterAll(async () => {
@@ -90,7 +100,7 @@ export const usePageHarness = async (label: string): Promise<PageHarness> => {
     await browser?.close();
     await fake?.stop();
     if (tmp !== undefined) await rm(tmp, { recursive: true, force: true });
-  }, budget(60_000));
+  }, 60_000);
 
   const started = (): FakeCorvi => {
     if (fake === undefined)

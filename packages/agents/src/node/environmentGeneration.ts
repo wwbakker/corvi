@@ -12,7 +12,7 @@
  * packages) is a symlink into the base agent directory, so it stays shared across harnesses.
  */
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readFile, readdir, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, rename, rm, stat, symlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,6 +33,7 @@ import {
   type EnvironmentSharedState,
   type HarnessProfileScopeRoots,
 } from "../environmentGeneration.ts";
+import { writeFileAtomic } from "./atomicFiles.ts";
 
 /** The base Pi agent directory: the server's `PI_CODING_AGENT_DIR` when it has one, otherwise
  * `~/.pi/agent`. */
@@ -305,33 +306,17 @@ const ensureDirectory = (path: string): Effect.Effect<void, EnvironmentGeneratio
     catch: (cause) => writeFailure(path, `cannot create ${path}`, cause),
   }).pipe(Effect.asVoid);
 
-/** Write a file by writing a sibling and renaming it over the target: a concurrent reader sees a
- * complete old file or a complete new one. */
-const removeQuietly = (path: string): Effect.Effect<void> =>
-  Effect.tryPromise({ try: () => rm(path, { force: true }), catch: (cause) => cause }).pipe(
-    Effect.catch(() => Effect.void),
+/** `writeFileAtomic` with this module's failure. */
+const writeGeneratedFile = (path: string, content: string): Effect.Effect<void, EnvironmentGenerationError> =>
+  writeFileAtomic(path, content).pipe(
+    Effect.mapError((error) =>
+      writeFailure(
+        path,
+        error.step === "write" ? `cannot write ${path}` : `cannot replace ${path}`,
+        error.cause,
+      ),
+    ),
   );
-
-const writeFileAtomic = (path: string, content: string): Effect.Effect<void, EnvironmentGenerationError> =>
-  Effect.gen(function* () {
-    const temporary = `${path}.${randomUUID()}.tmp`;
-    const written = yield* Effect.tryPromise({
-      try: () => writeFile(temporary, content, "utf8"),
-      catch: (cause) => writeFailure(path, `cannot write ${path}`, cause),
-    }).pipe(Effect.result);
-    if (written._tag === "Failure") {
-      yield* removeQuietly(temporary);
-      return yield* written.failure;
-    }
-    const replaced = yield* Effect.tryPromise({
-      try: () => rename(temporary, path),
-      catch: (cause) => writeFailure(path, `cannot replace ${path}`, cause),
-    }).pipe(Effect.result);
-    if (replaced._tag === "Failure") {
-      yield* removeQuietly(temporary);
-      return yield* replaced.failure;
-    }
-  });
 
 /** Point one shared-state name at the base agent directory. A real directory left there by an
  * older generation is replaced; the link itself is swapped by rename, so it is never absent. */
@@ -391,15 +376,15 @@ const removeStaleLink = (path: string): Effect.Effect<void, EnvironmentGeneratio
 const writeEnvironment = (plan: EnvironmentGenerationPlan): Effect.Effect<void, EnvironmentGenerationError> =>
   Effect.gen(function* () {
     yield* ensureDirectory(plan.dir);
-    yield* writeFileAtomic(join(plan.dir, "settings.json"), plan.settingsJson);
-    yield* writeFileAtomic(join(plan.dir, "mcp.json"), plan.mcpJson);
+    yield* writeGeneratedFile(join(plan.dir, "settings.json"), plan.settingsJson);
+    yield* writeGeneratedFile(join(plan.dir, "mcp.json"), plan.mcpJson);
     if (plan.agentsMd === undefined) {
       yield* Effect.tryPromise({
         try: () => rm(join(plan.dir, "AGENTS.md"), { force: true }),
         catch: (cause) => writeFailure(join(plan.dir, "AGENTS.md"), "cannot remove AGENTS.md", cause),
       });
     } else {
-      yield* writeFileAtomic(join(plan.dir, "AGENTS.md"), plan.agentsMd);
+      yield* writeGeneratedFile(join(plan.dir, "AGENTS.md"), plan.agentsMd);
     }
     const kept = new Set<string>();
     for (const state of plan.sharedState) {

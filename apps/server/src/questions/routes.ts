@@ -21,6 +21,7 @@ import { listChanges } from "../change/server/index.ts";
 import { workspaceById, workspaceOf } from "../workspace/server/index.ts";
 import { questionsModeOf } from "./server/mode.ts";
 import { nextNotice, pushUnread } from "./server/push.ts";
+import { staleWindows } from "./server/windows.ts";
 import { answer, ask, questionsOf, readUnread, withdraw } from "./server/store.ts";
 
 const questionId = (raw: string): Effect.Effect<number, BadRequestError> => {
@@ -98,16 +99,20 @@ export const questionsRoutes = guard({
   // idle with unread answers. Parked up to four minutes (the gateway knows it as a parked read).
   "/api/changes/:id/inbox/next": {
     GET: (req) =>
-      withChange(req.params.id, (change) =>
-        Effect.gen(function* () {
-          const query = new URL(req.url).searchParams;
-          const sessionId = query.get("session") ?? "";
-          const incarnation = Number(query.get("incarnation") ?? "");
-          if (sessionId === "" || !Number.isInteger(incarnation) || incarnation < 0) {
-            return yield* new BadRequestError({ message: "inbox next needs session and incarnation" });
-          }
-          return json(yield* nextNotice(change, { sessionId, incarnation }));
-        }),
+      withChange(
+        req.params.id,
+        (change) =>
+          Effect.gen(function* () {
+            const query = new URL(req.url).searchParams;
+            const sessionId = query.get("session") ?? "";
+            const incarnation = Number(query.get("incarnation") ?? "");
+            if (sessionId === "" || !Number.isInteger(incarnation) || incarnation < 0) {
+              return yield* new BadRequestError({ message: "inbox next needs session and incarnation" });
+            }
+            return json(yield* nextNotice(change, { sessionId, incarnation }));
+          }),
+        // A client that hangs up interrupts the park rather than leaving it to the horizon.
+        { signal: req.signal },
       ),
   },
 
@@ -125,11 +130,14 @@ export const questionsRoutes = guard({
             const view = yield* questionsOf(change).pipe(
               Effect.orElseSucceed(() => ({ questions: [], unread: 0 })),
             );
+            const mode = yield* questionsModeOf(change);
+            const stale = yield* staleWindows(change, mode);
             changes.push({
               id: change.id,
               title: change.title ?? change.id,
-              mode: yield* questionsModeOf(change),
+              mode,
               questions: view.questions,
+              ...(stale.length === 0 ? {} : { staleWindows: stale }),
             });
           }
           const overview: QuestionsOverviewDto = {

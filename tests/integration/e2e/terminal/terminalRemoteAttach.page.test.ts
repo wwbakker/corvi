@@ -32,7 +32,7 @@ afterAll(async () => {
   if (!usable) return;
   await closePages(browser, "terminal-remote-attach");
   await browser?.close();
-}, budget(30_000));
+}, 45_000);
 
 test.skipIf(!usable)(
   "a file dropped into a remote terminal is stored on the remote and its remote path pasted",
@@ -79,5 +79,5 @@ test.skipIf(!usable)(
       await rm(tmp, { recursive: true, force: true });
     }
   },
-  budget(180_000),
+  180_000,
 );

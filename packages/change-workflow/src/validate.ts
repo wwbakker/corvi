@@ -2,7 +2,8 @@
  * edited by hand — so a workflow that cannot be followed is never saved.
  *
  * Errors make a workflow unusable: no start, an edge to nowhere, two ways out of a step that
- * cannot be told apart. Warnings are worth a look but harmless: a step nothing reaches. */
+ * cannot be told apart. Warnings are worth a look but harmless: a step nothing reaches, an agent
+ * step with no instructions for its agent to follow. */
 import type { ChangeWorkflow, WorkflowDefinition, WorkflowEdge } from "./model.ts";
 
 export type WorkflowCheck = {
@@ -27,6 +28,10 @@ export const reachableSteps = (definition: WorkflowDefinition): ReadonlySet<stri
   return seen;
 };
 
+/** A template's `step:` reference parses as an agent step with no instructions until it is resolved
+ * against its step file, so the no-instructions warning means something only on a resolved
+ * definition or a change's workflow (which holds whole copies); `checkTemplateText` keeps only the
+ * errors of an unresolved one. */
 export const validateDefinition = (definition: WorkflowDefinition): WorkflowCheck => {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -70,6 +75,11 @@ export const validateDefinition = (definition: WorkflowDefinition): WorkflowChec
     const reached = reachableSteps(definition);
     for (const step of definition.steps) {
       if (!reached.has(step.id)) warnings.push(`nothing leads to "${step.id}" from the start`);
+    }
+    for (const step of definition.steps) {
+      if (step.kind === "agent" && step.instructions === "") {
+        warnings.push(`"${step.id}" is an agent step with no instructions`);
+      }
     }
   }
   return { errors, warnings };

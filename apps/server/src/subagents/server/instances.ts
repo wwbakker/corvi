@@ -57,6 +57,7 @@ import {
   killHostWindow,
   liveSubagents,
   newSubagentWindow,
+  subagentWindowEnv,
   selectWindowById,
   type LiveSubagent,
 } from "../../terminals/server/index.ts";
@@ -73,7 +74,7 @@ import {
 import { renderSubagentBody } from "./prompt.ts";
 import { LAUNCHING } from "./typed.ts";
 import { notify } from "./waiters.ts";
-import { extensionProblems, harnessStartProblem, problemFor } from "./readiness.ts";
+import { extensionProblems, harnessProgramProblem, harnessStartProblem, problemFor } from "./readiness.ts";
 import type { GlobalExtensionName } from "@corvi/agents/node";
 import { runtimeAgentExtensions } from "../../capabilities/runtime.ts";
 import { changeOwner } from "../../terminals/server/owner.ts";
@@ -359,6 +360,14 @@ const startWindow: SubagentLauncher = (change, record) =>
     // message is claimed or a window opens, with the reason and the fix.
     const problem = yield* harnessStartProblem(record.harness, runtimeAgentExtensions()?.dirs);
     if (problem !== undefined) return yield* new BadRequestError({ message: problem });
+    // A program the pane cannot find would end the window at once: refused here, naming it.
+    const paneEnvironment = subagentWindowEnv(changeOwner(change.id), {
+      changeDir: changeDirPath,
+      subagentId: record.id,
+      env: harness.env,
+    });
+    const missing = harnessProgramProblem(record.harness, paneEnvironment.PATH);
+    if (missing !== undefined) return yield* new BadRequestError({ message: missing });
     const prompt = yield* launchPrompt(changeDirPath, record);
     const { cwd, command } = subagentLaunch(changeDirPath, record, prompt?.body);
     if (record.harness === "claude") yield* trustClaudeLaunch(change, cwd, harness.env);

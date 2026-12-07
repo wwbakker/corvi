@@ -28,7 +28,7 @@ import { watch } from "../src/capabilities/watch.ts";
 import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
 import { TerminalSessions, terminalSessionsLayer } from "../src/change/lifecycle-layer.ts";
 import { budget, testTempDir, waitFor } from "./helpers.ts";
-import { changeOwner } from "../src/terminals/server/owner.ts";
+import { changeOwner, orchestratorOwner, ownerKey, type OwnerKey } from "../src/terminals/server/owner.ts";
 
 /**
  * The registry's I/O half, against real host windows: new windows persist in order with one
@@ -51,7 +51,9 @@ const restoreEnv = (): void => {
 };
 process.env.CORVI_HOST_RUNTIME = "node";
 const changeId = "REG-IO";
-const ids = (): string[] => registry.records(changeId).map((record) => record.id);
+/** A change's key in the registry. */
+const keyOf = (id: string): OwnerKey => ownerKey(changeOwner(id));
+const ids = (): string[] => registry.records(keyOf(changeId)).map((record) => record.id);
 
 afterAll(async () => {
   await stopHostTerminals(changeOwner(changeId));
@@ -105,10 +107,36 @@ test("where a session is, named relative to its change", () => {
   expect(whereOf("/c/ID", undefined)).toBeUndefined();
 });
 
+test("the file keeps owner keys under `changes`, its name from before owners existed", async () => {
+  const key = ownerKey(orchestratorOwner("REG-WS"));
+  const record: registry.WindowRecord = {
+    id: "w-reg-orchestrator",
+    kind: "host",
+    panes: ["w-reg-orchestrator"],
+    activePane: "w-reg-orchestrator",
+    active: true,
+    activity: false,
+    createdAt: new Date().toISOString(),
+  };
+  try {
+    registry.save(key, [record]);
+    const file = JSON.parse(await Bun.file(join(stateDir(), "terminal-windows.json")).text()) as {
+      changes?: Record<string, { id: string }[]>;
+    };
+    // A server from before this name change still reads what this one writes, and the other way.
+    expect(file.changes?.["orchestrator/REG-WS"]?.map((one) => one.id)).toEqual([record.id]);
+    expect(registry.records(key)).toEqual([record]);
+    expect(registry.owners()).toContain(key);
+  } finally {
+    registry.remove(key);
+  }
+  expect(registry.records(key)).toEqual([]);
+});
+
 test("a window you open leads the row; select and move mutate it", async () => {
   const first = await newWindowAsync(changeOwner(changeId), dir);
   const second = await newWindowAsync(changeOwner(changeId), dir);
-  let records = registry.records(changeId);
+  let records = registry.records(keyOf(changeId));
   // The newest one is the one you are looking at, so it is the row's first.
   expect(records.map((record) => record.id)).toEqual([second.id, first.id]);
   expect(records.filter((record) => record.active)).toHaveLength(1);
@@ -116,7 +144,7 @@ test("a window you open leads the row; select and move mutate it", async () => {
 
   // Selecting is not opening: the row keeps its order and only the active flag moves.
   await selectWindowByIdAsync(changeOwner(changeId), first.id);
-  records = registry.records(changeId);
+  records = registry.records(keyOf(changeId));
   expect(records.map((record) => record.id)).toEqual([second.id, first.id]);
   expect(records[0]?.active).toBe(false);
   expect(records[1]?.active).toBe(true);
@@ -125,14 +153,19 @@ test("a window you open leads the row; select and move mutate it", async () => {
   expect(ids()).toEqual([first.id, second.id]);
 
   // A fresh read sees the same list: what a restart's rebuild starts from.
-  expect(registry.read().changes[changeId]?.map((record) => record.id)).toEqual([first.id, second.id]);
+  expect(
+    registry
+      .read()
+      .owners.get(keyOf(changeId))
+      ?.map((record) => record.id),
+  ).toEqual([first.id, second.id]);
 }, 30_000);
 
 test("a window can be named from its record: trimmed, persisted, cleared, and only while it exists", async () => {
   const namedChange = "REG-RENAME";
   const window = await newWindowAsync(changeOwner(namedChange), dir);
   const stored = (): registry.WindowRecord | undefined =>
-    registry.records(namedChange).find((record) => record.id === window.id);
+    registry.records(keyOf(namedChange)).find((record) => record.id === window.id);
 
   await renameWindowAsync(changeOwner(namedChange), window.id, "  build logs  ");
   expect(stored()).toBeDefined();
@@ -178,7 +211,7 @@ test("naming an action window leaves its action label alone", async () => {
     announce: { label: "Build", notify: false },
   });
   await renameWindowAsync(changeOwner(namedChange), action, "Release build");
-  const record = registry.records(namedChange).find((entry) => entry.id === action)!;
+  const record = registry.records(keyOf(namedChange)).find((entry) => entry.id === action)!;
   expect(record.label).toBe("Build");
   expect(record.title).toBe("Release build");
   expect((await listWindowsAsync(changeOwner(namedChange))).find((entry) => entry.id === action)?.label).toBe(
@@ -352,14 +385,14 @@ test("a background window does not take the active one; explicit creation does",
   const explicit = await newWindowAsync(changeOwner(backgroundChange), dir);
   // An action run opens in the background: it must leave the current terminal selected.
   const background = await newWindowRunningAsync(changeOwner(backgroundChange), dir, "sleep 30", {});
-  let records = registry.records(backgroundChange);
+  let records = registry.records(keyOf(backgroundChange));
   expect(records.find((record) => record.id === explicit.id)?.active).toBe(true);
   expect(records.find((record) => record.id === background)?.active).toBe(false);
 
   // The strip's new-window control is explicit: its window becomes the active one and leads the
   // row, while the background window stays at the end where it was added.
   const chosen = await newWindowAsync(changeOwner(backgroundChange), dir);
-  records = registry.records(backgroundChange);
+  records = registry.records(keyOf(backgroundChange));
   expect(records.find((record) => record.id === chosen.id)?.active).toBe(true);
   expect(records.find((record) => record.id === explicit.id)?.active).toBe(false);
   expect(records.map((record) => record.id)).toEqual([chosen.id, explicit.id, background]);
@@ -370,25 +403,25 @@ test("select-window-by-id selects exactly that window; a missing id is a failure
   const byIdChange = "REG-BY-ID";
   const first = await newWindowAsync(changeOwner(byIdChange), dir);
   const second = await newWindowAsync(changeOwner(byIdChange), dir);
-  expect(registry.records(byIdChange).find((record) => record.active)?.id).toBe(second.id);
+  expect(registry.records(keyOf(byIdChange)).find((record) => record.active)?.id).toBe(second.id);
 
   // The stable id picks the first window even though the second is the active one and leads the
   // row.
   await selectWindowByIdAsync(changeOwner(byIdChange), first.id);
-  expect(registry.records(byIdChange).find((record) => record.active)?.id).toBe(first.id);
+  expect(registry.records(keyOf(byIdChange)).find((record) => record.active)?.id).toBe(first.id);
 
   // A window that is not there is an error, never a fallback to whatever is at index 0.
   await expect(selectWindowByIdAsync(changeOwner(byIdChange), "w-missing")).rejects.toThrow(
     /no window w-missing/,
   );
-  expect(registry.records(byIdChange).find((record) => record.active)?.id).toBe(first.id);
+  expect(registry.records(keyOf(byIdChange)).find((record) => record.active)?.id).toBe(first.id);
   await stopHostTerminals(changeOwner(byIdChange));
 }, 60_000);
 
 test("a background window is still a usable default when none was active", async () => {
   const backgroundChange = "REG-BG-FIRST";
   const background = await newWindowRunningAsync(changeOwner(backgroundChange), dir, "sleep 30", {});
-  const records = registry.records(backgroundChange);
+  const records = registry.records(keyOf(backgroundChange));
   expect(records.map((record) => record.id)).toEqual([background]);
   expect(records.filter((record) => record.active)).toHaveLength(1);
   expect(records[0]?.active).toBe(true);
@@ -403,12 +436,12 @@ test("a read rebuilds from the live host sessions and keeps the persisted order"
 
 test("a window holds panes: split adds and focuses one, focus-pane moves, close-pane removes", async () => {
   const window = await newWindowAsync(changeOwner(changeId), dir);
-  let record = registry.records(changeId).find((entry) => entry.id === window.id)!;
+  let record = registry.records(keyOf(changeId)).find((entry) => entry.id === window.id)!;
   expect(record.panes).toEqual([window.id]);
   expect(record.activePane).toBe(window.id);
 
   await splitPaneAsync(changeOwner(changeId), window.id, "right");
-  record = registry.records(changeId).find((entry) => entry.id === window.id)!;
+  record = registry.records(keyOf(changeId)).find((entry) => entry.id === window.id)!;
   expect(record.panes).toHaveLength(2);
   const pane = record.panes.find((entry) => entry !== window.id)!;
   // The window id is stable; the new pane is the focused one.
@@ -416,52 +449,50 @@ test("a window holds panes: split adds and focuses one, focus-pane moves, close-
   expect(record.activePane).toBe(pane);
 
   await focusPaneAsync(changeOwner(changeId), window.id, window.id);
-  expect(registry.records(changeId).find((entry) => entry.id === window.id)?.activePane).toBe(window.id);
+  expect(registry.records(keyOf(changeId)).find((entry) => entry.id === window.id)?.activePane).toBe(
+    window.id,
+  );
 
   // Closing the split pane leaves the window with its first pane.
   await closePaneAsync(changeOwner(changeId), window.id, pane);
-  record = registry.records(changeId).find((entry) => entry.id === window.id)!;
+  record = registry.records(keyOf(changeId)).find((entry) => entry.id === window.id)!;
   expect(record.panes).toEqual([window.id]);
 
   // Closing the last pane drops the window.
   await closePaneAsync(changeOwner(changeId), window.id, window.id);
-  expect(registry.records(changeId).some((entry) => entry.id === window.id)).toBe(false);
+  expect(registry.records(keyOf(changeId)).some((entry) => entry.id === window.id)).toBe(false);
 }, 60_000);
 
-test(
-  "closing the last pane does not resurrect the window while its pty lingers",
-  async () => {
-    // A command that ignores SIGHUP: `pty.kill()` cannot end it promptly, so its host session stays
-    // alive after the close. It exits on its own after ~2 s.
-    const ready = join(dir, "lingering-ready.txt");
-    const id = await newWindowRunningAsync(
-      changeOwner(changeId),
-      dir,
-      `trap '' HUP; echo ready > ${ready}; i=0; while [ $i -lt 20 ]; do sleep 0.1; i=$((i+1)); done`,
-      {},
-    );
-    // The trap must be installed before the signal, or the default SIGHUP ends the shell first.
-    await waitFor("the shell to ignore SIGHUP", async () => await Bun.file(ready).exists(), budget(15_000));
-    await closePaneAsync(changeOwner(changeId), id, id);
-    expect(registry.records(changeId).some((entry) => entry.id === id)).toBe(false);
-    // The tombstone is persisted with the registry, so a restart does not re-adopt the lingering pty.
-    expect(registry.closedIds()).toContain(id);
-    // The lingering session is alive; a rebuild must not re-adopt it and recreate the window.
-    expect((await (await hostClient()).list()).some((entry) => entry.id === id && entry.alive)).toBe(true);
-    const windows = await listWindowsAsync(changeOwner(changeId));
-    expect(windows.some((window) => window.id === id)).toBe(false);
-    expect(registry.records(changeId).some((entry) => entry.id === id)).toBe(false);
+test("closing the last pane does not resurrect the window while its pty lingers", async () => {
+  // A command that ignores SIGHUP: `pty.kill()` cannot end it promptly, so its host session stays
+  // alive after the close. It exits on its own after ~2 s.
+  const ready = join(dir, "lingering-ready.txt");
+  const id = await newWindowRunningAsync(
+    changeOwner(changeId),
+    dir,
+    `trap '' HUP; echo ready > ${ready}; i=0; while [ $i -lt 20 ]; do sleep 0.1; i=$((i+1)); done`,
+    {},
+  );
+  // The trap must be installed before the signal, or the default SIGHUP ends the shell first.
+  await waitFor("the shell to ignore SIGHUP", async () => await Bun.file(ready).exists(), budget(15_000));
+  await closePaneAsync(changeOwner(changeId), id, id);
+  expect(registry.records(keyOf(changeId)).some((entry) => entry.id === id)).toBe(false);
+  // The tombstone is persisted with the registry, so a restart does not re-adopt the lingering pty.
+  expect(registry.closedIds()).toContain(id);
+  // The lingering session is alive; a rebuild must not re-adopt it and recreate the window.
+  expect((await (await hostClient()).list()).some((entry) => entry.id === id && entry.alive)).toBe(true);
+  const windows = await listWindowsAsync(changeOwner(changeId));
+  expect(windows.some((window) => window.id === id)).toBe(false);
+  expect(registry.records(keyOf(changeId)).some((entry) => entry.id === id)).toBe(false);
 
-    // It ignores SIGHUP, so only its own loop ends it; wait for that here rather than leaving a
-    // live session for the lifecycle stop below (which cannot kill it) to race.
-    await waitFor(
-      "the lingering session to exit on its own",
-      async () => (await (await hostClient()).list()).every((entry) => entry.id !== id || !entry.alive),
-      budget(15_000),
-    );
-  },
-  budget(60_000),
-);
+  // It ignores SIGHUP, so only its own loop ends it; wait for that here rather than leaving a
+  // live session for the lifecycle stop below (which cannot kill it) to race.
+  await waitFor(
+    "the lingering session to exit on its own",
+    async () => (await (await hostClient()).list()).every((entry) => entry.id !== id || !entry.alive),
+    budget(15_000),
+  );
+}, 60_000);
 
 test("adopts a live pane whose window exists, so a crash mid-split leaves no orphan", async () => {
   const window = await newWindowAsync(changeOwner(changeId), dir);
@@ -478,7 +509,7 @@ test("adopts a live pane whose window exists, so a crash mid-split leaves no orp
     metadata: { change: changeId, window: window.id, pane: orphan },
   });
   await listWindowsAsync(changeOwner(changeId));
-  const record = registry.records(changeId).find((entry) => entry.id === window.id)!;
+  const record = registry.records(keyOf(changeId)).find((entry) => entry.id === window.id)!;
   expect(record.panes).toContain(orphan);
   expect(record.activePane).not.toBe(orphan); // adoption does not steal the focus
 }, 60_000);
@@ -504,7 +535,7 @@ test("keeps a window whose other panes exit while a split is in flight", async (
     15_000,
   );
   await listWindowsAsync(changeOwner(changeId));
-  const record = registry.records(changeId).find((entry) => entry.id === window.id)!;
+  const record = registry.records(keyOf(changeId)).find((entry) => entry.id === window.id)!;
   expect(record.panes).toEqual([orphan]);
 }, 60_000);
 
@@ -515,20 +546,20 @@ test("closing the first pane of a split keeps the window id and releases the fir
   });
   await splitPaneAsync(changeOwner(changeId), window, "right");
   const first = window; // the first pane's session id is the window id
-  expect(isKeptOpen(changeId, first)).toBe(true);
+  expect(isKeptOpen(keyOf(changeId), first)).toBe(true);
 
   await closePaneAsync(changeOwner(changeId), window, first);
-  const record = registry.records(changeId).find((entry) => entry.id === window)!;
+  const record = registry.records(keyOf(changeId)).find((entry) => entry.id === window)!;
   // The window id is stable; the closed first pane's screen is released, the survivor's is kept.
   expect(record.panes).not.toContain(first);
-  expect(isKeptOpen(changeId, first)).toBe(false);
-  expect(isKeptOpen(changeId, record.activePane)).toBe(true);
+  expect(isKeptOpen(keyOf(changeId), first)).toBe(false);
+  expect(isKeptOpen(keyOf(changeId), record.activePane)).toBe(true);
 }, 60_000);
 
 test("the socket resolves the pane it names, not the active one", async () => {
   const window = await newWindowAsync(changeOwner(changeId), dir);
   await splitPaneAsync(changeOwner(changeId), window.id, "right");
-  const record = registry.records(changeId).find((entry) => entry.id === window.id)!;
+  const record = registry.records(keyOf(changeId)).find((entry) => entry.id === window.id)!;
   const firstPane = record.panes[0]!;
   const secondPane = record.panes[1]!;
   expect(record.activePane).toBe(secondPane); // the split is focused
@@ -558,7 +589,9 @@ test("a named pane that is gone is refused; no other session is attached or crea
 
   const after = await (await hostClient()).list();
   expect(after.filter((session) => !beforeIds.has(session.id))).toEqual([]);
-  expect(registry.records(staleChange).find((record) => record.id === window.id)?.panes).toEqual([window.id]);
+  expect(registry.records(keyOf(staleChange)).find((record) => record.id === window.id)?.panes).toEqual([
+    window.id,
+  ]);
 
   // The ordinary unnamed attach keeps its behavior: the active pane.
   const session = await openSession(changeOwner(staleChange), { cols: 80, rows: 24 });
@@ -595,34 +628,30 @@ test("a window created and gone between two looks is still announced", async () 
   } finally {
     await Effect.runPromise(Fiber.interrupt(watcher));
     await stopHostTerminals(changeOwner(blinking));
-    for (const [id, records] of Object.entries(saved.changes)) registry.save(id, records);
+    for (const [key, records] of saved.owners) registry.save(key, records);
   }
 }, 60_000);
 
-test(
-  "completing/cancelling a change stops its host sessions through the lifecycle service",
-  async () => {
-    expect(ids().length).toBeGreaterThan(0);
-    // The product's own stop (the `TerminalSessions` capability `completeChange`/`cancelChange`
-    // call), not the raw windows helper: this is the path a completed change takes.
-    await Effect.runPromise(
-      Effect.provide(
-        Effect.flatMap(TerminalSessions, (sessions) =>
-          sessions.stop(changeId as Parameters<typeof sessions.stop>[0]),
-        ),
-        terminalSessionsLayer,
+test("completing/cancelling a change stops its host sessions through the lifecycle service", async () => {
+  expect(ids().length).toBeGreaterThan(0);
+  // The product's own stop (the `TerminalSessions` capability `completeChange`/`cancelChange`
+  // call), not the raw windows helper: this is the path a completed change takes.
+  await Effect.runPromise(
+    Effect.provide(
+      Effect.flatMap(TerminalSessions, (sessions) =>
+        sessions.stop(changeId as Parameters<typeof sessions.stop>[0]),
       ),
-    );
-    expect(registry.records(changeId)).toEqual([]);
-    // The host sessions are killed, not merely forgotten.
-    await waitFor(
-      "the change's host sessions to be gone",
-      async () =>
-        (await (await hostClient()).list()).every(
-          (session) => session.metadata?.change !== changeId || !session.alive,
-        ),
-      budget(15_000),
-    );
-  },
-  budget(60_000),
-);
+      terminalSessionsLayer,
+    ),
+  );
+  expect(registry.records(keyOf(changeId))).toEqual([]);
+  // The host sessions are killed, not merely forgotten.
+  await waitFor(
+    "the change's host sessions to be gone",
+    async () =>
+      (await (await hostClient()).list()).every(
+        (session) => session.metadata?.change !== changeId || !session.alive,
+      ),
+    budget(15_000),
+  );
+}, 60_000);

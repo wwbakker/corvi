@@ -126,3 +126,24 @@ test("runRoute hands the effect the host's Shell", async () => {
   );
   expect(await response.json()).toEqual({ shell: true });
 });
+
+test("runRoute interrupts a parked route when its signal aborts, running its finalizers", async () => {
+  // A long poll passes its request's signal: a client that hangs up must end the park at once.
+  const client = new AbortController();
+  let released = false;
+  const parked = runRoute(
+    Effect.never.pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          released = true;
+        }),
+      ),
+    ),
+    { signal: client.signal },
+  );
+  client.abort();
+  // Rejected as an interruption: runRoute answers every failure and defect as a Response, so
+  // the only rejection left is the run being cut off.
+  await expect(parked).rejects.toThrow(/interrupted/);
+  expect(released).toBe(true);
+});

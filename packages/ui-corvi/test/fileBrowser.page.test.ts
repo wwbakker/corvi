@@ -113,7 +113,7 @@ test.skipIf(!usable)(
     await editor.blur();
     const saves = (): FakeRequest[] =>
       fake().requests.filter((r) => r.method === "PUT" && r.path.endsWith("/file"));
-    expect(await until(async () => saves().length > 0, true, budget(10_000))).toBe(true);
+    await until(async () => saves().length > 0, true, budget(10_000));
     expect(saves()[0]!.body).toEqual({
       path: REPO,
       file: "src/main.ts",
@@ -126,5 +126,5 @@ test.skipIf(!usable)(
     await page.locator(".local .image-view figcaption").waitFor();
     expect((await page.locator(".local .image-view figcaption").innerText()).trim()).toBe("1 × 1");
   },
-  budget(60_000),
+  60_000,
 );

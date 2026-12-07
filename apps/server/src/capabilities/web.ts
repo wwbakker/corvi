@@ -9,7 +9,7 @@ import {
   type CorviError,
 } from "@corvi/contracts/errors";
 import { messageOf } from "./effect/support.ts";
-import { runRoute } from "./effect/run.ts";
+import { runRoute, type RouteRunOptions } from "./effect/run.ts";
 import { Workspace } from "../integrations/api/capabilities.ts";
 import { ChangesLive, cacheLive, GitFactsLive } from "../integrations/services.ts";
 import { Changes, type Cache, type GitFacts } from "../integrations/api/capabilities.ts";
@@ -119,7 +119,8 @@ export const attempt = <A>(work: () => A): Effect.Effect<A, CorviError> =>
 export const withChange = (
   id: string,
   effect: (change: Change) => Effect.Effect<Response, unknown, Changes | GitFacts | Cache>,
-): Promise<Response> => runRoute(withChangeEffect(id, effect));
+  options?: RouteRunOptions,
+): Promise<Response> => runRoute(withChangeEffect(id, effect), options);
 
 /** `withChange`'s effect, kept apart from running it: a test provides its own Shell layer and
  * runs it through the same error mapping (`runRoute`), so a route is exercised with a scripted

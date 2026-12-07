@@ -60,14 +60,22 @@ bun run test
 `bun run test --affected` runs only the tests your changes need, chosen from the workspace
 dependency graph ([testing](docs/guides/testing.md)). Use `bun run test`, not bare `bun test`: the
 script isolates data and cleans up owned test resources. Report failures and skips honestly.
-A fresh checkout or worktree needs `bun install --frozen-lockfile`, `bunx playwright install
-chromium` and `bun run electron:install` first: the Electron runtime test fails rather than skips
-without its binary ([testing](docs/guides/testing.md)).
+A fresh checkout or worktree needs `bun run setup` first (dependencies, Playwright's Chromium and
+the Electron binary; quick and safe to repeat). Corvi runs it in a new change's new worktree, in a
+window of its own (`.corvi/actions/setup.md`); a reopened change, a repository added later, or a
+checkout used in place needs it by hand. The runner refuses a checkout that is not set up and
+names it ([testing](docs/guides/testing.md)).
 For documentation changes, also check local links and remove references to deleted guidance.
 Do not claim target boundary checks exist before they are implemented.
 
-When the change affects the UI, look at it before calling it done: run an isolated instance and
-capture the surfaces (`bun run shot` against it; `CORVI_HEADED=1` when shots come out stale).
+When the change affects the UI, look at it before calling it done: start an isolated instance with
+`bun run sandbox:server` (it prints the URL) and capture against it with
+`CORVI_URL=<url> bun run shot [surface…] [--click <selector>]` — words pick catalog surfaces,
+clicks drive the one picked into a state such as a tab or a settings section; `CORVI_HEADED=1`
+when shots come out stale. For one dialog or surface, `bun run shot:fake <route> --click <selector>`
+captures it against the page tests' fake, with no instance to run
+([interface](docs/manual/interface.md)). Use these rather than a Playwright script of your own:
+bun resolves `playwright` from a script's directory, so one outside the repository cannot import it.
 Judge what you see as a user would — every control named, nothing truncated into a scrollbar —
 and fix the UI when it does not read. A screenshot that contradicts the page is a capture
 problem first: a window other windows cover stops painting, and the shot then serves an old

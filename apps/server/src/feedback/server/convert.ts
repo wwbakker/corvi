@@ -8,7 +8,7 @@
  */
 import { copyFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { IDEATION, type CheckoutSpec } from "@corvi/changes/record";
 import {
   BadRequestError,
@@ -29,6 +29,7 @@ import {
   writeSidecar,
 } from "../../change/server/index.ts";
 import { provisionRepositories } from "../../change/provisioning.ts";
+import { runCreateActionsFor } from "../../actions/server/run.ts";
 import { imagesDirectory, markConverted, readFeedback, type ConvertedBy } from "./store.ts";
 
 /** Where the images go, inside the new change's directory. */
@@ -138,7 +139,14 @@ export const convertFeedback = (
     // The checkouts an idea has from creation, as the wizard's create gives them. A repository
     // that cannot be checked out is the change's to fix, not a reason to undo it: the change
     // exists and its plan is written.
-    yield* provisionRepositories(change).pipe(Effect.ignore);
+    // Its new worktrees are set up as the wizard's are (`onCreate` actions); what cannot start is
+    // logged, like a checkout that failed, and the change stays.
+    const run = yield* provisionRepositories(change).pipe(Effect.option);
+    if (Option.isSome(run)) {
+      for (const failure of yield* runCreateActionsFor(change, run.value.provision)) {
+        yield* Effect.sync(() => console.error(`feedback ${id} → ${change.id}: ${failure.error}`));
+      }
+    }
     yield* Effect.sync(() => announce("changes"));
     const converted = yield* markConverted(workspace, id, change.id, by);
     yield* Effect.sync(() => announce("feedback"));

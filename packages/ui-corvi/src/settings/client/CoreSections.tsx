@@ -102,8 +102,7 @@ export function WorktreesSection({
 
 /** A whole-number setting typed into a field: empty is "not set here" (the workspace inherits,
  * the global level takes the default); anything else is kept only when it is a whole number of
- * at least `min`. Cleared at the global level it is `null`, not `undefined`: the save merges over
- * the file, and JSON would drop an `undefined` and keep the old number. */
+ * at least `min`. */
 const wholeNumberSetting = (
   scope: SettingsScope,
   key: "orchestratorMaxActive" | "orchestratorMaxOpen" | "orchestratorCooldownSeconds",
@@ -112,8 +111,7 @@ const wholeNumberSetting = (
 ): void => {
   const text = raw.trim();
   if (text === "") {
-    if (scope.at === "global") scope.set(key, null);
-    else scope.drop(key);
+    scope.drop(key);
     return;
   }
   const count = Number(text);
@@ -171,8 +169,6 @@ export function IdeationSection({ scope }: { scope: SettingsScope }): JSX.Elemen
         onChange={(raw) => {
           const key = raw.trim();
           if (key !== "") scope.set("orchestratorHarnessProfile", key);
-          // An empty string at the global level, which the save prunes: see wholeNumberSetting.
-          else if (scope.at === "global") scope.set("orchestratorHarnessProfile", "");
           else scope.drop("orchestratorHarnessProfile");
         }}
       />
@@ -205,10 +201,8 @@ export function NotificationsSection({ scope }: { scope: SettingsScope }): JSX.E
       <CheckField
         label="Play a sound"
         hint="When a window starts waiting for you. Whether a notification appears at all is the app's own permission, in System Settings."
-        // The flags are written as they are (see the note at the top of the settings page: an
-        // `undefined` would be dropped by JSON and the merge would keep the old answer). In a
-        // workspace the flag is one decision more than the global level's, and "use Global's"
-        // takes it back.
+        // The flags are written as they are. In a workspace the flag is one decision more than
+        // the global level's, and "use Global's" takes it back.
         checked={scope.value("notificationSound") ?? scope.inherited("notificationSound") ?? true}
         note={
           scope.at !== "global" && scope.value("notificationSound") === undefined ? "inherited" : undefined
@@ -230,8 +224,7 @@ export function WindowSection({ scope }: { scope: SettingsScope }): JSX.Element 
       <CheckField
         label="Right-click menu"
         hint="The browser's own menu over the page: copy, paste, and — in a checkout — the inspector. Off leaves right-click to the page, which is what a browser would then not show either. The terminal's own menu (copy, paste, find, links) follows this too."
-        // Shown is the default, so an absent key reads as on (see the note at the top of the
-        // settings page on flags and JSON).
+        // Shown is the default, so an absent key reads as on.
         checked={scope.value("contextMenu") ?? scope.inherited("contextMenu") ?? true}
         note={scope.at !== "global" && scope.value("contextMenu") === undefined ? "inherited" : undefined}
         onInherit={

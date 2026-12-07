@@ -74,8 +74,14 @@ const failingKey = (error: unknown): string | undefined => {
 
 /** Decode raw parameters and apply the operation's own rules, before any server is asked. A
  * problem is a usage failure (exit 2), worded as the caller's surface names the operation and its
- * parameters: a missing or malformed parameter says what it needs, from its description. */
-export const prepare = <P>(op: Operation<P>, raw: unknown, surface: Surface): P => {
+ * parameters: a missing or malformed parameter says what it needs, from its description.
+ * `rules: false` only decodes: for parameters that are not all known yet. */
+export const prepare = <P>(
+  op: Operation<P>,
+  raw: unknown,
+  surface: Surface,
+  options: { readonly rules?: boolean } = {},
+): P => {
   const name = surface.names(op);
   const command = surface.command(op);
   let params: P;
@@ -91,7 +97,7 @@ export const prepare = <P>(op: Operation<P>, raw: unknown, surface: Surface): P 
       EXIT.usage,
     );
   }
-  const problem = op.check?.(params, name);
+  const problem = options.rules === false ? undefined : op.check?.(params, name);
   if (problem !== undefined) throw new CliFailure(problem, EXIT.usage);
   return params;
 };

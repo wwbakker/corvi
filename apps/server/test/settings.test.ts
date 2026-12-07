@@ -9,6 +9,11 @@ import {
   type Settings,
 } from "../src/settings/server/index.ts";
 import { runtimeConfig, reloadConfigSync, type Config } from "../src/workspace/server/index.ts";
+import {
+  ConfigFile,
+  DEFAULT_ORCHESTRATOR_COOLDOWN_SECONDS,
+  DEFAULT_ORCHESTRATOR_MAX_ACTIVE,
+} from "@corvi/contracts/config";
 import { runEffect, testTempDir } from "./helpers.ts";
 /**
  * The settings page writes the file the whole program reads, so the two things worth testing are
@@ -106,6 +111,77 @@ test("writing takes effect without a restart, and refuses what is wrong", async 
   );
   // Refused means unchanged, not half written.
   expect(reloadConfigSync().workspaces.map((w) => w.id)).toEqual(["client", "own"]);
+});
+test("a save clears every setting the page did not send, and keeps what Corvi does not own", async () => {
+  // Every setting Corvi knows, set at the global level. Typed as all of them, so a new setting
+  // fails to compile here until it is added — and then this test checks it can be cleared.
+  const everySetting: Required<Omit<Settings, "devices" | "builtinsCopied">> = {
+    changesRoot: join(tmp, "changes"),
+    archiveRoot: join(tmp, "archive"),
+    repositoriesDirectory: join(tmp, "repositories"),
+    notificationSound: false,
+    contextMenu: false,
+    ideationPrompt: "legacy",
+    planTemplate: "# Plan",
+    defaultWorkflow: "feature",
+    harnessProfileDefaults: { user: "global:claude", subagents: "global:claude" },
+    orchestratorMaxActive: 5,
+    orchestratorMaxOpen: 7,
+    orchestratorCooldownSeconds: 10,
+    orchestratorHarnessProfile: "global:claude",
+    worktreeCopy: [".idea"],
+    extensions: ["git"],
+    extensionSettings: { jira: { project: "PROJ" } },
+    env: { CORVI_TEST: "1" },
+    remoteAccess: { enabled: true, port: 4999 },
+    workspaces: [{ id: "client", name: "Client" }],
+  };
+  const device = { id: "d1", name: "Laptop", tokenHash: "abc", createdAt: "2026-01-01T00:00:00.000Z" };
+  const builtinsCopied = { actions: ["brief"] };
+  // The fixture covers the schema: no setting is left out of what is cleared.
+  const bookkeeping = ["devices", "builtinsCopied"];
+  expect(Object.keys(everySetting).sort()).toEqual(
+    Object.keys(ConfigFile.fields)
+      .filter((key) => !bookkeeping.includes(key))
+      .sort(),
+  );
+  await Bun.write(
+    file,
+    JSON.stringify({ ...everySetting, devices: [device], builtinsCopied, somethingNewer: 1 }),
+  );
+  reloadConfigSync();
+  expect(runtimeConfig().orchestratorMaxActive).toBe(5);
+
+  // The page cleared everything: every setting undefined, which the wire drops, and the
+  // workspaces an empty list, which it keeps (a write without them leaves them alone).
+  const cleared = {
+    ...Object.fromEntries(Object.keys(everySetting).map((key) => [key, undefined])),
+    workspaces: [],
+  };
+  await runEffect(writeSettings(JSON.parse(JSON.stringify(cleared)) as Settings));
+
+  const written = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>;
+  // Corvi's own bookkeeping and a key it does not know about survive; no setting does.
+  expect(Object.keys(written).sort()).toEqual(["builtinsCopied", "devices", "somethingNewer", "workspaces"]);
+  expect(written.workspaces).toEqual([]);
+  expect(written.devices).toEqual([device]);
+  expect(written.builtinsCopied).toEqual(builtinsCopied);
+  // And the settings in effect are the defaults again, without a restart.
+  expect(runtimeConfig().orchestratorMaxActive).toBe(DEFAULT_ORCHESTRATOR_MAX_ACTIVE);
+  expect(runtimeConfig().notificationSound).toBe(true);
+  expect(runtimeConfig().env).toEqual({});
+  expect(runtimeConfig().extensions).toBeUndefined();
+  expect(runtimeConfig().harnessProfileDefaults).toEqual({});
+  expect(runtimeConfig().remoteAccess.enabled).toBe(false);
+  expect(runtimeConfig().contextMenu).toBe(true);
+  expect(runtimeConfig().planTemplate).not.toBe("# Plan");
+  expect(runtimeConfig().defaultWorkflow).not.toBe("feature");
+  expect(runtimeConfig().worktreeCopy).not.toEqual([".idea"]);
+  expect(runtimeConfig().orchestratorMaxOpen).toBeUndefined();
+  expect(runtimeConfig().orchestratorCooldownSeconds).toBe(DEFAULT_ORCHESTRATOR_COOLDOWN_SECONDS);
+  expect(runtimeConfig().orchestratorHarnessProfile).toBe("");
+  expect(runtimeConfig().extensionSettings?.jira?.project).toBeUndefined();
+  expect(runtimeConfig().changesRoot).not.toBe(join(tmp, "changes"));
 });
 test("silencing notifications is a decision the file keeps; absent means sound", async () => {
   // The default is on, and only the decision to silence is written down, so an untouched file

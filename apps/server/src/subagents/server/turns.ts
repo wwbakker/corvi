@@ -223,28 +223,41 @@ export const nextForSubagent = (
       // Subscribe before reading, and keep the subscription until the step settles: an event that
       // fires after the registration resolves the deferred; one that fired before is seen by the
       // claim below.
-      const subscription = yield* subscribe(change.id, id);
-      const step = yield* Effect.gen(function* () {
-        const claimed = yield* claimInbound(changeDir(change), id, now(), after).pipe(
-          Effect.mapError((error) => new BadRequestError({ message: error.message })),
-        );
-        if (claimed.status === "message") {
-          return { done: true as const, result: { status: "message" as const, message: claimed.message } };
-        }
-        if (claimed.status === "interrupted") {
-          return { done: true as const, result: { status: "interrupted" as const } };
-        }
-        const remaining = deadline - Date.now();
-        if (remaining <= 0) return { done: true as const, result: { status: "none" as const } };
-        const event = yield* subscription.await.pipe(Effect.timeoutOption(remaining));
-        if (event._tag === "None") {
-          return { done: true as const, result: { status: "none" as const } };
-        }
-        if (event.value.kind === "lost") {
-          return { done: true as const, result: { status: "interrupted" as const } };
-        }
-        return { done: false as const };
-      }).pipe(Effect.ensuring(subscription.close));
+      // Acquired and released as one: an interruption (a client that hangs up) can never land
+      // between the registration and the finalizer that removes it.
+      const step = yield* Effect.acquireUseRelease(
+        subscribe(change.id, id),
+        (subscription) =>
+          Effect.gen(function* () {
+            // Uninterruptible: a client that hangs up lands at the park below, never inside this
+            // locked read-modify-write (an interrupted fiber gives the lock back while its write
+            // still runs, and the next writer would race it).
+            const claimed = yield* claimInbound(changeDir(change), id, now(), after).pipe(
+              Effect.mapError((error) => new BadRequestError({ message: error.message })),
+              Effect.uninterruptible,
+            );
+            if (claimed.status === "message") {
+              return {
+                done: true as const,
+                result: { status: "message" as const, message: claimed.message },
+              };
+            }
+            if (claimed.status === "interrupted") {
+              return { done: true as const, result: { status: "interrupted" as const } };
+            }
+            const remaining = deadline - Date.now();
+            if (remaining <= 0) return { done: true as const, result: { status: "none" as const } };
+            const event = yield* subscription.await.pipe(Effect.timeoutOption(remaining));
+            if (event._tag === "None") {
+              return { done: true as const, result: { status: "none" as const } };
+            }
+            if (event.value.kind === "lost") {
+              return { done: true as const, result: { status: "interrupted" as const } };
+            }
+            return { done: false as const };
+          }),
+        (subscription) => subscription.close,
+      );
       if (step.done) return step.result;
       // inbound or reply: loop, claim, and either return the message or park again.
     }
@@ -428,25 +441,30 @@ export const awaitReady = (
           // Subscribe before reading anything, and keep the subscription until the step settles:
           // an event that fires after the registration resolves the deferred; one that fired
           // before is seen by the read below (waiters.ts has the full argument).
-          const subscription = yield* subscribe(change.id, id);
-          const step = yield* Effect.gen(function* () {
-            const { outcome, targetTurn } = yield* decideNow(id);
-            if (outcome !== undefined) return { done: true as const, result: outcome };
-            // A lost window resolves the wait as itself (exit 5) — today's answer — while the
-            // other events just wake a re-read of the state.
-            const event = yield* subscription.await.pipe(Effect.timeoutOption(recheckMs));
-            if (event._tag === "Some" && event.value.kind === "lost") {
-              return {
-                done: true as const,
-                result: {
-                  id,
-                  status: "lost" as const,
-                  ...(targetTurn > 0 ? { turn: targetTurn } : {}),
-                },
-              };
-            }
-            return { done: false as const };
-          }).pipe(Effect.ensuring(subscription.close));
+          // Acquired and released as one, so an interruption never strands the registration.
+          const step = yield* Effect.acquireUseRelease(
+            subscribe(change.id, id),
+            (subscription) =>
+              Effect.gen(function* () {
+                const { outcome, targetTurn } = yield* decideNow(id);
+                if (outcome !== undefined) return { done: true as const, result: outcome };
+                // A lost window resolves the wait as itself (exit 5) — today's answer — while the
+                // other events just wake a re-read of the state.
+                const event = yield* subscription.await.pipe(Effect.timeoutOption(recheckMs));
+                if (event._tag === "Some" && event.value.kind === "lost") {
+                  return {
+                    done: true as const,
+                    result: {
+                      id,
+                      status: "lost" as const,
+                      ...(targetTurn > 0 ? { turn: targetTurn } : {}),
+                    },
+                  };
+                }
+                return { done: false as const };
+              }),
+            (subscription) => subscription.close,
+          );
           if (step.done) return step.result;
         }
       });

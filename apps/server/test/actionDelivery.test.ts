@@ -1,19 +1,23 @@
 import { afterAll, expect, test } from "bun:test";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
+import { parseActionFile } from "@corvi/actions/model";
 
 import { writeActionFile } from "../src/actions/server/files.ts";
-import { runActionFor } from "../src/actions/server/run.ts";
+import { runActionFor, runCreateActionsFor } from "../src/actions/server/run.ts";
+import { WORKFLOW_ACTION_ID } from "../src/change-workflow/server/workflow.ts";
+import { convertFeedback } from "../src/feedback/server/convert.ts";
+import { createFeedback } from "../src/feedback/server/store.ts";
 import type { Change } from "@corvi/changes/record";
 import { closeHostClient, hostClient } from "@corvi/terminals/node/host-connection";
 import * as registry from "../src/terminals/server/registry.ts";
 import { setStatus } from "../src/terminals/server/status.ts";
 import { listWindowsAsync } from "../src/terminals/server/window-reads.ts";
 import { newWindowAsync } from "../src/terminals/server/windows.ts";
-import { configPath } from "../src/workspace/server/index.ts";
-import { testTempDir, waitFor, rememberEnv } from "./helpers.ts";
-import { changeOwner } from "../src/terminals/server/owner.ts";
+import { configPath, DEFAULT_WORKSPACE } from "../src/workspace/server/index.ts";
+import { callGuarded, commitIn, gitRepo, rememberEnv, runSh, testTempDir, waitFor } from "./helpers.ts";
+import { changeOwner, ownerKey } from "../src/terminals/server/owner.ts";
 
 /**
  * Action delivery on host sessions. The run opens a host window for the command and the command
@@ -162,7 +166,7 @@ test("a kept command window freezes with its label and fires the notify edge", a
   const id = result.window?.id;
   expect(id).toBeDefined();
   // The record carries the announced label, not the raw command text.
-  const record = registry.records(change.id).find((entry) => entry.id === id);
+  const record = registry.records(ownerKey(changeOwner(change.id))).find((entry) => entry.id === id);
   expect(record?.label).toBe("Freeze me");
   expect(record?.keepOpen).toBe(true);
   expect(record?.notify).toBe(true);
@@ -261,3 +265,199 @@ test("an agent prompt with no agent running and no start is refused, and opens n
   );
   expect(await listWindowsAsync(changeOwner(empty.id))).toHaveLength(0);
 }, 40_000);
+
+/** A change with one new worktree, as far as `runCreateActionsFor` reads it: the repository does
+ * not exist, so the change has no repository scope and only global files are discovered. */
+const newChange = async (id: string): Promise<Change> => {
+  const created: Change = {
+    ...change,
+    id,
+    state: "Ideation",
+    checkouts: [{ path: join(own, "absent-repo"), location: "new", branch: { kind: "change" } }],
+  };
+  await mkdir(join(process.env.CORVI_ROOT ?? "", created.id), { recursive: true });
+  return created;
+};
+const provisioned = [{ integration: "git", ok: true }] as const;
+const writeGlobal = (id: string, text: string): Promise<void> =>
+  Effect.runPromise(Effect.asVoid(writeActionFile({ scope: "global", id, text })));
+/** Take this file's global action files away again, so one test's onCreate files do not run in
+ * the next. */
+const removeGlobal = (...ids: readonly string[]): Promise<void[]> =>
+  Promise.all(ids.map((id) => rm(join(own, "actions", `${id}.md`), { force: true })));
+const fileText = (path: string): Promise<string> =>
+  Bun.file(path)
+    .text()
+    .catch(() => "");
+
+test("a new change's onCreate actions each run once in a window of their own, and no other action runs", async () => {
+  const created = await newChange("PROJ-action-on-create");
+  const stamp = join(own, "on-create-ran.txt");
+  const off = join(own, "on-create-off.txt");
+  const elsewhere = join(own, "on-create-other-phase.txt");
+  await writeGlobal(
+    "set-up",
+    `---\nlabel: Set up\nkind: command\ntarget: new\nkeepOpen: true\nonCreate: true\n---\necho set-up >> ${stamp}\n`,
+  );
+  await writeGlobal(
+    "set-up-off",
+    `---\nlabel: Off\nkind: command\ntarget: new\nonCreate: true\nenabled: false\n---\necho off > ${off}\n`,
+  );
+  await writeGlobal(
+    "set-up-later",
+    `---\nlabel: Later\nkind: command\ntarget: new\nonCreate: true\nphases: [Implementation]\n---\necho later > ${elsewhere}\n`,
+  );
+  try {
+    expect(await Effect.runPromise(runCreateActionsFor(created, provisioned))).toEqual([]);
+    await waitFor(
+      "the onCreate action to run",
+      async () => (await fileText(stamp)).trim() === "set-up",
+      20_000,
+    );
+    // The earlier files of this run are not onCreate actions, and the others are not due: the
+    // kept window is the only one started.
+    expect((await listWindowsAsync(changeOwner(created.id))).map((window) => window.label)).toEqual([
+      "Set up",
+    ]);
+    expect(await Bun.file(off).exists()).toBe(false);
+    expect(await Bun.file(elsewhere).exists()).toBe(false);
+  } finally {
+    await removeGlobal("set-up", "set-up-off", "set-up-later");
+  }
+}, 30_000);
+
+test("onCreate actions do not run after a failed checkout, or without a new worktree", async () => {
+  const stamp = join(own, "on-create-gated.txt");
+  await writeGlobal(
+    "gated",
+    `---\nlabel: Gated\nkind: command\ntarget: new\nonCreate: true\n---\necho gated > ${stamp}\n`,
+  );
+  try {
+    const failed = await newChange("PROJ-action-on-create-failed");
+    const failedCheckout = [{ integration: "git", ok: false, error: "absent-repo: no such repository" }];
+    expect(await Effect.runPromise(runCreateActionsFor(failed, failedCheckout))).toEqual([]);
+    const inPlace: Change = {
+      ...(await newChange("PROJ-action-on-create-in-place")),
+      checkouts: [{ path: join(own, "absent-repo"), location: "original", branch: { kind: "current" } }],
+    };
+    expect(await Effect.runPromise(runCreateActionsFor(inPlace, provisioned))).toEqual([]);
+    expect(await listWindowsAsync(changeOwner(failed.id))).toHaveLength(0);
+    expect(await listWindowsAsync(changeOwner(inPlace.id))).toHaveLength(0);
+    expect(await Bun.file(stamp).exists()).toBe(false);
+  } finally {
+    await removeGlobal("gated");
+  }
+}, 30_000);
+
+test("an onCreate action that cannot start is reported by its label, and the others still run", async () => {
+  const created = await newChange("PROJ-action-on-create-partial");
+  const stamp = join(own, "on-create-still-ran.txt");
+  // Following the workflow is refused while the change has none: an action that cannot start.
+  // Discovery reads a scope's files in name order, so the failing one runs first and the `y-` one
+  // after it: what this proves is that a failure does not end the run.
+  await writeGlobal(
+    WORKFLOW_ACTION_ID,
+    "---\nlabel: Too early\nkind: command\ntarget: new\nonCreate: true\n---\necho no\n",
+  );
+  await writeGlobal(
+    "y-still-runs",
+    `---\nlabel: Still runs\nkind: command\ntarget: new\nonCreate: true\n---\necho ran > ${stamp}\n`,
+  );
+  try {
+    const failures = await Effect.runPromise(runCreateActionsFor(created, provisioned));
+    expect(failures).toEqual([
+      {
+        integration: "actions",
+        ok: false,
+        error: `Too early: "Too early" needs a workflow: attach one on the change's Workflow tab first`,
+      },
+    ]);
+    await waitFor(
+      "the other onCreate action to run",
+      async () => (await fileText(stamp)).trim() === "ran",
+      20_000,
+    );
+  } finally {
+    await removeGlobal(WORKFLOW_ACTION_ID, "y-still-runs");
+  }
+}, 30_000);
+
+test("creating a change runs a repository's onCreate action in its new worktree, not in one used in place", async () => {
+  const { changeRoutes } = await import("../src/change/routes.ts");
+  const fresh = await gitRepo(own, "fresh-repo");
+  const kept = await gitRepo(own, "kept-repo");
+  const freshStamp = join(own, "repository-on-create-fresh.txt");
+  const keptStamp = join(own, "repository-on-create-kept.txt");
+  for (const [repo, stamp] of [
+    [fresh, freshStamp],
+    [kept, keptStamp],
+  ] as const) {
+    await mkdir(join(repo, ".corvi", "actions"), { recursive: true });
+    await writeFile(
+      join(repo, ".corvi", "actions", "set-up.md"),
+      `---\nlabel: Set up\nkind: command\ntarget: new\nonCreate: true\n---\npwd > ${stamp}\n`,
+    );
+    await runSh(["git", "add", "."], repo);
+    await commitIn(repo, "set-up action");
+  }
+  const response = await callGuarded(changeRoutes, "POST", "/api/changes", {
+    body: {
+      id: "PROJ-action-on-create-route",
+      state: "Ideation",
+      checkouts: [
+        { path: fresh, location: "new", branch: { kind: "change" } },
+        { path: kept, location: "original", branch: { kind: "current" } },
+      ],
+    },
+  });
+  expect(response.status).toBe(201);
+  const body = (await response.json()) as { provision: readonly { integration: string; ok: boolean }[] };
+  expect(body.provision.filter((result) => !result.ok)).toEqual([]);
+  await waitFor(
+    "the new worktree's onCreate action to run",
+    async () => (await fileText(freshStamp)) !== "",
+    20_000,
+  );
+  // It runs from the change's directory, as an action from the menu does.
+  expect((await fileText(freshStamp)).trim()).toBe(
+    join(process.env.CORVI_ROOT ?? "", "PROJ-action-on-create-route"),
+  );
+  expect(await Bun.file(keptStamp).exists()).toBe(false);
+}, 60_000);
+
+test("converting feedback into a change runs its new worktree's onCreate action too", async () => {
+  const repo = await gitRepo(own, "feedback-repo");
+  const stamp = join(own, "feedback-on-create.txt");
+  await mkdir(join(repo, ".corvi", "actions"), { recursive: true });
+  await writeFile(
+    join(repo, ".corvi", "actions", "set-up.md"),
+    `---\nlabel: Set up\nkind: command\ntarget: new\nonCreate: true\n---\necho converted > ${stamp}\n`,
+  );
+  await runSh(["git", "add", "."], repo);
+  await commitIn(repo, "set-up action");
+  const entry = await Effect.runPromise(
+    createFeedback({
+      description: "Set up a converted change",
+      source: "agent",
+      metadata: {
+        workspace: DEFAULT_WORKSPACE.id,
+        repositories: [{ path: repo, location: "new", branch: { kind: "change" } }],
+      },
+    }),
+  );
+  await Effect.runPromise(convertFeedback(DEFAULT_WORKSPACE.id, entry.id));
+  await waitFor(
+    "the converted change's onCreate action to run",
+    async () => (await fileText(stamp)).trim() === "converted",
+    20_000,
+  );
+}, 60_000);
+
+test("the repository's own setup action parses, and runs when a change is created", async () => {
+  const text = await Bun.file(join(import.meta.dir, "../../../.corvi/actions/setup.md")).text();
+  const parsed = parseActionFile(text);
+  if (Result.isFailure(parsed))
+    throw new Error(`setup.md is not an action: ${parsed.failure.reasons.join("; ")}`);
+  expect(parsed.success).toMatchObject({ kind: "command", target: "new", onCreate: true, enabled: true });
+  expect(parsed.success.body).toContain("bun run setup");
+});

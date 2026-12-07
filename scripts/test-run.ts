@@ -9,6 +9,7 @@
  *   bun scripts/test-run.ts --list <mode> # that mode's files, one per line, without running anything
  *   bun scripts/test-run.ts <mode> --affected[=<ref>]  # only the files the changes since <ref> need
  *   bun scripts/test-run.ts <mode> --shard=<i>/<n>     # the i-th of n parts of the mode's files
+ *   bun scripts/test-run.ts <mode> --record-timings=<path>  # write the measured file durations to <path>
  *
  * Any further arguments go to `bun test` (`--retry=2`, a file filter, …). A positional argument
  * is a file filter: the mode's own list is dropped and `bun test` discovers the files the filter
@@ -27,12 +28,23 @@
  * selected, and why, goes to stderr. An empty selection exits 0 without running `bun test`.
  *
  * `--shard=<i>/<n>` (also with `--list`, after `--affected`) keeps the i-th of n parts of one
- * group's files, balanced by the durations in `scripts/timings.json`, so CI can run a slow group
- * as parallel jobs. An empty shard exits 0. It is refused for `all` and `e2e`, which span groups.
+ * group's files, balanced by the durations in `scripts/timings.json` (or the file
+ * `CORVI_TEST_TIMINGS` names), so CI can run a slow group as parallel jobs. An empty shard exits
+ * 0. It is refused for `all` and `e2e`, which span groups.
+ *
+ * `--record-timings=<path>` writes the durations this run measured, and only those, to `<path>`
+ * (Bun's `--update-timings` on a file of its own; the two passes of `all` add to it). CI records
+ * them on main and keeps the merged result in its cache; scripts/timings.ts merges a recording
+ * into `scripts/timings.json`, which a run without the flag only reads.
  *
  * A named mode whose group matched no test files exits 3 with a message on stderr; it never falls
  * through to `bun test` with an empty argument list, which would run the whole suite instead. A
- * Bun older than package.json's `engines.bun` exits 4 before anything runs.
+ * Bun older than package.json's `engines.bun` exits 4 before anything runs. A checkout that is not
+ * set up — no `node_modules`; when the Electron runtime test is selected, no Electron binary of
+ * the installed package's version; or, when any browser file is selected, no Playwright Chromium —
+ * exits 5 before the web build, naming `bun run setup`. A browser file only skips without Chromium,
+ * and a run that skips them all reads like a pass in its summary. A Bun or Node other than
+ * `.tool-versions` pins (the pair CI runs) is a warning on stderr, and the run goes on.
  *
  * The terminal group is a directory convention, not a semantic one: browser files that merely
  * drive terminal UI stay in the rest group.
@@ -46,9 +58,11 @@
  * tests/integration/scripts/test-run.test.ts, so the rule
  * has one home and the test pins the partition rather than restating it.
  */
-import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { PANE_ROLE_VARIABLES } from "@corvi/contracts/pane-role";
 import { claimRunPidFile, testTempBase } from "@corvi/test-support/temp";
+import { budget } from "@corvi/test-support/wait";
 import { affectedBy, discoverWorkspaces, workspaceOf, type Affected, type Workspace } from "./graph.ts";
 
 export type Mode = "all" | "unit" | "e2e" | "e2e-terminal" | "e2e-rest";
@@ -71,7 +85,8 @@ const SCRUBBED = [
   "CORVI_LOG",
   "CORVI_SESSION_ID",
   "CORVI_SESSION_INCARNATION",
-  "CORVI_CHANGE_ID",
+  // The pane's role, whichever it is (a change's or an orchestrator's).
+  ...PANE_ROLE_VARIABLES,
   "CORVI_CHANGE_DIR",
   "CORVI_SUBAGENT_ID",
   // pi's session directory override names a real store; the run's own agent directory is below.
@@ -255,16 +270,144 @@ const affectedGroups = (groups: Groups, mode: Mode, ref: string | undefined): Gr
 };
 
 /** Why this Bun cannot run the suite, or undefined when it can. `engines.bun` in package.json is
- * the oldest Bun the suite is known to pass on — CI installs the newest that satisfies it — and an
- * older one fails tests for reasons of its own (its `ws` and `node:http` shims), which would read
- * as Corvi's failures. */
+ * the oldest Bun the suite is known to pass on, and an older one fails tests for reasons of its own
+ * (its `ws` and `node:http` shims), which would read as Corvi's failures. */
 export const bunVersionProblem = (version: string, range: string | undefined): string | undefined =>
   range === undefined || Bun.semver.satisfies(version, range)
     ? undefined
     : `bun ${version} does not satisfy package.json engines.bun (${range}): run \`bun upgrade\``;
 
+/** The one test that needs this checkout's Electron binary: it fails rather than skips without it
+ * (its own comment says why), so the runner checks the binary only when this file is selected. */
+export const ELECTRON_RUNTIME_TEST = "tests/integration/app/node-runtime.test.ts";
+
+/** What the runner found of a checkout's setup. `electron` is absent when the run does not need
+ * it; `browserFiles` counts the selected browser files, which need Chromium. */
+export type SetupFacts = {
+  readonly nodeModules: boolean;
+  readonly electron?:
+    | { readonly _tag: "NoPackage" }
+    | { readonly _tag: "Package"; readonly binaryVersion?: string; readonly packageVersion?: string };
+  readonly chromium: boolean;
+  readonly browserFiles: number;
+};
+
+/** What stops a run before it starts: each a line, empty when the checkout can run it. A fresh
+ * checkout or worktree has none of it; one command, `bun run setup`, provides all of it, so every
+ * line points there. A missing Chromium stops the run too, though the browser files would only
+ * skip without it: a run whose selected browser files all skip reports nothing failed, and that
+ * reads like a pass. */
+export const setupProblems = (facts: SetupFacts): readonly string[] => {
+  if (!facts.nodeModules) return ["no node_modules: the dependencies are not installed"];
+  const problems: string[] = [];
+  const electron = facts.electron;
+  if (electron?._tag === "NoPackage") {
+    problems.push("the electron package is not installed");
+  } else if (electron?._tag === "Package" && electron.binaryVersion === undefined) {
+    problems.push(`the Electron binary is not downloaded (${ELECTRON_RUNTIME_TEST} needs it)`);
+  } else if (electron?._tag === "Package" && electron.binaryVersion !== electron.packageVersion) {
+    problems.push(
+      `the Electron binary is ${electron.binaryVersion} but the electron package is ` +
+        `${electron.packageVersion ?? "of unknown version"}`,
+    );
+  }
+  if (!facts.chromium && facts.browserFiles > 0) {
+    const files =
+      facts.browserFiles === 1
+        ? "1 selected browser test file needs it"
+        : `${facts.browserFiles} selected browser test files need it`;
+    problems.push(`Playwright's Chromium is not installed (${files})`);
+  }
+  return problems;
+};
+
+/** The files a run will hand to `bun test`: the mode's list, or — with a file filter, which drops
+ * that list and lets `bun test` discover — every discovered file the filter names, whatever its
+ * group, matched as `bun test` matches them (by path substring). */
+export const runFiles = (mode: Mode, groups: Groups, filters: readonly string[]): readonly string[] =>
+  filters.length === 0
+    ? filesForMode(mode, groups)
+    : [...groups.unit, ...groups.e2e].filter((file) => filters.some((filter) => file.includes(filter)));
+
+/** Read the setup facts off this checkout. The workspace and Playwright modules are imported here,
+ * not at the top: this only runs once `node_modules` is known to be there. */
+const readSetupFacts = async (files: readonly string[], groups: Groups): Promise<SetupFacts> => {
+  const browser = new Set(groups.e2e);
+  const browserFiles = files.filter((file) => browser.has(file)).length;
+  if (!existsSync("node_modules")) return { nodeModules: false, chromium: false, browserFiles };
+  const electron = files.includes(ELECTRON_RUNTIME_TEST)
+    ? await import("@corvi/desktop/binary").then(
+        ({ installedElectron, electronBinaryVersion, electronPackageVersion }): SetupFacts["electron"] => {
+          const found = installedElectron();
+          if (found === undefined) return { _tag: "NoPackage" };
+          const binaryVersion = existsSync(found.binary) ? electronBinaryVersion(found) : undefined;
+          const packageVersion = electronPackageVersion(found);
+          return {
+            _tag: "Package",
+            ...(binaryVersion === undefined ? {} : { binaryVersion }),
+            ...(packageVersion === undefined ? {} : { packageVersion }),
+          };
+        },
+      )
+    : undefined;
+  const chromium =
+    browserFiles === 0 ||
+    (await import("@corvi/test-support/browser").then(({ browserAvailable }) => browserAvailable()));
+  return { nodeModules: true, ...(electron === undefined ? {} : { electron }), chromium, browserFiles };
+};
+
 const requiredBun = (): string | undefined =>
   (JSON.parse(readFileSync("package.json", "utf8")) as { engines?: { bun?: string } }).engines?.bun;
+
+/** The exact Bun and Node the suite is verified in, as `.tool-versions` pins them. CI installs
+ * these from the same file (setup-bun's `bun-version-file`, setup-node's `node-version-file`), and
+ * mise or asdf switch a development checkout to them. A tool the file does not name is undefined;
+ * `nodejs` (asdf's name) and `node` (mise's) both name Node. A line with trailing whitespace is not
+ * read, so the toolchain test fails on it: setup-node cannot read such a `nodejs` line, and the
+ * file keeps one strict format for both tools. */
+export interface Toolchain {
+  readonly bun: string | undefined;
+  readonly node: string | undefined;
+}
+
+export const pinnedToolchain = (toolVersions: string): Toolchain => ({
+  bun: toolVersions.match(/^bun[ \t]+(\S+)$/m)?.[1],
+  node: toolVersions.match(/^node(?:js)?[ \t]+v?(\S+)$/m)?.[1],
+});
+
+/** One line naming each tool that runs at another version than `.tool-versions` pins, or undefined
+ * when they agree. A warning, not a refusal: the suite may well pass, but a failure seen only here
+ * or only in CI is the toolchain's before it is the code's. A version that could not be read (no
+ * file, `node` not on PATH) is not drift. */
+export const toolchainDrift = (pinned: Toolchain, running: Toolchain): string | undefined => {
+  const drifted = (["bun", "node"] as const).flatMap((tool) => {
+    const want = pinned[tool];
+    const have = running[tool];
+    return want !== undefined && have !== undefined && want !== have
+      ? [`${tool} ${have} (pinned ${want})`]
+      : [];
+  });
+  return drifted.length === 0
+    ? undefined
+    : `running ${drifted.join(", ")}: .tool-versions is the pair CI runs; mise or asdf switch to it`;
+};
+
+const readPinnedToolchain = (): Toolchain => {
+  try {
+    return pinnedToolchain(readFileSync(".tool-versions", "utf8"));
+  } catch {
+    return { bun: undefined, node: undefined };
+  }
+};
+
+const runningNode = (): string | undefined => {
+  try {
+    const result = Bun.spawnSync(["node", "--version"], { stdout: "pipe", stderr: "ignore" });
+    return result.exitCode === 0 ? result.stdout.toString().trim().replace(/^v/, "") : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 /** Flags whose value is the next argument, so that value is not read as a file filter. Bun's own
  * help is the list's source: a flag not named here takes its value as `--flag=value`, which is
@@ -358,11 +501,15 @@ export const shardFiles = (
   return files.filter((file) => owner.get(file) === shard.index);
 };
 
-/** The last recorded duration of each file, from `scripts/timings.json`; empty when it is missing
- * or unreadable, which only unbalances the shards. */
+/** The last recorded duration of each file, from `CORVI_TEST_TIMINGS` (CI points it at its cached
+ * copy, which a pull request must not write over `scripts/timings.json`: a changed file there would
+ * make `--affected` select everything) or else `scripts/timings.json`; empty when it is missing or
+ * unreadable, which only unbalances the shards. */
 const recordedDurations = (): Readonly<Record<string, number>> => {
   try {
-    const parsed = JSON.parse(readFileSync("scripts/timings.json", "utf8")) as {
+    const parsed = JSON.parse(
+      readFileSync(process.env.CORVI_TEST_TIMINGS || "scripts/timings.json", "utf8"),
+    ) as {
       files?: Record<string, number>;
     };
     return parsed.files ?? {};
@@ -370,6 +517,28 @@ const recordedDurations = (): Readonly<Record<string, number>> => {
     return {};
   }
 };
+
+/** Where `--record-timings=<path>` asks this run's measured durations to go: `{ path: undefined }`
+ * when the flag is absent, undefined when it is malformed (no `=` or an empty path), which the
+ * caller reports. */
+export const recordTimingsOf = (
+  args: readonly string[],
+): { readonly path: string | undefined } | undefined => {
+  const flag = args.find((arg) => arg === "--record-timings" || arg.startsWith("--record-timings="));
+  if (flag === undefined) return { path: undefined };
+  const path = flag.slice("--record-timings=".length);
+  return flag === "--record-timings" || path === "" ? undefined : { path };
+};
+
+/** The arguments without the runner's own `--record-timings` flag: it is not Bun's. */
+export const withoutRecordTimings = (args: readonly string[]): readonly string[] =>
+  args.filter((arg) => arg !== "--record-timings" && !arg.startsWith("--record-timings="));
+
+/** Bun's timings flags for a run: read `scripts/timings.json` (the parallel pass starts the
+ * slowest files first), or, when recording, read and write `path` alone, so it holds only what
+ * was measured rather than a copy of the committed file. */
+export const timingsArgs = (record: string | undefined): readonly string[] =>
+  record === undefined ? ["--timings=scripts/timings.json"] : [`--timings=${record}`, "--update-timings"];
 
 /** Why `--shard` cannot be used as given, or undefined when it can: malformed, or on a mode that
  * spans groups (`all`, `e2e`), whose files run as more than one `bun test`. */
@@ -425,27 +594,33 @@ export const runPlan = (
 });
 
 const USAGE =
-  "usage: scripts/test-run.ts [--list] [all|unit|e2e|e2e-terminal|e2e-rest] [--affected[=<ref>]] [--shard=<i>/<n>] [bun test arguments...]";
+  "usage: scripts/test-run.ts [--list] [all|unit|e2e|e2e-terminal|e2e-rest] [--affected[=<ref>]] [--shard=<i>/<n>] [--record-timings=<path>] [bun test arguments...]";
 
 /** A test's default timeout. A browser test's must be longer than Playwright's own default wait
  * (30s): when the two are equal a stuck wait is cut off by Bun instead of failing inside the test,
  * and Bun then kills the processes the file started — its test server — so every later test in
- * the file fails too (docs/guides/testing.md). */
+ * the file fails too (docs/guides/testing.md). Both are passed through `budget`, as the
+ * `bun:test` preload does with a test's own timeout (scripts/test-timeouts.ts). */
 const UNIT_TIMEOUT_MS = 30_000;
 const BROWSER_TIMEOUT_MS = 45_000;
 
-/** `bun test --timeout <ms> [--parallel] --timings=scripts/timings.json <files> <args>`. Only the
+/** `bun test --timeout <ms> [--parallel] <timings flags> <files> <args>`. Only the
  * unit pass runs in parallel and only it has no browser files, so the two go together: a run
  * that is not parallel may drive a browser and gets the browser timeout. `--parallel` is omitted
  * for the e2e modes (they contend for one machine) and when `CORVI_TEST_SERIAL=1` forces a single
  * process, where a stalled teardown cannot hang the run. */
-const testArgs = (files: readonly string[], passthrough: readonly string[], parallel: boolean): string[] => [
+export const testArgs = (
+  files: readonly string[],
+  passthrough: readonly string[],
+  parallel: boolean,
+  timings: readonly string[],
+): string[] => [
   "bun",
   "test",
   "--timeout",
-  String(parallel ? UNIT_TIMEOUT_MS : BROWSER_TIMEOUT_MS),
+  String(budget(parallel ? UNIT_TIMEOUT_MS : BROWSER_TIMEOUT_MS)),
   ...(parallel && process.env.CORVI_TEST_SERIAL !== "1" ? ["--parallel"] : []),
-  "--timings=scripts/timings.json",
+  ...timings,
   ...files,
   ...passthrough,
 ];
@@ -479,11 +654,14 @@ const stopIfTerminating = async (): Promise<void> => {
   if (terminating) await new Promise<never>(() => {});
 };
 
+/** The run's Bun timings flags (`timingsArgs`), set once by `main` before anything runs. */
+let runTimings: readonly string[] = timingsArgs(undefined);
+
 const runTests = (
   files: readonly string[],
   passthrough: readonly string[],
   parallel: boolean,
-): Promise<number> => spawnRun(testArgs(files, passthrough, parallel));
+): Promise<number> => spawnRun(testArgs(files, passthrough, parallel, runTimings));
 
 const SIGNAL_EXIT_CODES: ReadonlyArray<readonly [NodeJS.Signals, number]> = [
   ["SIGINT", 130],
@@ -648,6 +826,8 @@ const main = async (): Promise<number> => {
     console.error(`scripts/test-run.ts: ${bunProblem}`);
     return 4;
   }
+  const drift = toolchainDrift(readPinnedToolchain(), { bun: Bun.version, node: runningNode() });
+  if (drift !== undefined) console.error(`scripts/test-run.ts: warning: ${drift}`);
   const repeat = repeatOf(args.slice(1));
   if (repeat === undefined) {
     console.error("scripts/test-run.ts: --repeat must be a positive whole number");
@@ -659,8 +839,14 @@ const main = async (): Promise<number> => {
     console.error(`scripts/test-run.ts: ${problem ?? USAGE}`);
     return 2;
   }
+  const record = recordTimingsOf(args.slice(1));
+  if (record === undefined) {
+    console.error("scripts/test-run.ts: --record-timings must be --record-timings=<path>");
+    return 2;
+  }
+  runTimings = timingsArgs(record.path);
   const base = affectedBaseOf(args.slice(1));
-  const passthrough = withoutShard(withoutAffected(withoutRepeat(args.slice(1))));
+  const passthrough = withoutRecordTimings(withoutShard(withoutAffected(withoutRepeat(args.slice(1)))));
   if (base !== undefined && fileFiltersOf(passthrough).length > 0) {
     // A file filter replaces the mode's list, so it would silently undo the selection.
     console.error("scripts/test-run.ts: --affected selects the files itself; drop the file filter");
@@ -710,6 +896,18 @@ const main = async (): Promise<number> => {
   // Nothing affected (or an empty shard) is a pass, not a reason to let `bun test` discover the
   // whole suite: an empty file list would run everything.
   if ((base !== undefined || shard.count > 1) && filesForMode(mode, groups).length === 0) return 0;
+
+  const setup = setupProblems(
+    await readSetupFacts(runFiles(mode, groups, fileFiltersOf(passthrough)), groups),
+  );
+  if (setup.length > 0) {
+    console.error(
+      ["scripts/test-run.ts: this checkout is not set up:", ...setup.map((problem) => `  - ${problem}`)].join(
+        "\n",
+      ) + "\nrun `bun run setup` (scripts/setup.ts), then run the tests again",
+    );
+    return 5;
+  }
 
   const buildCode = await spawnRun(["bun", "run", "build:web"]);
   await stopIfTerminating();

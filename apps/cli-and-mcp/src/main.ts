@@ -111,8 +111,11 @@ export const run = async (
     const from = stringFlag(args, TEXT_FLAG);
     textCheck(parsed, from);
     const textKey = parsed.operation.cli?.text;
+    // The operation's own rules wait for the text: they may be about it (`inbox ask` parses it).
     if (textKey !== undefined)
-      prepare(parsed.operation, { ...parsed.raw, [textKey]: "(not read yet)" }, CLI_SURFACE);
+      prepare(parsed.operation, { ...parsed.raw, [textKey]: "(not read yet)" }, CLI_SURFACE, {
+        rules: false,
+      });
     const command = await withText(parsed, from);
     const params = prepare(command.operation, command.raw, CLI_SURFACE);
     const role = await resolveRole({

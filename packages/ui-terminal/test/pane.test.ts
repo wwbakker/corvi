@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import type { Browser, Page } from "playwright";
 import { browserAvailable, closePages, launchBrowser, watchPage } from "@corvi/test-support/browser";
 import { testTempDir } from "@corvi/test-support/temp";
-import { budget, until, waitFor } from "@corvi/test-support/wait";
+import { budget, poll, until, waitFor } from "@corvi/test-support/wait";
 import { ensureHost } from "@corvi/terminals/node/host-client";
 import { hostBuildId } from "@corvi/terminals/node/host-identity";
 
@@ -42,13 +42,16 @@ const awaitAttached = (page: Page): Promise<void> =>
 const runCommand = async (page: Page, command: string, file: string, want: string): Promise<void> => {
   await awaitAttached(page);
   await page.keyboard.type(`${command}\n`);
-  const wrote = await until(async () => (await fileText(file)) === want, true, budget(60_000));
-  if (!wrote) {
+  const wrote = await poll(
+    () => fileText(file),
+    (text) => text === want,
+    budget(60_000),
+  );
+  if (wrote !== want) {
     throw new Error(
-      `the command never wrote ${file} with ${JSON.stringify(want)} (saw ${JSON.stringify(await fileText(file))})`,
+      `the command never wrote ${file} with ${JSON.stringify(want)} (saw ${JSON.stringify(wrote)})`,
     );
   }
-  expect(await fileText(file)).toBe(want);
 };
 
 /** The xterm buffer, read through the seam the pane sets on its host element: the WebGL canvas
@@ -57,7 +60,7 @@ type BrowserTerminal = {
   buffer: {
     active: {
       length: number;
-      getLine(y: number): { translateToString(trimRight?: boolean): string } | undefined;
+      getLine(y: number): { isWrapped: boolean; translateToString(trimRight?: boolean): string } | undefined;
     };
   };
   options: {
@@ -85,6 +88,26 @@ const terminalText = (page: Page): Promise<string> =>
     const lines: string[] = [];
     for (let y = 0; y < buffer.length; y++) lines.push(buffer.getLine(y)?.translateToString(true) ?? "");
     return lines.join("\n");
+  });
+/** The buffer's logical lines: a row xterm soft-wrapped onto the next is joined back to it, so a
+ * long command's echo reads as one line however narrow the pane. */
+const terminalLines = (page: Page): Promise<string[]> =>
+  page.evaluate(() => {
+    const element = document.querySelector(".terminal-screen") as
+      (HTMLElement & { corviTerminal?: BrowserTerminal }) | null;
+    const term = element?.corviTerminal;
+    if (!term) return [];
+    const buffer = term.buffer.active;
+    const lines: string[] = [];
+    for (let y = 0; y < buffer.length; y++) {
+      const row = buffer.getLine(y);
+      // A wrapped row is full width, so only the last row of a logical line is trimmed.
+      const next = buffer.getLine(y + 1);
+      const text = row?.translateToString(!next?.isWrapped) ?? "";
+      if (row?.isWrapped && lines.length > 0) lines[lines.length - 1] += text;
+      else lines.push(text);
+    }
+    return lines;
   });
 const terminalLength = (page: Page): Promise<number> =>
   page.evaluate(() => {
@@ -295,15 +318,21 @@ const selectInTerminal = async (page: Page, needle: string): Promise<void> => {
   }, needle);
 };
 
-/** Type one command and wait for its output to appear on the screen (not merely be echoed). */
+/** Type one command on a cleared prompt line and wait for its output to appear on the screen, not merely be echoed: the
+ * needle must be on a line that does not also hold the typed command, since `echo X` echoes X before
+ * the shell prints it. Lines are read unwrapped, so a long command's echo still holds the whole command. */
 const typeUntilText = async (page: Page, command: string, needle: string): Promise<void> => {
   await awaitAttached(page);
+  // The tests share one shell: clear whatever an earlier test pasted onto its prompt line, which
+  // would otherwise run glued to the front of this command.
+  await page.keyboard.press("Control+U");
   await page.keyboard.type(`${command}\n`);
-  const shown = await until(async () => (await terminalText(page)).includes(needle), true, budget(30_000));
-  if (!shown) {
-    throw new Error(
-      `the terminal never showed ${needle} (tail ${JSON.stringify((await terminalText(page)).slice(-200))})`,
-    );
+  const printed = (lines: string[]): boolean =>
+    lines.some((line) => line.includes(needle) && !line.includes(command));
+  const shown = await poll(() => terminalLines(page), printed, budget(30_000));
+  if (!printed(shown)) {
+    const tail = shown.join("\n").slice(-200);
+    throw new Error(`the terminal never showed ${needle} (tail ${JSON.stringify(tail)})`);
   }
 };
 
@@ -511,7 +540,7 @@ beforeAll(async () => {
   sessions = join(tmp, "sessions");
   await startServer();
   browser = await launchBrowser();
-}, budget(120_000));
+}, 120_000);
 
 afterEach(async () => {
   await closePages(browser, "pane");
@@ -524,7 +553,7 @@ afterAll(async () => {
   await server?.exited.catch(() => undefined);
   await stopHost();
   await rm(tmp, { recursive: true, force: true });
-}, budget(60_000));
+}, 60_000);
 
 const started = new Set<string>();
 
@@ -558,7 +587,7 @@ test.skipIf(!usable)(
     // A smaller font is a larger grid; if the grid does not change the check below proves nothing.
     await page.keyboard.press("Control+Minus");
     await until(() => terminalFontSize(page), 12, budget(5_000));
-    const changed = await until(
+    await until(
       async () => {
         const size = await terminalSize(page);
         return size.cols !== before.cols || size.rows !== before.rows;
@@ -566,7 +595,6 @@ test.skipIf(!usable)(
       true,
       budget(5_000),
     );
-    expect(changed).toBe(true);
     await waitFor(
       "the resized grid to settle",
       async () => {
@@ -593,7 +621,7 @@ test.skipIf(!usable)(
     expect(reported).toBe(`${shown.rows} ${shown.cols}`);
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -625,7 +653,7 @@ test.skipIf(!usable)(
     await first.page.close();
     await second.page.close();
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -646,7 +674,7 @@ test.skipIf(!usable)(
     expect(await fileText(join(dir, "keep.txt"))).toBe("yes\n");
     await again.close();
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -670,7 +698,7 @@ test.skipIf(!usable)(
     expect(after).toBeLessThan(before + 50);
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -684,7 +712,7 @@ test.skipIf(!usable)(
       async () => (await fileText(log)).includes("READY"),
       budget(20_000),
     );
-    expect(await until(() => mouseState(page), "drag:SGR", budget(15_000))).toBe("drag:SGR");
+    await until(() => mouseState(page), "drag:SGR", budget(15_000));
 
     const screen = page.locator(".terminal-screen");
     const wheel = async (): Promise<void> => {
@@ -706,7 +734,7 @@ test.skipIf(!usable)(
     await page.waitForSelector(".terminal-screen .xterm-screen", { timeout: 15_000 });
     await page.locator(".terminal-screen").click();
     await awaitAttached(page);
-    expect(await until(() => mouseState(page), "drag:SGR", budget(20_000))).toBe("drag:SGR");
+    await until(() => mouseState(page), "drag:SGR", budget(20_000));
 
     const before = ((await fileText(log)).match(/1b5b3c/g) ?? []).length;
     await wheel();
@@ -752,7 +780,7 @@ test.skipIf(!usable)(
     );
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -766,14 +794,14 @@ test.skipIf(!usable)(
       async () => (await fileText(log)).includes("READY"),
       budget(20_000),
     );
-    expect(await until(() => mouseState(page), "drag:DEFAULT", budget(15_000))).toBe("drag:DEFAULT");
+    await until(() => mouseState(page), "drag:DEFAULT", budget(15_000));
 
     // A reload restores the tracking mode; with no `?1006h` set the snapshot must not invent one.
     await page.reload();
     await page.waitForSelector(".terminal-screen .xterm-screen", { timeout: 15_000 });
     await page.locator(".terminal-screen").click();
     await awaitAttached(page);
-    expect(await until(() => mouseState(page), "drag:DEFAULT", budget(20_000))).toBe("drag:DEFAULT");
+    await until(() => mouseState(page), "drag:DEFAULT", budget(20_000));
 
     // Aim at the right edge of the grid: the X10 x byte is `32 + col`, so the last column makes it
     // >= 0x80, the byte the old UTF-8 round-trip replaced with U+FFFD. The middle of the grid would
@@ -813,7 +841,7 @@ test.skipIf(!usable)(
     );
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -841,7 +869,7 @@ test.skipIf(!usable)(
     await until(() => page.locator(".terminal-find").count(), 0, budget(5_000));
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -889,7 +917,7 @@ test.skipIf(!usable)(
     );
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -937,7 +965,7 @@ test.skipIf(!usable)(
     );
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -960,16 +988,14 @@ test.skipIf(!usable)(
     await page.keyboard.down(chord);
     await page.mouse.click(point.x, point.y);
     await page.keyboard.up(chord);
-    expect(
-      await until(
-        async () => (await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened))[0],
-        url,
-        budget(10_000),
-      ),
-    ).toBe(url);
+    await until(
+      async () => (await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened))[0],
+      url,
+      budget(10_000),
+    );
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -996,7 +1022,7 @@ test.skipIf(!usable)(
     );
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -1020,13 +1046,14 @@ test.skipIf(!usable)(
       term.select(0, row, term.cols);
       return { row, text: term.getSelection(), end: term.getSelectionPosition()?.end };
     });
+    expect(selection).not.toBeNull();
     expect(selection?.row).toBeGreaterThanOrEqual(0);
     // The highlight ends at the output's last cell, not in the blank cells after it; the text follows.
     expect(selection?.end).toEqual({ x: "SELECT-ME".length, y: selection!.row });
     expect(selection?.text).toBe("SELECT-ME");
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -1096,7 +1123,7 @@ test.skipIf(!usable)(
     await until(async () => (await terminalText(page)).includes("INSERT_PASTE"), true, budget(10_000));
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -1110,13 +1137,24 @@ test.skipIf(!usable)(
         value: { writeText: async () => undefined, readText: async () => "MIDDLE_PASTE" },
       });
     });
+    // Select text with the mouse first: Chromium on Linux makes it the primary selection, which it
+    // would paste on the middle button's release beside the pane's own clipboard paste.
+    const start = await hoverPointFor(page, "MID_MARKER");
+    expect(start).not.toBeNull();
+    await page.mouse.dblclick(start!.x, start!.y);
+    await until(() => terminalSelection(page), "MID_MARKER", budget(10_000));
     const box = await page.locator(".terminal-screen").boundingBox();
     expect(box).not.toBeNull();
     await page.mouse.click(box!.x + 40, box!.y + 40, { button: "middle" });
     await until(async () => (await terminalText(page)).includes("MIDDLE_PASTE"), true, budget(10_000));
+    // Only the clipboard reached the prompt: the selection was not pasted with it.
+    const promptLine = (await terminalLines(page)).findLast((line) => line.includes("MIDDLE_PASTE"));
+    expect(promptLine).toBeDefined();
+    expect(promptLine).not.toContain("MID_MARKER");
+    await page.keyboard.press("Control+U");
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -1128,16 +1166,14 @@ test.skipIf(!usable)(
     await page.keyboard.type("cat ");
     await dropOnTerminal(page, { files: [{ name: "drop me.txt", text: "DROPPED-CONTENT" }] });
     // The stored copy's path, quoted for the shell, lands on the command line.
-    expect(
-      await until(async () => (await terminalText(page)).includes("drop me.txt'"), true, budget(15_000)),
-    ).toBe(true);
+    await until(async () => (await terminalText(page)).includes("drop me.txt'"), true, budget(15_000));
     expect(await attachmentsOf(dir)).toContain("drop me.txt");
     const out = join(dir, "drop-out.txt");
     await page.keyboard.type("> drop-out.txt\n");
-    expect(await until(() => fileText(out), "DROPPED-CONTENT", budget(10_000))).toBe("DROPPED-CONTENT");
+    await until(() => fileText(out), "DROPPED-CONTENT", budget(10_000));
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -1147,17 +1183,11 @@ test.skipIf(!usable)(
     await typeUntilText(page, "echo DROP-TEXT-READY", "DROP-TEXT-READY");
     await awaitBracketedPaste(page);
     await dropOnTerminal(page, { text: "DROPPED_TEXT_MARKER" });
-    expect(
-      await until(
-        async () => (await terminalText(page)).includes("DROPPED_TEXT_MARKER"),
-        true,
-        budget(10_000),
-      ),
-    ).toBe(true);
+    await until(async () => (await terminalText(page)).includes("DROPPED_TEXT_MARKER"), true, budget(10_000));
     await page.keyboard.press("Control+U");
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -1184,14 +1214,12 @@ test.skipIf(!usable)(
     await dropOnTerminal(page, large);
     await question.waitFor({ timeout: budget(10_000) });
     await question.getByRole("button", { name: "Upload", exact: true }).click();
-    expect(
-      await until(async () => (await terminalText(page)).includes("huge.bin"), true, budget(30_000)),
-    ).toBe(true);
+    await until(async () => (await terminalText(page)).includes("huge.bin"), true, budget(30_000));
     expect(await attachmentsOf(dir)).toContain("huge.bin");
     await page.keyboard.press("Control+U");
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -1214,7 +1242,7 @@ test.skipIf(!usable)(
     expect(await terminalText(page)).not.toContain("a-folder'");
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -1238,7 +1266,7 @@ test.skipIf(!usable)(
     expect(await page.locator(".terminal-transfer").count()).toBe(0);
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -1265,13 +1293,11 @@ test.skipIf(!usable)(
     await waitFor("the pasted image to be stored", async () => (await added()) !== undefined, budget(15_000));
     const stored = await added();
     expect(stored).toMatch(/^paste-\d{8}-\d{6}(-\d+)?\.png$/);
-    expect(await until(async () => (await terminalText(page)).includes(stored!), true, budget(10_000))).toBe(
-      true,
-    );
+    await until(async () => (await terminalText(page)).includes(stored!), true, budget(10_000));
     await page.keyboard.press("Control+U");
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -1286,11 +1312,10 @@ test.skipIf(!usable)(
       `printf '\\033]1337;File=inline=1;size=75;width=4;height=2;preserveAspectRatio=0:${png}\\a'; echo IMAGE-DRAWN`,
       "IMAGE-DRAWN",
     );
-    const painted = await until(() => redPainted(page), true, budget(15_000));
-    expect(painted).toBe(true);
+    await until(() => redPainted(page), true, budget(15_000));
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -1311,37 +1336,35 @@ test.skipIf(!usable)(
       `clear; ${kitty("a=T,f=100,q=2,C=1,c=4,r=2,i=7", png)}; echo KITTY-SENT`,
       "KITTY-SENT",
     );
-    expect(await until(() => redPainted(page), true, budget(15_000))).toBe(true);
+    await until(() => redPainted(page), true, budget(15_000));
 
     await typeUntilText(page, `${kitty("a=d,d=a,q=2")}; echo KITTY-CLEARED`, "KITTY-CLEARED");
-    expect(await until(() => redPainted(page), false, budget(15_000))).toBe(false);
+    await until(() => redPainted(page), false, budget(15_000));
 
     await typeUntilText(page, `${kitty("a=p,q=2,i=7,c=4,r=2,C=1")}; echo KITTY-PLACED`, "KITTY-PLACED");
-    expect(await until(() => redPainted(page), true, budget(15_000))).toBe(true);
+    await until(() => redPainted(page), true, budget(15_000));
 
     await typeUntilText(page, `${kitty("a=d,d=I,i=7,q=2")}; echo KITTY-DELETED`, "KITTY-DELETED");
-    expect(await until(() => redPainted(page), false, budget(15_000))).toBe(false);
+    await until(() => redPainted(page), false, budget(15_000));
     await typeUntilText(page, `${kitty("a=p,q=2,i=7,c=4,r=2,C=1")}; echo KITTY-GONE`, "KITTY-GONE");
     await Bun.sleep(500);
     expect(await redPainted(page)).toBe(false);
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
   "a multi-line paste is inserted, not executed",
   async () => {
     const { page, dir } = await openTerminal(MAIN);
-    await typeUntilText(page, "echo PASTE-READY", "PASTE-READY");
+    await typeUntilText(page, "echo PASTE-INSERT-READY", "PASTE-INSERT-READY");
     await awaitBracketedPaste(page);
     const one = join(dir, "paste-one.txt");
     const two = join(dir, "paste-two.txt");
     await pasteText(page, "touch paste-one.txt\ntouch paste-two.txt\n");
     // Both lines sit in the shell's edit buffer — a bracketed paste — so nothing has run yet.
-    expect(
-      await until(async () => (await terminalText(page)).includes("paste-two.txt"), true, budget(10_000)),
-    ).toBe(true);
+    await until(async () => (await terminalText(page)).includes("paste-two.txt"), true, budget(10_000));
     await Bun.sleep(500);
     expect(await Bun.file(one).exists()).toBe(false);
     expect(await Bun.file(two).exists()).toBe(false);
@@ -1356,7 +1379,7 @@ test.skipIf(!usable)(
     expect(await Bun.file(two).exists()).toBe(true);
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -1376,13 +1399,11 @@ test.skipIf(!usable)(
     const one = join(dir, "paste-reload-one.txt");
     const two = join(dir, "paste-reload-two.txt");
     await pasteText(page, "touch paste-reload-one.txt\ntouch paste-reload-two.txt\n");
-    expect(
-      await until(
-        async () => (await terminalText(page)).includes("paste-reload-two.txt"),
-        true,
-        budget(10_000),
-      ),
-    ).toBe(true);
+    await until(
+      async () => (await terminalText(page)).includes("paste-reload-two.txt"),
+      true,
+      budget(10_000),
+    );
     await Bun.sleep(500);
     expect(await Bun.file(one).exists()).toBe(false);
     expect(await Bun.file(two).exists()).toBe(false);
@@ -1394,7 +1415,7 @@ test.skipIf(!usable)(
     );
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -1423,7 +1444,7 @@ test.skipIf(!usable)(
     await until(() => terminalFontSize(page), 13, budget(5_000));
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -1454,5 +1475,5 @@ test.skipIf(!usable)(
     await typeUntilText(page, "echo STILL-SERVING", "STILL-SERVING");
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );

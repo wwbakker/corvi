@@ -19,7 +19,6 @@ import {
   claudeProjectDirectoryPrefix,
   claudeSessionCwd,
   harnessOfCopy,
-  isWithin,
   parseClaudeSession,
   parseOpencodeExport,
   parseOpencodeSessionList,
@@ -30,6 +29,7 @@ import {
   whereOfCopy,
   type CollectedTranscripts,
 } from "../transcripts.ts";
+import { isWithin } from "../paths.ts";
 
 /** How opencode is asked about its sessions. The node implementation runs its CLI; tests script it. */
 export type OpencodeCli = {

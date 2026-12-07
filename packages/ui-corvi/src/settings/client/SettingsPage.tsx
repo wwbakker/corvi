@@ -26,6 +26,7 @@ import {
 } from "./CoreSections.tsx";
 import { SettingsTree, type SettingsTreeNode } from "./SettingsTree.tsx";
 import { scopeDraft } from "./settingsScope.ts";
+import { PageChrome } from "../../app-root/ui/PageChrome.tsx";
 
 /**
  * Everything that lives in the config file, edited here rather than in an editor.
@@ -47,12 +48,12 @@ import { scopeDraft } from "./settingsScope.ts";
  * an editable box would be a lie. And a decision that is not this scope's own says so, with a way
  * back to inheriting — clearing a field, or "use Global's".
  *
- * A fourth is the write's own: the server merges what it is given over the file it already has,
- * so a top-level field left out of the request keeps whatever the file said. Clearing is
- * therefore always a *value* — an empty string, a `false` — and never "nothing", because JSON
- * drops a key whose value is `undefined` and the merge then keeps the old answer. (Inside
- * `workspaces` the whole list is replaced, so a workspace's `settings` may drop keys freely: that
- * is how "use Global's" works.)
+ * A fourth is the write's own: the draft is the whole of the settings. Every setting Corvi knows
+ * that the request leaves out is cleared, so clearing is dropping the key — at the global level
+ * as in a workspace — and no field needs a clearing value of its own. The server keeps from the
+ * file only what the page does not own: keys this Corvi does not know, the devices, and the
+ * workspaces when a request carries none (the page always sends them, and clears them with an
+ * empty list).
  */
 
 /** The draft as the page holds it: the file's contents, edited. */
@@ -133,9 +134,7 @@ export function SettingsPage({
   if (!view) {
     return (
       <div className="page">
-        <header>
-          <h2>Settings</h2>
-        </header>
+        <PageChrome title="Settings" />
         {error ? <div className="error-banner">{error}</div> : <p className="hint">loading…</p>}
       </div>
     );
@@ -298,14 +297,13 @@ export function SettingsPage({
 
   return (
     <div className="page settings">
-      <header>
-        <h2>Settings</h2>
+      <PageChrome title="Settings">
         <span className="spacer" />
         {saved && !dirty && <span className="hint saved">saved</span>}
         <button className="create" disabled={!dirty || saving} onClick={() => void save()}>
           {saving ? "Saving…" : "Save"}
         </button>
-      </header>
+      </PageChrome>
       <p className="hint intro">
         Written to <code>{view.path}</code>, which stays hand-editable. Saving takes effect at once — no
         restart.

@@ -25,3 +25,14 @@ export class InvalidChangeEdit extends Schema.TaggedError<InvalidChangeEdit>()("
   message: Schema.String,
   conflict: Schema.Boolean,
 }) {}
+
+/** A checkout whose removal failed after its global agent extension links were already seen to:
+ * `notes` says what was done to them (a repoint, or a link left to dangle), which stays true
+ * whatever became of the checkout. */
+export class CheckoutRemovalFailed extends Schema.TaggedError<CheckoutRemovalFailed>()(
+  "CheckoutRemovalFailed",
+  {
+    message: Schema.String,
+    notes: Schema.Array(Schema.String),
+  },
+) {}

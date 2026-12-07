@@ -9,7 +9,7 @@ import type {
   PowerPhase,
   PowerStateDto,
 } from "@corvi/contracts/power";
-import { budget, until } from "@corvi/test-support/wait";
+import { until } from "@corvi/test-support/wait";
 import { usePageHarness } from "./page/harness.ts";
 import type { FakeRequest } from "./page/server.ts";
 
@@ -94,7 +94,7 @@ const openPower = async (): Promise<{ page: Page; dialog: Locator; machines: Mac
 async function waitForRemote(dialog: Locator): Promise<Locator> {
   const row = dialog.locator(".power-machine", { hasText: "Remote" });
   await row.waitFor();
-  expect(await until(async () => !(await row.locator("input").isDisabled()), true)).toBe(true);
+  await until(async () => !(await row.locator("input").isDisabled()), true);
   return row;
 }
 
@@ -126,7 +126,7 @@ test.skipIf(!usable)(
     await dialog.getByRole("button", { name: "Close" }).click();
     await dialog.waitFor({ state: "detached" });
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -154,7 +154,7 @@ test.skipIf(!usable)(
     const arms = fake().requests.filter((r) => r.path === "/api/power/arm");
     expect(arms.map((r) => (r.body as PowerArmRequestDto).targets)).toEqual([[""]]);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -167,13 +167,13 @@ test.skipIf(!usable)(
     const beforeLocal = machines.localReads;
     machines.localPhase = "armed";
     fake().push("power");
-    expect(await until(async () => machines.localReads > beforeLocal, true)).toBe(true);
+    await until(async () => machines.localReads > beforeLocal, true);
 
     // A remote's `power` event arrives on the local stream as a `source` envelope, and the page
     // refetches the remote machine through the gateway.
     const beforeRemote = machines.remoteReads;
     fake().push("source", remotePower);
-    expect(await until(async () => machines.remoteReads > beforeRemote, true)).toBe(true);
+    await until(async () => machines.remoteReads > beforeRemote, true);
   },
-  budget(60_000),
+  60_000,
 );

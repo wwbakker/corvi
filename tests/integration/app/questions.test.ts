@@ -172,10 +172,25 @@ test("an agent asks, goes on, and reads only the answers that differ from its re
         role: { role: "change", changeId: "Q-OTHER" },
       }),
     ).toContain("1 unread answer");
+    // The pane's role decides whose pane it is: a padded change id is still this change's pane,
+    // and an orchestrator's pane is no change's, whatever change id it also carries.
+    expect(
+      await inboxNoticeFor(
+        operationNamed("change.show"),
+        contextFor(change.id, { ...CORVI_PANE, CORVI_CHANGE_ID: ` ${change.id} ` }),
+      ),
+    ).toContain("1 unread answer");
+    const orchestrator = { ...CORVI_PANE, CORVI_ORCHESTRATOR_WORKSPACE: "q-ws", CORVI_CHANGE_ID: change.id };
+    expect(
+      await inboxNoticeFor(operationNamed("change.show"), contextFor(change.id, orchestrator)),
+    ).toBeUndefined();
+    const unclaimed = await run("inbox.ask", contextFor(change.id, orchestrator), { questions: [STORE] });
+    expect((unclaimed.value as { questions: QuestionDto[] }).questions[0]!.asker).toBeUndefined();
+    await run("inbox.withdraw", context, { id: 3 });
     // And a question asked for another change names no asker: its pane is not the one to tell.
     const foreign = await run("inbox.ask", contextFor(change.id, elsewhere), { questions: [STORE] });
     expect((foreign.value as { questions: QuestionDto[] }).questions[0]!.asker).toBeUndefined();
-    await run("inbox.withdraw", context, { id: 3 });
+    await run("inbox.withdraw", context, { id: 4 });
 
     const read = await run("inbox.read", context);
     const items = (read.value as { items: InboxItemDto[] }).items;
@@ -264,6 +279,10 @@ test("the command line takes the questions as JSON text", async () => {
     await expect(run("inbox.ask", context, { questions: "not json" })).rejects.toMatchObject({
       exitCode: EXIT.usage,
     } satisfies Partial<CliFailure>);
+    // Refused while the parameters are prepared, before any server is looked for.
+    expect(() => prepare(operationNamed("inbox.ask"), { questions: "not json" }, CLI_SURFACE)).toThrow(
+      expect.objectContaining({ exitCode: EXIT.usage }),
+    );
   });
 });
 

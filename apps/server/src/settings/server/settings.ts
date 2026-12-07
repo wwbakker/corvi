@@ -24,7 +24,12 @@ import { keepStoredSecrets, redactSecrets } from "./secrets.ts";
 import { redactDeviceHashes } from "./deviceSecrets.ts";
 import { keepStoredRemoteTokens, redactRemoteTokens } from "./remoteSecrets.ts";
 import { BadRequestError } from "@corvi/contracts/errors";
-import { OrchestratorCooldownSeconds, OrchestratorMaxActive, RemoteAccess } from "@corvi/contracts/config";
+import {
+  ConfigFile as ConfigFileSchema,
+  OrchestratorCooldownSeconds,
+  OrchestratorMaxActive,
+  RemoteAccess,
+} from "@corvi/contracts/config";
 import {
   runtimeCache,
   runtimeReconcileRemoteAccess,
@@ -200,8 +205,8 @@ export function problems(next: Settings): string[] {
 const isHttpUrl = (value: string): boolean => parseHttpUrl(value) !== undefined;
 
 /** Values nobody set are left out, so the file stays a page of decisions rather than a dump of
- * every default. An empty string is "not set": that is what clearing a field on the page means;
- * `null` is the same for a number, which has no empty string. */
+ * every default. An empty string is "not set": that is what an emptied text field on the page
+ * sends. `null` is tolerated the same way, from a hand edit or an older page. */
 function prune(value: unknown): unknown {
   if (Array.isArray(value)) return value;
   if (value && typeof value === "object") {
@@ -213,13 +218,23 @@ function prune(value: unknown): unknown {
   return value;
 }
 
+/** The keys of the stored file Corvi does not know: not a setting, and not its own bookkeeping.
+ * Own keys only, matched with `Object.hasOwn`, so a prototype-named key (`constructor`) is a key
+ * like any other. */
+const unknownKeys = (stored: ConfigFile): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(stored).filter(([key]) => !Object.hasOwn(ConfigFileSchema.fields, key)));
+
 /**
  * Write the settings and put them into effect.
  *
- * Merged over what the file holds, not replacing it: a key Corvi does not know about was put there
- * by hand, for a version of Corvi that does, and losing it silently would be rude. The ENV_OVERRIDES
- * locking and the empty-field-means-unset pruning still apply, and a masked secret is the stored
- * value rather than the mask (apps/server/src/settings/server/secrets.ts).
+ * Every setting Corvi knows is the page's: one the page did not send is cleared. That is the only
+ * way a JSON body can clear a value — it drops `undefined` — so no field needs a clearing value of
+ * its own. What the file holds is kept only for the keys Corvi does not know about (put there by
+ * hand, for a version of Corvi that does, and losing them silently would be rude) and for Corvi's
+ * own bookkeeping (devices, the built-ins copied), and for the workspaces when the write carries
+ * none. The ENV_OVERRIDES locking and the
+ * empty-field-means-unset pruning still apply, and a masked secret is the stored value rather than
+ * the mask (apps/server/src/settings/server/secrets.ts).
  */
 export const writeSettings = (next: Settings): Effect.Effect<SettingsView, BadRequestError> =>
   Effect.gen(function* () {
@@ -238,8 +253,12 @@ export const writeSettings = (next: Settings): Effect.Effect<SettingsView, BadRe
       // Everything cleared prunes to nothing, and the file is then an empty object, not the
       // text `undefined`.
       return (prune({
-        ...stored,
+        ...unknownKeys(stored),
         ...kept,
+        // The one known key a write leaves alone when it does not send it: the workspaces hold
+        // the remote device tokens, and a write that never mentioned them must not unpair them.
+        // The page always sends the list, and clears it with an empty one, which JSON keeps.
+        workspaces: kept.workspaces ?? stored.workspaces,
         // Devices are managed by the device API, never by a settings-page save: a page that
         // sends the masked device list back leaves what is stored untouched.
         devices: stored.devices,

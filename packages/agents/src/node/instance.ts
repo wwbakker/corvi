@@ -4,9 +4,9 @@
  * patch.
  *
  * The vocabulary and the derivations are pure (`../instance`). */
-import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { Effect, Schema, Semaphore } from "effect";
+import { Effect, Schema } from "effect";
 
 import {
   messageFileOf,
@@ -22,6 +22,7 @@ import {
   type SubagentRole,
   type SubagentWithMessages,
 } from "../instance.ts";
+import { keyedLock, writeFileAtomic } from "./atomicFiles.ts";
 
 /** A failure of the instance store's file operations. The store is the only writer, so a
  * failure is ours rather than a caller's; the consumer maps it to the same response it always
@@ -39,39 +40,27 @@ export const subagentsDir = (changeDir: string): string => join(changeDir, "suba
 
 export const instanceDir = (changeDir: string, id: string): string => join(subagentsDir(changeDir), id);
 
-/** One lock per subagent directory, created the first time it is needed. Synchronous
- * get-or-create: no fiber can interleave between the read and the set. */
-const locks = new Map<string, ReturnType<typeof Semaphore.makeUnsafe>>();
-const lockFor = (key: string): ReturnType<typeof Semaphore.makeUnsafe> => {
-  let lock = locks.get(key);
-  if (lock === undefined) {
-    lock = Semaphore.makeUnsafe(1);
-    locks.set(key, lock);
-  }
-  return lock;
-};
+/** One lock per subagent directory. */
+const subagentLock = keyedLock();
 
 const withLock = <A, E, R>(
   changeDir: string,
   id: string,
   effect: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E, R> => lockFor(`${changeDir}\u0000${id}`).withPermits(1)(effect);
+): Effect.Effect<A, E, R> => subagentLock(`${changeDir}\u0000${id}`)(effect);
 
 /** The atomic write the record needs: a reader never sees half a file. */
 const writeAtomic = (path: string, data: string): Effect.Effect<void, SubagentStoreError> =>
-  Effect.tryPromise({
-    try: async () => {
-      const temp = `${path}.${process.pid}.tmp`;
-      await writeFile(temp, data);
-      await rename(temp, path);
-    },
-    catch: (cause) =>
-      new SubagentStoreError({
-        operation: "write",
-        message: cause instanceof Error ? cause.message : String(cause),
-        cause,
-      }),
-  });
+  writeFileAtomic(path, data).pipe(
+    Effect.mapError(
+      (error) =>
+        new SubagentStoreError({
+          operation: "write",
+          message: error.cause instanceof Error ? error.cause.message : String(error.cause),
+          cause: error.cause,
+        }),
+    ),
+  );
 
 const readText = (path: string): Effect.Effect<string | undefined> =>
   Effect.tryPromise({
@@ -274,18 +263,10 @@ export const appendMessage = (
 
 /** A change-level lock, for the operations that span instances: create's idempotency scan, and
  * removal. Per-subagent locks do not help when the thing being decided is which subagent. */
-const changeLocks = new Map<string, ReturnType<typeof Semaphore.makeUnsafe>>();
-const changeLockFor = (changeDir: string): ReturnType<typeof Semaphore.makeUnsafe> => {
-  let lock = changeLocks.get(changeDir);
-  if (lock === undefined) {
-    lock = Semaphore.makeUnsafe(1);
-    changeLocks.set(changeDir, lock);
-  }
-  return lock;
-};
+const changeLock = keyedLock();
 
 const withChangeLock = <A, E, R>(changeDir: string, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-  changeLockFor(changeDir).withPermits(1)(effect);
+  changeLock(changeDir)(effect);
 
 /** A mutation that may or may not write the record, decided from the record read under the lock.
  * This is the primitive that makes read-modify-write atomic: the caller never reads the record

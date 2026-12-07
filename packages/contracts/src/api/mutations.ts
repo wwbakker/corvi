@@ -72,6 +72,9 @@ export const ProvisionedChangeSchema = Schema.Struct({
   // Where the change lives on disk: its workspace's changes root joined with its id. Optional
   // because only creation produces it; a repository edit answers in the same shape without one.
   changeDir: Schema.optional(Schema.String),
+  // What a repository edit's removals said, such as a repointed agent extension. Optional:
+  // creation has none to say, and a server from before it sends none.
+  notes: Schema.optional(Schema.Array(Schema.String)),
 });
 export type ProvisionedChangeDto = typeof ProvisionedChangeSchema.Type;
 
@@ -93,8 +96,11 @@ export const CompletedResponseSchema = Schema.Struct({
 });
 export type CompletedResponseDto = typeof CompletedResponseSchema.Type;
 
+/** A cancelled change's answer: the record, the notes its steps left (optional: a server from
+ * before them sends none), and the loose ends still open. */
 export const CancelledResponseSchema = Schema.Struct({
   change: ChangeWireSchema,
+  notes: Schema.optional(Schema.Array(Schema.String)),
   loose: Schema.mutable(Schema.Array(Schema.String)),
 });
 export type CancelledResponseDto = typeof CancelledResponseSchema.Type;

@@ -8,11 +8,13 @@ terminals, and integrations.
 Use Node 24+, Bun, Git, and tmux. Browser tests also need Playwright's Chromium.
 
 ```sh
-bun install --frozen-lockfile
-bunx playwright install chromium
-bun run electron:install
+bun run setup
 bun run dev
 ```
+
+`bun run setup` installs the dependencies (`bun install --frozen-lockfile`), Playwright's Chromium
+and the Electron binary; it is quick and safe to run again, and every fresh checkout or worktree
+needs it before the tests.
 
 Development serves the app at `http://127.0.0.1:4000`. Do not use the installed app for testing.
 Read [AGENTS.md](AGENTS.md) and the [documentation index](docs/README.md) before making changes.

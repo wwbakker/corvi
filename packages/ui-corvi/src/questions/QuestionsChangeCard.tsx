@@ -18,7 +18,7 @@ import { useTerminalSlot } from "../app-root/terminalSlotContext.ts";
 import { ChevronDownIcon } from "../app-root/ui/icons.tsx";
 import { PlanPage } from "../change-page/client/PlanPage.tsx";
 import type { TerminalWindow } from "../domain/terminal.ts";
-import { openCount, whyNoQuestions } from "./model.ts";
+import { openCount, staleWindowsLine, whyNoQuestions } from "./model.ts";
 import { QuestionsList } from "./QuestionsList.tsx";
 
 type ContextTab = "terminal" | "plan";
@@ -134,6 +134,7 @@ export function QuestionsChangeCard({
   const bodyId = useId();
   const [tab, setTab] = useState<ContextTab>("terminal");
   const why = whyNoQuestions(change.mode);
+  const stale = staleWindowsLine(change.mode, change.staleWindows);
   const pending = openCount(change.questions);
   const total = change.questions.length;
 
@@ -163,6 +164,7 @@ export function QuestionsChangeCard({
         <div className="questions-change-body" id={bodyId}>
           <div className="questions-change-questions">
             {why !== undefined && <p className="hint">{why}</p>}
+            {stale !== undefined && <p className="hint">{stale}</p>}
             {total > 0 ? (
               <QuestionsList
                 client={client}

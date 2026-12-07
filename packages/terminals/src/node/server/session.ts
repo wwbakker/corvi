@@ -38,10 +38,11 @@ import type { TerminalSession } from "./terminal-socket.ts";
 
 export { terminalUnavailable };
 
-/** Whether a window wants its screen kept after its session ends (a kept-open command window
- * whose frozen output stays for a later look). The window registry decides; the application
- * passes its answer in when it creates a screen, so this module knows sessions, not windows. */
-export type KeptOpen = (changeId: string, sessionId: string) => boolean;
+/** Whether a session's window wants its screen kept after the session ends (a kept-open command
+ * window whose frozen output stays for a later look), asked when it exits. The window registry
+ * decides; the application passes the question in, bound to the session, when it creates a
+ * screen, so this module knows sessions, not windows or who owns them. */
+export type KeptOpen = () => boolean;
 export { flushScreens } from "./screen-persistence.ts";
 
 /** The persistence sweep's timer. It runs exactly while hubs exist — started by the first hub,
@@ -82,7 +83,6 @@ let reprintEpoch = 0;
 
 /** Get-or-create synchronously: two concurrent opens of one incarnation cannot each make a hub. */
 const hubFor = (
-  changeId: string,
   id: string,
   incarnation: number,
   size: { readonly cols: number; readonly rows: number },
@@ -93,10 +93,9 @@ const hubFor = (
   if (existing !== undefined) return existing;
   const hub: Hub = {
     key,
-    changeId,
     id,
     incarnation,
-    keptOpen: () => keptOpen(changeId, id),
+    keptOpen,
     screen: makeScreen(size),
     desiredCols: size.cols,
     desiredRows: size.rows,
@@ -454,14 +453,13 @@ const subscribe = (hub: Hub, subscriber: Subscriber): void => {
  * session, so a window with no page (a subagent, a command) captures its startup before the host
  * ring can evict it, and a page attaching later gets a serialize-and-send. */
 export const ensureScreen = async (
-  changeId: string,
   sessionId: string,
   incarnation: number,
   size: { readonly cols: number; readonly rows: number },
   keptOpen: KeptOpen,
 ): Promise<void> => {
   const client = await hostClient();
-  const hub = hubFor(changeId, sessionId, incarnation, size, keptOpen);
+  const hub = hubFor(sessionId, incarnation, size, keptOpen);
   hub.desiredCols = size.cols;
   hub.desiredRows = size.rows;
   hub.screen.resize(size.cols, size.rows);
@@ -471,12 +469,10 @@ export const ensureScreen = async (
   await ensureAttached(hub);
 };
 
-/** Hand back a session the socket drives, for a host session of a window the change already has.
- * Which session that is (the pane the page named, or the active window's active pane) is the
+/** Hand back a session the socket drives, for a host session that already exists. Which session that is (the pane the page named, or the active window's active pane) is the
  * application's question; it resolves it, refusing a pane that is gone, before calling this. Async
  * so the host can be reached before the upgrade. */
 export const openSession = async (
-  changeId: string,
   sessionId: string,
   size: { readonly cols: number; readonly rows: number },
   keptOpen: KeptOpen,
@@ -492,8 +488,8 @@ export const openSession = async (
   const incarnation = entry?.incarnation ?? 0;
   // Idempotent: the screen already exists for a window `windows.ts` opened (and is attached); it
   // is created here only for a window this route started itself.
-  await ensureScreen(changeId, sessionId, incarnation, size, keptOpen);
-  const hub = hubFor(changeId, sessionId, incarnation, size, keptOpen);
+  await ensureScreen(sessionId, incarnation, size, keptOpen);
+  const hub = hubFor(sessionId, incarnation, size, keptOpen);
   let subscriber: Subscriber | undefined;
   return {
     sessionId,

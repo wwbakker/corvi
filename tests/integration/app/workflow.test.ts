@@ -70,7 +70,14 @@ test("a change without a workflow says so, and the library offers the shipped fi
   expect((await client.workflow.read(changeId)).workflow).toBeNull();
   const shown = await cli("workflow", "show");
   expect(shown.code).toBe(0);
-  expect(shown.out).toBe("This change has no workflow.");
+  // An agent can be told to follow a workflow before the user has attached one: the answer
+  // says what to do then, rather than only that there is none.
+  expect(shown.out).toStartWith("This change has no workflow.");
+  expect(shown.out).toContain("read it again in a moment");
+  // The action that tells an agent to follow the workflow is refused until there is one.
+  const follow = await cli("action", "run", "builtin:workflow");
+  expect(follow.code).not.toBe(0);
+  expect(follow.err).toContain("needs a workflow: attach one on the change's Workflow tab first");
   const library = await cli("workflow", "library");
   expect(library.out).toContain("global:feature\tFeature");
   expect(library.out).toContain("global:human-review\tHuman review (user)");
@@ -90,6 +97,11 @@ test("an agent follows the attached workflow through the CLI; the user finishes 
   expect(copied).toContain("  - id: review\n    step: agent-review\n    label: Agent review\n");
   expect(copied).toContain("fresh eyes");
   expect((await cli("workflow", "attach", "feature")).err).toContain("already has a workflow");
+  // With a workflow attached the action gets past that refusal to delivery, which this change
+  // refuses on its own: it has no window to paste the prompt into.
+  const followed = await cli("action", "run", "builtin:workflow");
+  expect(followed.err).not.toContain("needs a workflow");
+  expect(followed.err).toContain("no window to run this in");
   // The CLI attaches as the agent; attaching again is a conflict, not a bad request.
   expect((await client.workflow.read(changeId)).workflow?.history[0]?.by).toBe("agent");
   const again = await client.workflow.attach(changeId, "feature", "user").catch((error: unknown) => error);

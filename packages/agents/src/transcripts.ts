@@ -17,6 +17,9 @@ import type {
   TranscriptSummaryDto,
 } from "@corvi/contracts/transcripts";
 
+/** Whether a path is a directory or inside it; the server checks a resumed session's directory with it. */
+export { isWithin } from "./paths.ts";
+
 export class TranscriptError extends Schema.TaggedError<TranscriptError>()("TranscriptError", {
   message: Schema.String,
   cause: Schema.optional(Schema.Unknown),
@@ -78,12 +81,6 @@ export const piSessionDirectoryName = (cwd: string): string =>
 /** The prefix every session directory of `dir` and of anything below it starts with. A prefix
  * alone also matches `dir-more`; the session's own header decides. */
 export const piSessionDirectoryPrefix = (dir: string): string => piSessionDirectoryName(dir).slice(0, -2);
-
-/** Whether `path` is `dir` or inside it, by path components. */
-export const isWithin = (dir: string, path: string): boolean => {
-  const base = trimTrailingSeparators(dir);
-  return path === base || path.startsWith(`${base}/`) || path.startsWith(`${base}\\`);
-};
 
 /** `path` relative to `dir`, `/`-separated; empty for `dir` itself. */
 export const relativeWithin = (dir: string, path: string): string =>

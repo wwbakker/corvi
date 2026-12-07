@@ -221,6 +221,9 @@ export type SetReposResult =
       readonly change: Change;
       readonly provision: readonly ProvisionResult[];
       readonly refresh: readonly RefreshOutcome[];
+      /** What removing the departing checkouts said along the way: a global agent extension
+       * repointed away from one, or left to dangle. One sentence each. */
+      readonly notes: readonly string[];
     }
   | { readonly _tag: "NeedsForce"; readonly needsForce: string[]; readonly reasons: ForceReason[] };
 
@@ -326,9 +329,12 @@ export const setRepos = (
         // skip the other removals and every setup. The page names what was left behind, and
         // nothing will retry the removal by itself.
         const leftBehind: ProvisionResult[] = [];
+        const notes: string[] = [];
         for (const spec of teardown) {
           const removal = yield* removeWorktree(change, spec.path).pipe(Effect.result);
-          if (removal._tag === "Failure")
+          if (removal._tag === "Success") notes.push(...removal.success);
+          else {
+            if (removal.failure._tag === "CheckoutRemovalFailed") notes.push(...removal.failure.notes);
             leftBehind.push({
               integration: "git",
               ok: false,
@@ -336,6 +342,7 @@ export const setRepos = (
                 `${basename(spec.path)} was left behind: ${removal.failure.message} — remove the ` +
                 `checkout yourself, or add the repository back and remove it again`,
             });
+          }
         }
         const run = yield* runCheckouts(
           updated,
@@ -346,6 +353,7 @@ export const setRepos = (
           change: updated,
           provision: [...leftBehind, ...run.provision],
           refresh: run.refresh,
+          notes,
         } satisfies SetReposResult;
       }),
     );
@@ -416,7 +424,21 @@ export const gitRun = (
 
     // --force because build artifacts are untracked files and this button was clicked
     // deliberately. Removal is checkout work like provisioning: one run per change.
-    if (action === "remove")
-      return yield* withCheckoutLock(ChangeId.make(change.id), removeWorktree(change, repo));
+    // No row offers it any more (the repository editor removes through `setRepos`), and a card
+    // action has no result to carry the notes on: they go to the log.
+    if (action === "remove") {
+      const logged = (notes: readonly string[]): Effect.Effect<void> =>
+        Effect.sync(() => notes.forEach((note) => console.warn(note)));
+      const notes = yield* withCheckoutLock(ChangeId.make(change.id), removeWorktree(change, repo)).pipe(
+        Effect.catchTag("CheckoutRemovalFailed", (failure) =>
+          Effect.andThen(
+            logged(failure.notes),
+            Effect.fail(new BadRequestError({ message: failure.message })),
+          ),
+        ),
+      );
+      yield* logged(notes);
+      return;
+    }
     return yield* new BadRequestError({ message: `unknown git action: ${action}` });
   });

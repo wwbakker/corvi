@@ -10,7 +10,8 @@
  * workspace's sources or tests must be declared under the rule's `runtime` (target → how), and
  * every declared runtime edge must still have a reference in its sources, so the graph
  * `bun run graph` draws cannot drift. Runtime edges may form cycles (two processes that start each
- * other); only the import graph must be acyclic.
+ * other); only the import graph must be acyclic. A test's fixture that mimics a checkout under a
+ * temp directory (`join(tmp, "integrations", "x")`) reaches nothing and is not read.
  *
  * `--affected` does not follow runtime edges. A test may still name a path its own sources produce
  * (`apps/cli-and-mcp/bin` on a PATH the server builds); a test that *runs* what lies there exercises
@@ -198,18 +199,118 @@ const isImportMetaPath = (node: ts.Node): boolean =>
 
 const PATH_CALLS: ReadonlySet<string> = new Set(["join", "resolve"]);
 
+const isProcessCwd = (node: ts.Node): boolean =>
+  ts.isCallExpression(node) &&
+  ts.isPropertyAccessExpression(node.expression) &&
+  ts.isIdentifier(node.expression.expression) &&
+  node.expression.expression.text === "process" &&
+  node.expression.name.text === "cwd";
+
+const bindsName = (binding: ts.BindingName, name: string): boolean =>
+  ts.isIdentifier(binding)
+    ? binding.text === name
+    : binding.elements.some((element) => !ts.isOmittedExpression(element) && bindsName(element.name, name));
+
+const declaresIn = (list: ts.VariableDeclarationList, name: string): ts.VariableDeclaration | undefined =>
+  list.declarations.find((declaration) => bindsName(declaration.name, name));
+
+/** The declaration a name refers to where it is used: the nearest enclosing scope that binds it (a
+ * parameter, a variable, a function, a catch or loop variable), or nothing for an import or a
+ * global. */
+const declarationOf = (name: ts.Identifier): ts.Node | undefined => {
+  for (let scope: ts.Node | undefined = name.parent; scope !== undefined; scope = scope.parent) {
+    if (ts.isFunctionLike(scope)) {
+      const parameter = scope.parameters.find((candidate) => bindsName(candidate.name, name.text));
+      if (parameter !== undefined) return parameter;
+    } else if (
+      ts.isBlock(scope) ||
+      ts.isSourceFile(scope) ||
+      ts.isModuleBlock(scope) ||
+      ts.isCaseBlock(scope)
+    ) {
+      // A switch's clauses share one scope.
+      const statements = ts.isCaseBlock(scope)
+        ? scope.clauses.flatMap((clause) => [...clause.statements])
+        : scope.statements;
+      for (const statement of statements) {
+        if (ts.isVariableStatement(statement)) {
+          const declaration = declaresIn(statement.declarationList, name.text);
+          if (declaration !== undefined) return declaration;
+        } else if (
+          (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) &&
+          statement.name?.text === name.text
+        )
+          return statement;
+      }
+    } else if (
+      (ts.isForStatement(scope) || ts.isForOfStatement(scope) || ts.isForInStatement(scope)) &&
+      scope.initializer !== undefined &&
+      ts.isVariableDeclarationList(scope.initializer)
+    ) {
+      const declaration = declaresIn(scope.initializer, name.text);
+      if (declaration !== undefined) return declaration;
+    } else if (ts.isCatchClause(scope) && scope.variableDeclaration !== undefined) {
+      if (bindsName(scope.variableDeclaration.name, name.text)) return scope.variableDeclaration;
+    }
+  }
+  return undefined;
+};
+
+/** Whether a path's base is the repository root as far as its file shows: it is built from
+ * `import.meta.dir|dirname|url` or `process.cwd()`, directly or through the `const`s the names in
+ * it refer to. A parameter, a `let`, a temp directory or an import is not. */
+const repoRooted = (): ((node: ts.Node) => boolean) => {
+  // Each declaration is decided once; one met again while it is being decided (a cycle) is not
+  // rooted.
+  const decided = new Map<ts.Node, boolean>();
+  const rooted = (node: ts.Node): boolean => {
+    if (isImportMetaPath(node) || isProcessCwd(node)) return true;
+    // A function is not a path: what its body builds is not its value.
+    if (ts.isFunctionLike(node)) return false;
+    if (ts.isIdentifier(node)) {
+      // A property name (`x.root`) is not a binding.
+      if (ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) return false;
+      const declaration = declarationOf(node);
+      if (
+        declaration === undefined ||
+        !ts.isVariableDeclaration(declaration) ||
+        !ts.isIdentifier(declaration.name) ||
+        declaration.initializer === undefined ||
+        !ts.isVariableDeclarationList(declaration.parent) ||
+        (declaration.parent.flags & ts.NodeFlags.Const) === 0
+      )
+        return false;
+      const known = decided.get(declaration);
+      if (known !== undefined) return known;
+      decided.set(declaration, false);
+      const result = rooted(declaration.initializer);
+      decided.set(declaration, result);
+      return result;
+    }
+    return ts.forEachChild(node, (child) => (rooted(child) ? true : undefined)) === true;
+  };
+  return rooted;
+};
+
 /** The paths a file names that lie in another workspace. Three shapes, the ones the repository
  * uses: a string naming `apps|packages|integrations/<name>` (alone or inside a command line); a
  * `join`/`resolve` call whose consecutive string arguments spell such a path
  * (`join(root, "apps", "cli-and-mcp", "bin")`); and a path relative to the module itself
  * (`new URL("../../x", import.meta.url)`, `join(import.meta.dir, "../x")`) that resolves into
- * another workspace. Comments are not code and are not read. */
+ * another workspace. Comments are not code and are not read.
+ *
+ * In a test, a `join`/`resolve` call builds a fixture, not a reach, when the argument before its
+ * strings is not the repository root as far as the file shows (`join(tmp, "integrations", "x")`
+ * under a temp directory): those strings are not read. In a source, a root the code is handed
+ * (`join(checkout, "apps", "server")`) is how the application reaches a checkout, and counts. */
 const collectPathReferences = (
   file: string,
   root: string,
   packages: readonly WorkspacePackage[],
+  test: boolean,
 ): readonly { readonly dir: string; readonly line: number; readonly path: string }[] => {
   const sourceFile = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+  const isRepoRooted = repoRooted();
   const found: { dir: string; line: number; path: string }[] = [];
   const lineOf = (node: ts.Node): number =>
     sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
@@ -262,16 +363,25 @@ const collectPathReferences = (
           ? node.expression.name.text
           : "";
       if (PATH_CALLS.has(callee)) {
-        // Consecutive string arguments are one path; a non-literal breaks the run.
+        // Consecutive string arguments are one path; a non-literal breaks the run and is the base
+        // of the next one. In a test, strings after a base that is not the repository root build a
+        // fixture: neither the run nor its strings one by one are read.
         let run: string[] = [];
+        let fixture = false;
         const flush = (): void => {
-          if (run.length > 1) named(node, run.join("/"));
+          if (run.length > 1 && !fixture) named(node, run.join("/"));
           run = [];
         };
+        const skipped = new Set<ts.Node>();
         for (const argument of node.arguments) {
           const literal = ts.isStringLiteral(argument) ? argument.text : undefined;
-          if (literal === undefined) flush();
-          else run.push(literal);
+          if (literal === undefined) {
+            flush();
+            fixture = test && !isRepoRooted(argument);
+          } else {
+            run.push(literal);
+            if (fixture) skipped.add(argument);
+          }
         }
         flush();
         const [first, ...rest] = node.arguments;
@@ -283,6 +393,10 @@ const collectPathReferences = (
           segments.every((segment) => segment !== undefined)
         )
           relativeToModule(node, segments as string[]);
+        if (skipped.size > 0) {
+          ts.forEachChild(node, (child) => (skipped.has(child) ? undefined : visit(child)));
+          return;
+        }
       }
     }
     ts.forEachChild(node, visit);
@@ -381,7 +495,7 @@ export const checkArchitecture = (root: string): readonly string[] => {
     }
     const used = new Set<string>();
     for (const file of pkg.sources) {
-      for (const reference of collectPathReferences(file, root, packages)) {
+      for (const reference of collectPathReferences(file, root, packages, false)) {
         const target = byDir.get(reference.dir);
         if (target === undefined || target === pkg) continue;
         used.add(target.name);
@@ -392,7 +506,7 @@ export const checkArchitecture = (root: string): readonly string[] => {
       }
     }
     for (const file of pkg.tests) {
-      for (const reference of collectPathReferences(file, root, packages)) {
+      for (const reference of collectPathReferences(file, root, packages, true)) {
         const target = byDir.get(reference.dir);
         if (target === undefined || target === pkg) continue;
         if (rule.integration !== true) {

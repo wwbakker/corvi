@@ -7,7 +7,6 @@ import { AbsolutePath } from "@corvi/contracts/paths";
 import {
   AgentTranscripts,
   claudeProjectDirectoryName,
-  isWithin,
   parseClaudeSession,
   parseOpencodeExport,
   parseOpencodeSessionList,
@@ -179,9 +178,6 @@ test("a Claude Code session reads as a conversation, without its bookkeeping, me
 
 test("pi's session directory is the path with its separators turned into dashes", () => {
   expect(piSessionDirectoryName("/home/me/corvi/changes/fix-it")).toBe("--home-me-corvi-changes-fix-it--");
-  expect(isWithin("/a/b", "/a/b")).toBe(true);
-  expect(isWithin("/a/b", "/a/b/c")).toBe(true);
-  expect(isWithin("/a/b", "/a/bc")).toBe(false);
 });
 test("a pi session reads as a conversation: what was said, thought, called and answered", () => {
   const transcript = parsePiSession(piSession("/changes/x", "s-1", "Please refine the plan"), {

@@ -6,6 +6,7 @@ import { testTempDir } from "../helpers.ts";
 import {
   affectedBaseOf,
   bunVersionProblem,
+  ELECTRON_RUNTIME_TEST,
   classify,
   discoverGroups,
   discoverTestFiles,
@@ -15,13 +16,21 @@ import {
   importsBrowserAtRuntime,
   isMode,
   isTerminalGroup,
+  recordTimingsOf,
+  pinnedToolchain,
   repeatOf,
+  runFiles,
   runPlan,
   selectAffected,
+  setupProblems,
   shardFiles,
   shardOf,
+  toolchainDrift,
   shardProblem,
+  testArgs,
+  timingsArgs,
   withoutAffected,
+  withoutRecordTimings,
   withoutRepeat,
   withoutShard,
 } from "../../../scripts/test-run.ts";
@@ -207,6 +216,90 @@ test("a Bun older than engines.bun is refused, naming the fix", () => {
   );
   // No requirement declared: any Bun runs.
   expect(bunVersionProblem("1.3.14", undefined)).toBeUndefined();
+});
+
+test("a checkout that is not set up is refused with what is missing, a browser the run needs included", () => {
+  const ready = { nodeModules: true, chromium: true, browserFiles: 0 } as const;
+  expect(setupProblems(ready)).toEqual([]);
+  // Without node_modules nothing else can be read, and that one line is the whole story.
+  expect(setupProblems({ ...ready, nodeModules: false, chromium: false, browserFiles: 3 })).toEqual([
+    "no node_modules: the dependencies are not installed",
+  ]);
+  expect(setupProblems({ ...ready, electron: { _tag: "NoPackage" } })).toEqual([
+    "the electron package is not installed",
+  ]);
+  expect(setupProblems({ ...ready, electron: { _tag: "Package", packageVersion: "45.6.1" } })).toEqual([
+    `the Electron binary is not downloaded (${ELECTRON_RUNTIME_TEST} needs it)`,
+  ]);
+  expect(
+    setupProblems({
+      ...ready,
+      electron: { _tag: "Package", binaryVersion: "45.6.0", packageVersion: "45.6.1" },
+    }),
+  ).toEqual(["the Electron binary is 45.6.0 but the electron package is 45.6.1"]);
+  expect(
+    setupProblems({
+      ...ready,
+      electron: { _tag: "Package", binaryVersion: "45.6.1", packageVersion: "45.6.1" },
+    }),
+  ).toEqual([]);
+  // The browser files would only skip without Chromium, and a run of skips reads like a pass: a
+  // refusal, but only when the run selects some.
+  expect(setupProblems({ ...ready, chromium: false, browserFiles: 2 })).toEqual([
+    "Playwright's Chromium is not installed (2 selected browser test files need it)",
+  ]);
+  expect(setupProblems({ ...ready, chromium: false })).toEqual([]);
+  // Every missing piece is listed, so one look says what `bun run setup` will fix.
+  expect(
+    setupProblems({ ...ready, electron: { _tag: "NoPackage" }, chromium: false, browserFiles: 1 }),
+  ).toEqual([
+    "the electron package is not installed",
+    "Playwright's Chromium is not installed (1 selected browser test file needs it)",
+  ]);
+});
+
+test("the setup check sees what a run hands bun test: the mode's list, or a filter's discovery", () => {
+  const groups = {
+    unit: ["apps/a/test/a.test.ts", ELECTRON_RUNTIME_TEST],
+    e2eTerminal: ["tests/integration/e2e/terminal/t.test.ts"],
+    e2eRest: ["tests/integration/e2e/r.test.ts"],
+    e2e: ["tests/integration/e2e/terminal/t.test.ts", "tests/integration/e2e/r.test.ts"],
+  };
+  expect(runFiles("unit", groups, [])).toEqual(groups.unit);
+  expect(runFiles("e2e", groups, [])).toEqual(groups.e2e);
+  // A filter drops the mode's list, so it selects from every discovered file, not the mode's.
+  expect(runFiles("e2e", groups, ["node-runtime"])).toEqual([ELECTRON_RUNTIME_TEST]);
+  expect(runFiles("unit", groups, ["e2e/r"])).toEqual(["tests/integration/e2e/r.test.ts"]);
+});
+
+test("the Electron runtime test the setup check names is a real test file", () => {
+  expect(discoverTestFiles()).toContain(ELECTRON_RUNTIME_TEST);
+});
+
+test(".tool-versions pins are read in asdf's and mise's spelling", () => {
+  expect(pinnedToolchain("bun 1.4.5\nnodejs 26.14.0\n")).toEqual({ bun: "1.4.5", node: "26.14.0" });
+  expect(pinnedToolchain("node v26.14.0\n# comment\nbun\t1.4.5\n")).toEqual({
+    bun: "1.4.5",
+    node: "26.14.0",
+  });
+  // One strict format: setup-node cannot read a `nodejs` line with trailing whitespace.
+  expect(pinnedToolchain("bun 1.4.5 \nnodejs 26.14.0  \n")).toEqual({ bun: undefined, node: undefined });
+  expect(pinnedToolchain("python 3.13.1\n")).toEqual({ bun: undefined, node: undefined });
+});
+
+test("a toolchain other than the pinned one is named, and an unread version is not drift", () => {
+  const pinned = { bun: "1.4.5", node: "26.14.0" };
+  expect(toolchainDrift(pinned, { bun: "1.4.5", node: "26.14.0" })).toBeUndefined();
+  expect(toolchainDrift(pinned, { bun: "1.4.5", node: "26.13.1" })).toBe(
+    "running node 26.13.1 (pinned 26.14.0): .tool-versions is the pair CI runs; mise or asdf switch to it",
+  );
+  expect(toolchainDrift(pinned, { bun: "1.5.0", node: "26.13.1" })).toBe(
+    "running bun 1.5.0 (pinned 1.4.5), node 26.13.1 (pinned 26.14.0): .tool-versions is the pair CI runs; mise or asdf switch to it",
+  );
+  expect(toolchainDrift(pinned, { bun: "1.4.5", node: undefined })).toBeUndefined();
+  expect(
+    toolchainDrift({ bun: undefined, node: undefined }, { bun: "1.5.0", node: "24.0.0" }),
+  ).toBeUndefined();
 });
 
 test("--repeat is the runner's flag, not Bun's, and a malformed count is refused", () => {
@@ -438,9 +531,15 @@ test("the guide's generated graph is replaced between its markers", () => {
 /** The runner as a command, in `cwd`, with a run token of its own: an inner run's cleanup must
  * never reach the outer run's resources. */
 const RUNNER = join(import.meta.dir, "..", "..", "..", "scripts", "test-run.ts");
-const runner = (cwd: string, args: readonly string[]): { code: number; stdout: string; stderr: string } => {
-  const env = { ...process.env };
+const runner = (
+  cwd: string,
+  args: readonly string[],
+  extraEnv: Readonly<Record<string, string>> = {},
+): { code: number; stdout: string; stderr: string } => {
+  const env: Record<string, string | undefined> = { ...process.env };
   delete env.CORVI_TEST_RUN;
+  delete env.CORVI_TEST_TIMINGS;
+  Object.assign(env, extraEnv);
   const result = Bun.spawnSync(["bun", RUNNER, ...args], { cwd, env, stdout: "pipe", stderr: "pipe" });
   return { code: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
 };
@@ -578,6 +677,18 @@ test("--shard is the runner's flag, not Bun's, and a malformed shard is refused"
   expect(withoutShard(["-t", "a name", "--shard=1/2"])).toEqual(["-t", "a name"]);
 });
 
+test("--record-timings is the runner's flag: Bun reads and writes that file alone", () => {
+  expect(recordTimingsOf([])).toEqual({ path: undefined });
+  expect(recordTimingsOf(["--record-timings=/tmp/t.json"])).toEqual({ path: "/tmp/t.json" });
+  expect(recordTimingsOf(["--record-timings"])).toBeUndefined();
+  expect(recordTimingsOf(["--record-timings="])).toBeUndefined();
+  expect(withoutRecordTimings(["-t", "a name", "--record-timings=/tmp/t.json"])).toEqual(["-t", "a name"]);
+  // Without it the committed file is only read; with it, the committed file is not read at all,
+  // so the recording holds what was measured and not a copy of everything else.
+  expect(timingsArgs(undefined)).toEqual(["--timings=scripts/timings.json"]);
+  expect(timingsArgs("/tmp/t.json")).toEqual(["--timings=/tmp/t.json", "--update-timings"]);
+});
+
 test("shards split the files by recorded time, each file in exactly one", () => {
   const files = ["a", "b", "c", "d", "e", "f"];
   const durations = { a: 100, b: 60, c: 50, d: 10, e: 5 };
@@ -642,8 +753,85 @@ test("the runner lists a shard, and refuses a shard it cannot honour before buil
   }
 });
 
+test("the runner's shards balance by the file CORVI_TEST_TIMINGS names, if it names one", async () => {
+  const dir = await testTempDir("shard-timings");
+  try {
+    const rest = discoverGroups().e2eRest;
+    const heavy = rest[0] ?? "";
+    // One file outweighing all the others together: it is a shard on its own, and the rest is the
+    // other. (The others need a time too: an unknown file counts as the median.)
+    const timings = join(dir, "timings.json");
+    const files = Object.fromEntries(rest.map((file) => [file, file === heavy ? 1e9 : 1]));
+    writeFileSync(timings, JSON.stringify({ version: 1, files }));
+    const shard = (index: number, env: Record<string, string>): string[] =>
+      lines(runner(process.cwd(), ["--list", "e2e-rest", `--shard=${index}/2`], env).stdout);
+    expect(shard(1, { CORVI_TEST_TIMINGS: timings })).toEqual([heavy]);
+    expect(shard(2, { CORVI_TEST_TIMINGS: timings })).toHaveLength(rest.length - 1);
+    // A missing or unreadable file is no times at all: the shards still cover the group.
+    for (const bad of [join(dir, "missing.json"), join(dir, "garbage.json")]) {
+      writeFileSync(join(dir, "garbage.json"), "not json");
+      const both = [...shard(1, { CORVI_TEST_TIMINGS: bad }), ...shard(2, { CORVI_TEST_TIMINGS: bad })];
+      expect(both.sort()).toEqual([...rest].sort());
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the runner refuses a browser file without Chromium before the web build, naming the setup", async () => {
+  // Playwright looks for its browsers where PLAYWRIGHT_BROWSERS_PATH says: an empty directory is a
+  // machine that never ran `bunx playwright install chromium`.
+  const browsers = await testTempDir("no-browsers");
+  try {
+    const refused = runner(process.cwd(), ["all", "packages/ui-corvi/test/repoBrowser.page.test.ts"], {
+      PLAYWRIGHT_BROWSERS_PATH: browsers,
+    });
+    expect(refused.code).toBe(5);
+    expect(refused.stderr).toContain("this checkout is not set up");
+    expect(refused.stderr).toContain(
+      "Playwright's Chromium is not installed (1 selected browser test file needs it)",
+    );
+    expect(refused.stderr).toContain("bun run setup");
+    // Refused before anything ran: no web build, no test.
+    expect(refused.stdout + refused.stderr).not.toContain("web: built");
+    expect(refused.stdout + refused.stderr).not.toContain(" pass");
+  } finally {
+    rmSync(browsers, { recursive: true, force: true });
+  }
+});
+
+test("the runner refuses a malformed --record-timings, and --list takes none", () => {
+  for (const args of [
+    ["unit", "--record-timings"],
+    ["unit", "--record-timings="],
+    ["--list", "unit", "--record-timings=/tmp/t.json"],
+  ]) {
+    const refused = runner(process.cwd(), args);
+    expect({ args, code: refused.code }).toEqual({ args, code: 2 });
+  }
+});
+
 test("the e2e-rest group's shards cover it exactly", () => {
   const rest = discoverGroups().e2eRest;
   const shards = [1, 2].map((index) => shardFiles(rest, { index, count: 2 }, {}));
   expect(shards.flat().sort()).toEqual([...rest].sort());
+});
+
+test("the default test timeout is scaled like a wait deadline: by CORVI_TEST_WAIT_SCALE and the load", () => {
+  const previous = process.env.CORVI_TEST_WAIT_SCALE;
+  const timeoutOf = (parallel: boolean): number => {
+    const args = testArgs(["a.test.ts"], [], parallel, []);
+    return Number(args[args.indexOf("--timeout") + 1]);
+  };
+  try {
+    process.env.CORVI_TEST_WAIT_SCALE = "3";
+    // The load factor is between 1 and 4.
+    expect(timeoutOf(true)).toBeGreaterThanOrEqual(90_000);
+    expect(timeoutOf(true)).toBeLessThanOrEqual(360_000);
+    expect(timeoutOf(false)).toBeGreaterThanOrEqual(135_000);
+    expect(timeoutOf(false)).toBeLessThanOrEqual(540_000);
+  } finally {
+    if (previous === undefined) delete process.env.CORVI_TEST_WAIT_SCALE;
+    else process.env.CORVI_TEST_WAIT_SCALE = previous;
+  }
 });

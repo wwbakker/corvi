@@ -118,9 +118,13 @@ export const subagentsRoutes = guard({
 
   // The await lives before the `:subagent` routes by score (two literal segments more), so a
   // literal `await` is never read as a subagent id.
+  // A parked long poll: a client that hangs up interrupts it (`req.signal`), freeing its waiter
+  // subscriptions and re-check loop at once rather than at the horizon.
   "/api/changes/:id/subagents/await": {
     GET: (req) =>
-      withChange(req.params.id, (change) => Effect.map(awaitReady(change, awaitInputOf(req.url)), json)),
+      withChange(req.params.id, (change) => Effect.map(awaitReady(change, awaitInputOf(req.url)), json), {
+        signal: req.signal,
+      }),
   },
 
   "/api/changes/:id/subagents/:subagent": {
@@ -174,16 +178,20 @@ export const subagentsRoutes = guard({
       ),
   },
 
+  // Parked like `await`, and interrupted the same way when its client hangs up.
   "/api/changes/:id/subagents/:subagent/next": {
     GET: (req) =>
-      withChange(req.params.id, (change) =>
-        Effect.gen(function* () {
-          const afterRaw = new URL(req.url).searchParams.get("after");
-          const after = afterRaw === null ? undefined : Number(afterRaw);
-          return json(
-            yield* nextForSubagent(change, req.params.subagent, Number.isFinite(after) ? after : undefined),
-          );
-        }),
+      withChange(
+        req.params.id,
+        (change) =>
+          Effect.gen(function* () {
+            const afterRaw = new URL(req.url).searchParams.get("after");
+            const after = afterRaw === null ? undefined : Number(afterRaw);
+            return json(
+              yield* nextForSubagent(change, req.params.subagent, Number.isFinite(after) ? after : undefined),
+            );
+          }),
+        { signal: req.signal },
       ),
   },
 

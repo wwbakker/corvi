@@ -38,7 +38,13 @@ const questionsApi = (): { readonly handle: FakeHandler; readonly sent: unknown[
     if (route === "GET /api/questions") {
       return {
         changes: [
-          { id: "PROJ-1", title: "Ask through Corvi", mode: "corvi", questions },
+          {
+            id: "PROJ-1",
+            title: "Ask through Corvi",
+            mode: "corvi",
+            questions,
+            staleWindows: [{ id: "w-1", label: "Claude Code" }],
+          },
           { id: "PROJ-2", title: "Asks in its terminal", mode: "harness", questions: [] },
         ],
         open: questions.filter((one) => one["state"] === "open").length,
@@ -73,6 +79,12 @@ test.skipIf(!usable)(
     await entry.locator(".count.alarm", { hasText: "2" }).waitFor({ timeout: budget(5_000) });
     // The only change with something to answer starts open; it says how many wait.
     await change.getByText("2 open · 2 total").waitFor({ timeout: budget(5_000) });
+    // An agent window opened before the setting is named, to restart.
+    await change
+      .getByText(
+        "The agent window “Claude Code” was opened before this setting: restart it to ask through Corvi.",
+      )
+      .waitFor({ timeout: budget(5_000) });
 
     const storage = change.getByRole("group", { name: /Where are they stored\?/ });
     expect(await storage.getByRole("radio", { name: /A file per change/ }).isChecked()).toBe(true);
@@ -82,7 +94,7 @@ test.skipIf(!usable)(
     expect(await format.getByRole("radio", { name: "Your own answer" }).isChecked()).toBe(true);
 
     await change.getByRole("button", { name: "Send answers" }).click();
-    expect(await until(async () => api.sent.length, 1, budget(5_000), 50)).toBe(1);
+    await until(async () => api.sent.length, 1, budget(5_000), 50);
     // One request for the change: the untouched question confirms its recommendation.
     expect(api.sent[0]).toEqual({
       answers: [
@@ -110,7 +122,7 @@ test.skipIf(!usable)(
     await quiet.getByText("its workflow does not say").waitFor({ timeout: budget(5_000) });
     expect(await change.locator(".question").count()).toBe(0);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -134,7 +146,7 @@ test.skipIf(!usable)(
     expect(await storage.getByRole("radio", { name: /A database/ }).isChecked()).toBe(true);
     expect(api.sent.length).toBe(0);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -164,7 +176,7 @@ test.skipIf(!usable)(
     await own.waitFor({ timeout: budget(5_000) });
     expect(await own.inputValue()).toBe("In the plan, under Approach");
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -210,7 +222,7 @@ test.skipIf(!usable)(
     await other.getByText("This change has no terminal open.").waitFor({ timeout: budget(5_000) });
     expect(await demo.locator(".plan-page").count()).toBe(0);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -234,5 +246,5 @@ test.skipIf(!usable)(
     await card.getByRole("group", { name: /Where are they stored\?/ }).waitFor({ timeout: budget(5_000) });
     expect(await card.getByRole("radio", { name: /A file per change/ }).isChecked()).toBe(true);
   },
-  budget(60_000),
+  60_000,
 );

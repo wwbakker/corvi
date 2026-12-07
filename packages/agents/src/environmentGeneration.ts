@@ -15,14 +15,8 @@ import {
   planPackages,
   planMcp,
 } from "./pi/sections.ts";
-import {
-  joinPath,
-  normalizePath,
-  isPathEntry,
-  resolvePathEntry,
-  effectiveMode,
-  dedupeWarnings,
-} from "./pi/paths.ts";
+import { normalizePath } from "./paths.ts";
+import { joinPath, isPathEntry, resolvePathEntry, effectiveMode, dedupeWarnings } from "./pi/paths.ts";
 
 export { environmentStateDir, generatedEnvironmentDir } from "./pi/paths.ts";
 export { packageNameOf } from "./pi/sections.ts";

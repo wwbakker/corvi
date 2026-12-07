@@ -8,6 +8,7 @@
 import { Schema } from "effect";
 
 import { ChangeId } from "@corvi/contracts/changes";
+import { paneRoleOf } from "@corvi/contracts/pane-role";
 import {
   effectiveAnswer,
   QuestionAskSchema,
@@ -41,17 +42,25 @@ const sessionFrom = (env: Readonly<Record<string, string | undefined>>): Questio
 
 const decodeAsks = Schema.decodeUnknownSync(Schema.Array(QuestionAskSchema));
 
-/** The questions as given: a list from a tool call, or JSON text from `--from` or stdin. */
-const asksOf = (given: readonly QuestionAskDto[] | string): readonly QuestionAskDto[] => {
-  if (typeof given !== "string") return given;
+/** The questions as given: a list from a tool call, or JSON text from `--from` or stdin. A
+ * problem is the text that says what is wrong with them. */
+const parsedAsks = (
+  given: readonly QuestionAskDto[] | string,
+): { readonly asks: readonly QuestionAskDto[] } | { readonly problem: string } => {
+  if (typeof given !== "string") return { asks: given };
   try {
-    return decodeAsks(JSON.parse(given));
+    return { asks: decodeAsks(JSON.parse(given)) };
   } catch (error) {
-    throw new CliFailure(
-      `the questions are not a JSON list of { question, header, options: [{ label, description, recommended }] }: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`,
-      EXIT.usage,
-    );
+    return {
+      problem: `the questions are not a JSON list of { question, header, options: [{ label, description, recommended }] }: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`,
+    };
   }
+};
+
+const asksOf = (given: readonly QuestionAskDto[] | string): readonly QuestionAskDto[] => {
+  const parsed = parsedAsks(given);
+  if ("problem" in parsed) throw new CliFailure(parsed.problem, EXIT.usage);
+  return parsed.asks;
 };
 
 const answerText = (question: QuestionDto): string => {
@@ -82,11 +91,11 @@ const itemText = (item: InboxItemDto): string =>
     `  the user's answer: ${answerText(item.question)}`,
   ].join("\n");
 
-/** The pane's own change, as its environment names it. */
-const CHANGE_ENV = "CORVI_CHANGE_ID";
-
-const ownChange = (env: Readonly<Record<string, string | undefined>>, changeId: string): boolean =>
-  env[CHANGE_ENV]?.trim() === changeId;
+/** Whether the pane is `changeId`'s own: a change's pane, naming that change. */
+const ownChange = (env: Readonly<Record<string, string | undefined>>, changeId: string): boolean => {
+  const pane = paneRoleOf(env);
+  return pane?.role === "change" && pane.changeId.trim() === changeId;
+};
 
 export const inboxAsk = operation({
   name: "inbox.ask",
@@ -101,6 +110,12 @@ export const inboxAsk = operation({
     }),
   }),
   cli: { text: "questions" },
+  // Before any server is looked for: malformed JSON is the caller's mistake, not a failure to
+  // reach Corvi.
+  check: (params) => {
+    const parsed = parsedAsks(params.questions);
+    return "problem" in parsed ? parsed.problem : undefined;
+  },
   run: async (context, params) => {
     const changeId = inChange(context);
     // The asker is the pane to tell about an answer: only when it asks for its own change.
@@ -207,8 +222,10 @@ export const inboxNoticeFor = async (
   if (op.audience === "integration" || op.name === inboxRead.name) return undefined;
   // The inbox is the pane's own change's, whatever change this call named: the agent reads it
   // with a plain `read`, which acts on its own change.
-  const own = context.env[CHANGE_ENV]?.trim();
-  if (own === undefined || own === "") return undefined;
+  const pane = paneRoleOf(context.env);
+  if (pane?.role !== "change") return undefined;
+  const own = pane.changeId.trim();
+  if (own === "") return undefined;
   try {
     const { unread } = await context.client.questions.unread(ChangeId.make(own));
     return unreadNotice(unread, context.surface.invocation(inboxRead, {}));

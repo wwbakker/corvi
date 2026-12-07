@@ -658,8 +658,9 @@ test("the harness window route translates sentinels and runs the harness's own a
   expect(opened[0]?.harness).toBe("builtin:antigravity");
   expect(opened[0]?.agent).toBe("antigravity");
 
-  // A change whose workflow sends questions through Corvi: the window's environment says so (which
-  // is what offers the inbox tool), and claude starts without its own question tool.
+  // A change whose workflow sends questions through Corvi: claude starts without its own question
+  // tool. (The pane's `CORVI_QUESTIONS`, which offers the inbox tool, is set for every pane of the
+  // change when it opens: `tests/integration/app/inboxPush.test.ts`.)
   const workflowFile = join(changeDir(change), "workflow.yaml");
   await mkdir(changeDir(change), { recursive: true });
   await writeFile(
@@ -688,15 +689,16 @@ test("the harness window route translates sentinels and runs the harness's own a
       runEffect(openHarnessWindow(change, { harnessProfile: profile, directory: "change" }, fake as never)),
     );
     expect(opened[0]?.command).toBe(command);
-    expect(opened[0]?.env?.CORVI_QUESTIONS).toBe("corvi");
   }
   // Without the setting the change is left to its harness.
   await rm(workflowFile);
   opened.length = 0;
-  await runEffect(
-    openHarnessWindow(change, { harnessProfile: "builtin:pi", directory: "change" }, fake as never),
+  await withEnv({ CLAUDE_CONFIG_DIR: join(own, "claude-asking") }, () =>
+    runEffect(
+      openHarnessWindow(change, { harnessProfile: "builtin:claude", directory: "change" }, fake as never),
+    ),
   );
-  expect(opened[0]?.env?.CORVI_QUESTIONS).toBeUndefined();
+  expect(opened[0]?.command).toBe("exec claude");
 
   // claude has no flag that trusts its directory: the changes root is trusted in its
   // configuration (here a directory of this test's own, not made yet) before the window opens.
@@ -724,6 +726,72 @@ test("the harness window route translates sentinels and runs the harness's own a
     expect(opened[0]?.agent).toBe("claude");
     expect(await readFile(join(claudeConfig, ".claude.json"), "utf8")).toBe("{ half");
   });
+
+  // An Omarchy `claude` dispatcher sets CLAUDE_CONFIG_DIR only when it runs claude: its helper is
+  // asked for the account, and trust goes into that account's configuration. A helper that fails
+  // is logged, and the default configuration (`.claude.json` in the claude's HOME) is trusted.
+  const bin = join(own, "omarchy", "agent-accounts", "bin");
+  await mkdir(bin, { recursive: true });
+  await writeFile(join(bin, "claude"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const helper = join(bin, "omarchy-agent-account-home");
+  const account = join(own, "omarchy-account");
+  const home = join(own, "omarchy-home");
+  const omarchy = { HOME: home, CLAUDE_CONFIG_DIR: undefined, PATH: `${bin}:${process.env.PATH ?? ""}` };
+  const changesRoot = await realpath(dirname(changeDir(change)));
+  const launchClaude = (): Promise<void> =>
+    withEnv(omarchy, async () => {
+      opened.length = 0;
+      await runEffect(
+        openHarnessWindow(change, { harnessProfile: "builtin:claude", directory: "change" }, fake as never),
+      );
+      expect(opened[0]?.agent).toBe("claude");
+    });
+  await writeFile(helper, `#!/bin/sh\nprintf '%s\\n' '${account}'\n`, { mode: 0o755 });
+  await launchClaude();
+  const accountConfig = JSON.parse(await readFile(join(account, ".claude.json"), "utf8"));
+  expect(Object.keys(accountConfig.projects)).toEqual([changesRoot]);
+  expect(await lstat(join(home, ".claude.json")).catch(() => "missing")).toBe("missing");
+
+  await writeFile(helper, "#!/bin/sh\nexit 3\n", { mode: 0o755 });
+  await launchClaude();
+  const homeConfig = JSON.parse(await readFile(join(home, ".claude.json"), "utf8"));
+  expect(Object.keys(homeConfig.projects)).toEqual([changesRoot]);
+});
+
+test("a window that must report is refused on agy or opencode without its plugin; pi needs none", async () => {
+  reloadConfigSync();
+  const dirs = { opencode: join(own, "reporter-opencode"), antigravity: join(own, "reporter-agy") };
+  await mkdir(dirs.opencode, { recursive: true });
+  await mkdir(dirs.antigravity, { recursive: true });
+  const opened: string[] = [];
+  const fake = async (_owner: unknown, _directory: string, command: string): Promise<string> => {
+    opened.push(command);
+    return "w-test";
+  };
+  const start = { intent: "background", prompt: "Follow the workflow.", reporterDirs: dirs } as const;
+  for (const [profile, fix] of [
+    ["builtin:antigravity", "extension:install:antigravity"],
+    ["builtin:opencode", "extension:install:opencode"],
+  ] as const) {
+    const refused = runEffect(
+      openHarnessWindow(change, { harnessProfile: profile, directory: "change" }, fake as never, start),
+    );
+    await expect(refused).rejects.toThrow(/never tell Corvi whether it is working/);
+    await expect(refused).rejects.toThrow(new RegExp(fix));
+  }
+  expect(opened).toEqual([]);
+
+  await runEffect(
+    openHarnessWindow(change, { harnessProfile: "builtin:pi", directory: "change" }, fake as never, start),
+  );
+  expect(opened).toEqual(["exec pi -- 'Follow the workflow.'"]);
+
+  // A window the user opens checks nothing: it is theirs to watch.
+  opened.length = 0;
+  await runEffect(
+    openHarnessWindow(change, { harnessProfile: "builtin:antigravity", directory: "change" }, fake as never),
+  );
+  expect(opened).toHaveLength(1);
 });
 
 test("a harness window runs its agent, with opencode's model and claude's model and effort", () => {

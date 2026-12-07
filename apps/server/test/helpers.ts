@@ -9,6 +9,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { testRun, testTempBase, testTempDir } from "@corvi/test-support/temp";
+import { serverEnv } from "@corvi/test-support/server";
 import { Effect, Exit, Layer, Result, Schema, Scope } from "effect";
 import { TestClock, TestConsole } from "effect/testing";
 import type { Workspace } from "../src/workspace/server/index.ts";
@@ -46,7 +47,7 @@ export { testRun, testTempDir };
 /** Condition waits and deadlines: shared with every workspace's tests, so a wait means the same
  * thing wherever a test lives. Waiting is condition-driven throughout — a test never sleeps for a
  * duration it guessed. */
-export { budget, until, waitFor } from "@corvi/test-support/wait";
+export { budget, poll, until, waitFor } from "@corvi/test-support/wait";
 
 const tempDirName = (label: string): string => join(testTempBase(), `corvi-${testRun()}-${label}-`);
 
@@ -238,31 +239,9 @@ export const withRuntime = async <T>(overrides: Partial<Runtime>, body: () => Pr
 export const withRuntimeConfig = <T>(patch: RuntimeConfigPatch, body: () => Promise<T> | T): Promise<T> =>
   withRuntime({ config: { ...runtimeConfig(), ...patch } }, body);
 
-/** Environment for a spawned test server: the OS picks the port (`CORVI_PORT=0`), and every
- * path is the file's own tmp dir, so parallel workers share nothing — not the changes, the
- * config, the built page, or the cache file. `ZDOTDIR` points zsh at startup files that do not
- * exist, so the terminals a test drives have the system's plain prompt, not the prompt and
- * plugins of whoever runs the suite — those move the cursor the terminal tests measure. */
-export const serverEnv = (
-  tmp: string,
-  extra: Record<string, string> = {},
-): Record<string, string | undefined> => ({
-  ...process.env,
-  CORVI_ROOT: join(tmp, "changes"),
-  CORVI_ARCHIVE_ROOT: join(tmp, "changes-archive"),
-  CORVI_CONFIG: join(tmp, "config.json"),
-  XDG_STATE_HOME: join(tmp, "state"),
-  CORVI_WORKSPACES_DATA: join(tmp, "workspaces-data"),
-  PI_CODING_AGENT_DIR: join(tmp, "pi-agent"),
-  OPENCODE_DB: join(tmp, "opencode", "opencode.db"),
-  CLAUDE_CONFIG_DIR: join(tmp, "claude"),
-  OPENCODE_PLUGIN_DIR: join(tmp, "opencode-plugins"),
-  ANTIGRAVITY_PLUGIN_DIR: join(tmp, "agy-plugins"),
-  CORVI_CACHE: join(tmp, "cache.json"),
-  CORVI_PORT: "0",
-  ZDOTDIR: join(tmp, "zdotdir"),
-  ...extra,
-});
+/** The isolated environment a spawned server runs in: shared with `bun run sandbox:server`
+ * (`scripts/sandbox-server.ts`), so a test server and a sandbox are isolated by the same list. */
+export { serverEnv };
 
 /** Read a spawned server's stdout until it says where it is listening (`corvi on <url>`,
  * apps/server/src/server.ts), and hand back the URL without its trailing slash. Readiness is the server's
@@ -624,17 +603,17 @@ export const checkoutsOf = (
   }));
 
 /** Cancelling a change, in the duck the tests read: the Effect API answers in a tagged union
- * (`{ _tag: "Done" }` / `{ _tag: "NeedsForce" }`), and the tests read `{ change, loose }` /
+ * (`{ _tag: "Done" }` / `{ _tag: "NeedsForce" }`), and the tests read `{ change, notes, loose }` /
  * `{ needsForce }`. */
 export const runCancel = async (
   ...args: Parameters<typeof cancelChange>
 ): Promise<
-  | { change: Change; loose: string[] }
+  | { change: Change; notes: readonly string[]; loose: string[] }
   | { needsForce: string[]; reasons: { repository: string; text: string }[] }
 > => {
   const result = await runEffect(cancelChange(...args));
   return result._tag === "Done"
-    ? { change: result.change, loose: result.loose }
+    ? { change: result.change, notes: result.notes, loose: result.loose }
     : { needsForce: result.needsForce, reasons: result.reasons };
 };
 

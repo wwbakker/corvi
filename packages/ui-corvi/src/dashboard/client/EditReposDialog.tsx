@@ -29,7 +29,7 @@ export function EditReposDialog({
   workspace?: string;
   open: boolean;
   onClose: () => void;
-  onSaved: (change: Change, provision?: readonly ProvisionResult[]) => void;
+  onSaved: (change: Change, provision?: readonly ProvisionResult[], notes?: readonly string[]) => void;
 }): JSX.Element {
   const client = useChangeClient();
   const ref = useRef<HTMLDialogElement>(null);
@@ -79,8 +79,9 @@ export function EditReposDialog({
     client.changes
       .setRepositories(ChangeId.make(changeId), { checkouts: draft, force })
       // The edit applies and the dialog closes; what the checkouts then reported goes to the
-      // dashboard's banner, and a failed row offers its own action as the retry.
-      .then((saved) => onSaved(saved.change, saved.provision))
+      // dashboard's banner, and a failed row offers its own action as the retry. What a removal
+      // said (an agent extension repointed away from it) is the page's notice.
+      .then((saved) => onSaved(saved.change, saved.provision, saved.notes))
       .catch((e: unknown) => {
         // Work worth a look before it goes: asked here, then the same edit repeats with force.
         const asked = forceQuestion(e);

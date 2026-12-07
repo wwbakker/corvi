@@ -14,7 +14,7 @@
 import type { SessionStatus, WaitingReason } from "@corvi/terminals/protocol";
 import { envNumber } from "../../capabilities/effect/support.ts";
 import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
-import { ownerOfKey } from "./owner.ts";
+import { ownerKey, ownerOfKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
 
 export type AgentStatus = SessionStatus;
 
@@ -77,6 +77,27 @@ export const idleAtPrompt = async (sessionId: string, incarnation: number): Prom
   return status?.state === "waiting" && status.blocked !== true;
 };
 
+/** One live pane of an owner, with what its window recorded when it opened. */
+export type LivePane = {
+  readonly sessionId: string;
+  readonly window: string;
+  readonly metadata: Readonly<Record<string, string>>;
+};
+
+/** The owner's live panes, as the host lists them; none when the host is not running (it is not
+ * started just to be asked). */
+export const livePanes = async (owner: TerminalOwner): Promise<readonly LivePane[]> => {
+  if (!hostRunning()) return [];
+  const key = ownerKey(owner);
+  return (await (await hostClient()).list())
+    .filter((session) => session.alive && sessionOwnerKey(session) === key)
+    .map((session) => ({
+      sessionId: session.id,
+      window: session.metadata?.window ?? session.id,
+      metadata: session.metadata ?? {},
+    }));
+};
+
 /** The agent a live session was opened for (`claude`, `pi`, …), as its window recorded it. */
 export const agentOfSession = async (sessionId: string): Promise<string | undefined> => {
   if (!hostRunning()) return undefined;
@@ -84,10 +105,11 @@ export const agentOfSession = async (sessionId: string): Promise<string | undefi
   return session?.metadata?.agent;
 };
 
-/** A reporter's `waiting` for a session, with what the session belongs to. */
+/** A reporter's `waiting` for a session, with what the session belongs to. `owner` is absent only
+ * for a session opened without one. */
 export type WaitingReport = {
   readonly sessionId: string;
-  readonly change?: string;
+  readonly owner?: TerminalOwner;
   readonly subagentId?: string;
 };
 
@@ -174,11 +196,10 @@ export const applyStatus = async (input: StatusInput): Promise<void> => {
     at: new Date().toISOString(),
   });
   if (input.status === "waiting") {
-    // A waiting orchestrator belongs to no change, so its report names none.
-    const owner = session.metadata?.change === undefined ? undefined : ownerOfKey(session.metadata.change);
+    const key = sessionOwnerKey(session);
     const report: WaitingReport = {
       sessionId: input.sessionId,
-      ...(owner?.role === "change" ? { change: owner.changeId } : {}),
+      ...(key === undefined ? {} : { owner: ownerOfKey(key) }),
       ...(session.metadata?.subagentId === undefined ? {} : { subagentId: session.metadata.subagentId }),
     };
     for (const listener of waitingListeners) {

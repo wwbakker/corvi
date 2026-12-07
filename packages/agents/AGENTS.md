@@ -26,7 +26,9 @@ the generator writes the files, the server decides when.
   harness has no relay inside) and derived state
 - `./claude-trust`: which directories a claude Corvi starts is trusted for in Claude Code's
   configuration (the changes root, and a repository root under it) and which entries under the
-  changes root are forgotten; `./node`'s `trustClaudeDirectory` reads and writes the file
+  changes root are forgotten; `./node`'s `trustClaudeDirectory` reads and writes the file, and
+  `claudeAccountEnvironment` resolves the `CLAUDE_CONFIG_DIR` of the Omarchy account a claude
+  will run as
 - `./transcripts`: also the live sessions a change's harness windows can resume
   (`AgentTranscripts.sessions`), read from the harnesses' own stores without copying them
 - `./node`: profile readers, the instance store, transcripts and the generator's I/O, and where

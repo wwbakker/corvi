@@ -67,7 +67,8 @@ export const workspaceRoutes = guard({
       ),
   },
 
-  // The repositories the context's changes used, newest change first: the browser's shortcut to
+  // The repositories the context's changes used, most recently active change first (created,
+  // started or finished, whichever is latest): the browser's shortcut to
   // the ones worked on again and again. Derived from the change records, so there is nothing to
   // keep in step; `?workspace=` names the context, as it does for the listing.
   "/api/repos/recent": {

@@ -6,7 +6,6 @@ import type {
   DirectoryListingDto,
   RecentRepositoriesDto,
 } from "@corvi/contracts/api";
-import { budget } from "@corvi/test-support/wait";
 import { usePageHarness } from "./page/harness.ts";
 import { CHANGE } from "./page/server.ts";
 
@@ -37,11 +36,13 @@ const listings: Record<string, DirectoryListingDto> = {
   [`${REPOS}/beta`]: { path: `${REPOS}/beta`, entries: [] },
 };
 
-/** The repositories recent changes used, as the server answers them: one in the listing, one
- * elsewhere — the strip is how that one is reached without walking there. */
+/** The repositories recent changes used, as the server answers them: one in the listing, two
+ * elsewhere — the strip is how those are reached without walking there. Three, so the chord can be
+ * pressed from each place in the browser it is promised from. */
 const recent: RecentRepositoriesDto["entries"] = [
   { path: "/work/gamma", name: "gamma", isRepo: true },
   { path: `${REPOS}/alpha`, name: "alpha", isRepo: true },
+  { path: "/work/delta", name: "delta", isRepo: true },
 ];
 
 /** The change's dashboard with the Local changes card, whose Edit opens the browser. */
@@ -134,7 +135,7 @@ test.skipIf(!usable)(
       expect(await selected(page)).toBe("alpha/");
     }
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -178,8 +179,10 @@ test.skipIf(!usable)(
       expect(lines).toContain("open");
       expect(lines).toContain("up");
       expect(lines).toContain("add");
+      // The recent strip's chord is listed with the listing's own, so there is one keymap to read.
+      expect(lines).toContain("add recent");
       // Nothing in the pane is left looking truncated or unnamed.
-      expect(await keymap.locator("li").count()).toBe(4);
+      expect(await keymap.locator("li").count()).toBe(5);
 
       // Closing and opening again starts the browser over: the start directory, an empty
       // filter, the first row selected — the same place the first opening was.
@@ -191,7 +194,7 @@ test.skipIf(!usable)(
       expect(await selected(page)).toBe("alpha/");
     }
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -208,10 +211,12 @@ test.skipIf(!usable)(
       await rows(page).first().waitFor();
       expect(await focusedName(page)).toBe("Filter directories");
 
-      // Each chip is a repository by name, with its full path on hover.
+      // Each chip is a repository by name and numbered for its chord, with its full path on hover.
       const gamma = strip.getByRole("button", { name: "gamma" });
-      expect(await strip.locator("button.chip").allInnerTexts()).toEqual(["gamma", "alpha"]);
-      expect(await gamma.getAttribute("title")).toBe("/work/gamma");
+      // The number is its own key beside the name, so the text runs them together.
+      expect(await strip.locator("button.chip").allInnerTexts()).toEqual(["1gamma", "2alpha", "3delta"]);
+      expect(await gamma.getAttribute("title")).toBe("/work/gamma · Alt+1");
+      expect(await gamma.getAttribute("aria-keyshortcuts")).toBe("Alt+1");
 
       // A click adds it, outside the directory on screen, and the chip then says it is added.
       await gamma.click();
@@ -228,7 +233,59 @@ test.skipIf(!usable)(
       expect(await strip.getByRole("button", { name: "alpha" }).isDisabled()).toBe(true);
     }
   },
-  budget(120_000),
+  120_000,
+);
+
+test.skipIf(!usable)(
+  "Alt and a chip's number add that recent repository from anywhere in the browser",
+  async () => {
+    {
+      const page = await openDashboard();
+      await page.waitForSelector('button[title="Edit Local changes"]');
+      await page.locator('button[title="Edit Local changes"]').click();
+      const strip = page.locator('dialog[open] .browser [aria-label="Recent repositories"]');
+      await strip.locator("button.chip").first().waitFor();
+      await rows(page).first().waitFor();
+
+      // The keymap lists the chord, numbered as far as the strip goes.
+      expect(await listing(page).locator("button.keys").getAttribute("title")).toContain(
+        "Alt+1–3 add recent",
+      );
+
+      // From the filter, Alt+2 adds the second chip's repository; the keyboard stays where it was.
+      await filter(page).focus();
+      await page.keyboard.press("Alt+Digit2");
+      await page.locator("dialog[open] .selected-pane .selection").first().waitFor();
+      expect(await chosen(page)).toBe(1);
+      expect(await page.locator("dialog[open] .selected-pane .path").innerText()).toBe(`${REPOS}/alpha`);
+      expect(await strip.getByRole("button", { name: "alpha" }).isDisabled()).toBe(true);
+      expect(await focusedName(page)).toBe("Filter directories");
+
+      // Again on an added chip, or on a number with no chip, adds nothing.
+      await page.keyboard.press("Alt+Digit2");
+      await page.keyboard.press("Alt+Digit5");
+      await page.evaluate(
+        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+      );
+      expect(await chosen(page)).toBe(1);
+
+      // An added chip no longer advertises the chord it would ignore.
+      expect(await strip.getByRole("button", { name: "alpha" }).getAttribute("aria-keyshortcuts")).toBeNull();
+
+      // From a chip itself, Alt+1 adds the first one.
+      await strip.getByRole("button", { name: "gamma" }).focus();
+      await page.keyboard.press("Alt+Digit1");
+      await page.waitForFunction(() => document.querySelectorAll("dialog[open] .selection").length === 2);
+      expect(await strip.getByRole("button", { name: "gamma" }).isDisabled()).toBe(true);
+
+      // And from a row of the listing, Alt+3 adds the third.
+      await rows(page).first().focus();
+      await page.keyboard.press("Alt+Digit3");
+      await page.waitForFunction(() => document.querySelectorAll("dialog[open] .selection").length === 3);
+      expect(await strip.getByRole("button", { name: "delta" }).isDisabled()).toBe(true);
+    }
+  },
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -253,7 +310,9 @@ test.skipIf(!usable)(
       expect(await page.locator("dialog[open] .browser .recent").count()).toBe(0);
       expect(await page.locator("dialog[open] .error-banner").count()).toBe(0);
       expect(await focusedName(page)).toBe("Filter directories");
+      // And no chord for chips that are not there.
+      expect(await listing(page).locator("button.keys").getAttribute("title")).not.toContain("add recent");
     }
   },
-  budget(120_000),
+  120_000,
 );

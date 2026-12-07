@@ -239,7 +239,7 @@ test("an initial registration checks, then becomes available on the stream's fir
   expect(entryOf(owner.snapshot())?.generation).toBeTruthy();
 
   script.remotes[0]!.push(": heartbeat\n\n");
-  expect(await until(async () => statusOf(owner.snapshot()), "available", 2000, STEP)).toBe("available");
+  await until(async () => statusOf(owner.snapshot()), "available", 2000, STEP);
   const entry = entryOf(owner.snapshot())!;
   expect(entry.status).toEqual({ _tag: "available" });
   expect(entry.revision).toBeGreaterThan(0);
@@ -289,10 +289,10 @@ test("a silent open stream stalls and is cancelled, then a retry recovers", asyn
   const owner = newOwner({ transport: script.transport, deadlines: STALL });
   await runEffect(owner.reconcile());
   script.remotes[0]!.push(": open\n\n");
-  expect(await until(async () => statusOf(owner.snapshot()), "available", 2000, STEP)).toBe("available");
+  await until(async () => statusOf(owner.snapshot()), "available", 2000, STEP);
 
   // Stop sending: the stall bound aborts this attempt and the owner says why.
-  expect(await until(async () => statusOf(owner.snapshot()), "unavailable", 2000, STEP)).toBe("unavailable");
+  await until(async () => statusOf(owner.snapshot()), "unavailable", 2000, STEP);
   expect(entryOf(owner.snapshot())!.status).toEqual({
     _tag: "unavailable",
     reason: { _tag: "stalled", message: "the remote stopped sending events" },
@@ -302,7 +302,7 @@ test("a silent open stream stalls and is cancelled, then a retry recovers", asyn
   await runEffect(owner.retry("remote-client"));
   await until(async () => script.remotes.length >= 2, true, 2000, STEP);
   script.remotes[1]!.push(": open\n\n");
-  expect(await until(async () => statusOf(owner.snapshot()), "available", 2000, STEP)).toBe("available");
+  await until(async () => statusOf(owner.snapshot()), "available", 2000, STEP);
 });
 
 test("a stream that answers and then sends nothing is bounded with factual copy", async () => {
@@ -556,7 +556,7 @@ test("an observation never disturbs a healthy stream", async () => {
   const owner = newOwner({ transport: script.transport });
   await runEffect(owner.reconcile());
   script.remotes[0]!.push(": open\n\n");
-  expect(await until(async () => statusOf(owner.snapshot()), "available", 2000, STEP)).toBe("available");
+  await until(async () => statusOf(owner.snapshot()), "available", 2000, STEP);
   const before = entryOf(owner.snapshot())!;
 
   owner.observe("remote-client", "authentication");

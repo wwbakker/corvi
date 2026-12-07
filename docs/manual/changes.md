@@ -30,8 +30,10 @@ opens with the cursor in the filter and the first row selected, `↑`/`↓` move
 the ends), `Enter` walks into it, `Alt+↑` goes up a directory, and `Shift+Enter` presses the row's
 button. The keyboard mark beside the hidden-directories switch lists the same chords, and the settings'
 directory picker behaves the same way. Above the listing, **Recent** offers the repositories this
-workspace's changes used, newest change first (up to eight, only those still on disk): a click adds
-one, and one already selected shows a ✓.
+workspace's changes used, the most recently active change first: the latest of when it was
+created, started or finished (up to eight, only those still on disk). A click adds one, and so does
+`Alt` with the number on its chip, from anywhere in the browser; one already selected shows a ✓.
+Where the desktop takes `Alt`+number for itself, the click and `Tab` still reach the chips.
 
 Leaving the wizard preserves one draft in the page. It appears under **Ideas** as *New idea* or
 its title. Reopening restores the fields and selections. **Discard** removes it; closing/reloading
@@ -158,6 +160,11 @@ rewritten to the destination without replacing unrelated path prefixes. Existing
 settings are left alone. Build outputs such as `target` and `node_modules` are not copied, and a
 copy failure does not make worktree creation fail.
 
+Anything a new worktree has to build or download first — dependencies, a browser, a binary — is a
+command action with `onCreate: true` ([actions](configuration.md#actions)): Corvi runs it once,
+in a window of its own, when a change is created with a new worktree. A repository carries its
+own in `.corvi/actions/`; Corvi's runs `bun run setup`.
+
 ## Dashboard and review
 
 A change's page is its title row — name, id, branch, state and actions — over a row of its terminal
@@ -223,6 +230,8 @@ start and the step the workflow is at cannot be deleted. A finished step carries
 was finished more than once, how often. Under the inspector is the history: who
 finished which step, which way, and the note they left. Everything stays editable while the
 workflow runs; an edit made while an agent moved the workflow is refused and the tab re-reads.
+The tab warns about a step nothing leads to and about an agent step with no instructions for its
+agent to follow; so do the CLI's and the agent tools' edits.
 
 The step button in the title row, left of the phase, names the current step. Its first entry,
 **Follow the workflow**, pastes a prompt into the window you are on — offered only when that window
@@ -257,12 +266,15 @@ waits there, as a harness does unasked. With `corvi` the agent asks through its 
 answer on the **Questions** page ([interface](interface.md#questions)), so a change can run from
 plan to pull request without you at the terminal.
 
-The setting is read when an agent's window is opened, and stays as it was for that window:
-changing it applies to the agents you start afterwards. A window opened with `corvi` is offered
-the `inbox` tool, and Claude Code is started without its own question tool
-(`--disallowedTools AskUserQuestion`), so it cannot stop to ask in the terminal. The other
-harnesses keep theirs and are told by the tool's description to ask through Corvi. A subagent's
-window is not affected: its questions are its replies to the agent that delegated to it.
+The setting is read when a terminal of the change is opened, and stays as it was for that
+terminal: changing it applies to the windows you open afterwards, and the **Questions** page names
+the agent windows opened before it, to restart. Every terminal of a change set to `corvi` carries
+`CORVI_QUESTIONS=corvi`, so an agent started in it, by a harness profile or typed into a shell, is
+offered the `inbox` tool. Claude Code is kept from asking in the terminal: a harness window starts
+it without its own question tool (`--disallowedTools AskUserQuestion`), and in a shell Corvi's
+Claude Code plugin refuses that tool and points the agent at the inbox. The other harnesses keep
+theirs and are told by the tool's description to ask through Corvi. A subagent's window is not
+affected: its questions are its replies to the agent that delegated to it.
 
 An agent reads the workflow through the `workflow` tool or `corvi workflow`: `show` once for the
 overview and the workflow's own instructions, `step` for the current step's instructions (with
@@ -281,7 +293,10 @@ Corvi ships these as files it copies into your global folders once (see
 [configuration](configuration.md#actions)), so they are yours to edit. The template **Feature** is Plan → Implement → Agent review, where the review — which the
 agent hands to a reviewer subagent — either sends the work back (`changes-requested`) or ends it
 (`approved`), with no halts. The shipped steps also include **Human review** (a user step),
-**Commit, PR, checks**, and **New**, an empty step to fill in.
+**Commit, PR, checks** (commit on the change's branch in the repository's own style, push, open
+the pull request, and watch its checks until they pass — a failure clearly unrelated to the change
+is re-run once and recorded as a flake; the pull request is never merged), and **New**, an empty
+step to fill in.
 
 ## Names, state, and ordering
 

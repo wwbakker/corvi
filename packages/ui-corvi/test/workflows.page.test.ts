@@ -10,7 +10,7 @@ import type { FakeHandler } from "./page/server.ts";
  * The Workflows page: the sidebar's one entry for the workflow templates and the workflow steps,
  * a tab each. The tab is in the URL, the two pages it replaced keep their URLs, and changing tabs
  * with an unsaved edit asks first, as leaving the page does. What each list does with its files is
- * the shared file page's (`fieldForm.page.test.ts`, `tests/integration/e2e/workflow.page.test.ts`).
+ * the shared file page's (`fieldForm.page.test.ts`, `workflow.page.test.ts`).
  */
 const { usable, open } = await usePageHarness("workflows");
 
@@ -51,7 +51,7 @@ test.skipIf(!usable)(
     // Still the one entry, current on either tab.
     expect(await page.locator(".sidebar .entry.current > .label").allTextContents()).toEqual(["Workflows"]);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -69,7 +69,7 @@ test.skipIf(!usable)(
     await templates.locator(".workflow-templates-page .file-row", { hasText: "feature.yaml" }).waitFor();
     expect(pathOf(templates)).toBe("/workflows/templates");
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -101,5 +101,5 @@ test.skipIf(!usable)(
     expect(pathOf(page)).toBe("/workflows/steps");
     await page.waitForSelector(".workflow-steps-page.editing");
   },
-  budget(60_000),
+  60_000,
 );

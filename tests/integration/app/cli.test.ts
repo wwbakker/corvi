@@ -420,6 +420,19 @@ test("change create needs an id and a title (usage 2)", async () => {
   expect(noTitle.err.join("")).toContain("--title");
 });
 
+test("inbox ask refuses questions that are not JSON before it looks for a server (usage 2)", async () => {
+  const file = join(tmp, "not-questions.txt");
+  await writeFile(file, "not json");
+  const refused = capture();
+  // No server listens here: a discovery failure would say so, and exit otherwise.
+  expect(
+    await run(["--server", "http://127.0.0.1:1", "inbox", "ask", "--from", file], refused.io, {
+      env: { CORVI_CHANGE_ID: "CLI-ASK" },
+    }),
+  ).toBe(2);
+  expect(refused.err.join("")).toContain("the questions are not a JSON list");
+});
+
 test("change create ignores an ambient change when choosing the server", async () => {
   // Discovery has one answering server, and uses it even for a change it does not own, so this
   // only proves create is not blocked by an ambient id; the real gate is `needsChange`, asserted
@@ -1428,7 +1441,9 @@ const awaitTimesOut = async (): Promise<void> => {
       human.io,
     ),
   ).toBe(6);
-  expect(human.out.join("\n")).toBe("timeout\nseed-2: idle on turn 1 (sent 2026-01-01T00:00:00.000Z)");
+  expect(human.out.join("\n")).toMatch(
+    /^timeout \(checked now\): nothing settled\. Call subagent await again to keep waiting \(--wait-seconds sets how long, up to 1800\)\.\nseed-2: idle on turn 1 \(sent 2026-01-01T00:00:00\.000Z, (just now|\d+[mhd] ago)\)$/,
+  );
   // Past the longest wait is a usage error, before any server is asked.
   const tooLong = capture();
   expect(

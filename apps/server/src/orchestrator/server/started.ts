@@ -1,10 +1,12 @@
 /**
- * When the orchestrator started each change's agent, for the start grace, and when each change's
- * agents were last seen working, for the cooldown (`./model.ts`).
+ * When the orchestrator started each change's agent, for the start grace, whether its agents were
+ * seen working since, which ends the grace, and when they were last seen working, for the
+ * cooldown (`./model.ts`).
  *
- * In memory only, and on purpose: the grace covers the minute before an agent's reporter first
- * speaks, so after a server restart every agent old enough to matter has spoken already; a
- * cooldown a restart cuts short frees one slot a little early, no more.
+ * In memory only, and on purpose: the grace covers the minute before an agent is first seen
+ * working, so a restart can only cut short the grace of a change started less than a minute
+ * before it, whose agent then reads as waiting until it reports working (it frees its slot for
+ * those seconds); a cooldown a restart cuts short frees one slot a little early, no more.
  */
 
 const startedAt = new Map<string, number>();
@@ -29,6 +31,13 @@ export const startedAtOf = (
 
 const lastWorkingAt = new Map<string, number>();
 
+/** The changes whose agents were seen working since this server started them (or since it
+ * started, for one it did not): what ends the start grace (`./model.ts`). */
+const seenWorking = new Set<string>();
+
+/** Whether `changeId`'s agents were seen working since its start, as `noteWorking` recorded. */
+export const wasSeenWorking = (changeId: string): boolean => seenWorking.has(changeId);
+
 /** Note what one read saw of `changeId`: working now, or not. Answers when its agents were last
  * seen working, while that is within `cooldownMs` of `now`; an older sighting is forgotten.
  * "Last seen" is as fine as the reads: the orchestrator's wait re-reads every two seconds. */
@@ -39,6 +48,7 @@ export const noteWorking = (
   now: number = Date.now(),
 ): number | undefined => {
   if (working) {
+    seenWorking.add(changeId);
     lastWorkingAt.set(changeId, now);
     return now;
   }
@@ -50,8 +60,10 @@ export const noteWorking = (
 };
 
 /** Forget what is remembered of `changeId`: it was completed, cancelled or removed, and neither
- * its grace nor its cooldown can matter again. Keeps both records bounded by the open changes. */
+ * its grace nor its cooldown can matter again. Keeps all three records bounded by the open
+ * changes. */
 export const forgetChange = (changeId: string): void => {
   startedAt.delete(changeId);
   lastWorkingAt.delete(changeId);
+  seenWorking.delete(changeId);
 };

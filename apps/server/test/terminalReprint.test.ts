@@ -17,7 +17,7 @@ import { clearSnapshots, setSnapshot, snapshotOf } from "@corvi/terminals/node/s
 import { newSubagentWindowAsync, newWindowAsync } from "../src/terminals/server/windows.ts";
 import * as registry from "../src/terminals/server/registry.ts";
 import { testTempDir, waitFor } from "./helpers.ts";
-import { changeOwner } from "../src/terminals/server/owner.ts";
+import { changeOwner, ownerKey } from "../src/terminals/server/owner.ts";
 
 /** The change's first window, opened explicitly, and a page's session on it: a session attaches to
  * a window, and only an explicit open creates one. */
@@ -412,8 +412,10 @@ test("a dead kept-open hub persists on exit and seeds on restore", async () => {
   ]);
   // A record that asks to be kept open, the way a command window's can be.
   registry.save(
-    change,
-    registry.records(change).map((record) => (record.id === id ? { ...record, keepOpen: true } : record)),
+    ownerKey(changeOwner(change)),
+    registry
+      .records(ownerKey(changeOwner(change)))
+      .map((record) => (record.id === id ? { ...record, keepOpen: true } : record)),
   );
 
   const session = await openSession(changeOwner(change), { cols: 100, rows: 30 }, id);

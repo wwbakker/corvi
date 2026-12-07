@@ -23,14 +23,14 @@ const loadFactor = (): number => {
  * idle machine, scaled by its load and by `CORVI_TEST_WAIT_SCALE` (CI's own factor: `3` triples
  * every deadline and every test timeout). The scaling is multiplicative on purpose: a wait's
  * deadline must stay inside its test's timeout, and scaling both together keeps that true whatever
- * the factor. */
+ * the factor. Test timeouts get it without calling this: they are literals, which the `bun:test`
+ * preload passes through here (`./timeouts.ts`). */
 export const budget = (ms: number): number =>
   Math.round(ms * loadFactor() * (Number(process.env.CORVI_TEST_WAIT_SCALE) || 1));
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** The first stack frame outside this module: the test line that started the wait, also when it
- * came through `waitFor`. */
+/** The first stack frame outside this module: the test line that started the wait. */
 const callerOf = (stack: string | undefined): string => {
   // Bun's frames name the file by path, Node's by `file://` URL: neither is this module's caller.
   const here = [decodeURIComponent(new URL(import.meta.url).pathname), import.meta.url];
@@ -42,7 +42,7 @@ const callerOf = (stack: string | undefined): string => {
   return frame?.replace(/^at\s+/, "") ?? "an unknown caller";
 };
 
-/** A value as a short, unambiguous string for a log line: a string keeps its quotes, so `"1"`
+/** A value as a short, unambiguous string for a failure message or a log line: a string keeps its quotes, so `"1"`
  * and `1` read differently. */
 const shown = (value: unknown): string => {
   let text: string;
@@ -54,14 +54,28 @@ const shown = (value: unknown): string => {
   return text.length > 200 ? `${text.slice(0, 200)}…` : text;
 };
 
-/** Poll until a value is what it should be. The 200ms step between reads is the one timer, shared
- * by every wait rather than repeated in each test; `budgetMs` is a failure deadline, never a guess
- * at when the fact arrives. The last value read comes back, so the expect after it can say what it
- * saw.
- *
- * A wait that runs out says so on stderr — where it was called, what it wanted and what it last
- * read — because a caller that ignores the result would otherwise wait out its whole budget and
- * still pass, which is how a wrong condition costs minutes per run without anyone seeing it. */
+/** Read until `accept` takes a value or the budget runs out, and return the last value read. The
+ * 200ms step between reads is the one timer, shared by every wait rather than repeated in each
+ * test; `budgetMs` is a failure deadline, never a guess at when the fact arrives. */
+const readUntil = async <T>(
+  read: () => Promise<T>,
+  accept: (value: T) => boolean,
+  budgetMs: number,
+  stepMs: number,
+): Promise<T> => {
+  const deadline = Date.now() + budgetMs;
+  let last = await read();
+  while (!accept(last) && Date.now() < deadline) {
+    await sleep(stepMs);
+    last = await read();
+  }
+  return last;
+};
+
+/** Poll until a value is what it should be, and fail if it never is: the error names where the
+ * wait was called, what it wanted and what it last read. Ignoring a wait is therefore harmless —
+ * there is no result left to check — and a wrong condition fails its test instead of waiting out
+ * its whole budget and passing. It resolves with the value, which is `want`. */
 export const until = async <T>(
   read: () => Promise<T>,
   want: T,
@@ -70,29 +84,47 @@ export const until = async <T>(
 ): Promise<T> => {
   // Captured up front: after the first `await` the stack no longer reaches the caller.
   const caller = new Error().stack;
-  const deadline = Date.now() + budgetMs;
-  let last = await read();
-  while (last !== want && Date.now() < deadline) {
-    await sleep(stepMs);
-    last = await read();
-  }
+  const last = await readUntil(read, (value) => value === want, budgetMs, stepMs);
   if (last !== want) {
+    throw new Error(
+      `until: gave up after ${budgetMs}ms at ${callerOf(caller)}: wanted ${shown(want)}, last read ${shown(last)}`,
+    );
+  }
+  return last;
+};
+
+/** Read until `accept` takes a value, and return the last value read whether it did or not. This
+ * is for the caller that checks the value itself: one that accepts any of several values, or that
+ * builds its own failure message. That check is the caller's job, so it must not drop the result;
+ * a wait that does not care about the value wants `until` or `waitFor`, which fail on their own.
+ * A poll that runs out says so on stderr, where it was called and what it last read, so a slow
+ * condition shows up even when the check after it passes. */
+export const poll = async <T>(
+  read: () => Promise<T>,
+  accept: (value: T) => boolean,
+  budgetMs = budget(30_000),
+  stepMs = 200,
+): Promise<T> => {
+  const caller = new Error().stack;
+  const last = await readUntil(read, accept, budgetMs, stepMs);
+  if (!accept(last)) {
     process.stderr.write(
-      `until: gave up after ${budgetMs}ms at ${callerOf(caller)}: wanted ${shown(want)}, last read ${shown(last)}\n`,
+      `poll: gave up after ${budgetMs}ms at ${callerOf(caller)}: last read ${shown(last)}\n`,
     );
   }
   return last;
 };
 
 /** Wait for a condition that is a gate rather than an assertion: on a timeout it names what never
- * happened and how long it waited for it, where the expect after it could only say "the file was
- * missing". */
+ * happened, how long it waited for it and where, where the expect after it could only say "the
+ * file was missing". */
 export const waitFor = async (
   what: string,
   read: () => Promise<boolean>,
   budgetMs = budget(30_000),
 ): Promise<void> => {
-  if (!(await until(read, true, budgetMs))) {
-    throw new Error(`timed out waiting for ${what} (after ${budgetMs}ms)`);
+  const caller = new Error().stack;
+  if (!(await readUntil(read, Boolean, budgetMs, 200))) {
+    throw new Error(`timed out waiting for ${what} (after ${budgetMs}ms at ${callerOf(caller)})`);
   }
 };

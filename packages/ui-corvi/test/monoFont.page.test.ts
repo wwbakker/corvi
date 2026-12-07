@@ -48,7 +48,7 @@ test.skipIf(!usable)(
     // The text faces come first: the symbols font only fills in what they lack.
     expect(family.indexOf(SYMBOLS)).toBeGreaterThan(family.indexOf("Menlo"));
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -93,7 +93,7 @@ test.skipIf(!usable)(
     expect(cookie?.value ?? "").toBe("");
     expect(await terminalFontFamily(page)).not.toContain("Courier New");
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -107,5 +107,5 @@ test.skipIf(!usable)(
     await page.waitForSelector(".mono-font small.warn");
     expect(await page.locator(".mono-font small.warn").textContent()).toContain("bun run fonts");
   },
-  budget(60_000),
+  60_000,
 );

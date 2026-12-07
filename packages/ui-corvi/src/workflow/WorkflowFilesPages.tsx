@@ -30,6 +30,7 @@ import { MarkdownEditor } from "../editor/client/MarkdownEditor.tsx";
 import { documentKey } from "../app-root/remember.ts";
 import { WorkflowCanvas, type UnresolvedReference } from "./WorkflowCanvas.tsx";
 import { SaveAsDialog, StepFileDialog, useExistingWorkflowFiles } from "./WorkflowDialogs.tsx";
+import { PageChrome } from "../app-root/ui/PageChrome.tsx";
 
 type EditorProps = {
   file: WorkflowFileDto;
@@ -267,8 +268,7 @@ function TemplateEditor({
   const showingSource = source || definition === undefined;
   return (
     <>
-      <header>
-        <h2>{file.label ?? file.id}</h2>
+      <PageChrome title={file.label ?? file.id}>
         <span className="spacer" />
         {(notice ?? savedStep) && <span className="summary">{notice ?? savedStep}</span>}
         <button
@@ -290,7 +290,7 @@ function TemplateEditor({
           Save
         </button>
         <button onClick={onDelete}>Delete</button>
-      </header>
+      </PageChrome>
       <p className="hint">
         <code>{file.path}</code>
         {problems.length > 0 && <> — {problems.join("; ")}</>}

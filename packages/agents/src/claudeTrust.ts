@@ -14,12 +14,21 @@ import { Schema } from "effect";
 
 import { trimTrailingSeparators } from "@corvi/contracts/paths";
 
-import { isWithin } from "./transcripts.ts";
+import { isWithin } from "./paths.ts";
 
 /** Claude's configuration could not be read or written, or is not a JSON object (then it is left
  * as it is). A claude started anyway asks to trust its directory, as it would without Corvi. */
 export class ClaudeTrustError extends Schema.TaggedError<ClaudeTrustError>()("ClaudeTrustError", {
   file: Schema.String,
+  message: Schema.String,
+  cause: Schema.optional(Schema.Unknown),
+}) {}
+
+/** The account a claude will run as could not be looked up: `helper` was there but failed, timed
+ * out, or did not answer with one absolute directory. The caller still has the launch's own
+ * environment to trust in. */
+export class ClaudeAccountError extends Schema.TaggedError<ClaudeAccountError>()("ClaudeAccountError", {
+  helper: Schema.String,
   message: Schema.String,
   cause: Schema.optional(Schema.Unknown),
 }) {}

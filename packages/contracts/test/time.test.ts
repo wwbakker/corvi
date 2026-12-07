@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ago } from "@corvi/contracts/display";
+import { ago, duration } from "@corvi/contracts/display";
 
 /**
  * How long ago a moment was, in words. Shared by the deployments page (which writes it into a
@@ -29,4 +29,14 @@ test("the unit changes at the hour and the day, and never reads as one long minu
 test("nothing at all is said when there is no moment", () => {
   expect(ago(undefined)).toBe("");
   expect(ago(null)).toBe("");
+  // An unreadable one is no moment either.
+  expect(ago("not a time")).toBe("");
+});
+
+test("a wait reads in minutes and the seconds left over", () => {
+  expect(duration(0)).toBe("0s");
+  expect(duration(45)).toBe("45s");
+  expect(duration(300)).toBe("5m");
+  expect(duration(270)).toBe("4m 30s");
+  expect(duration(1800)).toBe("30m");
 });

@@ -200,9 +200,14 @@ That covers the change and subagent directories under it, but not a git reposito
 where Claude Code stops looking at the repository's root, so a `claude` started inside a
 repository worktree also trusts that worktree's root. Entries under the changes root whose
 directory is gone (a change completed or cancelled) are removed at the same time. A directory
-outside the changes root is never trusted for you: `claude` asks there as it always does. A
-wrapper that sets `CLAUDE_CONFIG_DIR` only when it runs `claude` (another account's
-configuration) points it at a file Corvi does not see, and that `claude` still asks once.
+outside the changes root is never trusted for you: `claude` asks there as it always does. With
+Omarchy's agent accounts, `claude` is a dispatcher that sets `CLAUDE_CONFIG_DIR` only when it runs
+the real `claude`; when `CLAUDE_CONFIG_DIR` is not set and `omarchy-agent-account-home` is on the
+pane's `PATH` and the `claude` there is Omarchy's dispatcher, Corvi asks it for the selected
+account, so trust goes into that account's configuration. If that lookup fails or takes longer than
+two seconds, Corvi trusts the default configuration instead, and that `claude` asks once. Another
+wrapper that sets `CLAUDE_CONFIG_DIR` only when it runs `claude` points it at a file Corvi does not
+see, and that `claude` still asks once.
 
 agy has hooks too, and its reporter works the same way (`~/.local/state/corvi/antigravity-reporter/`,
 one reporter per running `agy`, which publishes `clear` when it ends — agy has no hook for its own
@@ -236,9 +241,11 @@ a new session.
 
 A link outlives the checkout it points into. The installed app keeps them working: its update
 repoints every installed link at the updated checkout (a dangling one included), and completing or
-cancelling a change first repoints a link that points into the change's worktree at the app's
-checkout — or refuses, when the app itself runs from that worktree. A development instance leaves
-the links alone and only says which will dangle.
+cancelling a change, or removing a repository from one, first repoints a link that points into the
+worktree at the app's checkout — or refuses, when the app itself runs from that worktree. A
+development instance leaves the links alone and only says which will dangle. After a cancellation or
+a repository removal, the change page's notice says which of these happened, as do
+`corvi change cancel` and `corvi change repository remove`.
 
 An extension's own errors — a failed `corvi` command, a report that could not be published — are
 Corvi's problem, not the agent's conversation, so they go to the app's log

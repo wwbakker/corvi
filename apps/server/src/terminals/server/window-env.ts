@@ -9,6 +9,7 @@ import {
   corviMcpEnvironment,
   opencodeConfigContent,
 } from "@corvi/agents/node";
+import { paneRoleVariables } from "@corvi/contracts/pane-role";
 import { randomBytes } from "node:crypto";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,13 +35,19 @@ export const terminalSocketPath = (id: string): string =>
 const cliBinDir = (): string =>
   join(fileURLToPath(new URL("../../../../../", import.meta.url)), "apps", "cli-and-mcp", "bin");
 
-/** The variables that say whose pane this is. A change agent's pane names its change and where
- * the change lives; the orchestrator's names its workspace and no change at all, which is how the
- * CLI and the MCP server tell the two roles apart. */
-const ownerVariables = (owner: TerminalOwner, dir: string): Record<string, string> =>
-  owner.role === "change"
-    ? { [env("CHANGE_ID")]: owner.changeId, [env("CHANGE_DIR")]: dir }
-    : { [env("ORCHESTRATOR_WORKSPACE")]: owner.workspace };
+/** The variables that say whose pane this is: the owner's pane role (`@corvi/contracts/pane-role`,
+ * which the CLI, the MCP server and the pi extension read back), and for a change agent's pane
+ * also where the change lives. */
+const ownerVariables = (owner: TerminalOwner, dir: string): Record<string, string> => {
+  switch (owner.role) {
+    case "change":
+      return { ...paneRoleVariables(owner), [env("CHANGE_DIR")]: dir };
+    case "orchestrator":
+      return { ...paneRoleVariables(owner) };
+    default:
+      return owner satisfies never;
+  }
+};
 
 /** The owner's context for a host window: scrubbed env + Corvi vars + checkout CLI on PATH. */
 export const paneEnv = (
@@ -77,11 +84,18 @@ export const orchestratorDirectory = (workspace: string): string =>
 /** The directory an owner's windows are described against: the change's own, or the
  * orchestrator's. */
 export const dirOf = async (owner: TerminalOwner): Promise<string> => {
-  if (owner.role === "orchestrator") return orchestratorDirectory(owner.workspace);
-  const change = await Effect.runPromise(
-    Effect.catch(readChange(owner.changeId), () => Effect.succeed(null)),
-  );
-  return change === null ? process.cwd() : changeDir(change);
+  switch (owner.role) {
+    case "orchestrator":
+      return orchestratorDirectory(owner.workspace);
+    case "change": {
+      const change = await Effect.runPromise(
+        Effect.catch(readChange(owner.changeId), () => Effect.succeed(null)),
+      );
+      return change === null ? process.cwd() : changeDir(change);
+    }
+    default:
+      return owner satisfies never;
+  }
 };
 
 // --- Closed-session tombstones ------------------------------------------------

@@ -16,8 +16,9 @@ import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
 import { announce } from "../../capabilities/bus.ts";
 import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
 import { ensureScreen } from "@corvi/terminals/node/session";
+import { paneQuestionsOf, QUESTIONS_ENV, QUESTIONS_METADATA } from "../../questions/server/mode.ts";
 import { presentStatus, statusOf } from "./status.ts";
-import { describeOwner, ownerKey, type TerminalOwner } from "./owner.ts";
+import { describeOwner, ownerKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
 import { type PresentedWindow } from "./presenter.ts";
 import { rebuild, remove as removeRecords, save, withRegistryLock, type WindowRecord } from "./registry.ts";
 import {
@@ -156,25 +157,36 @@ const openPane = async (
   options: HostWindowOptions = {},
 ): Promise<void> => {
   const client = await hostClient();
+  // Every pane of a change carries where its questions go, so a harness typed into a plain shell
+  // gets the inbox tool and notice too. A subagent's pane does not: its questions are its replies
+  // to its orchestrator.
+  const questions =
+    owner.role === "change" && options.metadata?.subagentId === undefined
+      ? await Effect.runPromise(paneQuestionsOf(owner.changeId))
+      : undefined;
+  const own = questions === "corvi" ? { [QUESTIONS_ENV]: "corvi", ...options.env } : options.env;
   const { incarnation } = await client.open(paneId, {
     cwd: options.cwd ?? dir,
     command: [...command],
     cols: size.cols,
     rows: size.rows,
-    env: paneEnv(owner, options.envDir ?? dir, options.env),
+    env: paneEnv(owner, options.envDir ?? dir, own),
     metadata: {
+      // The owner's key, under the field's name from before owners existed (`./owner.ts`).
       change: ownerKey(owner),
       window: windowId,
       pane: paneId,
       ...(options.harness === undefined ? {} : { harness: options.harness }),
       ...(options.agent === undefined ? {} : { agent: options.agent }),
+      ...(questions === undefined ? {} : { [QUESTIONS_METADATA]: questions }),
       ...options.metadata,
     },
   });
   // The screen exists for the pane's whole life, not only while a page is attached: a pane opened
   // with no page (a subagent, a command) is fed from the start, so a page attaching later gets a
   // serialize-and-send rather than a rebuild from the ring tail.
-  await ensureScreen(ownerKey(owner), paneId, incarnation, size, isKeptOpen).catch(() => undefined);
+  const key = ownerKey(owner);
+  await ensureScreen(paneId, incarnation, size, () => isKeptOpen(key, paneId)).catch(() => undefined);
 };
 
 const listRecords = async (owner: TerminalOwner): Promise<WindowRecord[]> => {
@@ -285,10 +297,23 @@ export const newWindowRunningAsync = (
     ),
   );
 
+/** The environment a subagent's window runs in: the pane's environment (`paneEnv`) with the
+ * subagent's id and its harness profile's variables over it. Its PATH is where the program is
+ * looked up: the pty sets this environment before `execvp`. */
+export const subagentWindowEnv = (
+  owner: TerminalOwner,
+  args: { readonly changeDir: string; readonly subagentId: string; readonly env?: Record<string, string> },
+): Record<string, string> => paneEnv(owner, args.changeDir, subagentOwnEnv(args));
+
+const subagentOwnEnv = (args: {
+  readonly subagentId: string;
+  readonly env?: Record<string, string>;
+}): Record<string, string> => ({ CORVI_SUBAGENT_ID: args.subagentId, ...args.env });
+
 /** Open a subagent's host window: the working directory is the subagent's own (which, with the
  * harness's `--session-id`, is what resumes the same harness session on a reopen), the change env
- * carries `CORVI_SUBAGENT_ID` so the relay can identify itself, and the metadata carries
- * `subagentId` so the host list discovers it. */
+ * carries `CORVI_SUBAGENT_ID` so the relay can identify itself (`subagentWindowEnv` is the whole
+ * environment that makes), and the metadata carries `subagentId` so the host list discovers it. */
 export const newSubagentWindowAsync = (
   owner: TerminalOwner,
   args: {
@@ -316,7 +341,7 @@ export const newSubagentWindowAsync = (
       {
         cwd: args.cwd,
         envDir: args.changeDir,
-        env: { CORVI_SUBAGENT_ID: args.subagentId, ...args.env },
+        env: subagentOwnEnv(args),
         harness: args.harness,
         metadata: { subagentId: args.subagentId },
       },
@@ -376,7 +401,7 @@ const liveSubagentsAsync = async (owner: TerminalOwner): Promise<Map<string, Liv
   const windows = await listWindowsAsync(owner);
   const indexOf = new Map(windows.map((window, index) => [window.id, index]));
   for (const session of sessions) {
-    if (!session.alive || session.metadata?.change !== ownerKey(owner)) continue;
+    if (!session.alive || sessionOwnerKey(session) !== ownerKey(owner)) continue;
     // A pane the user closed whose pty still lingers is not a live subagent: the window strip has
     // already dropped it (hostLive tombstones it), and this must agree with the strip.
     if (isClosedSession(session.id)) continue;
@@ -645,7 +670,7 @@ export const stopHostTerminals = (owner: TerminalOwner): Promise<void> =>
     if (hostRunning()) {
       const client = await hostClient();
       for (const session of await client.list()) {
-        if (session.metadata?.change !== ownerKey(owner)) continue;
+        if (sessionOwnerKey(session) !== ownerKey(owner)) continue;
         markClosed(session.id);
         await client.kill(session.id).catch(() => undefined);
       }

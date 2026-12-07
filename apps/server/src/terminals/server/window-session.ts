@@ -24,5 +24,6 @@ export const openSession = async (
   const unavailable = terminalUnavailable();
   if (unavailable !== undefined) throw new Error(unavailable);
   const sessionId = await activeHostPane(owner, paneSessionId);
-  return openHostSession(ownerKey(owner), sessionId, size, isKeptOpen);
+  const key = ownerKey(owner);
+  return openHostSession(sessionId, size, () => isKeptOpen(key, sessionId));
 };

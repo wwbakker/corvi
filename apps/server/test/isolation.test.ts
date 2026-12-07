@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
+import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 
 import { configPath } from "../src/workspace/server/index.ts";
-import { root } from "../src/change/server/store.ts";
-import { isRunToken } from "@corvi/test-support/temp";
+import { archiveRoot, root } from "../src/change/server/store.ts";
+import { isRunToken, testTempBase } from "@corvi/test-support/temp";
 import { Effect } from "effect";
-import { testTempBase } from "@corvi/test-support/temp";
+import { stateDir, workspacesDataDir } from "@corvi/configuration/node";
 import { claudeGlobalConfigFile } from "@corvi/agents/claude-trust";
 import { defaultExtensionDirs, opencodeDatabase, piSessionRoots } from "@corvi/agents/node";
 
@@ -17,26 +18,40 @@ import { defaultExtensionDirs, opencodeDatabase, piSessionRoots } from "@corvi/a
  * per-run temp root whenever the wrapper has not already. This asserts the wiring held in the
  * process this file runs in — every worker, every way of running the suite — because the failure
  * mode is a test writing someone's real config, and that is worth a loud line of its own. The
- * paths are exactly the ones whose "else" case is a directory in someone's home.
+ * paths are exactly the ones whose "else" case is a directory in someone's home, and each must lie
+ * under the test temp base: "not the default path" would miss a location the shell exported.
  */
+const inTestTemp = (path: string): boolean => {
+  // As written and resolved: macOS's `/tmp` is a link to `/private/tmp`, and a fixture's
+  // `useOwnChangeRoot` names its roots by their real path.
+  const base = testTempBase();
+  const real = ((): string => {
+    try {
+      return realpathSync(base);
+    } catch {
+      return base;
+    }
+  })();
+  return [base, real].some((one) => resolve(path).startsWith(`${resolve(one)}/`));
+};
+
 test("the suite runs against its own tree, never the user's", async () => {
-  expect(resolve(configPath())).not.toBe(resolve(join(homedir(), ".config", "corvi", "config.json")));
-  expect(resolve(root())).not.toBe(resolve(join(homedir(), "corvi", "changes")));
+  expect(inTestTemp(configPath())).toBe(true);
+  expect(inTestTemp(root())).toBe(true);
+  expect(inTestTemp(archiveRoot())).toBe(true);
+  // Pid-files, logs and terminal snapshots; and what the machine keeps per workspace.
+  expect(inTestTemp(stateDir())).toBe(true);
+  expect(inTestTemp(workspacesDataDir())).toBe(true);
   // Archiving copies agent sessions: the stores it reads are the run's, not the user's.
-  const realPi = resolve(join(homedir(), ".pi"));
-  for (const sessions of await Effect.runPromise(piSessionRoots()))
-    expect(resolve(sessions).startsWith(realPi)).toBe(false);
-  expect(resolve(opencodeDatabase())).not.toBe(
-    resolve(join(homedir(), ".local", "share", "opencode", "opencode.db")),
-  );
+  const piRoots = await Effect.runPromise(piSessionRoots());
+  expect(piRoots.length).toBeGreaterThan(0);
+  for (const sessions of piRoots) expect(inTestTemp(sessions)).toBe(true);
+  expect(inTestTemp(opencodeDatabase())).toBe(true);
   // Starting claude writes workspace trust into Claude Code's configuration: the run's, not the user's.
-  expect(
-    resolve(claudeGlobalConfigFile(process.env, homedir())).startsWith(`${resolve(testTempBase())}/`),
-  ).toBe(true);
+  expect(inTestTemp(claudeGlobalConfigFile(process.env, homedir()))).toBe(true);
   // Corvi's global agent extension links: a server inspects them, and the app repoints them.
   const dirs = defaultExtensionDirs();
-  for (const dir of [dirs.opencode, dirs.antigravity])
-    expect(resolve(dir).startsWith(`${resolve(testTempBase())}/`)).toBe(true);
+  for (const dir of [dirs.opencode, dirs.antigravity]) expect(inTestTemp(dir)).toBe(true);
   // And the run is attributable: its token is the shape scripts/clean-test.ts reads, so a
   // crashed run's resources can be swept without touching a live one's.
   expect(isRunToken(process.env.CORVI_TEST_RUN ?? "")).toBe(true);

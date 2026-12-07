@@ -5,6 +5,8 @@
  *   bun run shot                    # Chromium, against http://127.0.0.1:4000
  *   CORVI_HEADED=1 bun run shot     # with a window, when captures come out stale
  *   CORVI_URL=... bun run shot
+ *   bun run shot feedback settings  # only the surfaces whose names contain a word
+ *   bun run shot settings --click '.settings-tree .node:text-is("Ideation")'
  *
  * What this file is: the walk of a running Corvi, for when you are looking at a dev server and
  * want the pages as pictures. It reads the change the catalog's change entries are about from the
@@ -16,6 +18,13 @@
  * action file to edit, an uncommitted change to review — is skipped with a line naming it and the
  * reason, and the rest are still captured. The distinction is the walk's: a failed setup is fatal
  * in `bun run screens`, whose fixture promises that content.
+ *
+ * Words on the command line choose surfaces by part of their catalog name (`shot-args.ts`), and
+ * `--click <selector>` clicks the one chosen surface into a state after its own setup — a tab, a
+ * settings section — before it is captured. A chosen change surface on an instance with no started
+ * change fails rather than being skipped (the other chosen surfaces are still captured), and a click that cannot be made fails with a
+ * `-failed.png`: both were asked for by name. A filtered run still clears `shots/live`, and leaves
+ * the catalog-coverage check to the full walk.
  *
  * Two shots cannot race on `shots/live`: the walk holds `shots/live.lock` (`scripts/screen-lock.ts`).
  *
@@ -37,8 +46,11 @@
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { env } from "@corvi/configuration/node";
+import { settleLayout } from "@corvi/test-support/browser";
 import { captureSurface, takeActiveBrowser, type Finding } from "./screen-capture.ts";
-import { SURFACES, changeRoute, fileNameOf, isChangeSurface } from "./screen-catalog.ts";
+import { SURFACES, changeRoute, fileNameOf, isChangeSurface, type Surface } from "./screen-catalog.ts";
+import { clickThrough } from "./click-through.ts";
+import { parseShotArgs, selectSurfaces, SHOT_USAGE } from "./shot-args.ts";
 import { releaseLock, takeLock } from "./screen-lock.ts";
 import { cleanupOnce, installSignalCleanup } from "../run-lifecycle.ts";
 
@@ -59,14 +71,41 @@ let outputOwned = false;
 
 const headed = process.env[env("HEADED")] !== undefined;
 
-/** A flag this walk does not take is refused rather than ignored: it has no flags by design (its
- * variables are `CORVI_URL` and `CORVI_HEADED`), and a typo must not become a quiet run against the
- * default instance. */
-const unknownFlag = process.argv.slice(2).find((argument) => argument.startsWith("--"));
-if (unknownFlag !== undefined) {
-  console.error(`shot: unknown flag ${unknownFlag}; shot takes no flags (use CORVI_URL and CORVI_HEADED)`);
+/** What the command line chose. A flag this walk does not take is refused rather than ignored (its
+ * variables are `CORVI_URL` and `CORVI_HEADED`), and so is a word no surface name contains: a typo
+ * must not become a quiet walk of something else. */
+const parsed = parseShotArgs(process.argv.slice(2));
+const chosen =
+  "error" in parsed
+    ? parsed
+    : selectSurfaces(
+        SURFACES.map((surface) => surface.name),
+        parsed,
+      );
+if ("error" in parsed || "error" in chosen) {
+  console.error(
+    `shot: ${"error" in parsed ? parsed.error : "error" in chosen ? chosen.error : ""}\n${SHOT_USAGE}`,
+  );
   process.exit(2);
 }
+const selectedNames = new Set(chosen.selected);
+const filtered = parsed.words.length > 0;
+const clicks = parsed.clicks;
+
+/** The surface as this run captures it: with `--click`, its own setup and then the clicks, each
+ * followed by a settle so the next selector is looked for in the page the click made. */
+const withClicks = (surface: Surface): Surface =>
+  clicks.length === 0
+    ? surface
+    : {
+        ...surface,
+        setup: async (page, context) => {
+          await surface.setup?.(page, context);
+          await clickThrough(page, clicks, async (clicked) => {
+            await settleLayout(clicked).catch(() => undefined);
+          });
+        },
+      };
 
 /** The instant relative times are measured from: now, because this is a picture of the instance
  * as it is. It is frozen for the run, so `3h ago` does not move between two surfaces. */
@@ -97,19 +136,33 @@ const walk = async (): Promise<void> => {
   const change = changes.find((record) => record.state !== "Ideation");
   const changeId = change?.id;
 
-  const walkable = SURFACES.map((surface, index) => ({ surface, index })).filter(
+  const chosenSurfaces = SURFACES.map((surface, index) => ({ surface, index })).filter(({ surface }) =>
+    selectedNames.has(surface.name),
+  );
+  const walkable = chosenSurfaces.filter(
     ({ surface }) => changeId !== undefined || !isChangeSurface(surface),
   );
-  const skipped = SURFACES.map((surface, index) => ({ surface, index })).filter(
-    ({ surface }) => changeId === undefined && isChangeSurface(surface),
-  );
+  const skipped = chosenSurfaces.filter(({ surface }) => changeId === undefined && isChangeSurface(surface));
 
   outputOwned = true;
   await rm(OUT, { recursive: true, force: true });
   await mkdir(OUT, { recursive: true });
 
   console.log(`shot: chromium against ${url}`);
-  if (changeId === undefined) {
+  const findings: Finding[] = [];
+  if (changeId === undefined && filtered && skipped.length > 0) {
+    // A change page asked for by name, on an instance with nothing to show it about, is a failure
+    // rather than a skip; the other chosen surfaces are still captured.
+    for (const { surface } of skipped) {
+      findings.push({
+        surface: surface.name,
+        kind: "did-not-arrive",
+        detail: `a change page, and ${url} has no change out of Ideation (bun run sandbox:server seeds one)`,
+        fatal: true,
+        pass: "after",
+      });
+    }
+  } else if (changeId === undefined && skipped.length > 0) {
     const names = skipped.map(({ surface, index }) => fileNameOf(index, surface).replace(/\.png$/, ""));
     console.log(
       `shot: no change on this instance — ${names.join(", ")} ${skipped.length === 1 ? "was" : "were"} skipped`,
@@ -118,12 +171,11 @@ const walk = async (): Promise<void> => {
     console.log(`shot: change ${changeId}`);
   }
 
-  const findings: Finding[] = [];
   const written: string[] = [];
   let skippedCount = 0;
   for (const { surface, index } of walkable) {
     if (interrupted) break;
-    const captured = await captureSurface(surface, index, {
+    const captured = await captureSurface(withClicks(surface), index, {
       pass: "after",
       out: OUT,
       origin: url,
@@ -135,7 +187,8 @@ const walk = async (): Promise<void> => {
       // no plan text to fill the editor. That is content it does not have, not a surface that
       // failed to arrive, so the setup's failure is named as a skip. An arrival or data failure
       // is still fatal: a surface that does not come up is what this command exists to report.
-      setupFailure: "skip",
+      // Clicks are asked for by name, so one that cannot be made fails, with a picture of the page.
+      setupFailure: clicks.length > 0 ? "fatal" : "skip",
     });
     findings.push(...captured.findings);
     const name = fileNameOf(index, surface);
@@ -152,9 +205,16 @@ const walk = async (): Promise<void> => {
 
   if (interrupted) return;
 
-  // Drift, reported rather than failed: a page or change tab this instance offers without a
-  // catalog entry is exactly the gap this tool exists to close, and a live instance is where it
-  // shows first. The comparison run (`scripts/screens.ts`) treats the same finding as fatal.
+  // Drift is about the whole catalog; a run that chose surfaces is not asking.
+  if (!filtered) await checkCoverage(changeId, findings);
+
+  report(findings, written, walkable.length, skippedCount);
+};
+
+/** Drift, reported rather than failed: a page or change tab this instance offers without a
+ * catalog entry is exactly the gap this tool exists to close, and a live instance is where it
+ * shows first. The comparison run (`scripts/screens.ts`) treats the same finding as fatal. */
+const checkCoverage = async (changeId: string | undefined, findings: Finding[]): Promise<void> => {
   const routes = new Set(SURFACES.map((surface) => surface.route));
   const drift = (surface: string, detail: string): void => {
     findings.push({ surface, kind: "coverage", detail, fatal: false, pass: "after" });
@@ -190,10 +250,18 @@ const walk = async (): Promise<void> => {
       );
     }
   }
+};
 
+/** What the walk wrote and found; any fatal finding fails the command. */
+const report = (
+  findings: readonly Finding[],
+  written: readonly string[],
+  walkable: number,
+  skippedCount: number,
+): void => {
   const fatal = findings.filter((finding) => finding.fatal);
   console.log(
-    `\n${written.length} of ${walkable.length} surfaces written to ${OUT}` +
+    `\n${written.length} of ${walkable} surfaces written to ${OUT}` +
       (skippedCount > 0 ? ` (${skippedCount} skipped)` : ""),
   );
   if (findings.length === 0) {

@@ -9,6 +9,8 @@ import {
   EMPTY_QUESTIONS,
   claimNotice,
   readInbox,
+  type PaneQuestions,
+  staleWindowIds,
   unreadItems,
   withdrawQuestion,
   type Ruled,
@@ -170,4 +172,27 @@ test("each asker is told of its own unread items, and of each only once", () => 
   // Told is not read: the items still wait for `read`.
   expect(unreadItems(told)).toHaveLength(4);
   expect(askersToNotify(readInbox(told, LATER).file)).toEqual([]);
+});
+
+test("a window is stale when a pane of its own opened under the other setting", () => {
+  const pane = (window: string, questions: string | undefined, subagent = false): PaneQuestions => ({
+    window,
+    questions,
+    subagent,
+  });
+  const panes = [
+    pane("w-corvi", "corvi"),
+    pane("w-harness", "harness"),
+    // Opened before panes recorded a setting: not known, so never named.
+    pane("w-old", undefined),
+    // A subagent's pane never carries the change's setting, so it is never stale.
+    pane("w-subagent", undefined, true),
+  ];
+  expect([...staleWindowIds("corvi", panes)]).toEqual(["w-harness"]);
+  expect([...staleWindowIds("harness", panes)]).toEqual(["w-corvi"]);
+  expect([...staleWindowIds("no-workflow", panes)]).toEqual(["w-corvi"]);
+  // One split pane opened under the other setting is enough to name its window.
+  expect([...staleWindowIds("corvi", [pane("w-split", "corvi"), pane("w-split", "harness")])]).toEqual([
+    "w-split",
+  ]);
 });

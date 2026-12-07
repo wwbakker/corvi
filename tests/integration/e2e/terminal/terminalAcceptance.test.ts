@@ -12,6 +12,7 @@ import {
   requireFreshWebBundle,
   runSh,
   testTempDir,
+  poll,
   until,
   startTestServer,
   stopTestServer,
@@ -82,7 +83,7 @@ beforeAll(async () => {
   );
   ({ server, url } = await startTestServer(tmp, { env: { PATH: fakePath } }));
   browser = await launchBrowser();
-}, budget(120_000));
+}, 120_000);
 
 afterEach(async () => {
   await closePages(browser, "terminal-acceptance");
@@ -93,7 +94,7 @@ afterAll(async () => {
   await browser?.close();
   await stopTestServer(server, tmp);
   await rm(tmp, { recursive: true, force: true });
-}, budget(60_000));
+}, 60_000);
 
 /** A change with one git repo, and the directory its terminals open in. */
 const createChange = async (id: string): Promise<string> => {
@@ -179,11 +180,13 @@ const terminalCursor = (page: Page): Promise<{ x: number; y: number }> =>
 const typeUntilText = async (page: Page, command: string, needle: string): Promise<void> => {
   await awaitAttached(page);
   await page.keyboard.type(`${command}\n`);
-  const shown = await until(async () => (await terminalText(page)).includes(needle), true, budget(30_000));
-  if (!shown) {
-    throw new Error(
-      `the terminal never showed ${needle} (tail ${JSON.stringify((await terminalText(page)).slice(-200))})`,
-    );
+  const shown = await poll(
+    () => terminalText(page),
+    (text) => text.includes(needle),
+    budget(30_000),
+  );
+  if (!shown.includes(needle)) {
+    throw new Error(`the terminal never showed ${needle} (tail ${JSON.stringify(shown.slice(-200))})`);
   }
 };
 
@@ -192,13 +195,16 @@ const typeUntilText = async (page: Page, command: string, needle: string): Promi
 const runCommand = async (page: Page, command: string, file: string, want: string): Promise<void> => {
   await awaitAttached(page);
   await page.keyboard.type(`${command}\n`);
-  const wrote = await until(async () => (await fileText(file)) === want, true, budget(60_000));
-  if (!wrote) {
+  const wrote = await poll(
+    () => fileText(file),
+    (text) => text === want,
+    budget(60_000),
+  );
+  if (wrote !== want) {
     throw new Error(
-      `the command never wrote ${file} with ${JSON.stringify(want)} (saw ${JSON.stringify(await fileText(file))})`,
+      `the command never wrote ${file} with ${JSON.stringify(want)} (saw ${JSON.stringify(wrote)})`,
     );
   }
-  expect(await fileText(file)).toBe(want);
 };
 
 /** Ask the shell under the page for its tty size. `guard` is a shell predicate the target window
@@ -248,29 +254,22 @@ test.skipIf(!usable)(
     // The cursor reaches the next row at the cell the grid says; a pty at another width lands
     // somewhere else (or leaves the tail mid-row), which is exactly the 80x24 mismatch.
     const expected = { x: 5, y: y0 + 1 };
-    const settled = await until(
+    await until(
       () => terminalCursor(page).then((c) => `${c.x},${c.y}`),
       `${expected.x},${expected.y}`,
       budget(10_000),
     );
-    expect(settled).toBe(`${expected.x},${expected.y}`);
     expect(await terminalCursor(page)).toEqual(expected);
 
     // Backspace removes the wrapped tail and returns the cursor to the exact cell the grid implies:
     // the line ends at the right margin, which zsh reports as the start of the row below.
     for (let i = 0; i < tail.length; i++) await page.keyboard.press("Backspace");
-    const removed = await until(async () => (await terminalText(page)).includes(tail), false, budget(10_000));
-    expect(removed).toBe(false);
-    const back = await until(
-      () => terminalCursor(page).then((c) => `${c.x},${c.y}`),
-      `0,${y0 + 1}`,
-      budget(10_000),
-    );
-    expect(back).toBe(`0,${y0 + 1}`);
+    await until(async () => (await terminalText(page)).includes(tail), false, budget(10_000));
+    await until(() => terminalCursor(page).then((c) => `${c.x},${c.y}`), `0,${y0 + 1}`, budget(10_000));
     await page.keyboard.press("Control+C");
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -296,7 +295,7 @@ test.skipIf(!usable)(
     await page.waitForSelector(".new-terminal-dialog[open]");
     await page.keyboard.press("1");
     await page.waitForSelector(".new-terminal-dialog[open]", { state: "detached" });
-    expect(await until(() => tabs.count(), 2)).toBe(2);
+    await until(() => tabs.count(), 2);
     await until(async () => (await terminalText(page)).includes("W1-DEEP-80"), false, budget(20_000));
     await typeUntilText(page, "seq -f 'W2-DEEP-%g' 1 80", "W2-DEEP-80");
     const second = await terminalText(page);
@@ -310,18 +309,14 @@ test.skipIf(!usable)(
     await page.reload();
     await page.waitForSelector(".terminal-screen .xterm-screen", { timeout: 15_000 });
     await page.locator(".terminal-screen").click();
-    expect(
-      await until(async () => (await terminalText(page)).includes("W2-DEEP-80"), true, budget(20_000)),
-    ).toBe(true);
+    await until(async () => (await terminalText(page)).includes("W2-DEEP-80"), true, budget(20_000));
     expect(await terminalText(page)).not.toContain("W1-DEEP-80");
 
     const secondId = await page
       .locator(`.window-tab:not(.new):not([data-window-id="${firstId}"])`)
       .getAttribute("data-window-id");
     await page.locator(`.window-tab[data-window-id="${firstId}"]`).click();
-    expect(
-      await until(async () => (await terminalText(page)).includes("W1-DEEP-80"), true, budget(20_000)),
-    ).toBe(true);
+    await until(async () => (await terminalText(page)).includes("W1-DEEP-80"), true, budget(20_000));
     expect(await terminalText(page)).not.toContain("W2-DEEP-80");
 
     // A server restart adopts the host and its shells; the page reconnects without a reload.
@@ -332,22 +327,18 @@ test.skipIf(!usable)(
     await page.reload();
     await page.waitForSelector(".terminal-screen .xterm-screen", { timeout: 15_000 });
     await page.locator(".terminal-screen").click();
-    expect(
-      await until(async () => (await terminalText(page)).includes("W1-DEEP-80"), true, budget(20_000)),
-    ).toBe(true);
+    await until(async () => (await terminalText(page)).includes("W1-DEEP-80"), true, budget(20_000));
     // The variable is re-read from the adopted shell, not merely the screen: the restart must not
     // have silently started a fresh shell behind the same window.
     const survived = join(dir, "win-survived.txt");
     await runCommand(page, `echo "$WIN_ONE" > ${survived}`, survived, "yes\n");
     expect(await fileText(survived)).toBe("yes\n");
     await page.locator(`.window-tab[data-window-id="${secondId}"]`).click();
-    expect(
-      await until(async () => (await terminalText(page)).includes("W2-DEEP-80"), true, budget(20_000)),
-    ).toBe(true);
+    await until(async () => (await terminalText(page)).includes("W2-DEEP-80"), true, budget(20_000));
     expect(await terminalText(page)).not.toContain("W1-DEEP-80");
     await page.close();
   },
-  budget(180_000),
+  180_000,
 );
 
 test.skipIf(!usable)(
@@ -375,15 +366,13 @@ test.skipIf(!usable)(
     await secondWindow.waitFor({ timeout: budget(20_000) });
     await secondWindow.click();
     await page.waitForURL(`**/changes/${secondId}/terminals`, { timeout: budget(20_000) });
-    expect(
-      await until(async () => (await terminalText(page)).includes("SWITCH_B_MARK"), true, budget(20_000)),
-    ).toBe(true);
+    await until(async () => (await terminalText(page)).includes("SWITCH_B_MARK"), true, budget(20_000));
     expect(await terminalText(page)).not.toContain("SWITCH_A_MARK");
     // The pane is not stranded on the pre-URL hint after the switch.
     expect(await page.locator(".terminal-status", { hasText: "starting terminal…" }).count()).toBe(0);
     await page.close();
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -419,14 +408,12 @@ test.skipIf(!usable)(
     await group.locator(".activity").click();
     await page.waitForURL(`**/changes/${id}/terminals`, { timeout: budget(20_000) });
     await awaitAttached(page);
-    expect(
-      await until(async () => (await terminalText(page)).includes("HIDDEN_MARK"), true, budget(20_000)),
-    ).toBe(true);
+    await until(async () => (await terminalText(page)).includes("HIDDEN_MARK"), true, budget(20_000));
     await Bun.sleep(300);
     expect(terminalRequests).toHaveLength(before);
     await page.close();
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -455,7 +442,7 @@ test.skipIf(!usable)(
     expect(size).toEqual(await terminalSize(page));
     await page.close();
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -486,9 +473,7 @@ test.skipIf(!usable)(
     const frozenWindow = await frozen.first().getAttribute("data-window-id");
     // Its output is still there: the window did not vanish with the command.
     await frozen.first().click();
-    expect(
-      await until(async () => (await terminalText(page)).includes("ACTION-FROZEN"), true, budget(20_000)),
-    ).toBe(true);
+    await until(async () => (await terminalText(page)).includes("ACTION-FROZEN"), true, budget(20_000));
     // A kept-open window whose pty has ended says so in the pane, scoped to this terminal's shell:
     // the change's other shells are unaffected, and no reload or tab is promised as the fix.
     const gone = ((await page.locator(".terminal-gone").first().textContent()) ?? "")
@@ -529,14 +514,8 @@ test.skipIf(!usable)(
     expect(reported.ok).toBe(true);
     // The watcher pushes the window list when the presented facts change; the strip then names the
     // session the agent gave.
-    expect(
-      await until(
-        async () => (await tabs.filter({ hasText: "orders-api" }).count()) > 0,
-        true,
-        budget(20_000),
-      ),
-    ).toBe(true);
+    await until(async () => (await tabs.filter({ hasText: "orders-api" }).count()) > 0, true, budget(20_000));
     await page.close();
   },
-  budget(120_000),
+  120_000,
 );

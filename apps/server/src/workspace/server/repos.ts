@@ -97,23 +97,39 @@ export const remoteBranches = (repo: string): Effect.Effect<{ branches: string[]
  * back to, few enough to stay one glance above the listing. */
 const RECENT_REPOSITORIES_LIMIT = 8;
 
-/** The repositories this workspace's changes used, newest change first, each once. A change
- * without a workspace belongs to the default one, the way every other read places it. A path that
- * is no longer a git checkout is skipped rather than offered: it could not be added. */
+/** When a change was last moved along, as its record knows it: the newest of being created,
+ * started and finished. A change created weeks ago and started today is today's. All three are
+ * ISO timestamps, so the strings order as the times do. */
+const lastActivityOf = (change: {
+  readonly createdAt: string;
+  readonly startedAt?: string;
+  readonly completedAt?: string;
+}): string =>
+  [change.createdAt, change.startedAt, change.completedAt].reduce<string>(
+    (latest, at) => (at !== undefined && at > latest ? at : latest),
+    change.createdAt,
+  );
+
+/** The repositories this workspace's changes used, the most recently active change first, each
+ * once. A change without a workspace belongs to the default one, the way every other read places
+ * it. A path that is no longer a git checkout is skipped rather than offered: it could not be
+ * added. */
 export const recentRepositories = (
   changes: readonly {
     readonly workspace?: string;
     readonly createdAt: string;
+    readonly startedAt?: string;
+    readonly completedAt?: string;
     readonly checkouts?: readonly { readonly path: string }[];
   }[],
   workspace: Workspace,
 ): Effect.Effect<{ readonly entries: readonly Entry[] }> =>
   Effect.gen(function* () {
-    const newestFirst = changes
+    const mostRecentFirst = changes
       .filter((change) => workspaceOf(change).id === workspace.id)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      .sort((a, b) => lastActivityOf(b).localeCompare(lastActivityOf(a)));
     const paths = [
-      ...new Set(newestFirst.flatMap((change) => (change.checkouts ?? []).map(({ path }) => path))),
+      ...new Set(mostRecentFirst.flatMap((change) => (change.checkouts ?? []).map(({ path }) => path))),
     ];
     const entries: Entry[] = [];
     for (const path of paths) {
