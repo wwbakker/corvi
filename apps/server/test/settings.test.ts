@@ -1,5 +1,5 @@
 import { test, expect, beforeAll, afterAll, afterEach } from "bun:test";
-import { rm, readFile, stat } from "node:fs/promises";
+import { rm, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   MASK,
@@ -14,7 +14,11 @@ import {
   DEFAULT_ORCHESTRATOR_COOLDOWN_SECONDS,
   DEFAULT_ORCHESTRATOR_MAX_ACTIVE,
 } from "@corvi/contracts/config";
-import { runEffect, testTempDir } from "./helpers.ts";
+import { Effect } from "effect";
+import { TOOLING } from "../src/capabilities/os.ts";
+import { watchConfigFile } from "../src/settings/server/configWatch.ts";
+import { configFileSignature, updateConfigFile } from "../src/workspace/server/index.ts";
+import { runEffect, testTempDir, waitFor } from "./helpers.ts";
 /**
  * The settings page writes the file the whole program reads, so the two things worth testing are
  * that a bad value never reaches it and that a good one takes effect without a restart. The
@@ -174,14 +178,72 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
   expect(runtimeConfig().harnessProfileDefaults).toEqual({});
   expect(runtimeConfig().remoteAccess.enabled).toBe(false);
   expect(runtimeConfig().contextMenu).toBe(true);
-  expect(runtimeConfig().planTemplate).not.toBe("# Plan");
-  expect(runtimeConfig().defaultWorkflow).not.toBe("feature");
-  expect(runtimeConfig().worktreeCopy).not.toEqual([".idea"]);
+  expect(runtimeConfig().planTemplate).toBe("# ");
+  expect(runtimeConfig().defaultWorkflow).toBe("");
+  expect(runtimeConfig().worktreeCopy).toEqual(TOOLING);
   expect(runtimeConfig().orchestratorMaxOpen).toBeUndefined();
   expect(runtimeConfig().orchestratorCooldownSeconds).toBe(DEFAULT_ORCHESTRATOR_COOLDOWN_SECONDS);
   expect(runtimeConfig().orchestratorHarnessProfile).toBe("");
   expect(runtimeConfig().extensionSettings?.jira?.project).toBeUndefined();
   expect(runtimeConfig().changesRoot).not.toBe(join(tmp, "changes"));
+  expect(runtimeConfig().archiveRoot).not.toBe(join(tmp, "archive"));
+  expect(runtimeConfig().repositoriesDirectory).not.toBe(join(tmp, "repositories"));
+});
+test("saving the page's draft unchanged loses nothing: no setting, no secret, no token", async () => {
+  // The page starts its draft from the view's file — secrets and remote tokens masked, the devices
+  // redacted — and sends it back as JSON. A write clears every known key it leaves out, so this
+  // round trip is what keeps a save of an untouched page from being a loss.
+  const stored = {
+    changesRoot: join(tmp, "changes"),
+    archiveRoot: join(tmp, "archive"),
+    repositoriesDirectory: join(tmp, "repositories"),
+    notificationSound: false,
+    contextMenu: false,
+    ideationPrompt: "legacy",
+    planTemplate: "# Plan",
+    defaultWorkflow: "feature",
+    harnessProfileDefaults: { user: "global:claude", subagents: "global:claude" },
+    orchestratorMaxActive: 5,
+    orchestratorMaxOpen: 7,
+    orchestratorCooldownSeconds: 10,
+    orchestratorHarnessProfile: "global:claude",
+    worktreeCopy: [".idea"],
+    extensions: ["git", "jira"],
+    extensionSettings: { jira: { server: "https://x.example", token: "root-secret" } },
+    env: { CORVI_TEST: "1" },
+    remoteAccess: { enabled: false, port: 4999 },
+    workspaces: [
+      {
+        id: "client",
+        name: "Client",
+        settings: { extensionSettings: { jira: { token: "client-secret" } } },
+      },
+      {
+        id: "away",
+        name: "Away",
+        remote: { url: "https://corvi.example", workspace: "main", token: "device-token" },
+      },
+    ],
+    devices: [{ id: "d1", name: "Laptop", tokenHash: "abc", createdAt: "2026-01-01T00:00:00.000Z" }],
+    builtinsCopied: { actions: ["brief"] },
+    somethingNewer: 1,
+  } satisfies Settings & { somethingNewer: number };
+  // Every setting Corvi knows is in it, so a new one is covered here from the day it is added.
+  expect(Object.keys(stored).sort()).toEqual([...Object.keys(ConfigFile.fields), "somethingNewer"].sort());
+  await Bun.write(file, JSON.stringify(stored));
+  reloadConfigSync();
+
+  const draft = JSON.parse(JSON.stringify(settingsViewSync().file)) as Settings;
+  // What the page holds is masked: the round trip is not passing because nothing was hidden.
+  expect(draft.extensionSettings?.["jira"]?.["token"]).toBe(MASK);
+  expect(draft.workspaces?.[1]?.remote?.token).toBe(MASK);
+  expect(JSON.stringify(draft)).not.toContain("secret");
+  await runEffect(writeSettings(draft));
+
+  expect(JSON.parse(await readFile(file, "utf8"))).toEqual(stored);
+  // The tests after this one start from a file with no decisions in it.
+  await Bun.write(file, "{}");
+  reloadConfigSync();
 });
 test("silencing notifications is a decision the file keeps; absent means sound", async () => {
   // The default is on, and only the decision to silence is written down, so an untouched file
@@ -421,4 +483,81 @@ test("the settings file is written for its owner alone", async () => {
   await runEffect(writeSettings({ extensionSettings: { jira: { token: "hunter2" } } }));
   // It may hold a token, and a mode that depended on whether it happened to would flap.
   expect((await stat(file)).mode & 0o777).toBe(0o600);
+});
+
+test("a hand edit of the file is applied without a restart, and a broken one is not", async () => {
+  await runEffect(writeSettings({ changesRoot: join(tmp, "from-the-page") }));
+  expect(runtimeConfig().changesRoot).toBe(join(tmp, "from-the-page"));
+  const errors: string[] = [];
+  const realError = console.error;
+  const realLog = console.log;
+  console.error = (...args: unknown[]) => void errors.push(args.join(" "));
+  console.log = () => undefined;
+  try {
+    await runEffect(
+      Effect.scoped(
+        Effect.gen(function* () {
+          // An edit made after the config was loaded and before the watch started is applied too.
+          const loaded = configFileSignature();
+          yield* Effect.promise(() =>
+            writeFile(file, JSON.stringify({ changesRoot: join(tmp, "while-starting") })),
+          );
+          yield* watchConfigFile({ loaded, intervalMs: 20 });
+          yield* Effect.promise(() =>
+            waitFor(
+              "the edit made while starting to be applied",
+              async () => runtimeConfig().changesRoot === join(tmp, "while-starting"),
+            ),
+          );
+          const edit = (text: string): Effect.Effect<void> => Effect.promise(() => writeFile(file, text));
+          const settled = (what: string, check: () => boolean): Effect.Effect<void> =>
+            Effect.promise(() => waitFor(what, async () => check()));
+
+          // An editor's save: nothing but the file says so.
+          yield* edit(JSON.stringify({ changesRoot: join(tmp, "by-hand") }));
+          yield* settled(
+            "the hand edit to be applied",
+            () => runtimeConfig().changesRoot === join(tmp, "by-hand"),
+          );
+
+          // A half-saved file is not "nothing configured": what runs stays as it was, and it is said once.
+          yield* edit('{ "changesRoot": ');
+          yield* settled("the broken file to be noticed", () => errors.length > 0);
+          yield* Effect.sleep("80 millis");
+          expect(errors).toHaveLength(1);
+          expect(errors[0]).toContain("cannot be read as a config file");
+          expect(runtimeConfig().changesRoot).toBe(join(tmp, "by-hand"));
+
+          // Fixed, it is applied.
+          yield* edit(JSON.stringify({ changesRoot: join(tmp, "fixed-by-hand") }));
+          yield* settled(
+            "the fixed file to be applied",
+            () => runtimeConfig().changesRoot === join(tmp, "fixed-by-hand"),
+          );
+        }),
+      ),
+    );
+  } finally {
+    console.error = realError;
+    console.log = realLog;
+  }
+});
+
+test("the writer refuses anything that is not an object, and leaves the file as it was", async () => {
+  await runEffect(writeSettings({ changesRoot: join(tmp, "kept") }));
+  const before = await readFile(file, "utf8");
+  for (const notAConfig of [undefined, null, ["changesRoot"], "text"]) {
+    const failure: unknown = await runEffect(updateConfigFile(() => notAConfig as never)).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    // The file boundary wraps what the writer threw; the reason is its cause.
+    expect(String((failure as { readonly cause?: unknown } | undefined)?.cause)).toContain(
+      "refusing to write a config file that is not an object",
+    );
+  }
+  expect(await readFile(file, "utf8")).toBe(before);
+  // The writer still works after a refusal.
+  await runEffect(writeSettings({ changesRoot: join(tmp, "after") }));
+  expect(runtimeConfig().changesRoot).toBe(join(tmp, "after"));
 });

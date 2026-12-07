@@ -29,6 +29,7 @@ import {
   lastStepIndex,
   sessionTitle,
   stateAfter,
+  stopEndOf,
   stoppedIdle,
   transcriptPathOf,
   turnArgs,
@@ -180,7 +181,15 @@ const main = async (): Promise<void> => {
     const stepIndex = tail === undefined ? undefined : lastStepIndex(tail);
     // A turn the transcript does not name gets a key made up for this stop, so its retries and the
     // reporter's are recorded once.
-    const named = { subagentId, conversationId, stepIndex, answer, nonce: stopNonce() };
+    const end = stopEndOf(input);
+    const named = {
+      subagentId,
+      conversationId,
+      stepIndex,
+      answer,
+      nonce: stopNonce(),
+      ...(end === undefined ? {} : { end }),
+    };
     const key = turnKey(named);
     if (key !== undefined) await relayTurn(subagentId, { key, args: turnArgs(named) }, ensureReporter);
   }

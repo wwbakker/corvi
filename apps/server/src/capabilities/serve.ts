@@ -209,6 +209,14 @@ export type ServeOptions<Data> = {
    * external listener supplies the device-token check here, so the route tables are shared with
    * the tokenless local listener rather than duplicated. */
   authorize?: (request: Request) => Response | undefined | Promise<Response | undefined>;
+  /** Told of every plain request once its answer's status is known: the refused, the unrouted and
+   * the failed too. The server's entrypoint logs the mutating ones from here; a caller without it
+   * (a test's listener) logs nothing. Not called for a client that hung up. */
+  onAnswered?: (answered: {
+    readonly method: string;
+    readonly pathname: string;
+    readonly status: number;
+  }) => void;
 };
 
 export type Serving = {
@@ -245,16 +253,22 @@ export const serve = async <Data>(options: ServeOptions<Data>): Promise<Serving>
     // signal aborts and a proxy stops pulling from the remote.
     const controller = new AbortController();
     res.once("close", () => controller.abort());
+    const method = req.method ?? "GET";
+    const pathname = new URL(requestUrl(req)).pathname;
+    const answered = (status: number): void => options.onAnswered?.({ method, pathname, status });
     void (async () => {
       const request = toRequest(req, requestUrl(req), controller.signal);
       const refused = await options.authorize?.(request);
       if (refused) {
+        answered(refused.status);
         await writeResponse(res, refused);
         return;
       }
-      const found = match(routes, request.method, new URL(request.url).pathname);
+      const found = match(routes, request.method, pathname);
       if (!found.handler) {
-        res.writeHead(found.allowed.length ? 405 : 404, {
+        const status = found.allowed.length ? 405 : 404;
+        answered(status);
+        res.writeHead(status, {
           ...(found.allowed.length ? { allow: found.allowed.join(", ") } : {}),
         });
         res.end();
@@ -262,17 +276,23 @@ export const serve = async <Data>(options: ServeOptions<Data>): Promise<Serving>
       }
       const response = await found.handler(attachParams(request, found.params), noUpgrade);
       if (!response) {
+        answered(404);
         res.writeHead(404);
         res.end();
         return;
       }
+      answered(response.status);
       await writeResponse(res, response);
     })().catch((error: unknown) => {
       // A client that hung up aborts its request; that is the normal end of it, not a failure
       // worth logging (or a 500 to write to a socket that is gone).
       if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) return;
       console.error("request failed:", error);
-      if (!res.headersSent) res.writeHead(500);
+      // Headers already sent: the answer's status was told above, and what failed is its body.
+      if (!res.headersSent) {
+        answered(500);
+        res.writeHead(500);
+      }
       res.end();
     });
   });

@@ -10,6 +10,8 @@
  */
 export {
   configFileIntact,
+  configFileSignature,
+  ownConfigWriteSignature,
   configPath,
   expandTilde,
   readFile,

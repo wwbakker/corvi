@@ -45,7 +45,6 @@ body::after {
    every theme, and a full-window blur does not belong behind it. */
 .page-chrome,
 .wizard > header,
-.change-chrome,
 .widget,
 .change-card,
 .table,
@@ -160,17 +159,24 @@ a {
   overflow-y: auto;
 }
 
-/* A page whose first row is the chrome — the page's block (`PageChrome`), the wizard's header, or
-   the change's two rows — gives its top padding to that row. The chrome is sticky, and a sticky box's margin edge
+/* A page whose first row is the chrome — the page's block (`PageChrome`, and the change's, which is
+   the same block with its own rows) or the wizard's header — gives its top padding to that row. The chrome is sticky, and a sticky box's margin edge
    is clamped to the scrollport: a negative top margin is discarded there rather than lifting the
    row, so the padding is what has to go for the row's own top edge to be the window's, level with
    the column's brand row. A page that opens with something else (a list still loading, a page
    with no chrome row of its own) keeps the padding. An extension page is the one page the shell
    wraps in a fieldset, between it and the content. */
-.content:not(.flush):has(> .page > :is(.page-chrome, .change-chrome):first-child),
+.content:not(.flush):has(> .page > .page-chrome:first-child),
 .content:not(.flush):has(> .wizard > header:first-child),
 .content:not(.flush):has(> .widgets-fieldset > .page > .page-chrome:first-child) {
   padding-top: 0;
+}
+
+/* The pairing screen replaces the whole app, so its frame is the content's without the app around
+   it: the window's height is its own, and the page scrolls inside it. */
+.content.pairing-frame {
+  box-sizing: border-box;
+  height: 100dvh;
 }
 
 /* The banner and the page, sharing the space beside the navigation column: the banner is a row
@@ -229,11 +235,12 @@ a {
   overflow-y: auto;
 }
 
-/* A change's bar is two rows — the title row and the tab row under it (`.change-tabs`: 40px and
-   its line) — and the column's line leaves both alone, starting where the bar's own line runs. A
-   tab row that wraps is taller; the line then starts beside its second row. */
+/* A change's bar is two rows — the title row and the tab row under it — and the column's line
+   leaves both alone, starting where the bar's own line runs. The change's page publishes the bar's
+   height (`ChangeView`), so a tab row that wraps moves the line's start with it; until it has, the
+   one-row height (`.change-tabs`: 40px and its line) stands in. */
 .sidebar:has(~ .app-body .change-chrome) {
-  --column-edge-top: calc(var(--titlebar-height) + 41px);
+  --column-edge-top: var(--change-chrome-height, calc(var(--titlebar-height) + 41px));
 }
 
 .sidebar .entry {
@@ -715,7 +722,7 @@ body.drawer-open {
    contents are centred: the row is taller than they are, and on the terminal page — whose row
    stretches its tabs to fill it — this is what keeps the name in the middle of it rather than at
    its top. */
-.page header h2,
+.page-chrome > header h2,
 .wizard header h2 {
   display: flex;
   align-items: center;
@@ -733,11 +740,14 @@ body.drawer-open {
   max-width: 100%;
 }
 
-/* The page's first row is also the window's title bar in the app (packages/ui-corvi/src/domain/chrome.ts): one height
+/* The chrome's rows only — the block's (`.page-chrome`: a page's and the change's) and the
+   wizard's: a `<header>` elsewhere in a page is ordinary flow, and a dialog's header says what it
+   is itself.
+   The page's first row is also the window's title bar in the app (packages/ui-corvi/src/domain/chrome.ts): one height
    everywhere, so it lines up with the column beside it and no row of tabs can make it taller than
    its neighbours. The panel colour is what says chrome rather than content, and it stays put while
    the page scrolls under it — as the change's own row does, just below. */
-.page header,
+.page-chrome > header,
 .wizard header {
   display: flex;
   align-items: center;
@@ -749,7 +759,7 @@ body.drawer-open {
 }
 
 /* A page header's own switch ("Show built-ins"): the box beside its words, in the row's height. */
-.page header label.check {
+.page-chrome > header label.check {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -760,7 +770,7 @@ body.drawer-open {
 /* The page header's refresh control: a small square beside the title, no taller than the heading,
    so the row keeps its height. It reads what the page shows again, and its tooltip says how old
    that is. */
-.page header .refresh {
+.page-chrome > header .refresh {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -772,7 +782,7 @@ body.drawer-open {
   border: 1px solid transparent;
 }
 
-.page header .refresh:hover:not([aria-disabled="true"]) {
+.page-chrome > header .refresh:hover:not([aria-disabled="true"]) {
   background: none;
   border-color: var(--line);
   color: var(--text);
@@ -781,7 +791,7 @@ body.drawer-open {
 /* Reading. `aria-disabled` rather than `disabled`, so the tooltip and the focus stay: the spin is
    the feedback, and it keeps its colour for that. A click meanwhile does nothing — and a control
    that ignores clicks must not light up either, so the global button hover does not apply here. */
-.page header .refresh[aria-disabled="true"] {
+.page-chrome > header .refresh[aria-disabled="true"] {
   cursor: default;
   color: var(--text);
   background: none;
@@ -798,15 +808,15 @@ body.drawer-open {
    ten-second cadence that is a fraction of the time, so the arrow says "reading now" rather than
    turning into a permanent spinner. */
 @media (prefers-reduced-motion: no-preference) {
-  .page header .refresh.refreshing svg {
+  .page-chrome > header .refresh.refreshing svg {
     animation: refresh-spin 900ms linear infinite;
   }
 }
 
 /* What stays put is the page's chrome block (`PageChrome`: the title row, and the page's tabs under
    it) or the wizard's own header (`.wizard header`). A header elsewhere in a page is ordinary flow.
-   On a change's page the window's row and the change's own row are wrapped in `.change-chrome`,
-   which sticks the same way, so the change-bar itself is ordinary flow. */
+   The change's page has the same block with its own two rows in it (`.page-chrome.change-chrome`),
+   so the change-bar itself is ordinary flow. */
 .page > .page-chrome,
 .wizard header {
   position: sticky;
@@ -850,22 +860,13 @@ body.drawer-open {
   padding-inline: 24px;
 }
 
-/* The change's two chrome rows are one sticky block, so there is no second offset to keep in sync
-   when the window's row grows. The wrapper bleeds to the window's sides and carries the space below
-   the block, and each row keeps its own padding. In the flush frame there is no page padding to give
-   back, so the wrapper is already at the window's edge. (The terminal page dresses its own row
-   further down.) */
+/* The change's block is the page's (`.page-chrome.change-chrome`): one sticky surface, so there is
+   no second offset to keep in sync when the window's row grows, and the material is painted on the
+   block rather than on each row, because two backdrop filters meeting at the rows' edge show the
+   seam where the blur is recomputed. Its page is the flush frame, which has no padding to give back
+   and wants no space under the block: the terminal and the panel start at its line. */
 .change-chrome {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  /* The two rows are one surface: the material is painted here rather than on each row, because
-     two backdrop filters meeting at the rows' edge show the seam where the blur is recomputed. */
-  background: var(--surface);
-}
-
-.content:not(.flush) .page > .change-chrome {
-  margin: 0 -24px 16px;
+  margin-bottom: 0;
 }
 
 /* The change's title row: the name, id and branch on the left; the state and the actions on the
@@ -874,13 +875,8 @@ body.drawer-open {
    It carries no line of its own: the title row and the tab row are one block, and the line under
    the tabs is what separates the chrome from the page. */
 .change-chrome > header.change-bar {
-  height: var(--titlebar-height);
-  margin: 0;
   padding-inline: 20px;
-  gap: 12px;
-  /* The page-header rule would give this row the material and the line under it; here the block
-     above carries both, so the two rows are one surface with one line, under the tabs. */
-  background: transparent;
+  /* No line of its own: the one line is under the tab row, which is not the page's `.tabs`. */
   border-bottom: 0;
   /* The row's own layer, above the tab row under it: the actions menu opens from here and hangs
      over that row, and both rows are materials (a backdrop filter makes a stacking context), so
@@ -1025,7 +1021,6 @@ body.drawer-open {
    is not part of the drag region at all. A browser has neither the drag nor lights to lay out
    around. */
 .hosted .page > .page-chrome > header,
-.hosted .page > .change-chrome > header,
 .hosted .wizard > header,
 .hosted .sidebar > .band {
   -webkit-app-region: drag;
@@ -1035,10 +1030,6 @@ body.drawer-open {
 .hosted .page > .page-chrome > header select,
 .hosted .page > .page-chrome > header input,
 .hosted .page > .page-chrome > header a,
-.hosted .page > .change-chrome > header button,
-.hosted .page > .change-chrome > header select,
-.hosted .page > .change-chrome > header input,
-.hosted .page > .change-chrome > header a,
 .hosted .wizard > header button,
 .hosted .wizard > header select,
 .hosted .wizard > header input {
@@ -1058,7 +1049,7 @@ body.drawer-open {
   font-size: 20px;
 }
 
-.page header span {
+.page-chrome > header span {
   color: var(--muted);
 }
 

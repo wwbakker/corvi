@@ -170,6 +170,7 @@ export {
 } from "./environmentGeneration.ts";
 export {
   claudeProjectsRoot,
+  claudeProjectsRoots,
   nodeOpencodeCli,
   opencodeDatabase,
   opencodeIfUsed,

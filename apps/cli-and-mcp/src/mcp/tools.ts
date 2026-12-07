@@ -151,6 +151,8 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role) => string>> = {
       "show or result. await waits up to waitSeconds (30 minutes when not given; 0 reports how they stand now),",
       "then answers timeout with how each subagent stands: one still working (a long review) is normal, so await",
       "again, or pass a shorter waitSeconds to check in sooner. It is no reason to spawn another.",
+      "Your client may move a long await to the background and hand you its answer later as a notification:",
+      "that await is still running, so do not call await again for the same turn while you wait for it.",
     ].join(" "),
   workflow: () =>
     [
@@ -228,6 +230,7 @@ export const MCP_SURFACE: Surface = {
       : `${tool} ${JSON.stringify({ operation: operationKey(tool, op), ...params })}`;
   },
   awaitWaitSeconds: SUBAGENT_AWAIT_MAX_WAIT_SECONDS,
+  longAwaitAdvice: "",
 };
 
 /** How the `change` property reads for a pane of this role. */

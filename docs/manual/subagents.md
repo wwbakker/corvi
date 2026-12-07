@@ -19,7 +19,9 @@ goes on the command line (`claude -- <message>`, `agy -i <message>`). Later ones
 its window: the input line is cleared first (anything half-typed there is lost), and the message
 goes in as one paste, so its lines, `/` and `@` stay text. A message is typed only while the subagent is not working; one sent during a turn waits for
 that turn to settle, and one sent to a window that has only just opened waits until it is two
-seconds old. Only one message is ever in flight, and a sent message does not end the turn in
+seconds old. Nothing is typed into a pane that waits on a prompt of its own (Claude Code's
+permission prompt): the message's return would answer the prompt, so the message waits until the
+pane is back at its own input. Only one message is ever in flight, and a sent message does not end the turn in
 flight (as it does for pi and opencode, which take it in as the turn goes on): the hook cannot
 name the message its reply answers, so the server attributes the reply to the message in flight,
 and `await --turn` and `result --turn` work as for any subagent. A message held back because
@@ -63,6 +65,11 @@ A profile with `enabled: false` in its frontmatter is turned off: it stays on th
 out and `subagent create` refuses it. It still wins its id over less specific scopes, so turning off
 a repository's `reviewer` does not bring the global one back
 ([turning a file off](configuration.md#turning-a-file-off)).
+
+`subagent create` takes a profile's key (`global:reviewer`), or its bare id (`reviewer`) when one
+profile has that id. The same id in two repositories is two profiles: a bare id that fits several
+is refused with their keys. A name that fits nothing is refused with the keys the change is
+offered.
 
 ## Creating and talking to a subagent
 
@@ -119,14 +126,17 @@ subagent stands with how long ago its turn was sent, so the orchestrator checks 
 again:
 
 ```text
-timeout after 5m: nothing settled. Call corvi subagent await reviewer --turn 3 again to keep waiting (--wait-seconds sets how long, up to 1800).
+timeout after 5m: nothing settled. Call corvi subagent await reviewer --turn 3 again to keep waiting (--wait-seconds sets how long, up to 1800; run it in a background shell when that is longer than your shell allows).
 reviewer: working on turn 3 (sent 2026-12-05T21:03:12.000Z, 12m ago)
 ```
 
 A reviewer still working after half an hour is normal, not a reason to spawn another. A wait of 0
 answers at once: a check-in without waiting. Where the harness runs a shell in the background and
 wakes the agent when it exits (Claude Code), `corvi subagent await <id> --turn <n> --wait-seconds
-1800` can run there while the agent goes on with other work. A long wait is several requests to
+1800` can run there while the agent goes on with other work; a foreground shell is cut off long
+before that (Claude Code's after 600 seconds). A client may likewise move a long `await` tool call
+to the background and hand the agent its answer later (Claude Code does after about two minutes):
+that await is still running, and the agent should not issue it again. A long wait is several requests to
 the server, each parked at most four minutes, so no single request outlives the HTTP client's
 own limits. With no subagents at all it answers `timeout: no subagents to wait for` at once. `--all`
 pays for that completeness: on `timeout` its already-settled siblings are discarded, so re-issue
@@ -145,6 +155,20 @@ since <time> with no recorded reply`. Most often the agent finished and its repl
 Corvi yet; it can also be asking a question. Read its pane before you spawn another. The agents'
 own plugins keep a reply Corvi did not take and send it again once Corvi answers, so a briefly
 unreachable app does not lose it.
+
+A turn whose pane says it waits on a prompt of its own (Claude Code's permission prompt) is named
+at once, and as what it is: `<id>: turn <n> is blocked on a prompt in its pane since <time>`.
+Nothing is lost; the turn goes on once the prompt is answered in the pane.
+
+An `interrupted` subagent says how its window ended while the terminal host still knows:
+`interrupted <id> (turn <n>): its window ended at <time> (exit code 1)`, also in `show`. The host
+keeps the last ended sessions, and none across its own restart, so after a reboot the line is the
+bare `interrupted <id> (turn <n>)`.
+
+`show` and the per-subagent lines of a `timeout` also say what the subagent's pane last reported
+about itself, when it has reported anything: `its pane reported working 3m ago: <its message>`. A
+working agent reports every few seconds, so a recent report means it is alive and busy; a
+subagent that is `working` with no such line has stopped reporting.
 
 A turn whose pane has reported nothing at all for two minutes since the turn was sent is
 *silent*: `<id>: turn <n> was sent at <time> and its agent has reported nothing since`. The agent

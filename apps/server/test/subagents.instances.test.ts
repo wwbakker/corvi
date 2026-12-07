@@ -13,6 +13,7 @@ import {
   createSubagent,
   launchPrompt,
   listSubagents,
+  showSubagent,
   openSubagent,
   subagentLaunch,
   type SubagentLauncher,
@@ -253,10 +254,21 @@ test("the old builtin:reviewer key names the global copy: refused while off, run
   expect(created.label).toBe("Reviewer");
 });
 
-test("create refuses an unknown profile", async () => {
+test("create refuses an unknown profile, naming the ones there are", async () => {
   await expect(run(createSubagent(change, { profile: "global:nope" }, fakeLauncher))).rejects.toThrow(
-    /no such profile/,
+    /^no such profile: global:nope\. The profiles here: .*global:reviewer/,
   );
+  // A bare id is not a key of another scope: it fits a profile's id or nothing.
+  await expect(run(createSubagent(change, { profile: "nope" }, fakeLauncher))).rejects.toThrow(
+    /^no such profile: nope\. The profiles here: /,
+  );
+});
+
+test("create takes a profile's bare id when one profile has it", async () => {
+  const created = await run(
+    createSubagent(change, { profile: "reviewer", prompt: "Review it" }, fakeLauncher),
+  );
+  expect(created.profile).toBe("global:reviewer");
 });
 
 test("create with no task still sends exactly one first message with the await instruction", async () => {
@@ -344,6 +356,40 @@ test("await reports an in-flight turn with no live window as interrupted", async
   expect(awaited.status).toBe("interrupted");
   expect(awaited.outcomes).toEqual([{ id, status: "interrupted", turn: 1 }]);
 });
+
+test("an interrupted turn says how its window ended, in await and the view", async () => {
+  const own = await isolatedChange();
+  // A program that ends on its own mid-turn, as an agent that crashes does.
+  const crashing: SubagentLauncher = (inChange, record: SubagentRecord) =>
+    newSubagentWindow(changeOwner(inChange.id), {
+      changeDir: changeDir(inChange),
+      cwd: instanceDir(changeDir(inChange), record.id),
+      subagentId: record.id,
+      label: record.label,
+      command: ["sh", "-c", "sleep 1; exit 3"],
+    }).pipe(Effect.mapError((failure) => new BadRequestError({ message: failure.message })));
+  const created = await run(
+    createSubagent(own, { profile: "global:reviewer", prompt: "Review it" }, crashing),
+  );
+  await run(nextForSubagent(own, created.id)); // claim #1
+  // While its window lives there is no end to speak of.
+  expect((await run(showSubagent(own, created.id))).windowEnded).toBeUndefined();
+  await waitFor(
+    "the subagent's host session to end",
+    async () => !(await Effect.runPromise(liveSubagents(changeOwner(own.id)))).has(created.id),
+    15_000,
+  );
+  const awaited = await run(awaitReady(own, { ids: [created.id], mode: "any" }));
+  expect(awaited.outcomes).toEqual([{ id: created.id, status: "interrupted", turn: 1 }]);
+  expect(awaited.subagents?.[0]?.windowEnded).toMatchObject({ exitCode: 3 });
+  expect(Date.parse(awaited.subagents?.[0]?.windowEnded?.at ?? "")).toBeGreaterThan(0);
+  const view = await run(showSubagent(own, created.id));
+  expect(view.interrupted).toBe(true);
+  expect(view.windowEnded).toMatchObject({ exitCode: 3 });
+  // Settled, it is no longer interrupted, and the old window's end is not its news.
+  await run(recordTurn(own, created.id, { text: "late answer", inReplyTo: 1 }));
+  expect((await run(showSubagent(own, created.id))).windowEnded).toBeUndefined();
+}, 30_000);
 
 test("an await with no wait answers from state at once, with how the subagent stands", async () => {
   const id = await fresh();
@@ -1495,6 +1541,35 @@ const heldBackThenDelivered = async (): Promise<void> => {
   expect(await typedText()).toBe(`${two.paste}${two.submit}`);
   await closeAndWait(own, id);
 };
+
+test("a message is not typed into a pane that waits on a prompt of its own, and goes in once it waits at its own prompt", async () => {
+  const watching = await Effect.runPromise(Scope.make());
+  await Effect.runPromise(Scope.provide(watching)(watchWaitingSubagents));
+  try {
+    const { own, id, typedText } = await typedSubagent();
+    await run(recordTurn(own, id, { text: "One.", key: "agy-c-1-2" }));
+    // A permission prompt: whatever is typed now, and its return, would answer it.
+    const { window, incarnation } = await sessionOf(own, id);
+    await applyStatus({ sessionId: window, incarnation, status: "waiting", name: "claude", blocked: true });
+    const sent = await run(sendToSubagent(own, id, "Two.", "orchestrator", undefined, fakeLauncher));
+    await Bun.sleep(400);
+    expect(await typedText()).toBe("");
+    expect((await run(readInstance(changeDir(own), id)))!.inFlight).toBeUndefined();
+    const [view] = (await run(listSubagents(own))).filter((one) => one.id === id);
+    expect(view?.pane).toMatchObject({ status: "waiting", blocked: true });
+    // The prompt is answered and the pane is back at its own: the message goes in.
+    await applyStatus({ sessionId: window, incarnation, status: "waiting", name: "claude" });
+    const two = typedTurn("Two.");
+    await waitFor(
+      "the held-back message typed",
+      async () => (await typedText()) === `${two.paste}${two.submit}`,
+    );
+    expect((await run(readInstance(changeDir(own), id)))!.inFlight).toBe(sent.number);
+    await closeAndWait(own, id);
+  } finally {
+    await Effect.runPromise(Scope.close(watching, Exit.void));
+  }
+}, 40_000);
 
 test("a turn whose window is gone is taken over by the next message (Continue), typed once the new window is up", async () => {
   const { own, id } = await typedSubagent();

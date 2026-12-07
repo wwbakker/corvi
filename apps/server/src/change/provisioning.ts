@@ -422,23 +422,5 @@ export const gitRun = (
       return;
     }
 
-    // --force because build artifacts are untracked files and this button was clicked
-    // deliberately. Removal is checkout work like provisioning: one run per change.
-    // No row offers it any more (the repository editor removes through `setRepos`), and a card
-    // action has no result to carry the notes on: they go to the log.
-    if (action === "remove") {
-      const logged = (notes: readonly string[]): Effect.Effect<void> =>
-        Effect.sync(() => notes.forEach((note) => console.warn(note)));
-      const notes = yield* withCheckoutLock(ChangeId.make(change.id), removeWorktree(change, repo)).pipe(
-        Effect.catchTag("CheckoutRemovalFailed", (failure) =>
-          Effect.andThen(
-            logged(failure.notes),
-            Effect.fail(new BadRequestError({ message: failure.message })),
-          ),
-        ),
-      );
-      yield* logged(notes);
-      return;
-    }
     return yield* new BadRequestError({ message: `unknown git action: ${action}` });
   });

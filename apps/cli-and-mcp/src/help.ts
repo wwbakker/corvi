@@ -61,9 +61,10 @@ text comes from --from <file>, or stdin.`,
     title: "persistent subagents for this change",
     notes: `A subagent can be named by --subagent <id> wherever it is a positional. await waits up to
 --wait-seconds (300 by default, 1800 at most, 0 to check how they stand now), then answers timeout
-(exit 6) with how each subagent stands: one still working is normal, so await again. Where your
-harness runs a shell in the background and wakes you when it exits, run the await there with
---wait-seconds 1800.
+(exit 6) with how each subagent stands: one still working is normal, so await again. A harness
+cuts a foreground shell command off long before 1800 seconds (Claude Code after 600). Where yours
+runs a shell in the background and wakes you when it exits, run the await there with
+--wait-seconds 1800; otherwise keep each wait under your shell's limit and await again.
 
 To delegate work:
 

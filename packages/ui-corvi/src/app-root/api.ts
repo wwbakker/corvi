@@ -65,6 +65,15 @@ export type Created = {
   refresh: RefreshOutcomeDto[];
 };
 
+/** A card's editor saved: the change as the write returned it, with what its checkouts reported
+ * when the edit provisioned any and what its removals said. One type from the editor to the page,
+ * so nothing in between can drop an argument. */
+export type CardSaved = (
+  change: Change,
+  provision?: readonly ProvisionResult[],
+  notes?: readonly string[],
+) => void;
+
 /** A completed change and the notes from its own completion steps. */
 export type Completed = { change: Change; notes: string[] };
 

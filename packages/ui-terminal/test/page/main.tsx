@@ -9,7 +9,10 @@ import { TerminalPane } from "../../src/TerminalPane.tsx";
 import type { TerminalPage } from "../../src/page.ts";
 import type { TerminalUpload } from "../../src/payload.ts";
 
-const session = new URL(location.href).searchParams.get("session") ?? "main";
+const query = new URL(location.href).searchParams;
+const session = query.get("session") ?? "main";
+/** `?beside=form`: the pane sits beside a field that has the keyboard, and must not take it. */
+const besideForm = query.get("beside") === "form";
 
 const page: TerminalPage = {
   fontFamily: () => "monospace",
@@ -36,13 +39,17 @@ const attach = async (upload: TerminalUpload): Promise<string> => {
 };
 
 createRoot(document.getElementById("root")!).render(
-  <TerminalPane
-    owner={{ role: "change", changeId: "pane-test", attach }}
-    url="/terminal/socket"
-    sessionId={session}
-    error={null}
-    visible
-    platform={platform}
-    page={page}
-  />,
+  <>
+    {besideForm && <input className="beside" aria-label="answer" autoFocus />}
+    <TerminalPane
+      owner={{ role: "change", changeId: "pane-test", attach }}
+      url="/terminal/socket"
+      sessionId={session}
+      error={null}
+      visible
+      takeFocus={!besideForm}
+      platform={platform}
+      page={page}
+    />
+  </>,
 );

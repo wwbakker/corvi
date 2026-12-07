@@ -8,9 +8,10 @@
 import { Effect } from "effect";
 
 import { discoverSubagentProfiles, type SubagentProfileRoots } from "@corvi/agents/node";
-import type {
-  DiscoveredSubagentProfile,
-  SubagentProfileDiscovery,
+import {
+  matchProfileName,
+  type DiscoveredSubagentProfile,
+  type SubagentProfileDiscovery,
 } from "@corvi/agents/subagent-profile-discovery";
 import type { SubagentProfilesResponseDto } from "@corvi/contracts/subagents";
 import type { Change } from "@corvi/changes/record";
@@ -59,22 +60,38 @@ export const profilesFor = (change: Change): Effect.Effect<SubagentProfilesRespo
     skipped: discovery.skipped.map((file) => ({ key: file.key, reasons: [...file.reasons] })),
   }));
 
-/** The one profile a create named, or undefined. Searched across every phase, so a profile that
- * is not offered right now is named as such rather than reported missing. A shipped profile's old
- * key (`builtin:reviewer`) names its id: the global copy the server made, or a more specific file
- * of that id that shadows it — turned off until the user switches it on. */
-export const resolveProfileFor = (
-  change: Change,
-  key: string,
-): Effect.Effect<DiscoveredSubagentProfile | undefined> =>
-  Effect.map(
-    discoveryFor(change),
-    (discovery) =>
-      discovery.profiles.find((profile) => profile.key === key) ??
-      (key.startsWith("builtin:")
-        ? discovery.profiles.find((profile) => profile.id === key.slice("builtin:".length))
-        : undefined),
-  );
+/** What the name a create was given stands for: one profile, or why none can be picked. */
+export type NamedProfile = { readonly profile: DiscoveredSubagentProfile } | { readonly problem: string };
+
+/** The profile a create names: by its key, or — when the name has no scope — by its id, when one
+ * profile has that id. Searched across every phase, so a profile that is not offered right now is
+ * named as such rather than reported missing. A shipped profile's old key (`builtin:reviewer`)
+ * names its id: the global copy the server made, or a more specific file of that id that shadows
+ * it — turned off until the user switches it on. The same id in two repositories is two profiles,
+ * so a bare id that fits several is refused with their keys rather than guessed at. A name that
+ * fits nothing is refused with the keys this change is offered, which is what `subagent profile
+ * list` prints. */
+export const profileNamed = (change: Change, name: string): Effect.Effect<NamedProfile> =>
+  Effect.map(discoveryFor(change), (discovery): NamedProfile => {
+    const match = matchProfileName(discovery.profiles, name);
+    switch (match.kind) {
+      case "one":
+        return { profile: match.profile };
+      case "several":
+        return { problem: `"${name}" names several profiles: ${match.keys.join(", ")}. Name one by its key` };
+      case "none": {
+        const offered = discovery.profiles
+          .filter((profile) => offeredIn(profile, stateOf(change)))
+          .map((profile) => profile.key);
+        return {
+          problem:
+            offered.length === 0
+              ? `no such profile: ${name}`
+              : `no such profile: ${name}. The profiles here: ${offered.join(", ")}`,
+        };
+      }
+    }
+  });
 
 /** Whether a profile is offered in the change's current phase. */
 export const profileOfferedIn = (change: Change, profile: DiscoveredSubagentProfile): boolean =>

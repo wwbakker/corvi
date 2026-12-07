@@ -574,6 +574,31 @@ const openTerminal = async (session: string): Promise<{ page: Page; dir: string 
 };
 
 test.skipIf(!usable)(
+  "a pane beside a form leaves the keyboard where it is until it is clicked",
+  async () => {
+    const { page } = await openTerminal(MAIN);
+    // The same session beside a field that has the focus: attaching must not move it.
+    await page.goto(`${url}/?session=${encodeURIComponent(MAIN)}&beside=form`);
+    await page.waitForSelector(".terminal-screen .xterm-screen", { timeout: 15_000 });
+    await awaitAttached(page);
+    const focused = (): Promise<string> =>
+      page.evaluate(() =>
+        document.activeElement?.closest(".terminal-screen")
+          ? "terminal"
+          : (document.activeElement?.className ?? ""),
+      );
+    expect(await focused()).toBe("beside");
+    await page.keyboard.type("an answer");
+    expect(await page.locator("input.beside").inputValue()).toBe("an answer");
+    // A click is how it is typed in.
+    await page.locator(".terminal-screen").click();
+    expect(await focused()).toBe("terminal");
+    await page.close();
+  },
+  90_000,
+);
+
+test.skipIf(!usable)(
   "the font-size chords resize the pty to the new grid",
   async () => {
     const { page, dir } = await openTerminal(MAIN);

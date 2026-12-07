@@ -1,4 +1,4 @@
-import { type CSSProperties, type JSX, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type JSX, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChangeId } from "@corvi/contracts/changes";
 import { type ProvisionResult } from "../../app-root/api.ts";
 import type { TerminalWindow } from "../../domain/terminal.ts";
@@ -221,6 +221,24 @@ export function ChangeView({
   // row but come last, so the row keeps the keys nearest its start (app-root/keyboard/leader.tsx).
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
   const tabRowRef = useRef<HTMLDivElement>(null);
+  // The chrome's height, for the navigation column: its edge line starts where the chrome's own
+  // line runs, and the column is not a descendant that could read it. Measured, because a tab row
+  // that wraps is a taller chrome (app-root/styles/layout.css, `--column-edge-top`).
+  const chromeRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = chromeRef.current;
+    if (element === null) return;
+    const root = document.documentElement;
+    const publish = (): void =>
+      root.style.setProperty("--change-chrome-height", `${element.getBoundingClientRect().height}px`);
+    publish();
+    const observer = new ResizeObserver(publish);
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--change-chrome-height");
+    };
+  }, []);
   const newWindowRef = useRef<HTMLButtonElement>(null);
   /** Every new terminal goes through the dialog: the "+" tab and its leader key both land here.
    * Opening it is all this does — nothing is created, and the page does not move — so Cancel
@@ -305,7 +323,7 @@ export function ChangeView({
       {/* The title row and the tab row are one sticky block: nothing sits between them, and the
           wrapper carries the stickiness so neither row needs an offset that tracks the other's
           height. The title row is the window's in the app; the row under it is the change's. */}
-      <div className="change-chrome">
+      <div className="page-chrome change-chrome" ref={chromeRef}>
         <ChangeControls
           step={
             <WorkflowStepButton
