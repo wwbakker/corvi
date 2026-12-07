@@ -1521,10 +1521,16 @@ test.skipIf(!usable)(
   "a test that leaves the shared shell at an open quote is the one that fails, and the shell comes back",
   async () => {
     const { page } = await openTerminal(MAIN);
-    // What a stray paste once did: a quote that is never closed, so zsh waits at `quote>` and
-    // everything typed after it, a later test's commands included, goes into the string.
+    // What a stray paste once did: a quote that is never closed, so the shell waits at its
+    // continuation prompt and everything typed after it, a later test's commands included, goes
+    // into the string. That prompt is the shell's and the user's to word (zsh's `quote>`, bash's
+    // `>`, a prompt theme's own), so the wait is for the line to have reached the shell: its echo.
+    // The check's own input arrives after it, in order.
     await page.keyboard.type("echo 'left open\n");
-    await until(async () => (await terminalLines(page)).some((line) => line.startsWith("quote>")), true);
+    await until(
+      async () => (await terminalLines(page)).some((line) => line.includes("echo 'left open")),
+      true,
+    );
     expect(
       await requireCleanPrompt().then(
         () => "clean",
