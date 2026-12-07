@@ -16,7 +16,7 @@ import {
 } from "../src/subagents/server/files.ts";
 import type { Change } from "@corvi/changes/record";
 import { configPath } from "../src/workspace/server/index.ts";
-import { profilesFor, resolveProfileFor } from "../src/subagents/server/run.ts";
+import { profileNamed, profilesFor } from "../src/subagents/server/run.ts";
 import { copyBuiltins } from "../src/settings/server/builtinCopies.ts";
 import { builtinSubagentProfilesDir } from "@corvi/agents/node";
 import { checkoutsOf, runEffect, runSh, testTempDir } from "./helpers.ts";
@@ -123,8 +123,13 @@ test("a shipped profile is never offered from where it ships", async () => {
   } as Change;
   const keys = async (): Promise<readonly string[]> =>
     (await runEffect(profilesFor(change))).profiles.map((profile) => profile.key);
+  /** The key of the profile a name stands for, or undefined when it stands for none. */
+  const keyNamed = async (name: string): Promise<string | undefined> => {
+    const named = await runEffect(profileNamed(change, name));
+    return "profile" in named ? named.profile.key : undefined;
+  };
   expect(await keys()).not.toContain("builtin:reviewer");
-  expect(await runEffect(resolveProfileFor(change, "builtin:reviewer"))).toBeUndefined();
+  expect(await keyNamed("builtin:reviewer")).toBeUndefined();
 
   // The copy the server makes is turned off: listed on the page, not offered.
   await runEffect(copyBuiltins);
@@ -136,7 +141,9 @@ test("a shipped profile is never offered from where it ships", async () => {
   expect(config["builtinsCopied"]?.["subagents"]).toEqual(["reviewer"]);
   expect(await keys()).not.toContain("global:reviewer");
   // The old key names the copy, so a create that still says `builtin:reviewer` is told it is off.
-  expect((await runEffect(resolveProfileFor(change, "builtin:reviewer")))?.key).toBe("global:reviewer");
+  expect(await keyNamed("builtin:reviewer")).toBe("global:reviewer");
+  // So does its bare id: one profile has it.
+  expect(await keyNamed("reviewer")).toBe("global:reviewer");
 
   // Switched on, the copy is offered; deleted, it stays deleted and nothing takes its place.
   const on = (await readFile(copy, "utf8")).replace("enabled: false\n", "");
@@ -145,7 +152,7 @@ test("a shipped profile is never offered from where it ships", async () => {
   await runEffect(deleteSubagentFile({ scope: "global", id: "reviewer" }));
   await runEffect(copyBuiltins);
   expect(await keys()).not.toContain("global:reviewer");
-  expect(await runEffect(resolveProfileFor(change, "builtin:reviewer"))).toBeUndefined();
+  expect(await keyNamed("builtin:reviewer")).toBeUndefined();
 });
 
 test("an untouched copy of the old review instructions is updated; an edited one is kept", async () => {

@@ -71,3 +71,32 @@ export const mergeSubagentProfileFiles = (
     skipped: merged.skipped,
   };
 };
+
+/** What a name stands for among discovered profiles: one profile, several that share the id, or
+ * nothing. */
+export type ProfileNameMatch =
+  | { readonly kind: "one"; readonly profile: DiscoveredSubagentProfile }
+  | { readonly kind: "several"; readonly keys: readonly string[] }
+  | { readonly kind: "none" };
+
+/** The profile a name stands for: by its key, or — when the name has no scope — by its id, when
+ * one profile has that id. A shipped profile's old key (`builtin:reviewer`) names its id. The same
+ * id in two repositories is two profiles, so a bare id that fits several is `several`, with their
+ * keys, rather than a guess. */
+export const matchProfileName = (
+  profiles: readonly DiscoveredSubagentProfile[],
+  name: string,
+): ProfileNameMatch => {
+  const byKey =
+    profiles.find((profile) => profile.key === name) ??
+    (name.startsWith("builtin:")
+      ? profiles.find((profile) => profile.id === name.slice("builtin:".length))
+      : undefined);
+  if (byKey !== undefined) return { kind: "one", profile: byKey };
+  const byId = name.includes(":") ? [] : profiles.filter((profile) => profile.id === name);
+  const [only] = byId;
+  if (only === undefined) return { kind: "none" };
+  return byId.length === 1
+    ? { kind: "one", profile: only }
+    : { kind: "several", keys: byId.map((profile) => profile.key) };
+};

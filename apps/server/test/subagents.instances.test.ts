@@ -254,10 +254,21 @@ test("the old builtin:reviewer key names the global copy: refused while off, run
   expect(created.label).toBe("Reviewer");
 });
 
-test("create refuses an unknown profile", async () => {
+test("create refuses an unknown profile, naming the ones there are", async () => {
   await expect(run(createSubagent(change, { profile: "global:nope" }, fakeLauncher))).rejects.toThrow(
-    /no such profile/,
+    /^no such profile: global:nope\. The profiles here: .*global:reviewer/,
   );
+  // A bare id is not a key of another scope: it fits a profile's id or nothing.
+  await expect(run(createSubagent(change, { profile: "nope" }, fakeLauncher))).rejects.toThrow(
+    /^no such profile: nope\. The profiles here: /,
+  );
+});
+
+test("create takes a profile's bare id when one profile has it", async () => {
+  const created = await run(
+    createSubagent(change, { profile: "reviewer", prompt: "Review it" }, fakeLauncher),
+  );
+  expect(created.profile).toBe("global:reviewer");
 });
 
 test("create with no task still sends exactly one first message with the await instruction", async () => {

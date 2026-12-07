@@ -10,7 +10,11 @@ import {
   readSubagentProfileScope,
 } from "../src/node/index.ts";
 import { parseSubagentProfileFile } from "../src/subagentProfile.ts";
-import { mergeSubagentProfileFiles, type SubagentProfileFileInput } from "../src/subagentProfileDiscovery.ts";
+import {
+  matchProfileName,
+  mergeSubagentProfileFiles,
+  type SubagentProfileFileInput,
+} from "../src/subagentProfileDiscovery.ts";
 test("every shipped profile is a valid profile file", () => {
   const names = readdirSync(builtinSubagentProfilesDir())
     .filter((name) => name.endsWith(".md"))
@@ -204,4 +208,40 @@ test("without a repository file, the most specific scope wins", () => {
     file("global", "reviewer", "Global"),
   ]);
   expect(merged.profiles.map((profile) => profile.key)).toEqual(["global:reviewer"]);
+});
+
+test("a name stands for a profile by its key, or by a bare id that one profile has", () => {
+  const file = (
+    source: SubagentProfileFileInput["source"],
+    id: string,
+    origin?: string,
+  ): SubagentProfileFileInput => ({
+    id,
+    source,
+    origin,
+    originLabel: origin,
+    text: `---\nlabel: ${id}\nharness: pi\n---\nbody`,
+  });
+  const { profiles } = mergeSubagentProfileFiles([
+    file("global", "planner"),
+    file("repository", "reviewer", "orders-api"),
+    file("repository", "reviewer", "billing"),
+  ]);
+  const keyOfMatch = (name: string): string | undefined => {
+    const match = matchProfileName(profiles, name);
+    return match.kind === "one" ? match.profile.key : undefined;
+  };
+  expect(keyOfMatch("global:planner")).toBe("global:planner");
+  expect(keyOfMatch("planner")).toBe("global:planner");
+  // A shipped profile's old key names its id.
+  expect(keyOfMatch("builtin:planner")).toBe("global:planner");
+  // The same id in two repositories is two profiles: a bare id does not pick one.
+  expect(matchProfileName(profiles, "reviewer")).toEqual({
+    kind: "several",
+    keys: ["repository:orders-api:reviewer", "repository:billing:reviewer"],
+  });
+  expect(keyOfMatch("repository:billing:reviewer")).toBe("repository:billing:reviewer");
+  // A name with a scope is a key, never an id: a key nothing has matches nothing.
+  expect(matchProfileName(profiles, "workspace:planner")).toEqual({ kind: "none" });
+  expect(matchProfileName(profiles, "nope")).toEqual({ kind: "none" });
 });

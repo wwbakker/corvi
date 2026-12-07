@@ -66,6 +66,11 @@ out and `subagent create` refuses it. It still wins its id over less specific sc
 a repository's `reviewer` does not bring the global one back
 ([turning a file off](configuration.md#turning-a-file-off)).
 
+`subagent create` takes a profile's key (`global:reviewer`), or its bare id (`reviewer`) when one
+profile has that id. The same id in two repositories is two profiles: a bare id that fits several
+is refused with their keys. A name that fits nothing is refused with the keys the change is
+offered.
+
 ## Creating and talking to a subagent
 
 ```sh

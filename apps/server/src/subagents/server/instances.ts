@@ -68,7 +68,7 @@ import {
   type LiveSubagent,
 } from "../../terminals/server/index.ts";
 import type { Change } from "@corvi/changes/record";
-import { profileOfferedIn, resolveProfileFor } from "./run.ts";
+import { profileNamed, profileOfferedIn } from "./run.ts";
 import {
   harnessProfileDiscoveryFor,
   resolveSubagentHarnessProfile,
@@ -475,10 +475,9 @@ export const createSubagent = (
       );
       if (existing) return yield* viewDto(change, existing, undefined);
     }
-    const profile = yield* resolveProfileFor(change, input.profile);
-    if (!profile) {
-      return yield* new BadRequestError({ message: `no such profile: ${input.profile}` });
-    }
+    const named = yield* profileNamed(change, input.profile);
+    if ("problem" in named) return yield* new BadRequestError({ message: named.problem });
+    const profile = named.profile;
     if (!profile.profile.enabled) {
       return yield* new BadRequestError({ message: `"${profile.profile.label}" is turned off` });
     }
