@@ -301,7 +301,9 @@ const VERSION_PATTERNS = [
   // Deliberately loose: docker prints the tag after a full image reference
   // ("pushing manifest for registry/app:20260818.4"), which a \b anchor would miss.
   /pushing manifest for \S*?([0-9]{8}\.\d+)\b/,
-  /Built and pushed image as .*:([0-9]{8}\.\d+)\b/,
+  // The image reference has no spaces, so `\S*` and not `.*`: on a log line of repeated prefixes
+  // `.*` backtracks polynomially.
+  /Built and pushed image as \S*:([0-9]{8}\.\d+)\b/,
 ];
 
 // Pure and synchronous: nothing for an Effect to wrap.

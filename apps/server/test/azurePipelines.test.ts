@@ -162,6 +162,10 @@ test("versionInLines reads the version out of the line a pipeline prints it on",
   expect(versionInLines(["pushing manifest for my.registry.io/team/app:20260818.12"])).toBe("20260818.12");
   expect(versionInLines(["Built and pushed image as registry/app:20260818.4"])).toBe("20260818.4");
   expect(versionInLines(["nothing to see", "still nothing"])).toBeUndefined();
+  // A line of repeated prefixes is answered at once, not after polynomial backtracking.
+  const started = performance.now();
+  expect(versionInLines(["Built and pushed image as ".repeat(20_000)])).toBeUndefined();
+  expect(performance.now() - started).toBeLessThan(1000);
   // Line order wins, not pattern order: the first line with any version answers.
   expect(versionInLines(["pushing manifest for app:20260818.9", "Version is: '20260818.1'"])).toBe(
     "20260818.9",
