@@ -280,6 +280,10 @@ const openBrowser = async (
 ): Promise<{ readonly browser: Browser; readonly context: BrowserContext }> => {
   const browser = await chromium.launch({
     headless: !options.headed,
+    // Both walks that capture (`screens`, `shot`) trap SIGINT and close the browser in their own
+    // cleanup (scripts/run-lifecycle.ts). Playwright's own SIGINT handler would exit the process
+    // first, leaving the fixture, the temp dir and the lock behind.
+    handleSIGINT: false,
     // Raster the whole frame: partial raster lets a capture take a tile that is still being
     // painted at another scale, which moves an antialiased edge by one level between runs.
     args: [

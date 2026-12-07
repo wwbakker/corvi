@@ -9,7 +9,8 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { testRun, testTempBase, testTempDir } from "@corvi/test-support/temp";
-import { serverEnv } from "@corvi/test-support/server";
+import { isolatedEnv } from "@corvi/test-support/isolation";
+import { followServerUrl, serverEnv } from "@corvi/test-support/server";
 import { Effect, Exit, Layer, Result, Schema, Scope } from "effect";
 import { TestClock, TestConsole } from "effect/testing";
 import type { Workspace } from "../src/workspace/server/index.ts";
@@ -105,13 +106,38 @@ export const rememberEnv = (...names: readonly string[]): (() => void) => {
   };
 };
 
+/** The agents' own stores, which Corvi writes into: unset, each falls back to a directory in the
+ * home of whoever runs the suite (`~/.claude.json`, `~/.pi/agent`, …). */
+const AGENT_STORES = [
+  "CLAUDE_CONFIG_DIR",
+  "PI_CODING_AGENT_DIR",
+  "OPENCODE_DB",
+  "OPENCODE_PLUGIN_DIR",
+  "ANTIGRAVITY_PLUGIN_DIR",
+] as const;
+
+/** Why `patch` must not be applied, or undefined when it may: unsetting an agent store sends its
+ * writes to the real home unless the same patch names a home of the test's own. A test once wrote
+ * a temp path into the developer's `~/.claude.json` this way. */
+const unsafeEnvPatch = (patch: Readonly<Record<string, string | undefined>>): string | undefined => {
+  const unset = AGENT_STORES.filter((name) => name in patch && !patch[name]);
+  if (unset.length === 0 || patch.HOME) return undefined;
+  return (
+    `withEnv: unsetting ${unset.join(", ")} makes it fall back to the real home directory; ` +
+    "set HOME to a directory of the test's own in the same patch"
+  );
+};
+
 /** Run `body` with an environment patch, restoring every key exactly as it was — an absent key
  * removed again, not written as the string "undefined". The environment twin of
- * `withRuntimeConfig`. */
+ * `withRuntimeConfig`. A patch that unsets an agent store without a `HOME` of its own is refused
+ * before anything changes (`unsafeEnvPatch`). */
 export const withEnv = async <T>(
   patch: Readonly<Record<string, string | undefined>>,
   body: () => Promise<T> | T,
 ): Promise<T> => {
+  const unsafe = unsafeEnvPatch(patch);
+  if (unsafe !== undefined) throw new Error(unsafe);
   const saved = new Map(Object.keys(patch).map((key) => [key, process.env[key]]));
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) delete process.env[key];
@@ -148,17 +174,7 @@ export const writeTestWorkspaces = (workspaces: unknown[]): void => writeTestCon
  * importers run, and bun's `--isolate` then hands out its exports before they exist — every
  * helper reads as "Cannot access … before initialization" in every test file. */
 const ownRoot = mkdtempSync(tempDirName("root"));
-process.env.CORVI_ROOT = join(ownRoot, "changes");
-process.env.CORVI_ARCHIVE_ROOT = join(ownRoot, "changes-archive");
-process.env.CORVI_CONFIG = join(ownRoot, "config.json");
-process.env.CORVI_CACHE = join(ownRoot, "cache.json");
-process.env.XDG_STATE_HOME = join(ownRoot, "state");
-process.env.CORVI_WORKSPACES_DATA = join(ownRoot, "workspaces-data");
-process.env.PI_CODING_AGENT_DIR = join(ownRoot, "pi-agent");
-process.env.OPENCODE_DB = join(ownRoot, "opencode", "opencode.db");
-process.env.CLAUDE_CONFIG_DIR = join(ownRoot, "claude");
-process.env.OPENCODE_PLUGIN_DIR = join(ownRoot, "opencode-plugins");
-process.env.ANTIGRAVITY_PLUGIN_DIR = join(ownRoot, "agy-plugins");
+Object.assign(process.env, isolatedEnv(ownRoot), { CORVI_CACHE: join(ownRoot, "cache.json") });
 
 /** What a test may state on the config snapshot for a body: any resolved field. */
 export type RuntimeConfigPatch = Partial<Config>;
@@ -243,38 +259,14 @@ export const withRuntimeConfig = <T>(patch: RuntimeConfigPatch, body: () => Prom
  * (`scripts/sandbox-server.ts`), so a test server and a sandbox are isolated by the same list. */
 export { serverEnv };
 
-/** Read a spawned server's stdout until it says where it is listening (`corvi on <url>`,
+/** Follow a spawned server's stdout until it says where it is listening (`corvi on <url>`,
  * apps/server/src/server.ts), and hand back the URL without its trailing slash. Readiness is the server's
  * own line rather than a poll: a random port picked here once landed on a busy one, and then
  * the test said only "connection refused" (tests/integration/app/node-runtime.test.ts). Rejects if the
- * server exits first, or says nothing within a minute. */
-export const waitForUrl = async (proc: ReturnType<typeof Bun.spawn>, timeoutMs = 60_000): Promise<string> => {
-  const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader();
-  const decoder = new TextDecoder();
-  let seen = "";
-  const failure = proc.exited.then((): string => {
-    throw new Error(`the server exited before it was up:\n${seen}`);
-  });
-  // The race below observes the outcome; this silences the loser path, which would otherwise
-  // reject unhandled when the server is killed at the end of a passing test.
-  failure.catch(() => undefined);
-  const line = (async (): Promise<string> => {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) throw new Error(`the server exited before it was up:\n${seen}`);
-      seen += decoder.decode(value, { stream: true });
-      const found = /corvi on (http:\/\/127\.0\.0\.1:\d+\/)/.exec(seen);
-      if (found?.[1]) return found[1].replace(/\/$/, "");
-    }
-  })();
-  const timeout = new Promise<string>((_, reject) =>
-    setTimeout(
-      () => reject(new Error(`the server did not come up within ${timeoutMs}ms:\n${seen}`)),
-      timeoutMs,
-    ),
-  );
-  return await Promise.race([line, failure, timeout]);
-};
+ * server exits first, or says nothing within a minute. The stream stays drained for the server's
+ * life (`followServerUrl`). */
+export const waitForUrl = (proc: ReturnType<typeof Bun.spawn>, timeoutMs = 60_000): Promise<string> =>
+  followServerUrl({ stdout: proc.stdout as ReadableStream<Uint8Array>, exited: proc.exited }, { timeoutMs });
 
 /** Start a test server on an OS-picked port, with the run's isolated environment, and wait for
  * its readiness line. The caller owns the temp dir and the teardown. */

@@ -21,6 +21,20 @@ test("every CI toolchain step reads its version from .tool-versions", () => {
   expect(countOf(ci, /^\s*node-version-file: \.tool-versions$/gm)).toBe(nodeSteps);
 });
 
+// A major tag (`@v7`) can be moved to other code without a commit here, and the workflow depends
+// on how the setup actions read .tool-versions. Each action is named by commit, with its release
+// in a comment for the reader and for Dependabot.
+test("every CI action is pinned to a commit, with its release beside it", () => {
+  const uses = read(".github/workflows/ci.yml")
+    .split("\n")
+    .filter((line) => /^\s*(- )?uses:/.test(line))
+    .map((line) => line.trim().replace(/^- /, ""));
+  expect(uses.length).toBeGreaterThan(0);
+  expect(
+    uses.filter((line) => !/^uses: [\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/.test(line)),
+  ).toEqual([]);
+});
+
 test(".tool-versions pins an exact Bun and Node that satisfy package.json engines", () => {
   const pinned = pinnedToolchain(read(".tool-versions"));
   const engines = (JSON.parse(read("package.json")) as { engines: { bun: string; node: string } }).engines;

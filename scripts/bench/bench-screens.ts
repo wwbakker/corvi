@@ -22,6 +22,7 @@ import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { RawData } from "ws";
+import { followServerUrl } from "@corvi/test-support/server";
 import { testTempBase } from "@corvi/test-support/temp";
 
 const require = createRequire(import.meta.url);
@@ -46,34 +47,6 @@ const serverEnv = (tmp: string, extra: Record<string, string> = {}): Record<stri
   CORVI_PORT: "0",
   ...extra,
 });
-
-/** Read the server's startup line (`corvi on <url>`) and hand back the URL. */
-const waitForUrl = async (proc: ReturnType<typeof Bun.spawn>, timeoutMs = 60_000): Promise<string> => {
-  const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader();
-  const decoder = new TextDecoder();
-  let seen = "";
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<string>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`the server did not come up within ${timeoutMs}ms:\n${seen}`)),
-      timeoutMs,
-    );
-  });
-  const found = (async (): Promise<string> => {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) throw new Error(`the server exited before it was up:\n${seen}`);
-      seen += decoder.decode(value, { stream: true });
-      const match = /corvi on (http:\/\/127\.0\.0\.1:\d+\/)/.exec(seen);
-      if (match?.[1]) return match[1].replace(/\/$/, "");
-    }
-  })();
-  try {
-    return await Promise.race([found, timeout]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
-};
 
 /** Run a command to completion, ignoring its output. */
 const runSh = async (cmd: readonly string[], cwd?: string): Promise<void> => {
@@ -320,7 +293,10 @@ const main = async (): Promise<void> => {
   });
   const sockets: InstanceType<typeof WebSocket>[] = [];
   try {
-    const url = await waitForUrl(server);
+    const url = await followServerUrl(
+      { stdout: server.stdout as ReadableStream<Uint8Array>, exited: server.exited },
+      { timeoutMs: 60_000 },
+    );
     const pid = server.pid;
     const repo = join(tmp, "repo");
     await runSh(["git", "init", "-b", "main", repo]);

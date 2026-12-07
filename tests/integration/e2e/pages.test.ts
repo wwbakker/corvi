@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { type Browser, type Locator, type Page } from "playwright";
 import {
   budget,
+  poll,
   checkoutsOf,
   closePages,
   openBrowser,
@@ -2790,7 +2791,15 @@ test.skipIf(!usable)(
       await page.locator('.tool-strip .tool-tab[title="Plan"]').click();
       await page.waitForURL(`**/changes/${other}`);
       await page.waitForSelector(".plan-page .md-editor .cm-placeholder", { state: "detached" });
-      const restored = await rested();
+      // The scroll comes back when the rebuilt editor is next measured, which is a frame or
+      // several after it is on the page: on a slow renderer that is later than "the scroll has
+      // stopped moving", which read the top of a document not yet restored (4977px off, with the
+      // page's CPU throttled). So wait for the place itself.
+      const restored = await poll(
+        () => scroller.evaluate((el) => el.scrollTop),
+        (top) => Math.abs(top - left) < 60,
+        budget(20_000),
+      );
       expect(Math.abs(restored - left)).toBeLessThan(60);
     });
   },

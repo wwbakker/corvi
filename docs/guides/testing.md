@@ -22,7 +22,11 @@ is the CI form. Markdown is content and is not formatted (`*.md` is in `.prettie
 
 `bun run test` is the complete suite and runs in two passes: the non-browser files across workers
 (a few seconds), then the browser end-to-end files one at a time, server-and-browser each (about
-two minutes). Allow five minutes for `bun run test`.
+two minutes). Allow five minutes for `bun run test`. Both passes run whatever the first one did, so
+a failing unit test does not hide the browser results; the run exits non-zero when either failed.
+Its last line is the result (`scripts/test-run.ts: passed`, or `FAILED (exit <code>)`), after the
+cleanup's summary, so the end of the output is the answer even through `| tail`. A pipeline's exit
+code is its last command's: read the line, or the code of the run itself.
 
 For a focused run, the wrapper's modes are available as scripts:
 
@@ -140,6 +144,9 @@ mechanical, not a guess about what a change might touch:
 - A changed file outside every workspace (the lockfile, the root manifest, `scripts/`,
   `bunfig.toml`, CI) selects everything. Prose (`docs/`, root `*.md`) selects
   nothing.
+- A changed `scripts/**/*.ts` that no other file names selects nothing: its base name appears in
+  no test, script, manifest or workflow (prose does not count), so no test can depend on it. Any
+  mention keeps "everything"; the report says which scripts were set aside.
 
 The selection and the reason for each workspace go to stderr. Locally, a stray untracked file at
 the root of the repository (not `*.md`) makes the selection everything; the report names it. When nothing is selected the run
@@ -197,12 +204,17 @@ accepts more than one value or builds its own failure message. It returns the la
 whether or not `accept` took it, so its result must be asserted. A poll that runs out says so on
 stderr (`poll: gave up after …`), and a run that prints one has a wait to fix, not noise.
 
-A browser test's own timeout must be longer than Playwright's default wait (30s). When they are
-equal, a stuck wait is cut off by Bun's test timeout instead of failing inside the test: no
-failure capture is written, and Bun kills the processes the file started — its test server — so
-every later test in the file fails with `ERR_CONNECTION_REFUSED`. The runner gives the browser
-modes a 45s default test timeout for this reason (30s for the unit pass); a test that sets its own
-keeps it above 30s.
+`expect(value, message)` type-checks under bun:test and the message is never printed: a failure
+shows only the received value. Put what identifies the case in the compared value instead
+(`expect({ tool, version }).toEqual({ tool, version: pinned })`), so a failure in a loop says which
+iteration it was.
+
+A test's own timeout must be longer than the default wait, which is 30s for Playwright's waits and
+for `until`, `waitFor` and `poll` alike. When they are equal, a stuck wait is cut off by Bun's test
+timeout instead of failing inside the test: the wait's own report is lost, no failure capture is
+written, and Bun kills the processes the file started — its test server — so every later test in
+the file fails with `ERR_CONNECTION_REFUSED`. The runner gives every mode a 45s default test
+timeout for this reason; a test that sets its own keeps it above 30s.
 
 A test's own timeout is a plain number literal: `test("…", async () => {…}, 45_000)`, never
 `budget(45_000)` or a named constant built from it. Test timeouts scale like wait deadlines: the

@@ -3,7 +3,15 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { ensureHost, type HostClient } from "@corvi/terminals/node/host-client";
 import { isStale, presentStatus, type AgentStatus } from "../src/terminals/server/status.ts";
-import { checkoutsOf, runSh, testTempDir, waitFor, startTestServer, stopTestServer } from "./helpers.ts";
+import {
+  checkoutsOf,
+  runSh,
+  testTempDir,
+  waitFor,
+  startTestServer,
+  stopTestServer,
+  withEnv,
+} from "./helpers.ts";
 
 /**
  * The agent-status channel end to end: the endpoint, its validation, and the presenter that reads
@@ -197,9 +205,8 @@ const agedStatus = (state: "working" | "waiting", ageMs: number): AgentStatus =>
   at: new Date(Date.now() - ageMs).toISOString(),
 });
 
-test("a stale working status presents as no status; waiting has no TTL", () => {
-  process.env.CORVI_STATUS_TTL_MS = "1000";
-  try {
+test("a stale working status presents as no status; waiting has no TTL", () =>
+  withEnv({ CORVI_STATUS_TTL_MS: "1000" }, () => {
     expect(isStale(agedStatus("working", 500))).toBe(false);
     expect(isStale(agedStatus("working", 5000))).toBe(true);
     // A reporter that died while waiting is still waiting; only `working` heartbeats.
@@ -217,7 +224,4 @@ test("a stale working status presents as no status; waiting has no TTL", () => {
     expect(presentStatus(undefined, fresh)).toBe(fresh);
     expect(presentStatus(stale, waiting)).toBeUndefined();
     expect(presentStatus(waiting, undefined)).toBe(waiting);
-  } finally {
-    delete process.env.CORVI_STATUS_TTL_MS;
-  }
-});
+  }));

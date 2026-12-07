@@ -317,18 +317,44 @@ console.log(
 // for the page once at startup, where the answer is visible: a server whose page cannot build
 // stops here (the window then reports it and points at this log) instead of blinding one.
 {
-  const page = await fetch(`${server.url}`)
-    .then((r) => r.text())
-    .catch(() => "");
-  if (!page.includes("<!doctype html>") || page.includes("Build Failed")) {
-    console.error(`the page was not built — ${server.url} served ${page.length} bytes that are not the app`);
-    console.error(
-      "build it with `bun run build:web` (or `bun run app:install`, which does), then start the server again.",
-    );
-    // Through the application scope, like any other stop: the cache is still saved and every
-    // listener and fiber closed. The instance record goes with it.
+  // Through the application scope, like any other stop: the cache is still saved and every
+  // listener and fiber closed. The instance record goes with it.
+  const stop = async (): Promise<never> => {
     removeInstanceRecord(server.port);
     await Effect.runPromise(Scope.close(appScope, Exit.void)).catch(() => {});
     process.exit(1);
+  };
+  const asked = await fetch(`${server.url}`)
+    .then((r) => r.text())
+    .then(
+      (page) => ({ page }),
+      (error: unknown) => ({ error }),
+    );
+  if ("error" in asked) {
+    // The request itself failed, which says nothing about the build: say why. Node's fetch refuses
+    // the ports the Fetch standard blocks ("bad port", 4190 and 6000 among them), and a browser
+    // refuses the same ones, so a server on one of them can serve nobody.
+    const { error } = asked;
+    const reason =
+      error instanceof Error
+        ? error.cause instanceof Error
+          ? `${error.message}: ${error.cause.message}`
+          : error.message
+        : String(error);
+    console.error(`the server could not ask itself for the page at ${server.url} — ${reason}`);
+    if (reason.includes("bad port")) {
+      console.error(
+        `port ${server.port} is one fetch and browsers refuse to open; start the server on another (CORVI_PORT).`,
+      );
+    }
+    await stop();
+  } else if (!asked.page.includes("<!doctype html>") || asked.page.includes("Build Failed")) {
+    console.error(
+      `the page was not built — ${server.url} served ${asked.page.length} bytes that are not the app`,
+    );
+    console.error(
+      "build it with `bun run build:web` (or `bun run app:install`, which does), then start the server again.",
+    );
+    await stop();
   }
 }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { poll, until, waitFor } from "@corvi/test-support/wait";
+import { poll, until, waitFor, writeOnceQuiet } from "@corvi/test-support/wait";
 
 let written: string[];
 let stderr: ReturnType<typeof spyOn>;
@@ -89,4 +89,41 @@ test("a long value is cut short", async () => {
   expect(failure).toBeInstanceOf(Error);
   expect((failure as Error).message).toContain("…");
   expect((failure as Error).message.length).toBeLessThan(500);
+});
+
+test("writeOnceQuiet writes only after the stream stops moving, then waits for it to grow", async () => {
+  // A stream that moves for its first three reads, rests, and grows once wroteAt to.
+  const before = [0, 5, 9, 9];
+  let reads = 0;
+  let wroteAt: number | undefined;
+  let size = 0;
+  const offset = (): Promise<number> => {
+    if (wroteAt === undefined) size = before[Math.min(reads, before.length - 1)] ?? 0;
+    else size += 10;
+    reads++;
+    return Promise.resolve(size);
+  };
+  await writeOnceQuiet(
+    offset,
+    () => {
+      wroteAt = reads;
+    },
+    25,
+    5_000,
+  );
+  // Written after two reads agreed on 9, not on the first read of it; done once 9 + 25 was passed.
+  expect(wroteAt).toBe(4);
+  expect(size).toBeGreaterThanOrEqual(34);
+
+  // A stream that never grows enough fails, naming what it waited for.
+  const stuck = await writeOnceQuiet(
+    () => Promise.resolve(7),
+    () => undefined,
+    1,
+    300,
+  ).then(
+    () => "grew",
+    (error: unknown) => String(error),
+  );
+  expect(stuck).toContain("the stream to grow by 1");
 });

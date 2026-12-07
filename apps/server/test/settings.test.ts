@@ -18,7 +18,7 @@ import { Effect } from "effect";
 import { TOOLING } from "../src/capabilities/os.ts";
 import { watchConfigFile } from "../src/settings/server/configWatch.ts";
 import { configFileSignature, updateConfigFile } from "../src/workspace/server/index.ts";
-import { runEffect, testTempDir, waitFor } from "./helpers.ts";
+import { runEffect, testTempDir, waitFor, withEnv } from "./helpers.ts";
 /**
  * The settings page writes the file the whole program reads, so the two things worth testing are
  * that a bad value never reaches it and that a good one takes effect without a restart. The
@@ -353,24 +353,21 @@ test("a setting the environment overrides is reported as locked", async () => {
   // The default is offered back, so a page can undo a change to the list.
   expect(view.toolingDefault).toContain(".bsp");
 });
-test("the repositories directory's environment override wins, and the page is told", () => {
-  const original = process.env.CORVI_REPOSITORIES_DIRECTORY;
-  process.env.CORVI_REPOSITORIES_DIRECTORY = "/tmp/env-repos";
+test("the repositories directory's environment override wins, and the page is told", async () => {
   try {
-    reloadConfigSync();
-    const view = settingsViewSync();
-    expect(view.overridden.repositoriesDirectory).toBe("CORVI_REPOSITORIES_DIRECTORY");
-    expect(view.effective.repositoriesDirectory).toBe("/tmp/env-repos");
+    await withEnv({ CORVI_REPOSITORIES_DIRECTORY: "/tmp/env-repos" }, () => {
+      reloadConfigSync();
+      const view = settingsViewSync();
+      expect(view.overridden.repositoriesDirectory).toBe("CORVI_REPOSITORIES_DIRECTORY");
+      expect(view.effective.repositoriesDirectory).toBe("/tmp/env-repos");
+    });
   } finally {
-    if (original === undefined) delete process.env.CORVI_REPOSITORIES_DIRECTORY;
-    else process.env.CORVI_REPOSITORIES_DIRECTORY = original;
     // One config object, shared with the rest of this file: put the file's answer back.
     reloadConfigSync();
   }
 });
-test("an extension setting the environment overrides is reported as locked too", () => {
-  process.env.CORVI_JIRA_ASSIGNEE = "me@example.com";
-  try {
+test("an extension setting the environment overrides is reported as locked too", () =>
+  withEnv({ CORVI_JIRA_ASSIGNEE: "me@example.com" }, () => {
     const view = settingsViewSync();
     // The jira extension's own declaration travels to the page, and the one field whose
     // environment variable is set is locked by name. The site comes first — it is what the rest
@@ -391,10 +388,7 @@ test("an extension setting the environment overrides is reported as locked too",
     ]);
     expect(jira?.settings.filter((f) => f.secret).map((f) => f.key)).toEqual(["token"]);
     expect(view.overriddenExtensions.jira).toEqual({ assignee: "CORVI_JIRA_ASSIGNEE" });
-  } finally {
-    delete process.env.CORVI_JIRA_ASSIGNEE;
-  }
-});
+  }));
 test("the extensions' own settings round-trip, strings and string lists", async () => {
   await runEffect(
     writeSettings({

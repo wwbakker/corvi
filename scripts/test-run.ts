@@ -24,7 +24,8 @@
  * are not followed: scripts/graph.ts says why); a test file runs when its own
  * workspace is selected. The integration tests (`tests/integration`) declare every application and
  * integration, so they run whenever any of those, or anything they import, is. A changed file
- * outside every workspace — the lockfile, `scripts/`, CI — selects everything; prose (`docs/`, root `*.md`) selects nothing. What was
+ * outside every workspace — the lockfile, `scripts/`, CI — selects everything; prose (`docs/`, root `*.md`) selects nothing, and so does
+ * a script under `scripts/` that no other file names (`standaloneScripts`). What was
  * selected, and why, goes to stderr. An empty selection exits 0 without running `bun test`.
  *
  * `--shard=<i>/<n>` (also with `--list`, after `--affected`) keeps the i-th of n parts of one
@@ -36,6 +37,10 @@
  * (Bun's `--update-timings` on a file of its own; the two passes of `all` add to it). CI records
  * them on main and keeps the merged result in its cache; scripts/timings.ts merges a recording
  * into `scripts/timings.json`, which a run without the flag only reads.
+ *
+ * `all` runs both passes whatever the first one did, and exits non-zero when either failed. The
+ * run's last line is its result (`scripts/test-run.ts: passed`, or `FAILED (exit <code>)`), after
+ * the cleanup's one line, so the end of the output is the answer.
  *
  * A named mode whose group matched no test files exits 3 with a message on stderr; it never falls
  * through to `bun test` with an empty argument list, which would run the whole suite instead. A
@@ -60,7 +65,7 @@
  */
 import { existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { PANE_ROLE_VARIABLES } from "@corvi/contracts/pane-role";
+import { PANE_VARIABLES, isolatedEnv } from "@corvi/test-support/isolation";
 import { claimRunPidFile, testTempBase } from "@corvi/test-support/temp";
 import { budget } from "@corvi/test-support/wait";
 import { affectedBy, discoverWorkspaces, workspaceOf, type Affected, type Workspace } from "./graph.ts";
@@ -78,20 +83,6 @@ export interface Groups {
 }
 
 const MODES: readonly Mode[] = ["all", "unit", "e2e", "e2e-terminal", "e2e-rest"];
-
-/** A Corvi pane exports its own identity and log path; the suite must be hermetic whether it is
- * launched from a pane or a plain shell. Each test sets the roots and identities it needs. */
-const SCRUBBED = [
-  "CORVI_LOG",
-  "CORVI_SESSION_ID",
-  "CORVI_SESSION_INCARNATION",
-  // The pane's role, whichever it is (a change's or an orchestrator's).
-  ...PANE_ROLE_VARIABLES,
-  "CORVI_CHANGE_DIR",
-  "CORVI_SUBAGENT_ID",
-  // pi's session directory override names a real store; the run's own agent directory is below.
-  "PI_CODING_AGENT_SESSION_DIR",
-] as const;
 
 /** The browser end-to-end files import a Playwright browser at runtime, or a launch helper from
  * `tests/integration/helpers.ts` or `@corvi/test-support/browser` (a package's own page tests). The Playwright
@@ -244,6 +235,45 @@ const changedFiles = (ref: string | undefined): readonly string[] => {
   ].sort();
 };
 
+/** Whether any other file names this script: a tracked or untracked file outside the prose
+ * (`docs/`, root `*.md`) that holds the script's base name. Deliberately loose — an import, a
+ * spawned `bun scripts/<name>.ts`, a package.json script, a preload, a CI step and a mere mention
+ * all count — because the answer "nothing" drops the script from the selection. */
+const namedElsewhere = (script: string): boolean => {
+  const name = script.slice(script.lastIndexOf("/") + 1).replace(/\.ts$/, "");
+  const result = Bun.spawnSync(
+    [
+      "git",
+      "-c",
+      "core.quotePath=false",
+      "grep",
+      "--untracked",
+      "-lF",
+      "-e",
+      name,
+      "--",
+      ".",
+      ":(exclude)docs",
+      ":(exclude,glob)*.md",
+    ],
+    { stdout: "pipe", stderr: "pipe" },
+  );
+  // 1 is "no match"; anything else that is not 0 is a failure, which must not read as "nothing".
+  if (result.exitCode !== 0 && result.exitCode !== 1) {
+    throw new Error(`git grep ${name} failed: ${result.stderr.toString().trim()}`);
+  }
+  return lines(result.stdout.toString()).some((file) => file !== script);
+};
+
+/** The changed scripts nothing else names: a standalone tool under `scripts/` that no test, script,
+ * manifest or workflow mentions can change no test's outcome, so it selects nothing instead of
+ * everything (a change of one probe script once ran all 272 files). Everything else outside a
+ * workspace still selects everything: `affectedBy` (scripts/graph.ts) says why. */
+export const standaloneScripts = (
+  changed: readonly string[],
+  named: (script: string) => boolean,
+): readonly string[] => changed.filter((file) => /^scripts\/.*\.ts$/.test(file) && !named(file));
+
 /** Say on stderr what was selected and why, so a selection can be checked against the diff. */
 const reportAffected = (affected: Affected, selected: number, total: number): void => {
   if (affected.kind === "all") {
@@ -262,7 +292,13 @@ const reportAffected = (affected: Affected, selected: number, total: number): vo
 /** The groups an `--affected` run keeps, reported on stderr. */
 const affectedGroups = (groups: Groups, mode: Mode, ref: string | undefined): Groups => {
   const workspaces = discoverWorkspaces();
-  const affected = affectedBy(changedFiles(ref), workspaces);
+  const changed = changedFiles(ref);
+  const standalone = new Set(standaloneScripts(changed, namedElsewhere));
+  for (const script of standalone) console.error(`affected: ${script} selects nothing — nothing names it`);
+  const affected = affectedBy(
+    changed.filter((file) => !standalone.has(file)),
+    workspaces,
+  );
   const all = filesForMode(mode, groups);
   const kept = new Set(selectAffected(all, affected, workspaces));
   reportAffected(affected, kept.size, all.length);
@@ -320,14 +356,6 @@ export const setupProblems = (facts: SetupFacts): readonly string[] => {
   }
   return problems;
 };
-
-/** The files a run will hand to `bun test`: the mode's list, or — with a file filter, which drops
- * that list and lets `bun test` discover — every discovered file the filter names, whatever its
- * group, matched as `bun test` matches them (by path substring). */
-export const runFiles = (mode: Mode, groups: Groups, filters: readonly string[]): readonly string[] =>
-  filters.length === 0
-    ? filesForMode(mode, groups)
-    : [...groups.unit, ...groups.e2e].filter((file) => filters.some((filter) => file.includes(filter)));
 
 /** Read the setup facts off this checkout. The workspace and Playwright modules are imported here,
  * not at the top: this only runs once `node_modules` is known to be there. */
@@ -580,33 +608,76 @@ export const fileFiltersOf = (args: readonly string[]): readonly string[] => {
   return filters;
 };
 
-/** What one `bun test` invocation runs. A positional filter drops the file list — with both, Bun
- * runs every listed file and the filter selects nothing — so the filter decides by discovery.
- * Flags alone (`--retry=2`, `-t name`) keep the mode's files: they change how those run, not
- * which. `--parallel` belongs to the unit mode; the browser files contend for one machine. */
-export const runPlan = (
+/** One `bun test` invocation of a run: the files it runs, whether `bun test` is handed them as a
+ * list or finds them itself, and whether it runs them across workers. */
+export interface Pass {
+  readonly name: "unit" | "browser" | "filtered" | "all";
+  readonly files: readonly string[];
+  /** False when `bun test` discovers the files itself (by a file filter, or everything). */
+  readonly listed: boolean;
+  readonly parallel: boolean;
+}
+
+/** What a run runs: its `bun test` invocations in order, each with the files it will run. The one
+ * place that decides it, read by the runner and by the setup preflight, so the two cannot disagree
+ * about which files a run reaches.
+ *
+ * - A positional file filter drops the mode's list: with both, Bun runs every listed file and the
+ *   filter selects nothing. `bun test` then discovers by the filter across the whole repository,
+ *   whatever the mode, so the pass's files are every discovered file the filter names (matched as
+ *   `bun test` matches them, by path substring).
+ * - Flags alone (`--retry=2`, `-t name`) change how the mode's files run, not which.
+ * - `all` is the unit files across workers, then the browser files one at a time: they contend for
+ *   one machine. With flags and no `--affected` selection it is one discovery pass instead, kept
+ *   sequential because it holds the browser files.
+ * - `--parallel` belongs to the unit mode alone.
+ *
+ * A listed pass with no files is left out: `bun test` with an empty list would run everything. */
+export const runPasses = (
   mode: Mode,
-  files: readonly string[],
+  groups: Groups,
   passthrough: readonly string[],
-): { readonly files: readonly string[]; readonly parallel: boolean } => ({
-  files: fileFiltersOf(passthrough).length > 0 ? [] : files,
-  parallel: mode === "unit",
-});
+  selected: boolean,
+): readonly Pass[] => {
+  const everything = [...groups.unit, ...groups.e2e];
+  const filters = fileFiltersOf(passthrough);
+  if (filters.length > 0) {
+    const files = everything.filter((file) => filters.some((filter) => file.includes(filter)));
+    return [{ name: "filtered", files, listed: false, parallel: mode === "unit" }];
+  }
+  if (mode === "all" && passthrough.length > 0 && !selected) {
+    return [{ name: "all", files: everything, listed: false, parallel: false }];
+  }
+  const passes: readonly Pass[] =
+    mode === "all"
+      ? [
+          { name: "unit", files: groups.unit, listed: true, parallel: true },
+          { name: "browser", files: groups.e2e, listed: true, parallel: false },
+        ]
+      : [
+          {
+            name: mode === "unit" ? "unit" : "browser",
+            files: filesForMode(mode, groups),
+            listed: true,
+            parallel: mode === "unit",
+          },
+        ];
+  return passes.filter((pass) => pass.files.length > 0);
+};
 
 const USAGE =
   "usage: scripts/test-run.ts [--list] [all|unit|e2e|e2e-terminal|e2e-rest] [--affected[=<ref>]] [--shard=<i>/<n>] [--record-timings=<path>] [bun test arguments...]";
 
-/** A test's default timeout. A browser test's must be longer than Playwright's own default wait
- * (30s): when the two are equal a stuck wait is cut off by Bun instead of failing inside the test,
- * and Bun then kills the processes the file started — its test server — so every later test in
- * the file fails too (docs/guides/testing.md). Both are passed through `budget`, as the
- * `bun:test` preload does with a test's own timeout (scripts/test-timeouts.ts). */
-const UNIT_TIMEOUT_MS = 30_000;
-const BROWSER_TIMEOUT_MS = 45_000;
+/** A test's default timeout: longer than the default wait, which is 30s for Playwright's own waits
+ * and for `until`, `waitFor` and `poll` alike. When the two are equal a stuck wait is cut off by
+ * Bun instead of failing inside the test: the wait's own report is lost, and Bun then kills the
+ * processes the file started — its test server — so every later test in the file fails too
+ * (docs/guides/testing.md). Passed through `budget`, as the `bun:test` preload does with a test's
+ * own timeout (scripts/test-timeouts.ts). */
+const TEST_TIMEOUT_MS = 45_000;
 
 /** `bun test --timeout <ms> [--parallel] <timings flags> <files> <args>`. Only the
- * unit pass runs in parallel and only it has no browser files, so the two go together: a run
- * that is not parallel may drive a browser and gets the browser timeout. `--parallel` is omitted
+ * unit pass runs in parallel: `--parallel` is omitted
  * for the e2e modes (they contend for one machine) and when `CORVI_TEST_SERIAL=1` forces a single
  * process, where a stalled teardown cannot hang the run. */
 export const testArgs = (
@@ -618,7 +689,7 @@ export const testArgs = (
   "bun",
   "test",
   "--timeout",
-  String(budget(parallel ? UNIT_TIMEOUT_MS : BROWSER_TIMEOUT_MS)),
+  String(budget(TEST_TIMEOUT_MS)),
   ...(parallel && process.env.CORVI_TEST_SERIAL !== "1" ? ["--parallel"] : []),
   ...timings,
   ...files,
@@ -685,6 +756,11 @@ const withTimeout = async (promise: Promise<number | undefined>, ms: number): Pr
   }
 };
 
+/** How the tests ended, once they ran: printed last, after the cleanup's own output. Undefined for a
+ * run that stopped before `bun test` (a usage error, a checkout that is not set up) or was
+ * interrupted, which have said so themselves. A run that selected no test files passed. */
+let verdict: string | undefined;
+
 /** Cleanup is synchronous (`Bun.spawnSync`), so it still runs from the `exit` handler however the
  * process ends. The flag keeps it exactly once. A cleanup failure is swallowed: it must not
  * replace the run's own exit code. */
@@ -694,15 +770,17 @@ const installCleanup = (token: string): void => {
     if (cleaned) return;
     cleaned = true;
     try {
-      Bun.spawnSync(["bun", join(import.meta.dir, "clean-test.ts"), "--kill", "--prune", `--run=${token}`], {
-        stdin: "ignore",
-        stdout: "inherit",
-        stderr: "inherit",
-        env: process.env,
-      });
+      // `--quiet`: one line of counts. The paths a run leaves are many, and listed after the test
+      // summaries they push the result out of the last screen (or out of a `| tail`).
+      Bun.spawnSync(
+        ["bun", join(import.meta.dir, "clean-test.ts"), "--kill", "--prune", "--quiet", `--run=${token}`],
+        { stdin: "ignore", stdout: "inherit", stderr: "inherit", env: process.env },
+      );
     } catch {
       // A cleanup failure must not replace the run's own exit code.
     }
+    // The run's last line is its result, whatever was printed above it.
+    if (verdict !== undefined) console.log(`scripts/test-run.ts: ${verdict}`);
   };
   process.on("exit", cleanup);
 
@@ -764,51 +842,36 @@ const list = (requested: string | undefined, rest: readonly string[]): number =>
   return 0;
 };
 
-const runMode = async (
-  mode: Mode,
-  groups: Groups,
-  passthrough: readonly string[],
-  selected: boolean,
-): Promise<number> => {
-  switch (mode) {
-    case "unit": {
-      const plan = runPlan(mode, groups.unit, passthrough);
-      return runTests(plan.files, passthrough, plan.parallel);
-    }
-    case "e2e": {
-      const plan = runPlan(mode, groups.e2e, passthrough);
-      return runTests(plan.files, passthrough, plan.parallel);
-    }
-    case "e2e-terminal": {
-      const plan = runPlan(mode, groups.e2eTerminal, passthrough);
-      return runTests(plan.files, passthrough, plan.parallel);
-    }
-    case "e2e-rest": {
-      const plan = runPlan(mode, groups.e2eRest, passthrough);
-      return runTests(plan.files, passthrough, plan.parallel);
-    }
-    case "all": {
-      // A pass-through argument is a filter or a flag, and the caller asked for one discovery
-      // pass, so it runs unfiltered by group and with no file list (`bun test` discovers). The
-      // browser files still run sequentially: `runPlan` owns that rule. An `--affected` run keeps
-      // its selection and hands the flags to both passes instead (a file filter was refused).
-      if (passthrough.length > 0 && !selected) {
-        const plan = runPlan(mode, [], passthrough);
-        return runTests(plan.files, passthrough, plan.parallel);
-      }
-      if (groups.unit.length > 0) {
-        const unitCode = await runTests(groups.unit, passthrough, true);
-        await stopIfTerminating();
-        if (unitCode !== 0) {
-          // Silently never running the browser files reads as a green suite that omitted them.
-          console.error("the browser shard is skipped: the unit shard failed");
-          return 1;
-        }
-      }
-      if (groups.e2e.length > 0) return runTests(groups.e2e, passthrough, false);
-      return 0;
-    }
+/** Run the passes in order and answer with the first failing exit code, or 0, and the passes that
+ * failed. Every pass runs, whatever the one before it did: a failing unit test once kept the
+ * browser files from running at all, and "the unit pass failed" then read as "everything else
+ * passed". `run` runs one pass and resolves its exit code. */
+export const runEvery = async (
+  passes: readonly Pass[],
+  run: (pass: Pass) => Promise<number>,
+): Promise<{ readonly code: number; readonly failed: readonly Pass["name"][] }> => {
+  let code = 0;
+  const failed: Pass["name"][] = [];
+  for (const pass of passes) {
+    const passCode = await run(pass);
+    if (passCode === 0) continue;
+    failed.push(pass.name);
+    if (code === 0) code = passCode;
   }
+  return { code, failed };
+};
+
+/** The run's passes through `bun test`. A run of more than one pass says which failed. */
+const runAll = async (passes: readonly Pass[], passthrough: readonly string[]): Promise<number> => {
+  const { code, failed } = await runEvery(passes, async (pass) => {
+    const passCode = await runTests(pass.listed ? pass.files : [], passthrough, pass.parallel);
+    await stopIfTerminating();
+    return passCode;
+  });
+  if (passes.length > 1 && failed.length > 0) {
+    console.error(`scripts/test-run.ts: failed: the ${failed.join(" and the ")} pass`);
+  }
+  return code;
 };
 
 const main = async (): Promise<number> => {
@@ -857,7 +920,9 @@ const main = async (): Promise<number> => {
     return 2;
   }
 
-  for (const name of SCRUBBED) delete process.env[name];
+  // A Corvi pane exports its own identity, role, question channel and log path; the suite must be
+  // hermetic whether it is launched from a pane or a plain shell. Each test sets what it needs.
+  for (const name of PANE_VARIABLES) delete process.env[name];
 
   const token = process.env.CORVI_TEST_RUN || `${Math.floor(Date.now() / 1000)}.${process.pid}`;
   process.env.CORVI_TEST_RUN = token;
@@ -869,16 +934,7 @@ const main = async (): Promise<number> => {
   // `--run=<token>` is exact and never consults it.
   claimRunPidFile(tmp, token, process.pid);
   const root = mkdtempSync(join(tmp, `corvi-${token}-root-`));
-  process.env.CORVI_ROOT = root;
-  process.env.CORVI_ARCHIVE_ROOT = `${root}-archive`;
-  process.env.CORVI_CONFIG = join(root, "config.json");
-  process.env.XDG_STATE_HOME = join(root, "state");
-  process.env.CORVI_WORKSPACES_DATA = join(root, "workspaces-data");
-  process.env.PI_CODING_AGENT_DIR = join(root, "pi-agent");
-  process.env.OPENCODE_DB = join(root, "opencode", "opencode.db");
-  process.env.CLAUDE_CONFIG_DIR = join(root, "claude");
-  process.env.OPENCODE_PLUGIN_DIR = join(root, "opencode-plugins");
-  process.env.ANTIGRAVITY_PLUGIN_DIR = join(root, "agy-plugins");
+  Object.assign(process.env, isolatedEnv(root));
 
   installCleanup(token);
 
@@ -895,10 +951,17 @@ const main = async (): Promise<number> => {
   const groups = shardGroups(selected, mode, shard);
   // Nothing affected (or an empty shard) is a pass, not a reason to let `bun test` discover the
   // whole suite: an empty file list would run everything.
-  if ((base !== undefined || shard.count > 1) && filesForMode(mode, groups).length === 0) return 0;
+  if ((base !== undefined || shard.count > 1) && filesForMode(mode, groups).length === 0) {
+    verdict = "passed (no test files selected)";
+    return 0;
+  }
 
+  const passes = runPasses(mode, groups, passthrough, base !== undefined);
   const setup = setupProblems(
-    await readSetupFacts(runFiles(mode, groups, fileFiltersOf(passthrough)), groups),
+    await readSetupFacts(
+      passes.flatMap((pass) => pass.files),
+      groups,
+    ),
   );
   if (setup.length > 0) {
     console.error(
@@ -916,10 +979,10 @@ const main = async (): Promise<number> => {
   let code = 0;
   for (let run = 1; run <= repeat; run++) {
     if (repeat > 1) console.log(`repeat ${run}/${repeat}`);
-    code = await runMode(mode, groups, passthrough, base !== undefined);
-    await stopIfTerminating();
+    code = await runAll(passes, passthrough);
     if (code !== 0) break;
   }
+  verdict = code === 0 ? "passed" : `FAILED (exit ${code})`;
   return code;
 };
 

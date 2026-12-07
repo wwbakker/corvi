@@ -1,10 +1,15 @@
 /**
  * How a walk ends: its cleanup runs once, and a signal runs it before exiting.
  *
- * The trap guarantees that an interrupted walk takes away everything it owns before the process
- * exits — the browser, the fixture, the temp dir and the lock — and exits with the signal's code
- * (130 for SIGINT, 143 for SIGTERM). `interrupt` stops the walk from starting another surface, so
- * nothing new is owned while the cleanup runs.
+ * The trap takes away everything an interrupted walk owns before the process exits — the browser,
+ * the fixture, the temp dir and the lock — and exits with the signal's code (130 for SIGINT, 143
+ * for SIGTERM). `interrupt` stops the walk from starting another surface, so nothing new is owned
+ * while the cleanup runs.
+ *
+ * It holds only while nothing else exits the process on the same signal. Playwright does, by
+ * default: launching a browser installs a SIGINT handler that closes it and calls
+ * `process.exit(130)`, which lands before this cleanup is done. A script that uses this trap
+ * launches its browser with `handleSIGINT: false` (`launchBrowser({ ownsSigint: true })`).
  */
 const SIGNAL_EXIT_CODES: ReadonlyArray<readonly [NodeJS.Signals, number]> = [
   ["SIGINT", 130],

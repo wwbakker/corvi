@@ -440,7 +440,10 @@ changes, configuration, state or agents' settings. Unless `--empty`, it seeds on
 out of Ideation over a scratch repository, so `shot`'s change pages have something to show. It
 prints the URL (an OS-picked port, or `--port <n>`) and the `shot` command to run, stays in the
 foreground, and on Ctrl+C stops the server and its terminal host and removes the root (`--keep`
-leaves it).
+leaves it). One started in the background is stopped the same way from elsewhere with
+`bun run sandbox:server --stop <root>`, the root it printed: it signals the process the sandbox
+recorded in `<root>/sandbox.pid`, after checking that the process is still that sandbox (the record holds its start time too, so a pid another process has since been given is left alone), and returns once
+the cleanup is done. Ctrl+C during `shot` or `shot:fake` cleans up as well.
 
 `bun run shot:fake <route>` is the quick look at one surface while iterating, with no instance
 running and no change in any state: it builds the ui-corvi test page and serves it from the fake

@@ -124,11 +124,9 @@ const connect = (env: Record<string, string | undefined>, cwd: string = resolve(
  * call finds the server through its instance record. The development port is one nothing
  * listens on, so a developer's own server is never found instead. */
 const paneEnv = (extra: Record<string, string> = {}): Record<string, string | undefined> => {
+  // `serverEnv` passes on none of the variables of a pane the suite was started from: no server
+  // URL, and no question channel, which adds a tool that only a test asking for it gets.
   const env = serverEnv(tmp, { CORVI_CHANGE_ID: CHANGE_ID, CORVI_PORT: "1" });
-  delete env.CORVI_URL;
-  // A suite run from a Corvi pane inherits the pane's question channel, which adds a tool: only a
-  // test that asks for it gets it.
-  delete env.CORVI_QUESTIONS;
   return { ...env, ...extra };
 };
 

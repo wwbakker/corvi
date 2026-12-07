@@ -20,6 +20,10 @@ permissions:
 env:
   AFFECTED: ${{ github.event_name == 'pull_request' && format('--affected={0}', github.event.pull_request.base.sha) || '' }}
 
+# Every action is pinned to a commit, with the release it is in a comment: a major tag (`@v7`) can
+# be moved to other code without a commit here, and the setup actions' reading of .tool-versions
+# is something this workflow depends on. Dependabot (.github/dependabot.yml) proposes the updates.
+#
 # A newer push to a branch makes an older run's answer irrelevant; main's own runs are allowed
 # to finish, so its status never describes a commit someone has replaced.
 concurrency:
@@ -31,17 +35,19 @@ jobs:
     # Fast, and separate from the tests on purpose: a flaky test must not hide a type error, and
     # a rerun of this job costs a minute rather than the whole suite.
     runs-on: ubuntu-latest
-    # The job takes a couple of minutes; five is the budget before a hang is a failure.
-    timeout-minutes: 5
+    # The job takes two and a half to four minutes, effect:lint alone up to three and a half on a
+    # slow runner; ten is the budget before a hang is a failure. Five once cancelled a clean run
+    # in format:check.
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The versions the suite is verified in, from .tool-versions: the file the development
       # checkout's mise (or asdf) reads too, so the two cannot drift. An unpinned toolchain makes a
       # CI-only failure look like a code failure.
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .tool-versions
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .tool-versions
       - run: bun install --frozen-lockfile
@@ -63,14 +69,14 @@ jobs:
       # job timeout, so the files run one at a time instead.
       CORVI_TEST_SERIAL: "1"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The selection diffs against the base commit, so its history must be here.
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .tool-versions
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .tool-versions
       - run: bun install --frozen-lockfile
@@ -86,7 +92,7 @@ jobs:
           RECORD: ${{ github.event_name == 'push' && format('--record-timings={0}/timings.json', runner.temp) || '' }}
         run: bun scripts/test-run.ts unit $AFFECTED $RECORD
       # A failed run's times include the timeouts that failed it, so only a green run's are kept.
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success() && github.event_name == 'push'
         with:
           name: timings-unit
@@ -106,11 +112,11 @@ jobs:
     outputs:
       timings: ${{ steps.timings.outputs.timings }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: scripts/timings.json
           sparse-checkout-cone-mode: false
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ci-timings.json
           # Never saved under this key: it always falls through to the newest `timings-` cache.
@@ -152,13 +158,13 @@ jobs:
       # Outside the checkout: a changed scripts/timings.json would make `--affected` select everything.
       CORVI_TEST_TIMINGS: ${{ github.workspace }}/../shard-timings.json
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .tool-versions
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .tool-versions
       - run: bun install --frozen-lockfile
@@ -177,7 +183,7 @@ jobs:
         run: echo "version=$(bun -e 'console.log(require("playwright/package.json").version)')" >> "$GITHUB_OUTPUT"
       - if: steps.select.outputs.files != '0'
         id: playwright-cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
@@ -189,7 +195,7 @@ jobs:
         env:
           RECORD: ${{ github.event_name == 'push' && format('--record-timings={0}/timings.json', runner.temp) || '' }}
         run: bun scripts/test-run.ts e2e-rest $AFFECTED --shard=${{ matrix.shard }}/2 $RECORD
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success() && github.event_name == 'push'
         with:
           name: timings-e2e-rest-${{ matrix.shard }}
@@ -198,7 +204,7 @@ jobs:
           retention-days: 7
           # A rerun of a green job uploads again under the same name.
           overwrite: true
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           # upload-artifact rejects a duplicate name within a run, so each shard has its own.
@@ -231,13 +237,13 @@ jobs:
       CORVI_TEST_WAIT_SCALE: "3"
       CORVI_TEST_ARTIFACTS: test-artifacts
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .tool-versions
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .tool-versions
       - run: bun install --frozen-lockfile
@@ -253,7 +259,7 @@ jobs:
         run: echo "version=$(bun -e 'console.log(require("playwright/package.json").version)')" >> "$GITHUB_OUTPUT"
       - if: steps.select.outputs.files != '0'
         id: playwright-cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
@@ -265,7 +271,7 @@ jobs:
         env:
           RECORD: ${{ github.event_name == 'push' && format('--record-timings={0}/timings.json', runner.temp) || '' }}
         run: bun scripts/test-run.ts e2e-terminal $AFFECTED $RECORD
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success() && github.event_name == 'push'
         with:
           name: timings-e2e-terminal
@@ -274,7 +280,7 @@ jobs:
           retention-days: 7
           # A rerun of a green job uploads again under the same name.
           overwrite: true
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: e2e-terminal-failure-artifacts
@@ -292,17 +298,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .tool-versions
       - run: bun install --frozen-lockfile
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ci-timings.json
           key: timings-plan-${{ github.run_id }}
           restore-keys: timings-
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: timings-*
           path: ${{ runner.temp }}/recorded
@@ -315,12 +321,12 @@ jobs:
           if [ "${#recorded[@]}" -gt 0 ]; then bun scripts/timings.ts merge ci-timings.json "${recorded[@]}"; fi
       # A cache key is written once, so each run (and each rerun) saves its own; the newest wins.
       - if: steps.merge.outputs.recorded != '0'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ci-timings.json
           key: timings-${{ github.run_id }}-${{ github.run_attempt }}
       - if: steps.merge.outputs.recorded != '0'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: timings
           path: ci-timings.json

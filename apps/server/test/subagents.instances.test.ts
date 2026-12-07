@@ -1349,25 +1349,23 @@ test("a silent agy turn names its plugin's problem as the cause, in await and th
   const created = await run(
     createSubagent(own, { profile: "global:agy-reviewer", prompt: "Review it" }, hostLauncher),
   );
-  const saved = process.env.CORVI_REPLY_SILENT_MS;
   try {
-    process.env.CORVI_REPLY_SILENT_MS = "50";
-    await run(nextForSubagent(own, created.id)); // claim #1; no reporter ever says anything
-    await Bun.sleep(100);
-    await withRuntime({ agentExtensions: { dirs, appRoot: tmp, repoint: false } }, async () => {
-      const awaited = await run(awaitReady(own, { ids: [created.id], mode: "any", waitMs: 0 }));
-      expect(awaited.status).toBe("timeout");
-      const [late] = awaited.overdue ?? [];
-      expect(late).toMatchObject({ id: created.id, turn: 1 });
-      expect(late !== undefined && "silentSince" in late ? late.cause : undefined).toContain(
-        "Antigravity plugin is not installed",
-      );
-      const [view] = (await run(listSubagents(own))).filter((one) => one.id === created.id);
-      expect(view?.replyOverdue).toMatchObject({ turn: 1 });
+    await withEnv({ CORVI_REPLY_SILENT_MS: "50" }, async () => {
+      await run(nextForSubagent(own, created.id)); // claim #1; no reporter ever says anything
+      await Bun.sleep(100);
+      await withRuntime({ agentExtensions: { dirs, appRoot: tmp, repoint: false } }, async () => {
+        const awaited = await run(awaitReady(own, { ids: [created.id], mode: "any", waitMs: 0 }));
+        expect(awaited.status).toBe("timeout");
+        const [late] = awaited.overdue ?? [];
+        expect(late).toMatchObject({ id: created.id, turn: 1 });
+        expect(late !== undefined && "silentSince" in late ? late.cause : undefined).toContain(
+          "Antigravity plugin is not installed",
+        );
+        const [view] = (await run(listSubagents(own))).filter((one) => one.id === created.id);
+        expect(view?.replyOverdue).toMatchObject({ turn: 1 });
+      });
     });
   } finally {
-    if (saved === undefined) delete process.env.CORVI_REPLY_SILENT_MS;
-    else process.env.CORVI_REPLY_SILENT_MS = saved;
     await run(closeSubagent(own, created.id));
     await waitFor(
       "the subagent's host session to die",

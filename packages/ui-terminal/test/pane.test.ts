@@ -542,12 +542,51 @@ beforeAll(async () => {
   browser = await launchBrowser();
 }, 120_000);
 
+/** The test's own connection to the host the server started, for the check after each test. */
+let checker: Awaited<ReturnType<typeof ensureHost>>["client"] | undefined;
+
+/** Ask the shared shell to run a command, by the host and not the page, and say whether it did. */
+const promptRuns = async (): Promise<boolean> => {
+  const socket = join(tmp, "state", "corvi", "host.sock");
+  checker ??= (await ensureHost({ socket, checkout: process.cwd(), buildId: hostBuildId(), runtime: "node" }))
+    .client;
+  const marker = join(tmp, `prompt-${++promptChecks}`);
+  // Ctrl+U first: text a test left on the prompt line is not a leak (the next test clears it too).
+  await checker.write(MAIN, `\x15 : > '${marker}'\r`);
+  // The answer is the caller's to judge: a shell that does not run it is not this wait's failure.
+  return waitFor("the shared shell to run a command", async () => existsSync(marker), budget(3_000)).then(
+    () => true,
+    () => false,
+  );
+};
+let promptChecks = 0;
+
+/** The tests share one shell (`MAIN`), so what one leaves in it is the next one's start. A test
+ * that leaves it unable to run a command — an open quote's continuation prompt, a program still
+ * reading the terminal — once made every later test type into that state, and they still passed.
+ * This fails the test that left it so, and puts the shell back for the next one: Ctrl+C, and a
+ * fresh shell when that is not enough. */
+const requireCleanPrompt = async (): Promise<void> => {
+  if (!started.has(MAIN) || (await promptRuns())) return;
+  await checker?.write(MAIN, "\x03");
+  if (!(await promptRuns())) {
+    await checker?.kill(MAIN).catch(() => undefined);
+    started.delete(MAIN);
+  }
+  throw new Error(
+    "this test left the shared shell unable to run a command (an open quote, or a program still " +
+      "reading the terminal): end what it started, or give it a session of its own",
+  );
+};
+
 afterEach(async () => {
   await closePages(browser, "pane");
+  if (usable) await requireCleanPrompt();
 });
 
 afterAll(async () => {
   if (!usable) return;
+  checker?.close();
   await browser?.close();
   server?.kill();
   await server?.exited.catch(() => undefined);
@@ -1501,4 +1540,30 @@ test.skipIf(!usable)(
     await page.close();
   },
   60_000,
+);
+
+test.skipIf(!usable)(
+  "a test that leaves the shared shell at an open quote is the one that fails, and the shell comes back",
+  async () => {
+    const { page } = await openTerminal(MAIN);
+    // What a stray paste once did: a quote that is never closed, so the shell waits at its
+    // continuation prompt and everything typed after it, a later test's commands included, goes
+    // into the string. That prompt is the shell's and the user's to word (zsh's `quote>`, bash's
+    // `>`, a prompt theme's own), so the wait is for the line to have reached the shell: its echo.
+    // The check's own input arrives after it, in order.
+    await page.keyboard.type("echo 'left open\n");
+    await until(
+      async () => (await terminalLines(page)).some((line) => line.includes("echo 'left open")),
+      true,
+    );
+    expect(
+      await requireCleanPrompt().then(
+        () => "clean",
+        (error: unknown) => String(error),
+      ),
+    ).toContain("left the shared shell unable to run a command");
+    // Put back: the check after this test finds a prompt that runs a command.
+    expect(await promptRuns()).toBe(true);
+  },
+  45_000,
 );

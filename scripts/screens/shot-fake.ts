@@ -112,7 +112,8 @@ const main = async (): Promise<void> => {
     await buildPage(bundle);
     fake = startFakeCorvi(bundle);
     fake.override(overrides);
-    browser = await launchBrowser();
+    // The trap above owns Ctrl+C: Playwright's own handler would exit before it has cleaned up.
+    browser = await launchBrowser({ ownsSigint: true });
     const page = watchPage(await browser.newPage({ viewport: parsed.viewport ?? VIEWPORT }));
     await page.goto(`${fake.url}${parsed.route}`, { waitUntil: "domcontentloaded" });
     await settle(page);

@@ -78,6 +78,14 @@ beforeAll(async () => {
   });
 }, 120_000);
 
+/** The down remote's status as the local server holds it (`/api/remotes/availability`). */
+const serverStatus = async (): Promise<string> => {
+  const snapshot = (await (await fetch(`${url}/api/remotes/availability`)).json()) as {
+    availability: { source: string; status: { _tag: string } }[];
+  };
+  return snapshot.availability.find((entry) => entry.source === "remote-offline")?.status._tag ?? "absent";
+};
+
 afterAll(async () => {
   if (!usable) return;
   await closePages(browser, "availability");
@@ -97,6 +105,11 @@ test.skipIf(!usable)(
         page.on("request", (request) => {
           if (new URL(request.url()).pathname.startsWith("/remote/")) remoteRequests.push(request.url());
         });
+        // First what the server holds, then what the page shows of it: when the page never names
+        // the remote unavailable (it happened once in CI, with the menu open on a plain "Remote
+        // offline" for the whole wait), the failure says which of the two was behind, and what the
+        // server's answer was.
+        await until(serverStatus, "unavailable", budget(20_000));
         await page.goto(url, { waitUntil: "domcontentloaded" });
         const unavailableItem = page.getByText("Remote offline (Unavailable)", { exact: true });
         await page.locator("button.workspace").click();
