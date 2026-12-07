@@ -11,8 +11,12 @@ import {
   withPage,
 } from "../helpers.ts";
 
-/** The Harnesses page and the new-terminal dialog through the page: the resolved view beside the
- * editor, the settings defaults section, and the dialog the "+" tab opens. */
+/** The new-terminal dialog and the change's harness choices through the page, against real
+ * windows: the dialog the "+" tab opens, the change's Harness profiles dialog, and a plain shell
+ * that a broken user harness never blocks. The Harness profiles page, the Settings defaults
+ * section and the wizard's choice are the UI's page test
+ * (`packages/ui-corvi/test/harnesses.page.test.ts`); the routes are
+ * `apps/server/test/harnessProfiles.route.test.ts`. */
 let browser: Browser;
 const usable = await openBrowser((opened) => {
   browser = opened;
@@ -60,16 +64,6 @@ beforeAll(async () => {
     body: JSON.stringify({ userHarnessProfile: "global:gone" }),
   });
   expect(patched.status).toBe(200);
-  const brokenHarness = await fetch(`${url}/api/harness-profile-files`, {
-    method: "PUT",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      scope: "global",
-      id: "bad-env",
-      text: "---\nlabel: Bad environment\nbasedOnHarnessProfile: missing\n---\n",
-    }),
-  });
-  expect(brokenHarness.status).toBe(200);
 }, 60_000);
 
 afterAll(async () => {
@@ -80,92 +74,9 @@ afterAll(async () => {
 });
 
 test.skipIf(!usable)(
-  "the Harness profiles page edits a file beside its resolved view",
+  "the new-terminal dialog opens from the + tab, and the change's harness choices are a dialog",
   async () => {
     await withPage(browser, async (page) => {
-      await page.goto(`${url}/harnesses`, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector(".harnesses-page");
-      // The cards share the Actions/Subagents rhythm.
-      const gaps = await page
-        .locator(".harnesses-page > .widget")
-        .evaluateAll((cards) =>
-          cards
-            .slice(1)
-            .map(
-              (card, index) =>
-                card.getBoundingClientRect().top - cards[index]!.getBoundingClientRect().bottom,
-            ),
-        );
-      expect(gaps.length).toBeGreaterThan(0);
-      expect(gaps.every((gap) => gap >= 16)).toBe(true);
-      const row = page.locator(".widget p", { hasText: "review-env.md" }).first();
-      await row.getByRole("button", { name: "Edit" }).click();
-      await page.waitForSelector(".harnesses-page.editing");
-      await page.waitForSelector(".harness-docs");
-      // The docs dock has its own scrollbar, independent of the Markdown editor.
-      const dock = await page.locator(".harness-docs").evaluate((element) => ({
-        overflow: getComputedStyle(element).overflowY,
-        scrolls: element.scrollHeight > element.clientHeight,
-      }));
-      expect(dock.overflow).toBe("auto");
-      expect(dock.scrolls).toBe(true);
-      // The dock ends where the editor does: its own frame, never clipped by the window.
-      const bottoms = await page.evaluate(() => ({
-        editor: document.querySelector(".action-editor .md-editor")?.getBoundingClientRect().bottom,
-        dock: document.querySelector(".harness-docs")?.getBoundingClientRect().bottom,
-      }));
-      expect(bottoms.dock).toBe(bottoms.editor);
-      // The view endpoint honours views=0: selectors do not pay for a generated plan.
-      const summary = (await (
-        await fetch(`${url}/api/changes/${CHANGE}/harness-profiles?views=0`)
-      ).json()) as {
-        harnessProfiles: { view?: unknown }[];
-      };
-      expect(summary.harnessProfiles.every((harness) => harness.view === undefined)).toBe(true);
-      const full = (await (await fetch(`${url}/api/changes/${CHANGE}/harness-profiles`)).json()) as {
-        harnessProfiles: { view?: unknown }[];
-      };
-      expect(full.harnessProfiles.some((harness) => harness.view !== undefined)).toBe(true);
-      // A relative repository path is refused at the wire, not turned into an empty key segment.
-      expect((await fetch(`${url}/api/harness-profiles?repository=relative`)).status).toBe(400);
-      // A workspace outside the config is refused rather than joined into a path.
-      expect((await fetch(`${url}/api/harness-profiles?workspace=../../anything`)).status).toBe(400);
-      // The resolved view is the generator's, for the active change: the chain reaches pi-bare
-      // and the extensions section marks Corvi's own extension.
-      await page.waitForFunction(
-        () => (document.querySelector(".harness-view")?.textContent ?? "").includes("pi-bare"),
-        undefined,
-        { timeout: 10_000 },
-      );
-      const view = (await page.locator(".harness-view").textContent()) ?? "";
-      expect(view).toContain("added by Corvi");
-      expect(view).toContain("review-env");
-      // The origin is said once per item, not "included · included".
-      expect(view).not.toContain("included · included");
-      expect(view).not.toContain("excluded · excluded");
-      // The field documentation is docked beside it and names the harness fields.
-      const fields = await page.locator(".harness-docs .action-docs .field h4 code").allTextContents();
-      expect(fields).toContain("harness");
-      expect(fields).toContain("basedOnHarnessProfile");
-      expect(fields).toContain("extensions");
-      // Every control is named: docs toggle, save, cancel, delete.
-      for (const name of ["Hide docs", "Cancel", "Save", "Delete"]) {
-        expect(await page.getByRole("button", { name }).count()).toBeGreaterThan(0);
-      }
-    });
-  },
-  60_000,
-);
-
-test.skipIf(!usable)(
-  "Settings has Harness profile defaults, and the new-terminal dialog opens from the + tab",
-  async () => {
-    await withPage(browser, async (page) => {
-      await page.goto(`${url}/settings#harness-defaults`, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector("text=Harness profile defaults");
-      expect(await page.getByLabel("Shell panes").count()).toBe(1);
-      expect(await page.getByLabel("New subagents").count()).toBe(1);
-
       await page.goto(`${url}/changes/${CHANGE}/terminals`, { waitUntil: "domcontentloaded" });
       await page.waitForSelector(".window-tabs");
       // The first shell is opened, so the dialog defaults to its directory — a real location, not
@@ -240,29 +151,6 @@ test.skipIf(!usable)(
       // pane/log, not as a 400 that takes the terminal page down.
       await openFirstWindow(page);
       expect(await page.locator(".terminal-screen").count()).toBeGreaterThan(0);
-    });
-  },
-  60_000,
-);
-
-test.skipIf(!usable)(
-  "the wizard disables a harness whose chain does not resolve",
-  async () => {
-    await withPage(browser, async (page) => {
-      await page.goto(`${url}/new`, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector(".wizard");
-      const harness = page.getByLabel("new change harness");
-      await page.waitForFunction(
-        () =>
-          [...document.querySelectorAll('select[aria-label="new change harness"] option')].some((option) =>
-            option.textContent?.includes("Bad environment"),
-          ),
-        undefined,
-        { timeout: 10_000 },
-      );
-      const bad = harness.locator("option", { hasText: "Bad environment" });
-      expect(await bad.count()).toBe(1);
-      expect(await bad.isDisabled()).toBe(true);
     });
   },
   60_000,

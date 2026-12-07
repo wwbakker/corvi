@@ -39,6 +39,8 @@ const record = (id: string, title: string, state: ChangeWireDto["state"]): Chang
   branch: id,
   title,
   state,
+  // A finished change says when, as the store records it on completing or cancelling.
+  ...(state === "Completed" || state === "Cancelled" ? { completedAt: "2026-12-02T09:00:00.000Z" } : {}),
 });
 
 export const fakeChanges = (
