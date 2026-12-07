@@ -16,11 +16,13 @@ import {
   isMode,
   isTerminalGroup,
   recordTimingsOf,
+  pinnedToolchain,
   repeatOf,
   runPlan,
   selectAffected,
   shardFiles,
   shardOf,
+  toolchainDrift,
   shardProblem,
   testArgs,
   timingsArgs,
@@ -211,6 +213,32 @@ test("a Bun older than engines.bun is refused, naming the fix", () => {
   );
   // No requirement declared: any Bun runs.
   expect(bunVersionProblem("1.3.14", undefined)).toBeUndefined();
+});
+
+test(".tool-versions pins are read in asdf's and mise's spelling", () => {
+  expect(pinnedToolchain("bun 1.4.5\nnodejs 26.14.0\n")).toEqual({ bun: "1.4.5", node: "26.14.0" });
+  expect(pinnedToolchain("node v26.14.0\n# comment\nbun\t1.4.5\n")).toEqual({
+    bun: "1.4.5",
+    node: "26.14.0",
+  });
+  // One strict format: setup-node cannot read a `nodejs` line with trailing whitespace.
+  expect(pinnedToolchain("bun 1.4.5 \nnodejs 26.14.0  \n")).toEqual({ bun: undefined, node: undefined });
+  expect(pinnedToolchain("python 3.13.1\n")).toEqual({ bun: undefined, node: undefined });
+});
+
+test("a toolchain other than the pinned one is named, and an unread version is not drift", () => {
+  const pinned = { bun: "1.4.5", node: "26.14.0" };
+  expect(toolchainDrift(pinned, { bun: "1.4.5", node: "26.14.0" })).toBeUndefined();
+  expect(toolchainDrift(pinned, { bun: "1.4.5", node: "26.13.1" })).toBe(
+    "running node 26.13.1 (pinned 26.14.0): .tool-versions is the pair CI runs; mise or asdf switch to it",
+  );
+  expect(toolchainDrift(pinned, { bun: "1.5.0", node: "26.13.1" })).toBe(
+    "running bun 1.5.0 (pinned 1.4.5), node 26.13.1 (pinned 26.14.0): .tool-versions is the pair CI runs; mise or asdf switch to it",
+  );
+  expect(toolchainDrift(pinned, { bun: "1.4.5", node: undefined })).toBeUndefined();
+  expect(
+    toolchainDrift({ bun: undefined, node: undefined }, { bun: "1.5.0", node: "24.0.0" }),
+  ).toBeUndefined();
 });
 
 test("--repeat is the runner's flag, not Bun's, and a malformed count is refused", () => {
