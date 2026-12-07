@@ -160,8 +160,9 @@ export const watchWaitingAskers: Effect.Effect<void, never, Scope.Scope> = Effec
   yield* Effect.acquireRelease(
     Effect.sync(() =>
       onWaiting((report) => {
-        const changeId = report.change;
-        if (changeId === undefined) return;
+        // An orchestrator's pane has no change inbox to push.
+        if (report.owner?.role !== "change") return;
+        const changeId = report.owner.changeId;
         run(
           Effect.gen(function* () {
             const change = yield* readChange(changeId);

@@ -110,7 +110,7 @@ server.on("upgrade", (request, socket, head) => {
     cols: Number(url.searchParams.get("cols")) || 80,
     rows: Number(url.searchParams.get("rows")) || 24,
   };
-  openSession(CHANGE, url.searchParams.get("session") ?? "", size, () => false).then(
+  openSession(url.searchParams.get("session") ?? "", size, () => false).then(
     (session) => {
       if (socket.destroyed) {
         session.kill();

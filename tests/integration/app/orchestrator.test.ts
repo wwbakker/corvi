@@ -35,6 +35,7 @@ import {
   orchestratorOwner,
   ownerKey,
   ownerOfKey,
+  storedOwnerKey,
 } from "../../../apps/server/src/terminals/server/owner.ts";
 import {
   records as registryRecords,
@@ -290,8 +291,10 @@ test("a start is refused for an entry that cannot be started, and when no slot i
 });
 
 test("a window's owner is a change or a workspace's orchestrator, and its key reads back as the same owner", () => {
-  expect(ownerKey(changeOwner("PROJ-1"))).toBe("PROJ-1");
-  expect(ownerOfKey("PROJ-1")).toEqual({ role: "change", changeId: "PROJ-1" });
+  expect(String(ownerKey(changeOwner("PROJ-1")))).toBe("PROJ-1");
+  expect(ownerOfKey(ownerKey(changeOwner("PROJ-1")))).toEqual({ role: "change", changeId: "PROJ-1" });
+  // A key stored before owners existed is a change id, and reads back as that change.
+  expect(ownerOfKey(storedOwnerKey("PROJ-1"))).toEqual({ role: "change", changeId: "PROJ-1" });
   const orchestrator = orchestratorOwner("personal");
   expect(ownerOfKey(ownerKey(orchestrator))).toEqual({ role: "orchestrator", workspace: "personal" });
   // No change id can be an orchestrator's key: a change id names a directory.
@@ -510,10 +513,12 @@ test("the registry's sweep of gone changes leaves an orchestrator's window alone
     createdAt: new Date().toISOString(),
   };
   saveWindows(key, [record]);
-  saveWindows("gone-change", [{ ...record, id: "w-gone", panes: ["w-gone"], activePane: "w-gone" }]);
+  saveWindows(ownerKey(changeOwner("gone-change")), [
+    { ...record, id: "w-gone", panes: ["w-gone"], activePane: "w-gone" },
+  ]);
   const listed = await allWindowsAsync();
   expect(registryRecords(key).map((one) => one.id)).toEqual(["w-orchestrator"]);
-  expect(registryRecords("gone-change")).toEqual([]);
+  expect(registryRecords(ownerKey(changeOwner("gone-change")))).toEqual([]);
   expect(Object.keys(listed)).not.toContain(key);
 });
 

@@ -14,7 +14,7 @@
 import type { SessionStatus, WaitingReason } from "@corvi/terminals/protocol";
 import { envNumber } from "../../capabilities/effect/support.ts";
 import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
-import { ownerOfKey } from "./owner.ts";
+import { ownerOfKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
 
 export type AgentStatus = SessionStatus;
 
@@ -84,10 +84,11 @@ export const agentOfSession = async (sessionId: string): Promise<string | undefi
   return session?.metadata?.agent;
 };
 
-/** A reporter's `waiting` for a session, with what the session belongs to. */
+/** A reporter's `waiting` for a session, with what the session belongs to. `owner` is absent only
+ * for a session opened without one. */
 export type WaitingReport = {
   readonly sessionId: string;
-  readonly change?: string;
+  readonly owner?: TerminalOwner;
   readonly subagentId?: string;
 };
 
@@ -174,11 +175,10 @@ export const applyStatus = async (input: StatusInput): Promise<void> => {
     at: new Date().toISOString(),
   });
   if (input.status === "waiting") {
-    // A waiting orchestrator belongs to no change, so its report names none.
-    const owner = session.metadata?.change === undefined ? undefined : ownerOfKey(session.metadata.change);
+    const key = sessionOwnerKey(session);
     const report: WaitingReport = {
       sessionId: input.sessionId,
-      ...(owner?.role === "change" ? { change: owner.changeId } : {}),
+      ...(key === undefined ? {} : { owner: ownerOfKey(key) }),
       ...(session.metadata?.subagentId === undefined ? {} : { subagentId: session.metadata.subagentId }),
     };
     for (const listener of waitingListeners) {

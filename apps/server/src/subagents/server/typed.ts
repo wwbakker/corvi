@@ -121,8 +121,8 @@ export const watchWaitingSubagents: Effect.Effect<void, never, Scope.Scope> = Ef
     Effect.sync(() =>
       onWaiting((report) => {
         const subagentId = report.subagentId?.trim();
-        const changeId = report.change;
-        if (changeId === undefined || subagentId === undefined || subagentId === "") return;
+        if (report.owner?.role !== "change" || subagentId === undefined || subagentId === "") return;
+        const changeId = report.owner.changeId;
         run(
           Effect.gen(function* () {
             const change = yield* readChange(changeId);

@@ -13,7 +13,7 @@ import { listWindowsAsync } from "../src/terminals/server/window-reads.ts";
 import { newWindowAsync } from "../src/terminals/server/windows.ts";
 import { configPath } from "../src/workspace/server/index.ts";
 import { testTempDir, waitFor, rememberEnv } from "./helpers.ts";
-import { changeOwner } from "../src/terminals/server/owner.ts";
+import { changeOwner, ownerKey } from "../src/terminals/server/owner.ts";
 
 /**
  * Action delivery on host sessions. The run opens a host window for the command and the command
@@ -162,7 +162,7 @@ test("a kept command window freezes with its label and fires the notify edge", a
   const id = result.window?.id;
   expect(id).toBeDefined();
   // The record carries the announced label, not the raw command text.
-  const record = registry.records(change.id).find((entry) => entry.id === id);
+  const record = registry.records(ownerKey(changeOwner(change.id))).find((entry) => entry.id === id);
   expect(record?.label).toBe("Freeze me");
   expect(record?.keepOpen).toBe(true);
   expect(record?.notify).toBe(true);

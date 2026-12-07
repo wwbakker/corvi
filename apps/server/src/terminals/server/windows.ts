@@ -17,7 +17,7 @@ import { announce } from "../../capabilities/bus.ts";
 import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
 import { ensureScreen } from "@corvi/terminals/node/session";
 import { presentStatus, statusOf } from "./status.ts";
-import { describeOwner, ownerKey, type TerminalOwner } from "./owner.ts";
+import { describeOwner, ownerKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
 import { type PresentedWindow } from "./presenter.ts";
 import { rebuild, remove as removeRecords, save, withRegistryLock, type WindowRecord } from "./registry.ts";
 import {
@@ -163,6 +163,7 @@ const openPane = async (
     rows: size.rows,
     env: paneEnv(owner, options.envDir ?? dir, options.env),
     metadata: {
+      // The owner's key, under the field's name from before owners existed (`./owner.ts`).
       change: ownerKey(owner),
       window: windowId,
       pane: paneId,
@@ -174,7 +175,8 @@ const openPane = async (
   // The screen exists for the pane's whole life, not only while a page is attached: a pane opened
   // with no page (a subagent, a command) is fed from the start, so a page attaching later gets a
   // serialize-and-send rather than a rebuild from the ring tail.
-  await ensureScreen(ownerKey(owner), paneId, incarnation, size, isKeptOpen).catch(() => undefined);
+  const key = ownerKey(owner);
+  await ensureScreen(paneId, incarnation, size, () => isKeptOpen(key, paneId)).catch(() => undefined);
 };
 
 const listRecords = async (owner: TerminalOwner): Promise<WindowRecord[]> => {
@@ -376,7 +378,7 @@ const liveSubagentsAsync = async (owner: TerminalOwner): Promise<Map<string, Liv
   const windows = await listWindowsAsync(owner);
   const indexOf = new Map(windows.map((window, index) => [window.id, index]));
   for (const session of sessions) {
-    if (!session.alive || session.metadata?.change !== ownerKey(owner)) continue;
+    if (!session.alive || sessionOwnerKey(session) !== ownerKey(owner)) continue;
     // A pane the user closed whose pty still lingers is not a live subagent: the window strip has
     // already dropped it (hostLive tombstones it), and this must agree with the strip.
     if (isClosedSession(session.id)) continue;
@@ -645,7 +647,7 @@ export const stopHostTerminals = (owner: TerminalOwner): Promise<void> =>
     if (hostRunning()) {
       const client = await hostClient();
       for (const session of await client.list()) {
-        if (session.metadata?.change !== ownerKey(owner)) continue;
+        if (sessionOwnerKey(session) !== ownerKey(owner)) continue;
         markClosed(session.id);
         await client.kill(session.id).catch(() => undefined);
       }

@@ -1,11 +1,11 @@
 /**
- * The window registry: the product's ordered windows for a change, persisted across a server
- * restart.
+ * The window registry: the product's ordered windows for each owner (a change, or a workspace's
+ * orchestrator; `./owner.ts`), persisted across a server restart.
  *
  * The registry is the product's, not the substrate's: a window's order, label and active flag
  * outlive the host process that backs it. The live set is rebuilt on every read by merging the
  * persisted records with the windows the host sessions actually have (sessions whose metadata
- * names this change). A persisted record whose backing is gone is dropped; a live backing with no
+ * names this owner). A persisted record whose backing is gone is dropped; a live backing with no
  * record is appended. That is what makes a restart lossless and non-duplicating.
  *
  * `mergeRecords` is pure and unit-tested; `rebuild`/`save` are the only I/O.
@@ -15,6 +15,7 @@ import { dirname, join } from "node:path";
 import { stateDir } from "@corvi/configuration/node";
 import { writeAtomicSync } from "../../capabilities/files.ts";
 import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
+import { storedOwnerKey, type OwnerKey } from "./owner.ts";
 
 /** Which substrate owns a window. Every window is a host session now; the field remains in the
  * persisted record so older files still read. */
@@ -58,9 +59,11 @@ export type WindowRecord = {
   readonly createdAt: string;
 };
 
+/** The registry as this module holds it. The file names `owners` `changes`, its name from before
+ * owners existed; `read` and `write` are the only places that know that. */
 type Persisted = {
   readonly version: 1;
-  readonly changes: Record<string, WindowRecord[]>;
+  readonly owners: Map<OwnerKey, WindowRecord[]>;
   /** Session ids the user closed, kept so a restart does not re-adopt a lingering pty. See
    * `windows.ts`; a tombstone is dropped once the host no longer reports the session alive. */
   readonly closed: string[];
@@ -69,11 +72,11 @@ type Persisted = {
 const FILE = "terminal-windows.json";
 const path = (): string => join(stateDir(), FILE);
 
-const empty = (): Persisted => ({ version: 1, changes: {}, closed: [] });
+const empty = (): Persisted => ({ version: 1, owners: new Map(), closed: [] });
 
 /** Read the registry, treating anything unreadable as empty. A corrupt file is a reset, not a
  * server failure: the window labels are a convenience, never the shells themselves. Each
- * change's records are parsed from the current shape; entries the parser cannot describe are
+ * owner's records are parsed from the current shape; entries the parser cannot describe are
  * dropped. */
 export const read = (): Persisted => {
   try {
@@ -83,13 +86,13 @@ export const read = (): Persisted => {
       closed?: unknown;
     };
     if (parsed.version !== 1 || typeof parsed.changes !== "object" || parsed.changes === null) return empty();
-    const changes: Record<string, WindowRecord[]> = {};
-    for (const [changeId, records] of Object.entries(parsed.changes))
-      changes[changeId] = parseRecords(records);
+    const owners = new Map<OwnerKey, WindowRecord[]>();
+    for (const [key, records] of Object.entries(parsed.changes))
+      owners.set(storedOwnerKey(key), parseRecords(records));
     const closed = Array.isArray(parsed.closed)
       ? parsed.closed.filter((id): id is string => typeof id === "string")
       : [];
-    return { version: 1, changes, closed };
+    return { version: 1, owners, closed };
   } catch {
     return empty();
   }
@@ -139,17 +142,24 @@ export const parseRecords = (records: unknown): WindowRecord[] => {
 
 const write = (registry: Persisted): void => {
   mkdirSync(dirname(path()), { recursive: true });
-  writeAtomicSync(path(), JSON.stringify(registry));
+  writeAtomicSync(
+    path(),
+    JSON.stringify({
+      version: registry.version,
+      changes: Object.fromEntries(registry.owners),
+      closed: registry.closed,
+    }),
+  );
 };
 
 const same = (left: readonly WindowRecord[], right: readonly WindowRecord[]): boolean =>
   JSON.stringify(left) === JSON.stringify(right);
 
-/** Write only when the change's records actually changed. The watcher polls every 1.5 s; a rebuild
+/** Write only when the owner's records actually changed. The watcher polls every 1.5 s; a rebuild
  * that rewrote the file on every tick would fight concurrent mutations. */
-const writeIfChanged = (registry: Persisted, changeId: string, next: readonly WindowRecord[]): void => {
-  if (same(registry.changes[changeId] ?? [], next)) return;
-  registry.changes[changeId] = [...next];
+const writeIfChanged = (registry: Persisted, owner: OwnerKey, next: readonly WindowRecord[]): void => {
+  if (same(registry.owners.get(owner) ?? [], next)) return;
+  registry.owners.set(owner, [...next]);
   write(registry);
 };
 
@@ -231,45 +241,44 @@ export const mergeRecords = (
   return ordered;
 };
 
-/** The change's records, rebuilt against the live windows and persisted when they changed. */
-export const rebuild = (changeId: string, live: readonly LiveWindow[]): WindowRecord[] => {
+/** The owner's records, rebuilt against the live windows and persisted when they changed. */
+export const rebuild = (owner: OwnerKey, live: readonly LiveWindow[]): WindowRecord[] => {
   const registry = read();
-  const merged = mergeRecords(registry.changes[changeId] ?? [], live);
-  writeIfChanged(registry, changeId, merged);
+  const merged = mergeRecords(registry.owners.get(owner) ?? [], live);
+  writeIfChanged(registry, owner, merged);
   return merged;
 };
 
-/** Replace a change's records (after a mutation) and persist them when they changed. */
-export const save = (changeId: string, records: readonly WindowRecord[]): WindowRecord[] => {
+/** Replace an owner's records (after a mutation) and persist them when they changed. */
+export const save = (owner: OwnerKey, records: readonly WindowRecord[]): WindowRecord[] => {
   const registry = read();
-  writeIfChanged(registry, changeId, records);
+  writeIfChanged(registry, owner, records);
   return [...records];
 };
 
-/** Forget a change's windows (a completed or cancelled change). */
-export const remove = (changeId: string): void => {
+/** Forget an owner's windows (a completed or cancelled change, a closed orchestrator). */
+export const remove = (owner: OwnerKey): void => {
   const registry = read();
-  if (registry.changes[changeId] === undefined) return;
-  delete registry.changes[changeId];
+  if (!registry.owners.delete(owner)) return;
   write(registry);
 };
 
 /** Drop the registry entries `keep` does not hold on to (those of changes that no longer exist),
  * so the file does not grow with every change id ever recorded. One read and one write, with the
  * decision made per key in between: an owner registered a moment ago is judged as it is. */
-export const prune = (keep: (owner: string) => boolean): void => {
+export const prune = (keep: (owner: OwnerKey) => boolean): void => {
   const registry = read();
   let changed = false;
-  for (const id of Object.keys(registry.changes)) {
-    if (keep(id)) continue;
-    delete registry.changes[id];
+  for (const owner of [...registry.owners.keys()]) {
+    if (keep(owner)) continue;
+    registry.owners.delete(owner);
     changed = true;
   }
   if (changed) write(registry);
 };
 
-/** The persisted records for one change. */
-export const records = (changeId: string): WindowRecord[] => read().changes[changeId] ?? [];
+/** The persisted records for one owner. */
+export const records = (owner: OwnerKey): WindowRecord[] => read().owners.get(owner) ?? [];
 
-/** The change ids the registry knows about, so an empty change still lists. */
-export const changes = (): string[] => Object.keys(read().changes);
+/** The owners the registry knows about, so an owner with no windows still lists. */
+export const owners = (): OwnerKey[] => [...read().owners.keys()];
