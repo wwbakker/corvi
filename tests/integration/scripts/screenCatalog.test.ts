@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { includedIntegrations } from "../../../apps/server/src/integrations/included.ts";
 import { changeNav } from "../../../packages/ui-corvi/src/change-page/client/changeTabs.ts";
-import { viewOf, type View } from "../../../packages/ui-corvi/src/app-root/navigation.ts";
+import { TOP_LEVEL_ROUTES, viewOf, type View } from "../../../packages/ui-corvi/src/app-root/navigation.ts";
 import {
   SURFACES,
   changeRoute,
@@ -28,22 +28,13 @@ const PAGES = includedIntegrations.flatMap((integration) =>
 /** A view as a comparable key: the name plus what identifies it. */
 const keyOf = (view: View): string => JSON.stringify(view);
 
-/** The app's top-level views, from the `View` union in `packages/ui-corvi/src/app-root/navigation.ts`,
- * with the route each one is reached by. `/api/pages` lists extension pages only, so a core view
- * added to that union is invisible to the runtime coverage check; this list is where it is seen.
- */
-const TOP_LEVEL_VIEWS: ReadonlyArray<{ readonly view: View["name"]; readonly route: string }> = [
-  { view: "home", route: "/" },
-  { view: "new", route: "/new" },
-  { view: "actions", route: "/actions" },
-  { view: "harnesses", route: "/harnesses" },
-  { view: "subagents", route: "/subagents" },
-  { view: "workflows", route: "/workflows/templates" },
-  { view: "workflows", route: "/workflows/steps" },
-  { view: "feedback", route: "/feedback" },
-  { view: "questions", route: "/questions" },
-  { view: "settings", route: "/settings" },
-];
+/** The app's top-level views, with the route each one is reached by: the route table itself
+ * (`TOP_LEVEL_ROUTES` in `packages/ui-corvi/src/app-root/navigation.ts`), which does not
+ * type-check without a row for every fixed view in the `View` union. `/api/pages` lists extension
+ * pages only, so a core view is invisible to the runtime coverage check; this list is where it is
+ * seen. */
+const TOP_LEVEL_VIEWS: ReadonlyArray<{ readonly view: View["name"]; readonly route: string }> =
+  TOP_LEVEL_ROUTES.map((route) => ({ view: route.view.name, route: route.path }));
 
 /** The change views that need a real instance rather than the fixture: the terminal's panes come
  * from a shell, and a finished change's transcripts from an archived change. The live walk

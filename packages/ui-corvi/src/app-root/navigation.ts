@@ -24,11 +24,64 @@ export type View =
   | { name: "settings" }
   | { name: "change"; source: string; id: string; page: Page; provision?: ProvisionResult[] };
 
-/** The URL is the view: /new, /changes/<id>[/<page>], /<page> for an extension's page,
- * everything else is home. The change's page segment is kept as it is — the core's `dashboard`
- * and `terminals`, or a tab an extension contributes — and ChangeView resolves an id nobody
- * offers to the plan, so a stale URL still renders something. A change without a segment is its
- * plan, where it opens. The pages are the server's
+/** A view with a fixed URL: everything but a change and an extension's page, whose URLs carry
+ * what they name. */
+export type TopLevelView = Exclude<View, { name: "change" } | { name: "ext-page" }>;
+
+/** A fixed view's route: the URL `pathOf` writes for it, and the older URLs that still open it. */
+export type TopLevelRoute = {
+  readonly view: TopLevelView;
+  readonly path: string;
+  readonly aliases?: readonly string[];
+};
+
+/** The fixed views and their URLs, read both ways by `viewOf` and `pathOf`. The Workflows page is
+ * a row per tab, and the two pages it replaced keep their URLs as aliases of their tab. */
+export const TOP_LEVEL_ROUTES = [
+  { view: { name: "home" }, path: "/" },
+  { view: { name: "new" }, path: "/new" },
+  { view: { name: "actions" }, path: "/actions" },
+  { view: { name: "harnesses" }, path: "/harnesses" },
+  { view: { name: "subagents" }, path: "/subagents" },
+  {
+    view: { name: "workflows", tab: "templates" },
+    path: "/workflows/templates",
+    aliases: ["/workflow-templates"],
+  },
+  {
+    view: { name: "workflows", tab: "steps" },
+    path: "/workflows/steps",
+    aliases: ["/workflows/steps/", "/workflow-steps"],
+  },
+  { view: { name: "feedback" }, path: "/feedback" },
+  { view: { name: "questions" }, path: "/questions" },
+  { view: { name: "settings" }, path: "/settings" },
+] as const satisfies readonly TopLevelRoute[];
+
+type RoutedView = (typeof TOP_LEVEL_ROUTES)[number]["view"];
+/** A fixed view with no row in the table, by name or by Workflows tab. A view or tab added
+ * without one is named here, and the assignment below fails to type-check. */
+type UnroutedView =
+  | Exclude<TopLevelView["name"], RoutedView["name"]>
+  | `workflows/${Exclude<WorkflowsTab, Extract<RoutedView, { name: "workflows" }>["tab"]>}`;
+const everyTopLevelViewIsRouted: [UnroutedView] extends [never] ? true : UnroutedView = true;
+void everyTopLevelViewIsRouted;
+
+/** Each path and alias in the table, to its view. */
+const VIEW_BY_PATH: ReadonlyMap<string, TopLevelView> = new Map(
+  TOP_LEVEL_ROUTES.flatMap((route: TopLevelRoute) =>
+    [route.path, ...(route.aliases ?? [])].map((path) => [path, route.view] as const),
+  ),
+);
+
+const sameView = (a: TopLevelView, b: TopLevelView): boolean =>
+  a.name === b.name && (a.name !== "workflows" || b.name !== "workflows" || a.tab === b.tab);
+
+/** The URL is the view: a fixed view's path or alias (`TOP_LEVEL_ROUTES`), /changes/<id>[/<page>],
+ * /<page> for an extension's page, everything else is home. The change's page segment is kept as
+ * it is — the core's `dashboard` and `terminals`, or a tab an extension contributes — and
+ * ChangeView resolves an id nobody offers to the plan, so a stale URL still renders something. A
+ * change without a segment is its plan, where it opens. The pages are the server's
  * (`/api/pages`), so a top-level path resolves only once they are known — until then it is
  * home, and the resolution is redone when they arrive. */
 export function viewOf(location: string, pages: { id: string; extension: string }[] = []): View {
@@ -38,19 +91,10 @@ export function viewOf(location: string, pages: { id: string; extension: string 
   const path = question < 0 ? location : location.slice(0, question);
   const search = question < 0 ? "" : location.slice(question + 1);
   const source = new URLSearchParams(search).get("source") ?? "";
-  if (path === "/new") return { name: "new" };
-  if (path === "/actions") return { name: "actions" };
-  if (path === "/harnesses") return { name: "harnesses" };
-  if (path === "/subagents") return { name: "subagents" };
-  // The Workflows page is `/workflows/<tab>`, Templates without a tab it knows. The two pages it
-  // replaced keep their URLs, each to its tab.
-  if (path === "/workflows/steps" || path === "/workflows/steps/" || path === "/workflow-steps")
-    return { name: "workflows", tab: "steps" };
-  if (path === "/workflows" || path.startsWith("/workflows/") || path === "/workflow-templates")
-    return { name: "workflows", tab: "templates" };
-  if (path === "/feedback") return { name: "feedback" };
-  if (path === "/questions") return { name: "questions" };
-  if (path === "/settings") return { name: "settings" };
+  const fixed = VIEW_BY_PATH.get(path);
+  if (fixed !== undefined) return { ...fixed };
+  // The Workflows page without a tab it knows is its templates.
+  if (path === "/workflows" || path.startsWith("/workflows/")) return { name: "workflows", tab: "templates" };
   const m = /^\/changes\/([^/]+)(?:\/([^/]+))?/.exec(path);
   if (!m) {
     // A top-level path that names a page the server offered: the extension's own view. A path
@@ -72,31 +116,18 @@ export function viewOf(location: string, pages: { id: string; extension: string 
   return { name: "change", source, id: decodeURIComponent(m[1]!), page };
 }
 
-export const pathOf = (view: View): string =>
-  view.name === "workflows" ? `/workflows/${view.tab}` : pathOfOther(view);
-
-const pathOfOther = (view: View): string =>
-  view.name === "new"
-    ? "/new"
-    : view.name === "ext-page"
-      ? `/${view.id}`
-      : view.name === "actions"
-        ? "/actions"
-        : view.name === "harnesses"
-          ? "/harnesses"
-          : view.name === "subagents"
-            ? "/subagents"
-            : view.name === "feedback"
-              ? "/feedback"
-              : view.name === "questions"
-                ? "/questions"
-                : view.name === "settings"
-                  ? "/settings"
-                  : view.name === "change"
-                    ? `/changes/${encodeURIComponent(view.id)}${view.page === "plan" ? "" : `/${view.page}`}${
-                        view.source === "" ? "" : `?source=${encodeURIComponent(view.source)}`
-                      }`
-                    : "/";
+export function pathOf(view: View): string {
+  switch (view.name) {
+    case "change":
+      return `/changes/${encodeURIComponent(view.id)}${view.page === "plan" ? "" : `/${view.page}`}${
+        view.source === "" ? "" : `?source=${encodeURIComponent(view.source)}`
+      }`;
+    case "ext-page":
+      return `/${view.id}`;
+    default:
+      return TOP_LEVEL_ROUTES.find((route: TopLevelRoute) => sameView(route.view, view))?.path ?? "/";
+  }
+}
 
 /**
  * A page's leave guard: the view it guards, what it has unsaved, and the one save that ends it.
