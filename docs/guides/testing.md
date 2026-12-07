@@ -142,6 +142,9 @@ mechanical, not a guess about what a change might touch:
 - A changed file outside every workspace (the lockfile, the root manifest, `scripts/`,
   `bunfig.toml`, CI) selects everything. Prose (`docs/`, root `*.md`) selects
   nothing.
+- A changed `scripts/**/*.ts` that no other file names selects nothing: its base name appears in
+  no test, script, manifest or workflow (prose does not count), so no test can depend on it. Any
+  mention keeps "everything"; the report says which scripts were set aside.
 
 The selection and the reason for each workspace go to stderr. Locally, a stray untracked file at
 the root of the repository (not `*.md`) makes the selection everything; the report names it. When nothing is selected the run

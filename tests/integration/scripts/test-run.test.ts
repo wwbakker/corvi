@@ -27,6 +27,7 @@ import {
   shardOf,
   toolchainDrift,
   shardProblem,
+  standaloneScripts,
   testArgs,
   timingsArgs,
   withoutAffected,
@@ -686,6 +687,43 @@ test("--affected sees committed, staged, unstaged, untracked, deleted and non-AS
 
   await Bun.write(join(root, "docs", "guide.md"), "# prose\n");
   expect(listAffected(root, base)).toEqual([]);
+});
+
+test("--affected: a script nothing names selects nothing, and one that is named selects everything", async () => {
+  const { root, base } = await affectedRepo();
+  const everything = testsOf("a", "b", "c");
+
+  // A standalone tool: no test, script, manifest or workflow mentions it.
+  await Bun.write(join(root, "scripts", "lone-probe.ts"), "console.log(1);\n");
+  const lone = runner(root, ["--list", "unit", `--affected=${base}`]);
+  expect(lone.code).toBe(0);
+  expect(lines(lone.stdout)).toEqual([]);
+  expect(lone.stderr).toContain("scripts/lone-probe.ts selects nothing");
+  // Prose that mentions it does not name it.
+  await Bun.write(join(root, "docs", "tools.md"), "Run `bun scripts/lone-probe.ts`.\n");
+  await Bun.write(join(root, "README.md"), "lone-probe\n");
+  expect(listAffected(root, base)).toEqual([]);
+  // Beside a workspace change, only the workspace selects.
+  await Bun.write(join(root, "packages", "a", "src", "a.ts"), "export const a = 2;\n");
+  expect(listAffected(root, base)).toEqual(testsOf("a"));
+
+  // Named anywhere else — here a test that would spawn it — it selects everything, as before.
+  await Bun.write(
+    join(root, "packages", "b", "test", "b.test.ts"),
+    'test("t", () => { Bun.spawnSync(["bun", "scripts/lone-probe.ts"]); });\n',
+  );
+  expect(listAffected(root, base)).toEqual(everything);
+  gitIn(root, "checkout", "-q", "--", "packages/b/test/b.test.ts");
+
+  // So does a file under scripts/ that is not a script, and a deleted script something still names.
+  await Bun.write(join(root, "scripts", "timings.json"), "{}\n");
+  expect(listAffected(root, base)).toEqual(everything);
+});
+
+test("only a .ts file under scripts/ can be a standalone script", () => {
+  const changed = ["scripts/a.ts", "scripts/bench/b.ts", "scripts/c.json", "packages/a/src/a.ts", "bun.lock"];
+  expect(standaloneScripts(changed, () => false)).toEqual(["scripts/a.ts", "scripts/bench/b.ts"]);
+  expect(standaloneScripts(changed, (script) => script === "scripts/a.ts")).toEqual(["scripts/bench/b.ts"]);
 });
 
 test("--affected counts both sides of a rename across workspaces", async () => {

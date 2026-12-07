@@ -24,7 +24,8 @@
  * are not followed: scripts/graph.ts says why); a test file runs when its own
  * workspace is selected. The integration tests (`tests/integration`) declare every application and
  * integration, so they run whenever any of those, or anything they import, is. A changed file
- * outside every workspace — the lockfile, `scripts/`, CI — selects everything; prose (`docs/`, root `*.md`) selects nothing. What was
+ * outside every workspace — the lockfile, `scripts/`, CI — selects everything; prose (`docs/`, root `*.md`) selects nothing, and so does
+ * a script under `scripts/` that no other file names (`standaloneScripts`). What was
  * selected, and why, goes to stderr. An empty selection exits 0 without running `bun test`.
  *
  * `--shard=<i>/<n>` (also with `--list`, after `--affected`) keeps the i-th of n parts of one
@@ -234,6 +235,45 @@ const changedFiles = (ref: string | undefined): readonly string[] => {
   ].sort();
 };
 
+/** Whether any other file names this script: a tracked or untracked file outside the prose
+ * (`docs/`, root `*.md`) that holds the script's base name. Deliberately loose — an import, a
+ * spawned `bun scripts/<name>.ts`, a package.json script, a preload, a CI step and a mere mention
+ * all count — because the answer "nothing" drops the script from the selection. */
+const namedElsewhere = (script: string): boolean => {
+  const name = script.slice(script.lastIndexOf("/") + 1).replace(/\.ts$/, "");
+  const result = Bun.spawnSync(
+    [
+      "git",
+      "-c",
+      "core.quotePath=false",
+      "grep",
+      "--untracked",
+      "-lF",
+      "-e",
+      name,
+      "--",
+      ".",
+      ":(exclude)docs",
+      ":(exclude,glob)*.md",
+    ],
+    { stdout: "pipe", stderr: "pipe" },
+  );
+  // 1 is "no match"; anything else that is not 0 is a failure, which must not read as "nothing".
+  if (result.exitCode !== 0 && result.exitCode !== 1) {
+    throw new Error(`git grep ${name} failed: ${result.stderr.toString().trim()}`);
+  }
+  return lines(result.stdout.toString()).some((file) => file !== script);
+};
+
+/** The changed scripts nothing else names: a standalone tool under `scripts/` that no test, script,
+ * manifest or workflow mentions can change no test's outcome, so it selects nothing instead of
+ * everything (a change of one probe script once ran all 272 files). Everything else outside a
+ * workspace still selects everything: `affectedBy` (scripts/graph.ts) says why. */
+export const standaloneScripts = (
+  changed: readonly string[],
+  named: (script: string) => boolean,
+): readonly string[] => changed.filter((file) => /^scripts\/.*\.ts$/.test(file) && !named(file));
+
 /** Say on stderr what was selected and why, so a selection can be checked against the diff. */
 const reportAffected = (affected: Affected, selected: number, total: number): void => {
   if (affected.kind === "all") {
@@ -252,7 +292,13 @@ const reportAffected = (affected: Affected, selected: number, total: number): vo
 /** The groups an `--affected` run keeps, reported on stderr. */
 const affectedGroups = (groups: Groups, mode: Mode, ref: string | undefined): Groups => {
   const workspaces = discoverWorkspaces();
-  const affected = affectedBy(changedFiles(ref), workspaces);
+  const changed = changedFiles(ref);
+  const standalone = new Set(standaloneScripts(changed, namedElsewhere));
+  for (const script of standalone) console.error(`affected: ${script} selects nothing — nothing names it`);
+  const affected = affectedBy(
+    changed.filter((file) => !standalone.has(file)),
+    workspaces,
+  );
   const all = filesForMode(mode, groups);
   const kept = new Set(selectAffected(all, affected, workspaces));
   reportAffected(affected, kept.size, all.length);
