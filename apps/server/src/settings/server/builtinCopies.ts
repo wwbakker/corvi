@@ -118,7 +118,9 @@ const retirePrompt = (prompt: string | undefined, briefPath: string): void => {
  * ships now. Pinned, so a later edit of the shipped file cannot quietly stop the update. The review
  * texts used to name `builtin:reviewer`; the plan step learned to ask through the inbox, then to
  * check a dependency's names in its installed source; the commit step learned that a pull request
- * which cannot merge runs no CI. */
+ * which cannot merge runs no CI; the implement step hands the checks it ran to the review, which
+ * tells its reviewer not to run them all again; the plan step looks at what landed since a report,
+ * and for the production race behind a flaky test. */
 const SHIPPED_UPDATES: readonly {
   readonly kind: Kind;
   readonly id: string;
@@ -127,7 +129,10 @@ const SHIPPED_UPDATES: readonly {
   {
     kind: WORKFLOW_STEPS,
     id: "agent-review",
-    before: ["6aa0ce202c1c849757dd03d879c339d0c6a441044cc3ce4ddb511e17eceb9d3a"],
+    before: [
+      "6aa0ce202c1c849757dd03d879c339d0c6a441044cc3ce4ddb511e17eceb9d3a",
+      "5287e64b55fe038cf5b1abfbb87a7a7d76a494f525023ee84a27c2a4658f9bcb",
+    ],
   },
   {
     kind: WORKFLOW_TEMPLATES,
@@ -140,7 +145,13 @@ const SHIPPED_UPDATES: readonly {
     before: [
       "bdf82f57f5733291b032898b06bd4186f3f64641c8d559a75de485e36601fb3e",
       "54f395591a3ce3dd4c680fba3554cfae9d09f272a2d397ea8ca845a84808fa3d",
+      "37271e492d553a31434dd240afce79b9003fb5e34f7abea8af1bc90a63c29413",
     ],
+  },
+  {
+    kind: WORKFLOW_STEPS,
+    id: "implement",
+    before: ["4949c6fad0115e3ba6e30a5759727912631164be56ec8ff4e97b626b37e720de"],
   },
   {
     kind: WORKFLOW_STEPS,

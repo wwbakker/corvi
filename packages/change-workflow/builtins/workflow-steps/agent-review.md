@@ -11,10 +11,15 @@ than from the agent that wrote it. Do not review it yourself.
    listed, stop and ask the user to turn one on. In the prompt, ask it to read the diff in each
    checkout ({repos}) against the plan ({plan}), and to look for bugs, missing tests, behaviour
    the plan asked for that is not there, and code that does not follow the repository's
-   guidelines.
+   guidelines. Tell it which checks already passed (the note this step arrived with names them),
+   and to run only the tests it wants to probe, not the whole suite again.
 2. Wait for its reply with `corvi subagent await <id> --turn <n>`, then read it with
    `corvi subagent result <id> --turn <n>`.
 3. Judge its findings: keep the ones that need a fix, and drop the ones that do not hold up.
+
+When you are back here after `changes-requested`, send the fixes to the same reviewer
+(`corvi subagent send <id>`, with what changed and what to look at again) rather than start a new
+one: it already knows the change.
 
 Finish with `approved` when nothing needs fixing, or with `changes-requested` and a note that
 lists what to fix — the note is what the next step reads.
