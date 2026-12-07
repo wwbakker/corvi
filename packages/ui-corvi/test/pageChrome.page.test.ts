@@ -164,10 +164,10 @@ for (const route of ROUTES) {
   );
 }
 
-/** The one page outside `.content`: the pairing screen replaces the whole app, so none of the
- * content's rules reach it, and the chrome still keeps its space below. */
+/** The one page outside the app: the pairing screen replaces it, in a content frame of its own, so
+ * the chrome keeps its space below and reaches the window's sides while the page keeps its padding. */
 test.skipIf(!usable)(
-  "the pairing screen's chrome keeps its space above the hint",
+  "the pairing screen's chrome is the window's, and its page keeps the content's padding",
   async () => {
     const page = await open("/", {
       handle: (request) =>
@@ -176,12 +176,24 @@ test.skipIf(!usable)(
           : undefined,
     });
     await page.locator(".page.pairing > .page-chrome").waitFor({ timeout: budget(10_000) });
-    const gap = await page.evaluate(() => {
+    const at = await page.evaluate(() => {
       const chrome = document.querySelector(".page.pairing > .page-chrome")!;
-      const next = chrome.nextElementSibling!;
-      return Math.round(next.getBoundingClientRect().top - chrome.getBoundingClientRect().bottom);
+      const box = chrome.getBoundingClientRect();
+      const next = chrome.nextElementSibling!.getBoundingClientRect();
+      const title = chrome.querySelector("h2")!.getBoundingClientRect();
+      const form = document.querySelector(".page.pairing form")!.getBoundingClientRect();
+      return {
+        gap: Math.round(next.top - box.bottom),
+        chrome: { top: Math.round(box.top), left: Math.round(box.left), right: Math.round(box.right) },
+        title: Math.round(title.left),
+        hint: Math.round(next.left),
+        form: Math.round(form.left),
+        width: window.innerWidth,
+      };
     });
-    expect(gap).toBe(16);
+    expect(at.gap).toBe(16);
+    expect(at.chrome).toEqual({ top: 0, left: 0, right: at.width });
+    expect([at.title, at.hint, at.form]).toEqual([24, 24, 24]);
   },
   60_000,
 );

@@ -173,6 +173,13 @@ a {
   padding-top: 0;
 }
 
+/* The pairing screen replaces the whole app, so its frame is the content's without the app around
+   it: the window's height is its own, and the page scrolls inside it. */
+.content.pairing-frame {
+  box-sizing: border-box;
+  height: 100dvh;
+}
+
 /* The banner and the page, sharing the space beside the navigation column: the banner is a row
    above the content, never a column of the app's own row layout. */
 .app-body {
