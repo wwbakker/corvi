@@ -231,7 +231,9 @@ was finished more than once, how often. Under the inspector is the history: who
 finished which step, which way, and the note they left. Everything stays editable while the
 workflow runs; an edit made while an agent moved the workflow is refused and the tab re-reads.
 The tab warns about a step nothing leads to and about an agent step with no instructions for its
-agent to follow; so do the CLI's and the agent tools' edits.
+agent to follow; so do the CLI's and the agent tools' edits. A workflow template says the same on
+the **Workflows** page (in its row and in its editor) and in `setup workflow-templates list` and
+`write`, once the step files it points to are read, so an empty step shows before a change copies it.
 
 The step button in the title row, left of the phase, names the current step. Its first entry,
 **Follow the workflow**, pastes a prompt into the window you are on — offered only when that window

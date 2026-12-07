@@ -76,9 +76,15 @@ type ProfileFileAt = {
 
 /** The part of a client namespace the profile-file operations use. */
 export type ProfileFileApi = {
-  readonly writeFile: (
-    file: ProfileFileAt & { readonly text: string },
-  ) => Promise<{ files: readonly { id: string; scope: string; workspace?: string; label?: string }[] }>;
+  readonly writeFile: (file: ProfileFileAt & { readonly text: string }) => Promise<{
+    files: readonly {
+      id: string;
+      scope: string;
+      workspace?: string;
+      label?: string;
+      warnings?: readonly string[];
+    }[];
+  }>;
   readonly deleteFile: (ref: ProfileFileAt) => Promise<unknown>;
   readonly writeRepositoryFile: (
     changeId: ChangeId,
@@ -200,7 +206,15 @@ export const profileFileOperations = (options: {
         (file) => file.id === params.id && file.scope === params.scope && file.workspace === params.workspace,
       );
       const value = { ...at, ...(written?.label === undefined ? {} : { label: written.label }) };
-      return done(value, `wrote ${fileKey(value)}`);
+      // What the written file is worth a look for, where the kind has such a notion (a workflow
+      // template): said now, not when a change copies it.
+      const warnings = written?.warnings ?? [];
+      return done(
+        warnings.length === 0 ? value : { ...value, warnings },
+        warnings.length === 0
+          ? `wrote ${fileKey(value)}`
+          : `wrote ${fileKey(value)}\nwarnings:\n  ${warnings.join("\n  ")}`,
+      );
     },
   });
   const remove = operation({

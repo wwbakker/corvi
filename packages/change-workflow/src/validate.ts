@@ -30,8 +30,8 @@ export const reachableSteps = (definition: WorkflowDefinition): ReadonlySet<stri
 
 /** A template's `step:` reference parses as an agent step with no instructions until it is resolved
  * against its step file, so the no-instructions warning means something only on a resolved
- * definition or a change's workflow (which holds whole copies); `checkTemplateText` keeps only the
- * errors of an unresolved one. */
+ * definition or a change's workflow (which holds whole copies); `checkTemplateText` gives the
+ * warnings of a resolved template and none of an unresolved one. */
 export const validateDefinition = (definition: WorkflowDefinition): WorkflowCheck => {
   const errors: string[] = [];
   const warnings: string[] = [];

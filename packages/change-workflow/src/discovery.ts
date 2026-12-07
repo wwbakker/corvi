@@ -96,19 +96,26 @@ export const matchesStepFile = (step: WorkflowStep, file: WorkflowStepTemplate):
 
 /** A template parses and is followable, or it is skipped with the reasons. With a lookup its
  * references are resolved too; without one only the structure is checked (a file page, which does
- * not know which step files a change will see). */
+ * not know which step files a change will see).
+ *
+ * `warnings` are the validator's on a resolved template: worth a look, never a reason to skip it.
+ * Without a lookup there are none to give: an unresolved reference parses as an agent step with no
+ * instructions, so the warning about one would be said of every reference. */
 export const checkTemplateText = (
   text: string,
   id: string,
   lookup?: StepLookup,
-): { readonly value: WorkflowDefinition } | { readonly reasons: readonly string[] } => {
+):
+  | { readonly value: WorkflowDefinition; readonly warnings: readonly string[] }
+  | { readonly reasons: readonly string[] } => {
   const parsed = parseWorkflowDefinition(text, id);
   if (Result.isFailure(parsed)) return { reasons: parsed.failure.reasons };
   const resolved =
     lookup === undefined ? { value: parsed.success, reasons: [] } : resolveTemplate(parsed.success, lookup);
   if (resolved.reasons.length > 0) return { reasons: resolved.reasons };
   const check = validateDefinition(resolved.value);
-  return check.errors.length > 0 ? { reasons: check.errors } : { value: resolved.value };
+  if (check.errors.length > 0) return { reasons: check.errors };
+  return { value: resolved.value, warnings: lookup === undefined ? [] : check.warnings };
 };
 
 /** Whether a step file a template reads now, found in scope `found`, would hide one saved in

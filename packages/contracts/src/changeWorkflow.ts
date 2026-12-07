@@ -305,6 +305,9 @@ export const WorkflowFileSchema = Schema.Struct({
   /** Present, and `false`, only for a file turned off (`enabled: false`). */
   enabled: Schema.optional(Schema.Literal(false)),
   problems: Schema.optional(Schema.Array(Schema.String)),
+  /** A template that can be used but is worth a look, as its own scope's step files resolve it:
+   * a step nothing reaches, an agent step with no instructions. Absent when there are none. */
+  warnings: Schema.optional(Schema.Array(Schema.String)),
 });
 export type WorkflowFileDto = typeof WorkflowFileSchema.Type;
 

@@ -38,6 +38,9 @@ export type MarkdownFileEntry = {
   /** Present, and `false`, only for a file turned off (`enabled: false`). */
   readonly enabled?: false;
   readonly problems?: readonly string[];
+  /** What is worth a look in a file that reads; only a kind that has such a notion fills it
+   * (workflow templates). */
+  readonly warnings?: readonly string[];
 };
 
 export type MarkdownFilesPage = {

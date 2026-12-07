@@ -557,6 +557,32 @@ test("discovery resolves a template's references and skips one that names no ste
   });
 });
 
+test("a template's warnings are given once its references are resolved, and not before", () => {
+  // One step points to a step file, one is written out in full with nothing for its agent to follow.
+  const text = "steps: [{ id: a, step: plan }, { id: b, label: Empty }]\nedges: [{ from: a, to: b }]\n";
+  const written = { label: "Plan", kind: "agent" as const, halt: false, instructions: "Plan it." };
+  const empty = { ...written, instructions: "" };
+  const warningsOf = (checked: ReturnType<typeof checkTemplateText>): readonly string[] => {
+    if (!("value" in checked)) throw new Error(checked.reasons.join("; "));
+    return checked.warnings;
+  };
+  // Unresolved, the reference reads as an agent step with no instructions too: nothing is said.
+  expect(warningsOf(checkTemplateText(text, "mixed"))).toEqual([]);
+  // Resolved, only the step that really has none is named.
+  expect(warningsOf(checkTemplateText(text, "mixed", () => written))).toEqual([
+    '"b" is an agent step with no instructions',
+  ]);
+  // A step file with no instructions is named through the template that points to it.
+  expect(warningsOf(checkTemplateText(text, "mixed", () => empty))).toEqual([
+    '"a" is an agent step with no instructions',
+    '"b" is an agent step with no instructions',
+  ]);
+  // A reference that names no file is a reason, with no warnings beside it.
+  expect(checkTemplateText(text, "mixed", () => undefined)).toEqual({
+    reasons: ['steps[0].step: no workflow step "plan"'],
+  });
+});
+
 test("a workflow copied from a template remembers each step file, and save-as can tell an edited one", () => {
   const discovery = mergeWorkflowFiles({
     templates: [{ id: "referencing", source: "global", text: REFERENCING }],

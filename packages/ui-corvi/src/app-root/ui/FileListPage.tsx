@@ -18,6 +18,8 @@ type FileShape = {
   readonly label?: string;
   readonly text: string;
   readonly problems?: readonly string[];
+  /** What is worth a look in a file that reads (a workflow template's). */
+  readonly warnings?: readonly string[];
   /** Present, and `false`, only for a file turned off. */
   readonly enabled?: false;
   readonly scope: "builtin" | "global" | "workspace" | "repository";
@@ -364,6 +366,7 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
       </code>
       {file.enabled === false && <span className="summary">off</span>}
       {file.problems && <span className="summary">{file.problems.join("; ")}</span>}
+      {file.warnings && <span className="summary">{file.warnings.join("; ")}</span>}
       <span className="spacer" />
       <button
         onClick={() => {
