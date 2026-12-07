@@ -432,9 +432,9 @@ test("expectedDuration asks az for as much history as CORVI_AZURE_HISTORY names"
 });
 test("versionOf asks nothing for a run that did not succeed", async () => {
   const shell = fakeShell();
-  expect(await runWithShell(shell, versionOf(runRow(700001, "inProgress", null, 9), "proj"))).toBeUndefined();
+  expect(await runWithShell(shell, versionOf(runRow(700001, "inProgress", null, 9), az()))).toBeUndefined();
   expect(
-    await runWithShell(shell, versionOf(runRow(700002, "completed", "failed", 9), "proj")),
+    await runWithShell(shell, versionOf(runRow(700002, "completed", "failed", 9), az())),
   ).toBeUndefined();
   expect(shell.calls).toEqual([]);
 });
@@ -453,11 +453,30 @@ test("versionOf finds the version in the newest log that printed one, and rememb
     return undefined;
   });
   const run = runRow(700003, "completed", "succeeded", 77);
-  expect(await runWithShell(shell, versionOf(run, "proj"))).toBe("20260818.7");
+  expect(await runWithShell(shell, versionOf(run, az()))).toBe("20260818.7");
   // A finished run's logs never change, so the second lookup is answered from the cache.
   const calls = shell.calls.length;
-  expect(await runWithShell(shell, versionOf(run, "proj"))).toBe("20260818.7");
+  expect(await runWithShell(shell, versionOf(run, az()))).toBe("20260818.7");
   expect(shell.calls.length).toBe(calls);
+});
+test("versionOf reads a run's logs in its own organisation, and keeps the answer per organisation", async () => {
+  const shell = fakeShell((cmd) => {
+    const line = cmd.join(" ");
+    if (line.includes("--area pipelines --resource logs")) return JSON.stringify({ logs: [{ id: 1 }] });
+    if (line.includes("--area build --resource logs")) {
+      const version = line.includes("--organization https://dev.azure.com/first")
+        ? "20260818.1"
+        : "20260818.2";
+      return JSON.stringify({ value: [`Version is: '${version}'`] });
+    }
+    return undefined;
+  });
+  // The same run id in two organisations is two runs.
+  const run = runRow(700011, "completed", "succeeded", 84);
+  const first: Az = { ...az("first"), organization: "https://dev.azure.com/first" };
+  const second: Az = { ...az("second"), organization: "https://dev.azure.com/second" };
+  expect(await runWithShell(shell, versionOf(run, first))).toBe("20260818.1");
+  expect(await runWithShell(shell, versionOf(run, second))).toBe("20260818.2");
 });
 test("versionOf finds nothing when no log printed a version", async () => {
   const shell = fakeShell((cmd) => {
@@ -471,7 +490,7 @@ test("versionOf finds nothing when no log printed a version", async () => {
     return undefined;
   });
   expect(
-    await runWithShell(shell, versionOf(runRow(700004, "completed", "succeeded", 78), "proj")),
+    await runWithShell(shell, versionOf(runRow(700004, "completed", "succeeded", 78), az())),
   ).toBeUndefined();
 });
 test("versionOf finds nothing when the log listing fails or the run names no pipeline", async () => {
@@ -479,11 +498,11 @@ test("versionOf finds nothing when the log listing fails or the run names no pip
     cmd.join(" ").includes("--area pipelines --resource logs") ? { code: 1, stderr: "no logs" } : undefined,
   );
   expect(
-    await runWithShell(failing, versionOf(runRow(700005, "completed", "succeeded", 79), "proj")),
+    await runWithShell(failing, versionOf(runRow(700005, "completed", "succeeded", 79), az())),
   ).toBeUndefined();
   const noPipeline = fakeShell();
   expect(
-    await runWithShell(noPipeline, versionOf(runRow(700006, "completed", "succeeded"), "proj")),
+    await runWithShell(noPipeline, versionOf(runRow(700006, "completed", "succeeded"), az())),
   ).toBeUndefined();
   expect(noPipeline.calls).toEqual([]);
 });
@@ -497,7 +516,7 @@ test("versionOf finds nothing when reading a log fails", async () => {
     return undefined;
   });
   expect(
-    await runWithShell(shell, versionOf(runRow(700007, "completed", "succeeded", 80), "proj")),
+    await runWithShell(shell, versionOf(runRow(700007, "completed", "succeeded", 80), az())),
   ).toBeUndefined();
 });
 test("versionOf does not keep a log az could not read as a run that printed no version", async () => {
@@ -509,9 +528,9 @@ test("versionOf does not keep a log az could not read as a run that printed no v
     return undefined;
   });
   const run = runRow(700008, "completed", "succeeded", 81);
-  expect(await runWithShell(shell, versionOf(run, "proj"))).toBeUndefined();
+  expect(await runWithShell(shell, versionOf(run, az()))).toBeUndefined();
   answer.log = JSON.stringify({ value: ["Version is: '20260818.9'"] });
-  expect(await runWithShell(shell, versionOf(run, "proj"))).toBe("20260818.9");
+  expect(await runWithShell(shell, versionOf(run, az()))).toBe("20260818.9");
 });
 test("versionOf takes a version found before any log failed, whatever older logs say", async () => {
   const shell = fakeShell((cmd) => {
@@ -525,7 +544,7 @@ test("versionOf takes a version found before any log failed, whatever older logs
     }
     return undefined;
   });
-  expect(await runWithShell(shell, versionOf(runRow(700009, "completed", "succeeded", 82), "proj"))).toBe(
+  expect(await runWithShell(shell, versionOf(runRow(700009, "completed", "succeeded", 82), az()))).toBe(
     "20260818.6",
   );
 });
@@ -543,9 +562,9 @@ test("versionOf does not settle for an older log's version while a newer log cou
     return undefined;
   });
   const run = runRow(700010, "completed", "succeeded", 83);
-  expect(await runWithShell(shell, versionOf(run, "proj"))).toBeUndefined();
+  expect(await runWithShell(shell, versionOf(run, az()))).toBeUndefined();
   answer.newest = JSON.stringify({ value: ["Version is: '20260818.2'"] });
-  expect(await runWithShell(shell, versionOf(run, "proj"))).toBe("20260818.2");
+  expect(await runWithShell(shell, versionOf(run, az()))).toBe("20260818.2");
 });
 test("one ref's failed runs query does not leave the other ref's shared read unfinished", async () => {
   // The branch read is slow and the merge-ref read fails first: the failure must not interrupt

@@ -251,6 +251,49 @@ test("a deploy whose runs cannot be read now is refused, whatever the cache hold
   expect(deployCommand(shell.calls)).toBeUndefined();
 });
 
+test("a row whose runs cannot be read says so, once, rather than showing never deployed", async () => {
+  const deployed: { runs: Scripted } = { runs: { code: 1, stderr: "ERROR: please run az login" } };
+  const shell = promotionShell(deployed);
+  const cold = await runWithShellEither(shell, serviceDeployments("example-service", true));
+  expect(Result.isFailure(cold) && cold.failure.message).toBe(
+    "az pipelines runs list failed: ERROR: please run az login",
+  );
+  // One CLI call for the live read, not a second one to fill an empty cache with the same failure.
+  expect(shell.calls.filter((c) => c.cmd.join(" ").startsWith("az pipelines runs list"))).toHaveLength(1);
+});
+
+test("a live row read that fails keeps showing what the cache held", async () => {
+  const deployed: { runs: Scripted } = { runs: JSON.stringify([run(1, "v1")]) };
+  const shell = promotionShell(deployed);
+  await runWithShell(shell, serviceDeployments("example-service", false));
+  deployed.runs = { code: 1, stderr: "ERROR: please run az login" };
+  const row = await runWithShell(shell, serviceDeployments("example-service", true));
+  expect(row.environments.map((e) => [e.environment, e.version])).toEqual([
+    ["accept", "v1"],
+    ["production", undefined],
+  ]);
+});
+
+test("a deploy goes to the project az devops configure names now, not the one it named a minute ago", async () => {
+  const cli = { configured: "organization = https://dev.azure.com/org\nproject = before\n" };
+  const shell = fakeShell((cmd): Scripted | undefined => {
+    const line = cmd.join(" ");
+    if (line === "az devops configure -l") return cli.configured;
+    if (line.startsWith("az pipelines list")) {
+      return JSON.stringify([{ id: 7, name: "deploy-example-service", path: "\\example-service" }]);
+    }
+    if (line.startsWith("az pipelines runs list")) return "[]";
+    if (line.startsWith("az pipelines run ")) return JSON.stringify({ id: 42 });
+    return undefined;
+  });
+  // The page read the services while `before` was the default, and cached it.
+  await runWithShell(shell, serviceList(false));
+  cli.configured = "organization = https://dev.azure.com/org\nproject = after\n";
+  await runWithShell(shell, deploy("example-service", "v1", "accept", undefined));
+  expect(deployCommand(shell.calls)).toContain("--project after");
+  expect(deployCommand(shell.calls)).not.toContain("--project before");
+});
+
 test("the branches offered are the ones of the repository the definition is defined in", async () => {
   const shell = deployShell((line) => {
     if (line.startsWith("az pipelines show --id 7")) {

@@ -59,17 +59,24 @@ export type AzDefaults = { organization?: string; project?: string; error?: stri
  * `clearCache`, like every other cached answer. A failed `az` call is not cached: this answer
  * then holds only the settings and the reason, and the next call asks the CLI again. */
 export const azDefaults = (): Effect.Effect<AzDefaults, never, Shell | Workspace | Cache | Settings> =>
+  readDefaults(false);
+
+/** {@link azDefaults}, read now (`live`) or from the cache. */
+const readDefaults = (
+  live: boolean,
+): Effect.Effect<AzDefaults, never, Shell | Workspace | Cache | Settings> =>
   Effect.gen(function* () {
     const cache = yield* Cache;
     const settings = yield* Settings;
     const workspace = yield* Workspace;
-    return yield* cache
-      .swr(`az:cli-defaults:${workspace.id}`, 5 * 60_000, loadDefaults())
-      .pipe(
-        Effect.catchTag("CliError", (failed) =>
-          Effect.succeed({ ...definedOnly(globalAzure(settings)), error: failed.message }),
-        ),
-      );
+    const key = `az:cli-defaults:${workspace.id}`;
+    return yield* (
+      live ? cache.revalidate(key, loadDefaults()) : cache.swr(key, 5 * 60_000, loadDefaults())
+    ).pipe(
+      Effect.catchTag("CliError", (failed) =>
+        Effect.succeed({ ...definedOnly(globalAzure(settings)), error: failed.message }),
+      ),
+    );
   });
 
 const definedOnly = (site: AzureSite): { organization?: string; project?: string } => ({
@@ -117,16 +124,31 @@ export type Az = {
   unresolved?: string;
 };
 
-export const azFor = (workspace: {
+type AzWorkspace = {
   id: string;
   settings?: { extensionSettings?: Record<string, Record<string, string | string[]>> };
   azure?: unknown;
-}): Effect.Effect<Az, never, Shell | Workspace | Cache | Settings> =>
+};
+
+export const azFor = (
+  workspace: AzWorkspace,
+): Effect.Effect<Az, never, Shell | Workspace | Cache | Settings> => resolveAz(workspace, false);
+
+/** {@link azFor} for a decision: what the settings leave to `az devops configure` is read now, so
+ * a default changed since the last look cannot send a deploy to the project it used to name. */
+export const azForNow = (
+  workspace: AzWorkspace,
+): Effect.Effect<Az, never, Shell | Workspace | Cache | Settings> => resolveAz(workspace, true);
+
+const resolveAz = (
+  workspace: AzWorkspace,
+  live: boolean,
+): Effect.Effect<Az, never, Shell | Workspace | Cache | Settings> =>
   Effect.gen(function* () {
     const settings = yield* Settings;
     const own = azureOf(workspace, settings);
     // A workspace that names both has nothing to ask the CLI.
-    const fallback: AzDefaults = own.organization && own.project ? {} : yield* azDefaults();
+    const fallback: AzDefaults = own.organization && own.project ? {} : yield* readDefaults(live);
     const organization = own.organization || fallback.organization;
     const project = own.project || fallback.project;
     return {

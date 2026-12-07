@@ -74,57 +74,70 @@ export const createCache = (): CacheStore => {
     work: Effect.Effect<T, E, R>,
     supersede: boolean,
   ): Effect.Effect<T, E, R> =>
-    Effect.gen(function* () {
-      const found = store.get(key);
-      if (found?.work && !supersede) {
-        // One refresh per key, shared.
-        const joined = yield* Effect.exit(
-          Deferred.await<T, E>(found.work as unknown as Deferred.Deferred<T, E>),
+    Effect.uninterruptibleMask((restore): Effect.Effect<T, E, R> =>
+      Effect.gen(function* () {
+        // Join or lead, decided and registered in one synchronous step: with a yield in between,
+        // two readers of a cold key could both decide to lead, or a refresh could install an entry
+        // from a snapshot an invalidate has since replaced.
+        const role = yield* Effect.sync(
+          ():
+            | { readonly join: Deferred.Deferred<T, E> }
+            | { readonly lead: Deferred.Deferred<T, E>; readonly found: Entry | undefined } => {
+            const found = store.get(key);
+            if (found?.work && !supersede) {
+              return { join: found.work as unknown as Deferred.Deferred<T, E> };
+            }
+            const lead = Deferred.makeUnsafe<T, E>();
+            store.set(key, {
+              at: found?.at ?? 0,
+              value: found?.value,
+              work: lead as unknown as Deferred.Deferred<unknown, unknown>,
+            });
+            return { lead, found };
+          },
         );
-        if (Exit.isSuccess(joined)) return joined.value;
-        // The refresh was interrupted — its reader went away, which says nothing about the work —
-        // so this reader runs one of its own rather than inheriting the interruption.
-        if (Cause.hasInterruptsOnly(joined.cause)) return yield* refresh(key, work, false);
-        return yield* Effect.failCause(joined.cause);
-      }
 
-      // Only the work is interruptible. The bookkeeping around it always runs, so an interrupted
-      // reader still puts the entry back and settles the Deferred: otherwise everyone who asks for
-      // the key afterwards waits on a refresh nobody will finish.
-      return yield* Effect.uninterruptibleMask((restore) =>
-        Effect.gen(function* () {
-          const inFlight = yield* Deferred.make<T, E>();
-          store.set(key, {
-            at: found?.at ?? 0,
-            value: found?.value,
-            work: inFlight as unknown as Deferred.Deferred<unknown, unknown>,
-          });
-          const outcome = yield* Effect.exit(restore(work));
-          // Still ours: nothing invalidated, replaced or forgot the entry while the work ran.
-          const ours = (): boolean => store.get(key)?.work === inFlight;
-          if (Exit.isSuccess(outcome)) {
-            // The timestamp is read before the check, so no reschedule can slip between deciding the
-            // entry is ours and writing it — there is no yield after `ours()`.
-            const at = yield* Clock.currentTimeMillis;
-            if (ours()) store.set(key, { at, value: outcome.value });
-            // Everyone who joined mid-flight gets the same answer.
-            yield* Deferred.done(inFlight, outcome);
-            return outcome.value;
-          }
-          // Keep what we had; with nothing to fall back on, the entry is gone and the failure is the
-          // answer. A replaced entry is left alone for the same reason as above.
-          if (ours()) {
-            // `at === 0` is a first read still in flight that this one superseded: nothing to keep.
-            if (found && found.at !== 0) store.set(key, { at: found.at, value: found.value });
-            else store.delete(key);
-          }
-          // Everyone who joined mid-flight gets the same failure — or, for an interruption, runs
-          // the work again themselves.
+        if ("join" in role) {
+          // One refresh per key, shared.
+          const joined = yield* Effect.exit(restore(Deferred.await(role.join)));
+          if (Exit.isSuccess(joined)) return joined.value;
+          // The refresh was interrupted — its reader went away, which says nothing about the work —
+          // so this reader runs one of its own rather than inheriting the interruption. Its own
+          // interruption, if that is what ended the wait, ends the retry at once: `restore` makes
+          // it interruptible again.
+          if (Cause.hasInterruptsOnly(joined.cause)) return yield* restore(refresh(key, work, false));
+          return yield* Effect.failCause(joined.cause);
+        }
+
+        // Only the work is interruptible. The bookkeeping around it always runs, so an interrupted
+        // reader still puts the entry back and settles the Deferred: otherwise everyone who asks
+        // for the key afterwards waits on a refresh nobody will finish.
+        const { lead: inFlight, found } = role;
+        const outcome = yield* Effect.exit(restore(work));
+        // Still ours: nothing invalidated, replaced or forgot the entry while the work ran.
+        const ours = (): boolean => store.get(key)?.work === inFlight;
+        if (Exit.isSuccess(outcome)) {
+          // The timestamp is read before the check, so no reschedule can slip between deciding the
+          // entry is ours and writing it — there is no yield after `ours()`.
+          const at = yield* Clock.currentTimeMillis;
+          if (ours()) store.set(key, { at, value: outcome.value });
+          // Everyone who joined mid-flight gets the same answer.
           yield* Deferred.done(inFlight, outcome);
-          return yield* Effect.failCause(outcome.cause);
-        }),
-      );
-    });
+          return outcome.value;
+        }
+        // Keep what we had; with nothing to fall back on, the entry is gone and the failure is the
+        // answer. A replaced entry is left alone for the same reason as above.
+        if (ours()) {
+          // `at === 0` is a first read still in flight that this one superseded: nothing to keep.
+          if (found && found.at !== 0) store.set(key, { at: found.at, value: found.value });
+          else store.delete(key);
+        }
+        // Everyone who joined mid-flight gets the same failure — or, for an interruption, runs
+        // the work again themselves.
+        yield* Deferred.done(inFlight, outcome);
+        return yield* Effect.failCause(outcome.cause);
+      }),
+    );
 
   const swr = <T, E, R>(key: string, ttl: number, work: Effect.Effect<T, E, R>): Effect.Effect<T, E, R> =>
     Effect.gen(function* () {

@@ -9,7 +9,7 @@ import {
   swr,
 } from "@corvi/contracts/capabilities";
 import { cliJson, shSoft } from "@corvi/shell/cli";
-import { azFor, azJson, type Az, type AzFailure } from "./azure.ts";
+import { azFor, azForNow, azJson, type Az, type AzFailure } from "./azure.ts";
 import { deploySettings, type DeploySettings } from "./deploySettings.ts";
 import {
   buildUrl,
@@ -162,16 +162,18 @@ const succeededRunsOn = (az: Az, pipelineId: number, branch: string): RunsQuery 
 });
 
 /** Runs, served from the cache while it has them. A failed read is not cached: it keeps the last
- * good answer, and with none it answers no runs this once — which is why a caller about to act on
- * the answer reads live instead: `rereadRuns`, or `liveRuns` for one that must not guess. */
-const runsOf = (query: RunsQuery): Effect.Effect<readonly Run[], never, Capabilities> =>
-  swr(query.key, RUNS_TTL, query.read).pipe(Effect.catch(() => Effect.succeed([] as readonly Run[])));
+ * good answer, and with none the failure is the answer — "unavailable", which the row says, rather
+ * than "never deployed". */
+const runsOf = (query: RunsQuery): Effect.Effect<readonly Run[], AzFailure, Capabilities> =>
+  swr(query.key, RUNS_TTL, query.read);
 
 /** Read runs now and make that the cached answer. A failed read leaves the cache alone and
  * answers with what it holds, so one bad CLI call cannot turn a deploying environment into "never
- * deployed", and cannot hide a finished deploy behind that answer for a ttl. */
-const rereadRuns = (query: RunsQuery): Effect.Effect<readonly Run[], never, Capabilities> =>
-  liveRuns(query).pipe(Effect.catch(() => runsOf(query)));
+ * deployed", and cannot hide a finished deploy behind that answer for a ttl. With nothing held, the
+ * failure is the answer: `swr` over that failure serves what the cache has, and otherwise fails
+ * with it, without asking the CLI a second time. */
+const rereadRuns = (query: RunsQuery): Effect.Effect<readonly Run[], AzFailure, Capabilities> =>
+  liveRuns(query).pipe(Effect.catch((failed) => swr(query.key, RUNS_TTL, Effect.fail(failed))));
 
 /** Runs read now, and made the cached answer when the read succeeded; a failure when the CLI could
  * not answer, with the cache left alone. For a caller that must not fall back to what the cache
@@ -181,8 +183,10 @@ const liveRuns = (query: RunsQuery): Effect.Effect<readonly Run[], AzFailure, Ca
 
 /** Runs: live when the caller is about to act on the answer (`refresh`), from the cache
  * otherwise. */
-const runsNow = (query: RunsQuery, refresh: boolean): Effect.Effect<readonly Run[], never, Capabilities> =>
-  refresh ? rereadRuns(query) : runsOf(query);
+const runsNow = (
+  query: RunsQuery,
+  refresh: boolean,
+): Effect.Effect<readonly Run[], AzFailure, Capabilities> => (refresh ? rereadRuns(query) : runsOf(query));
 
 /** `build-example-service` → `deploy-example-service`, and the service name in between. */
 export const serviceName = (deployPipeline: string, settings: DeploySettings): string => {
@@ -358,7 +362,7 @@ const RECENT_BUILDS = 5;
  * none. A finished run's logs never change, so each is read once and kept by `versionOf`. */
 const succeededVersions = (
   runs: readonly Run[],
-  project: string,
+  az: Az,
   howMany: number,
 ): Effect.Effect<{ run: Run; version: string }[], never, Capabilities> =>
   Effect.gen(function* () {
@@ -367,7 +371,7 @@ const succeededVersions = (
       .sort((a, b) => b.id - a.id)
       .slice(0, howMany);
     const versions = yield* Effect.all(
-      succeeded.map((run) => Effect.map(versionOf(run, project), (version) => ({ run, version }))),
+      succeeded.map((run) => Effect.map(versionOf(run, az), (version) => ({ run, version }))),
       // Unbounded on purpose: one version lookup per successful build, all independent.
       { concurrency: "unbounded" },
     );
@@ -408,7 +412,7 @@ export const mainBuild = (
     // older one's logs are not worth reading before it has been seen not to.
     let found: { run: Run; version: string } | undefined;
     for (const run of [...onMain].sort((a, b) => b.id - a.id)) {
-      const version = yield* versionOf(run, project);
+      const version = yield* versionOf(run, az);
       if (version) {
         found = { run, version };
         break;
@@ -438,7 +442,7 @@ export const mainBuild = (
 
     const recent = yield* succeededVersions(
       yield* runsNow(pipelineRuns(az, build.id), refresh),
-      project,
+      az,
       RECENT_BUILDS,
     );
     return { newest, known: recent.map(({ run, version }) => ({ runId: run.id, version })) };
@@ -510,21 +514,19 @@ export const versionsFor = (
       expectedMs,
     }));
 
-    const finished: Buildable[] = (yield* succeededVersions(runs, project, howMany)).map(
-      ({ run, version }) => ({
-        runId: run.id,
-        buildNumber: run.buildNumber,
-        version,
-        branch: branchOf(run.sourceBranch),
-        finishedAt: run.finishTime ?? undefined,
-        url: buildUrl(run.id, az),
-        // Where it already is: deploying what is already there is usually a mistake, and saying so
-        // costs nothing.
-        deployedTo: settings.environments.filter(
-          (e) => latestFor(deployRuns, e, settings, az).version === version,
-        ),
-      }),
-    );
+    const finished: Buildable[] = (yield* succeededVersions(runs, az, howMany)).map(({ run, version }) => ({
+      runId: run.id,
+      buildNumber: run.buildNumber,
+      version,
+      branch: branchOf(run.sourceBranch),
+      finishedAt: run.finishTime ?? undefined,
+      url: buildUrl(run.id, az),
+      // Where it already is: deploying what is already there is usually a mistake, and saying so
+      // costs nothing.
+      deployedTo: settings.environments.filter(
+        (e) => latestFor(deployRuns, e, settings, az).version === version,
+      ),
+    }));
 
     return [...inProgress, ...finished];
   });
@@ -680,7 +682,8 @@ export const deploy = (
       return yield* new BadRequestError({ message: `unknown environment: ${environment}` });
     }
     const workspace = yield* Workspace;
-    const az = yield* azFor(workspace);
+    // Which project this goes to is part of the decision: read now, not from the cache.
+    const az = yield* azForNow(workspace);
     if (!az.project) {
       return yield* new BadRequestError({ message: az.unresolved ?? NO_PROJECT });
     }

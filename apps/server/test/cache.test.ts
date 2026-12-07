@@ -2,7 +2,7 @@ import { test, expect, beforeEach, afterAll } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Effect, Deferred, Exit, Fiber, Option } from "effect";
+import { Effect, Deferred, Exit, Fiber, Option, Scheduler } from "effect";
 import { TestClock } from "effect/testing";
 import { createCache, type CacheStore } from "../src/capabilities/cache.ts";
 import { runtimeCache } from "../src/capabilities/runtime.ts";
@@ -421,6 +421,26 @@ test("a reader that joined an interrupted refresh gets an answer, not the interr
     }),
   );
   expect(Option.map(exit, (e) => Exit.isSuccess(e) && e.value)).toEqual(Option.some("its own"));
+});
+
+test("cold readers share one run even when the scheduler switches between them at every step", async () => {
+  const cache = createCache();
+  let runs = 0;
+  const answers = await Effect.runPromise(
+    Effect.all(
+      Array.from({ length: 5 }, () =>
+        cache.swr(
+          "k",
+          1000,
+          Effect.sync(() => `run ${++runs}`),
+        ),
+      ),
+      { concurrency: "unbounded" },
+    ).pipe(Effect.provideService(Scheduler.MaxOpsBeforeYield, 1)),
+  );
+  // Deciding to lead and registering as the leader is one step: no second reader slips between.
+  expect(runs).toBe(1);
+  expect(new Set(answers)).toEqual(new Set(["run 1"]));
 });
 
 test("revalidate reads now, keeps a success and keeps the last good answer on failure", async () => {

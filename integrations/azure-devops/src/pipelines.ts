@@ -313,8 +313,13 @@ export function versionInLines(lines: readonly string[]): string | undefined {
   return undefined;
 }
 
+/** `devops invoke` has no `--project`, and takes no default organisation from the target: both are
+ * said explicitly, so a workspace's logs are read from its own organisation. */
+const invokeTarget = (az: Az): string[] => (az.organization ? ["--organization", az.organization] : []);
+
 /** Log ids of a run, newest step last. */
 const logIds = (
+  az: Az,
   project: string,
   pipelineId: number,
   runId: number,
@@ -335,6 +340,7 @@ const logIds = (
         `project=${project}`,
         `pipelineId=${pipelineId}`,
         `runId=${runId}`,
+        ...invokeTarget(az),
         "-o",
         "json",
       ],
@@ -345,6 +351,7 @@ const logIds = (
   });
 
 const logLines = (
+  az: Az,
   project: string,
   runId: number,
   logId: number,
@@ -365,6 +372,7 @@ const logLines = (
         `project=${project}`,
         `buildId=${runId}`,
         `logId=${logId}`,
+        ...invokeTarget(az),
         "-o",
         "json",
       ],
@@ -378,23 +386,30 @@ const logLines = (
  * shared cache, under the run id, rather than a module-local memo: the answer is a pure
  * function of the run, and the cache's single-flight refresh already shares it. Tests reset
  * it with `clearCache`, like every other cached answer. A log `az` could not read is not kept:
- * "printed no version" is a fact about the run, and a failed call is not. */
+ * "printed no version" is a fact about the run, and a failed call is not. A run id is unique only
+ * within its organisation, so the key and the log reads are the target's. */
 export const versionOf = (
   run: Run,
-  project: string,
+  az: Az,
 ): Effect.Effect<string | undefined, never, Shell | Workspace | Cache> =>
   Effect.suspend(() => {
     // Only successful builds produced an artifact worth naming. The absent answer is `undefined`
     // in a `string | undefined` channel, so `Effect.void` would widen the public type.
     if (run.status !== "completed" || run.result !== "succeeded") return Effect.sync(() => undefined);
     const pipelineId = run.definition?.id;
-    if (pipelineId === undefined) return Effect.sync(() => undefined);
+    const { project } = az;
+    if (pipelineId === undefined || !project) return Effect.sync(() => undefined);
     return Effect.flatMap(Cache, (cache) =>
-      cache.swr(`az:run-version:${run.id}`, 24 * 60 * 60_000, findVersion(project, pipelineId, run.id)),
+      cache.swr(
+        `az:${az.key}:run-version:${run.id}`,
+        24 * 60 * 60_000,
+        findVersion(az, project, pipelineId, run.id),
+      ),
     ).pipe(Effect.catch(() => Effect.succeed(undefined)));
   });
 
 const findVersion = (
+  az: Az,
   project: string,
   pipelineId: number,
   runId: number,
@@ -404,14 +419,14 @@ const findVersion = (
     // the version turns up in the first batch.
     // A log that could not be read makes the answer unknown rather than "printed none" — and
     // rather than an older log's version, which the unread newer one might have superseded.
-    const ids = [...(yield* logIds(project, pipelineId, runId))].sort((a, b) => b - a);
+    const ids = [...(yield* logIds(az, project, pipelineId, runId))].sort((a, b) => b - a);
     let unread: AzFailure | undefined;
     for (let i = 0; i < ids.length; i += 5) {
       const batch = yield* Effect.all(
         ids
           .slice(i, i + 5)
           .map((id) =>
-            Effect.result(Effect.map(logLines(project, runId, id), (lines) => versionInLines(lines))),
+            Effect.result(Effect.map(logLines(az, project, runId, id), (lines) => versionInLines(lines))),
           ),
         // Unbounded: the shared CLI semaphore caps how many of these run at once.
         { concurrency: "unbounded" },
@@ -474,7 +489,6 @@ export const pipelineFacts = (
     if (Result.isFailure(listed)) return { kind: "unavailable", message: listed.failure.message };
     const [definitions, runs] = listed.success;
 
-    const { project } = az;
     // Definitions are the ones building this repository; runs that match none of them are
     // ignored, which is what keeps the project's other repositories out of the card.
     const byDefinition = new Map<number, Run[]>(definitions.map((d) => [d.id, []]));
@@ -507,7 +521,7 @@ export const pipelineFacts = (
             (run) =>
               Effect.map(
                 // The version each successful build produced, read from its logs.
-                project ? versionOf(run, project) : Effect.succeed(undefined),
+                versionOf(run, az),
                 (version): PipelineRunFacts => ({
                   run,
                   url: buildUrl(run.id, az),
