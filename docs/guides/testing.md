@@ -171,10 +171,13 @@ with no display, and neither is something a green suite should hide.
 
 ## CI and flakes
 
-CI installs Bun 1.4.5 and Node 26.13.1 — the versions the suite is verified in. Keep the
-development checkout on the same pair; an unpinned toolchain makes a CI-only failure look like a
-code failure. The browser jobs run without `--retry`: a test that passes on a later attempt hides
-the defect that reddened it, so a flake is meant to be red. Do not make a job green by adding a
+CI installs the Bun and Node that `.tool-versions` pins — the versions the suite is verified in —
+and mise or asdf switch a development checkout to the same pair; an unpinned toolchain makes a
+CI-only failure look like a code failure. Change a version in that file only: ci.yml reads it
+(`tests/integration/scripts/toolchain.test.ts` fails when a CI step names a version of its own),
+and `bun run test` warns when the Bun or Node it runs on is not the pinned one. The browser jobs
+run without `--retry`: a test that passes on a later attempt hides the defect that reddened it, so
+a flake is meant to be red. Do not make a job green by adding a
 retry or a longer sleep. Wait for the condition instead — `budget()` scales a deadline,
 `settleLayout()` waits for fonts and for the page's boxes to stop moving before a layout
 measurement, and a gate (the new session exists, the tooltip is visible) beats a guessed pause.
@@ -245,7 +248,7 @@ per-run root and its cleanup trap.
 
 The runner refuses a Bun older than `engines.bun` in `package.json` (exit 4): older Bun ships
 `ws` and `node:http` shims that fail the gateway, socket and pairing tests for reasons of their
-own. CI installs the newest Bun that satisfies the range; locally, `bun upgrade`.
+own. The pin in `.tool-versions` must satisfy that range, which the toolchain test checks.
 
 A fresh checkout or worktree is set up with `bun run setup` (`scripts/setup.ts`): it runs
 `bun install --frozen-lockfile`, `bunx playwright install chromium` (browser tests) and

@@ -42,7 +42,8 @@
  * Bun older than package.json's `engines.bun` exits 4 before anything runs. A checkout that is not
  * set up — no `node_modules`, or, when the Electron runtime test is selected, no Electron binary of
  * the installed package's version — exits 5 before the web build, naming `bun run setup`; missing
- * Chromium is only a note, since the browser tests skip without it.
+ * Chromium is only a note, since the browser tests skip without it. A Bun or Node other than
+ * `.tool-versions` pins (the pair CI runs) is a warning on stderr, and the run goes on.
  *
  * The terminal group is a directory convention, not a semantic one: browser files that merely
  * drive terminal UI stay in the rest group.
@@ -268,9 +269,8 @@ const affectedGroups = (groups: Groups, mode: Mode, ref: string | undefined): Gr
 };
 
 /** Why this Bun cannot run the suite, or undefined when it can. `engines.bun` in package.json is
- * the oldest Bun the suite is known to pass on — CI installs the newest that satisfies it — and an
- * older one fails tests for reasons of its own (its `ws` and `node:http` shims), which would read
- * as Corvi's failures. */
+ * the oldest Bun the suite is known to pass on, and an older one fails tests for reasons of its own
+ * (its `ws` and `node:http` shims), which would read as Corvi's failures. */
 export const bunVersionProblem = (version: string, range: string | undefined): string | undefined =>
   range === undefined || Bun.semver.satisfies(version, range)
     ? undefined
@@ -356,6 +356,56 @@ const readSetupFacts = async (files: readonly string[], groups: Groups): Promise
 
 const requiredBun = (): string | undefined =>
   (JSON.parse(readFileSync("package.json", "utf8")) as { engines?: { bun?: string } }).engines?.bun;
+
+/** The exact Bun and Node the suite is verified in, as `.tool-versions` pins them. CI installs
+ * these from the same file (setup-bun's `bun-version-file`, setup-node's `node-version-file`), and
+ * mise or asdf switch a development checkout to them. A tool the file does not name is undefined;
+ * `nodejs` (asdf's name) and `node` (mise's) both name Node. A line with trailing whitespace is not
+ * read, so the toolchain test fails on it: setup-node cannot read such a `nodejs` line, and the
+ * file keeps one strict format for both tools. */
+export interface Toolchain {
+  readonly bun: string | undefined;
+  readonly node: string | undefined;
+}
+
+export const pinnedToolchain = (toolVersions: string): Toolchain => ({
+  bun: toolVersions.match(/^bun[ \t]+(\S+)$/m)?.[1],
+  node: toolVersions.match(/^node(?:js)?[ \t]+v?(\S+)$/m)?.[1],
+});
+
+/** One line naming each tool that runs at another version than `.tool-versions` pins, or undefined
+ * when they agree. A warning, not a refusal: the suite may well pass, but a failure seen only here
+ * or only in CI is the toolchain's before it is the code's. A version that could not be read (no
+ * file, `node` not on PATH) is not drift. */
+export const toolchainDrift = (pinned: Toolchain, running: Toolchain): string | undefined => {
+  const drifted = (["bun", "node"] as const).flatMap((tool) => {
+    const want = pinned[tool];
+    const have = running[tool];
+    return want !== undefined && have !== undefined && want !== have
+      ? [`${tool} ${have} (pinned ${want})`]
+      : [];
+  });
+  return drifted.length === 0
+    ? undefined
+    : `running ${drifted.join(", ")}: .tool-versions is the pair CI runs; mise or asdf switch to it`;
+};
+
+const readPinnedToolchain = (): Toolchain => {
+  try {
+    return pinnedToolchain(readFileSync(".tool-versions", "utf8"));
+  } catch {
+    return { bun: undefined, node: undefined };
+  }
+};
+
+const runningNode = (): string | undefined => {
+  try {
+    const result = Bun.spawnSync(["node", "--version"], { stdout: "pipe", stderr: "ignore" });
+    return result.exitCode === 0 ? result.stdout.toString().trim().replace(/^v/, "") : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 /** Flags whose value is the next argument, so that value is not read as a file filter. Bun's own
  * help is the list's source: a flag not named here takes its value as `--flag=value`, which is
@@ -774,6 +824,8 @@ const main = async (): Promise<number> => {
     console.error(`scripts/test-run.ts: ${bunProblem}`);
     return 4;
   }
+  const drift = toolchainDrift(readPinnedToolchain(), { bun: Bun.version, node: runningNode() });
+  if (drift !== undefined) console.error(`scripts/test-run.ts: warning: ${drift}`);
   const repeat = repeatOf(args.slice(1));
   if (repeat === undefined) {
     console.error("scripts/test-run.ts: --repeat must be a positive whole number");
