@@ -27,6 +27,7 @@ import type { OrchestratorStartResultDto } from "@corvi/contracts/orchestrator";
 import { actionRootsFor } from "../../actions/server/run.ts";
 import { announce } from "../../capabilities/bus.ts";
 import { messageOf } from "../../capabilities/effect/support.ts";
+import { runtimeAgentExtensions } from "../../capabilities/runtime.ts";
 import { factsFor, readChange } from "../../change/server/index.ts";
 import { attachTemplate, WORKFLOW_ACTION_ID } from "../../change-workflow/server/workflow.ts";
 import { convertFeedback } from "../../feedback/server/convert.ts";
@@ -67,14 +68,21 @@ const startAgent = (
   Effect.gen(function* () {
     yield* during("attaching the workflow", attachTemplate(change, workflow, "agent"));
     const prompt = yield* during("reading the agent's prompt", workflowPrompt(change));
+    const reporterDirs = runtimeAgentExtensions()?.dirs;
     yield* during(
       "opening the agent's window",
       openHarnessWindow(
         change,
         { harnessProfile: selectedHarnessProfileKey(change, "user"), directory: "change" },
         open,
-        // Started for the user, not by them: it must not take the tab they are looking at.
-        { intent: "background", prompt },
+        // Started for the user, not by them: it must not take the tab they are looking at. Its
+        // slot is read from its agent's reports, so a harness that cannot report is refused:
+        // read as waiting after the start grace, it would free a slot it is still working in.
+        {
+          intent: "background",
+          prompt,
+          ...(reporterDirs === undefined ? {} : { reporterDirs }),
+        },
       ),
     );
   });

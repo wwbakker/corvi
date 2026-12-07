@@ -16,6 +16,7 @@ import type { OrchestratorPaneDto } from "@corvi/contracts/orchestrator";
 import { messageOf } from "../../capabilities/effect/support.ts";
 import { typedTurn } from "@corvi/agents/harness";
 
+import { trustClaudeOrchestrator } from "../../harnesses/server/claudeTrust.ts";
 import { harnessWindowCommand, orchestratorHarnessProfileLaunch } from "../../harnesses/server/env.ts";
 import {
   orchestratorOwner,
@@ -85,6 +86,9 @@ export const startOrchestrator = (
       });
       const { profile, launch } = yield* orchestratorHarnessProfileLaunch(workspace, ownerKey(owner));
       const command = harnessWindowCommand(profile, launch.warningsLine, directory);
+      // As a change's claude is: else it opens on "Do you trust this folder?", and Submit prompt
+      // pastes into that question and its Enter picks the default, "No, exit".
+      if (profile.harness === "claude") yield* trustClaudeOrchestrator(directory, launch.env);
       yield* Effect.tryPromise({
         try: () =>
           newWindowRunningAsync(owner, directory, command, {

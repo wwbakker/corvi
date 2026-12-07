@@ -200,6 +200,19 @@ test("a missing configuration file is made; a launch outside the changes root do
     expect((await stat(file)).mode & 0o777).toBe(0o600);
   }));
 
+test("a directory that is its own root is trusted: the orchestrator's, which is under no changes root", () =>
+  inTemp(async (root) => {
+    const orchestrator = join(root, "workspaces", "w", "orchestrator");
+    await mkdir(orchestrator, { recursive: true });
+    const trusted = await run(
+      trustClaudeDirectory({ changesRoot: orchestrator, directory: orchestrator, env: {}, home: root }),
+    );
+    expect(trusted._tag === "Success" && trusted.success).toEqual([await realpath(orchestrator)]);
+    expect(JSON.parse(await readFile(join(root, ".claude.json"), "utf8"))).toEqual({
+      projects: { [await realpath(orchestrator)]: { hasTrustDialogAccepted: true } },
+    });
+  }));
+
 test("a configuration that is not valid JSON is left as it is", () =>
   inTemp(async (root) => {
     const changesRoot = join(root, "changes");

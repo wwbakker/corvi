@@ -15,10 +15,24 @@ export const trustClaudeLaunch = (
   change: Pick<Change, "id" | "workspace">,
   directory: string,
   env: Readonly<Record<string, string | undefined>>,
+): Effect.Effect<void> => trustUnder(dirname(changeDir(change)), directory, env);
+
+/** Trust the orchestrator's own directory for its claude. It belongs to no change, so it is not
+ * under a changes root: it is its own root. Without this its claude opens on the trust question,
+ * and the prompt the user submits is typed into that question rather than into claude. */
+export const trustClaudeOrchestrator = (
+  directory: string,
+  env: Readonly<Record<string, string | undefined>>,
+): Effect.Effect<void> => trustUnder(directory, directory, env);
+
+const trustUnder = (
+  root: string,
+  directory: string,
+  env: Readonly<Record<string, string | undefined>>,
 ): Effect.Effect<void> =>
   Effect.suspend(() =>
     trustClaudeDirectory({
-      changesRoot: dirname(changeDir(change)),
+      changesRoot: root,
       directory,
       env: { ...process.env, ...env },
       home: homedir(),
