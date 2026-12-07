@@ -93,8 +93,8 @@ const setRead = <A>(
  * at once and fills in row by row rather than waiting for its slowest pipeline.
  *
  * Every row keeps its own cadence: a row with something deploying reads every ten seconds, an
- * idle one every minute, and so does the list. Arriving is the moment you want the truth, so each
- * row's first read is live (`refresh=1`), and so is everything a Refresh click asks; a tick reads
+ * idle one every minute, and so does the list. Arriving is the moment you want the truth, so the
+ * list's and each row's first read is live (`refresh=1`), and so is everything a Refresh click asks; a tick reads
  * what the server has cached.
  */
 export function useServiceReads(workspace: string | undefined): ServiceReads {
@@ -221,10 +221,11 @@ export function useServiceReads(workspace: string | undefined): ServiceReads {
       setMainBuilds(without);
     };
 
-    // The list has no live read: what it answers is pipeline names, which the server keeps cached
-    // even for a Refresh — names are not deployments.
+    // The list's live read is the page opening and its Refresh: a pipeline just added shows up, and
+    // an `az` that cannot be reached says so instead of hiding behind the cached list. A poll reads
+    // it from the cache.
     const readList = (job: Job, current: () => boolean): Promise<void> =>
-      request(`/ext/azure-devops/services?${query(false)}`, ServicesResponseSchema).then(
+      request(`/ext/azure-devops/services?${query(job.live)}`, ServicesResponseSchema).then(
         (answer) => {
           if (!current()) return;
           setListing(answer);

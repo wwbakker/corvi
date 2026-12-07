@@ -40,6 +40,7 @@ import {
   forgetRateLimit,
   runEffect,
   runWithShell,
+  runWithShellEither,
   TestError,
   testTempDir,
   withRuntimeConfig,
@@ -516,6 +517,23 @@ test("a vendor being down loses the facts, not the summary", async () => {
   expect(summary.state).toBeUndefined();
 });
 
+test("an az that cannot be read fails the pipelines fact rather than saying the pipelines are idle", async () => {
+  const healthy = summaryShell(1, 0);
+  const shell: FakeShell = {
+    calls: healthy.calls,
+    run: (cmd, opts) =>
+      cmd.join(" ").includes("--branch refs/pull/5/merge")
+        ? Effect.succeed({ code: 1, stdout: "", stderr: "ERROR: please run az login" })
+        : healthy.run(cmd, opts),
+  };
+  const summary = await runWithShellEither(
+    shell,
+    azureDevopsSummaryContributor.facts(change({ checkouts: checkoutsOf([orderRepo]) })),
+  );
+  // The host drops a failed contribution (dashboard/server/summary.ts): no fact, rather than "idle".
+  expect(Result.isFailure(summary)).toBe(true);
+});
+
 test("loose ends name each open pull request, and a failed lookup contributes nothing", async () => {
   const brokenRepo = "/repos/broken-api";
   const brokenWt = "/worktrees/broken-api";
@@ -604,7 +622,7 @@ test("the services route answers for a workspace that enabled azure-devops", asy
   expect(await jsonOf(result)).toEqual({
     services: [],
     environments: ["accept", "production"],
-    error: "no pipelines found — is `az` logged in?",
+    error: "no pipelines in acme-proj",
   });
   // The named context's organisation and project reach the CLI, so a second client is not read
   // through the first client's login.
@@ -639,7 +657,7 @@ test("an absent workspace parameter means the first context", async () => {
   expect(await jsonOf(result)).toEqual({
     services: [],
     environments: ["accept", "production"],
-    error: "no pipelines found — is `az` logged in?",
+    error: "no pipelines in proj",
   });
 });
 

@@ -486,8 +486,59 @@ test.skipIf(!usable)(
         ).toEqual(
           names.flatMap((name) => [`/services/${name}/deployments`, `/services/${name}/main-build`]).sort(),
         );
-        expect(refreshed.slice(1).every((a) => a.live)).toBe(true);
+        // The list too: a Refresh is where an `az` that cannot be reached shows, not the cached list.
+        expect(refreshed.every((a) => a.live)).toBe(true);
+        expect(asked[0]).toEqual({ path: "/services", live: true });
         expect(peak).toBeLessThanOrEqual(4);
+      },
+      VIEWPORT,
+    );
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a pipeline list az could not read says why, and a Refresh brings the table once it can",
+  async () => {
+    await withPage(
+      browser,
+      async (page) => {
+        let loggedIn = false;
+        await page.route("**/api/ext/azure-devops/**", async (route) => {
+          const path = new URL(route.request().url()).pathname;
+          const answer = path.endsWith("/deployments")
+            ? {
+                environments: [
+                  { environment: "accept", version: "20261109.1", state: "ok", detail: "3h ago" },
+                ],
+              }
+            : path.endsWith("/main-build")
+              ? { known: [] }
+              : loggedIn
+                ? {
+                    services: [{ name: "svc-a", pipeline: { id: 1, name: "deploy-svc-a" } }],
+                    environments: ["accept"],
+                  }
+                : {
+                    services: [],
+                    environments: ["accept"],
+                    error: "az pipelines list failed: ERROR: please run az login",
+                  };
+          await route
+            .fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(answer) })
+            .catch(() => undefined);
+        });
+        await page.goto(`${url}/azure-devops`, { waitUntil: "domcontentloaded" });
+        await page
+          .locator(".error-banner")
+          .getByText("az pipelines list failed: ERROR: please run az login")
+          .waitFor();
+        expect(await page.locator("tbody tr").count()).toBe(0);
+
+        loggedIn = true;
+        await page.locator('button[aria-label="Refresh"]').click();
+        await page.locator("tbody tr", { hasText: "svc-a" }).waitFor();
+        expect(await page.locator(".error-banner").count()).toBe(0);
       },
       VIEWPORT,
     );

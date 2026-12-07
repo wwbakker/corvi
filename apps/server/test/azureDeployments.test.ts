@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { Result } from "effect";
+import { Effect, Result } from "effect";
+import { TestClock } from "effect/testing";
 import { runtimeCache } from "../src/capabilities/runtime.ts";
 import { runtimeConfig, reloadConfigSync } from "../src/workspace/server/index.ts";
 import azureDevops from "@corvi/azure-devops";
@@ -19,6 +20,7 @@ import {
   runVersionsFor,
   runWithShell,
   runWithShellEither,
+  runWithShellWithTestClock,
   type FakeShell,
 } from "./helpers.ts";
 import {
@@ -334,7 +336,7 @@ const asked = (shell: FakeShell, prefix: string): string[] =>
 
 test("the services list is rows and columns, and reads no runs", async () => {
   const shell = buildShell({ versions: {}, mainRuns: [] });
-  await expect(runWithShell(shell, serviceList())).resolves.toEqual({
+  await expect(runWithShell(shell, serviceList(false))).resolves.toEqual({
     services: [
       { name: "example-app", pipeline: { id: 9, name: "deploy-example-app" } },
       {
@@ -346,6 +348,101 @@ test("the services list is rows and columns, and reads no runs", async () => {
     environments: ["accept", "production"],
   });
   expect(asked(shell, "az pipelines runs list")).toEqual([]);
+});
+
+// --- a pipeline list az could not read ----------------------------------------------------------
+
+/** What `az` prints, with a non-zero exit, when its login has expired. */
+const LOGGED_OUT: Scripted = {
+  code: 1,
+  stderr: "ERROR: Before you can run Azure DevOps commands, you need to run the login command.\n",
+};
+
+const ONE_PIPELINE = JSON.stringify([{ id: 7, name: "deploy-example-service", path: "\\example-service" }]);
+
+/** `az pipelines list` answering whatever `listing.answer` holds when it is asked. */
+const listShell = (listing: { answer: Scripted }): FakeShell =>
+  fakeShell((cmd): Scripted | undefined => {
+    const line = cmd.join(" ");
+    if (line === "az devops configure -l") return AZ_CONFIGURED;
+    if (line.startsWith("az pipelines list")) return listing.answer;
+    return undefined;
+  });
+
+test("a pipeline list az could not read says what az said, and is not kept as an empty project", async () => {
+  const listing: { answer: Scripted } = { answer: LOGGED_OUT };
+  const shell = listShell(listing);
+  await expect(runWithShell(shell, serviceList(false))).resolves.toEqual({
+    services: [],
+    environments: ["accept", "production"],
+    error:
+      "az pipelines list failed: ERROR: Before you can run Azure DevOps commands, you need to run the login command.",
+  });
+  // Logged in again: the next read asks az rather than serving the failure from the cache.
+  listing.answer = ONE_PIPELINE;
+  expect((await runWithShell(shell, serviceList(false))).services.map((s) => s.name)).toEqual([
+    "example-service",
+  ]);
+});
+
+test("a pipeline list az answered with something unreadable is an error, not an empty project", async () => {
+  const listing: { answer: Scripted } = { answer: "<html>Sign in to your account</html>" };
+  const shell = listShell(listing);
+  expect((await runWithShell(shell, serviceList(false))).error).toBe(
+    "az pipelines list answered something unreadable: <html>Sign in to your account</html>",
+  );
+  // Not kept either: the next read asks again.
+  listing.answer = ONE_PIPELINE;
+  expect((await runWithShell(shell, serviceList(false))).services).toHaveLength(1);
+});
+
+test("a project az lists no pipelines for says so, by name", async () => {
+  const shell = listShell({ answer: "[]" });
+  expect((await runWithShell(shell, serviceList(false))).error).toBe("no pipelines in proj");
+});
+
+test("a live list read that fails says so, rather than serving the cached list", async () => {
+  const listing: { answer: Scripted } = { answer: ONE_PIPELINE };
+  const shell = listShell(listing);
+  await runWithShell(shell, serviceList(false));
+  listing.answer = LOGGED_OUT;
+  // A poll is served the list the cache holds; the page opening or its Refresh asks az now.
+  expect((await runWithShell(shell, serviceList(false))).services).toHaveLength(1);
+  expect(await runWithShell(shell, serviceList(true))).toMatchObject({
+    services: [],
+    error: expect.stringContaining("az pipelines list failed"),
+  });
+  // The failed live read left the good list in the cache.
+  expect((await runWithShell(shell, serviceList(false))).services).toHaveLength(1);
+});
+
+test("a live list read replaces the cached list", async () => {
+  const listing: { answer: Scripted } = { answer: "[]" };
+  const shell = listShell(listing);
+  await runWithShell(shell, serviceList(false));
+  listing.answer = ONE_PIPELINE;
+  expect((await runWithShell(shell, serviceList(true))).services).toHaveLength(1);
+  expect((await runWithShell(shell, serviceList(false))).services).toHaveLength(1);
+});
+
+test("a background refresh of the pipeline list that fails keeps the last good list", async () => {
+  const listing: { answer: Scripted } = { answer: ONE_PIPELINE };
+  const shell = listShell(listing);
+  const names = await runWithShellWithTestClock(
+    shell,
+    Effect.gen(function* () {
+      yield* serviceList(false);
+      listing.answer = LOGGED_OUT;
+      // Past the list's lifetime: this read is served the cached list and refreshes behind it.
+      yield* TestClock.adjust("6 minutes");
+      const stale = yield* serviceList(false);
+      yield* Effect.yieldNow;
+      const afterFailedRefresh = yield* serviceList(false);
+      return [stale, afterFailedRefresh].map((answer) => answer.services.map((s) => s.name));
+    }),
+  );
+  expect(names).toEqual([["example-service"], ["example-service"]]);
+  expect(shell.calls.filter((c) => c.cmd.join(" ").startsWith("az pipelines list"))).toHaveLength(2);
 });
 
 test("one row's deployments are its environments, in column order", async () => {

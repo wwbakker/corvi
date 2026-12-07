@@ -1,7 +1,7 @@
-import { Effect, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import { Cache, Settings, Shell, Workspace, invalidate, swr } from "@corvi/contracts/capabilities";
 import { cliJson, shSoft } from "@corvi/shell/cli";
-import { azFor, type Az } from "./azure.ts";
+import { azFor, azJson, type Az, type AzFailure } from "./azure.ts";
 import { deploySettings, type DeploySettings } from "./deploySettings.ts";
 import {
   buildUrl,
@@ -78,22 +78,36 @@ const RunsSchema = Schema.Array(
 
 type Capabilities = Shell | Workspace | Cache | Settings;
 
-/** Every pipeline in the project, which is how the deploy ones are found at all. Rarely changes;
- * shared with anything else that asks. */
-const allPipelines = (az: Az): Effect.Effect<Definition[], never, Capabilities> =>
-  swr(
-    `az:${az.key}:pipelines`,
-    5 * 60_000,
-    Effect.gen(function* () {
-      const r = yield* shSoft(["az", "pipelines", "list", ...az.args, "-o", "json"]);
-      return r.code === 0
-        ? yield* cliJson(
-            Schema.Array(Schema.Struct({ id: Schema.Number, name: Schema.String, path: Schema.String })),
-            [] as Definition[],
-          )(r.stdout)
-        : [];
-    }),
+/** The pipelines key: the cached read and the live one share it. */
+const pipelinesKey = (az: Az): string => `az:${az.key}:pipelines`;
+
+/** How long the pipeline list is trusted. Pipelines are added about never. */
+const PIPELINES_TTL = 5 * 60_000;
+
+/** `az pipelines list`, asked now. A failed call fails, so no cache takes it for an empty project. */
+const readPipelines = (az: Az): Effect.Effect<Definition[], AzFailure, Shell | Workspace> =>
+  azJson(
+    ["az", "pipelines", "list", ...az.args, "-o", "json"],
+    Schema.Array(Schema.Struct({ id: Schema.Number, name: Schema.String, path: Schema.String })),
+    [] as Definition[],
   );
+
+/** Every pipeline in the project, which is how the deploy ones are found at all. Rarely changes;
+ * shared with anything else that asks. A failed refresh keeps the last good list; with none
+ * cached, the failure is the answer. */
+const allPipelines = (az: Az): Effect.Effect<Definition[], AzFailure, Capabilities> =>
+  swr(pipelinesKey(az), PIPELINES_TTL, readPipelines(az));
+
+/** The pipeline list read now and made the cached answer, for a page that was just opened or
+ * refreshed: a pipeline added a minute ago should be on it, and a list the cache holds must not
+ * hide that `az` cannot be reached right now. A failed read fails and leaves the cache alone. */
+const rereadPipelines = (az: Az): Effect.Effect<Definition[], AzFailure, Capabilities> =>
+  Effect.gen(function* () {
+    const live = yield* readPipelines(az);
+    yield* invalidate(pipelinesKey(az));
+    yield* swr(pipelinesKey(az), PIPELINES_TTL, Effect.succeed(live));
+    return live;
+  });
 
 /** One pipeline's runs key, deploy or build: the reads, the live re-reads and the invalidation
  * after a deploy all go through it, so they cannot drift apart. */
@@ -104,18 +118,17 @@ const runsKey = (az: Az, pipelineId: number): string => `az:${az.key}:deploys:${
 const RUNS_TTL = 15_000;
 
 /** One question about runs, as the cache knows it: its key, and the CLI call that answers it now
- * — `undefined` when the CLI could not answer, which is unavailable, a different thing from "no
- * runs". The cached read and the live re-read both go through one, so they cannot drift apart. */
+ * — `undefined` when the CLI could not answer, or answered something unreadable, which is
+ * unavailable, a different thing from "no runs". The cached read and the live re-read both go through one, so they cannot drift apart. */
 type RunsQuery = {
   readonly key: string;
   readonly read: Effect.Effect<Run[] | undefined, never, Shell | Workspace>;
 };
 
 const readRunsList = (args: readonly string[]): Effect.Effect<Run[] | undefined, never, Shell | Workspace> =>
-  Effect.gen(function* () {
-    const r = yield* shSoft(["az", "pipelines", "runs", "list", ...args, "-o", "json"]);
-    return r.code === 0 ? yield* cliJson(RunsSchema, [] as Run[])(r.stdout) : undefined;
-  });
+  azJson(["az", "pipelines", "runs", "list", ...args, "-o", "json"], RunsSchema, [] as Run[]).pipe(
+    Effect.catch(() => Effect.succeed(undefined)),
+  );
 
 /** One pipeline's recent runs, any branch and any outcome. */
 const pipelineRuns = (az: Az, pipelineId: number): RunsQuery => ({
@@ -255,9 +268,12 @@ export function latestFor(runs: Run[], environment: string, settings: DeploySett
  * columns, and nothing about what they hold — each row reads that for itself
  * ({@link serviceDeployments}), so one slow pipeline cannot hold up the table. The workspace
  * arrives through the `Workspace` capability — the dispatcher provides it from the request's
- * `workspace` parameter. Pipeline names are facts about pipelines, not about deployments, so they
- * stay cached even when the page refreshes. */
-export const serviceList = (): Effect.Effect<ServicesResponse, never, Capabilities> =>
+ * `workspace` parameter.
+ *
+ * `refresh` is the page opening or its Refresh control: the pipeline list is read live, and a
+ * failed read is said as `error` rather than covered by the list the cache holds. The page's
+ * polls read it from the cache. */
+export const serviceList = (refresh: boolean): Effect.Effect<ServicesResponse, never, Capabilities> =>
   Effect.gen(function* () {
     const workspace = yield* Workspace;
     const az = yield* azFor(workspace);
@@ -271,9 +287,11 @@ export const serviceList = (): Effect.Effect<ServicesResponse, never, Capabiliti
       };
     }
 
-    const pipelines = yield* allPipelines(az);
+    const listed = yield* Effect.result(refresh ? rereadPipelines(az) : allPipelines(az));
+    if (Result.isFailure(listed)) return { services: [], environments, error: listed.failure.message };
+    const pipelines = listed.success;
     if (pipelines.length === 0) {
-      return { services: [], environments, error: "no pipelines found — is `az` logged in?" };
+      return { services: [], environments, error: `no pipelines in ${az.project}` };
     }
 
     const byName = new Map(pipelines.map((p) => [p.name, p]));
@@ -299,7 +317,7 @@ export const serviceList = (): Effect.Effect<ServicesResponse, never, Capabiliti
 export const serviceDeployments = (
   service: string,
   refresh: boolean,
-): Effect.Effect<ServiceDeployments, NotFoundError, Capabilities> =>
+): Effect.Effect<ServiceDeployments, NotFoundError | AzFailure, Capabilities> =>
   Effect.gen(function* () {
     const workspace = yield* Workspace;
     const az = yield* azFor(workspace);
@@ -374,7 +392,7 @@ const succeededVersions = (
 export const mainBuild = (
   service: string,
   refresh: boolean,
-): Effect.Effect<MainBuildResponse, never, Capabilities> =>
+): Effect.Effect<MainBuildResponse, AzFailure, Capabilities> =>
   Effect.gen(function* () {
     const nothing: MainBuildResponse = { known: [] };
     if (autoDeployedApp(service)) return nothing;
@@ -450,7 +468,7 @@ export const versionsFor = (
   service: string,
   refresh: boolean,
   howMany = RECENT_BUILDS,
-): Effect.Effect<Buildable[], never, Capabilities> =>
+): Effect.Effect<Buildable[], AzFailure, Capabilities> =>
   Effect.gen(function* () {
     const workspace = yield* Workspace;
     const az = yield* azFor(workspace);
@@ -614,7 +632,9 @@ export const pipelineBranches = (service: string): Effect.Effect<BranchesRespons
   Effect.gen(function* () {
     const workspace = yield* Workspace;
     const az = yield* azFor(workspace);
-    const pipelines = yield* allPipelines(az);
+    const listed = yield* Effect.result(allPipelines(az));
+    if (Result.isFailure(listed)) return { branches: [], error: listed.failure.message };
+    const pipelines = listed.success;
     const settings = yield* deploySettings();
     const pipeline = deployPipelineIn(pipelines, settings, service);
     if (!pipeline) return { branches: [] };
@@ -669,7 +689,9 @@ export const deploy = (
         message: "no Azure DevOps project configured — run `az devops configure`",
       });
     }
-    const pipelines = yield* allPipelines(az);
+    const pipelines = yield* allPipelines(az).pipe(
+      Effect.mapError((failed) => new BadRequestError({ message: failed.message })),
+    );
     const pipeline = deployPipelineIn(pipelines, settings, service);
     if (!pipeline) {
       return yield* new BadRequestError({ message: `no deploy pipeline for ${service}` });

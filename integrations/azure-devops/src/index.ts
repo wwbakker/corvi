@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import { baseName } from "@corvi/contracts/paths";
 import { worstItem } from "@corvi/contracts/display";
 import type { ChangeWireDto as Change } from "@corvi/contracts/api";
@@ -74,16 +74,24 @@ const summaryContribution = (
   change: Change,
 ): Effect.Effect<SummaryContribution, unknown, Shell | Workspace | Cache | Settings | GitFacts | Changes> =>
   Effect.gen(function* () {
+    // Every repository settles before a failure is raised: failing fast would interrupt a sibling's
+    // read that is filling the shared cache for everyone else.
     const perRepo = yield* Effect.forEach(
       change.checkouts ?? [],
       ({ path: repo }) =>
-        Effect.gen(function* () {
-          const number = yield* prNumberOf(change, repo);
-          return yield* activeRuns(change, repo, number);
-        }),
+        Effect.result(
+          Effect.gen(function* () {
+            const number = yield* prNumberOf(change, repo);
+            return yield* activeRuns(change, repo, number);
+          }),
+        ),
       { concurrency: "unbounded" },
     );
-    const pipelines = perRepo.reduce((n, r) => n + r, 0);
+    let pipelines = 0;
+    for (const counted of perRepo) {
+      if (Result.isFailure(counted)) return yield* Effect.fail(counted.failure);
+      pipelines += counted.success;
+    }
     return {
       facts: [
         {
@@ -167,7 +175,8 @@ export default {
       method: "GET",
       path: "/services",
       // The rows and columns only: each row reads what its environments hold on its own.
-      handler: () => Effect.map(serviceList(), Response.json),
+      // `refresh=1` is the page opening or its Refresh control: read the pipeline list now.
+      handler: (req) => Effect.map(serviceList(new URL(req.url).searchParams.has("refresh")), Response.json),
     },
     {
       // What each environment of one service holds.
