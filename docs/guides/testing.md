@@ -221,12 +221,16 @@ before changing a test: it says which box overflowed, which element had focus, a
 logged.
 
 Every `bun test` run is isolated from the real config and change directories either way:
-`scripts/test-isolation.ts` (wired in `bunfig.toml`) fills the changes root, archive,
+`scripts/test-isolation.ts` (wired in `bunfig.toml`) points the changes root, archive,
 configuration and state directory — and the agents' session stores archiving reads
-(`PI_CODING_AGENT_DIR`, `OPENCODE_DB`), and Claude Code's configuration directory (`CLAUDE_CONFIG_DIR`), where Corvi writes workspace trust — with a per-run temp root whenever the wrapper has not
+(`PI_CODING_AGENT_DIR`, `OPENCODE_DB`), and Claude Code's configuration directory (`CLAUDE_CONFIG_DIR`), where Corvi writes workspace trust — at a per-run temp root whenever the wrapper has not
 already: the same names the wrapper exports, and no more (sockets and caches stay the fixtures'
-job). So a lone `bun test apps/server/test/foo.test.ts` cannot write `~/.config/corvi/config.json` or read
-someone's agent sessions (`apps/server/test/isolation.test.ts` is the tripwire). What a bare run still lacks is the wrapper's shared
+job). It replaces a value the shell exported too: outside the wrapper that is the user's own
+location (an Omarchy or Corvi pane exports `XDG_STATE_HOME`), never a test's. So a lone
+`bun test apps/server/test/foo.test.ts` cannot write `~/.config/corvi/config.json` or read
+someone's agent sessions (`apps/server/test/isolation.test.ts` is the tripwire: every location
+lies under the test temp base; `tests/integration/scripts/test-isolation.test.ts` runs a bare
+probe with them exported). What a bare run still lacks is the wrapper's shared
 per-run root and its cleanup trap.
 
 The runner refuses a Bun older than `engines.bun` in `package.json` (exit 4): older Bun ships

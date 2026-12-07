@@ -8,12 +8,14 @@
  * and change directories. It once did.
  *
  * `bun run test`'s wrapper already sets all of these to a per-run root and cleans it up. This
- * preload is the same isolation — the same names — for every other way of running tests: it
- * fills in only what the wrapper (or a deliberate test) left unset, into a temp root whose name
- * carries the run token, so `scripts/clean-test.ts` can attribute it — and `--prune` sweeps it if
- * a run dies before its exit handler. The wrapper's values always win;
- * `testRun()` (`@corvi/test-support/temp`) picks up the token minted here and keeps writing the run's
- * pid-file.
+ * preload is the same isolation — the same names — for every other way of running tests, into a
+ * temp root whose name carries the run token, so `scripts/clean-test.ts` can attribute it — and
+ * `--prune` sweeps it if a run dies before its exit handler. The wrapper's values always win: it
+ * sets every name, so this block does not run under it. Outside the wrapper a value the shell
+ * exported is the user's own (an Omarchy or Corvi pane exports `XDG_STATE_HOME`, an agent account
+ * `CLAUDE_CONFIG_DIR` or `PI_CODING_AGENT_DIR`), never a test's, so every name is replaced, not
+ * filled in. `testRun()` (`@corvi/test-support/temp`) picks up the token minted here and keeps
+ * writing the run's pid-file.
  *
  * Wired in `bunfig.toml` (`[test] preload`), so it cannot be forgotten. `bun test` only: nothing
  * in a production or dev start-up loads this file.
@@ -49,6 +51,7 @@ const ISOLATED = [
 // pi's session directory override names a real store, and it wins over the agent directory.
 delete process.env.PI_CODING_AGENT_SESSION_DIR;
 
+// The wrapper sets every name; a missing one means it did not run, and this is a bare run.
 const missing = ISOLATED.some((name) => process.env[name] === undefined);
 if (missing) {
   // The run token in the name is what `scripts/clean-test.ts` reads as ownership; the format is
@@ -59,20 +62,14 @@ if (missing) {
   const root = mkdtempSync(join(testTempBase(), `corvi-${token}-iso-`));
   mkdirSync(join(root, "actions"), { recursive: true });
 
-  const isolated = (name: string, value: string): void => {
-    if (process.env[name] === undefined) process.env[name] = value;
-  };
-  isolated("CORVI_CONFIG", join(root, "config.json"));
-  isolated("CORVI_ROOT", join(root, "changes"));
-  isolated("CORVI_ARCHIVE_ROOT", join(root, "changes-archive"));
-  isolated("XDG_STATE_HOME", join(root, "state"));
-  isolated("CORVI_WORKSPACES_DATA", join(root, "workspaces-data"));
-  isolated("PI_CODING_AGENT_DIR", join(root, "pi-agent"));
-  isolated("OPENCODE_DB", join(root, "opencode", "opencode.db"));
-  // Set even when exported: outside the wrapper a shell's `CLAUDE_CONFIG_DIR` is the user's own
-  // (an account the shell chose), never a test's.
+  process.env.CORVI_CONFIG = join(root, "config.json");
+  process.env.CORVI_ROOT = join(root, "changes");
+  process.env.CORVI_ARCHIVE_ROOT = join(root, "changes-archive");
+  process.env.XDG_STATE_HOME = join(root, "state");
+  process.env.CORVI_WORKSPACES_DATA = join(root, "workspaces-data");
+  process.env.PI_CODING_AGENT_DIR = join(root, "pi-agent");
+  process.env.OPENCODE_DB = join(root, "opencode", "opencode.db");
   process.env.CLAUDE_CONFIG_DIR = join(root, "claude");
-  // Likewise: an exported plugin folder is the user's real one, never a test's.
   process.env.OPENCODE_PLUGIN_DIR = join(root, "opencode-plugins");
   process.env.ANTIGRAVITY_PLUGIN_DIR = join(root, "agy-plugins");
   // The empty config file a machine would not have: reads as "nothing configured", which is
