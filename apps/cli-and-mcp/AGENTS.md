@@ -23,7 +23,8 @@ lacks:
   `effect/ai`'s `McpServer`, with progress while a call runs and abort on cancellation.
 - `src/discovery.ts`, `src/change-context.ts`, `src/errors.ts`: finding the server (`--server`,
   `CORVI_URL`, the instance records, the dev port; the one that owns the change), the change
-  (`--change`, `CORVI_CHANGE_ID`, the nearest `change.json`), and the exit codes.
+  (`--change`, the pane's role from `@corvi/contracts/pane-role`, the nearest `change.json`), and
+  the exit codes.
 
 `bin/corvi` is the shim Corvi puts on every pane's `PATH`.
 

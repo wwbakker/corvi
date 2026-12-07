@@ -31,7 +31,8 @@
     "./integrations/*": "./src/integrations/*.ts",
     "./settings-view": "./src/settings-view.ts",
     "./body": "./src/body.ts",
-    "./harness-profiles": "./src/harnessProfiles.ts"
+    "./harness-profiles": "./src/harnessProfiles.ts",
+    "./pane-role": "./src/paneRole.ts"
   },
   "dependencies": {
     "effect": "catalog:"

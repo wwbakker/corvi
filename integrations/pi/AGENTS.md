@@ -9,11 +9,16 @@ It runs inside pi, not inside Corvi: `bun run extension:install:pi` symlinks the
 pi's extensions directory (`scripts/extension.ts` owns the mechanics).
 
 - `src/mcp.ts`: Corvi's tools — registers the `corvi mcp` server with `registerMcpServer` behind
-  the pane gate (`CORVI_CHANGE_ID`), exposure `direct`, with a timeout past the 30 minutes a
+  the pane gate (the pane's role, `src/pane-role.ts`), exposure `direct`, with a timeout past the 30 minutes a
   `subagent await` tool call may wait. Registered here rather than in the generated `mcp.json`, so a harness profile
   cannot drop it; `@corvi/agents` keeps `builtin:mcp`, which runs it, on in every pane.
 - `./cli-guide`: the fallback for a pi without `registerMcpServer` — the compact `corvi` CLI
   pointer pi's system prompt gets behind the pane gate instead of the tools.
+- `src/pane-role.ts`: whose pane this is (a change's or a workspace's orchestrator's), the gate
+  `mcp.ts` and `./cli-guide` switch on exhaustively. Byte-for-byte the same file as
+  `packages/contracts/src/paneRole.ts` (`@corvi/contracts/pane-role`, which the CLI and the server
+  use), pinned by `tests/integration/app/relayParity.test.ts`: a new role changes both in the same
+  commit, and is then a compile error wherever it is not handled.
 - `src/relay-core.ts`: the relay loop the turn relay runs (`src/turns.ts` keeps only the harness
   wiring) — the CLI protocol parsing, reconnect with exponential backoff and jitter, the log gate and
   the abortable waits. Byte-for-byte the same file as `integrations/opencode/src/relay-core.ts`, pinned

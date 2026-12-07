@@ -55,6 +55,7 @@
  */
 import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { PANE_ROLE_VARIABLES } from "@corvi/contracts/pane-role";
 import { claimRunPidFile, testTempBase } from "@corvi/test-support/temp";
 import { budget } from "@corvi/test-support/wait";
 import { affectedBy, discoverWorkspaces, workspaceOf, type Affected, type Workspace } from "./graph.ts";
@@ -79,7 +80,8 @@ const SCRUBBED = [
   "CORVI_LOG",
   "CORVI_SESSION_ID",
   "CORVI_SESSION_INCARNATION",
-  "CORVI_CHANGE_ID",
+  // The pane's role, whichever it is (a change's or an orchestrator's).
+  ...PANE_ROLE_VARIABLES,
   "CORVI_CHANGE_DIR",
   "CORVI_SUBAGENT_ID",
   // pi's session directory override names a real store; the run's own agent directory is below.
