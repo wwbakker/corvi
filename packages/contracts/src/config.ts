@@ -77,9 +77,9 @@ const settingsFields = {
   /** The harness panes start when a change names none, at each scope. */
   harnessProfileDefaults: Schema.optional(HarnessProfileDefaults),
   /** How many of the changes the feedback orchestrator started may have an agent working at
-   * once. Absent means three. For this and the orchestrator's other numbers, `null` is "not set"
-   * as a value: the settings page clears a number with it (JSON drops `undefined`, and the write
-   * merges over the file), and the write prunes it, as it prunes an empty string. */
+   * once. Absent means three. For this and the orchestrator's other numbers, `null` is tolerated
+   * as "not set" (a hand edit, an older page) and the settings write prunes it, as it prunes an
+   * empty string. */
   orchestratorMaxActive: Schema.optional(Schema.NullOr(OrchestratorMaxActive)),
   /** How many of the changes the feedback orchestrator started may be open at once, working or
    * waiting. Absent means no limit. */

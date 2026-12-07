@@ -25,7 +25,8 @@ export type SettingsScope = {
   inherited<K extends keyof Overrides>(key: K): Overrides[K];
   /** Write this scope's decision. */
   set<K extends keyof Overrides>(key: K, next: Overrides[K]): void;
-  /** Drop this scope's decision and inherit the global one again — a workspace's alone. */
+  /** Drop this scope's decision: a workspace inherits the global one again, the global level
+   * takes the default (the save clears a key the draft does not hold). */
   drop(key: keyof Overrides): void;
   /** The environment variable overriding the setting, when one does. */
   lock(field: string): string | undefined;
@@ -52,6 +53,7 @@ export type ScopedDraft = {
   readonly bagValue: (name: string, key: string) => BagValue;
   readonly inheritedBagValue: (name: string, key: string) => BagValue;
   readonly setBagValue: (name: string, key: string, next: string | string[]) => void;
+  /** Drop this scope's value for an extension's setting: the save clears it. */
   readonly dropBagValue: (name: string, key: string) => void;
 };
 
@@ -106,9 +108,14 @@ export const scopeDraft = ({
     if (scope === "global") set({ [key]: next } as Partial<Settings>);
     else setOwn({ [key]: next } as Overrides);
   };
-  /** Drop this scope's decision and inherit the global one again — a workspace's alone. */
+  /** Drop this scope's decision: a workspace inherits the global one again, the global level
+   * takes the default. */
   const dropSetting = (key: keyof Overrides): void => {
-    if (scope === "global" || !workspace) return;
+    if (scope === "global") {
+      set({ [key]: undefined } as Partial<Settings>);
+      return;
+    }
+    if (!workspace) return;
     const settings = { ...own };
     delete settings[key];
     setWorkspaces(scope, { ...workspace, settings });
@@ -126,7 +133,8 @@ export const scopeDraft = ({
   };
 
   // The extensions' settings live in the bag, under the extension's own name, at both scopes. A
-  // value is one string or a list of them; the save prunes the empties — empty means unset.
+  // value is one string or a list of them; the save prunes an empty string — empty means unset —
+  // while an empty list is written as one.
   const bag = scope === "global" ? draft.extensionSettings : own.extensionSettings;
   const inheritedBag =
     scope === "global"
@@ -145,12 +153,17 @@ export const scopeDraft = ({
     if (scope === "global") set(patch as Partial<Settings>);
     else setOwn(patch);
   };
+  /** Drop this scope's value for an extension's setting, as `drop` does for a core one. */
   const dropBagValue = (name: string, key: string): void => {
-    if (scope === "global" || !workspace) return;
     const fields = { ...(bag?.[name] ?? {}) };
     delete fields[key];
     const extensionSettings = { ...bag, [name]: fields };
     if (!Object.keys(fields).length) delete extensionSettings[name];
+    if (scope === "global") {
+      set({ extensionSettings } as Partial<Settings>);
+      return;
+    }
+    if (!workspace) return;
     const settings = { ...own, extensionSettings };
     setWorkspaces(scope, { ...workspace, settings });
   };
