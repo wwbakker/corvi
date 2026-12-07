@@ -212,6 +212,8 @@ test.skipIf(!usable)(
     const pane = demo.locator(`[data-session="${WINDOW.pane}"]`);
     await pane.waitFor({ timeout: budget(5_000) });
     expect(await pane.getAttribute("data-change")).toBe(CHANGE.id);
+    // Beside the answers being typed, the pane is not to take the keyboard by appearing.
+    expect(await pane.getAttribute("data-take-focus")).toBe("false");
 
     await demo.getByRole("button", { name: "Plan", exact: true }).click();
     await demo.locator(".plan-page").waitFor({ timeout: budget(5_000) });
