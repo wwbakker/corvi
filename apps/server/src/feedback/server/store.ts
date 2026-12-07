@@ -204,7 +204,19 @@ export type FeedbackDraft = {
   readonly metadata: FeedbackMetadataDto;
 };
 
-/** Write a new entry. The description is required and is all that is. */
+/** The creation instant of the last entry this process wrote. */
+let lastCreated = 0;
+
+/** When an entry made at `now` was created: `now`, or one millisecond after the last entry when
+ * that is not later. The list is ordered by this instant, so two entries made within one
+ * millisecond would otherwise fall back to their ids, whose suffix is random. */
+const creationInstant = (now: Date): Date => {
+  lastCreated = Math.max(now.getTime(), lastCreated + 1);
+  return new Date(lastCreated);
+};
+
+/** Write a new entry. The description is required and is all that is. Entries a process writes
+ * list in the order it wrote them (`creationInstant`). */
 export const createFeedback = (
   draft: FeedbackDraft,
   now: Date = new Date(),
@@ -214,10 +226,11 @@ export const createFeedback = (
     if (description === "") return yield* new BadRequestError({ message: "feedback needs a description" });
     const directory = yield* feedbackDirectory(draft.metadata.workspace);
     const repositories = yield* cleanRepositories(draft.metadata.repositories);
-    const at = now.toISOString();
+    const created = creationInstant(now);
+    const at = created.toISOString();
     const details = draft.details?.trim();
     const entry: FeedbackEntryDto = {
-      id: newFeedbackId(now),
+      id: newFeedbackId(created),
       // An agent reports what went wrong; a person more often has an idea.
       kind: draft.kind ?? (draft.source === "agent" ? "issue" : "idea"),
       status: "open",
