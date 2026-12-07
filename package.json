@@ -54,6 +54,7 @@
     "format:check": "prettier --check --ignore-unknown .",
     "effect:lint": "effect-language-service diagnostics --project tsconfig.json --format text",
     "shot": "bun scripts/screens/shot.ts",
+    "shot:fake": "bun scripts/screens/shot-fake.ts",
     "screens": "bun scripts/screens/screens.ts",
     "icons": "bun scripts/icons.ts",
     "fonts": "bun apps/web/src/node/fonts.ts",

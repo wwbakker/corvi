@@ -388,6 +388,7 @@ bun run screens                   # against the branch point with main
 bun run screens --against <ref>   # against main, origin/main, a sha, HEAD~1
 bun run screens --only dashboard  # one surface, while iterating
 bun run shot                      # the same surfaces on a running instance
+bun run shot:fake <route> --click <selector>  # one surface against the page tests' fake
 bun run app:permissions
 bun run app:run
 bun run app:drive
@@ -416,6 +417,17 @@ needs content it does not have (an action file to edit, an uncommitted change to
 skipped with the reason, and the rest are still pictures. A surface that does not arrive is
 reported and fails the command. `shot` holds `shots/live.lock` while it runs, so two shots cannot
 race; it does not conflict with a `screens` run, which owns its own fixture, output and lock.
+
+`bun run shot:fake <route>` is the quick look at one surface while iterating, with no instance
+running and no change in any state: it builds the ui-corvi test page and serves it from the fake
+API the page tests use (a fresh install with one change, `demo`), opens the route, clicks each
+`--click <selector>` in order, and writes one PNG — the open dialog when there is one, otherwise
+the viewport, or `--element <selector>`. `--answers <file>` adds what the surface needs on top of
+the fake's defaults: a `.json` map of GET path to body, or a `.ts` module whose default export is
+the fake's overrides (`FakeOverrides` in `packages/ui-corvi/test/page/server.ts`). A request the
+fake had no answer for is named on stderr. `--viewport <W>x<H>` and `--out <file>` (default
+`shots/fake/`) round it out. It is stub data with the page tests' stub terminal and fallback fonts:
+a picture of a component, not of the app.
 
 Neither command keeps a baseline or gates a merge: a person reads the pictures and decides. Both
 drive the page in a browser, so neither captures the native macOS title bar — that needs the app
