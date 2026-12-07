@@ -10,6 +10,7 @@ import { Effect } from "effect";
 import { stateDir, workspacesDataDir } from "@corvi/configuration/node";
 import { claudeGlobalConfigFile } from "@corvi/agents/claude-trust";
 import { defaultExtensionDirs, opencodeDatabase, piSessionRoots } from "@corvi/agents/node";
+import { withEnv } from "./helpers.ts";
 
 /**
  * The tripwire under the isolation itself.
@@ -55,4 +56,30 @@ test("the suite runs against its own tree, never the user's", async () => {
   // And the run is attributable: its token is the shape scripts/clean-test.ts reads, so a
   // crashed run's resources can be swept without touching a live one's.
   expect(isRunToken(process.env.CORVI_TEST_RUN ?? "")).toBe(true);
+});
+
+test("withEnv refuses to unset an agent store without a home of the test's own", async () => {
+  const before = process.env.CLAUDE_CONFIG_DIR;
+  let ran = false;
+  const refused = await withEnv({ CLAUDE_CONFIG_DIR: undefined }, () => {
+    ran = true;
+  }).then(
+    () => "applied",
+    (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  );
+  expect(refused).toContain("CLAUDE_CONFIG_DIR");
+  expect(refused).toContain("HOME");
+  expect(ran).toBe(false);
+  expect(process.env.CLAUDE_CONFIG_DIR).toBe(before);
+
+  // An empty value is unset too, for claude and for Corvi.
+  expect(await withEnv({ PI_CODING_AGENT_DIR: "" }, () => "applied").catch(() => "refused")).toBe("refused");
+
+  // With a home of its own the patch applies, and everything comes back.
+  const seen = await withEnv({ CLAUDE_CONFIG_DIR: undefined, HOME: "/nowhere/home" }, () => ({
+    config: process.env.CLAUDE_CONFIG_DIR,
+    home: process.env.HOME,
+  }));
+  expect(seen).toEqual({ config: undefined, home: "/nowhere/home" });
+  expect(process.env.CLAUDE_CONFIG_DIR).toBe(before);
 });

@@ -105,13 +105,38 @@ export const rememberEnv = (...names: readonly string[]): (() => void) => {
   };
 };
 
+/** The agents' own stores, which Corvi writes into: unset, each falls back to a directory in the
+ * home of whoever runs the suite (`~/.claude.json`, `~/.pi/agent`, …). */
+const AGENT_STORES = [
+  "CLAUDE_CONFIG_DIR",
+  "PI_CODING_AGENT_DIR",
+  "OPENCODE_DB",
+  "OPENCODE_PLUGIN_DIR",
+  "ANTIGRAVITY_PLUGIN_DIR",
+] as const;
+
+/** Why `patch` must not be applied, or undefined when it may: unsetting an agent store sends its
+ * writes to the real home unless the same patch names a home of the test's own. A test once wrote
+ * a temp path into the developer's `~/.claude.json` this way. */
+const unsafeEnvPatch = (patch: Readonly<Record<string, string | undefined>>): string | undefined => {
+  const unset = AGENT_STORES.filter((name) => name in patch && !patch[name]);
+  if (unset.length === 0 || patch.HOME) return undefined;
+  return (
+    `withEnv: unsetting ${unset.join(", ")} makes it fall back to the real home directory; ` +
+    "set HOME to a directory of the test's own in the same patch"
+  );
+};
+
 /** Run `body` with an environment patch, restoring every key exactly as it was — an absent key
  * removed again, not written as the string "undefined". The environment twin of
- * `withRuntimeConfig`. */
+ * `withRuntimeConfig`. A patch that unsets an agent store without a `HOME` of its own is refused
+ * before anything changes (`unsafeEnvPatch`). */
 export const withEnv = async <T>(
   patch: Readonly<Record<string, string | undefined>>,
   body: () => Promise<T> | T,
 ): Promise<T> => {
+  const unsafe = unsafeEnvPatch(patch);
+  if (unsafe !== undefined) throw new Error(unsafe);
   const saved = new Map(Object.keys(patch).map((key) => [key, process.env[key]]));
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) delete process.env[key];
