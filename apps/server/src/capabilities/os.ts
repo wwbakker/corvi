@@ -18,11 +18,12 @@ import { shSoft } from "./effect/support.ts";
  * the server's callers keep one import. */
 export { isLinux, isMac, platformName } from "@corvi/configuration/node";
 
-/** Whether a command could actually run: is it on PATH right now? Synchronous, because the only
- * things asking are building a menu and can wait a microsecond; a stale answer would offer an
- * item that cannot work, so it is always asked fresh. */
-export const commandAvailable = (command: string): boolean =>
-  (process.env.PATH ?? "").split(":").some((dir) => {
+/** Whether a command could actually run: is it on `path` (this process's PATH unless another
+ * process's is given) right now? Synchronous, because the things asking are building a menu or
+ * starting one program and can wait a microsecond; a stale answer would offer an item that cannot
+ * work, so it is always asked fresh. */
+export const commandAvailable = (command: string, path: string | undefined = process.env.PATH): boolean =>
+  (path ?? "").split(":").some((dir) => {
     if (!dir) return false;
     try {
       accessSync(join(dir, command), constants.X_OK);

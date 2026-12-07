@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
 import type {
   BranchesDto,
+  CancelledResponseDto,
   CardInfoDto,
   DirectoryListingDto,
   ProvisionedChangeDto,
@@ -19,7 +20,8 @@ import type { FakeRequest } from "./page/server.ts";
  * reasons, `apps/server/src/change/routes.ts`); the rule itself is pinned in
  * apps/server/test/repos.test.ts, and the round trip against real worktrees — the files going,
  * cancelling shelving them and Reopen bringing them back — in
- * tests/integration/e2e/discardQuestion.page.test.ts.
+ * tests/integration/e2e/discardQuestion.page.test.ts. What a removal or a cancellation said along
+ * the way (a global agent extension repointed away from a checkout) is the page's notice.
  */
 const { usable, open } = await usePageHarness("discard-question");
 
@@ -46,8 +48,8 @@ const localChanges: CardInfoDto = {
 type Sent = { readonly checkouts: readonly unknown[]; readonly force?: boolean };
 
 /** The dashboard of a change with `app` checked out, whose removal the server asks about until it
- * is repeated with force. */
-const openDashboard = async (): Promise<{ page: Page; sent: Sent[] }> => {
+ * is repeated with force; the forced edit answers with `notes`, what its removal said. */
+const openDashboard = async (notes: readonly string[] = []): Promise<{ page: Page; sent: Sent[] }> => {
   const changes = fakeChanges([{ id: ID, title: "Discard edit", state: "Implementation" }]);
   const sent: Sent[] = [];
   const repos = (request: FakeRequest): unknown => {
@@ -61,7 +63,7 @@ const openDashboard = async (): Promise<{ page: Page; sent: Sent[] }> => {
         { needsForce: ["app"], reasons: [{ repository: "app", text: "untracked files: __pycache__/" }] },
         { status: 409 },
       );
-    return { change: changes.get(ID)!, provision: [], refresh: [] } satisfies ProvisionedChangeDto;
+    return { change: changes.get(ID)!, provision: [], refresh: [], notes } satisfies ProvisionedChangeDto;
   };
   const page = await open(`/changes/${ID}/dashboard`, {
     // The repository browser opens on the directory holding `app`.
@@ -128,6 +130,49 @@ test.skipIf(!usable)(
     await page.locator("dialog[open] li", { hasText: "untracked files" }).waitFor({ state: "detached" });
     expect(await button(page, "OK").isDisabled()).toBe(true);
     expect(sent).toHaveLength(1);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "what a removal said about an agent extension it repointed is shown once the edit is done",
+  async () => {
+    const note = "app: repointed Corvi's antigravity extension at /home/me/corvi";
+    const { page } = await openDashboard([note]);
+    await removeApp(page);
+    await button(page, "OK").click();
+    await page.locator("dialog[open] label.ack input").check();
+    await button(page, "OK").click();
+    await page.waitForSelector("dialog[open]", { state: "detached" });
+    const notice = page.locator(".notice", { hasText: "repointed" });
+    await notice.waitFor();
+    expect(await notice.innerText()).toBe(note);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "cancelling says what it did apart from what it left open",
+  async () => {
+    const changes = fakeChanges([{ id: ID, title: "Discard edit", state: "Implementation" }]);
+    const page = await open(`/changes/${ID}/dashboard`, {
+      handle: (request) =>
+        request.path === `/api/changes/${ID}/cancel`
+          ? ({
+              change: { ...changes.get(ID)!, state: "Cancelled" },
+              notes: ["repointed Corvi's antigravity extension at /home/me/corvi"],
+              loose: ["PROJ-1 is still open in Jira"],
+            } satisfies CancelledResponseDto)
+          : changes.handle(request),
+    });
+    await page.locator(".change-bar button", { hasText: "Actions" }).click();
+    await page.getByRole("button", { name: "Cancel change" }).click();
+    await button(page, "Cancel change").click();
+    const notice = page.locator(".notice", { hasText: "Cancelled." });
+    await notice.waitFor();
+    expect(await notice.innerText()).toBe(
+      "Cancelled. repointed Corvi's antigravity extension at /home/me/corvi. Still open: PROJ-1 is still open in Jira",
+    );
   },
   60_000,
 );

@@ -1,5 +1,5 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, rm, symlink } from "node:fs/promises";
 import { join, basename } from "node:path";
 import { createChange, changeDir } from "../src/change/server/index.ts";
 import {
@@ -20,6 +20,7 @@ import {
   useOwnChangeRoot,
   commitIn,
   gitRepo,
+  withRuntime,
 } from "./helpers.ts";
 import type { Change } from "@corvi/changes/record";
 import type { FileChange } from "@corvi/contracts/integrations/review";
@@ -391,4 +392,56 @@ test("uncommitted work is listed as git sees it, staged and unstaged apart", asy
   expect(await diff("README.md", false)).toContain("+again");
   // git knows nothing about an untracked file, so it is diffed against nothing.
   expect(await diff("new.txt", false, true)).toContain("+untracked");
+});
+
+test("removing a checkout a global agent extension links into says so in the edit's answer", async () => {
+  const repo = await gitRepo(tmp, "linked", { remote: true });
+  const keep = await gitRepo(tmp, "linked-keep", { remote: true });
+  const change = await changeFor("PROJ-LINKED", [repo, keep]);
+  await runEffect(provisionRepositories(change));
+  const worktree = (await runEffect(checkoutFor(change, repo)))!;
+  // agy's plugin linked into the worktree, as an install from it leaves it.
+  const dirs = { opencode: join(tmp, "linked-ext", "opencode"), antigravity: join(tmp, "linked-ext", "agy") };
+  await mkdir(dirs.opencode, { recursive: true });
+  await mkdir(dirs.antigravity, { recursive: true });
+  await symlink(join(worktree, "agy-plugin"), join(dirs.antigravity, "corvi"));
+  // A development instance: it does not repoint, so nothing is run, and it says what will dangle.
+  const result = await withRuntime(
+    { agentExtensions: { dirs, appRoot: join(tmp, "app"), repoint: false } },
+    () => runEffect(setRepos(change, checkoutsOf([keep]))),
+  );
+  expect(result._tag).toBe("Done");
+  const notes = result._tag === "Done" ? result.notes : [];
+  expect(notes).toHaveLength(1);
+  expect(notes[0]).toStartWith(
+    `${basename(worktree)}: Corvi's antigravity extension link points into ${worktree}`,
+  );
+  expect(await runEffect(checkoutFor(change, repo))).toBeUndefined();
+});
+
+test("a removal that fails after the link was seen to still says what was done to it", async () => {
+  const repo = await gitRepo(tmp, "linked-locked", { remote: true });
+  const keep = await gitRepo(tmp, "linked-locked-keep", { remote: true });
+  const change = await changeFor("PROJ-LINKED-LOCKED", [repo, keep]);
+  await runEffect(provisionRepositories(change));
+  const worktree = (await runEffect(checkoutFor(change, repo)))!;
+  const dirs = {
+    opencode: join(tmp, "linked-locked-ext", "opencode"),
+    antigravity: join(tmp, "linked-locked-ext", "agy"),
+  };
+  await mkdir(dirs.opencode, { recursive: true });
+  await mkdir(dirs.antigravity, { recursive: true });
+  await symlink(join(worktree, "agy-plugin"), join(dirs.antigravity, "corvi"));
+  // A locked worktree refuses a single `--force`: the removal fails after the links were looked at.
+  await runSh(["git", "worktree", "lock", worktree], repo);
+  const result = await withRuntime(
+    { agentExtensions: { dirs, appRoot: join(tmp, "app"), repoint: false } },
+    () => runEffect(setRepos(change, checkoutsOf([keep]))),
+  );
+  expect(result._tag).toBe("Done");
+  if (result._tag !== "Done") return;
+  expect(result.provision.some((entry) => !entry.ok && entry.error?.includes("was left behind"))).toBe(true);
+  expect(result.notes).toHaveLength(1);
+  expect(result.notes[0]).toContain("Corvi's antigravity extension link points into");
+  await runSh(["git", "worktree", "unlock", worktree], repo);
 });

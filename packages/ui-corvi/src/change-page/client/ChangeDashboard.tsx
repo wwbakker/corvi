@@ -43,7 +43,7 @@ export function ChangeDashboard({
   blocked?: boolean;
   completing: boolean;
   /** A card's editor saved: the change it wrote is the response, and the world is stale. */
-  onSaved: (updated: Change, provision?: readonly ProvisionResult[]) => void;
+  onSaved: (updated: Change, provision?: readonly ProvisionResult[], notes?: readonly string[]) => void;
   /** The completion card finished the change: the record it wrote is the change now. */
   onFinished: (updated: Change) => void;
   /** Switching what the change's page shows: the subagents card reopens a window and hides the

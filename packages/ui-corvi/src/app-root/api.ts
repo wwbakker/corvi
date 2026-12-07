@@ -68,8 +68,9 @@ export type Created = {
 /** A completed change and the notes from its own completion steps. */
 export type Completed = { change: Change; notes: string[] };
 
-/** A cancelled change and what cancelling deliberately left behind. */
-export type Cancelled = { change: Change; loose: string[] };
+/** A cancelled change, the notes from its own steps (absent from a server from before them), and
+ * what cancelling deliberately left behind. */
+export type Cancelled = { change: Change; notes?: readonly string[]; loose: string[] };
 
 /** A request cancelled because its card went away is not an error worth showing. */
 /** Whether a failure is an aborted request — directly, or wrapped by the transport, which turns

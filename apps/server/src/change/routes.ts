@@ -211,7 +211,12 @@ export const changeRoutes = guard({
           // change, and what its checkouts reported.
           return result._tag === "NeedsForce"
             ? json({ needsForce: result.needsForce, reasons: result.reasons }, 409)
-            : json({ change: result.change, provision: result.provision, refresh: result.refresh });
+            : json({
+                change: result.change,
+                provision: result.provision,
+                refresh: result.refresh,
+                notes: result.notes,
+              });
         }),
       ),
   },
@@ -238,7 +243,7 @@ export const changeRoutes = guard({
           // reasons say what would be thrown away, so the question can name it.
           return result._tag === "NeedsForce"
             ? json({ needsForce: result.needsForce, reasons: result.reasons }, 409)
-            : json({ change: result.change, loose: result.loose });
+            : json({ change: result.change, notes: result.notes, loose: result.loose });
         }),
       ),
   },

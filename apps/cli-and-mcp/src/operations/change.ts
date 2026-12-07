@@ -145,7 +145,7 @@ export const changeCancel = operation({
       .catch((error: unknown) => {
         throw forceRefusal(error, context.surface) ?? error;
       });
-    return done(cancelled, `cancelled ${id}`);
+    return done(cancelled, [`cancelled ${id}`, ...(cancelled.notes ?? [])].join("\n"));
   },
 });
 
@@ -211,11 +211,12 @@ const setRepositories = async (
   const failures = result.provision.filter((entry) => !entry.ok);
   return done(
     result,
-    failures.length === 0
-      ? `repositories updated for ${id}`
-      : failures
-          .map((entry) => `${entry.integration}: ${entry.error ?? entry.detail ?? "failed"}`)
-          .join("\n"),
+    [
+      ...(failures.length === 0
+        ? [`repositories updated for ${id}`]
+        : failures.map((entry) => `${entry.integration}: ${entry.error ?? entry.detail ?? "failed"}`)),
+      ...(result.notes ?? []),
+    ].join("\n"),
   );
 };
 

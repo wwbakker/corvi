@@ -287,10 +287,23 @@ export const newWindowRunningAsync = (
     ),
   );
 
+/** The environment a subagent's window runs in: the pane's environment (`paneEnv`) with the
+ * subagent's id and its harness profile's variables over it. Its PATH is where the program is
+ * looked up: the pty sets this environment before `execvp`. */
+export const subagentWindowEnv = (
+  owner: TerminalOwner,
+  args: { readonly changeDir: string; readonly subagentId: string; readonly env?: Record<string, string> },
+): Record<string, string> => paneEnv(owner, args.changeDir, subagentOwnEnv(args));
+
+const subagentOwnEnv = (args: {
+  readonly subagentId: string;
+  readonly env?: Record<string, string>;
+}): Record<string, string> => ({ CORVI_SUBAGENT_ID: args.subagentId, ...args.env });
+
 /** Open a subagent's host window: the working directory is the subagent's own (which, with the
  * harness's `--session-id`, is what resumes the same harness session on a reopen), the change env
- * carries `CORVI_SUBAGENT_ID` so the relay can identify itself, and the metadata carries
- * `subagentId` so the host list discovers it. */
+ * carries `CORVI_SUBAGENT_ID` so the relay can identify itself (`subagentWindowEnv` is the whole
+ * environment that makes), and the metadata carries `subagentId` so the host list discovers it. */
 export const newSubagentWindowAsync = (
   owner: TerminalOwner,
   args: {
@@ -318,7 +331,7 @@ export const newSubagentWindowAsync = (
       {
         cwd: args.cwd,
         envDir: args.changeDir,
-        env: { CORVI_SUBAGENT_ID: args.subagentId, ...args.env },
+        env: subagentOwnEnv(args),
         harness: args.harness,
         metadata: { subagentId: args.subagentId },
       },
