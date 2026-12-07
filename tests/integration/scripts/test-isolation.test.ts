@@ -2,6 +2,9 @@ import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { PANE_ROLE_VARIABLES } from "@corvi/contracts/pane-role";
+import { ISOLATED_NAMES, PANE_VARIABLES, isolatedEnv } from "@corvi/test-support/isolation";
+import { serverEnv } from "@corvi/test-support/server";
 import { testRun, testTempBase, testTempDir } from "@corvi/test-support/temp";
 
 /**
@@ -15,23 +18,13 @@ import { testRun, testTempBase, testTempDir } from "@corvi/test-support/temp";
  * probe saw.
  */
 
-/** Every name the preload isolates; the wrapper (`scripts/test-run.ts`) sets each one. */
-const NAMES = [
-  "CORVI_CONFIG",
-  "CORVI_ROOT",
-  "CORVI_ARCHIVE_ROOT",
-  "XDG_STATE_HOME",
-  "CORVI_WORKSPACES_DATA",
-  "PI_CODING_AGENT_DIR",
-  "OPENCODE_DB",
-  "CLAUDE_CONFIG_DIR",
-  "OPENCODE_PLUGIN_DIR",
-  "ANTIGRAVITY_PLUGIN_DIR",
-] as const;
+/** Every name the preload isolates; the wrapper (`scripts/test-run.ts`) sets each one, from the
+ * same map. */
+const NAMES = ISOLATED_NAMES;
 
 const REPO = join(import.meta.dir, "..", "..", "..");
 
-type Seen = { env: Record<string, string | undefined>; sessionDir: string | null };
+type Seen = { env: Record<string, string | undefined>; sessionDir: string | null; pane: string[] };
 
 /** Runs a bare `bun test` probe with `exported` names set to paths under a stand-in home (and
  * pi's session directory override too) and every other isolated name unset, and hands `check`
@@ -56,6 +49,7 @@ const probe = async (
         `  console.log("PROBE " + JSON.stringify({`,
         `    env: Object.fromEntries(names.map((name) => [name, process.env[name]])),`,
         `    sessionDir: process.env.PI_CODING_AGENT_SESSION_DIR ?? null,`,
+        `    pane: ${JSON.stringify(PANE_VARIABLES)}.filter((name) => process.env[name] !== undefined),`,
         `  }));`,
         `});`,
         "",
@@ -64,7 +58,8 @@ const probe = async (
     const env: Record<string, string | undefined> = { ...process.env, CORVI_TEST_RUN: testRun() };
     for (const name of NAMES) delete env[name];
     for (const name of exported) env[name] = join(home, name);
-    env.PI_CODING_AGENT_SESSION_DIR = join(home, "pi-sessions");
+    // As a Corvi pane would export them: its identity, role, question channel and log.
+    for (const name of PANE_VARIABLES) env[name] = join(home, name);
 
     // From the repository root, so its `bunfig.toml` preloads apply.
     const result = Bun.spawnSync(["bun", "test", file], { cwd: REPO, env, stdout: "pipe", stderr: "pipe" });
@@ -79,8 +74,10 @@ const probe = async (
     expect(result.exitCode, output).toBe(0);
     expect(seen, output).toBeDefined();
     check(seen!, home);
-    // pi's session override names a real store either way, and nothing was written at home.
+    // pi's session override names a real store either way, no pane variable reaches a test, and
+    // nothing was written at home.
     expect(seen!.sessionDir).toBeNull();
+    expect(seen!.pane).toEqual([]);
     expect(existsSync(home)).toBe(false);
   } finally {
     for (const root of roots) await rm(root, { recursive: true, force: true });
@@ -119,3 +116,26 @@ test("the wrapper's locations win: with every name set, the preload keeps them",
     for (const name of NAMES) expect(seen.env[name]).toBe(join(home, name));
   });
 }, 60_000);
+
+test("one map names every isolated location, and a spawned server gets it without the pane", async () => {
+  // Every location lies under the root it was asked for.
+  for (const [name, path] of Object.entries(isolatedEnv("/run/root"))) {
+    expect({ name, under: path.startsWith("/run/root/") }).toEqual({ name, under: true });
+  }
+  // The pane's role variables are the contract's: a new role is dropped from a run too.
+  expect(PANE_VARIABLES).toEqual(expect.arrayContaining([...PANE_ROLE_VARIABLES]));
+
+  const saved = new Map(PANE_VARIABLES.map((name) => [name, process.env[name]]));
+  try {
+    for (const name of PANE_VARIABLES) process.env[name] = "from-the-pane";
+    const env = serverEnv("/run/root", { CORVI_CHANGE_ID: "asked-for" });
+    expect(PANE_VARIABLES.filter((name) => env[name] !== undefined)).toEqual(["CORVI_CHANGE_ID"]);
+    expect(env.CORVI_CHANGE_ID).toBe("asked-for");
+    for (const name of ISOLATED_NAMES) expect(env[name]).toBe(isolatedEnv("/run/root")[name]);
+  } finally {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});

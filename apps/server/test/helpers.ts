@@ -9,6 +9,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { testRun, testTempBase, testTempDir } from "@corvi/test-support/temp";
+import { isolatedEnv } from "@corvi/test-support/isolation";
 import { serverEnv } from "@corvi/test-support/server";
 import { Effect, Exit, Layer, Result, Schema, Scope } from "effect";
 import { TestClock, TestConsole } from "effect/testing";
@@ -173,17 +174,7 @@ export const writeTestWorkspaces = (workspaces: unknown[]): void => writeTestCon
  * importers run, and bun's `--isolate` then hands out its exports before they exist — every
  * helper reads as "Cannot access … before initialization" in every test file. */
 const ownRoot = mkdtempSync(tempDirName("root"));
-process.env.CORVI_ROOT = join(ownRoot, "changes");
-process.env.CORVI_ARCHIVE_ROOT = join(ownRoot, "changes-archive");
-process.env.CORVI_CONFIG = join(ownRoot, "config.json");
-process.env.CORVI_CACHE = join(ownRoot, "cache.json");
-process.env.XDG_STATE_HOME = join(ownRoot, "state");
-process.env.CORVI_WORKSPACES_DATA = join(ownRoot, "workspaces-data");
-process.env.PI_CODING_AGENT_DIR = join(ownRoot, "pi-agent");
-process.env.OPENCODE_DB = join(ownRoot, "opencode", "opencode.db");
-process.env.CLAUDE_CONFIG_DIR = join(ownRoot, "claude");
-process.env.OPENCODE_PLUGIN_DIR = join(ownRoot, "opencode-plugins");
-process.env.ANTIGRAVITY_PLUGIN_DIR = join(ownRoot, "agy-plugins");
+Object.assign(process.env, isolatedEnv(ownRoot), { CORVI_CACHE: join(ownRoot, "cache.json") });
 
 /** What a test may state on the config snapshot for a body: any resolved field. */
 export type RuntimeConfigPatch = Partial<Config>;

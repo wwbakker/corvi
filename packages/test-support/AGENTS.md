@@ -3,7 +3,7 @@
 ## Owns
 
 The fixtures any workspace's tests share: the test temp base (short on macOS, `tmpdir()`
-elsewhere), the run token and its pid-file, token-named temp dirs, condition waits and deadlines,
+elsewhere), the isolated locations and the pane variables a run drops, the run token and its pid-file, token-named temp dirs, condition waits and deadlines,
 test timeouts scaled like those deadlines, and the browser a page test drives. Test-only: no
 product code imports it. Nothing here has import-time side effects, so the screenshot scripts can
 import it without looking like a test run.
@@ -17,6 +17,10 @@ A workspace's own fixtures (the server's are `apps/server/test/helpers.ts`), and
 
 - `@corvi/test-support/temp`: `testTempBase`, `testTempBaseFor`, `testRun`, `testTempDir`,
   `isRunToken`, `RUN_TOKEN_PATTERN`, `runPidPath`, `claimRunPidFile`, `pidAlive`
+- `@corvi/test-support/isolation`: `isolatedEnv` (every isolated location under a root, by its
+  variable), `ISOLATED_NAMES`, `PANE_VARIABLES` (what a Corvi pane exports and a run drops),
+  `withoutPaneVariables`
+- `@corvi/test-support/server`: `serverEnv` (a spawned server's isolated environment)
 - `@corvi/test-support/wait`: `budget`, `until` (throws when a wait runs out), `waitFor` (the same,
   naming what never happened), `poll` (returns the last value read for the caller to assert, and
   reports a wait that runs out on stderr)

@@ -60,7 +60,7 @@
  */
 import { existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { PANE_ROLE_VARIABLES } from "@corvi/contracts/pane-role";
+import { PANE_VARIABLES, isolatedEnv } from "@corvi/test-support/isolation";
 import { claimRunPidFile, testTempBase } from "@corvi/test-support/temp";
 import { budget } from "@corvi/test-support/wait";
 import { affectedBy, discoverWorkspaces, workspaceOf, type Affected, type Workspace } from "./graph.ts";
@@ -78,20 +78,6 @@ export interface Groups {
 }
 
 const MODES: readonly Mode[] = ["all", "unit", "e2e", "e2e-terminal", "e2e-rest"];
-
-/** A Corvi pane exports its own identity and log path; the suite must be hermetic whether it is
- * launched from a pane or a plain shell. Each test sets the roots and identities it needs. */
-const SCRUBBED = [
-  "CORVI_LOG",
-  "CORVI_SESSION_ID",
-  "CORVI_SESSION_INCARNATION",
-  // The pane's role, whichever it is (a change's or an orchestrator's).
-  ...PANE_ROLE_VARIABLES,
-  "CORVI_CHANGE_DIR",
-  "CORVI_SUBAGENT_ID",
-  // pi's session directory override names a real store; the run's own agent directory is below.
-  "PI_CODING_AGENT_SESSION_DIR",
-] as const;
 
 /** The browser end-to-end files import a Playwright browser at runtime, or a launch helper from
  * `tests/integration/helpers.ts` or `@corvi/test-support/browser` (a package's own page tests). The Playwright
@@ -857,7 +843,9 @@ const main = async (): Promise<number> => {
     return 2;
   }
 
-  for (const name of SCRUBBED) delete process.env[name];
+  // A Corvi pane exports its own identity, role, question channel and log path; the suite must be
+  // hermetic whether it is launched from a pane or a plain shell. Each test sets what it needs.
+  for (const name of PANE_VARIABLES) delete process.env[name];
 
   const token = process.env.CORVI_TEST_RUN || `${Math.floor(Date.now() / 1000)}.${process.pid}`;
   process.env.CORVI_TEST_RUN = token;
@@ -869,16 +857,7 @@ const main = async (): Promise<number> => {
   // `--run=<token>` is exact and never consults it.
   claimRunPidFile(tmp, token, process.pid);
   const root = mkdtempSync(join(tmp, `corvi-${token}-root-`));
-  process.env.CORVI_ROOT = root;
-  process.env.CORVI_ARCHIVE_ROOT = `${root}-archive`;
-  process.env.CORVI_CONFIG = join(root, "config.json");
-  process.env.XDG_STATE_HOME = join(root, "state");
-  process.env.CORVI_WORKSPACES_DATA = join(root, "workspaces-data");
-  process.env.PI_CODING_AGENT_DIR = join(root, "pi-agent");
-  process.env.OPENCODE_DB = join(root, "opencode", "opencode.db");
-  process.env.CLAUDE_CONFIG_DIR = join(root, "claude");
-  process.env.OPENCODE_PLUGIN_DIR = join(root, "opencode-plugins");
-  process.env.ANTIGRAVITY_PLUGIN_DIR = join(root, "agy-plugins");
+  Object.assign(process.env, isolatedEnv(root));
 
   installCleanup(token);
 
