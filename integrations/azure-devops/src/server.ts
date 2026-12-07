@@ -89,6 +89,7 @@ const RunsSchema = Schema.Array(
 type Capabilities = Shell | Workspace | Cache | Settings;
 
 const NO_PROJECT = "no Azure DevOps project configured — run `az devops configure`";
+const NO_ORGANIZATION = "no Azure DevOps organisation configured — run `az devops configure`";
 
 /**
  * Refuse an answer for another Azure DevOps, or another deploy pipeline, than the page listed this
@@ -324,6 +325,12 @@ export const serviceList = (refresh: boolean): Effect.Effect<ServicesResponse, n
     if (!az.project) {
       return { services: [], environments, error: az.unresolved ?? NO_PROJECT };
     }
+    // Every row read and every deploy names the organisation the page was read from, so a page
+    // that cannot name one says so once, here, rather than as an error on every row.
+    if (!az.organization) {
+      return { services: [], environments, error: az.unresolved ?? NO_ORGANIZATION };
+    }
+    const { organization, project } = az;
 
     const listed = yield* Effect.result(refresh ? rereadPipelines(az) : allPipelines(az));
     if (Result.isFailure(listed)) return { services: [], environments, error: listed.failure.message };
@@ -333,7 +340,6 @@ export const serviceList = (refresh: boolean): Effect.Effect<ServicesResponse, n
     }
 
     const byName = new Map(pipelines.map((p) => [p.name, p]));
-    const target = az.organization ? { target: { organization: az.organization, project: az.project } } : {};
     const services = deployPipelinesIn(pipelines, settings).map((pipeline): Service => {
       const name = serviceName(pipeline.name, settings);
       const build = byName.get(buildPipelineName(name, settings));
@@ -343,7 +349,7 @@ export const serviceList = (refresh: boolean): Effect.Effect<ServicesResponse, n
         ...(build === undefined ? {} : { build: { id: build.id, name: build.name } }),
       };
     });
-    return { services, environments, ...target };
+    return { services, environments, target: { organization, project } };
   });
 
 /** What each environment of one service holds. `latestFor` stays the only judge of that.

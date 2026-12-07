@@ -560,6 +560,20 @@ test("a pipeline list az answered with something unreadable is an error, not an 
   expect((await runWithShell(shell, serviceList(false))).services).toHaveLength(1);
 });
 
+test("a page that cannot name its organisation says so once, and lists no rows to fail one by one", async () => {
+  const shell = fakeShell((cmd): Scripted | undefined => {
+    const line = cmd.join(" ");
+    if (line === "az devops configure -l") return "project = proj\n";
+    if (line.startsWith("az pipelines list")) return ONE_PIPELINE;
+    return undefined;
+  });
+  await expect(runWithShell(shell, serviceList(false))).resolves.toEqual({
+    services: [],
+    environments: ["accept", "production"],
+    error: "no Azure DevOps organisation configured — run `az devops configure`",
+  });
+});
+
 test("a project az lists no pipelines for says so, by name", async () => {
   const shell = listShell({ answer: "[]" });
   expect((await runWithShell(shell, serviceList(false))).error).toBe("no pipelines in proj");
