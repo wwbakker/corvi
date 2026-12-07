@@ -388,6 +388,12 @@ export type LiveSubagent = {
   readonly agentStatus?: "working" | "waiting";
   /** When the reporter last reported `agentStatus`. */
   readonly agentStatusAt?: string;
+  /** What the reporter said with `agentStatus`: the first sentence of the last answer, or what
+   * the agent waits on. */
+  readonly agentMessage?: string;
+  /** The pane waits on a prompt of its own (a permission prompt): whatever is typed into it
+   * answers that prompt. Only set with `waiting`, and only by a reporter that knows. */
+  readonly agentBlocked?: boolean;
 };
 
 /** The live subagent host sessions of a change, keyed by subagent id. A host that is not running
@@ -418,7 +424,12 @@ const liveSubagentsAsync = async (owner: TerminalOwner): Promise<Map<string, Liv
       windowId,
       ...(index === undefined ? {} : { index }),
       ...(state === "working" || state === "waiting"
-        ? { agentStatus: state, agentStatusAt: status?.at }
+        ? {
+            agentStatus: state,
+            agentStatusAt: status?.at,
+            ...(status?.message === undefined ? {} : { agentMessage: status.message }),
+            ...(state === "waiting" && status?.blocked === true ? { agentBlocked: true } : {}),
+          }
         : {}),
     });
   }

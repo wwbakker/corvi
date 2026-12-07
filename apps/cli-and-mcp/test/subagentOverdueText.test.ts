@@ -14,7 +14,10 @@ import type { OperationContext } from "../src/operations/types.ts";
  */
 const waitingSince = "2026-12-05T14:29:22.000Z";
 
-const view = (replyOverdue?: SubagentInstanceDto["replyOverdue"]): SubagentInstanceDto => ({
+const view = (
+  replyOverdue?: SubagentInstanceDto["replyOverdue"],
+  pane?: SubagentInstanceDto["pane"],
+): SubagentInstanceDto => ({
   id: "rev-1",
   changeId: "c-1",
   profile: "global:reviewer",
@@ -27,6 +30,7 @@ const view = (replyOverdue?: SubagentInstanceDto["replyOverdue"]): SubagentInsta
   interrupted: false,
   awaitingReply: false,
   ...(replyOverdue === undefined ? {} : { replyOverdue }),
+  ...(pane === undefined ? {} : { pane }),
   log: [],
   messages: [],
 });
@@ -126,4 +130,66 @@ test("an await that times out on a silent turn says the agent reports nothing, a
     id: "rev-1",
   });
   expect(shown.human).toContain(`(${cause}). Read its pane`);
+});
+
+test("a turn blocked on a prompt in its pane is named as that, not as a lost reply", async () => {
+  const blockedText =
+    `rev-1: turn 2 is blocked on a prompt in its pane since ${waitingSince} — ` +
+    "it goes on once the prompt is answered there. Ask the user to answer it; do not spawn another.";
+  const outcome = await subagentAwait.run(
+    contextAnswering({
+      await: {
+        status: "timeout",
+        outcomes: [],
+        overdue: [{ id: "rev-1", turn: 2, waitingSince, blocked: true }],
+      },
+    }),
+    { ids: ["rev-1"] },
+  );
+  expect(outcome.human).toMatch(afterHeadline(blockedText));
+  const shown = await subagentShow.run(
+    contextAnswering({ read: view({ turn: 2, waitingSince, blocked: true }) }),
+    { id: "rev-1" },
+  );
+  expect(shown.human.split("\n").at(-1)).toBe(blockedText);
+});
+
+test("show and a timed-out await say what a subagent's pane last reported", async () => {
+  const at = new Date(Date.now() - 3 * 60_000).toISOString();
+  const shown = await subagentShow.run(
+    contextAnswering({ read: view(undefined, { status: "working", at, message: "Running the tests." }) }),
+    { id: "rev-1" },
+  );
+  expect(shown.human.split("\n")).toEqual([
+    "rev-1\tattached\tworking",
+    "harness profile: claude (the settings default decides)",
+    "its pane reported working 3m ago: Running the tests.",
+  ]);
+  // A pane that has reported nothing adds no line.
+  expect((await subagentShow.run(contextAnswering({ read: view() }), { id: "rev-1" })).human).not.toContain(
+    "its pane",
+  );
+  const awaited = await subagentAwait.run(
+    contextAnswering({
+      await: {
+        status: "timeout",
+        outcomes: [],
+        subagents: [
+          {
+            id: "rev-1",
+            presence: "attached",
+            activity: "working",
+            interrupted: false,
+            awaitingReply: false,
+            turn: 2,
+            pane: { status: "waiting", at, blocked: true },
+          },
+        ],
+      },
+    }),
+    { ids: ["rev-1"], waitSeconds: 0 },
+  );
+  expect(awaited.human.split("\n")[1]).toBe(
+    "rev-1: working on turn 2; its pane reported waiting on a prompt of its own 3m ago",
+  );
 });

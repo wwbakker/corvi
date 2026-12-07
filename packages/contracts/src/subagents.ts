@@ -204,14 +204,41 @@ export const SubagentMessageSchema = Schema.Struct({
 });
 export type SubagentMessageDto = typeof SubagentMessageSchema.Type;
 
-/** A turn whose reply looks overdue: still in flight while its pane has said it is waiting for a
- * while (`waitingSince`) — the reply most likely did not reach Corvi, or the turn is blocked on a
- * question; the pane shows which — or while its pane has reported nothing at all since the turn
+/** What a subagent's live pane last reported about itself: working or waiting, when, the message
+ * it gave (the first sentence of its last answer, or what it waits on), and whether it waits on a
+ * prompt of its own. Absent when the pane has reported nothing, or its last `working` is stale. */
+export const SubagentPaneStatusSchema = Schema.Struct({
+  status: Schema.Literals(["working", "waiting"]),
+  at: Schema.optional(Schema.String),
+  message: Schema.optional(Schema.String),
+  blocked: Schema.optional(Schema.Boolean),
+});
+export type SubagentPaneStatusDto = typeof SubagentPaneStatusSchema.Type;
+
+/** A turn whose pane has been waiting with the turn still in flight. `blocked` says the pane
+ * waits on a prompt of its own (a permission prompt), so the turn goes on once that is answered. */
+const WaitingOverdue = {
+  turn: MessageNumber,
+  waitingSince: Schema.String,
+  blocked: Schema.optional(Schema.Boolean),
+};
+
+/** A turn whose pane has reported nothing since it was sent. */
+const SilentOverdue = {
+  turn: MessageNumber,
+  silentSince: Schema.String,
+  cause: Schema.optional(Schema.String),
+};
+
+/** A turn whose reply looks overdue: still in flight while its pane has said it is waiting
+ * (`waitingSince`) — blocked on a prompt in the pane when `blocked` says so; otherwise, after a
+ * while, the reply most likely did not reach Corvi, or the agent asks a question, and the pane
+ * shows which — or while its pane has reported nothing at all since the turn
  * was sent (`silentSince`): the agent most likely runs without Corvi's extension, and `cause`
  * names what the server found wrong with it, when it found something. */
 export const SubagentReplyOverdueSchema = Schema.Union([
-  Schema.Struct({ turn: MessageNumber, waitingSince: Schema.String }),
-  Schema.Struct({ turn: MessageNumber, silentSince: Schema.String, cause: Schema.optional(Schema.String) }),
+  Schema.Struct(WaitingOverdue),
+  Schema.Struct(SilentOverdue),
 ]);
 export type SubagentReplyOverdueDto = typeof SubagentReplyOverdueSchema.Type;
 
@@ -246,6 +273,8 @@ export const SubagentInstanceSchema = Schema.Struct({
   /** Set when the turn in flight looks finished without a recorded reply, or when its pane has
    * reported nothing at all since the turn started (a silent turn). */
   replyOverdue: Schema.optional(SubagentReplyOverdueSchema),
+  /** What the live pane last reported about itself. */
+  pane: Schema.optional(SubagentPaneStatusSchema),
   /** The window index of the live window, for the page to focus it. Positional and only a
    * fallback: prefer `windowId`/`paneId`, which survive a reorder. */
   windowIndex: Schema.optional(Schema.Number),
@@ -330,6 +359,8 @@ export const SubagentAwaitStatusSchema = Schema.Struct({
   /** Its latest inbound turn, and when that message was written; absent before the first. */
   turn: Schema.optional(MessageNumber),
   turnAt: Schema.optional(Schema.String),
+  /** What its live pane last reported about itself. */
+  pane: Schema.optional(SubagentPaneStatusSchema),
 });
 export type SubagentAwaitStatusDto = typeof SubagentAwaitStatusSchema.Type;
 
@@ -348,13 +379,8 @@ export const SubagentAwaitResponseSchema = Schema.Struct({
   overdue: Schema.optional(
     Schema.Array(
       Schema.Union([
-        Schema.Struct({ id: Schema.String, turn: MessageNumber, waitingSince: Schema.String }),
-        Schema.Struct({
-          id: Schema.String,
-          turn: MessageNumber,
-          silentSince: Schema.String,
-          cause: Schema.optional(Schema.String),
-        }),
+        Schema.Struct({ id: Schema.String, ...WaitingOverdue }),
+        Schema.Struct({ id: Schema.String, ...SilentOverdue }),
       ]),
     ),
   ),

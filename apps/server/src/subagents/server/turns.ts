@@ -31,6 +31,7 @@ import { notify, subscribe } from "./waiters.ts";
 import {
   now,
   viewInputOf,
+  paneStatusOf,
   notFound,
   replyOverdueFor,
   currentExtensionProblems,
@@ -281,6 +282,7 @@ const statusOf = (record: SubagentWithMessages, live: Live | undefined): Subagen
   const view = viewOf(record, viewInputOf(live), record.messages);
   const turn = latestInboundNumber(record.messages);
   const turnAt = record.messages.find((message) => message.number === turn)?.at;
+  const pane = paneStatusOf(live);
   return {
     id: record.id,
     presence: view.presence,
@@ -289,6 +291,7 @@ const statusOf = (record: SubagentWithMessages, live: Live | undefined): Subagen
     awaitingReply: view.awaitingReply,
     ...(turn > 0 ? { turn } : {}),
     ...(turnAt === undefined ? {} : { turnAt }),
+    ...(pane === undefined ? {} : { pane }),
   };
 };
 

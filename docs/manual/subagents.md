@@ -19,7 +19,9 @@ goes on the command line (`claude -- <message>`, `agy -i <message>`). Later ones
 its window: the input line is cleared first (anything half-typed there is lost), and the message
 goes in as one paste, so its lines, `/` and `@` stay text. A message is typed only while the subagent is not working; one sent during a turn waits for
 that turn to settle, and one sent to a window that has only just opened waits until it is two
-seconds old. Only one message is ever in flight, and a sent message does not end the turn in
+seconds old. Nothing is typed into a pane that waits on a prompt of its own (Claude Code's
+permission prompt): the message's return would answer the prompt, so the message waits until the
+pane is back at its own input. Only one message is ever in flight, and a sent message does not end the turn in
 flight (as it does for pi and opencode, which take it in as the turn goes on): the hook cannot
 name the message its reply answers, so the server attributes the reply to the message in flight,
 and `await --turn` and `result --turn` work as for any subagent. A message held back because
@@ -148,6 +150,15 @@ since <time> with no recorded reply`. Most often the agent finished and its repl
 Corvi yet; it can also be asking a question. Read its pane before you spawn another. The agents'
 own plugins keep a reply Corvi did not take and send it again once Corvi answers, so a briefly
 unreachable app does not lose it.
+
+A turn whose pane says it waits on a prompt of its own (Claude Code's permission prompt) is named
+at once, and as what it is: `<id>: turn <n> is blocked on a prompt in its pane since <time>`.
+Nothing is lost; the turn goes on once the prompt is answered in the pane.
+
+`show` and the per-subagent lines of a `timeout` also say what the subagent's pane last reported
+about itself, when it has reported anything: `its pane reported working 3m ago: <its message>`. A
+working agent reports every few seconds, so a recent report means it is alive and busy; a
+subagent that is `working` with no such line has stopped reporting.
 
 A turn whose pane has reported nothing at all for two minutes since the turn was sent is
 *silent*: `<id>: turn <n> was sent at <time> and its agent has reported nothing since`. The agent

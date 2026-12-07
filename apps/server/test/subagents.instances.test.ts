@@ -1496,6 +1496,35 @@ const heldBackThenDelivered = async (): Promise<void> => {
   await closeAndWait(own, id);
 };
 
+test("a message is not typed into a pane that waits on a prompt of its own, and goes in once it waits at its own prompt", async () => {
+  const watching = await Effect.runPromise(Scope.make());
+  await Effect.runPromise(Scope.provide(watching)(watchWaitingSubagents));
+  try {
+    const { own, id, typedText } = await typedSubagent();
+    await run(recordTurn(own, id, { text: "One.", key: "agy-c-1-2" }));
+    // A permission prompt: whatever is typed now, and its return, would answer it.
+    const { window, incarnation } = await sessionOf(own, id);
+    await applyStatus({ sessionId: window, incarnation, status: "waiting", name: "claude", blocked: true });
+    const sent = await run(sendToSubagent(own, id, "Two.", "orchestrator", undefined, fakeLauncher));
+    await Bun.sleep(400);
+    expect(await typedText()).toBe("");
+    expect((await run(readInstance(changeDir(own), id)))!.inFlight).toBeUndefined();
+    const [view] = (await run(listSubagents(own))).filter((one) => one.id === id);
+    expect(view?.pane).toMatchObject({ status: "waiting", blocked: true });
+    // The prompt is answered and the pane is back at its own: the message goes in.
+    await applyStatus({ sessionId: window, incarnation, status: "waiting", name: "claude" });
+    const two = typedTurn("Two.");
+    await waitFor(
+      "the held-back message typed",
+      async () => (await typedText()) === `${two.paste}${two.submit}`,
+    );
+    expect((await run(readInstance(changeDir(own), id)))!.inFlight).toBe(sent.number);
+    await closeAndWait(own, id);
+  } finally {
+    await Effect.runPromise(Scope.close(watching, Exit.void));
+  }
+}, 40_000);
+
 test("a turn whose window is gone is taken over by the next message (Continue), typed once the new window is up", async () => {
   const { own, id } = await typedSubagent();
   const launched = (await run(readInstance(changeDir(own), id)))!;

@@ -47,7 +47,11 @@ import {
   SubagentStoreError,
   withCreateLock,
 } from "@corvi/agents/node";
-import type { SubagentCreateRequestDto, SubagentInstanceDto } from "@corvi/contracts/subagents";
+import type {
+  SubagentCreateRequestDto,
+  SubagentInstanceDto,
+  SubagentPaneStatusDto,
+} from "@corvi/contracts/subagents";
 import { BadRequestError, ConflictError, NotFoundError } from "@corvi/contracts/errors";
 import type { CommandFailure } from "@corvi/terminals/model";
 import { announce } from "../../capabilities/bus.ts";
@@ -110,6 +114,18 @@ export const viewInputOf = (
   agentStatus: live?.agentStatus,
 });
 
+/** What a live pane last reported about itself, for the views: absent when it has reported
+ * nothing (or there is no live pane). */
+export const paneStatusOf = (live: Live | undefined): SubagentPaneStatusDto | undefined =>
+  live?.agentStatus === undefined
+    ? undefined
+    : {
+        status: live.agentStatus,
+        ...(live.agentStatusAt === undefined ? {} : { at: live.agentStatusAt }),
+        ...(live.agentMessage === undefined ? {} : { message: live.agentMessage }),
+        ...(live.agentBlocked === true ? { blocked: true } : {}),
+      };
+
 /** Whether the record's turn in flight looks finished without a recorded reply (`replyOverdueOf`),
  * now. A silent turn names its harness's extension problem, when `problems` (`extensionProblems`)
  * has one, as its cause. `CORVI_REPLY_OVERDUE_MS` and `CORVI_REPLY_SILENT_MS` shorten the graces
@@ -124,6 +140,7 @@ export const replyOverdueFor = (
     {
       ...viewInputOf(live),
       ...(live?.agentStatusAt === undefined ? {} : { agentStatusAt: live.agentStatusAt }),
+      ...(live?.agentBlocked === true ? { agentBlocked: true } : {}),
     },
     Date.now(),
     envNumber("CORVI_REPLY_OVERDUE_MS", REPLY_OVERDUE_MS, 0),
@@ -157,6 +174,7 @@ export const toDto = (
 ): SubagentInstanceDto => {
   const view = viewOf(record, viewInputOf(live), record.messages);
   const replyOverdue = replyOverdueFor(record, live, problems);
+  const pane = paneStatusOf(live);
   return {
     id: record.id,
     changeId: record.changeId,
@@ -176,6 +194,7 @@ export const toDto = (
     createdAt: record.createdAt,
     ...view,
     ...(replyOverdue === undefined ? {} : { replyOverdue }),
+    ...(pane === undefined ? {} : { pane }),
     // Stable identities for the pane to render and the window to focus; `windowIndex` is a
     // positional fallback only, and is omitted when the rebuild did not contain the window.
     ...(live === undefined

@@ -10,6 +10,7 @@ import {
   type SubagentAwaitResponseDto,
   type SubagentAwaitStatusDto,
   type SubagentInstanceDto,
+  type SubagentPaneStatusDto,
   type SubagentReplyOverdueDto,
 } from "@corvi/contracts/subagents";
 
@@ -71,8 +72,18 @@ const sentAt = (turnAt: string | undefined): string => {
   return ` (sent ${turnAt}${age === "" ? "" : `, ${age}`})`;
 };
 
+/** What a subagent's pane last said about itself: `its pane reported working 40s ago: Running the
+ * tests.` — how a slow agent is told from one that stopped reporting. A pane blocked on a prompt
+ * says so. */
+const paneLine = (pane: SubagentPaneStatusDto): string => {
+  const state = pane.blocked === true ? "waiting on a prompt of its own" : pane.status;
+  const age = pane.at === undefined ? "" : ago(pane.at);
+  const message = pane.message === undefined || pane.message === "" ? "" : `: ${pane.message}`;
+  return `its pane reported ${state}${age === "" ? "" : ` ${age}`}${message}`;
+};
+
 /** One awaited subagent as it stands, for a timeout's answer: `reviewer: working on turn 3 (sent
- * 2026-12-05T21:03:12Z, 12m ago)`. */
+ * 2026-12-05T21:03:12Z, 12m ago)`, with what its pane last reported when it reported something. */
 const statusLine = (status: SubagentAwaitStatusDto): string => {
   const turn = status.turn === undefined ? "" : ` on turn ${status.turn}${sentAt(status.turnAt)}`;
   const state = status.interrupted
@@ -82,7 +93,9 @@ const statusLine = (status: SubagentAwaitStatusDto): string => {
       : status.awaitingReply
         ? `idle, its reply${turn === "" ? "" : ` to turn ${status.turn}`} is parked`
         : `idle${turn}`;
-  return `${status.id}: ${state}${status.presence === "detached" && !status.interrupted ? ", window closed" : ""}`;
+  const closed = status.presence === "detached" && !status.interrupted ? ", window closed" : "";
+  const pane = status.pane === undefined ? "" : `; ${paneLine(status.pane)}`;
+  return `${status.id}: ${state}${closed}${pane}`;
 };
 
 /** The call that waits for the same thing again, as the caller's surface spells it: the
@@ -152,8 +165,11 @@ const overdueLine = (id: string, overdue: SubagentReplyOverdueDto): string =>
       "since — Corvi's extension is likely not loaded in it, so its reply will never arrive" +
       (overdue.cause === undefined ? "" : ` (${overdue.cause})`) +
       ". Read its pane, then close it and create a new subagent once the extension is fixed."
-    : `${id}: turn ${overdue.turn} has been waiting since ${overdue.waitingSince} with no recorded reply — ` +
-      "its reply may not have reached Corvi, or it is asking a question. Read its pane before you spawn another.";
+    : overdue.blocked === true
+      ? `${id}: turn ${overdue.turn} is blocked on a prompt in its pane since ${overdue.waitingSince} — ` +
+        "it goes on once the prompt is answered there. Ask the user to answer it; do not spawn another."
+      : `${id}: turn ${overdue.turn} has been waiting since ${overdue.waitingSince} with no recorded reply — ` +
+        "its reply may not have reached Corvi, or it is asking a question. Read its pane before you spawn another.";
 
 export const subagentList = operation({
   name: "subagent.list",
@@ -195,6 +211,7 @@ export const subagentShow = operation({
           : `harness profile: ${value.harnessProfileKey}${
               value.harnessProfileFrom === undefined ? "" : ` (${value.harnessProfileFrom})`
             }`,
+        ...(value.pane === undefined ? [] : [paneLine(value.pane)]),
         ...(value.replyOverdue === undefined ? [] : [overdueLine(value.id, value.replyOverdue)]),
       ].join("\n"),
     );
