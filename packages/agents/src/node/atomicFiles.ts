@@ -49,20 +49,36 @@ export const writeFileAtomic = (
     );
   });
 
-/** A set of locks, one per key, each created the first time an effect run under its key starts.
- * The get-or-create is synchronous, so no fiber can interleave between the lookup and the insert.
- * Each call makes an independent set; the module that calls it owns it. */
+/** A set of locks, one per key. A key's lock is made when an effect run under it starts and no
+ * other is running or waiting under that key, and forgotten when the last of them ends: a set
+ * keyed by something that keeps coming (a subagent's id, a file's path) holds only the keys in
+ * use, not every key it has ever seen. The count is taken and given back synchronously, so no
+ * fiber can interleave between a lookup and its insert or its removal, and an effect that waits
+ * keeps the lock it waits for alive. Each call makes an independent set; the module that calls it
+ * owns it. */
 export const keyedLock = (): ((
   key: string,
 ) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>) => {
-  const locks = new Map<string, Semaphore.Semaphore>();
-  const lockFor = (key: string): Semaphore.Semaphore => {
-    let lock = locks.get(key);
-    if (lock === undefined) {
-      lock = Semaphore.makeUnsafe(1);
-      locks.set(key, lock);
+  type Held = { readonly lock: Semaphore.Semaphore; users: number };
+  const locks = new Map<string, Held>();
+  const enter = (key: string): Held => {
+    let held = locks.get(key);
+    if (held === undefined) {
+      held = { lock: Semaphore.makeUnsafe(1), users: 0 };
+      locks.set(key, held);
     }
-    return lock;
+    held.users += 1;
+    return held;
   };
-  return (key) => (effect) => Effect.suspend(() => lockFor(key).withPermits(1)(effect));
+  const leave = (key: string, held: Held): void => {
+    held.users -= 1;
+    // Only its own entry: a key that was forgotten and made again belongs to its new users.
+    if (held.users === 0 && locks.get(key) === held) locks.delete(key);
+  };
+  return (key) => (effect) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => enter(key)),
+      (held) => held.lock.withPermits(1)(effect),
+      (held) => Effect.sync(() => leave(key, held)),
+    );
 };

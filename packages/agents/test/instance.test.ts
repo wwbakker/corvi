@@ -418,6 +418,32 @@ test("replyOverdueOf names a turn in flight whose pane has been waiting since af
   expect(replyOverdueOf(inFlight, before, now)).toEqual({ turn: 3, silentSince: "2026-12-05T14:20:00.000Z" });
 });
 
+test("replyOverdueOf names a pane blocked on a prompt at once, as blocked", () => {
+  const now = Date.parse("2026-12-05T14:29:30Z");
+  const sent = { number: 3, role: "orchestrator" as const, body: "Review it", at: "2026-12-05T14:20:00Z" };
+  const inFlight = { inFlight: 3, messages: [sent] };
+  const blocked = {
+    attached: true,
+    agentStatus: "waiting" as const,
+    agentStatusAt: "2026-12-05T14:29:22Z",
+    agentBlocked: true,
+  };
+  // Eight seconds in: well inside the grace a plain `waiting` gets.
+  expect(replyOverdueOf(inFlight, { ...blocked, agentBlocked: false }, now)).toBeUndefined();
+  expect(replyOverdueOf(inFlight, blocked, now)).toEqual({
+    turn: 3,
+    waitingSince: "2026-12-05T14:29:22Z",
+    blocked: true,
+  });
+  // A prompt from before the turn was sent is the previous turn's: this turn is silent, not blocked.
+  expect(replyOverdueOf(inFlight, { ...blocked, agentStatusAt: "2026-12-05T14:00:00Z" }, now)).toEqual({
+    turn: 3,
+    silentSince: "2026-12-05T14:20:00.000Z",
+  });
+  // With nothing in flight there is no turn to hold up.
+  expect(replyOverdueOf({ messages: [sent] }, blocked, now)).toBeUndefined();
+});
+
 test("replyOverdueOf names a turn silent when its pane has reported nothing since it was sent", () => {
   const sent = { number: 1, role: "orchestrator" as const, body: "Review it", at: "2026-12-06T10:00:00Z" };
   const inFlight = { inFlight: 1, messages: [sent] };

@@ -390,7 +390,10 @@ was overridden stays where it is and keeps working.
 
 ## Saving settings
 
-Saving applies settings without an application restart and clears affected cached answers. Empty
+Saving applies settings without an application restart and clears affected cached answers. An
+edit of `config.json` made outside Corvi is applied the same way, within a few seconds of the
+save; a file that cannot be read as a config file (a half-finished edit) is not applied, the
+server's log says so once, and what runs stays as it was until the file is fixed. Empty
 fields mean unset and show the applicable value as a placeholder — inside a workspace, the
 global value it would inherit. Fields controlled by an environment variable are locked and name
 that variable. A workspace's own decision offers **use Global's**, which drops it and inherits

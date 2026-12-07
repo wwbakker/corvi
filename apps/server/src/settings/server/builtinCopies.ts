@@ -120,7 +120,8 @@ const retirePrompt = (prompt: string | undefined, briefPath: string): void => {
  * check a dependency's names in its installed source; the commit step learned that a pull request
  * which cannot merge runs no CI; the implement step hands the checks it ran to the review, which
  * tells its reviewer not to run them all again; the plan step looks at what landed since a report,
- * and for the production race behind a flaky test. */
+ * and for the production race behind a flaky test; the review step learned that a long await
+ * belongs in a background shell. */
 const SHIPPED_UPDATES: readonly {
   readonly kind: Kind;
   readonly id: string;
@@ -132,6 +133,7 @@ const SHIPPED_UPDATES: readonly {
     before: [
       "6aa0ce202c1c849757dd03d879c339d0c6a441044cc3ce4ddb511e17eceb9d3a",
       "5287e64b55fe038cf5b1abfbb87a7a7d76a494f525023ee84a27c2a4658f9bcb",
+      "961be848bed11400e3622e39547e63a16bc5ab1bb0bf4c595cf6b12bf743990f",
     ],
   },
   {

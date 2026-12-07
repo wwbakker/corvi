@@ -418,8 +418,11 @@ opencode's sessions as `opencode session export` writes them. The agents' stores
 so an agent resumes its own session as before, including after a reopen. pi's sessions are found
 where pi's own configuration puts them (`PI_CODING_AGENT_SESSION_DIR`, its `sessionDir` setting,
 `PI_CODING_AGENT_DIR`, else `~/.pi/agent/sessions`) and confirmed by the directory each session
-records; opencode is asked through its CLI, and only when it has a database (`OPENCODE_DB`, else
-its data directory). A failure to read them is noted in the progress and does not stop the archive.
+records; Claude Code's are found in `projects/` under its configuration (`CLAUDE_CONFIG_DIR`, else
+`~/.claude`) and, with Omarchy's agent accounts, under the configuration of the account selected
+when the change is archived as well; opencode is asked through its CLI, and only when it has a
+database (`OPENCODE_DB`, else its data directory). A Claude Code session that ran under an Omarchy
+account which is no longer the selected one is not found. A failure to read them is noted in the progress and does not stop the archive.
 
 A finished change has a **Transcripts** tab: the sessions listed — the change's terminal, each
 subagent, each checkout — and the selected one shown as a conversation, with thinking, tool calls

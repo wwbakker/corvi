@@ -388,6 +388,12 @@ export type LiveSubagent = {
   readonly agentStatus?: "working" | "waiting";
   /** When the reporter last reported `agentStatus`. */
   readonly agentStatusAt?: string;
+  /** What the reporter said with `agentStatus`: the first sentence of the last answer, or what
+   * the agent waits on. */
+  readonly agentMessage?: string;
+  /** The pane waits on a prompt of its own (a permission prompt): whatever is typed into it
+   * answers that prompt. Only set with `waiting`, and only by a reporter that knows. */
+  readonly agentBlocked?: boolean;
 };
 
 /** The live subagent host sessions of a change, keyed by subagent id. A host that is not running
@@ -418,7 +424,12 @@ const liveSubagentsAsync = async (owner: TerminalOwner): Promise<Map<string, Liv
       windowId,
       ...(index === undefined ? {} : { index }),
       ...(state === "working" || state === "waiting"
-        ? { agentStatus: state, agentStatusAt: status?.at }
+        ? {
+            agentStatus: state,
+            agentStatusAt: status?.at,
+            ...(status?.message === undefined ? {} : { agentMessage: status.message }),
+            ...(state === "waiting" && status?.blocked === true ? { agentBlocked: true } : {}),
+          }
         : {}),
     });
   }
@@ -429,6 +440,43 @@ export const liveSubagents = (
   owner: TerminalOwner,
 ): Effect.Effect<Map<string, LiveSubagent>, CommandFailure> =>
   Effect.tryPromise({ try: () => liveSubagentsAsync(owner), catch: asFailure });
+
+/** How a subagent's last host session ended, as the host retains it: when, and with which exit
+ * code or signal. The host keeps a bounded number of ended sessions, and none across its own
+ * restart, so an older end may not be known. */
+export type EndedSubagent = {
+  readonly at?: string;
+  readonly exitCode?: number;
+  readonly signal?: number;
+};
+
+const endedSubagentsAsync = async (owner: TerminalOwner): Promise<Map<string, EndedSubagent>> => {
+  const map = new Map<string, EndedSubagent>();
+  if (!hostRunning()) return map;
+  const key = ownerKey(owner);
+  for (const session of await (await hostClient()).list()) {
+    if (session.alive || sessionOwnerKey(session) !== key) continue;
+    const subagentId = session.metadata?.subagentId?.trim();
+    if (!subagentId) continue;
+    // The most recent end is the one that matters: an earlier window of the same subagent ended
+    // before the current turn began.
+    const known = map.get(subagentId);
+    if (known !== undefined && (known.at ?? "") >= (session.exitedAt ?? "")) continue;
+    map.set(subagentId, {
+      ...(session.exitedAt === undefined ? {} : { at: session.exitedAt }),
+      ...(session.exitCode === undefined ? {} : { exitCode: session.exitCode }),
+      ...(session.signal === undefined ? {} : { signal: session.signal }),
+    });
+  }
+  return map;
+};
+
+/** The ended host sessions of a change's subagents, keyed by subagent id: the latest end of each.
+ * A host that is not running knows none. */
+export const endedSubagents = (
+  owner: TerminalOwner,
+): Effect.Effect<Map<string, EndedSubagent>, CommandFailure> =>
+  Effect.tryPromise({ try: () => endedSubagentsAsync(owner), catch: asFailure });
 
 /** Bring the window named by id to the front, under the registry lock. A window id is stable
  * across a reorder, so a caller that knows it (an explicit open) does not have to rely on a

@@ -56,6 +56,12 @@ Verified against `agy` 1.5.22 unless a bullet names a later version:
 - `PreInvocation` runs before every model call, including a wake-up after background work, so it
   means working; no transcript has to be watched. `Stop` with `fullyIdle: false` still means
   working: that work wakes the session. An Esc interrupt stops (`USER_CANCELED`) and reads waiting.
+- A `Stop` input says why the loop ended: `terminationReason` (`NO_TOOL_CALL`, `MAX_INVOCATIONS`,
+  `ERROR`, `USER_CANCELED`, `TERMINAL_STEP_TYPE`) and `error`, "present if stopped due to error".
+  Taken from the hook documentation built into the `agy` 1.5.25 binary ("`Stop` Contract"), not
+  from a captured stop: both are read loosely, and an input without them reads as a normal end. A
+  run that fails at its first model call (HTTP 429, quota reached) leaves the transcript with the
+  `USER_INPUT` step and nothing after it, so the error is all there is to relay.
 - The plugin never subscribes to `PreToolUse`: an answer without a `decision` denies the tool.
 - A plugin hook command must be a bare executable or a `./` path inside the plugin, and runs with
   the plugin folder as its working directory.

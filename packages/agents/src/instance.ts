@@ -152,16 +152,17 @@ export const REPLY_SILENT_MS = 120_000;
  * extension, so nothing will ever report its reply; `cause` names what was found wrong, when a
  * caller could tell. */
 export type ReplyOverdue =
-  | { readonly turn: number; readonly waitingSince: string }
+  | { readonly turn: number; readonly waitingSince: string; readonly blocked?: true }
   | { readonly turn: number; readonly silentSince: string; readonly cause?: string };
 
 /** Whether a turn's reply looks overdue: the turn is still in flight — only its reply settles it —
  * while its live pane has said it is waiting, since after the turn was sent, for longer than
  * `graceMs`. Most often the agent finished the turn and its reply did not reach Corvi; it can also
- * be a turn blocked on a question or a permission prompt, which the status does not tell apart.
- * Either way the pane is where the answer is, and the orchestrator should look there before it
- * gives up on the subagent. A `waiting` from before the turn was sent is the previous turn's, and
- * says nothing about this one.
+ * be a turn that asks a question. Either way the pane is where the answer is, and the orchestrator
+ * should look there before it gives up on the subagent. A pane whose reporter says it waits on a
+ * prompt of its own (`blocked`, a permission prompt) is named at once, without the grace, as
+ * `blocked`: nothing is lost, and the turn goes on when the prompt is answered. A `waiting` from
+ * before the turn was sent is the previous turn's, and says nothing about this one.
  *
  * A pane that has reported no status at all since the turn was sent, for longer than `silentMs`
  * after the turn could last have started (sent, handed over, or the window opened), is silent:
@@ -176,6 +177,7 @@ export const replyOverdueOf = (
     readonly attached: boolean;
     readonly agentStatus?: "working" | "waiting";
     readonly agentStatusAt?: string;
+    readonly agentBlocked?: boolean;
   },
   now: number,
   graceMs: number = REPLY_OVERDUE_MS,
@@ -207,8 +209,10 @@ export const replyOverdueOf = (
   if (silent)
     return now - started < silentMs ? undefined : { turn, silentSince: new Date(started).toISOString() };
   if (!Number.isFinite(since)) return undefined;
-  if (live.agentStatus !== "waiting" || now - since < graceMs) return undefined;
-  return { turn, waitingSince: live.agentStatusAt as string };
+  if (live.agentStatus !== "waiting") return undefined;
+  const waitingSince = live.agentStatusAt as string;
+  if (live.agentBlocked === true) return { turn, waitingSince, blocked: true };
+  return now - since < graceMs ? undefined : { turn, waitingSince };
 };
 
 export const latestMessage = (messages: readonly SubagentMessage[]): SubagentMessage | undefined =>

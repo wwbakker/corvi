@@ -10,6 +10,7 @@ import {
   shouldPublish,
   stateAfter,
   statusArgs,
+  stopEndOf,
   stoppedIdle,
   turnArgs,
   userRequestOf,
@@ -20,7 +21,7 @@ const jsonl = (...steps: readonly unknown[]): string => steps.map((step) => JSON
 test("a model call is working, an idle stop is waiting, and a stop with work in flight is still working", () => {
   expect(stateAfter("SessionStart", {})).toEqual({ status: "working" });
   expect(stateAfter("PreInvocation", { invocationNum: 3 })).toEqual({ status: "working" });
-  expect(stateAfter("Stop", { fullyIdle: true })).toEqual({ status: "waiting" });
+  expect(stateAfter("Stop", { fullyIdle: true })).toEqual({ status: "waiting", reason: "done" });
   expect(stateAfter("Stop", { fullyIdle: false })).toEqual({
     status: "working",
     message: "Waiting for background work to finish.",
@@ -96,6 +97,72 @@ test("statuses are published under the antigravity name, and the heartbeat repea
   ).toBe(false);
   expect(heartbeatMs({})).toBe(20_000);
   expect(heartbeatMs({ CORVI_STATUS_HEARTBEAT_MS: "0" })).toBe(0);
+});
+
+test("a stop says how its run ended: on an error it needs the user, and says the error", () => {
+  const quota = "transport error (ResourceExhausted, HTTP 429): Individual quota reached. Resets in 1h5m.";
+  expect(stopEndOf({ terminationReason: "ERROR", error: quota })).toEqual({ kind: "error", detail: quota });
+  // Either field alone is enough, and a normal end or an agy without the fields says nothing.
+  expect(stopEndOf({ terminationReason: "ERROR" })).toEqual({ kind: "error" });
+  expect(stopEndOf({ terminationReason: "NO_TOOL_CALL", error: " boom " })).toEqual({
+    kind: "error",
+    detail: "boom",
+  });
+  expect(stopEndOf({ terminationReason: "USER_CANCELED", error: "" })).toEqual({ kind: "cancelled" });
+  expect(stopEndOf({ terminationReason: "NO_TOOL_CALL", error: "" })).toBeUndefined();
+  expect(stopEndOf({})).toBeUndefined();
+
+  expect(stateAfter("Stop", { fullyIdle: true, terminationReason: "ERROR", error: quota })).toEqual({
+    status: "waiting",
+    reason: "input",
+    message:
+      "The run ended on an error: transport error (ResourceExhausted, HTTP 429): Individual quota reached.",
+  });
+  expect(stateAfter("Stop", { fullyIdle: true, terminationReason: "ERROR" })).toEqual({
+    status: "waiting",
+    reason: "input",
+    message: "The run ended on an error.",
+  });
+  // An Esc: waiting, with nothing said about why.
+  expect(stateAfter("Stop", { fullyIdle: true, terminationReason: "USER_CANCELED" })).toEqual({
+    status: "waiting",
+  });
+  expect(statusArgs({ status: "waiting", reason: "input", message: "The run ended on an error." })).toEqual([
+    "status",
+    "waiting",
+    "--reason",
+    "input",
+    "--name",
+    "antigravity",
+    "--message",
+    "The run ended on an error.",
+  ]);
+  // Only a wait has a reason.
+  expect(statusArgs({ status: "working", reason: "done" })).toEqual([
+    "status",
+    "working",
+    "--name",
+    "antigravity",
+  ]);
+});
+
+test("a relayed turn says how its run ended when it did not end by itself", () => {
+  const turn = { subagentId: "s-1", conversationId: "c-9", stepIndex: 12 };
+  const body = (answer: string, end: Parameters<typeof turnArgs>[0]["end"]): string | undefined =>
+    turnArgs({ ...turn, answer, ...(end === undefined ? {} : { end }) }).at(-1);
+  expect(body("", { kind: "error", detail: "Individual quota reached." })).toBe(
+    "(the run ended on an error, without a reply: Individual quota reached.)",
+  );
+  expect(body(" ", { kind: "error" })).toBe("(the run ended on an error, without a reply)");
+  expect(body("", { kind: "cancelled" })).toBe("(the run was cancelled before it replied)");
+  // An answer that was cut short keeps its text and says so.
+  expect(body("Half a review.", { kind: "error", detail: "boom" })).toBe(
+    "Half a review.\n\n(the run then ended on an error: boom)",
+  );
+  expect(body("Half a review.", { kind: "cancelled" })).toBe(
+    "Half a review.\n\n(the run was then cancelled)",
+  );
+  expect(body("Done.", undefined)).toBe("Done.");
 });
 
 test("a relayed turn carries the whole answer, keyed by the conversation and the step it ended at", () => {

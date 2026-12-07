@@ -10,6 +10,7 @@
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
+import { mcpEnvironment } from "./mcp-environment.ts";
 import { paneRoleOf } from "./pane-role.ts";
 
 /** The server's name, and so its tools' prefix: `mcp__corvi__subagent`. */
@@ -21,23 +22,11 @@ export const MCP_TIMEOUT_SECONDS = 1860;
 type McpRegistration = {
   readonly command: string;
   readonly args: string[];
-  readonly env: Record<string, string>;
+  readonly env: Readonly<Record<string, string>>;
   readonly exposure: "direct";
   readonly timeout: number;
   readonly description: string;
 };
-
-/** What `corvi mcp` is started with: Corvi's variables and the state root its server discovery
- * looks in, the ones that are set. pi may start a server with less than its own environment. */
-export const mcpEnvironment = (env: Record<string, string | undefined>): Record<string, string> =>
-  Object.fromEntries(
-    Object.entries(env).filter(
-      (entry): entry is [string, string] =>
-        (entry[0].startsWith("CORVI_") || entry[0] === "XDG_STATE_HOME") &&
-        entry[1] !== undefined &&
-        entry[1] !== "",
-    ),
-  );
 
 /** What the server is for in this pane: a workspace's feedback orchestrator, or a change
  * (`corvi mcp` reads the same role). Undefined outside a Corvi pane. */

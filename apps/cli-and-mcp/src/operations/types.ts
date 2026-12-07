@@ -77,6 +77,10 @@ export type Surface = {
   /** How long `subagent await` waits when it is given no wait, in seconds: what a call on this
    * surface can sit through (a foreground shell, a tool call). */
   readonly awaitWaitSeconds: number;
+  /** What a `subagent await` timeout adds about a wait longer than a call on this surface can sit
+   * through: a shell cuts a foreground command off well before the longest wait. Empty where a
+   * call can sit through the longest wait. */
+  readonly longAwaitAdvice: string;
 };
 
 /** A finished operation: the machine value (`--json`), the human summary (the CLI's output and
