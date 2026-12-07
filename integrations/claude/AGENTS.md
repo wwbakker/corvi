@@ -78,7 +78,12 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
   transcript's `turnPosition`, were verified against `claude` 2.1.333; without them a stop reads
   `waiting` as before. Each listed task wakes the session when it ends (a shell killed from outside
   too, as `failed`). A task that never wakes it (an armed monitor until it times out) keeps the
-  pane working: the accepted false `working`. `StopFailure` carries no `background_tasks`, so a
+  pane working: the accepted false `working`. An artifact watch is the exception, and is not
+  counted: Claude Code arms one by itself on every publish (`live updates for artifact <url>
+  (auto-armed on publish)`, read from the `claude` 2.1.337 binary and a traced `Stop`) and keeps it
+  for the rest of the session, so counting it left the pane working for ever and no inbox answer
+  was ever typed in. It is told by that description; its `type` in a `Stop` is not known.
+  `StopFailure` carries no `background_tasks`, so a
   failed turn reads `waiting` until its work wakes the session: a known false `waiting`.
 - `timeout` (ms) in `.mcp.json` bounds an MCP tool call as a hard wall clock: past it Claude Code
   sends `notifications/cancelled`, and progress notifications do not extend it; 1860000 lets a

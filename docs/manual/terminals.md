@@ -148,7 +148,8 @@ Claude Code, a submitted prompt is working; a stopped turn is waiting with its a
 sentence, unless it left work running in the background (a shell, a subagent, a monitor) — that
 work wakes the session again when it finishes, so the turn still reads working, with what it is
 waiting on, until a stop leaves nothing in flight. That includes an armed monitor, which may stay
-in flight for a long time. A scheduled wake-up (`/loop`, a cron) does not count: until it fires,
+in flight for a long time. The watch Claude Code arms on an artifact it published is not counted:
+it lasts for the rest of the session, and a session that only watches is idle. A scheduled wake-up (`/loop`, a cron) does not count: until it fires,
 the session is idle. A turn that fails (an API error) reads waiting even with work in flight,
 because Claude Code does not list that work for a failed turn; the session reads working again as
 soon as that work wakes it. A session woken without a prompt of yours fires no
