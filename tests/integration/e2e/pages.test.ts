@@ -1717,10 +1717,10 @@ test.skipIf(!usable)(
         await page.setViewportSize({ width: 1000, height: 600 });
         const pageRow = async (route: string): Promise<{ headerTop: number; air: number } | null> => {
           await page.goto(`${url}${route}`, { waitUntil: "domcontentloaded" });
-          await page.waitForSelector(".page > header");
+          await page.waitForSelector(".page > .page-chrome");
           await settleLayout(page);
           return page.evaluate(() => {
-            const header = document.querySelector<HTMLElement>(".page > header");
+            const header = document.querySelector<HTMLElement>(".page > .page-chrome");
             const first = header?.nextElementSibling;
             if (header === null || !(first instanceof HTMLElement)) return null;
             const headerBox = header.getBoundingClientRect();
@@ -1759,7 +1759,7 @@ test.skipIf(!usable)(
         }
         const scrolled = await page.evaluate(() => {
           const content = document.querySelector<HTMLElement>(".content");
-          const header = document.querySelector<HTMLElement>(".actions-page > header");
+          const header = document.querySelector<HTMLElement>(".actions-page > .page-chrome");
           if (content === null || header === null) return null;
           content.scrollBy(0, 300);
           return {
@@ -1883,10 +1883,10 @@ test.skipIf(!usable)(
         // header is the same row at the window's edge with the same space below it.
         await page.setViewportSize({ width: 1000, height: 600 });
         await page.goto(`${url}/azure-devops`, { waitUntil: "domcontentloaded" });
-        await page.waitForSelector(".widgets-fieldset .page > header");
+        await page.waitForSelector(".widgets-fieldset .page > .page-chrome");
         await settleLayout(page);
         const extension = await page.evaluate(() => {
-          const header = document.querySelector<HTMLElement>(".widgets-fieldset .page > header");
+          const header = document.querySelector<HTMLElement>(".widgets-fieldset .page > .page-chrome");
           const first = header?.nextElementSibling;
           if (header === null || !(first instanceof HTMLElement)) return null;
           const headerBox = header.getBoundingClientRect();
@@ -2378,7 +2378,7 @@ test.skipIf(!usable)(
         await page.goto(url, { waitUntil: "domcontentloaded" });
         await page.waitForSelector(".change-card");
 
-        expect((await page.locator(".page > header .create").innerText()).trim()).toBe("New");
+        expect((await page.locator(".page > .page-chrome .create").innerText()).trim()).toBe("New");
         // The column's is the glyph, with the word as its label (docs/manual/interface.md).
         expect(await page.locator(".sidebar .ideas-row .create").getAttribute("aria-label")).toBe("new idea");
 

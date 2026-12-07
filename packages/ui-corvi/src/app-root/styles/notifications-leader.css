@@ -90,7 +90,8 @@
    traffic lights the toggle sits beside). The change's own row gets the same inset, so its first
    tab stays under the window's row above. */
 @media (max-width: 720px) {
-  .content:not(.flush) .page > header,
+  .content:not(.flush) .page-chrome > header,
+  .content:not(.flush) .page-chrome > .tabs,
   .content:not(.flush) .wizard > header,
   .change-chrome > header.change-bar,
   .change-tabs {

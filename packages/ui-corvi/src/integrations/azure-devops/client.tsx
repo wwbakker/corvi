@@ -13,6 +13,7 @@ import {
   type MainBuildResponse,
   type Service,
 } from "@corvi/contracts/integrations/azure-devops";
+import { PageChrome } from "../../app-root/ui/PageChrome.tsx";
 
 export type { Deployed, Service };
 
@@ -91,15 +92,14 @@ function DeploymentsTable({ workspace }: { workspace?: string }): JSX.Element {
 
   return (
     <div className="page">
-      <header>
-        <h2>Azure DevOps</h2>
+      <PageChrome title="Azure DevOps">
         <RefreshControl
           refreshing={reads.refreshing}
           updatedAt={reads.updatedAt}
           intervalMs={reads.intervalMs}
           onRefresh={reads.refresh}
         />
-      </header>
+      </PageChrome>
       {error && <div className="error-banner">{error}</div>}
       {notice && <div className="notice">{notice}</div>}
       {!services && !error && <p className="hint">loading…</p>}

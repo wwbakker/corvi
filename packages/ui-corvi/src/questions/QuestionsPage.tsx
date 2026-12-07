@@ -20,6 +20,7 @@ import type { TerminalWindow } from "../domain/terminal.ts";
 import { inPageOrder, openCount } from "./model.ts";
 import { QuestionsChangeCard } from "./QuestionsChangeCard.tsx";
 import { useQuestionsEvent } from "./useQuestionsEvent.ts";
+import { PageChrome } from "../app-root/ui/PageChrome.tsx";
 
 export type QuestionsPageProps = {
   /** The workspace id on the server that hosts it (for a remote workspace, its remote id). */
@@ -122,9 +123,7 @@ export function QuestionsPage({
 
   return (
     <div className="page questions-page" data-testid="questions-page">
-      <header>
-        <h2>Questions</h2>
-      </header>
+      <PageChrome title="Questions" />
       <p className="hint questions-intro">
         What the agents of your changes asked. Each is already working on its recommendation: confirm it, or
         answer otherwise and the agent redoes what your answer changes.
