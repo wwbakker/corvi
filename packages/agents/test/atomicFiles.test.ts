@@ -118,6 +118,70 @@ test("a keyed lock holds a waiter back until the holder finishes, and leaves oth
   expect(order).toEqual(["a1 start", "b", "released", "a1 end", "a2"]);
 });
 
+test("a key whose holder left while another waited still holds back the next one", async () => {
+  // A key is forgotten when nobody uses it. A waiter is a user: were the key forgotten when its
+  // first holder left, a newcomer would get a lock of its own and run beside the waiter.
+  const lock = keyedLock();
+  const order = await Effect.runPromise(
+    Effect.gen(function* () {
+      const order: string[] = [];
+      const releaseFirst = yield* Deferred.make<void>();
+      const releaseSecond = yield* Deferred.make<void>();
+      const firstHolds = yield* Deferred.make<void>();
+      const secondHolds = yield* Deferred.make<void>();
+      const first = yield* Effect.forkChild(
+        lock("a")(Deferred.succeed(firstHolds, undefined).pipe(Effect.andThen(Deferred.await(releaseFirst)))),
+      );
+      yield* Deferred.await(firstHolds);
+      const second = yield* Effect.forkChild(
+        lock("a")(
+          Effect.gen(function* () {
+            order.push("second start");
+            yield* Deferred.succeed(secondHolds, undefined);
+            yield* Deferred.await(releaseSecond);
+            order.push("second end");
+          }),
+        ),
+      );
+      for (let turn = 0; turn < 10; turn++) yield* Effect.yieldNow;
+      yield* Deferred.succeed(releaseFirst, undefined);
+      yield* Fiber.join(first);
+      yield* Deferred.await(secondHolds);
+      const third = yield* Effect.forkChild(lock("a")(Effect.sync(() => order.push("third"))));
+      for (let turn = 0; turn < 10; turn++) yield* Effect.yieldNow;
+      order.push("released");
+      yield* Deferred.succeed(releaseSecond, undefined);
+      yield* Fiber.join(second);
+      yield* Fiber.join(third);
+      // Everyone gone, the key starts afresh and works as before.
+      yield* lock("a")(Effect.sync(() => order.push("afresh")));
+      return order;
+    }).pipe(Effect.timeout("2 seconds")),
+  );
+  expect(order).toEqual(["second start", "released", "second end", "third", "afresh"]);
+});
+
+test("a keyed lock is forgotten, not left held, when the effect waiting for it is interrupted", async () => {
+  const lock = keyedLock();
+  const result = await Effect.runPromise(
+    Effect.gen(function* () {
+      const release = yield* Deferred.make<void>();
+      const holding = yield* Deferred.make<void>();
+      const holder = yield* Effect.forkChild(
+        lock("a")(Deferred.succeed(holding, undefined).pipe(Effect.andThen(Deferred.await(release)))),
+      );
+      yield* Deferred.await(holding);
+      const waiter = yield* Effect.forkChild(lock("a")(Effect.succeed("never")));
+      for (let turn = 0; turn < 10; turn++) yield* Effect.yieldNow;
+      yield* Fiber.interrupt(waiter);
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(holder);
+      return yield* lock("a")(Effect.succeed("next"));
+    }).pipe(Effect.timeout("2 seconds")),
+  );
+  expect(result).toBe("next");
+});
+
 test("a keyed lock is released when the effect under it fails", async () => {
   const lock = keyedLock();
   const result = await Effect.runPromise(
