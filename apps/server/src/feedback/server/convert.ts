@@ -5,6 +5,10 @@
  * as its checkouts — exactly what the wizard would make of the same title, plan and repositories.
  * The images are copied into the change's directory, so the plan does not depend on the feedback
  * store; the entry is then done and points at the change.
+ *
+ * A change its user converts starts on a workflow, as one made in the wizard does: the workflow
+ * the entry was marked for pickup with, else the workspace's default. The orchestrator's own
+ * conversion attaches none here: its start does, before it opens the agent.
  */
 import { copyFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -30,6 +34,7 @@ import {
 } from "../../change/server/index.ts";
 import { provisionRepositories } from "../../change/provisioning.ts";
 import { runCreateActionsFor } from "../../actions/server/run.ts";
+import { attachOnCreate } from "../../change-workflow/server/workflow.ts";
 import { imagesDirectory, markConverted, readFeedback, type ConvertedBy } from "./store.ts";
 
 /** Where the images go, inside the new change's directory. */
@@ -142,6 +147,12 @@ export const convertFeedback = (
     // Its new worktrees are set up as the wizard's are (`onCreate` actions); what cannot start is
     // logged, like a checkout that failed, and the change stays.
     const run = yield* provisionRepositories(change).pipe(Effect.option);
+    // After the checkouts, so a template a checkout carries can be the one attached. A template
+    // that cannot be attached does not undo the change: the reason is answered with it.
+    const workflowProblem = by === "user" ? yield* attachOnCreate(change, entry.pickup?.workflow) : undefined;
+    if (workflowProblem !== undefined) {
+      yield* Effect.sync(() => console.error(`feedback ${id} → ${change.id}: ${workflowProblem}`));
+    }
     if (Option.isSome(run)) {
       for (const failure of yield* runCreateActionsFor(change, run.value.provision)) {
         yield* Effect.sync(() => console.error(`feedback ${id} → ${change.id}: ${failure.error}`));
@@ -150,5 +161,9 @@ export const convertFeedback = (
     yield* Effect.sync(() => announce("changes"));
     const converted = yield* markConverted(workspace, id, change.id, by);
     yield* Effect.sync(() => announce("feedback"));
-    return { entry: converted, changeId: change.id };
+    return {
+      entry: converted,
+      changeId: change.id,
+      ...(workflowProblem === undefined ? {} : { workflowProblem }),
+    };
   });
