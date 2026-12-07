@@ -1,5 +1,5 @@
 import { type JSX, type ComponentType } from "react";
-import type { Change, ProvisionResult, Selection } from "../app-root/api.ts";
+import type { CardSaved, Change, Selection } from "../app-root/api.ts";
 import * as azureDevopsClient from "./azure-devops/client.tsx";
 import * as githubIssuesClient from "./github-issues/client.tsx";
 import * as gitClient from "./git/client.tsx";
@@ -68,7 +68,7 @@ export type EditComponent = ComponentType<{
   workspace?: string;
   open: boolean;
   onClose: () => void;
-  onSaved: (change: Change, provision?: readonly ProvisionResult[], notes?: readonly string[]) => void;
+  onSaved: CardSaved;
 }>;
 
 export type ClientModule = {

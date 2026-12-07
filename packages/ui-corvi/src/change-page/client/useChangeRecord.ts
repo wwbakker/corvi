@@ -12,6 +12,7 @@ import type {
   Completion,
   CompletionRefusal,
   CardInfo,
+  CardSaved,
   ProvisionResult,
 } from "../../app-root/api.ts";
 import { useCached } from "../../app-root/cache.ts";
@@ -62,7 +63,7 @@ export type ChangeRecord = {
   cancelAcked: boolean;
   setCancelAcked: (acked: boolean) => void;
   finished: boolean;
-  saved: (updated: Change, provision?: readonly ProvisionResult[], notes?: readonly string[]) => void;
+  saved: CardSaved;
   copyDescription: () => Promise<void>;
   complete: (force?: boolean) => void;
   cancel: (force?: boolean) => void;
@@ -159,11 +160,7 @@ export function useChangeRecord({
 
   // A card's editor saved: the change it wrote is the response, the lists elsewhere are stale,
   // and the cards remount to re-read the world — which is also what closes the editor's dialog.
-  const saved = (
-    updated: Change,
-    provision?: readonly ProvisionResult[],
-    notes?: readonly string[],
-  ): void => {
+  const saved: CardSaved = (updated, provision, notes) => {
     setChange(updated);
     onChanged();
     setGeneration((g) => g + 1);
@@ -192,11 +189,14 @@ export function useChangeRecord({
     setError(null);
     client.changes
       .complete(ChangeId.make(id), force ? { force: true } : {})
-      .then(({ change: updated }) => {
+      .then(({ change: updated, notes }) => {
         setChange(updated);
         setGeneration((g) => g + 1);
         setRefusal(null);
         forgetChange(key); // the change is over: the page's memory of it stops here
+        // What its steps said — the overrides it completed with, an agent extension repointed
+        // away from a checkout — as a removal's and a cancellation's are said.
+        if (notes.length) setNotice(`Completed. ${notes.join("; ")}`);
       })
       .catch((e: unknown) => {
         const refusal = completionRefusal(e);

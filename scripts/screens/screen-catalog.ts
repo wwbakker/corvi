@@ -421,6 +421,9 @@ export const SURFACES: readonly Surface[] = [
     name: "change-workflow",
     route: changeRoute("workflow"),
     ready: ".workflow-page .workflow-node.current",
+    // The canvas is a viewport you pan and zoom: its layers are as wide as the pane and moved by
+    // the view's transform, so they reach past its edge while every step is in view.
+    scroll: [".workflow-canvas .react-flow"],
   },
   {
     // The Workflows page's Templates tab: the scopes a template can be written to.

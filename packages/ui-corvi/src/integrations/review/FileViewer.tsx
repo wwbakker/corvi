@@ -3,7 +3,7 @@
  * text file opens in the source editor and saves like the plan does, and anything else says what
  * it is.
  */
-import { type JSX, useEffect, useMemo, useRef, useState } from "react";
+import { type JSX, useEffect, useMemo, useState } from "react";
 import { ClientError } from "@corvi/client";
 import { FileContentSchema, FileSavedSchema, type FileContent } from "@corvi/contracts/integrations/review";
 import {
@@ -13,7 +13,7 @@ import {
   useSourceAvailability,
 } from "../../app-root/sources/sources.ts";
 import { documentKey } from "../../app-root/remember.ts";
-import { CodeEditor } from "../../editor/client/MarkdownEditor.tsx";
+import { CodeEditor } from "../../editor/client/CodeEditor.tsx";
 import { languageForFile } from "../../editor/client/languages.ts";
 import { useSavedText } from "../../editor/client/useSavedText.ts";
 
@@ -170,29 +170,19 @@ function TextFile({
   const availability = useSourceAvailability(source);
   const blocked = availability.status._tag !== "available";
   const key = changeKey(source, changeId);
-  // Nothing is typed before the file has been read once: until then there is no revision for a
-  // save to be based on, and a save without one would write over whatever is on disk.
-  const [loaded, setLoaded] = useState(false);
-  const seed = useRef<{ readonly text: string; readonly revision: string } | null>(first);
-  const locked = readOnly || blocked || !loaded;
+  const locked = readOnly || blocked;
   const { text, change, saved, flush, stale, reload, keepMine } = useSavedText({
     key: `${key}@${availability.generation}:file:${repo ?? ""}:${file}`,
     canSave: !readOnly && !blocked,
-    load: () => {
-      // The first read is the one the viewer made; every later one asks the server.
-      const seeded = seed.current;
-      if (seeded !== null) {
-        seed.current = null;
-        setLoaded(true);
-        return Promise.resolve(seeded);
-      }
-      return wire.request("GET", url, FileContentSchema).then((content) => {
+    // The first read is the one the viewer made, so there is a revision for a save to be based on
+    // before anything can be typed; every later read asks the server.
+    initial: first,
+    load: () =>
+      wire.request("GET", url, FileContentSchema).then((content) => {
         // A file that stopped being text is not loaded over the editor's buffer.
         if (content._tag !== "Text") throw new Error(`${file} is no longer a text file`);
-        setLoaded(true);
         return { text: content.text, revision: content.revision };
-      });
-    },
+      }),
     save: (value, baseRevision) =>
       wire
         .request(

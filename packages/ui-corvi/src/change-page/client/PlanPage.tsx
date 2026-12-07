@@ -2,7 +2,7 @@ import { type JSX } from "react";
 import { ChangeId } from "@corvi/contracts/changes";
 import { ClientError } from "@corvi/client";
 import { changeKey, useChangeClient } from "../../app-root/sources/sources.ts";
-import { MarkdownEditor } from "../../editor/client/MarkdownEditor.tsx";
+import { MarkdownEditor } from "../../editor/client/CodeEditor.tsx";
 import { documentKey } from "../../app-root/remember.ts";
 import { useSavedText } from "../../editor/client/useSavedText.ts";
 

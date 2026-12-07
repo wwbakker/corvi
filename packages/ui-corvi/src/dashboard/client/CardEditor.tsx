@@ -1,5 +1,5 @@
 import { type JSX, useState } from "react";
-import type { CardInfo, Change } from "../../app-root/api.ts";
+import type { CardInfo, CardSaved, Change } from "../../app-root/api.ts";
 import { isFinished } from "../../domain/change.ts";
 import { editorOf } from "../../integrations/client.tsx";
 
@@ -20,7 +20,7 @@ export function useCardEditor({
   info: CardInfo;
   change: Change | undefined;
   workspace?: string;
-  onSaved: (change: Change) => void;
+  onSaved: CardSaved;
 }): { button: JSX.Element | null; dialog: JSX.Element | null } {
   const [editing, setEditing] = useState(false);
   const Edit = editorOf(info.name);

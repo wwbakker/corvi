@@ -4,6 +4,7 @@ import type {
   BranchesDto,
   CancelledResponseDto,
   CardInfoDto,
+  CompletedResponseDto,
   DirectoryListingDto,
   ProvisionedChangeDto,
   RepoStateDto,
@@ -21,7 +22,8 @@ import type { FakeRequest } from "./page/server.ts";
  * apps/server/test/repos.test.ts, and the round trip against real worktrees — the files going,
  * cancelling shelving them and Reopen bringing them back — in
  * tests/integration/e2e/discardQuestion.page.test.ts. What a removal or a cancellation said along
- * the way (a global agent extension repointed away from a checkout) is the page's notice.
+ * the way (a global agent extension repointed away from a checkout) is the page's notice, and so
+ * is what a completion said.
  */
 const { usable, open } = await usePageHarness("discard-question");
 
@@ -172,6 +174,30 @@ test.skipIf(!usable)(
     await notice.waitFor();
     expect(await notice.innerText()).toBe(
       "Cancelled. repointed Corvi's antigravity extension at /home/me/corvi. Still open: PROJ-1 is still open in Jira",
+    );
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "completing says what its steps did",
+  async () => {
+    const changes = fakeChanges([{ id: ID, title: "Discard edit", state: "Implementation" }]);
+    const page = await open(`/changes/${ID}/dashboard`, {
+      handle: (request) =>
+        request.path === `/api/changes/${ID}/complete`
+          ? ({
+              change: { ...changes.get(ID)!, state: "Completed", completedAt: "2026-12-02T09:00:00.000Z" },
+              notes: ["app: repointed Corvi's antigravity extension at /home/me/corvi"],
+            } satisfies CompletedResponseDto)
+          : changes.handle(request),
+    });
+    await page.locator(".change-bar button", { hasText: "Actions" }).click();
+    await page.getByRole("button", { name: "Complete change" }).click();
+    const notice = page.locator(".notice", { hasText: "Completed." });
+    await notice.waitFor();
+    expect(await notice.innerText()).toBe(
+      "Completed. app: repointed Corvi's antigravity extension at /home/me/corvi",
     );
   },
   60_000,

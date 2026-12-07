@@ -35,7 +35,8 @@ export type FakeRequest = {
 export type FakeHandler = (request: FakeRequest) => unknown;
 
 /** What a test sets for itself on top of the fake's defaults: answers to GETs by path, and a
- * handler that sees every API request first. */
+ * handler for everything else. A GET the test answered by path is answered with that; the handler
+ * sees every other API request before the defaults do. */
 export type FakeOverrides = {
   readonly answers?: Readonly<Record<string, unknown>>;
   readonly handle?: FakeHandler;
@@ -98,6 +99,13 @@ export const startFakeCorvi = (bundle: string): FakeCorvi => {
         body: request.method === "GET" ? undefined : await readBody(request),
       };
       requests.push(seen);
+      // A test's own answer to a GET wins, `null` included (it is a value the API can answer
+      // with), over its handler too: a shared handler (`fakeChanges`) answers a whole family of
+      // paths from its defaults, and the path a test names is the one it means to change.
+      const named =
+        request.method === "GET" && overrides.answers !== undefined && url.pathname in overrides.answers;
+      const own = named ? overrides.answers?.[url.pathname] : undefined;
+      if (own !== undefined) return Response.json(own);
       const handled = overrides.handle?.(seen);
       if (handled instanceof Response) return handled;
       if (handled !== undefined) return Response.json(handled);
@@ -119,13 +127,8 @@ export const startFakeCorvi = (bundle: string): FakeCorvi => {
           headers: { "content-type": "text/event-stream", "cache-control": "no-store" },
         });
       }
-      // A test's answer wins, `null` included: it is a value the API can answer with.
-      const answer =
-        request.method !== "GET"
-          ? undefined
-          : overrides.answers !== undefined && url.pathname in overrides.answers
-            ? overrides.answers[url.pathname]
-            : answers[url.pathname];
+      // A path the test named with `undefined` has no answer: that is how a test takes a default away.
+      const answer = request.method !== "GET" || named ? undefined : answers[url.pathname];
       if (answer === undefined) {
         unanswered.push(`${request.method} ${url.pathname}`);
         return Response.json({ error: `the fake has no ${request.method} ${url.pathname}` }, { status: 404 });

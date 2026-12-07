@@ -81,7 +81,9 @@ page, starts the fake and the browser, and closes pages and resets the fake afte
 test then opens a path with the answers it needs on top of the defaults in `test/page/answers.ts`.
 Those defaults are typed against `@corvi/contracts`: a fresh install with one change (`CHANGE`)
 in a workspace with no extensions. To make a different change's page answer, use `changePage(id,
-title)`. A test that writes and reads back keeps the state in a handler. These are shared:
+title)`. A test that writes and reads back keeps the state in a handler. A GET the test answers by
+path (`answers`) gets that answer even when its handler would have answered too, so a shared
+handler's default for one path can be replaced without wrapping the handler. These are shared:
 - `fakeFileStore` (`test/page/files.ts`): a file kind's listing and its checkouts' files. Give it
   the kind's own parser, and a write the server would refuse is refused the same way.
 - `fakeChanges` (`test/page/changes.ts`): the changes list and creation.

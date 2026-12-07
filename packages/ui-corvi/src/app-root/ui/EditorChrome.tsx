@@ -1,0 +1,41 @@
+/** The chrome of a page that edits one file: the file's name, what the last save or delete said,
+ * the editor's own view controls, then Cancel, Save and Delete — one row for every file editor
+ * (`FileEditor`, the workflow template's), so they cannot drift apart.
+ *
+ * The title is a name somebody else wrote: it truncates rather than pushing Save and Delete off the
+ * row (`.editor-chrome`, `app-root/styles/files-settings.css`). */
+import type { JSX, ReactNode } from "react";
+
+import { PageChrome } from "./PageChrome.tsx";
+
+export function EditorChrome({
+  title,
+  notice,
+  children,
+  onCancel,
+  onSave,
+  onDelete,
+}: {
+  /** The file's name. */
+  readonly title: string;
+  /** What the last save or delete said, while it lasts. */
+  readonly notice: string | null;
+  /** The editor's view controls (Form/Text, Graph/YAML, the documentation toggle), before Cancel. */
+  readonly children?: ReactNode;
+  readonly onCancel: () => void;
+  readonly onSave: () => void;
+  readonly onDelete: () => void;
+}): JSX.Element {
+  return (
+    <PageChrome title={title} className="editor-chrome">
+      <span className="spacer" />
+      {notice && <span className="summary">{notice}</span>}
+      {children}
+      <button onClick={onCancel}>Cancel</button>
+      <button className="create" onClick={onSave}>
+        Save
+      </button>
+      <button onClick={onDelete}>Delete</button>
+    </PageChrome>
+  );
+}

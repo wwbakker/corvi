@@ -1,6 +1,6 @@
 import { type JSX, useCallback, useRef, useState } from "react";
 import { ChangeId } from "@corvi/contracts/changes";
-import { aborted, type CardInfo, type Change, type Widget } from "../../app-root/api.ts";
+import { aborted, type CardInfo, type CardSaved, type Change, type Widget } from "../../app-root/api.ts";
 import {
   changeKey,
   useChangeClient,
@@ -28,7 +28,7 @@ export function WidgetCard({
   workspace?: string;
   info: CardInfo;
   /** The editor wrote the change: this is where it goes. */
-  onSaved: (change: Change) => void;
+  onSaved: CardSaved;
 }): JSX.Element {
   const client = useChangeClient();
   const source = useSource();

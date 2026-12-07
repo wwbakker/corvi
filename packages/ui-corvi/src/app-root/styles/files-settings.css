@@ -39,13 +39,9 @@
   overflow-wrap: anywhere;
 }
 
-/* The frame's title is the file's id, a name we did not write, and the row above the editor is one
-   title bar: it truncates rather than pushing Save and Delete off the frame. */
-.page.actions-page.editing > .page-chrome h2,
-.page.subagents-page.editing > .page-chrome h2,
-.page.harnesses-page.editing > .page-chrome h2,
-.page.workflow-steps-page.editing > .page-chrome h2,
-.page.workflow-templates-page.editing > .page-chrome h2 {
+/* A file editor's title (`EditorChrome`) is the file's id, a name we did not write, and the row
+   above the editor is one title bar: it truncates rather than pushing Save and Delete off the frame. */
+.page-chrome.editor-chrome h2 {
   display: block;
   min-width: 0;
   overflow: hidden;

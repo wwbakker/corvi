@@ -18,7 +18,13 @@ import {
 import { ChangeStore } from "@corvi/changes/store";
 import { storeLayer } from "@corvi/changes/node";
 import { ChangeId } from "@corvi/contracts/changes";
-import { checkoutFor, currentBranch, entryFor, unsafeToRemove } from "../src/change/checkouts.ts";
+import {
+  checkoutFor,
+  currentBranch,
+  entryFor,
+  removeWorktree,
+  unsafeToRemove,
+} from "../src/change/checkouts.ts";
 import { repoItem } from "../src/integrations/git/card.ts";
 import { gitRun, provisionRepositories, setRepos } from "../src/change/provisioning.ts";
 import { Effect, Result, Schema } from "effect";
@@ -72,7 +78,7 @@ test("create change, provision a worktree, report status, remove it", async () =
   // Clean, but this fixture has no remote, so the branch is still only local.
   expect(after.state).toBe("pending");
   expect(after.detail).toContain("clean, no upstream");
-  await Effect.runPromise(gitRun(change, "remove", repo));
+  await Effect.runPromise(removeWorktree(change, repo));
   expect((await Effect.runPromise(repoItem(change, repo))).state).toBe("none");
 });
 test("the create response names the new change's directory", async () => {
@@ -1073,9 +1079,9 @@ test("Fast-forward refuses a repository that is not the change's, and creates no
 
   await Effect.runPromise(provisionRepositories(change));
   const worktree = join(changeDir(change), basename(repo));
-  // The worktree goes (the row's own remove action), and a stale Fast-forward click must fail
+  // The worktree goes, and a stale Fast-forward click must fail
   // rather than quietly provisioning a new one.
-  await Effect.runPromise(gitRun(change, "remove", repo));
+  await Effect.runPromise(removeWorktree(change, repo));
   expect(await Bun.file(join(worktree, "README.md")).exists()).toBe(false);
   await expect(Effect.runPromise(gitRun(change, "fast-forward", repo))).rejects.toThrow(/could not/);
   expect(await Bun.file(join(worktree, "README.md")).exists()).toBe(false);
@@ -1492,7 +1498,7 @@ test("removing a worktree that Corvi's agy plugin is linked into repoints the li
   await symlink(plugin, join(dirs.antigravity, "corvi"));
 
   await withRuntime({ agentExtensions: { dirs, appRoot, repoint: true } }, () =>
-    Effect.runPromise(gitRun(change, "remove", repo)),
+    Effect.runPromise(removeWorktree(change, repo)),
   );
 
   expect(await Bun.file(join(worktree, "README.md")).exists()).toBe(false);

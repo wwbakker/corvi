@@ -29,6 +29,7 @@ export function useSavedText({
   load,
   save: write,
   canSave = true,
+  initial,
 }: {
   /** What the text is remembered under while the page is open — and what a reload is keyed by,
    * so it must change when the document does. */
@@ -43,6 +44,12 @@ export function useSavedText({
    * stays in the buffer, and nothing is replayed when it turns true again — the next edit or an
    * explicit save is what writes. */
   canSave?: boolean;
+  /** The document as the caller already read it, when it has: the buffer starts on it and its
+   * revision, so there is a revision to save against before anything is read, and the mount reads
+   * nothing more (a StrictMode development mount runs its effects twice, and the second reads).
+   * Later reads — the window coming back, a change the server announces, a new `key` — go through
+   * `load` as always. Read once, on mount. */
+  initial?: { readonly text: string; readonly revision?: string };
 }): {
   /** The document as it stands: the remembered one first, then what was loaded or typed. */
   text: string;
@@ -60,7 +67,7 @@ export function useSavedText({
   /** Deliberately write the local text over the disk. */
   keepMine: () => void;
 } {
-  const [text, setText] = useState<string>(() => cached<string>(key) ?? "");
+  const [text, setText] = useState<string>(() => initial?.text ?? cached<string>(key) ?? "");
   const [saved, setSaved] = useState(true);
   const [stale, setStale] = useState(false);
   // Read by the long-lived callbacks below, which must not close over a stale render's caller.
@@ -69,7 +76,9 @@ export function useSavedText({
     calls.current = { load, write };
   });
   // The revision the buffer is on: what its next save is based on.
-  const revision = useRef<string | undefined>(undefined);
+  const revision = useRef<string | undefined>(initial?.revision);
+  // The document the caller handed over stands in for the first read, once.
+  const arrived = useRef(initial);
   // The current "may write" answer, read by the long-lived callbacks and the unmount effect so
   // they never close over a stale render's value.
   const mayWrite = useRef(canSave);
@@ -119,7 +128,12 @@ export function useSavedText({
 
   // Read on arrival, and whenever the world may have moved: the window coming back, or the
   // server saying the document changed (`/api/events` — an external edit announces like a save).
-  useEffect(refresh, [key, refresh]);
+  useEffect(() => {
+    const handed = arrived.current;
+    if (handed === undefined) return refresh();
+    arrived.current = undefined;
+    putCached(key, handed.text);
+  }, [key, refresh]);
   useServerEvent("changes", refresh);
   useEffect(() => {
     const onVisibility = (): void => {

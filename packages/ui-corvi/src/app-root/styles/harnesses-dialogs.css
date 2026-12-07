@@ -137,6 +137,17 @@
   padding: 2px 0;
 }
 
+/* These dialogs' headers are a row of their own with a line under it: the title, air, and the one
+   top-right control. */
+.select-terminal-dialog > header,
+.harness-choice-dialog > header,
+.new-terminal-dialog > header {
+  height: var(--titlebar-height);
+  margin-bottom: 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
 /* The select-terminal dialog: the change's windows as rows to pick from, the list the window tabs'
    own key opens. The number is the row's position — the key that picks it — and the place is the
    server's own change-relative form, so a row never has to guess where a window is. */

@@ -1,7 +1,7 @@
 import type { SettingsView } from "../model.ts";
 import { useState, type JSX } from "react";
 import { DirectoryPicker } from "../../workspace/client/DirectoryPicker.tsx";
-import { MarkdownEditor } from "../../editor/client/MarkdownEditor.tsx";
+import { MarkdownEditor } from "../../editor/client/CodeEditor.tsx";
 
 /** An extension the page knows about, with the settings it declares. */
 export type KnownExtension = SettingsView["extensions"][number];

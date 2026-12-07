@@ -5,7 +5,7 @@
  * so a question is answered with its context in view. The page keeps one card open at a time,
  * so at most one terminal is attached.
  */
-import { type JSX, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type JSX, useId, useState } from "react";
 
 import type { CorviClient } from "@corvi/client";
 import { ChangeId } from "@corvi/contracts/changes";
@@ -60,26 +60,10 @@ function ContextTerminal({
   const { Pane } = useTerminalSlot();
   const hasWindows = windows.length > 0;
   const terminal = useTerminal(source, changeId, false, hasWindows);
-  // The pane takes the keyboard when its socket arrives, which is right on the terminal page and
-  // wrong here: the user may be typing an answer beside it. What had the focus just before keeps
-  // it. Layout effects run before the pane's own effect focuses it, passive ones after.
-  // The pane's mount focuses it too: the guard runs again when it appears.
-  const shown = windowsKnown && hasWindows;
-  const host = useRef<HTMLDivElement>(null);
-  const before = useRef<Element | null>(null);
-  useLayoutEffect(() => {
-    before.current = document.activeElement;
-  }, [terminal.url, shown]);
-  useEffect(() => {
-    const previous = before.current;
-    const outside =
-      previous instanceof HTMLElement && previous !== document.body && !host.current?.contains(previous);
-    if (outside && previous.isConnected && host.current?.contains(document.activeElement)) previous.focus();
-  }, [terminal.url, shown]);
   if (!windowsKnown) return <p className="hint">loading…</p>;
   if (!hasWindows) return <p className="hint">This change has no terminal open.</p>;
   return (
-    <div className="terminal-host questions-terminal" ref={host}>
+    <div className="terminal-host questions-terminal">
       <Pane
         owner={{
           role: "change",
@@ -92,6 +76,8 @@ function ContextTerminal({
         error={terminal.error}
         unavailable={terminal.unavailable}
         visible={true}
+        // The user may be typing an answer beside it: the pane is typed in once it is clicked.
+        takeFocus={false}
         platform={platform}
         page={terminalPage}
       />

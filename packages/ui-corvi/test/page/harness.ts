@@ -2,7 +2,7 @@
  * The setup every page test of the Corvi UI shares: the test page built once per file (the UI with
  * a stub in its terminal slot, `main.tsx`, and the UI's stylesheet), the fake API it talks to
  * (`server.ts`), and a browser. A test opens a path with the answers it needs on top of the fake's
- * defaults; after each test its pages are closed (and recorded when `CORVI_TEST_ARTIFACTS` is
+ * defaults — a GET it answers by path gets that answer, whatever its handler would have said; after each test its pages are closed (and recorded when `CORVI_TEST_ARTIFACTS` is
  * set) and the fake is reset. A test whose page asked the fake for something it has no answer to
  * fails, naming the requests: a new endpoint needs a default in `answers.ts` or the test's own.
  *

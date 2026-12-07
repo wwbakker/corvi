@@ -1,11 +1,7 @@
 import { type JSX, useEffect, useRef, useState } from "react";
 import { useChangeWireClient } from "../../app-root/sources/sources.ts";
+import { reviewUrl } from "./reviewUrl.ts";
 import { ShelveResultSchema, type ShelvedFileDto, type ShelveResultDto } from "@corvi/contracts/shelves";
-
-/** The extension's routes live under its own namespace, and the request names the workspace the
- * change belongs to, so the server's git calls inherit the right environment. */
-const url = (path: string, workspace?: string): string =>
-  workspace ? `${path}${path.includes("?") ? "&" : "?"}workspace=${encodeURIComponent(workspace)}` : path;
 
 /** Sizes as a reader takes them in. */
 export const sizeOf = (bytes: number): string =>
@@ -60,7 +56,7 @@ export function ShelveDialog({
     setBusy(true);
     setError(null);
     wire
-      .request("POST", url(`/ext/review/changes/${changeId}/shelves`, workspace), ShelveResultSchema, {
+      .request("POST", reviewUrl(`/ext/review/changes/${changeId}/shelves`, workspace), ShelveResultSchema, {
         body: {
           repository,
           ...(name.trim() ? { name: name.trim() } : {}),

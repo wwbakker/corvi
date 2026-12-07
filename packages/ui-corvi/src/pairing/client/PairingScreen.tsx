@@ -34,41 +34,43 @@ export function PairingScreen({ onPaired }: { onPaired: () => void }): JSX.Eleme
   };
 
   return (
-    <div className="page pairing">
-      <PageChrome title="Pair this device" />
-      <p className="hint">
-        This Corvi server only accepts paired devices. On the machine that runs it, open Settings → Devices
-        and create a pairing code, then enter it here.
-      </p>
-      <form className="form" onSubmit={(event) => void submit(event)}>
-        <label>
-          <span>Pairing code</span>
-          <input
-            aria-label="Pairing code"
-            value={code}
-            onChange={(event) => setCode(event.target.value.toUpperCase())}
-            placeholder="A1B2C3D4E5F6A7B8"
-            autoComplete="off"
-            spellCheck={false}
-            autoFocus
-          />
-          <small>Short-lived and single-use.</small>
-        </label>
-        <label>
-          <span>This device&apos;s name</span>
-          <input
-            aria-label="This device's name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="Laptop"
-          />
-          <small>What the host will see in its device list.</small>
-        </label>
-        {error && <div className="error-banner">{error}</div>}
-        <button className="create" type="submit" disabled={busy || code.trim() === ""}>
-          {busy ? "Pairing…" : "Pair"}
-        </button>
-      </form>
-    </div>
+    <main className="content pairing-frame">
+      <div className="page pairing">
+        <PageChrome title="Pair this device" />
+        <p className="hint">
+          This Corvi server only accepts paired devices. On the machine that runs it, open Settings → Devices
+          and create a pairing code, then enter it here.
+        </p>
+        <form className="form" onSubmit={(event) => void submit(event)}>
+          <label>
+            <span>Pairing code</span>
+            <input
+              aria-label="Pairing code"
+              value={code}
+              onChange={(event) => setCode(event.target.value.toUpperCase())}
+              placeholder="A1B2C3D4E5F6A7B8"
+              autoComplete="off"
+              spellCheck={false}
+              autoFocus
+            />
+            <small>Short-lived and single-use.</small>
+          </label>
+          <label>
+            <span>This device&apos;s name</span>
+            <input
+              aria-label="This device's name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Laptop"
+            />
+            <small>What the host will see in its device list.</small>
+          </label>
+          {error && <div className="error-banner">{error}</div>}
+          <button className="create" type="submit" disabled={busy || code.trim() === ""}>
+            {busy ? "Pairing…" : "Pair"}
+          </button>
+        </form>
+      </div>
+    </main>
   );
 }

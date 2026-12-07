@@ -21,6 +21,7 @@ function StubPane(props: TerminalPaneProps): JSX.Element {
       data-platform={props.platform}
       data-font={props.page.fontFamily()}
       data-focus-request={String(props.focusRequest ?? 0)}
+      data-take-focus={String(props.takeFocus ?? true)}
     >
       stub terminal
     </div>
