@@ -378,3 +378,18 @@ change's user harness profile. The dialog owns its keys while it is open: `Esc` 
 leader key it shows those keys beside the choices and in its footer; opened with the pointer it
 does not, because a key hint there is a second set of instructions for a choice already being
 made. Every tab carries the harness profile it runs under.
+
+### Resuming a session
+
+Below the form, **Resume a session** lists the sessions an agent ran in this change that its harness
+can still resume — pi, Claude Code and opencode sessions whose working directory is the change root
+or one of its checkouts, newest first, each with its title (or "Untitled session"), its harness,
+where it ran, and how long ago it last changed. Subagents' sessions are not listed: a subagent
+resumes its own. agy cannot resume a session by id, so its sessions are not offered.
+
+**New session**, the default, starts the harness as above. Picking a session switches to
+**Harness profile**, opens the window in the directory the session ran in, and picks a profile of
+the session's program: yours when it runs that program, else the change's default when it does,
+else the program's built-in profile. Profiles of other programs are disabled while a session is
+picked. **Resume session** (or a double-click on the session) opens the window with
+`pi --session`, `claude --resume` or `opencode --session`. The list's arrow keys move the pick.

@@ -14,6 +14,7 @@ import {
   type OpenHarnessWindowDto,
 } from "@corvi/contracts/harness-profiles";
 import type { ChangeId } from "@corvi/contracts/changes";
+import { HarnessSessionListSchema, type HarnessSessionDto } from "@corvi/contracts/transcripts";
 
 import { makeFileOperations, type FileOperations } from "./files.ts";
 import { changePath, request, type RequestOptions, type Send } from "./transport.ts";
@@ -39,7 +40,9 @@ export interface HarnessProfilesApi extends FileOperations<
     },
     options?: RequestOptions,
   ) => Promise<HarnessProfileChoicesResponseDto>;
-  /** Start `pi` in a new window with the named harness. */
+  /** The sessions an agent ran in the change that a harness window can resume, newest first. */
+  readonly sessions: (changeId: ChangeId, options?: RequestOptions) => Promise<readonly HarnessSessionDto[]>;
+  /** Start a harness profile's program in a new window, or resume one of `sessions` in it. */
   readonly openWindow: (changeId: ChangeId, body: OpenHarnessWindowDto) => Promise<HarnessWindowResponseDto>;
 }
 
@@ -58,6 +61,8 @@ export const makeHarnessProfilesApi = (send: Send): HarnessProfilesApi => ({
       HarnessProfileListResponseSchema,
       options,
     ),
+  sessions: async (changeId, options) =>
+    request(send, "GET", `${changePath(changeId)}/harness-sessions`, HarnessSessionListSchema, options),
   summaries: async (changeId, options) =>
     request(
       send,

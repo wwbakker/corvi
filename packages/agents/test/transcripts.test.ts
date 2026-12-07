@@ -1,6 +1,6 @@
 import { testTempDir } from "@corvi/test-support/temp";
 import { expect, test } from "bun:test";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { AbsolutePath } from "@corvi/contracts/paths";
@@ -9,8 +9,10 @@ import {
   claudeProjectDirectoryName,
   parseClaudeSession,
   parseOpencodeExport,
+  parseOpencodeSessionList,
   parsePiSession,
   piSessionDirectoryName,
+  TranscriptError,
 } from "../src/transcripts.ts";
 import { piSessionRoots, transcriptsLayer, type OpencodeCli } from "../src/node/transcripts.ts";
 const inTemp = async (body: (root: string) => Promise<void>): Promise<void> => {
@@ -369,4 +371,152 @@ test("pi's session roots follow its environment and settings", () =>
     expect(roots).toEqual(["/explicit", "/home/me/elsewhere", join(agent, "sessions")]);
     const defaults = await Effect.runPromise(piSessionRoots({}, root));
     expect(defaults).toEqual([join(root, ".pi", "agent", "sessions")]);
+  }));
+
+test("opencode's session list is read leniently: ids, directories, titles and update times", () => {
+  expect(
+    parseOpencodeSessionList(
+      JSON.stringify([
+        { id: "ses_a", title: "Fix it", directory: "/c/x", updated: Date.UTC(2026, 10, 1) },
+        { id: "ses_b", time: { updated: "2026-11-02T00:00:00.000Z" }, location: { directory: "/c/y" } },
+        { title: "no id" },
+      ]),
+    ),
+  ).toEqual([
+    { id: "ses_a", directory: "/c/x", title: "Fix it", updatedAt: "2026-11-01T00:00:00.000Z" },
+    { id: "ses_b", directory: "/c/y", updatedAt: "2026-11-02T00:00:00.000Z" },
+  ]);
+  expect(parseOpencodeSessionList("not json")).toEqual([]);
+  // Times compare as text: an offset is turned into UTC, and what is not a time is left out.
+  expect(
+    parseOpencodeSessionList(
+      JSON.stringify([
+        { id: "ses_tz", updated: "2026-11-01T02:00:00+02:00" },
+        { id: "ses_bad", updated: "yesterday" },
+        { id: "ses_far", updated: 1e20 },
+      ]),
+    ),
+  ).toEqual([{ id: "ses_tz", updatedAt: "2026-11-01T00:00:00.000Z" }, { id: "ses_bad" }, { id: "ses_far" }]);
+});
+
+test("the sessions to resume are the change's own, newest first, without its subagents' or copies", () =>
+  inTemp(async (root) => {
+    const sessions = join(root, "pi-sessions");
+    const projects = join(root, "claude", "projects");
+    const change = join(root, "changes", "fix");
+    const piFile = async (cwd: string, file: string, said: string, day: number): Promise<void> => {
+      const dir = join(sessions, piSessionDirectoryName(cwd));
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, file), piSession(cwd, file.replace(".jsonl", ""), said));
+      const when = new Date(Date.UTC(2026, 10, day));
+      await utimes(join(dir, file), when, when);
+    };
+    const claudeFile = async (cwd: string, id: string, said: string, day: number): Promise<void> => {
+      const dir = join(projects, claudeProjectDirectoryName(cwd));
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, `${id}.jsonl`), claudeSession(cwd, id, said));
+      const when = new Date(Date.UTC(2026, 10, day));
+      await utimes(join(dir, `${id}.jsonl`), when, when);
+    };
+    await piFile(change, "own.jsonl", "the change's own", 3);
+    // Started and left before anything was said: only its header and model.
+    const quiet = join(sessions, piSessionDirectoryName(change), "quiet.jsonl");
+    await writeFile(quiet, piSession(change, "quiet", "x").split("\n").slice(0, 2).join("\n") + "\n");
+    await piFile(join(change, "subagents", "reviewer-1"), "sub.jsonl", "a reviewer", 9);
+    await piFile(`${change}-more`, "other.jsonl", "another change", 9);
+    await claudeFile(join(change, "corvi"), "c-worktree", "in the worktree", 5);
+    await claudeFile(join(change, "transcripts", "claude"), "c-copy", "a copy", 9);
+    await mkdir(join(change, "corvi"), { recursive: true });
+    await mkdir(join(change, "subagents"), { recursive: true });
+    const asked: string[] = [];
+    const opencode: OpencodeCli = {
+      listSessions: (cwd) => {
+        asked.push(cwd);
+        return Effect.succeed(
+          cwd === change
+            ? JSON.stringify([
+                { id: "ses_a", title: "opencode work", directory: change, updated: Date.UTC(2026, 10, 4) },
+                { id: "ses_far", directory: "/somewhere/else", updated: Date.UTC(2026, 10, 9) },
+              ])
+            : "[]",
+        );
+      },
+      exportSession: () => Effect.die(new Error("listing sessions does not export them")),
+    };
+    const listed = await Effect.runPromise(
+      Effect.flatMap(AgentTranscripts, (transcripts) =>
+        transcripts.sessions({
+          from: AbsolutePath.make(change),
+          // A trailing separator names the same directory; one outside the change leaves nothing out.
+          exclude: [
+            AbsolutePath.make(`${join(change, "subagents")}/`),
+            AbsolutePath.make(join(change, "transcripts")),
+            AbsolutePath.make("/"),
+          ],
+        }),
+      ).pipe(
+        Effect.provide(
+          // The same root twice is one set of sessions.
+          transcriptsLayer({
+            piSessionRoots: [sessions, `${sessions}/`],
+            claudeProjectsRoot: projects,
+            opencode,
+          }),
+        ),
+      ),
+    );
+    expect(listed).toEqual([
+      {
+        harness: "claude",
+        sessionId: "c-worktree",
+        cwd: join(change, "corvi"),
+        where: "corvi",
+        title: "Titled: in the worktree",
+        updatedAt: "2026-11-05T00:00:00.000Z",
+      },
+      {
+        harness: "opencode",
+        sessionId: "ses_a",
+        cwd: change,
+        where: "",
+        title: "opencode work",
+        updatedAt: "2026-11-04T00:00:00.000Z",
+      },
+      {
+        harness: "pi",
+        sessionId: "own",
+        cwd: change,
+        where: "",
+        title: "the change's own",
+        updatedAt: "2026-11-03T00:00:00.000Z",
+      },
+    ]);
+    // Asked in the change and its checkout, never in the subagents' directory.
+    expect(asked.sort()).toEqual([change, join(change, "corvi")].sort());
+  }));
+
+test("a harness whose store cannot be read leaves the other harnesses' sessions", () =>
+  inTemp(async (root) => {
+    const sessions = join(root, "pi-sessions");
+    const change = join(root, "changes", "fix");
+    const dir = join(sessions, piSessionDirectoryName(change));
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "own.jsonl"), piSession(change, "own", "hello"));
+    await mkdir(change, { recursive: true });
+    // An empty change directory is still asked about, and its failure leaves pi's sessions.
+    let asked = 0;
+    const opencode: OpencodeCli = {
+      listSessions: () => {
+        asked += 1;
+        return Effect.fail(new TranscriptError({ message: "opencode broke" }));
+      },
+      exportSession: () => Effect.die(new Error("not used")),
+    };
+    const listed = await Effect.runPromise(
+      Effect.flatMap(AgentTranscripts, (transcripts) =>
+        transcripts.sessions({ from: AbsolutePath.make(change), exclude: [] }),
+      ).pipe(Effect.provide(transcriptsLayer({ piSessionRoots: [sessions], opencode }))),
+    );
+    expect(listed.map((session) => [session.harness, session.sessionId])).toEqual([["pi", "own"]]);
+    expect(asked).toBe(1);
   }));

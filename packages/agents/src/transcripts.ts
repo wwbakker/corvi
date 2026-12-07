@@ -10,11 +10,15 @@ import { Context, Schema, type Effect } from "effect";
 
 import { trimTrailingSeparators, type AbsolutePath } from "@corvi/contracts/paths";
 import type {
+  HarnessSessionDto,
   TranscriptDto,
   TranscriptEntryDto,
   TranscriptHarness,
   TranscriptSummaryDto,
 } from "@corvi/contracts/transcripts";
+
+/** Whether a path is a directory or inside it; the server checks a resumed session's directory with it. */
+export { isWithin } from "./paths.ts";
 
 export class TranscriptError extends Schema.TaggedError<TranscriptError>()("TranscriptError", {
   message: Schema.String,
@@ -44,6 +48,14 @@ export interface AgentTranscriptsInterface {
   /** The copies kept in `dir` (a change's `transcripts/`), newest first. A directory that is not
    * there holds none. */
   readonly list: (dir: AbsolutePath) => Effect.Effect<readonly TranscriptSummaryDto[], TranscriptError>;
+  /** The sessions an agent ran in `from` or below it that their harness can resume, read from the
+   * harnesses' own stores, newest change first. A session that ran in one of `exclude` (or below
+   * it) is left out. A harness that cannot be asked contributes nothing rather than failing the
+   * others. The stores are only read. */
+  readonly sessions: (input: {
+    readonly from: AbsolutePath;
+    readonly exclude: readonly AbsolutePath[];
+  }) => Effect.Effect<readonly HarnessSessionDto[], TranscriptError>;
   /** One copy, read for display. */
   readonly read: (
     dir: AbsolutePath,
@@ -136,9 +148,20 @@ const json = (value: unknown): string => {
 
 const at = (timestamp: unknown): { at?: string } => {
   if (typeof timestamp === "string") return { at: timestamp };
-  if (typeof timestamp === "number" && Number.isFinite(timestamp))
-    return { at: new Date(timestamp).toISOString() };
+  if (typeof timestamp === "number" && Number.isFinite(timestamp)) {
+    const date = new Date(timestamp);
+    // A number outside the dates JavaScript can hold has no time to show.
+    return Number.isNaN(date.getTime()) ? {} : { at: date.toISOString() };
+  }
   return {};
+};
+
+/** A time as an ISO string in UTC, so times compare as text; undefined when it is not a time. */
+const isoTime = (timestamp: unknown): string | undefined => {
+  const value = at(timestamp).at;
+  if (value === undefined) return undefined;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 };
 
 /** One pi message as entries. */
@@ -456,3 +479,41 @@ export const harnessOfCopy = (id: string): TranscriptHarness | undefined => {
 /** Where a copy's session ran, relative to the change: the directories between the harness's
  * folder and the file. */
 export const whereOfCopy = (id: string): string => id.split("/").slice(1, -1).join("/");
+
+/** One session from `opencode session list --format json`. */
+export type OpencodeListedSession = {
+  readonly id: string;
+  /** The directory it ran in, when the list says. */
+  readonly directory?: string;
+  readonly title?: string;
+  /** When it last changed, as an ISO time, when the list says. */
+  readonly updatedAt?: string;
+};
+
+/** `opencode session list --format json`, read leniently: an item without an id is skipped, and
+ * the fields vary by opencode version (`updated` or `time.updated`, in milliseconds or ISO). */
+export const parseOpencodeSessionList = (text: string): readonly OpencodeListedSession[] => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  return parsed.flatMap((item: unknown): OpencodeListedSession[] => {
+    const record = asRecord(item);
+    const id = asString(record?.id);
+    if (!record || !id) return [];
+    const directory = asString(record.directory) ?? asString(asRecord(record.location)?.directory);
+    const title = asString(record.title);
+    const updated = isoTime(record.updated ?? asRecord(record.time)?.updated);
+    return [
+      {
+        id,
+        ...(directory ? { directory } : {}),
+        ...(title ? { title } : {}),
+        ...(updated ? { updatedAt: updated } : {}),
+      },
+    ];
+  });
+};

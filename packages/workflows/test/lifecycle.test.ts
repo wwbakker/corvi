@@ -259,6 +259,7 @@ const layerFor = (state: Script): Layer.Layer<ChangeLifecycle> =>
               ? Effect.fail(new TranscriptError({ message: state.transcriptsFailure }))
               : Effect.succeed({ copied: 2, notes: [] });
           },
+          sessions: () => Effect.die(new Error("sessions is not scripted")),
           list: () => Effect.die(new Error("list is not scripted")),
           read: () => Effect.die(new Error("read is not scripted")),
         }),

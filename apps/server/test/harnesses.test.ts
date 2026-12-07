@@ -12,7 +12,7 @@ import {
   parseSubagentProfileFile,
   type SubagentProfile,
 } from "@corvi/agents/subagent-profile";
-import { Result } from "effect";
+import { Effect, Result } from "effect";
 import { stateDir } from "@corvi/configuration/node";
 import { applyPatch } from "../src/change/model.ts";
 import { removeEnvironmentState } from "../src/harnesses/server/cleanup.ts";
@@ -987,6 +987,99 @@ test("archiving removes the change's generated harness tree", async () => {
   expect((await lstat(launch.dir)).isDirectory()).toBe(true);
   await runEffect(removeEnvironmentState(CHANGE_ID));
   expect(await lstat(launch.dir).catch(() => undefined)).toBeUndefined();
+});
+
+test("a harness window resumes a session by its harness's own flag", () => {
+  const resume = (harness: "pi" | "claude" | "opencode", model?: string): string =>
+    harnessWindowCommand(
+      { harness, fields: (model === undefined ? {} : { model }) as never },
+      undefined,
+      "/w",
+      undefined,
+      "harness",
+      "it's-1",
+    );
+  expect(resume("pi")).toBe("exec pi --session 'it'\\''s-1'");
+  expect(resume("claude", "opus")).toBe("exec claude --model 'opus' --resume 'it'\\''s-1'");
+  expect(resume("opencode")).toBe("exec opencode --standalone --session 'it'\\''s-1'");
+  // agy cannot resume by id: it is never handed one.
+  expect(
+    harnessWindowCommand(
+      { harness: "antigravity", fields: {} as never },
+      undefined,
+      "/w",
+      undefined,
+      "harness",
+      "s",
+    ),
+  ).toBe(`exec agy '--settings' '{"trustedWorkspaces":["/w"]}'`);
+  // The resume stands before the first message and after the flags; the warning line still comes first.
+  expect(
+    harnessWindowCommand(
+      { harness: "pi", fields: {} as never },
+      "a warning",
+      "/w",
+      "go on",
+      "harness",
+      "s-1",
+    ),
+  ).toBe("printf '%s\\n' 'a warning'; exec pi --session 's-1' -- 'go on'");
+  expect(
+    harnessWindowCommand(
+      { harness: "claude", fields: {} as never },
+      undefined,
+      "/w",
+      "go on",
+      "corvi",
+      "s-1",
+    ),
+  ).toBe("exec claude --disallowedTools AskUserQuestion --resume 's-1' -- 'go on'");
+});
+
+test("a resumed session opens in the directory it ran in, with a profile of its own harness", async () => {
+  reloadConfigSync();
+  const opened: { directory: string; command: string }[] = [];
+  const fake = async (_owner: unknown, directory: string, command: string): Promise<string> => {
+    opened.push({ directory, command });
+    return "w-test";
+  };
+  const worktree = join(changeDir(change), "corvi");
+  await runEffect(
+    openHarnessWindow(
+      change,
+      { harnessProfile: "builtin:pi", directory: worktree, resume: { harness: "pi", sessionId: "s-1" } },
+      fake as never,
+    ),
+  );
+  expect(opened).toEqual([{ directory: worktree, command: "exec pi --session 's-1'" }]);
+
+  const refused = async (body: Parameters<typeof openHarnessWindow>[1]): Promise<string> => {
+    const result = await Effect.runPromise(Effect.result(openHarnessWindow(change, body, fake as never)));
+    return result._tag === "Failure" ? result.failure.message : "opened";
+  };
+  expect(
+    await refused({
+      harnessProfile: "builtin:pi",
+      directory: worktree,
+      resume: { harness: "claude", sessionId: "s-1" },
+    }),
+  ).toContain("cannot be resumed");
+  for (const directory of [
+    undefined,
+    "current",
+    "/somewhere/else",
+    `${changeDir(change)}-more`,
+    `${changeDir(change)}/../../etc`,
+  ]) {
+    expect(
+      await refused({
+        harnessProfile: "builtin:pi",
+        ...(directory === undefined ? {} : { directory }),
+        resume: { harness: "pi", sessionId: "s-1" },
+      }),
+    ).toContain("inside the change");
+  }
+  expect(opened).toHaveLength(1);
 });
 
 afterAll(async () => {

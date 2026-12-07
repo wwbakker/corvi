@@ -294,3 +294,63 @@
 dialog.large-upload {
   width: min(440px, 90vw);
 }
+
+/* The new-terminal dialog's sessions to resume: a short scrolling list under the form. */
+.new-terminal-dialog .session-section {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+.new-terminal-dialog .session-heading {
+  font-size: 12px;
+  color: var(--muted);
+}
+.new-terminal-dialog .session-list {
+  display: grid;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px;
+}
+.new-terminal-dialog .session {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "title when"
+    "hint when";
+  column-gap: 12px;
+  text-align: left;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+}
+.new-terminal-dialog .session.current {
+  border-color: var(--accent);
+  background: var(--surface-raised, transparent);
+}
+.new-terminal-dialog .session strong {
+  grid-area: title;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.new-terminal-dialog .session .hint {
+  grid-area: hint;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.new-terminal-dialog .session .when {
+  grid-area: when;
+  align-self: center;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.new-terminal-dialog .session-note {
+  padding: 6px 8px;
+}

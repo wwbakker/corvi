@@ -4,8 +4,9 @@
  * and hands the pane `PI_CODING_AGENT_DIR`. A pane that starts Pi automatically also gets the
  * warnings as its first line, printed before Pi draws anything.
  */
+import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { Effect, Result } from "effect";
 
 import {
@@ -21,6 +22,7 @@ import {
   harnessProfileScopeRoot,
   resolveOverlayPaths,
 } from "@corvi/agents/environment-generation";
+import { isWithin } from "@corvi/agents/transcripts";
 import { antigravityArgs, isClaudeEffort, OPENCODE_PANE_FLAGS } from "@corvi/agents/harness";
 import {
   describeExtensionProblem,
@@ -309,9 +311,13 @@ const firstMessageWord = (prompt: string): string =>
 
 /** The command a harness window runs: the warning line (if any) before Pi, then Pi itself, on
  * `prompt` when there is one. */
-export const piCommand = (warningsLine?: string, prompt?: string): string => {
+export const piCommand = (warningsLine?: string, prompt?: string, flags: readonly string[] = []): string => {
   // `--` so a message that begins with `-` is not read as a flag.
-  const program = prompt === undefined ? "exec pi" : `exec pi -- ${firstMessageWord(prompt)}`;
+  const program = [
+    "exec pi",
+    ...flags,
+    ...(prompt === undefined ? [] : ["--", firstMessageWord(prompt)]),
+  ].join(" ");
   return warningsLine === undefined ? program : `printf '%s\\n' ${shellWord(warningsLine)}; ${program}`;
 };
 
@@ -328,15 +334,24 @@ export const withWarningsLine = (command: readonly string[], warningsLine?: stri
  * `bun run extension:install:antigravity` links; neither is a flag here. `directory` is the window's working directory.
  *
  * `prompt` is the message the harness starts on. Every harness takes it on its command line, so
- * it is never typed into a program that has only just started and may not be reading yet. */
+ * it is never typed into a program that has only just started and may not be reading yet.
+ *
+ * `resumeSessionId` is a session of this harness to resume instead of starting a new one: pi's and
+ * opencode's `--session`, claude's `--resume`. agy has no way to resume a session by id. */
 export const harnessWindowCommand = (
   harnessProfile: Pick<ResolvedHarnessProfile, "harness" | "fields">,
   warningsLine: string | undefined,
   directory: string,
   prompt?: string,
   questions: WorkflowQuestions = "harness",
+  resumeSessionId?: string,
 ): string => {
-  if (harnessProfile.harness === "pi") return piCommand(warningsLine, prompt);
+  // agy cannot resume by id: a resume is never asked of it (the session list has none of its).
+  const resume =
+    resumeSessionId === undefined || harnessProfile.harness === "antigravity"
+      ? []
+      : [`${harnessProfile.harness === "claude" ? "--resume" : "--session"} ${shellWord(resumeSessionId)}`];
+  if (harnessProfile.harness === "pi") return piCommand(warningsLine, prompt, resume);
   const { model, effort } = harnessProfile.fields;
   const program = harnessProfile.harness === "antigravity" ? "agy" : harnessProfile.harness;
   const flags =
@@ -368,6 +383,7 @@ export const harnessWindowCommand = (
     ...(warningsLine === undefined ? [] : [`printf '%s\\n' ${shellWord(warningsLine)};`]),
     `exec ${program}`,
     ...flags,
+    ...resume,
     ...firstMessage,
   ].join(" ");
 };
@@ -441,6 +457,24 @@ export const openHarnessWindow = (
       );
     }
     const harnessProfile = resolved.success;
+    const root = changeDir(change);
+    if (input.resume !== undefined) {
+      // A session is resumed by its own harness, in the directory it ran in: the change's.
+      if (input.resume.harness !== harnessProfile.harness) {
+        return yield* badHarness(
+          `a ${input.resume.harness} session cannot be resumed by harness profile "${harnessProfile.label}" (${harnessProfile.harness})`,
+        );
+      }
+      // The change's directory as configured, and as the OS reports it: a harness records the path
+      // its process saw.
+      const real = yield* Effect.promise(() => realpath(root).catch(() => root));
+      // Normalized first: `..` must not walk out of the change behind a prefix that looks inside it.
+      const directory =
+        input.directory === undefined || !isAbsolute(input.directory) ? undefined : resolve(input.directory);
+      if (directory === undefined || ![root, real].some((base) => isWithin(base, directory))) {
+        return yield* badHarness("a resumed session opens in the directory it ran in, inside the change");
+      }
+    }
     if (start.reporterDirs !== undefined) {
       const problem = yield* reporterProblem(harnessProfile.harness, start.reporterDirs);
       if (problem !== undefined) return yield* badHarness(problem);
@@ -448,7 +482,6 @@ export const openHarnessWindow = (
     const launch = yield* generated(change, harnessProfile, {});
     // `change` and `current` are selector sentinels, never paths: with no current pane both mean
     // the change root. A literal relative path must never become a pty's cwd.
-    const root = changeDir(change);
     // `current` is the active pane's directory, exactly as the shell route resolves it; `change`
     // (and an absent value) is the change root. `envDir` is always the root.
     const directory =
@@ -456,7 +489,7 @@ export const openHarnessWindow = (
         ? yield* Effect.promise(() => currentPaneDirectory(changeOwner(change.id), root))
         : input.directory === undefined || input.directory === "change"
           ? root
-          : input.directory;
+          : resolve(input.directory);
     // Read when the pane is launched: the pane's tools and flags are fixed from here on.
     const mode = yield* questionsModeOf(change);
     const questions: WorkflowQuestions = mode === "corvi" ? "corvi" : "harness";
@@ -466,6 +499,7 @@ export const openHarnessWindow = (
       directory,
       start.prompt,
       questions,
+      input.resume?.sessionId,
     );
     if (harnessProfile.harness === "claude") yield* trustClaudeLaunch(change, directory, launch.env);
     const window = yield* Effect.tryPromise({

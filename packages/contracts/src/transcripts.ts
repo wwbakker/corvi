@@ -53,3 +53,21 @@ export const TranscriptSchema = Schema.Struct({
 export type TranscriptDto = typeof TranscriptSchema.Type;
 
 export const TranscriptListSchema = Schema.Array(TranscriptSummarySchema);
+
+/** A session an agent ran in a change that its harness can still resume, read from the harness's
+ * own store (not a copy): what the new-terminal dialog offers to resume. */
+export const HarnessSessionSchema = Schema.Struct({
+  harness: TranscriptHarness,
+  /** The id the harness resumes it by. */
+  sessionId: Schema.String,
+  /** The directory the agent ran in, which is where it is resumed. */
+  cwd: Schema.String,
+  /** That directory relative to the change's: empty for the change root. */
+  where: Schema.String,
+  title: Schema.optional(Schema.String),
+  /** When the session last changed, as an ISO time. */
+  updatedAt: Schema.String,
+});
+export type HarnessSessionDto = typeof HarnessSessionSchema.Type;
+
+export const HarnessSessionListSchema = Schema.Array(HarnessSessionSchema);

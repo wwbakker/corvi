@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { Effect, Layer } from "effect";
 
-import type { TranscriptSummaryDto } from "@corvi/contracts/transcripts";
+import type { HarnessSessionDto, TranscriptSummaryDto } from "@corvi/contracts/transcripts";
 import {
   AgentTranscripts,
   TranscriptError,
@@ -21,6 +21,7 @@ import {
   harnessOfCopy,
   parseClaudeSession,
   parseOpencodeExport,
+  parseOpencodeSessionList,
   parsePiHeader,
   parsePiSession,
   piSessionDirectoryPrefix,
@@ -230,6 +231,99 @@ export const claudeProjectsRoot = (
   home: string = homedir(),
 ): string => join(env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "projects");
 
+/** A directory as configured, and as the OS reports it: an agent records the path its process
+ * saw, which is the real one when the configured root goes through a symlink. */
+const basesOf = (from: string): Effect.Effect<readonly string[]> =>
+  Effect.map(attempt("", () => realpath(from)).pipe(Effect.orElseSucceed(() => undefined)), (real) => [
+    ...new Set([from, ...(real ? [real] : [])]),
+  ]);
+
+/** A session file in a harness's store, and the working directory it says it ran in. */
+type FoundSession = { readonly path: string; readonly cwd: string };
+
+/** pi's session files that ran in one of `bases` or below: the session directories named after
+ * them, each session confirmed by the working directory its header records. */
+const piSessionsUnder = (
+  roots: readonly string[],
+  bases: readonly string[],
+): Effect.Effect<readonly FoundSession[], TranscriptError> =>
+  Effect.gen(function* () {
+    const prefixes = bases.map(piSessionDirectoryPrefix);
+    const found: FoundSession[] = [];
+    const consider = (path: string): Effect.Effect<void, TranscriptError> =>
+      Effect.gen(function* () {
+        const header = parsePiHeader(yield* firstLineOf(path));
+        if (header && bases.some((base) => isWithin(base, header.cwd))) found.push({ path, cwd: header.cwd });
+      });
+    for (const root of roots) {
+      for (const entry of yield* entriesOf(root)) {
+        if (!entry.directory) {
+          // A `sessionDir` that is not grouped by directory keeps the files right here.
+          if (entry.name.endsWith(".jsonl")) yield* consider(join(root, entry.name));
+          continue;
+        }
+        if (!prefixes.some((prefix) => entry.name.startsWith(prefix))) continue;
+        for (const file of yield* entriesOf(join(root, entry.name))) {
+          if (!file.directory && file.name.endsWith(".jsonl"))
+            yield* consider(join(root, entry.name, file.name));
+        }
+      }
+    }
+    return found;
+  });
+
+/** Claude Code's session files that ran in one of `bases` or below: the project directories named
+ * after them, each session confirmed by the working directory its entries record. Only a project's
+ * own sessions; a subagent's side chains live in folders beside them. */
+const claudeSessionsUnder = (
+  root: string | undefined,
+  bases: readonly string[],
+): Effect.Effect<readonly FoundSession[], TranscriptError> =>
+  Effect.gen(function* () {
+    if (root === undefined) return [];
+    const prefixes = bases.map(claudeProjectDirectoryPrefix);
+    const found: FoundSession[] = [];
+    for (const project of yield* entriesOf(root)) {
+      if (!project.directory || !prefixes.some((prefix) => project.name.startsWith(prefix))) continue;
+      for (const file of yield* entriesOf(join(root, project.name))) {
+        if (file.directory || !file.name.endsWith(".jsonl")) continue;
+        const path = join(root, project.name, file.name);
+        // The working directory is recorded near the top; the whole file is read only when the
+        // head of a large one does not have it.
+        const head = yield* headOf(path, CLAUDE_HEAD_BYTES);
+        const cwd =
+          claudeSessionCwd(head.text) ??
+          (head.whole
+            ? undefined
+            : claudeSessionCwd(yield* attempt(`could not read ${path}`, () => readFile(path, "utf8"))));
+        if (cwd !== undefined && bases.some((base) => isWithin(base, cwd))) found.push({ path, cwd });
+      }
+    }
+    return found;
+  });
+
+/** When a file last changed, as an ISO time. */
+const modifiedAt = (path: string): Effect.Effect<string, TranscriptError> =>
+  Effect.map(
+    attempt(`could not read ${path}`, () => stat(path)),
+    (info) => info.mtime.toISOString(),
+  );
+
+/** A harness's sessions, or none with the reason logged: one unreadable store does not hide the
+ * others' sessions. */
+const orNone = (
+  harness: string,
+  work: Effect.Effect<readonly HarnessSessionDto[], TranscriptError>,
+): Effect.Effect<readonly HarnessSessionDto[]> =>
+  work.pipe(
+    Effect.catch((error) =>
+      Effect.sync(() => {
+        console.error(`${harness} sessions: ${error.message}`);
+        return [];
+      }),
+    ),
+  );
+
 export const transcriptsLayer = (options: {
   readonly piSessionRoots: readonly string[];
   readonly opencode?: OpencodeCli;
@@ -239,10 +333,7 @@ export const transcriptsLayer = (options: {
   Layer.succeed(AgentTranscripts, {
     collect: ({ from, to }) =>
       Effect.gen(function* () {
-        // The directory as configured, and as the OS reports it: an agent records the path its
-        // process saw, which is the real one when the configured root goes through a symlink.
-        const real = yield* attempt("", () => realpath(from)).pipe(Effect.orElseSucceed(() => undefined));
-        const bases = [...new Set([String(from), ...(real ? [real] : [])])];
+        const bases = yield* basesOf(from);
         const baseOf = (cwd: string): string | undefined => bases.find((base) => isWithin(base, cwd));
         const inCopies = (cwd: string): boolean => isWithin(to, cwd);
         let copied = 0;
@@ -260,60 +351,18 @@ export const transcriptsLayer = (options: {
             await copyFile(source, target);
           });
 
-        // pi: the session directories named after `from` or something below it, each session
-        // confirmed by the working directory its header records.
-        const prefixes = bases.map(piSessionDirectoryPrefix);
-        const piCopy = (path: string): Effect.Effect<void, TranscriptError> =>
-          Effect.gen(function* () {
-            const header = parsePiHeader(yield* firstLineOf(path));
-            if (!header) return;
-            const base = baseOf(header.cwd);
-            if (base === undefined || inCopies(header.cwd)) return;
-            yield* copyInto(path, "pi", relativeWithin(base, header.cwd), basename(path));
-            copied += 1;
-          });
-        for (const root of options.piSessionRoots) {
-          for (const entry of yield* entriesOf(root)) {
-            if (!entry.directory) {
-              // A `sessionDir` that is not grouped by directory keeps the files right here.
-              if (entry.name.endsWith(".jsonl")) yield* piCopy(join(root, entry.name));
-              continue;
-            }
-            if (!prefixes.some((prefix) => entry.name.startsWith(prefix))) continue;
-            for (const file of yield* entriesOf(join(root, entry.name))) {
-              if (!file.directory && file.name.endsWith(".jsonl"))
-                yield* piCopy(join(root, entry.name, file.name));
-            }
-          }
+        // pi and Claude Code: the session files that say they ran in `from` or below it.
+        for (const found of yield* piSessionsUnder(options.piSessionRoots, bases)) {
+          const base = baseOf(found.cwd);
+          if (base === undefined || inCopies(found.cwd)) continue;
+          yield* copyInto(found.path, "pi", relativeWithin(base, found.cwd), basename(found.path));
+          copied += 1;
         }
-
-        // Claude Code: the project directories named after `from` or something below it, each
-        // session confirmed by the working directory its entries record. Only a project's own
-        // sessions are copied; a subagent's side chains live in folders beside them.
-        const claudeRoot = options.claudeProjectsRoot;
-        if (claudeRoot !== undefined) {
-          const claudePrefixes = bases.map(claudeProjectDirectoryPrefix);
-          for (const project of yield* entriesOf(claudeRoot)) {
-            if (!project.directory || !claudePrefixes.some((prefix) => project.name.startsWith(prefix)))
-              continue;
-            for (const file of yield* entriesOf(join(claudeRoot, project.name))) {
-              if (file.directory || !file.name.endsWith(".jsonl")) continue;
-              const path = join(claudeRoot, project.name, file.name);
-              // The working directory is recorded near the top; the whole file is read only when the
-              // head of a large one does not have it.
-              const head = yield* headOf(path, CLAUDE_HEAD_BYTES);
-              const cwd =
-                claudeSessionCwd(head.text) ??
-                (head.whole
-                  ? undefined
-                  : claudeSessionCwd(yield* attempt(`could not read ${path}`, () => readFile(path, "utf8"))));
-              if (cwd === undefined) continue;
-              const base = baseOf(cwd);
-              if (base === undefined || inCopies(cwd)) continue;
-              yield* copyInto(path, "claude", relativeWithin(base, cwd), file.name);
-              copied += 1;
-            }
-          }
+        for (const found of yield* claudeSessionsUnder(options.claudeProjectsRoot, bases)) {
+          const base = baseOf(found.cwd);
+          if (base === undefined || inCopies(found.cwd)) continue;
+          yield* copyInto(found.path, "claude", relativeWithin(base, found.cwd), basename(found.path));
+          copied += 1;
         }
 
         // opencode: asked per directory an agent could have run in — the change, its checkouts and
@@ -344,20 +393,7 @@ export const transcriptsLayer = (options: {
               notes.push("opencode is not installed");
               break;
             }
-            const ids = (() => {
-              try {
-                const parsed: unknown = JSON.parse(listed);
-                return Array.isArray(parsed)
-                  ? parsed.flatMap((item: unknown) => {
-                      const id =
-                        typeof item === "object" && item !== null ? (item as { id?: unknown }).id : undefined;
-                      return typeof id === "string" ? [id] : [];
-                    })
-                  : [];
-              } catch {
-                return [];
-              }
-            })();
+            const ids = parseOpencodeSessionList(listed).map((session) => session.id);
             for (const id of ids) {
               if (seen.has(id)) continue;
               seen.add(id);
@@ -380,6 +416,131 @@ export const transcriptsLayer = (options: {
           }
         }
         return { copied, notes } satisfies CollectedTranscripts;
+      }),
+
+    sessions: ({ from, exclude }) =>
+      Effect.gen(function* () {
+        const bases = yield* basesOf(from);
+        // Where a session ran, relative to the change; undefined when it is not the change's, or
+        // ran somewhere left out.
+        // Each left-out directory as a path relative to the change; one outside it leaves nothing out.
+        const change = resolve(from);
+        const excluded = exclude
+          .map((path) => resolve(path))
+          .filter((path) => isWithin(change, path))
+          .map((path) => relativeWithin(change, path));
+        const whereOf = (cwd: string): string | undefined => {
+          const base = bases.find((candidate) => isWithin(candidate, cwd));
+          if (base === undefined) return undefined;
+          const where = relativeWithin(base, cwd);
+          return excluded.some((left) => left === "" || where === left || where.startsWith(`${left}/`))
+            ? undefined
+            : where;
+        };
+        const fromFiles = (
+          harness: "pi" | "claude",
+          found: readonly FoundSession[],
+          parse: typeof parsePiSession,
+        ): Effect.Effect<readonly HarnessSessionDto[], TranscriptError> =>
+          Effect.gen(function* () {
+            const sessions: HarnessSessionDto[] = [];
+            const seen = new Set<string>();
+            for (const { path, cwd } of found) {
+              const where = whereOf(cwd);
+              if (where === undefined) continue;
+              // One file that cannot be read (removed while listing) is left out, not the harness.
+              const session = yield* Effect.gen(function* () {
+                const text = yield* attempt(`could not read ${path}`, () => readFile(path, "utf8"));
+                const { summary, entries } = parse(text, { id: basename(path, ".jsonl"), where });
+                // A session nobody said anything in has nothing to go back to.
+                if (!entries.some((entry) => entry._tag === "Message" && entry.role === "user"))
+                  return undefined;
+                return {
+                  harness,
+                  sessionId: summary.sessionId,
+                  cwd,
+                  where,
+                  ...(summary.title === undefined ? {} : { title: summary.title }),
+                  updatedAt: yield* modifiedAt(path),
+                } satisfies HarnessSessionDto;
+              }).pipe(
+                Effect.catch((error) =>
+                  Effect.sync(() => {
+                    console.error(`${harness} sessions: ${error.message}`);
+                    return undefined;
+                  }),
+                ),
+              );
+              // The same session seen through two configured roots is one session.
+              if (session === undefined || seen.has(session.sessionId)) continue;
+              seen.add(session.sessionId);
+              sessions.push(session);
+            }
+            return sessions;
+          });
+        const pi = yield* orNone(
+          "pi",
+          Effect.flatMap(piSessionsUnder(options.piSessionRoots, bases), (found) =>
+            fromFiles("pi", found, parsePiSession),
+          ),
+        );
+        const claude = yield* orNone(
+          "claude",
+          Effect.flatMap(claudeSessionsUnder(options.claudeProjectsRoot, bases), (found) =>
+            fromFiles("claude", found, parseClaudeSession),
+          ),
+        );
+        // opencode: asked in the change and each directory directly in it that is not left out —
+        // its checkouts — and only for the sessions its own list confirms ran there.
+        const cli = options.opencode;
+        const opencode = yield* orNone(
+          "opencode",
+          Effect.gen(function* () {
+            if (!cli) return [];
+            // A change directory that is not there has nobody to ask; an empty one is still asked.
+            const present = yield* attempt("", () => stat(from)).pipe(
+              Effect.map(() => true),
+              Effect.orElseSucceed(() => false),
+            );
+            if (!present) return [];
+            const top = yield* entriesOf(from);
+            const places = [
+              String(from),
+              ...top
+                .filter((entry) => entry.directory && whereOf(join(from, entry.name)) !== undefined)
+                .map((entry) => join(from, entry.name)),
+            ];
+            const seen = new Set<string>();
+            const sessions: HarnessSessionDto[] = [];
+            for (const place of places) {
+              // A directory opencode fails in is left out; the others still answer.
+              const answer = yield* cli.listSessions(place).pipe(Effect.result);
+              if (answer._tag === "Failure") {
+                console.error(`opencode sessions: ${answer.failure.message}`);
+                continue;
+              }
+              const listed = answer.success;
+              if (listed === undefined) break;
+              for (const session of parseOpencodeSessionList(listed)) {
+                if (seen.has(session.id)) continue;
+                const cwd = session.directory ?? place;
+                const where = whereOf(cwd);
+                if (where === undefined || session.updatedAt === undefined) continue;
+                seen.add(session.id);
+                sessions.push({
+                  harness: "opencode",
+                  sessionId: session.id,
+                  cwd,
+                  where,
+                  ...(session.title === undefined ? {} : { title: session.title }),
+                  updatedAt: session.updatedAt,
+                });
+              }
+            }
+            return sessions;
+          }),
+        );
+        return [...pi, ...claude, ...opencode].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       }),
 
     list: (dir) =>
