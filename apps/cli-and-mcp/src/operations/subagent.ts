@@ -1,6 +1,7 @@
 /** Persistent subagents for a change: the orchestrator's operations, and the relay's two. */
 import { Schema } from "effect";
 
+import { ago, duration } from "@corvi/contracts/display";
 import {
   SUBAGENT_AWAIT_DEFAULT_WAIT_SECONDS,
   SUBAGENT_AWAIT_MAX_WAIT_SECONDS,
@@ -62,13 +63,18 @@ const awaitOutcomeLine =
     return `ready ${outcome.id} (replied ${turn}reply ${outcome.reply ?? "?"})`;
   };
 
+/** When a turn was sent, and how long ago: ` (sent 2026-12-05T21:03:12Z, 12m ago)`; no age for a
+ * moment that does not read as one, nothing at all without a moment. */
+const sentAt = (turnAt: string | undefined): string => {
+  if (turnAt === undefined || turnAt === "") return "";
+  const age = ago(turnAt);
+  return ` (sent ${turnAt}${age === "" ? "" : `, ${age}`})`;
+};
+
 /** One awaited subagent as it stands, for a timeout's answer: `reviewer: working on turn 3 (sent
- * 2026-12-05T21:03:12Z)`. */
+ * 2026-12-05T21:03:12Z, 12m ago)`. */
 const statusLine = (status: SubagentAwaitStatusDto): string => {
-  const turn =
-    status.turn === undefined
-      ? ""
-      : ` on turn ${status.turn}${status.turnAt === undefined ? "" : ` (sent ${status.turnAt})`}`;
+  const turn = status.turn === undefined ? "" : ` on turn ${status.turn}${sentAt(status.turnAt)}`;
   const state = status.interrupted
     ? `interrupted${turn}: its window is gone; send to continue`
     : status.activity === "working"
@@ -77,6 +83,24 @@ const statusLine = (status: SubagentAwaitStatusDto): string => {
         ? `idle, its reply${turn === "" ? "" : ` to turn ${status.turn}`} is parked`
         : `idle${turn}`;
   return `${status.id}: ${state}${status.presence === "detached" && !status.interrupted ? ", window closed" : ""}`;
+};
+
+/** The first line of a timeout: how long it waited, and that awaiting again goes on waiting —
+ * with the parameter that waits longer, while the wait asked for was short of the most. */
+const timeoutHeadline = (
+  surface: Surface,
+  waitSeconds: number,
+  waitedMs: number,
+  subagents: readonly SubagentAwaitStatusDto[] | undefined,
+): string => {
+  if (subagents !== undefined && subagents.length === 0) return "timeout: no subagents to wait for";
+  const how =
+    waitSeconds === 0 ? "timeout (checked now)" : `timeout after ${duration(Math.round(waitedMs / 1000))}`;
+  const longer =
+    waitSeconds < SUBAGENT_AWAIT_MAX_WAIT_SECONDS
+      ? ` (${surface.names(subagentAwait)("waitSeconds")} sets how long, up to ${SUBAGENT_AWAIT_MAX_WAIT_SECONDS})`
+      : "";
+  return `${how}: nothing settled. Call ${surface.command(subagentAwait)} again to keep waiting${longer}.`;
 };
 
 /** The shortest a request of a long wait takes: a server that ends its park early (a short test
@@ -275,6 +299,7 @@ export const subagentAwait = operation({
     const waitSeconds = params.waitSeconds ?? context.surface.awaitWaitSeconds;
     // A monotonic clock: a wall clock stepped back would stretch the wait.
     let started = performance.now();
+    const began = started;
     const deadline = started + waitSeconds * 1000;
     // A long wait is several requests, each one park at most: the server answers `timeout` at the
     // end of each, and the wait goes on until something settles or the time is up. Each asks for
@@ -307,7 +332,9 @@ export const subagentAwait = operation({
       result,
       result.outcomes.length === 0
         ? [
-            result.status,
+            result.status === "timeout"
+              ? timeoutHeadline(context.surface, waitSeconds, performance.now() - began, result.subagents)
+              : result.status,
             ...(result.subagents ?? []).map(statusLine),
             ...(result.overdue ?? []).map((late) => overdueLine(late.id, late)),
           ].join("\n")

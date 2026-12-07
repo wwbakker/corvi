@@ -1428,7 +1428,9 @@ const awaitTimesOut = async (): Promise<void> => {
       human.io,
     ),
   ).toBe(6);
-  expect(human.out.join("\n")).toBe("timeout\nseed-2: idle on turn 1 (sent 2026-01-01T00:00:00.000Z)");
+  expect(human.out.join("\n")).toMatch(
+    /^timeout \(checked now\): nothing settled\. Call subagent await again to keep waiting \(--wait-seconds sets how long, up to 1800\)\.\nseed-2: idle on turn 1 \(sent 2026-01-01T00:00:00\.000Z, (just now|\d+[mhd] ago)\)$/,
+  );
   // Past the longest wait is a usage error, before any server is asked.
   const tooLong = capture();
   expect(

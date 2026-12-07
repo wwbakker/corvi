@@ -388,7 +388,9 @@ test("an await with waitSeconds 0 answers at once with how each subagent stands"
     const answer = await client.call("subagent", { operation: "await", ids: ["parked-1"], waitSeconds: 0 });
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(answer.isError).toBe(false);
-    expect(answer.content[0]?.text).toBe("timeout\nparked-1: idle on turn 1 (sent 2026-01-01T00:00:00.000Z)");
+    expect(answer.content[0]?.text).toMatch(
+      /^timeout \(checked now\): nothing settled\. Call subagent await again to keep waiting \(waitSeconds sets how long, up to 1800\)\.\nparked-1: idle on turn 1 \(sent 2026-01-01T00:00:00\.000Z, (just now|\d+[mhd] ago)\)$/,
+    );
     // Past the longest wait is refused, not cut.
     const tooLong = await client.call("subagent", {
       operation: "await",
