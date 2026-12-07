@@ -19,10 +19,6 @@ export const questionsModeOf = (change: Change): Effect.Effect<QuestionsMode> =>
     return Result.isFailure(parsed) ? "harness" : questionsOf(parsed.success);
   });
 
-/** The environment variable that tells a pane's Corvi tools where its questions go. Set only for
- * `corvi`: a pane without it asks the way its harness does. */
-export const QUESTIONS_ENV = "CORVI_QUESTIONS";
-
 /** The host-metadata key a pane records the setting it was opened under, so a later change of the
  * setting can name the panes it does not reach. */
 export const QUESTIONS_METADATA = "questions";

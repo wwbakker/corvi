@@ -31,7 +31,7 @@ export type {
   ToolGroup,
 } from "./types.ts";
 export { parameterSpecs, type ParameterSpec, type ParameterType } from "./parameters.ts";
-export { inboxNoticeFor, questionsThroughCorvi } from "./inbox.ts";
+export { inboxNoticeFor } from "./inbox.ts";
 
 export const OPERATIONS: readonly AnyOperation[] = [
   ...CHANGE_OPERATIONS,

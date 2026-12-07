@@ -12,6 +12,7 @@ import { paneRoleOf } from "@corvi/contracts/pane-role";
 import {
   effectiveAnswer,
   QuestionAskSchema,
+  questionsThroughCorvi,
   recommendedOption,
   unreadNotice,
   type InboxItemDto,
@@ -23,14 +24,6 @@ import {
 import { CliFailure, EXIT } from "../errors.ts";
 import { done, inChange } from "./shared.ts";
 import { operation, type AnyOperation, type OperationContext } from "./types.ts";
-
-/** The environment variable a pane carries when its questions go through Corvi: set by the server
- * when it launches a harness for a change whose workflow says `questions: corvi`. */
-export const QUESTIONS_ENV = "CORVI_QUESTIONS";
-
-/** Whether this pane's questions go through Corvi. */
-export const questionsThroughCorvi = (env: Readonly<Record<string, string | undefined>>): boolean =>
-  env[QUESTIONS_ENV] === "corvi";
 
 const sessionFrom = (env: Readonly<Record<string, string | undefined>>): QuestionSessionDto | undefined => {
   const sessionId = env.CORVI_SESSION_ID;

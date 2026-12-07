@@ -188,3 +188,13 @@ export const unreadNotice = (unread: number, read: string): string | undefined =
   unread <= 0
     ? undefined
     : `Inbox: ${unread} unread ${unread === 1 ? "answer" : "answers"} from the user. Read ${unread === 1 ? "it" : "them"} with ${read}.`;
+
+/** The environment variable a pane carries when its questions go through Corvi. The server sets
+ * it on every pane of a change whose workflow says `questions: corvi`, when the pane opens; a
+ * pane without it asks the way its harness does. The integrations that load outside Corvi's
+ * module graph (pi's and opencode's `inbox-core`, the Claude plugin's hook) spell it out. */
+export const QUESTIONS_ENV = "CORVI_QUESTIONS";
+
+/** Whether a pane with this environment sends its questions through Corvi. */
+export const questionsThroughCorvi = (env: Readonly<Record<string, string | undefined>>): boolean =>
+  env[QUESTIONS_ENV] === "corvi";
