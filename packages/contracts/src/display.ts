@@ -12,11 +12,20 @@ import type { WidgetItemDto, WidgetStateDto } from "./api.ts";
 export const ago = (iso?: string | null): string => {
   if (!iso) return "";
   const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
+  // An unreadable moment says nothing rather than "NaNd ago".
+  if (Number.isNaN(minutes)) return "";
   if (minutes < 1) return "just now";
   if (minutes < 60) return `${minutes}m ago`;
   const hours = Math.round(minutes / 60);
   if (hours < 24) return `${hours}h ago`;
   return `${Math.round(hours / 24)}d ago`;
+};
+
+/** How long a wait of whole seconds took, the way a person says it: "45s", "5m", "4m 30s". */
+export const duration = (seconds: number): string => {
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return minutes === 0 ? `${rest}s` : rest === 0 ? `${minutes}m` : `${minutes}m ${rest}s`;
 };
 
 /** One red build decides the colour; then one still running; then green. Pure, and here

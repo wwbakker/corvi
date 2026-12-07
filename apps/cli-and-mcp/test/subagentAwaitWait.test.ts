@@ -104,7 +104,9 @@ test("a wait of 0 is one check-in, and one with no status to report is not asked
   expect(check.waits).toEqual(["0"]);
   // An older server reports no `subagents`: its timeout is the answer.
   const old = scripted([{ status: "timeout", outcomes: [] }]);
-  expect((await subagentAwait.run(old.context, { ids: ["rev-1"], waitSeconds: 60 })).human).toBe("timeout");
+  expect((await subagentAwait.run(old.context, { ids: ["rev-1"], waitSeconds: 60 })).human).toMatch(
+    /^timeout after \d+s: nothing settled\. Call subagent await again to keep waiting \(waitSeconds sets how long, up to 1800\)\.$/,
+  );
   expect(old.waits).toEqual(["60"]);
   // A wait of one second asks for that second.
   const one = scripted([timedOut()]);
@@ -134,15 +136,57 @@ test("a timeout says how each subagent stands", async () => {
     ]),
   ]);
   const outcome = await subagentAwait.run(context, { waitSeconds: 0 });
-  expect(outcome.human).toBe(
-    [
-      "timeout",
-      "rev-1: working on turn 3 (sent 2026-12-05T21:03:12.000Z)",
-      "rev-2: interrupted on turn 3 (sent 2026-12-05T21:03:12.000Z): its window is gone; send to continue",
-      "rev-3: idle, its reply to turn 3 is parked",
-      "rev-4: idle, window closed",
-    ].join("\n"),
+  const lines = outcome.human.split("\n");
+  expect(lines[0]).toBe(
+    "timeout (checked now): nothing settled. Call subagent await again to keep waiting (waitSeconds sets how long, up to 1800).",
   );
+  // A turn's age is read against the clock, so its words are matched, not computed.
+  expect(lines[1]).toMatch(
+    /^rev-1: working on turn 3 \(sent 2026-12-05T21:03:12\.000Z, (just now|\d+[mhd] ago)\)$/,
+  );
+  expect(lines[2]).toMatch(
+    /^rev-2: interrupted on turn 3 \(sent 2026-12-05T21:03:12\.000Z, (just now|\d+[mhd] ago)\): its window is gone; send to continue$/,
+  );
+  expect(lines.slice(3)).toEqual([
+    "rev-3: idle, its reply to turn 3 is parked",
+    "rev-4: idle, window closed",
+  ]);
+});
+
+test("a turn sent at a moment that does not read as one is not given an age", async () => {
+  const { context } = scripted([
+    timedOut([status({ turnAt: "not a time" }), status({ id: "rev-2", turnAt: "" })]),
+  ]);
+  const outcome = await subagentAwait.run(context, { waitSeconds: 0 });
+  expect(outcome.human.split("\n").slice(1)).toEqual([
+    "rev-1: working on turn 3 (sent not a time)",
+    "rev-2: working on turn 3",
+  ]);
+});
+
+test("a timeout says how long it waited and how to wait on, as each surface calls it", async () => {
+  // The scripted server ends each park at once: two requests a floor apart, then the time is up.
+  const cli = await subagentAwait.run(scripted([timedOut()], CLI_SURFACE).context, {
+    ids: ["rev-1"],
+    waitSeconds: 2,
+  });
+  expect(cli.exitCode).toBe(6);
+  expect(cli.human.split("\n")[0]).toMatch(
+    /^timeout after \d+s: nothing settled\. Call subagent await again to keep waiting \(--wait-seconds sets how long, up to 1800\)\.$/,
+  );
+  // A wait of the most has nothing longer to offer.
+  const controller = new AbortController();
+  controller.abort();
+  const most = await subagentAwait.run(scripted([timedOut()], MCP_SURFACE, controller.signal).context, {
+    ids: ["rev-1"],
+    waitSeconds: SUBAGENT_AWAIT_MAX_WAIT_SECONDS,
+  });
+  expect(most.human.split("\n")[0]).toMatch(
+    /^timeout after \d+s: nothing settled\. Call subagent await again to keep waiting\.$/,
+  );
+  // With nothing to wait for, awaiting again would not help.
+  const none = await subagentAwait.run(scripted([timedOut([])]).context, { waitSeconds: 60 });
+  expect(none.human).toBe("timeout: no subagents to wait for");
 });
 
 test("a lost turn names the open that delivers it, as each surface calls it", async () => {

@@ -54,6 +54,15 @@ const contextAnswering = (answers: {
   return { client, role: { role: "change", changeId: "c-1" }, env: {}, cwd: "/", surface: MCP_SURFACE };
 };
 
+/** A scripted server without `subagents` answers at once, so the tool's wait ends on its first
+ * answer: a few seconds at most, however busy the machine. */
+const timedOutAfterNothing = String.raw`timeout after \d+s: nothing settled\. Call subagent await again to keep waiting\.`;
+/** `text` exactly, after a timeout's headline. */
+const afterHeadline = (text: string): RegExp =>
+  new RegExp(
+    `^${timedOutAfterNothing}${text === "" ? "" : `\n${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`}$`,
+  );
+
 const overdueText =
   `rev-1: turn 2 has been waiting since ${waitingSince} with no recorded reply — ` +
   "its reply may not have reached Corvi, or it is asking a question. Read its pane before you spawn another.";
@@ -65,11 +74,11 @@ test("an await that times out names the subagents whose reply looks overdue", as
     }),
     { ids: ["rev-1"] },
   );
-  expect(outcome.human).toBe(`timeout\n${overdueText}`);
+  expect(outcome.human).toMatch(afterHeadline(overdueText));
   const plain = await subagentAwait.run(contextAnswering({ await: { status: "timeout", outcomes: [] } }), {
     ids: ["rev-1"],
   });
-  expect(plain.human).toBe("timeout");
+  expect(plain.human).toMatch(afterHeadline(""));
 });
 
 test("a result with no reply says when the turn looks finished all the same", async () => {
@@ -101,10 +110,12 @@ test("an await that times out on a silent turn says the agent reports nothing, a
     }),
     { ids: ["rev-1"] },
   );
-  expect(outcome.human).toBe(
-    `timeout\nrev-1: turn 1 was sent at ${silentSince} and its agent has reported nothing since — ` +
-      `Corvi's extension is likely not loaded in it, so its reply will never arrive (${cause}). ` +
-      "Read its pane, then close it and create a new subagent once the extension is fixed.",
+  expect(outcome.human).toMatch(
+    afterHeadline(
+      `rev-1: turn 1 was sent at ${silentSince} and its agent has reported nothing since — ` +
+        `Corvi's extension is likely not loaded in it, so its reply will never arrive (${cause}). ` +
+        "Read its pane, then close it and create a new subagent once the extension is fixed.",
+    ),
   );
   const result = await subagentResult.run(contextAnswering({ read: view({ turn: 1, silentSince }) }), {
     id: "rev-1",
