@@ -40,9 +40,10 @@
  * A named mode whose group matched no test files exits 3 with a message on stderr; it never falls
  * through to `bun test` with an empty argument list, which would run the whole suite instead. A
  * Bun older than package.json's `engines.bun` exits 4 before anything runs. A checkout that is not
- * set up — no `node_modules`, or, when the Electron runtime test is selected, no Electron binary of
- * the installed package's version — exits 5 before the web build, naming `bun run setup`; missing
- * Chromium is only a note, since the browser tests skip without it. A Bun or Node other than
+ * set up — no `node_modules`; when the Electron runtime test is selected, no Electron binary of
+ * the installed package's version; or, when any browser file is selected, no Playwright Chromium —
+ * exits 5 before the web build, naming `bun run setup`. A browser file only skips without Chromium,
+ * and a run that skips them all reads like a pass in its summary. A Bun or Node other than
  * `.tool-versions` pins (the pair CI runs) is a warning on stderr, and the run goes on.
  *
  * The terminal group is a directory convention, not a semantic one: browser files that merely
@@ -281,7 +282,7 @@ export const bunVersionProblem = (version: string, range: string | undefined): s
 export const ELECTRON_RUNTIME_TEST = "tests/integration/app/node-runtime.test.ts";
 
 /** What the runner found of a checkout's setup. `electron` is absent when the run does not need
- * it; `browserFiles` counts the selected browser files, which skip without Chromium. */
+ * it; `browserFiles` counts the selected browser files, which need Chromium. */
 export type SetupFacts = {
   readonly nodeModules: boolean;
   readonly electron?:
@@ -291,15 +292,13 @@ export type SetupFacts = {
   readonly browserFiles: number;
 };
 
-/** What stops a run before it starts — each a line, empty when the checkout can run it — and what
- * only weakens it (`notes`). A fresh checkout or worktree has none of it; one command,
- * `bun run setup`, provides all of it, so every line points there. */
-export const setupProblems = (
-  facts: SetupFacts,
-): { readonly problems: readonly string[]; readonly notes: readonly string[] } => {
-  if (!facts.nodeModules) {
-    return { problems: ["no node_modules: the dependencies are not installed"], notes: [] };
-  }
+/** What stops a run before it starts: each a line, empty when the checkout can run it. A fresh
+ * checkout or worktree has none of it; one command, `bun run setup`, provides all of it, so every
+ * line points there. A missing Chromium stops the run too, though the browser files would only
+ * skip without it: a run whose selected browser files all skip reports nothing failed, and that
+ * reads like a pass. */
+export const setupProblems = (facts: SetupFacts): readonly string[] => {
+  if (!facts.nodeModules) return ["no node_modules: the dependencies are not installed"];
   const problems: string[] = [];
   const electron = facts.electron;
   if (electron?._tag === "NoPackage") {
@@ -312,11 +311,14 @@ export const setupProblems = (
         `${electron.packageVersion ?? "of unknown version"}`,
     );
   }
-  const notes =
-    !facts.chromium && facts.browserFiles > 0
-      ? [`Playwright's Chromium is not installed: ${facts.browserFiles} browser test files will skip`]
-      : [];
-  return { problems, notes };
+  if (!facts.chromium && facts.browserFiles > 0) {
+    const files =
+      facts.browserFiles === 1
+        ? "1 selected browser test file needs it"
+        : `${facts.browserFiles} selected browser test files need it`;
+    problems.push(`Playwright's Chromium is not installed (${files})`);
+  }
+  return problems;
 };
 
 /** The files a run will hand to `bun test`: the mode's list, or — with a file filter, which drops
@@ -898,13 +900,11 @@ const main = async (): Promise<number> => {
   const setup = setupProblems(
     await readSetupFacts(runFiles(mode, groups, fileFiltersOf(passthrough)), groups),
   );
-  for (const note of setup.notes) console.error(`scripts/test-run.ts: ${note} — run \`bun run setup\``);
-  if (setup.problems.length > 0) {
+  if (setup.length > 0) {
     console.error(
-      [
-        "scripts/test-run.ts: this checkout is not set up:",
-        ...setup.problems.map((problem) => `  - ${problem}`),
-      ].join("\n") + "\nrun `bun run setup` (scripts/setup.ts), then run the tests again",
+      ["scripts/test-run.ts: this checkout is not set up:", ...setup.map((problem) => `  - ${problem}`)].join(
+        "\n",
+      ) + "\nrun `bun run setup` (scripts/setup.ts), then run the tests again",
     );
     return 5;
   }

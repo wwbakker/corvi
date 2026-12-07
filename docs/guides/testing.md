@@ -165,8 +165,10 @@ and a watched run shows the page the test reads. Watching is for seeing a page t
 does and for finding where a flake stalls; it is not verification, since frame timing and focus
 differ from the headless run.
 
-A browser that is not installed is a skip — the rest of Corvi works without one. A browser that is
-installed and cannot start is a failure, because that is a broken install or a headed run on a box
+A browser that is not installed is a skip inside the test file — the rest of Corvi works without
+one — but `bun run test` refuses to start a run that selects browser files without it (exit 5,
+below), since a run of skips reads like a pass. A browser that is installed and cannot start is a
+failure, because that is a broken install or a headed run on a box
 with no display, and neither is something a green suite should hide.
 
 ## CI and flakes
@@ -256,9 +258,10 @@ A fresh checkout or worktree is set up with `bun run setup` (`scripts/setup.ts`)
 quick and safe to run again. The test that runs the server on Electron's Node does not skip when
 the binary is missing or does not match the installed `electron` package, because a skip would
 hide the only proof of the app's runtime. So the runner checks before the web build: without
-`node_modules`, or, when that test is selected, without a matching Electron binary, it exits 5
-listing what is missing and naming `bun run setup`. A missing Chromium is only a note on stderr,
-since the browser tests skip without it.
+`node_modules`, when that test is selected without a matching Electron binary, or when any browser
+file is selected without Playwright's Chromium, it exits 5 listing what is missing and naming
+`bun run setup`. The browser files themselves only skip without Chromium (bare `bun test` still
+does), but a run whose browser files all skip reports nothing failed, and that reads like a pass.
 
 Before moving to another Electron version, run `bun run electron:check`, with the candidate's
 binary as its argument: it asks Chromium whether it still accepts the canvas font xterm's WebGL
