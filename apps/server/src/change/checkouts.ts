@@ -14,6 +14,7 @@ import { parseStatus, parseWorktrees, type ExistingBranch } from "@corvi/reposit
 import { shOrThrow } from "../capabilities/shell.ts";
 import { fs, messageOf, shSoft } from "../capabilities/effect/support.ts";
 import { changeDir } from "./server/store.ts";
+import { CheckoutRemovalFailed } from "./errors.ts";
 import { preserveCheckoutExtensionLinks } from "./server/extensions.ts";
 import { existingBranch, removalSafety } from "./repositories-layer.ts";
 
@@ -403,24 +404,33 @@ export const repoStates = (
 
 /** Drop a checkout: unlink an in-place repository, or remove a linked worktree and delete its
  * Corvi-created branch when its content is provably in the default branch. A global agent
- * extension linked into the worktree is repointed first (`preserveCheckoutExtensionLinks`). */
+ * extension linked into the worktree is repointed first (`preserveCheckoutExtensionLinks`); the
+ * answer is what that said — a repoint, or a link a development instance leaves to dangle — one
+ * sentence each, named by the checkout, for the caller's result. A removal that fails after that
+ * fails with the notes (`CheckoutRemovalFailed`): the links were seen to either way. */
 export const removeWorktree = (
   change: Change,
   repo: string,
-): Effect.Effect<void, CliError | BadRequestError> =>
+): Effect.Effect<readonly string[], CliError | BadRequestError | CheckoutRemovalFailed> =>
   Effect.gen(function* () {
     const spec = specFor(change, repo);
-    if (spec?.location === "original") return yield* unlinkRepo(change, repo);
+    if (spec?.location === "original") {
+      yield* unlinkRepo(change, repo);
+      return [];
+    }
     const path = yield* checkoutFor(change, repo);
-    if (!path) return yield* unlinkRepo(change, repo);
-    // The notes have no result to ride on here: a repoint is said in the log, as is a link a
-    // development instance leaves to dangle.
-    const notes = yield* preserveCheckoutExtensionLinks(path);
-    for (const note of notes) yield* Effect.sync(() => console.warn(`${basename(path)}: ${note}`));
-    yield* shOrThrow(["git", "worktree", "remove", "--force", path], repo);
-    if (spec?.branch.kind !== "change") return;
+    if (!path) {
+      yield* unlinkRepo(change, repo);
+      return [];
+    }
+    const notes = (yield* preserveCheckoutExtensionLinks(path)).map((note) => `${basename(path)}: ${note}`);
+    yield* shOrThrow(["git", "worktree", "remove", "--force", path], repo).pipe(
+      Effect.mapError((error) => new CheckoutRemovalFailed({ message: error.message, notes })),
+    );
+    if (spec?.branch.kind !== "change") return notes;
     const base = yield* defaultBranch(repo);
     if (base && (yield* integrated(repo, change.branch, base))) {
       yield* shSoft(["git", "branch", "-D", change.branch], repo);
     }
+    return notes;
   });

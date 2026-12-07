@@ -28,6 +28,7 @@ export {
   focusPane,
   stopHostTerminals,
   newSubagentWindow,
+  subagentWindowEnv,
   killHostWindow,
   liveSubagents,
   terminalSocketPath,

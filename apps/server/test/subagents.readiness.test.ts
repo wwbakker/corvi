@@ -1,13 +1,13 @@
 /** A subagent start is refused when the harness's Corvi extension is broken, so its turn cannot
  * sit `working` for ever (`src/subagents/server/readiness.ts`). */
 import { expect, test } from "bun:test";
-import { mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
 
 import type { ExtensionDirs } from "@corvi/agents/node";
 import { testTempDir } from "@corvi/test-support/temp";
-import { harnessStartProblem } from "../src/subagents/server/readiness.ts";
+import { harnessProgramProblem, harnessStartProblem } from "../src/subagents/server/readiness.ts";
 
 const withDirs = async (body: (root: string, dirs: ExtensionDirs) => Promise<void>): Promise<void> => {
   const root = await realpath(await testTempDir("subagent-readiness"));
@@ -52,3 +52,30 @@ test("an opencode subagent is refused without its plugin; claude and pi need non
 test("a process that manages no global extensions checks none", async () => {
   expect(await Effect.runPromise(harnessStartProblem("antigravity", undefined))).toBeUndefined();
 });
+
+test("a subagent is refused when its program is not on the pane's PATH, and starts once it is", () =>
+  withDirs(async (root) => {
+    const empty = join(root, "empty-bin");
+    const bin = join(root, "bin");
+    await mkdir(empty, { recursive: true });
+    await mkdir(bin, { recursive: true });
+    for (const program of ["agy", "opencode", "claude", "pi"]) {
+      await writeFile(join(bin, program), "#!/bin/sh\n");
+      await chmod(join(bin, program), 0o755);
+    }
+    const problem = harnessProgramProblem("antigravity", empty);
+    expect(problem).toContain("`agy` is not on the pane's PATH");
+    expect(problem).toContain(empty);
+    expect(harnessProgramProblem("opencode", empty)).toContain("`opencode`");
+    expect(harnessProgramProblem("claude", undefined)).toContain("`claude`");
+    for (const harness of ["antigravity", "opencode", "claude", "pi"] as const)
+      expect(harnessProgramProblem(harness, `${empty}:${bin}`)).toBeUndefined();
+  }));
+
+test("a file that is not executable is not the program", () =>
+  withDirs(async (root) => {
+    const bin = join(root, "bin");
+    await mkdir(bin, { recursive: true });
+    await writeFile(join(bin, "pi"), "#!/bin/sh\n");
+    expect(harnessProgramProblem("pi", bin)).toContain("`pi`");
+  }));

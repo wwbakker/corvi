@@ -17,7 +17,7 @@ import {
   claudeTrustDirectories,
   withClaudeTrust,
 } from "../claudeTrust.ts";
-import { isWithin } from "../transcripts.ts";
+import { isWithin } from "../paths.ts";
 import { keyedLock, writeFileAtomic } from "./atomicFiles.ts";
 
 const errorCode = (cause: unknown): string | undefined =>

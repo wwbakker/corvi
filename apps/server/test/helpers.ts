@@ -624,17 +624,17 @@ export const checkoutsOf = (
   }));
 
 /** Cancelling a change, in the duck the tests read: the Effect API answers in a tagged union
- * (`{ _tag: "Done" }` / `{ _tag: "NeedsForce" }`), and the tests read `{ change, loose }` /
+ * (`{ _tag: "Done" }` / `{ _tag: "NeedsForce" }`), and the tests read `{ change, notes, loose }` /
  * `{ needsForce }`. */
 export const runCancel = async (
   ...args: Parameters<typeof cancelChange>
 ): Promise<
-  | { change: Change; loose: string[] }
+  | { change: Change; notes: readonly string[]; loose: string[] }
   | { needsForce: string[]; reasons: { repository: string; text: string }[] }
 > => {
   const result = await runEffect(cancelChange(...args));
   return result._tag === "Done"
-    ? { change: result.change, loose: result.loose }
+    ? { change: result.change, notes: result.notes, loose: result.loose }
     : { needsForce: result.needsForce, reasons: result.reasons };
 };
 

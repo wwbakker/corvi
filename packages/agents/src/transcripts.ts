@@ -70,12 +70,6 @@ export const piSessionDirectoryName = (cwd: string): string =>
  * alone also matches `dir-more`; the session's own header decides. */
 export const piSessionDirectoryPrefix = (dir: string): string => piSessionDirectoryName(dir).slice(0, -2);
 
-/** Whether `path` is `dir` or inside it, by path components. */
-export const isWithin = (dir: string, path: string): boolean => {
-  const base = trimTrailingSeparators(dir);
-  return path === base || path.startsWith(`${base}/`) || path.startsWith(`${base}\\`);
-};
-
 /** `path` relative to `dir`, `/`-separated; empty for `dir` itself. */
 export const relativeWithin = (dir: string, path: string): string =>
   path === dir ? "" : path.slice(trimTrailingSeparators(dir).length + 1).replaceAll("\\", "/");

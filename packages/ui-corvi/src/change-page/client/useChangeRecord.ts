@@ -62,7 +62,7 @@ export type ChangeRecord = {
   cancelAcked: boolean;
   setCancelAcked: (acked: boolean) => void;
   finished: boolean;
-  saved: (updated: Change, provision?: readonly ProvisionResult[]) => void;
+  saved: (updated: Change, provision?: readonly ProvisionResult[], notes?: readonly string[]) => void;
   copyDescription: () => Promise<void>;
   complete: (force?: boolean) => void;
   cancel: (force?: boolean) => void;
@@ -159,13 +159,20 @@ export function useChangeRecord({
 
   // A card's editor saved: the change it wrote is the response, the lists elsewhere are stale,
   // and the cards remount to re-read the world — which is also what closes the editor's dialog.
-  const saved = (updated: Change, provision?: readonly ProvisionResult[]): void => {
+  const saved = (
+    updated: Change,
+    provision?: readonly ProvisionResult[],
+    notes?: readonly string[],
+  ): void => {
     setChange(updated);
     onChanged();
     setGeneration((g) => g + 1);
     // An edit provisions its new checkouts too; what they reported is the same banner a
     // checkout run leaves behind.
     if (provision?.length) setAfter([...provision]);
+    // What its removals said — an agent extension repointed away from a checkout, or left to
+    // dangle — is not a failure: the notice says it.
+    if (notes?.length) setNotice(notes.join("; "));
   };
 
   const copyDescription = (): Promise<void> =>
@@ -225,13 +232,17 @@ export function useChangeRecord({
     setError(null);
     client.changes
       .cancel(ChangeId.make(id), { force })
-      .then(({ change: updated, loose }) => {
+      .then(({ change: updated, notes = [], loose }) => {
         setChange(updated);
         setGeneration((g) => g + 1);
         onChanged();
         setCancelWarning(null);
         forgetChange(key); // the change is over: the page's memory of it stops here
-        if (loose.length) setNotice(`Cancelled. Still open: ${loose.join("; ")}`);
+        const said = [
+          ...(notes.length ? [notes.join("; ")] : []),
+          ...(loose.length ? [`Still open: ${loose.join("; ")}`] : []),
+        ];
+        if (said.length) setNotice(`Cancelled. ${said.join(". ")}`);
       })
       .catch((e: unknown) => {
         const needsForce = forceQuestion(e);
