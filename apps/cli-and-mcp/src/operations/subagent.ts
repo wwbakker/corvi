@@ -10,7 +10,9 @@ import {
   type SubagentAwaitResponseDto,
   type SubagentAwaitStatusDto,
   type SubagentInstanceDto,
+  type SubagentPaneStatusDto,
   type SubagentReplyOverdueDto,
+  type SubagentWindowEndedDto,
 } from "@corvi/contracts/subagents";
 
 import { EXIT } from "../errors.ts";
@@ -48,14 +50,30 @@ const unpinnedHarnessProfileLine = (
   return `harness profile: ${value.currentHarnessProfileKey} (not pinned: ${from} decides at each start)`;
 };
 
+/** How an interrupted subagent's window ended: `its window ended at 2026-12-06T16:23:05Z (exit
+ * code 1)`. The time and the cause are each left out when the host did not keep them. */
+const windowEndedText = (ended: SubagentWindowEndedDto): string => {
+  const cause =
+    ended.signal !== undefined
+      ? ` (signal ${ended.signal})`
+      : ended.exitCode !== undefined
+        ? ` (exit code ${ended.exitCode})`
+        : "";
+  return `its window ended${ended.at === undefined ? "" : ` at ${ended.at}`}${cause}`;
+};
+
 const awaitOutcomeLine =
-  (surface: Surface) =>
+  (surface: Surface, statuses: readonly SubagentAwaitStatusDto[]) =>
   (outcome: SubagentAwaitOutcomeDto): string => {
     if (outcome.status !== "ready") {
       const line = `${outcome.status} ${outcome.id}${outcome.turn === undefined ? "" : ` (turn ${outcome.turn})`}`;
       // Lost with a turn is a message no window will deliver: `open` starts the subagent on it.
-      return outcome.status === "lost" && outcome.turn !== undefined
-        ? `${line}: its window is gone; ${surface.invocation(subagentOpen, { id: outcome.id })} delivers what is pending`
+      if (outcome.status === "lost" && outcome.turn !== undefined) {
+        return `${line}: its window is gone; ${surface.invocation(subagentOpen, { id: outcome.id })} delivers what is pending`;
+      }
+      const ended = statuses.find((status) => status.id === outcome.id)?.windowEnded;
+      return outcome.status === "interrupted" && ended !== undefined
+        ? `${line}: ${windowEndedText(ended)}`
         : line;
     }
     if (outcome.reason !== "replied") return `ready ${outcome.id} (idle)`;
@@ -71,18 +89,32 @@ const sentAt = (turnAt: string | undefined): string => {
   return ` (sent ${turnAt}${age === "" ? "" : `, ${age}`})`;
 };
 
+/** What a subagent's pane last said about itself: `its pane reported working 40s ago: Running the
+ * tests.` — how a slow agent is told from one that stopped reporting. A pane blocked on a prompt
+ * says so. */
+const paneLine = (pane: SubagentPaneStatusDto): string => {
+  const state = pane.blocked === true ? "waiting on a prompt of its own" : pane.status;
+  const age = pane.at === undefined ? "" : ago(pane.at);
+  const message = pane.message === undefined || pane.message === "" ? "" : `: ${pane.message}`;
+  return `its pane reported ${state}${age === "" ? "" : ` ${age}`}${message}`;
+};
+
 /** One awaited subagent as it stands, for a timeout's answer: `reviewer: working on turn 3 (sent
- * 2026-12-05T21:03:12Z, 12m ago)`. */
+ * 2026-12-05T21:03:12Z, 12m ago)`, with what its pane last reported when it reported something. */
 const statusLine = (status: SubagentAwaitStatusDto): string => {
   const turn = status.turn === undefined ? "" : ` on turn ${status.turn}${sentAt(status.turnAt)}`;
   const state = status.interrupted
-    ? `interrupted${turn}: its window is gone; send to continue`
+    ? `interrupted${turn}: ${
+        status.windowEnded === undefined ? "its window is gone" : windowEndedText(status.windowEnded)
+      }; send to continue`
     : status.activity === "working"
       ? `working${turn}`
       : status.awaitingReply
         ? `idle, its reply${turn === "" ? "" : ` to turn ${status.turn}`} is parked`
         : `idle${turn}`;
-  return `${status.id}: ${state}${status.presence === "detached" && !status.interrupted ? ", window closed" : ""}`;
+  const closed = status.presence === "detached" && !status.interrupted ? ", window closed" : "";
+  const pane = status.pane === undefined ? "" : `; ${paneLine(status.pane)}`;
+  return `${status.id}: ${state}${closed}${pane}`;
 };
 
 /** The call that waits for the same thing again, as the caller's surface spells it: the
@@ -121,7 +153,7 @@ const timeoutHeadline = (
     waitSeconds === 0 ? "timeout (checked now)" : `timeout after ${duration(Math.round(waitedMs / 1000))}`;
   const longer =
     waitSeconds < SUBAGENT_AWAIT_MAX_WAIT_SECONDS
-      ? ` (${surface.names(subagentAwait)("waitSeconds")} sets how long, up to ${SUBAGENT_AWAIT_MAX_WAIT_SECONDS})`
+      ? ` (${surface.names(subagentAwait)("waitSeconds")} sets how long, up to ${SUBAGENT_AWAIT_MAX_WAIT_SECONDS}${surface.longAwaitAdvice})`
       : "";
   return `${how}: nothing settled. Call ${again} again to keep waiting${longer}.`;
 };
@@ -152,8 +184,11 @@ const overdueLine = (id: string, overdue: SubagentReplyOverdueDto): string =>
       "since — Corvi's extension is likely not loaded in it, so its reply will never arrive" +
       (overdue.cause === undefined ? "" : ` (${overdue.cause})`) +
       ". Read its pane, then close it and create a new subagent once the extension is fixed."
-    : `${id}: turn ${overdue.turn} has been waiting since ${overdue.waitingSince} with no recorded reply — ` +
-      "its reply may not have reached Corvi, or it is asking a question. Read its pane before you spawn another.";
+    : overdue.blocked === true
+      ? `${id}: turn ${overdue.turn} is blocked on a prompt in its pane since ${overdue.waitingSince} — ` +
+        "it goes on once the prompt is answered there. Ask the user to answer it; do not spawn another."
+      : `${id}: turn ${overdue.turn} has been waiting since ${overdue.waitingSince} with no recorded reply — ` +
+        "its reply may not have reached Corvi, or it is asking a question. Read its pane before you spawn another.";
 
 export const subagentList = operation({
   name: "subagent.list",
@@ -195,6 +230,8 @@ export const subagentShow = operation({
           : `harness profile: ${value.harnessProfileKey}${
               value.harnessProfileFrom === undefined ? "" : ` (${value.harnessProfileFrom})`
             }`,
+        ...(value.pane === undefined ? [] : [paneLine(value.pane)]),
+        ...(value.windowEnded === undefined ? [] : [windowEndedText(value.windowEnded)]),
         ...(value.replyOverdue === undefined ? [] : [overdueLine(value.id, value.replyOverdue)]),
       ].join("\n"),
     );
@@ -367,7 +404,7 @@ export const subagentAwait = operation({
             ...(result.subagents ?? []).map(statusLine),
             ...(result.overdue ?? []).map((late) => overdueLine(late.id, late)),
           ].join("\n")
-        : result.outcomes.map(awaitOutcomeLine(context.surface)).join("\n"),
+        : result.outcomes.map(awaitOutcomeLine(context.surface, result.subagents ?? [])).join("\n"),
       result.status === "lost" || result.status === "interrupted"
         ? EXIT.lost
         : result.status === "timeout"

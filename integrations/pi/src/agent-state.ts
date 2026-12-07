@@ -73,6 +73,9 @@ export const fullTextOf = (message: unknown): string => {
     .trim();
 };
 
+/** The exit code `corvi` gives a call it refuses as wrongly made: an unknown option, for one. */
+const USAGE_EXIT = 2;
+
 export default function (pi: ExtensionAPI): void {
   // Where this reporter can publish: a Corvi host session (the CLI/HTTP channel, identity from
   // the pty environment). Outside one there is nothing to publish to, and every publish is a
@@ -86,24 +89,37 @@ export default function (pi: ExtensionAPI): void {
   };
 
   let state: "working" | "waiting" = "waiting";
+  /** Why it waits, once a run has settled: its turn is done. A session that has only just started
+   * waits for its first prompt, and says nothing about why. */
+  let reason: "done" | undefined;
   /** The last answer's first sentence: what a notification says after the session's name — the
    * difference between "PROJ-1681 is waiting" and knowing why. */
   let lastSentence = "";
 
   /** Publish the whole status the agent has. The CLI command is fire-and-forget: a server or
-   * host that is gone must not disturb the agent loop. */
+   * host that is gone must not disturb the agent loop.
+   *
+   * A `corvi` older than this extension refuses `--reason` as a usage error (exit 2, which
+   * `pi.exec` answers as a `code`, not a failure). The wait itself still has to land, so it goes
+   * again without saying why, unless a new run has started meanwhile. */
   const publish = (): void => {
     if (!inCorvi) return;
     const sessionName = pi.getSessionName();
+    const published = state;
+    const why = published === "waiting" && reason !== undefined ? ["--reason", reason] : [];
+    const rest = [
+      "--name",
+      "pi",
+      ...(sessionName ? ["--session-name", sessionName] : []),
+      ...(lastSentence ? ["--message", lastSentence] : []),
+    ];
     void pi
-      .exec("corvi", [
-        "status",
-        state,
-        "--name",
-        "pi",
-        ...(sessionName ? ["--session-name", sessionName] : []),
-        ...(lastSentence ? ["--message", lastSentence] : []),
-      ])
+      .exec("corvi", ["status", published, ...why, ...rest])
+      .then((result) =>
+        result.code === USAGE_EXIT && why.length > 0 && state === published
+          ? pi.exec("corvi", ["status", published, ...rest])
+          : undefined,
+      )
       .catch(logFailure);
   };
 
@@ -148,6 +164,7 @@ export default function (pi: ExtensionAPI): void {
   // queued follow-up messages, and none of those are "waiting for you".
   pi.on("agent_settled", async () => {
     state = "waiting";
+    reason = "done";
     stopHeartbeat();
     publish();
   });
@@ -155,6 +172,7 @@ export default function (pi: ExtensionAPI): void {
   // A session that has just started is waiting for its first prompt, and has said nothing yet.
   pi.on("session_start", async () => {
     state = "waiting";
+    reason = undefined;
     lastSentence = "";
     stopHeartbeat();
     publish();

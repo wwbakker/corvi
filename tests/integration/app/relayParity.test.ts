@@ -44,3 +44,16 @@ test("pi keeps its pane-role.ts byte-for-byte identical to @corvi/contracts", as
   ]);
   expect(pi).toBe(contracts);
 });
+
+/**
+ * pi starts `corvi mcp` with the variables `@corvi/contracts/mcp-environment` names, from its own
+ * copy: the same filter the server applies for opencode, so a variable `corvi mcp` comes to need
+ * reaches it under every harness.
+ */
+test("pi keeps its mcp-environment.ts byte-for-byte identical to @corvi/contracts", async () => {
+  const [contracts, pi] = await Promise.all([
+    readFile(join(root, "packages", "contracts", "src", "mcpEnvironment.ts"), "utf8"),
+    readFile(join(root, "integrations", "pi", "src", "mcp-environment.ts"), "utf8"),
+  ]);
+  expect(pi).toBe(contracts);
+});

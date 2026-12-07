@@ -70,6 +70,7 @@ export const CLI_SURFACE: Surface = {
     return ["corvi", ...op.cliPath, ...positionals, ...flags].join(" ");
   },
   awaitWaitSeconds: SUBAGENT_AWAIT_DEFAULT_WAIT_SECONDS,
+  longAwaitAdvice: "; run it in a background shell when that is longer than your shell allows",
 };
 
 // --- The command tree --------------------------------------------------------------------------

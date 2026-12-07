@@ -30,8 +30,10 @@ export {
   newSubagentWindow,
   subagentWindowEnv,
   killHostWindow,
+  endedSubagents,
   liveSubagents,
   terminalSocketPath,
+  type EndedSubagent,
   type LiveSubagent,
 } from "./windows.ts";
 export { changeOwner, orchestratorOwner, type TerminalOwner } from "./owner.ts";

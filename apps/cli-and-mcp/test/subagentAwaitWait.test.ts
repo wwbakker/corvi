@@ -172,7 +172,7 @@ test("a timeout says how long it waited and the call that waits on, as each surf
   });
   expect(cli.exitCode).toBe(6);
   expect(cli.human.split("\n")[0]).toMatch(
-    /^timeout after \d+s: nothing settled\. Call corvi subagent await rev-1 --wait-seconds 2 again to keep waiting \(--wait-seconds sets how long, up to 1800\)\.$/,
+    /^timeout after \d+s: nothing settled\. Call corvi subagent await rev-1 --wait-seconds 2 again to keep waiting \(--wait-seconds sets how long, up to 1800; run it in a background shell when that is longer than your shell allows\)\.$/,
   );
   // A wait of the most has nothing longer to offer.
   const controller = new AbortController();
@@ -191,7 +191,7 @@ test("a timeout says how long it waited and the call that waits on, as each surf
     waitSeconds: 0,
   });
   expect(all.human.split("\n")[0]).toBe(
-    "timeout (checked now): nothing settled. Call corvi subagent await rev-1 rev-2 --all again to keep waiting (--wait-seconds sets how long, up to 1800).",
+    "timeout (checked now): nothing settled. Call corvi subagent await rev-1 rev-2 --all again to keep waiting (--wait-seconds sets how long, up to 1800; run it in a background shell when that is longer than your shell allows).",
   );
   const turn = await subagentAwait.run(scripted([timedOut()], MCP_SURFACE).context, {
     ids: ["rev-1"],

@@ -14,6 +14,7 @@ import { Effect, Result } from "effect";
 import { runtimeConfig, setRemoteAccessStatus } from "../capabilities/runtime.ts";
 import { inExternalGate } from "../capabilities/gate.ts";
 import { serve, type Serving, type WebSocketHandlers } from "../capabilities/serve.ts";
+import { logAnswered } from "../capabilities/serverLog.ts";
 import { authorizeExternalRequest } from "../devices/server/index.ts";
 import { reconcileTailscale } from "../tailscale/server/index.ts";
 import type { TerminalSocket } from "@corvi/terminals/node/terminal-socket";
@@ -44,6 +45,7 @@ export const makeRemoteAccess = (options: {
       routes: options.routes,
       websocket: options.websocket,
       authorize: authorizeExternalRequest,
+      onAnswered: logAnswered,
     });
 
   const reconcileOne = (): Effect.Effect<void> =>

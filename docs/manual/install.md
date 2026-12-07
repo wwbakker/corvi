@@ -45,6 +45,12 @@ started development server. The terminal host sessions survive application/serve
 | Source changes | Server watches; rebuild the page with `bun run dev:web` | Picked up on next launch |
 | Logs | Starting terminal | Platform log file |
 
+Every line the server writes starts with its time (`[2026-12-07T16:41:17.000Z] …`), as the lines
+of the agents' extensions do. A request that may have changed something leaves one line: its
+method, its path and the status it was answered with (`POST /api/changes/PROJ-12/subagents 200`),
+without its query or body. Requests that only read are not logged, and neither are the agents'
+status reports.
+
 The installed app records the checkout it runs from. Reinstall after moving the checkout or
 changing the desktop host/installer; server and page edits are read on the next launch.
 `app:install` leaves the app running on the new build when it is done — starting it if it was
