@@ -12,6 +12,7 @@ import {
 import { installRouteRuntime } from "./capabilities/effect/run.ts";
 import { closeEvents, eventsRoutes } from "./capabilities/bus.ts";
 import { serve, type ServerWebSocket } from "./capabilities/serve.ts";
+import { installLogStamps, logAnswered } from "./capabilities/serverLog.ts";
 import { warnUnknownIntegrations } from "./integrations/index.ts";
 import { integrationRoutes } from "./integrations/routes.ts";
 import { appRootRoutes } from "./app-root/routes.ts";
@@ -60,6 +61,9 @@ import { commandAvailable } from "./capabilities/os.ts";
 import { ID, env } from "@corvi/configuration/node";
 import { copyBuiltins } from "./settings/server/builtinCopies.ts";
 import { reloadConfig } from "./workspace/server/index.ts";
+
+// A time on every line this process writes, before the first one: its output is the app's log.
+installLogStamps();
 
 // The CLI on PATH for every session this server starts (see the function's own comment). The checkout is
 // where this server's own code lives — derived from this file, not the cwd: every documented
@@ -258,6 +262,7 @@ const server = await serve<ServerSocketData>({
   hostname: "127.0.0.1",
   routes,
   websocket,
+  onAnswered: logAnswered,
 });
 
 await inAppScope(
