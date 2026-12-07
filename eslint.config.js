@@ -13,13 +13,18 @@ const pureBoundary = (extra = []) => [
   "error",
   {
     paths: [
-      { name: "effect", message: "domain/** and model.ts are pure: no Effect runtime" },
+      {
+        name: "effect",
+        message:
+          "domain/** and model.ts are pure: no Effect runtime. A Schema goes in a file beside the model (e.g. questions/file.ts), which the model imports types from.",
+      },
       { name: "bun", message: "domain/** and model.ts are pure: no Bun.*" },
     ],
     patterns: [
       {
         group: ["node:*", "bun:*", "effect/*", ...extra],
-        message: "domain/** and a module's model.ts are pure: no node:*, no Bun.*, no Effect runtime.",
+        message:
+          "domain/** and a module's model.ts are pure: no node:*, no Bun.*, no Effect runtime. A Schema goes in a file beside the model (e.g. questions/file.ts).",
       },
     ],
   },

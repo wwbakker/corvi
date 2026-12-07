@@ -141,12 +141,19 @@ export type InboxNextDto = typeof InboxNextSchema.Type;
 export const QuestionsMode = Schema.Union([WorkflowQuestions, Schema.Literal("no-workflow")]);
 export type QuestionsMode = typeof QuestionsMode.Type;
 
+/** An agent window of a change, by its id and what the navigation calls it. */
+export const QuestionsWindowSchema = Schema.Struct({ id: Schema.String, label: Schema.String });
+export type QuestionsWindowDto = typeof QuestionsWindowSchema.Type;
+
 /** One active change on the Questions page. */
 export const QuestionsOverviewChangeSchema = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
   mode: QuestionsMode,
   questions: Schema.Array(QuestionSchema),
+  /** The agent windows opened under the other setting: where their questions go was fixed when
+   * they opened, so they follow `mode` only once restarted. Absent when there are none. */
+  staleWindows: Schema.optionalKey(Schema.Array(QuestionsWindowSchema)),
 });
 export type QuestionsOverviewChangeDto = typeof QuestionsOverviewChangeSchema.Type;
 

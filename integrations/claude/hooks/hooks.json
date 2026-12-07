@@ -1,6 +1,18 @@
 {
-  "description": "Corvi's agent-state reporter (a no-op outside a Corvi terminal).",
+  "description": "Corvi's agent-state reporter, and its questions going through Corvi's inbox (each a no-op outside a Corvi terminal).",
   "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/ask-user-question\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "SessionStart": [
       {
         "hooks": [

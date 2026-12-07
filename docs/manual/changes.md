@@ -257,12 +257,15 @@ waits there, as a harness does unasked. With `corvi` the agent asks through its 
 answer on the **Questions** page ([interface](interface.md#questions)), so a change can run from
 plan to pull request without you at the terminal.
 
-The setting is read when an agent's window is opened, and stays as it was for that window:
-changing it applies to the agents you start afterwards. A window opened with `corvi` is offered
-the `inbox` tool, and Claude Code is started without its own question tool
-(`--disallowedTools AskUserQuestion`), so it cannot stop to ask in the terminal. The other
-harnesses keep theirs and are told by the tool's description to ask through Corvi. A subagent's
-window is not affected: its questions are its replies to the agent that delegated to it.
+The setting is read when a terminal of the change is opened, and stays as it was for that
+terminal: changing it applies to the windows you open afterwards, and the **Questions** page names
+the agent windows opened before it, to restart. Every terminal of a change set to `corvi` carries
+`CORVI_QUESTIONS=corvi`, so an agent started in it, by a harness profile or typed into a shell, is
+offered the `inbox` tool. Claude Code is kept from asking in the terminal: a harness window starts
+it without its own question tool (`--disallowedTools AskUserQuestion`), and in a shell Corvi's
+Claude Code plugin refuses that tool and points the agent at the inbox. The other harnesses keep
+theirs and are told by the tool's description to ask through Corvi. A subagent's window is not
+affected: its questions are its replies to the agent that delegated to it.
 
 An agent reads the workflow through the `workflow` tool or `corvi workflow`: `show` once for the
 overview and the workflow's own instructions, `step` for the current step's instructions (with

@@ -30,12 +30,17 @@ test("a pane's environment registers corvi mcp for opencode, with the pane's cha
 test("a window's own variables reach opencode's copy of the environment too", () => {
   // opencode starts `corvi mcp` with the environment its config names, not the pane's: a variable
   // merged in after that config was written would never reach Corvi's tools there.
-  const env = paneEnv(changeOwner("PROJ-1"), "/changes/PROJ-1", { CORVI_QUESTIONS: "corvi", OWN: "1" });
-  expect(env.CORVI_QUESTIONS).toBe("corvi");
+  const env = paneEnv(changeOwner("PROJ-1"), "/changes/PROJ-1", {
+    CORVI_SUBAGENT_ID: "sub-1",
+    CORVI_QUESTIONS: "corvi",
+    OWN: "1",
+  });
+  expect(env.CORVI_SUBAGENT_ID).toBe("sub-1");
   expect(env.OWN).toBe("1");
   const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT!) as {
     mcp: Record<string, { environment: Record<string, string> }>;
   };
+  expect(config.mcp.corvi!.environment.CORVI_SUBAGENT_ID).toBe("sub-1");
   expect(config.mcp.corvi!.environment.CORVI_QUESTIONS).toBe("corvi");
   expect(config.mcp.corvi!.environment.OWN).toBeUndefined();
 });

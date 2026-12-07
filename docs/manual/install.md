@@ -213,7 +213,7 @@ whose questions go through Corvi:
   Requires a change context (`CORVI_CHANGE_ID`, `--change` or a `change.json`); context metadata
   (workspace, machine, change, repositories, harness, agent, session) is filled in by the server,
   and local image paths are copied into the entry.
-- `inbox`: only in a pane opened for a change whose workflow says `questions: corvi`
+- `inbox`: only in a pane of a change whose workflow said `questions: corvi` when the pane opened
   ([workflows](changes.md#questions)), which the pane's environment records as
   `CORVI_QUESTIONS=corvi`. `ask` posts one to four questions, each with a short `header`, two to
   four `options` (`label`, `description`) and `recommended: true` on exactly one of them, and

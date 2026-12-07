@@ -14,7 +14,7 @@
 import type { SessionStatus, WaitingReason } from "@corvi/terminals/protocol";
 import { envNumber } from "../../capabilities/effect/support.ts";
 import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
-import { ownerOfKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
+import { ownerKey, ownerOfKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
 
 export type AgentStatus = SessionStatus;
 
@@ -75,6 +75,27 @@ export const idleAtPrompt = async (sessionId: string, incarnation: number): Prom
   if (session === undefined || !session.alive || session.incarnation !== incarnation) return false;
   const status = presentStatus(statusOf(sessionId, incarnation), session.status);
   return status?.state === "waiting" && status.blocked !== true;
+};
+
+/** One live pane of an owner, with what its window recorded when it opened. */
+export type LivePane = {
+  readonly sessionId: string;
+  readonly window: string;
+  readonly metadata: Readonly<Record<string, string>>;
+};
+
+/** The owner's live panes, as the host lists them; none when the host is not running (it is not
+ * started just to be asked). */
+export const livePanes = async (owner: TerminalOwner): Promise<readonly LivePane[]> => {
+  if (!hostRunning()) return [];
+  const key = ownerKey(owner);
+  return (await (await hostClient()).list())
+    .filter((session) => session.alive && sessionOwnerKey(session) === key)
+    .map((session) => ({
+      sessionId: session.id,
+      window: session.metadata?.window ?? session.id,
+      metadata: session.metadata ?? {},
+    }));
 };
 
 /** The agent a live session was opened for (`claude`, `pi`, …), as its window recorded it. */

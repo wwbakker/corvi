@@ -16,6 +16,7 @@ import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
 import { announce } from "../../capabilities/bus.ts";
 import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
 import { ensureScreen } from "@corvi/terminals/node/session";
+import { paneQuestionsOf, QUESTIONS_ENV, QUESTIONS_METADATA } from "../../questions/server/mode.ts";
 import { presentStatus, statusOf } from "./status.ts";
 import { describeOwner, ownerKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
 import { type PresentedWindow } from "./presenter.ts";
@@ -156,12 +157,20 @@ const openPane = async (
   options: HostWindowOptions = {},
 ): Promise<void> => {
   const client = await hostClient();
+  // Every pane of a change carries where its questions go, so a harness typed into a plain shell
+  // gets the inbox tool and notice too. A subagent's pane does not: its questions are its replies
+  // to its orchestrator.
+  const questions =
+    owner.role === "change" && options.metadata?.subagentId === undefined
+      ? await Effect.runPromise(paneQuestionsOf(owner.changeId))
+      : undefined;
+  const own = questions === "corvi" ? { [QUESTIONS_ENV]: "corvi", ...options.env } : options.env;
   const { incarnation } = await client.open(paneId, {
     cwd: options.cwd ?? dir,
     command: [...command],
     cols: size.cols,
     rows: size.rows,
-    env: paneEnv(owner, options.envDir ?? dir, options.env),
+    env: paneEnv(owner, options.envDir ?? dir, own),
     metadata: {
       // The owner's key, under the field's name from before owners existed (`./owner.ts`).
       change: ownerKey(owner),
@@ -169,6 +178,7 @@ const openPane = async (
       pane: paneId,
       ...(options.harness === undefined ? {} : { harness: options.harness }),
       ...(options.agent === undefined ? {} : { agent: options.agent }),
+      ...(questions === undefined ? {} : { [QUESTIONS_METADATA]: questions }),
       ...options.metadata,
     },
   });
