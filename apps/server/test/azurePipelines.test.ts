@@ -265,6 +265,13 @@ test("an az devops configure that fails is said, rather than read as nothing con
       error: "az devops configure failed: ERROR: az is broken",
     });
   }));
+test("az devops configure is read to the end of the line, and a blank value is none", () =>
+  withOnlyTheCli(async () => {
+    const shell = fakeShell({
+      "az devops configure -l": "[defaults]\nproject = Client Portal\norganization =\n",
+    });
+    expect(await runWithShell(shell, azDefaults())).toEqual({ project: "Client Portal" });
+  }));
 test("each workspace reads az devops configure in its own environment", () =>
   withOnlyTheCli(async () => {
     const shell = fakeShell({
@@ -406,11 +413,25 @@ test("a failed pipeline show says why, and is not kept", async () => {
   expect(await runWithShell(shell, pipelineSource(az(), 61))).toEqual({
     error: "az pipelines show failed: ERROR: login expired",
   });
-  answer.show = JSON.stringify({ repository: { name: "acme/deploy", defaultBranch: "refs/heads/main" } });
+  answer.show = JSON.stringify({
+    id: 61,
+    repository: { name: "acme/deploy", defaultBranch: "refs/heads/main" },
+  });
   expect(await runWithShell(shell, pipelineSource(az(), 61))).toEqual({
     repository: "acme/deploy",
     defaultBranch: "main",
   });
+});
+test("a pipeline show answer that is not a definition is not kept as one without a repository", async () => {
+  const answer = { show: JSON.stringify({ message: "not a pipeline" }) };
+  const shell = fakeShell((cmd) =>
+    cmd.join(" ").startsWith("az pipelines show --id 62") ? answer.show : undefined,
+  );
+  expect(await runWithShell(shell, pipelineSource(az(), 62))).toEqual({
+    error: expect.stringContaining("az pipelines show answered something unreadable"),
+  });
+  answer.show = JSON.stringify({ id: 62, repository: { name: "acme/deploy" } });
+  expect(await runWithShell(shell, pipelineSource(az(), 62))).toEqual({ repository: "acme/deploy" });
 });
 test("azDefaults does not keep a failed az devops configure", async () => {
   const shell = fakeShell({ "az devops configure -l": { code: 1, stderr: "az is broken" } });

@@ -1151,7 +1151,10 @@ test("the main-build route reads the default branch's builds again only when the
       ]);
     }
     if (line.startsWith("az pipelines show --id 41")) {
-      return JSON.stringify({ repository: { name: "acme/example-api", defaultBranch: "refs/heads/main" } });
+      return JSON.stringify({
+        id: 41,
+        repository: { name: "acme/example-api", defaultBranch: "refs/heads/main" },
+      });
     }
     if (line.startsWith("az pipelines runs list --pipeline-ids 41 --branch refs/heads/main")) {
       return JSON.stringify([

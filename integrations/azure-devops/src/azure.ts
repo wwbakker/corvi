@@ -91,8 +91,9 @@ const loadDefaults = (): Effect.Effect<
 > =>
   Effect.gen(function* () {
     const stdout = yield* azRun(["az", "devops", "configure", "-l"]);
+    // The whole rest of the line: a project can be called "Client Portal".
     const read = (key: string): string | undefined =>
-      new RegExp(`^${key}\\s*=\\s*(\\S+)`, "m").exec(stdout)?.[1];
+      new RegExp(`^${key}[ \\t]*=[ \\t]*(.*)$`, "m").exec(stdout)?.[1]?.trim() || undefined;
     const global = globalAzure(yield* Settings);
     // The configuration chain's end: the azure-devops settings (environment variable, then the
     // bag), then what the CLI itself holds.

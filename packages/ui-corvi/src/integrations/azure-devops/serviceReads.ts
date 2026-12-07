@@ -129,6 +129,10 @@ export function useServiceReads(workspace: string | undefined): ServiceReads {
     const queue: Job[] = [];
     let inFlight = 0;
     let services: readonly string[] = [];
+    // What each row is about: the Azure DevOps and the deploy pipeline it was listed from. A row
+    // listed again under another identity — the project changed, and has a service of the same
+    // name — is a different row, and nothing the old one showed may stand in for it.
+    let identities = new Map<string, string>();
     // The services there is a main build to ask for ({@link hasMainBuild}).
     let withMainBuild = new Set<string>();
     // When each read last settled, and whether each row is deploying: what the cadence is decided
@@ -230,11 +234,18 @@ export function useServiceReads(workspace: string | undefined): ServiceReads {
           if (!current()) return;
           setListing(answer);
           setListError(answer.error);
-          const previous = services;
+          const previous = identities;
           services = answer.services.map((s) => s.name);
           withMainBuild = new Set(answer.services.filter(hasMainBuild).map((s) => s.name));
-          const listed = new Set(services);
-          for (const service of previous) if (!listed.has(service)) forgetRow(service);
+          identities = new Map(
+            answer.services.map((s) => [
+              s.name,
+              `${answer.target?.organization ?? ""} ${answer.target?.project ?? ""} ${s.pipeline.id}`,
+            ]),
+          );
+          for (const [service, identity] of previous) {
+            if (identities.get(service) !== identity) forgetRow(service);
+          }
           // In the order of the table this answer draws. A Refresh reads every row again, live; a
           // row that has never been read is read now, live, because it is being arrived at.
           for (const service of services) {

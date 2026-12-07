@@ -82,8 +82,10 @@ export type PipelineSource = {
   error?: string;
 };
 
-/** `az pipelines show -o json`, as far as this file reads it. */
+/** `az pipelines show -o json`, as far as this file reads it. The id is required: an answer without
+ * it is not a pipeline definition, and must not be kept as one with no repository. */
 const ShowSchema = Schema.Struct({
+  id: Schema.Number,
   repository: Schema.optional(
     Schema.Struct({
       name: Schema.optional(Schema.NullOr(Schema.String)),
@@ -112,7 +114,7 @@ export const pipelineSource = (
       const show = yield* azJson(
         ["az", "pipelines", "show", "--id", String(pipelineId), ...az.args, "-o", "json"],
         ShowSchema,
-        {} as { repository?: { name?: string | null; defaultBranch?: string | null } },
+        { id: pipelineId },
       );
       const repository = show.repository?.name ?? undefined;
       const defaultBranch = show.repository?.defaultBranch?.replace(/^refs\/heads\//, "");

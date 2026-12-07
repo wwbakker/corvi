@@ -350,6 +350,7 @@ test("the branches offered are the ones of the repository the definition is defi
   const shell = deployShell((line) => {
     if (line.startsWith("az pipelines show --id 7")) {
       return JSON.stringify({
+        id: 7,
         repository: { name: "acme/self-billing-deploy", defaultBranch: "refs/heads/main" },
       });
     }
@@ -369,6 +370,7 @@ test("a branch listing this gh cannot see says why, and offers nothing", async (
   const shell = deployShell((line) => {
     if (line.startsWith("az pipelines show --id 7")) {
       return JSON.stringify({
+        id: 7,
         repository: { name: "acme/self-billing-deploy", defaultBranch: "refs/heads/main" },
       });
     }
@@ -432,6 +434,7 @@ const buildShell = (options: {
     }
     if (line.startsWith("az pipelines show --id 8")) {
       return JSON.stringify({
+        id: 8,
         repository: {
           name: "acme/example-service",
           ...(options.defaultBranch === undefined
