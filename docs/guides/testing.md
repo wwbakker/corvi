@@ -202,6 +202,11 @@ accepts more than one value or builds its own failure message. It returns the la
 whether or not `accept` took it, so its result must be asserted. A poll that runs out says so on
 stderr (`poll: gave up after …`), and a run that prints one has a wait to fix, not noise.
 
+`expect(value, message)` type-checks under bun:test and the message is never printed: a failure
+shows only the received value. Put what identifies the case in the compared value instead
+(`expect({ tool, version }).toEqual({ tool, version: pinned })`), so a failure in a loop says which
+iteration it was.
+
 A test's own timeout must be longer than the default wait, which is 30s for Playwright's waits and
 for `until`, `waitFor` and `poll` alike. When they are equal, a stuck wait is cut off by Bun's test
 timeout instead of failing inside the test: the wait's own report is lost, no failure capture is
