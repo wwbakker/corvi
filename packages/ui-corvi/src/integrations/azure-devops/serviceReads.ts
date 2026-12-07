@@ -8,10 +8,26 @@ import {
   ServicesResponseSchema,
   autoDeployedApp,
   type Deployed,
+  type DeployTarget,
   type MainBuildResponse,
   type Service,
   type ServicesResponse,
 } from "@corvi/contracts/integrations/azure-devops";
+
+/** Where a listed service deploys to: the listing's target and its deploy pipeline. Undefined when
+ * the listing could not say which Azure DevOps it was read from. */
+export const deployTargetOf = (listing: ServicesResponse, service: Service): DeployTarget | undefined =>
+  listing.target ? { ...listing.target, pipelineId: service.pipeline.id } : undefined;
+
+const sameDeployTarget = (a: DeployTarget | undefined, b: DeployTarget | undefined): boolean =>
+  a?.organization === b?.organization && a?.project === b?.project && a?.pipelineId === b?.pipelineId;
+
+/** A deploy target as the read routes take it, so the server answers only for that target. */
+export const deployTargetQuery = (target: DeployTarget): Record<string, string> => ({
+  organization: target.organization,
+  project: target.project,
+  pipelineId: String(target.pipelineId),
+});
 
 /** How often a row reads while something on it is deploying, and while nothing is. Watching a
  * deploy is the one thing this page is for; an idle row is a glance now and then. */
@@ -131,8 +147,9 @@ export function useServiceReads(workspace: string | undefined): ServiceReads {
     let services: readonly string[] = [];
     // What each row is about: the Azure DevOps and the deploy pipeline it was listed from. A row
     // listed again under another identity — the project changed, and has a service of the same
-    // name — is a different row, and nothing the old one showed may stand in for it.
-    let identities = new Map<string, string>();
+    // name — is a different row, and nothing the old one showed may stand in for it. Every row read
+    // names it too, so the server refuses to answer for another target than the row's.
+    let targets = new Map<string, DeployTarget | undefined>();
     // The services there is a main build to ask for ({@link hasMainBuild}).
     let withMainBuild = new Set<string>();
     // When each read last settled, and whether each row is deploying: what the cadence is decided
@@ -189,10 +206,11 @@ export function useServiceReads(workspace: string | undefined): ServiceReads {
       return undefined;
     };
 
-    const query = (live: boolean): string =>
+    const query = (live: boolean, target?: DeployTarget): string =>
       new URLSearchParams({
         ...(workspace ? { workspace } : {}),
         ...(live ? { refresh: "1" } : {}),
+        ...(target ? deployTargetQuery(target) : {}),
       }).toString();
 
     const request = <A>(path: string, schema: Schema.Codec<A, unknown>): Promise<A> =>
@@ -234,17 +252,12 @@ export function useServiceReads(workspace: string | undefined): ServiceReads {
           if (!current()) return;
           setListing(answer);
           setListError(answer.error);
-          const previous = identities;
+          const previous = targets;
           services = answer.services.map((s) => s.name);
           withMainBuild = new Set(answer.services.filter(hasMainBuild).map((s) => s.name));
-          identities = new Map(
-            answer.services.map((s) => [
-              s.name,
-              `${answer.target?.organization ?? ""} ${answer.target?.project ?? ""} ${s.pipeline.id}`,
-            ]),
-          );
-          for (const [service, identity] of previous) {
-            if (identities.get(service) !== identity) forgetRow(service);
+          targets = new Map(answer.services.map((s) => [s.name, deployTargetOf(answer, s)]));
+          for (const [service, target] of previous) {
+            if (!sameDeployTarget(targets.get(service), target)) forgetRow(service);
           }
           // In the order of the table this answer draws. A Refresh reads every row again, live; a
           // row that has never been read is read now, live, because it is being arrived at.
@@ -267,7 +280,7 @@ export function useServiceReads(workspace: string | undefined): ServiceReads {
       const service = encodeURIComponent(job.service);
       if (job.kind === "deployments") {
         return request(
-          `/ext/azure-devops/services/${service}/deployments?${query(job.live)}`,
+          `/ext/azure-devops/services/${service}/deployments?${query(job.live, targets.get(job.service))}`,
           ServiceDeploymentsSchema,
         ).then(
           (answer) => {
@@ -291,7 +304,7 @@ export function useServiceReads(workspace: string | undefined): ServiceReads {
         );
       }
       return request(
-        `/ext/azure-devops/services/${service}/main-build?${query(job.live)}`,
+        `/ext/azure-devops/services/${service}/main-build?${query(job.live, targets.get(job.service))}`,
         MainBuildResponseSchema,
       ).then(
         (answer) => {

@@ -22,7 +22,7 @@ import {
 } from "./pipelines.ts";
 import { autoDeployedApp, orderedByVersion } from "@corvi/contracts/integrations/azure-devops";
 import { ago } from "@corvi/contracts/display";
-import { BadRequestError, NotFoundError } from "@corvi/contracts/errors";
+import { BadRequestError, ConflictError, NotFoundError } from "@corvi/contracts/errors";
 import { repositoryBranches } from "@corvi/github/client";
 // The wire vocabulary is shared with the browser half; the types derive from the schemas there.
 import type {
@@ -89,6 +89,35 @@ const RunsSchema = Schema.Array(
 type Capabilities = Shell | Workspace | Cache | Settings;
 
 const NO_PROJECT = "no Azure DevOps project configured — run `az devops configure`";
+
+/**
+ * Refuse an answer for another Azure DevOps, or another deploy pipeline, than the page listed this
+ * service from. What a row or the deploy dialog shows is what a deploy is chosen from, so every
+ * read that supplies it is bound to the target the page will deploy to: a default that moved
+ * between the list and a row read must not put one project's versions in front of a deploy to
+ * another.
+ */
+const sameTarget = (
+  az: Az,
+  pipeline: Definition | undefined,
+  expected: DeployTarget,
+): Effect.Effect<void, ConflictError> => {
+  if (az.organization !== expected.organization || az.project !== expected.project) {
+    return Effect.fail(
+      new ConflictError({
+        message: `Azure DevOps is now ${az.organization ?? "?"} ${az.project ?? "?"}, not the ${expected.organization} ${expected.project} this page showed — reload the page`,
+      }),
+    );
+  }
+  if (pipeline?.id !== expected.pipelineId) {
+    return Effect.fail(
+      new ConflictError({
+        message: `the deploy pipeline is ${pipeline === undefined ? "gone" : `${pipeline.name} (${pipeline.id})`} now, not the ${expected.pipelineId} this page showed — reload the page`,
+      }),
+    );
+  }
+  return Effect.void;
+};
 
 /** The pipelines key: the cached read and the live one share it. */
 const pipelinesKey = (az: Az): string => `az:${az.key}:pipelines`;
@@ -327,7 +356,8 @@ export const serviceList = (refresh: boolean): Effect.Effect<ServicesResponse, n
 export const serviceDeployments = (
   service: string,
   refresh: boolean,
-): Effect.Effect<ServiceDeployments, NotFoundError | AzFailure, Capabilities> =>
+  expected: DeployTarget,
+): Effect.Effect<ServiceDeployments, NotFoundError | ConflictError | AzFailure, Capabilities> =>
   Effect.gen(function* () {
     const workspace = yield* Workspace;
     const az = yield* azFor(workspace);
@@ -335,6 +365,7 @@ export const serviceDeployments = (
     const settings = yield* deploySettings();
     const pipeline = deployPipelineIn(pipelines, settings, service);
     if (!pipeline) return yield* new NotFoundError({ message: `no deploy pipeline for ${service}` });
+    yield* sameTarget(az, pipeline, expected);
 
     const query = pipelineRuns(az, pipeline.id);
     const environmentsIn = (runs: readonly Run[]): Deployed[] =>
@@ -402,7 +433,8 @@ const succeededVersions = (
 export const mainBuild = (
   service: string,
   refresh: boolean,
-): Effect.Effect<MainBuildResponse, AzFailure, Capabilities> =>
+  expected: DeployTarget,
+): Effect.Effect<MainBuildResponse, ConflictError | AzFailure, Capabilities> =>
   Effect.gen(function* () {
     const nothing: MainBuildResponse = { known: [] };
     if (autoDeployedApp(service)) return nothing;
@@ -411,6 +443,7 @@ export const mainBuild = (
     const project = az.project;
     const pipelines = yield* allPipelines(az);
     const settings = yield* deploySettings();
+    yield* sameTarget(az, deployPipelineIn(pipelines, settings, service), expected);
     const build = pipelines.find((p) => p.name === buildPipelineName(service, settings));
     if (!build || !project) return nothing;
 
@@ -477,8 +510,9 @@ export const mainBuild = (
 export const versionsFor = (
   service: string,
   refresh: boolean,
+  expected: DeployTarget,
   howMany = RECENT_BUILDS,
-): Effect.Effect<Buildable[], AzFailure, Capabilities> =>
+): Effect.Effect<Buildable[], ConflictError | AzFailure, Capabilities> =>
   Effect.gen(function* () {
     const workspace = yield* Workspace;
     const az = yield* azFor(workspace);
@@ -486,6 +520,7 @@ export const versionsFor = (
     const pipelines = yield* allPipelines(az);
     const settings = yield* deploySettings();
     const deploy = deployPipelineIn(pipelines, settings, service);
+    yield* sameTarget(az, deploy, expected);
 
     if (autoDeployedApp(service)) {
       if (!deploy) return [];
@@ -636,7 +671,10 @@ function versionParameterOf(runs: readonly Run[], settings: DeploySettings): str
  * Azure Repos. Nothing here throws: the dialog asking for the list is still usable without it, so
  * every failure answers `error` and the dialog takes a typed branch instead of a choice.
  */
-export const pipelineBranches = (service: string): Effect.Effect<BranchesResponse, never, Capabilities> =>
+export const pipelineBranches = (
+  service: string,
+  expected: DeployTarget,
+): Effect.Effect<BranchesResponse, ConflictError, Capabilities> =>
   Effect.gen(function* () {
     const workspace = yield* Workspace;
     const az = yield* azFor(workspace);
@@ -646,6 +684,7 @@ export const pipelineBranches = (service: string): Effect.Effect<BranchesRespons
     const settings = yield* deploySettings();
     const pipeline = deployPipelineIn(pipelines, settings, service);
     if (!pipeline) return { branches: [] };
+    yield* sameTarget(az, pipeline, expected);
 
     const source = yield* pipelineSource(az, pipeline.id);
     const { defaultBranch } = source;
@@ -684,7 +723,7 @@ export const deploy = (
   environment: string,
   pipelineBranch: string | undefined,
   expected: DeployTarget,
-): Effect.Effect<{ runId: number; url?: string }, BadRequestError, Capabilities> =>
+): Effect.Effect<{ runId: number; url?: string }, BadRequestError | ConflictError, Capabilities> =>
   Effect.gen(function* () {
     const settings = yield* deploySettings();
     const { environments, environmentParameter } = settings;
@@ -698,13 +737,6 @@ export const deploy = (
     // pick the organisation itself.
     if (az.unresolved !== undefined) return yield* new BadRequestError({ message: az.unresolved });
     if (!az.project) return yield* new BadRequestError({ message: NO_PROJECT });
-    // The page offered this deploy for the Azure DevOps it was reading; one that has changed since
-    // is not where the user meant to deploy.
-    if (az.organization !== expected.organization || az.project !== expected.project) {
-      return yield* new BadRequestError({
-        message: `Azure DevOps is now ${az.organization ?? "?"} ${az.project}, not the ${expected.organization} ${expected.project} this page showed — reload the page and deploy again`,
-      });
-    }
     // The gate decides on what Azure DevOps says now, never on the cache: a cached acceptance run
     // may since have been replaced by another version. A read that fails refuses the deploy.
     const pipelines = yield* rereadPipelines(az).pipe(
@@ -714,11 +746,9 @@ export const deploy = (
     if (!pipeline) {
       return yield* new BadRequestError({ message: `no deploy pipeline for ${service}` });
     }
-    if (pipeline.id !== expected.pipelineId) {
-      return yield* new BadRequestError({
-        message: `${pipeline.name} is pipeline ${pipeline.id} now, not the ${expected.pipelineId} this page showed — reload the page and deploy again`,
-      });
-    }
+    // The page offered this deploy for the Azure DevOps and the pipeline it was reading; one that
+    // has changed since is not where the user meant to deploy.
+    yield* sameTarget(az, pipeline, expected);
 
     const runs = yield* liveRuns(pipelineRuns(az, pipeline.id)).pipe(
       Effect.mapError(

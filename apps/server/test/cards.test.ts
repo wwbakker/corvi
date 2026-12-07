@@ -664,6 +664,7 @@ test("an absent workspace parameter means the first context", async () => {
 test("the versions route reads the deploy runs of a *-app service", async () => {
   const shell = fakeShell((cmd) => {
     const line = cmd.join(" ");
+    if (line === "az devops configure -l") return AZ_CONFIGURED;
     if (line.startsWith("az pipelines list ")) {
       return JSON.stringify([{ id: 7, name: "deploy-example-app", path: "\\example-app" }]);
     }
@@ -687,7 +688,7 @@ test("the versions route reads the deploy runs of a *-app service", async () => 
   const result = await runRoute(
     shell,
     versionsRoute.handler(
-      new Request("http://localhost/api/ext/azure-devops/services/example-app/versions"),
+      new Request(`http://localhost/api/ext/azure-devops/services/example-app/versions${rowQuery(7, "")}`),
       { service: "example-app" },
     ),
   );
@@ -742,6 +743,17 @@ const configuredShell = (respond: (line: string) => string | Partial<ShellResult
     return respond(line);
   });
 
+/** A row read's query as the page sends it: `query` (`?refresh=1` for the Refresh control) and the
+ * target the row was listed from, with `az` configured as `AZ_CONFIGURED` says. */
+const rowQuery = (pipelineId: number, query: string): string => {
+  const target = new URLSearchParams({
+    organization: "https://dev.azure.com/org",
+    project: "proj",
+    pipelineId: String(pipelineId),
+  }).toString();
+  return query ? `${query}&${target}` : `?${target}`;
+};
+
 /** The page's whole read: the list, then every row's deployments, asked the way the page asks
  * them — `query` is what each row read carries, `?refresh=1` for the Refresh control. */
 const readServices = async (shell: FakeShell, query = ""): Promise<ServicesBody> => {
@@ -752,12 +764,14 @@ const readServices = async (shell: FakeShell, query = ""): Promise<ServicesBody>
     ),
   )) as ServicesResponse;
   const services = [];
-  for (const { name } of listing.services) {
+  for (const { name, pipeline } of listing.services) {
     const row = (await jsonOf(
       await runRoute(
         shell,
         deploymentsRoute.handler(
-          new Request(`http://localhost/api/ext/azure-devops/services/${name}/deployments${query}`),
+          new Request(
+            `http://localhost/api/ext/azure-devops/services/${name}/deployments${rowQuery(pipeline.id, query)}`,
+          ),
           { service: name },
         ),
       ),
@@ -767,12 +781,19 @@ const readServices = async (shell: FakeShell, query = ""): Promise<ServicesBody>
   return { services, ...(listing.error === undefined ? {} : { error: listing.error }) };
 };
 
-const readMainBuild = async (shell: FakeShell, service: string, query = ""): Promise<MainBuildResponse> =>
+const readMainBuild = async (
+  shell: FakeShell,
+  service: string,
+  pipelineId: number,
+  query = "",
+): Promise<MainBuildResponse> =>
   (await jsonOf(
     await runRoute(
       shell,
       mainBuildRoute.handler(
-        new Request(`http://localhost/api/ext/azure-devops/services/${service}/main-build${query}`),
+        new Request(
+          `http://localhost/api/ext/azure-devops/services/${service}/main-build${rowQuery(pipelineId, query)}`,
+        ),
         { service },
       ),
     ),
@@ -781,13 +802,16 @@ const readMainBuild = async (shell: FakeShell, service: string, query = ""): Pro
 const readVersions = async (
   shell: FakeShell,
   service: string,
+  pipelineId: number,
   query = "",
 ): Promise<{ runId: number; version?: string; deployedTo: string[] }[]> =>
   (await jsonOf(
     await runRoute(
       shell,
       versionsRoute.handler(
-        new Request(`http://localhost/api/ext/azure-devops/services/${service}/versions${query}`),
+        new Request(
+          `http://localhost/api/ext/azure-devops/services/${service}/versions${rowQuery(pipelineId, query)}`,
+        ),
         { service },
       ),
     ),
@@ -1089,13 +1113,13 @@ test("the versions route reads the runs again only when the dialog asks it to", 
     return undefined;
   });
 
-  expect((await readVersions(shell, "example-api")).map((v) => [v.runId, v.version, v.deployedTo])).toEqual([
-    [31, "v31", ["accept"]],
-  ]);
+  expect(
+    (await readVersions(shell, "example-api", 22)).map((v) => [v.runId, v.version, v.deployedTo]),
+  ).toEqual([[31, "v31", ["accept"]]]);
   expect([runsAsks(shell, 21), runsAsks(shell, 22)]).toEqual([1, 1]);
 
   // A second open without the flag is the same question: the cache answers without reading `az`.
-  expect((await readVersions(shell, "example-api")).map((v) => v.runId)).toEqual([31]);
+  expect((await readVersions(shell, "example-api", 22)).map((v) => v.runId)).toEqual([31]);
   expect([runsAsks(shell, 21), runsAsks(shell, 22)]).toEqual([1, 1]);
 
   // The dialog opening asks live instead. A build that finished a moment ago is offered now, and
@@ -1103,7 +1127,11 @@ test("the versions route reads the runs again only when the dialog asks it to", 
   newerBuild = true;
   deployVersion = "v32";
   expect(
-    (await readVersions(shell, "example-api", "?refresh=1")).map((v) => [v.runId, v.version, v.deployedTo]),
+    (await readVersions(shell, "example-api", 22, "?refresh=1")).map((v) => [
+      v.runId,
+      v.version,
+      v.deployedTo,
+    ]),
   ).toEqual([
     [32, "v32", ["accept"]],
     [31, "v31", []],
@@ -1128,13 +1156,15 @@ test("the versions route reads a *-app service's deploy runs again when asked", 
     return undefined;
   });
 
-  expect((await readVersions(shell, "example-app")).map((v) => [v.runId, v.version])).toEqual([[1, "v9"]]);
+  expect((await readVersions(shell, "example-app", 7)).map((v) => [v.runId, v.version])).toEqual([[1, "v9"]]);
   // A second open without the flag answers from the cache.
-  expect((await readVersions(shell, "example-app")).map((v) => v.runId)).toEqual([1]);
+  expect((await readVersions(shell, "example-app", 7)).map((v) => v.runId)).toEqual([1]);
   expect(runsAsks(shell, 7)).toBe(1);
 
   newer = true;
-  expect((await readVersions(shell, "example-app", "?refresh=1")).map((v) => [v.runId, v.version])).toEqual([
+  expect(
+    (await readVersions(shell, "example-app", 7, "?refresh=1")).map((v) => [v.runId, v.version]),
+  ).toEqual([
     [2, "v10"],
     [1, "v9"],
   ]);
@@ -1179,14 +1209,14 @@ test("the main-build route reads the default branch's builds again only when the
     shell.calls.filter((c) => c.cmd.join(" ").startsWith("az pipelines runs list --pipeline-ids 41 --branch"))
       .length;
 
-  expect((await readMainBuild(shell, "example-api")).newest).toMatchObject({
+  expect((await readMainBuild(shell, "example-api", 42)).newest).toMatchObject({
     runId: 51,
     version: "20260101.51",
   });
   newest = 52;
-  expect((await readMainBuild(shell, "example-api")).newest?.runId).toBe(51);
+  expect((await readMainBuild(shell, "example-api", 42)).newest?.runId).toBe(51);
   expect(mainAsks()).toBe(1);
-  expect((await readMainBuild(shell, "example-api", "?refresh=1")).newest).toMatchObject({
+  expect((await readMainBuild(shell, "example-api", 42, "?refresh=1")).newest).toMatchObject({
     runId: 52,
     version: "20260101.52",
   });

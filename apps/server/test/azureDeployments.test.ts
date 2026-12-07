@@ -9,6 +9,7 @@ import {
   deploy,
   mainBuild,
   pipelineBranches,
+  versionsFor,
   serviceDeployments,
   serviceList,
   type Run,
@@ -17,7 +18,6 @@ import { deploySettingsOf } from "@corvi/azure-devops/deploySettings";
 import {
   AZ_CONFIGURED,
   fakeShell,
-  runVersionsFor,
   runWithShell,
   runWithShellEither,
   runWithShellWithTestClock,
@@ -154,11 +154,16 @@ test("the *-app suffix is the whole rule, and it is shared with the page that hi
   expect(autoDeployedApp("example-service")).toBe(false);
 });
 
-test("an *-app service with no deploy pipeline at all returns nothing to offer, not an error", async () => {
-  // No CLI in reach makes this the same call the dashboard makes for a service nobody has heard
-  // of: `deployPipelineName` will not match a real pipeline whatever `az` says, so this stays a
-  // behavioural check rather than one that depends on the local machine's Azure DevOps login.
-  await expect(runVersionsFor("definitely-not-a-real-service-app", false)).resolves.toEqual([]);
+test("versions for a service whose deploy pipeline is gone since the page listed it are refused", async () => {
+  // Offering nothing would read as "never built"; the page's row is out of date, and says so.
+  const shell = deployShell();
+  const refused = await runWithShellEither(
+    shell,
+    versionsFor("example-gone-app", false, { ...TARGET, pipelineId: 11 }),
+  );
+  expect(Result.isFailure(refused) && refused.failure.message).toBe(
+    "the deploy pipeline is gone now, not the 11 this page showed — reload the page",
+  );
 });
 
 /** One command's scripted answer: stdout, or a result that can also fail. */
@@ -235,7 +240,7 @@ test("the promotion gate decides on what accept holds now, not on what the page 
   const deployed: { runs: Scripted } = { runs: JSON.stringify([run(1, "v1")]) };
   const shell = promotionShell(deployed);
   // The page has read accept holding v1, and cached it.
-  await runWithShell(shell, serviceDeployments("example-service", false));
+  await runWithShell(shell, serviceDeployments("example-service", false, TARGET));
   // Since then somebody deployed v2 to accept.
   deployed.runs = JSON.stringify([run(2, "v2"), run(1, "v1")]);
   const refused = await runWithShellEither(
@@ -249,7 +254,7 @@ test("the promotion gate decides on what accept holds now, not on what the page 
 test("a deploy whose runs cannot be read now is refused, whatever the cache holds", async () => {
   const deployed: { runs: Scripted } = { runs: JSON.stringify([run(1, "v1")]) };
   const shell = promotionShell(deployed);
-  await runWithShell(shell, serviceDeployments("example-service", false));
+  await runWithShell(shell, serviceDeployments("example-service", false, TARGET));
   deployed.runs = { code: 1, stderr: "ERROR: please run az login" };
   const refused = await runWithShellEither(
     shell,
@@ -264,7 +269,7 @@ test("a deploy whose runs cannot be read now is refused, whatever the cache hold
 test("a row whose runs cannot be read says so, once, rather than showing never deployed", async () => {
   const deployed: { runs: Scripted } = { runs: { code: 1, stderr: "ERROR: please run az login" } };
   const shell = promotionShell(deployed);
-  const cold = await runWithShellEither(shell, serviceDeployments("example-service", true));
+  const cold = await runWithShellEither(shell, serviceDeployments("example-service", true, TARGET));
   expect(Result.isFailure(cold) && cold.failure.message).toBe(
     "az pipelines runs list failed: ERROR: please run az login",
   );
@@ -275,9 +280,9 @@ test("a row whose runs cannot be read says so, once, rather than showing never d
 test("a live row read that fails keeps showing what the cache held", async () => {
   const deployed: { runs: Scripted } = { runs: JSON.stringify([run(1, "v1")]) };
   const shell = promotionShell(deployed);
-  await runWithShell(shell, serviceDeployments("example-service", false));
+  await runWithShell(shell, serviceDeployments("example-service", false, TARGET));
   deployed.runs = { code: 1, stderr: "ERROR: please run az login" };
-  const row = await runWithShell(shell, serviceDeployments("example-service", true));
+  const row = await runWithShell(shell, serviceDeployments("example-service", true, TARGET));
   expect(row.environments.map((e) => [e.environment, e.version])).toEqual([
     ["accept", "v1"],
     ["production", undefined],
@@ -309,9 +314,30 @@ test("a deploy is refused when az devops configure now names another project tha
     deploy("example-service", "v1", "accept", undefined, { ...page.target!, pipelineId: 7 }),
   );
   expect(Result.isFailure(refused) && refused.failure.message).toBe(
-    "Azure DevOps is now https://dev.azure.com/org other, not the https://dev.azure.com/org proj this page showed — reload the page and deploy again",
+    "Azure DevOps is now https://dev.azure.com/org other, not the https://dev.azure.com/org proj this page showed — reload the page",
   );
   expect(deployCommand(shell.calls)).toBeUndefined();
+});
+
+test("the reads a deploy is chosen from answer only for the target the page listed the service from", async () => {
+  // The page and the dialog listed the service from one project; Azure DevOps now means another.
+  // Its versions, deployments, main build and branches must not become choices for the first.
+  const shell = buildShell({ versions: { 1: "20260901.1" }, mainRuns: [1], defaultBranch: "main" });
+  const elsewhere: DeployTarget = { ...TARGET, project: "elsewhere" };
+  const refusal =
+    "Azure DevOps is now https://dev.azure.com/org proj, not the https://dev.azure.com/org elsewhere this page showed — reload the page";
+  const refusedWith = async <A, E extends { message: string }, R>(
+    read: Effect.Effect<A, E, R>,
+  ): Promise<string | undefined> => {
+    const result = await runWithShellEither(shell, read);
+    return Result.isFailure(result) ? result.failure.message : undefined;
+  };
+  expect(await refusedWith(versionsFor("example-service", true, elsewhere))).toBe(refusal);
+  expect(await refusedWith(serviceDeployments("example-service", true, elsewhere))).toBe(refusal);
+  expect(await refusedWith(mainBuild("example-service", true, elsewhere))).toBe(refusal);
+  expect(await refusedWith(pipelineBranches("example-service", elsewhere))).toBe(refusal);
+  // Refused before anything about the other project's runs was read.
+  expect(asked(shell, "az pipelines runs list")).toEqual([]);
 });
 
 test("a deploy is refused when the deploy pipeline is not the one the page showed", async () => {
@@ -321,7 +347,7 @@ test("a deploy is refused when the deploy pipeline is not the one the page showe
     deploy("example-service", "v1", "accept", undefined, TARGET),
   );
   expect(Result.isFailure(refused) && refused.failure.message).toBe(
-    "deploy-example-service is pipeline 70 now, not the 7 this page showed — reload the page and deploy again",
+    "the deploy pipeline is deploy-example-service (70) now, not the 7 this page showed — reload the page",
   );
   expect(deployCommand(shell.calls)).toBeUndefined();
 });
@@ -360,7 +386,7 @@ test("the branches offered are the ones of the repository the definition is defi
     return undefined;
   });
   // The default arrives without `refs/heads/`: it is shown beside the choice, not passed to az.
-  await expect(runWithShell(shell, pipelineBranches("example-service"))).resolves.toEqual({
+  await expect(runWithShell(shell, pipelineBranches("example-service", TARGET))).resolves.toEqual({
     default: "main",
     branches: ["main", "release/1"],
   });
@@ -380,7 +406,7 @@ test("a branch listing this gh cannot see says why, and offers nothing", async (
     return undefined;
   });
   // The answer is still the default, so the dialog can say which branch an empty choice means.
-  await expect(runWithShell(shell, pipelineBranches("example-service"))).resolves.toEqual({
+  await expect(runWithShell(shell, pipelineBranches("example-service", TARGET))).resolves.toEqual({
     default: "main",
     branches: [],
     error: "HTTP 404: Not Found",
@@ -389,7 +415,9 @@ test("a branch listing this gh cannot see says why, and offers nothing", async (
 
 test("a service with no deploy pipeline has no branches to offer, and asks nobody", async () => {
   const shell = deployShell();
-  await expect(runWithShell(shell, pipelineBranches("example-legacy"))).resolves.toEqual({ branches: [] });
+  await expect(runWithShell(shell, pipelineBranches("example-legacy", TARGET))).resolves.toEqual({
+    branches: [],
+  });
   expect(shell.calls.some((c) => c.cmd.join(" ").startsWith("az pipelines show"))).toBe(false);
   expect(shell.calls.some((c) => c.cmd.join(" ").startsWith("gh api"))).toBe(false);
 });
@@ -583,7 +611,7 @@ test("a background refresh of the pipeline list that fails keeps the last good l
 
 test("one row's deployments are its environments, in column order", async () => {
   const shell = buildShell({ versions: {}, mainRuns: [] });
-  const row = await runWithShell(shell, serviceDeployments("example-service", false));
+  const row = await runWithShell(shell, serviceDeployments("example-service", false, TARGET));
   expect(row.environments.map((e) => [e.environment, e.state, e.version])).toEqual([
     ["accept", "ok", "20260901.1"],
     ["production", "pending", "20260902.1"],
@@ -592,7 +620,7 @@ test("one row's deployments are its environments, in column order", async () => 
 
 test("a row for a service without a deploy pipeline is not found, not empty", async () => {
   const shell = buildShell({ versions: {}, mainRuns: [] });
-  const refused = await runWithShellEither(shell, serviceDeployments("example-legacy", false));
+  const refused = await runWithShellEither(shell, serviceDeployments("example-legacy", false, TARGET));
   expect(Result.isFailure(refused) && refused.failure._tag).toBe("NotFoundError");
 });
 
@@ -602,7 +630,7 @@ test("the main build is the newest succeeded one on the build pipeline's own def
     mainRuns: [21, 20],
     defaultBranch: "trunk",
   });
-  const answer = await runWithShell(shell, mainBuild("example-service", false));
+  const answer = await runWithShell(shell, mainBuild("example-service", false, TARGET));
   expect(answer).toEqual({
     newest: {
       runId: 21,
@@ -625,7 +653,7 @@ test("the main build is the newest succeeded one on the build pipeline's own def
 
 test("a main build that printed no version gives way to the one before it", async () => {
   const shell = buildShell({ versions: { 20: "20260903.1" }, mainRuns: [21, 20], defaultBranch: "main" });
-  const answer = await runWithShell(shell, mainBuild("example-service", false));
+  const answer = await runWithShell(shell, mainBuild("example-service", false, TARGET));
   expect(answer.newest).toMatchObject({ runId: 20, version: "20260903.1" });
 });
 
@@ -635,7 +663,7 @@ test("the main build's logs are read newest first, and no further than the first
     mainRuns: [20, 22, 21],
     defaultBranch: "main",
   });
-  expect((await runWithShell(shell, mainBuild("example-service", false))).newest?.runId).toBe(22);
+  expect((await runWithShell(shell, mainBuild("example-service", false, TARGET))).newest?.runId).toBe(22);
   const logReads = shell.calls.map((c) => c.cmd.join(" ")).filter((line) => line.includes("--resource logs"));
   expect(logReads.every((line) => line.includes("runId=22") || line.includes("buildId=22"))).toBe(true);
 });
@@ -649,7 +677,7 @@ test("an environment holding a version main's cannot be ordered against brings t
     defaultBranch: "main",
     accept: "release-a",
   });
-  const answer = await runWithShell(shell, mainBuild("example-service", false));
+  const answer = await runWithShell(shell, mainBuild("example-service", false, TARGET));
   expect(answer.known).toEqual([{ runId: 28, version: "release-a" }]);
   expect(newerOnMain(holding("release-a"), answer)).toBe(true);
 });
@@ -661,7 +689,7 @@ test("an unordered main version brings the recent builds' versions along", async
     recentRuns: [29, 28],
     defaultBranch: "main",
   });
-  const answer = await runWithShell(shell, mainBuild("example-service", false));
+  const answer = await runWithShell(shell, mainBuild("example-service", false, TARGET));
   expect(answer.newest).toMatchObject({ runId: 30, version: "release-b" });
   expect(answer.known).toEqual([
     { runId: 29, version: "feature-x" },
@@ -670,13 +698,14 @@ test("an unordered main version brings the recent builds' versions along", async
 });
 
 test("no default branch, no build pipeline or an *-app service has no main build, and asks no runs", async () => {
-  for (const [service, defaultBranch] of [
-    ["example-service", undefined],
-    ["example-legacy", "main"],
-    ["example-app", "main"],
+  for (const [service, defaultBranch, pipelineId] of [
+    ["example-service", undefined, 7],
+    ["example-app", "main", 9],
   ] as const) {
     const shell = buildShell({ versions: { 1: "20260901.1" }, mainRuns: [1], defaultBranch });
-    await expect(runWithShell(shell, mainBuild(service, false))).resolves.toEqual({ known: [] });
+    await expect(runWithShell(shell, mainBuild(service, false, { ...TARGET, pipelineId }))).resolves.toEqual({
+      known: [],
+    });
     expect(asked(shell, "az pipelines runs list")).toEqual([]);
   }
 });
@@ -684,10 +713,10 @@ test("no default branch, no build pipeline or an *-app service has no main build
 test("the main build is read from the cache until the page asks live", async () => {
   const options = { versions: { 20: "20260903.1", 21: "20260903.2" }, mainRuns: [20], defaultBranch: "main" };
   const shell = buildShell(options);
-  expect((await runWithShell(shell, mainBuild("example-service", false))).newest?.runId).toBe(20);
+  expect((await runWithShell(shell, mainBuild("example-service", false, TARGET))).newest?.runId).toBe(20);
   options.mainRuns = [21, 20];
-  expect((await runWithShell(shell, mainBuild("example-service", false))).newest?.runId).toBe(20);
-  expect((await runWithShell(shell, mainBuild("example-service", true))).newest?.runId).toBe(21);
+  expect((await runWithShell(shell, mainBuild("example-service", false, TARGET))).newest?.runId).toBe(20);
+  expect((await runWithShell(shell, mainBuild("example-service", true, TARGET))).newest?.runId).toBe(21);
   expect(asked(shell, "az pipelines runs list --pipeline-ids 8 --branch")).toHaveLength(2);
 });
 

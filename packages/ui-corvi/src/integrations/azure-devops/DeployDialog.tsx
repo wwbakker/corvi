@@ -4,6 +4,7 @@ import { useWorkspaceWireClient } from "../../app-root/sources/sources.ts";
 import { moment } from "../../app-root/moment.ts";
 import { Progress } from "../../app-root/ui/Progress.tsx";
 import { aborted } from "../../app-root/api.ts";
+import { deployTargetQuery } from "./serviceReads.ts";
 import {
   BranchesResponseSchema,
   BuildableSchema,
@@ -90,13 +91,16 @@ export function DeployDialog({
    * build finish. */
   const read = useCallback(
     (live: boolean): Promise<void> => {
-      if (!service) return Promise.resolve();
+      if (!service || !target) return Promise.resolve();
       reading.current?.abort();
       const ac = new AbortController();
       reading.current = ac;
+      // Bound to the target the dialog deploys to: versions read from another project must not
+      // become the choice for this one.
       const query = new URLSearchParams({
         ...(workspace ? { workspace } : {}),
         ...(live ? { refresh: "1" } : {}),
+        ...deployTargetQuery(target),
       });
       return wire
         .request(
@@ -120,18 +124,18 @@ export function DeployDialog({
           setError(e.message);
         });
     },
-    [service, wire, workspace],
+    [service, target, wire, workspace],
   );
 
   /** The branches this pipeline's definition can be run from, read on the Change click. A failure
    * is kept beside the answer, not in the dialog's error banner: the field still works as a typed
    * one, and a list that could not be read is not the deploy's failure. */
   const loadBranches = useCallback((): void => {
-    if (!service || listing) return;
+    if (!service || !target || listing) return;
     listingBranches.current?.abort();
     const ac = new AbortController();
     listingBranches.current = ac;
-    const query = new URLSearchParams(workspace ? { workspace } : {});
+    const query = new URLSearchParams({ ...(workspace ? { workspace } : {}), ...deployTargetQuery(target) });
     setListing(true);
     wire
       .request(
@@ -151,7 +155,7 @@ export function DeployDialog({
       .finally(() => {
         if (!ac.signal.aborted) setListing(false);
       });
-  }, [service, wire, workspace, listing]);
+  }, [service, target, wire, workspace, listing]);
 
   useEffect(() => {
     const dialog = ref.current;

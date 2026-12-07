@@ -5,7 +5,7 @@ import { ago } from "../../domain/time.ts";
 import { duration, Progress } from "../../app-root/ui/Progress.tsx";
 import { RefreshIcon } from "../../app-root/ui/icons.tsx";
 import { DeployDialog, type DeployPreset } from "./DeployDialog.tsx";
-import { hasMainBuild, useServiceReads, type RowRead } from "./serviceReads.ts";
+import { deployTargetOf, hasMainBuild, useServiceReads, type RowRead } from "./serviceReads.ts";
 import {
   autoDeployedApp,
   comparedWithMain,
@@ -94,8 +94,6 @@ function DeploymentsTable({ workspace }: { workspace?: string }): JSX.Element {
   } | null>(null);
 
   const services = reads.listing?.services;
-  // Where a deploy goes is what the page read: the server refuses one whose target has changed.
-  const target = reads.listing?.target;
   const columns = reads.listing?.environments ?? [];
   const error = reads.listError;
 
@@ -136,7 +134,7 @@ function DeploymentsTable({ workspace }: { workspace?: string }): JSX.Element {
                   setDeploying({
                     service: service.name,
                     ...(preset ? { preset } : {}),
-                    target: target ? { ...target, pipelineId: service.pipeline.id } : null,
+                    target: (reads.listing && deployTargetOf(reads.listing, service)) ?? null,
                   })
                 }
               />

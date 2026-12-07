@@ -753,7 +753,15 @@ async function openDeployDialog(options: { building: boolean }): Promise<{
     const requested = new URL(route.request().url());
     const versions = requested.pathname.endsWith("/versions");
     const branches = requested.pathname.endsWith("/pipeline-branches");
-    if (versions) reads.push(requested.search);
+    if (versions) {
+      // Every versions read names the target the dialog deploys to; what varies is whether it is live.
+      expect(Object.fromEntries(requested.searchParams)).toMatchObject({
+        organization: settledList.target.organization,
+        project: settledList.target.project,
+        pipelineId: String(settledList.services[0]!.pipeline.id),
+      });
+      reads.push(requested.searchParams.has("refresh") ? "?refresh=1" : "");
+    }
     if (held) await held.promise;
     const failed = versions && failing;
     const answer = failed

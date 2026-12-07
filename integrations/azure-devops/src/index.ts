@@ -8,7 +8,7 @@ import type { IncludedIntegration } from "@corvi/contracts/integration";
 import type { SummaryContribution, SummaryContributor } from "@corvi/contracts/integration";
 import { BadRequestError } from "@corvi/contracts/errors";
 import { bodyAs } from "@corvi/contracts/body";
-import { DeployTargetSchema } from "@corvi/contracts/integrations/azure-devops";
+import { DeployTargetSchema, type DeployTarget } from "@corvi/contracts/integrations/azure-devops";
 import {
   serviceList,
   serviceDeployments,
@@ -46,6 +46,19 @@ const DeployBody = Schema.Union([
     target: Schema.optional(DeployTargetSchema),
   }),
 ]);
+
+/** The target a row or the deploy dialog was listed from (`organization`, `project`,
+ * `pipelineId`), which every read that supplies a deploy choice names: the answer is refused when
+ * Azure DevOps now means another one. */
+const expectedOf = (req: Request): Effect.Effect<DeployTarget, BadRequestError> => {
+  const query = new URL(req.url).searchParams;
+  const organization = query.get("organization");
+  const project = query.get("project");
+  const pipelineId = Number(query.get("pipelineId") ?? Number.NaN);
+  return organization && project && Number.isInteger(pipelineId)
+    ? Effect.succeed({ organization, project, pipelineId })
+    : Effect.fail(new BadRequestError({ message: "organization, project and pipelineId required" }));
+};
 
 /** repository > pipelines > runs, as one collapsible tree per repository. Pipelines run on the
  * PR merge ref once a PR exists, so the pull request number is looked up first through the
@@ -187,10 +200,11 @@ export default {
       path: "/services/:service/deployments",
       // `refresh=1` is the page's Refresh control: read the deploys now instead of as cached.
       handler: (req, params) =>
-        Effect.map(
-          serviceDeployments(params.service!, new URL(req.url).searchParams.has("refresh")),
-          Response.json,
-        ),
+        Effect.gen(function* () {
+          const expected = yield* expectedOf(req);
+          const refresh = new URL(req.url).searchParams.has("refresh");
+          return Response.json(yield* serviceDeployments(params.service!, refresh, expected));
+        }),
     },
     {
       // The newest build on the build pipeline's default branch, for the page's "New" label.
@@ -198,7 +212,11 @@ export default {
       path: "/services/:service/main-build",
       // `refresh=1` is the page's Refresh control, as for the deployments.
       handler: (req, params) =>
-        Effect.map(mainBuild(params.service!, new URL(req.url).searchParams.has("refresh")), Response.json),
+        Effect.gen(function* () {
+          const expected = yield* expectedOf(req);
+          const refresh = new URL(req.url).searchParams.has("refresh");
+          return Response.json(yield* mainBuild(params.service!, refresh, expected));
+        }),
     },
     {
       // The versions a service has built and could be given, newest first.
@@ -206,14 +224,22 @@ export default {
       path: "/services/:service/versions",
       // `refresh=1` is the dialog opening: it is about to act on the answer.
       handler: (req, params) =>
-        Effect.map(versionsFor(params.service!, new URL(req.url).searchParams.has("refresh")), Response.json),
+        Effect.gen(function* () {
+          const expected = yield* expectedOf(req);
+          const refresh = new URL(req.url).searchParams.has("refresh");
+          return Response.json(yield* versionsFor(params.service!, refresh, expected));
+        }),
     },
     {
       // The branches a service's deploy pipeline can be run from, and its default one. Asked when
       // the dialog's Change is pressed, not when it opens: the fields it fills are optional.
       method: "GET",
       path: "/services/:service/pipeline-branches",
-      handler: (_req, params) => Effect.map(pipelineBranches(params.service!), Response.json),
+      handler: (req, params) =>
+        Effect.gen(function* () {
+          const expected = yield* expectedOf(req);
+          return Response.json(yield* pipelineBranches(params.service!, expected));
+        }),
     },
     {
       // The one irreversible thing on that page: start a deploy. The promotion guard — a later
