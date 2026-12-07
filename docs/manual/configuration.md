@@ -128,7 +128,10 @@ built-ins** lists the shipped ones, with **Copy to global** to bring one back or
 The workflow templates and workflow steps Corvi ships are copied the same way. Besides `brief`,
 Corvi ships `workflow` (**Follow the workflow**), the prompt the workflow step button's first entry
 pastes: it tells the agent to read the workflow and its current step through Corvi's tools and go
-on.
+on. Run from the **Actions** menu (or `corvi action run`) on a change with no workflow, it is
+refused: attach one on the **Workflow** tab first. An agent that reads the workflow before it is
+attached is told none is attached yet, to read it again in a moment, and to ask you rather than
+pick a template itself.
 
 Creating is one template picker: **Blank**, or a copy of a built-in — its text previewed, the
 id defaulting to the template's own.

@@ -14,6 +14,7 @@ import type { ActionSummaryDto, RunActionResultDto } from "@corvi/contracts/acti
 import { BadRequestError } from "@corvi/contracts/errors";
 import type { Change } from "@corvi/changes/record";
 import { changeDir, factsFor } from "../../change/server/index.ts";
+import { hasWorkflow, WORKFLOW_ACTION_ID } from "../../change-workflow/server/workflow.ts";
 import { fileRootsFor } from "../../capabilities/fileRoots.ts";
 import { ensureActiveHostWindow, listWindows } from "../../terminals/server/index.ts";
 import { userHarnessProfileLaunch } from "../../harnesses/server/index.ts";
@@ -89,6 +90,13 @@ export const runActionFor = (
     if (!found) return yield* new BadRequestError({ message: `no such action: ${key}` });
     if (!found.action.enabled) {
       return yield* new BadRequestError({ message: `"${found.action.label}" is turned off` });
+    }
+    // Following a workflow the change does not have yet sends the agent looking for nothing: the
+    // user attaches one first.
+    if (found.id === WORKFLOW_ACTION_ID && !(yield* hasWorkflow(change))) {
+      return yield* new BadRequestError({
+        message: `"${found.action.label}" needs a workflow: attach one on the change's Workflow tab first`,
+      });
     }
     const state = change.state ?? "Implementation";
     if (found.action.phases !== undefined && !found.action.phases.some((phase) => phase === state)) {
