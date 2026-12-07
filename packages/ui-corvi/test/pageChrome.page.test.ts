@@ -77,7 +77,7 @@ const openRoute = async (route: Route, options: OpenOptions = {}): Promise<Page>
 
 /** Where the page's first rows are, read in the page. */
 type Measured = {
-  readonly firstClass: string;
+  readonly firstIsChrome: boolean;
   readonly top: number;
   readonly paddingTop: string;
   readonly overflow: number;
@@ -102,7 +102,7 @@ const measure = (page: Page): Promise<Measured> =>
     let next = first.nextElementSibling;
     while (next instanceof HTMLElement && next.offsetParent === null) next = next.nextElementSibling;
     return {
-      firstClass: first.className,
+      firstIsChrome: first.classList.contains("page-chrome"),
       top: Math.round(first.getBoundingClientRect().top),
       paddingTop: getComputedStyle(content).paddingTop,
       overflow: content.scrollHeight - content.clientHeight,
@@ -129,7 +129,7 @@ for (const route of ROUTES) {
     async () => {
       const page = await openRoute(route);
       const at = await measure(page);
-      expect(at.firstClass).toBe("page-chrome");
+      expect(at.firstIsChrome).toBe(true);
       expect(at.top).toBe(0);
       expect(at.paddingTop).toBe("0px");
       // Only the editors fill the window; a list this short must not scroll either.

@@ -12,6 +12,7 @@ export function PageChrome({
   title,
   children,
   tabs,
+  className,
 }: {
   /** The page's name, the row's heading. */
   readonly title: ReactNode;
@@ -19,9 +20,11 @@ export function PageChrome({
   readonly children?: ReactNode;
   /** The page's tab row (`nav.tabs`), under the title row and part of the same sticky block. */
   readonly tabs?: ReactNode;
+  /** A kind of chrome with rules of its own, beside the block's (`editor-chrome`). */
+  readonly className?: string;
 }): JSX.Element {
   return (
-    <div className="page-chrome">
+    <div className={className === undefined ? "page-chrome" : `page-chrome ${className}`}>
       <header>
         <h2>{title}</h2>
         {children}

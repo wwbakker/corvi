@@ -30,7 +30,7 @@ import { MarkdownEditor } from "../editor/client/MarkdownEditor.tsx";
 import { documentKey } from "../app-root/remember.ts";
 import { WorkflowCanvas, type UnresolvedReference } from "./WorkflowCanvas.tsx";
 import { SaveAsDialog, StepFileDialog, useExistingWorkflowFiles } from "./WorkflowDialogs.tsx";
-import { PageChrome } from "../app-root/ui/PageChrome.tsx";
+import { EditorChrome } from "../app-root/ui/EditorChrome.tsx";
 
 type EditorProps = {
   file: WorkflowFileDto;
@@ -274,9 +274,13 @@ function TemplateEditor({
   const showingSource = source || definition === undefined;
   return (
     <>
-      <PageChrome title={file.label ?? file.id}>
-        <span className="spacer" />
-        {(notice ?? savedStep) && <span className="summary">{notice ?? savedStep}</span>}
+      <EditorChrome
+        title={file.label ?? file.id}
+        notice={notice ?? savedStep}
+        onCancel={onCancel}
+        onSave={onSave}
+        onDelete={onDelete}
+      >
         <button
           type="button"
           disabled={definition === undefined}
@@ -291,12 +295,7 @@ function TemplateEditor({
         >
           {showingSource ? "Graph" : "YAML"}
         </button>
-        <button onClick={onCancel}>Cancel</button>
-        <button className="create" onClick={onSave}>
-          Save
-        </button>
-        <button onClick={onDelete}>Delete</button>
-      </PageChrome>
+      </EditorChrome>
       <p className="hint">
         <code>{file.path}</code>
         {problems.length > 0 && <> — {problems.join("; ")}</>}
