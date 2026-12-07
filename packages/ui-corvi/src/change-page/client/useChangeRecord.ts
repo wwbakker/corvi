@@ -192,11 +192,14 @@ export function useChangeRecord({
     setError(null);
     client.changes
       .complete(ChangeId.make(id), force ? { force: true } : {})
-      .then(({ change: updated }) => {
+      .then(({ change: updated, notes }) => {
         setChange(updated);
         setGeneration((g) => g + 1);
         setRefusal(null);
         forgetChange(key); // the change is over: the page's memory of it stops here
+        // What its steps said — the overrides it completed with, an agent extension repointed
+        // away from a checkout — as a removal's and a cancellation's are said.
+        if (notes.length) setNotice(`Completed. ${notes.join("; ")}`);
       })
       .catch((e: unknown) => {
         const refusal = completionRefusal(e);
