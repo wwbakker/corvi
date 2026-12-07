@@ -133,23 +133,23 @@ test.skipIf(!usable)(
     await page.mouse.down();
     expect(await resizing()).toBe(true);
     await page.mouse.move(right - 500, y, { steps: 4 });
-    expect(await until(panelWidth, 500, budget(5_000))).toBe(500);
+    await until(panelWidth, 500, budget(5_000));
     // Past the terminal's minimum: held there.
     const widest = Math.round(right - body.x - 240);
     await page.mouse.move(body.x + 10, y, { steps: 4 });
-    expect(await until(panelWidth, widest, budget(5_000))).toBe(widest);
+    await until(panelWidth, widest, budget(5_000));
     // Past the panel's own minimum: held there.
     await page.mouse.move(right - 50, y, { steps: 4 });
-    expect(await until(panelWidth, 320, budget(5_000))).toBe(320);
+    await until(panelWidth, 320, budget(5_000));
     await page.mouse.move(right - 480, y, { steps: 4 });
     await page.mouse.up();
     expect(await resizing()).toBe(false);
-    expect(await until(panelWidth, 480, budget(5_000))).toBe(480);
+    await until(panelWidth, 480, budget(5_000));
 
     // Remembered: the page opened again starts at it.
     await page.reload();
     await page.locator(".change-panel").waitFor({ timeout: budget(15_000) });
-    expect(await until(panelWidth, 480, budget(5_000))).toBe(480);
+    await until(panelWidth, 480, budget(5_000));
   },
   60_000,
 );
@@ -205,9 +205,9 @@ test.skipIf(!usable)(
       }, width);
     };
     await setWidth(720);
-    expect(await until(columns, 2, budget(5_000))).toBe(2);
+    await until(columns, 2, budget(5_000));
     await setWidth(400);
-    expect(await until(columns, 1, budget(5_000))).toBe(1);
+    await until(columns, 1, budget(5_000));
     expect(
       await page
         .locator(".change-panel .widgets-fieldset")

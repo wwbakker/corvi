@@ -1195,12 +1195,10 @@ test("the card fetches in the background so Fast-forward is reachable, at most o
     runEffect(git.cards[0]!.repoStatus!(change, repo));
   // The read kicks a background fetch; once it lands, the next poll offers the action.
   await card();
-  expect(
-    await until(
-      () => runSh(["git", "rev-parse", "origin/main"], repo).then((result) => result.stdout.trim()),
-      pushedTip,
-    ),
-  ).toBe(pushedTip);
+  await until(
+    () => runSh(["git", "rev-parse", "origin/main"], repo).then((result) => result.stdout.trim()),
+    pushedTip,
+  );
   const offered = (await card())[0];
   expect(offered?.actions?.map((action) => action.id)).toEqual(["fast-forward"]);
   expect(offered?.detail).toContain("1 behind base origin/main");
@@ -1216,12 +1214,10 @@ test("the card fetches in the background so Fast-forward is reachable, at most o
     // The window is a millisecond now; let it pass so the next read fetches again.
     await Bun.sleep(5);
     await card();
-    expect(
-      await until(
-        () => runSh(["git", "rev-parse", "origin/main"], repo).then((result) => result.stdout.trim()),
-        secondTip,
-      ),
-    ).toBe(secondTip);
+    await until(
+      () => runSh(["git", "rev-parse", "origin/main"], repo).then((result) => result.stdout.trim()),
+      secondTip,
+    );
     expect((await card())[0]?.detail).toContain("2 behind base origin/main");
   });
 });
@@ -1257,11 +1253,10 @@ test("the card's background fetch runs with the change's workspace env", async (
     const card = (): Promise<{ actions?: { id: string }[] }[]> =>
       runEffect(git.cards[0]!.repoStatus!(change, repo));
     await card();
-    const landed = await until(
+    await until(
       () => runSh(["git", "rev-parse", "origin/main"], repo).then((result) => result.stdout.trim()),
       pushedTip,
     );
-    expect(landed).toBe(pushedTip);
     expect((await card())[0]?.actions?.map((action) => action.id)).toEqual(["fast-forward"]);
   });
 });

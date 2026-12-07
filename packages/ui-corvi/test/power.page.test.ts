@@ -94,7 +94,7 @@ const openPower = async (): Promise<{ page: Page; dialog: Locator; machines: Mac
 async function waitForRemote(dialog: Locator): Promise<Locator> {
   const row = dialog.locator(".power-machine", { hasText: "Remote" });
   await row.waitFor();
-  expect(await until(async () => !(await row.locator("input").isDisabled()), true)).toBe(true);
+  await until(async () => !(await row.locator("input").isDisabled()), true);
   return row;
 }
 
@@ -167,13 +167,13 @@ test.skipIf(!usable)(
     const beforeLocal = machines.localReads;
     machines.localPhase = "armed";
     fake().push("power");
-    expect(await until(async () => machines.localReads > beforeLocal, true)).toBe(true);
+    await until(async () => machines.localReads > beforeLocal, true);
 
     // A remote's `power` event arrives on the local stream as a `source` envelope, and the page
     // refetches the remote machine through the gateway.
     const beforeRemote = machines.remoteReads;
     fake().push("source", remotePower);
-    expect(await until(async () => machines.remoteReads > beforeRemote, true)).toBe(true);
+    await until(async () => machines.remoteReads > beforeRemote, true);
   },
   60_000,
 );

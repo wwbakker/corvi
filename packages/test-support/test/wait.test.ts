@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { until, waitFor } from "@corvi/test-support/wait";
+import { poll, until, waitFor } from "@corvi/test-support/wait";
 
 let written: string[];
 let stderr: ReturnType<typeof spyOn>;
@@ -16,29 +16,77 @@ afterEach(() => {
   stderr.mockRestore();
 });
 
-test("a wait that runs out names its caller, what it wanted and what it last read", async () => {
-  const last = await until(async () => "1", "2", 50, 10);
-  expect(last).toBe("1");
-  expect(written).toHaveLength(1);
-  expect(written[0]).toContain("until: gave up after 50ms at ");
-  expect(written[0]).toContain("wait.test.ts:");
-  expect(written[0]).toContain('wanted "2", last read "1"');
+test("a wait that runs out fails, naming its caller, what it wanted and what it last read", async () => {
+  const failure = await until(async () => "1", "2", 50, 10).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  expect(failure).toBeInstanceOf(Error);
+  const message = (failure as Error).message;
+  expect(message).toContain("until: gave up after 50ms at ");
+  expect(message).toContain("wait.test.ts:");
+  expect(message).toContain('wanted "2", last read "1"');
+  expect(written).toEqual([]);
 });
 
-test("a wait through waitFor names the test line, not waitFor", async () => {
-  await expect(waitFor("a fact", async () => false, 30)).rejects.toThrow("timed out waiting for a fact");
-  expect(written).toHaveLength(1);
-  expect(written[0]).toContain("wait.test.ts:");
-});
-
-test("a wait that is met logs nothing", async () => {
+test("a wait that is met resolves with the value and logs nothing", async () => {
   let reads = 0;
-  expect(await until(async () => ++reads >= 3, true, 1_000, 5)).toBe(true);
+  expect(await until(async () => ++reads, 3, 1_000, 5)).toBe(3);
+  expect(written).toEqual([]);
+});
+
+test("a wait through waitFor names what never happened and the test line, not waitFor", async () => {
+  const failure = await waitFor("a fact", async () => false, 30).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  expect(failure).toBeInstanceOf(Error);
+  expect((failure as Error).message).toContain("timed out waiting for a fact (after 30ms at ");
+  expect((failure as Error).message).toContain("wait.test.ts:");
+  expect(written).toEqual([]);
+});
+
+test("a gate through waitFor that opens resolves and logs nothing", async () => {
+  let reads = 0;
+  expect(await waitFor("a fact", async () => ++reads >= 3, 1_000)).toBeUndefined();
+  expect(reads).toBe(3);
+  expect(written).toEqual([]);
+});
+
+test("a poll returns the last value it read, and says so on stderr when it runs out", async () => {
+  expect(
+    await poll(
+      async () => "1",
+      (value) => value === "2",
+      50,
+      10,
+    ),
+  ).toBe("1");
+  expect(written).toHaveLength(1);
+  expect(written[0]).toContain("poll: gave up after 50ms at ");
+  expect(written[0]).toContain("wait.test.ts:");
+  expect(written[0]).toContain('last read "1"');
+});
+
+test("a poll takes the first value it accepts", async () => {
+  let reads = 0;
+  expect(
+    await poll(
+      async () => ++reads,
+      (value) => value >= 3,
+      1_000,
+      5,
+    ),
+  ).toBe(3);
   expect(written).toEqual([]);
 });
 
 test("a long value is cut short", async () => {
-  await until(async () => "x".repeat(1_000), "y", 10, 5);
-  expect(written[0]?.length).toBeLessThan(500);
-  expect(written[0]).toContain("…");
+  const failure = await until(async () => "x".repeat(1_000), "y", 10, 5).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  expect(failure).toBeInstanceOf(Error);
+  expect((failure as Error).message).toContain("…");
+  expect((failure as Error).message.length).toBeLessThan(500);
 });

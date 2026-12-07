@@ -1282,13 +1282,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
           cols: 40,
           rows: 10,
         });
-        const exited = await until(
-          async () => session(await cap.client.list(), id)?.alive === false,
-          true,
-          15_000,
-          10,
-        );
-        expect(exited).toBe(true);
+        await until(async () => session(await cap.client.list(), id)?.alive === false, true, 15_000, 10);
       }
       const retained = await cap.client.list();
       expect(retained.length).toBe(64);

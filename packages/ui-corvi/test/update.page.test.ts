@@ -264,7 +264,7 @@ test.skipIf(!usable)(
     await dialog.waitFor();
     expect(await dialog.locator("h3").textContent()).toBe("Corvi is up to date");
     await dialog.getByRole("button", { name: "Check again" }).click();
-    expect(await until(async () => api.checks, 1)).toBe(1);
+    await until(async () => api.checks, 1);
   },
   60_000,
 );
