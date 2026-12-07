@@ -5,4 +5,4 @@ target: new
 notify: true
 onCreate: true
 ---
-cd corvi && bun run setup
+cd {checkout} && bun run setup

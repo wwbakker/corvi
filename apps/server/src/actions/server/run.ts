@@ -81,7 +81,8 @@ export const runActionFor = (
     if (change.completedAt) {
       return yield* new BadRequestError({ message: "this change is completed: its terminal is gone" });
     }
-    const discovery = yield* actionRootsFor(change).pipe(Effect.flatMap(discoverActions));
+    const roots = yield* fileRootsFor(change, "actions");
+    const discovery = yield* discoverActions(roots);
     // A shipped action's old key (`builtin:brief`) names its id: the global copy the server made,
     // or a more specific file of that id that shadows it.
     const found =
@@ -105,10 +106,16 @@ export const runActionFor = (
       return yield* new BadRequestError({ message: `"${found.action.label}" is not offered in ${state}` });
     }
 
+    // A repository's own action can name the checkout it came from, whatever its clone is called;
+    // any other action's `{checkout}` is the change's directory.
+    const checkout =
+      found.source === "repository"
+        ? roots.bases.repositories.find((base) => base.name === found.sourceLabel)?.dir
+        : undefined;
     const template = found.action.body;
     const text = renderActionBody(
       template,
-      factsFor(change),
+      { ...factsFor(change), ...(checkout === undefined ? {} : { checkout }) },
       found.action.kind === "command" ? "shell" : "text",
     );
 

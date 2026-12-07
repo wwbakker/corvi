@@ -395,7 +395,7 @@ test("creating a change runs a repository's onCreate action in its new worktree,
     await mkdir(join(repo, ".corvi", "actions"), { recursive: true });
     await writeFile(
       join(repo, ".corvi", "actions", "set-up.md"),
-      `---\nlabel: Set up\nkind: command\ntarget: new\nonCreate: true\n---\npwd > ${stamp}\n`,
+      `---\nlabel: Set up\nkind: command\ntarget: new\nonCreate: true\n---\npwd > ${stamp} && cd {checkout} && pwd > ${stamp}.checkout\n`,
     );
     await runSh(["git", "add", "."], repo);
     await commitIn(repo, "set-up action");
@@ -421,6 +421,15 @@ test("creating a change runs a repository's onCreate action in its new worktree,
   // It runs from the change's directory, as an action from the menu does.
   expect((await fileText(freshStamp)).trim()).toBe(
     join(process.env.CORVI_ROOT ?? "", "PROJ-action-on-create-route"),
+  );
+  // ...and names its own checkout with {checkout}, whatever the clone is called.
+  await waitFor(
+    "the action to reach its checkout",
+    async () => (await fileText(`${freshStamp}.checkout`)) !== "",
+    20_000,
+  );
+  expect((await fileText(`${freshStamp}.checkout`)).trim()).toBe(
+    join(process.env.CORVI_ROOT ?? "", "PROJ-action-on-create-route", "fresh-repo"),
   );
   expect(await Bun.file(keptStamp).exists()).toBe(false);
 }, 60_000);
@@ -459,5 +468,6 @@ test("the repository's own setup action parses, and runs when a change is create
   if (Result.isFailure(parsed))
     throw new Error(`setup.md is not an action: ${parsed.failure.reasons.join("; ")}`);
   expect(parsed.success).toMatchObject({ kind: "command", target: "new", onCreate: true, enabled: true });
-  expect(parsed.success.body).toContain("bun run setup");
+  // It names its checkout by placeholder: a clone under another name is set up all the same.
+  expect(parsed.success.body.trim()).toBe("cd {checkout} && bun run setup");
 });

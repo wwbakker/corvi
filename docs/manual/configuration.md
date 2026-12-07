@@ -133,12 +133,18 @@ refused: attach one on the **Workflow** tab first. An agent that reads the workf
 attached is told none is attached yet, to read it again in a moment, and to ask you rather than
 pick a template itself.
 
+The body is filled with the change's facts when the action runs: `{id}`, `{title}`, `{branch}`,
+`{plan}` (the plan file's path), `{state}`, `{dir}` (the change's directory), `{repos}` (the names
+of its checkouts) and `{checkout}`: for a repository's own action the directory of the checkout it
+came from, and the change's directory for any other. A command gets them shell-quoted.
+
 A command into a new window (`kind: command`, `target: new`) can also say `onCreate: true`: Corvi
 then runs it by itself, once, when a change is created — in the wizard or from feedback — to set a
 fresh worktree up. It runs only when every checkout was made and at least one is a new worktree,
 and a repository's own `onCreate` action only when that repository's checkout is new: a checkout
 used in place is yours, already set up. It runs from the change's directory, like any action, in
-a window of its own, so creating the change does not wait for it; `notify: true` tells you when it
+a window of its own, so creating the change does not wait for it; a repository's own action reaches
+its checkout with `{checkout}` (`cd {checkout} && …`), whatever the clone is called; `notify: true` tells you when it
 ends. One that is turned off, or not offered in the new change's phase, does not run, and one that
 cannot start is reported with the change's other provisioning problems without undoing the
 change. It does not run when a repository is added later, when a checkout is retried, or when a
