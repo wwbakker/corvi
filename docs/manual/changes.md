@@ -225,6 +225,8 @@ start and the step the workflow is at cannot be deleted. A finished step carries
 was finished more than once, how often. Under the inspector is the history: who
 finished which step, which way, and the note they left. Everything stays editable while the
 workflow runs; an edit made while an agent moved the workflow is refused and the tab re-reads.
+The tab warns about a step nothing leads to and about an agent step with no instructions for its
+agent to follow; so do the CLI's and the agent tools' edits.
 
 The step button in the title row, left of the phase, names the current step. Its first entry,
 **Follow the workflow**, pastes a prompt into the window you are on — offered only when that window
@@ -283,7 +285,10 @@ Corvi ships these as files it copies into your global folders once (see
 [configuration](configuration.md#actions)), so they are yours to edit. The template **Feature** is Plan → Implement → Agent review, where the review — which the
 agent hands to a reviewer subagent — either sends the work back (`changes-requested`) or ends it
 (`approved`), with no halts. The shipped steps also include **Human review** (a user step),
-**Commit, PR, checks**, and **New**, an empty step to fill in.
+**Commit, PR, checks** (commit on the change's branch in the repository's own style, push, open
+the pull request, and watch its checks until they pass — a failure clearly unrelated to the change
+is re-run once and recorded as a flake; the pull request is never merged), and **New**, an empty
+step to fill in.
 
 ## Names, state, and ordering
 
