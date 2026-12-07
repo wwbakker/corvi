@@ -6,7 +6,11 @@
  * never rewrite it. */
 import { Result } from "effect";
 
-import type { WorkflowActor, WorkflowOperationDto } from "@corvi/contracts/change-workflow";
+import type {
+  WorkflowActor,
+  WorkflowOperationDto,
+  WorkflowRefusalReason,
+} from "@corvi/contracts/change-workflow";
 import {
   STEP_ID,
   type ChangeWorkflow,
@@ -18,8 +22,10 @@ import {
 } from "./model.ts";
 import { edgesFrom, validateChangeWorkflow } from "./validate.ts";
 
-/** Why an operation was not applied, in words for whoever asked. */
+/** Why an operation was not applied: the reason a surface can act on, and the words for whoever
+ * asked. */
 export type WorkflowRefusal = {
+  readonly reason: WorkflowRefusalReason;
   readonly message: string;
 };
 
@@ -35,7 +41,7 @@ export type OperationContext = {
 
 type Outcome = Result.Result<ChangeWorkflow, WorkflowRefusal>;
 
-const refuse = (message: string): Outcome => Result.fail({ message });
+const refuse = (reason: WorkflowRefusalReason, message: string): Outcome => Result.fail({ reason, message });
 
 /** Off is the user working without the workflow: nothing moves it forward until it is on again.
  * Edits and `jump` still apply, so it can be set up before it is turned back on. */
@@ -80,7 +86,7 @@ export const startWorkflow = (
 /** Keep a result only if it still validates: the one gate every edit passes. */
 const checked = (workflow: ChangeWorkflow): Outcome => {
   const check = validateChangeWorkflow(workflow);
-  return check.errors.length > 0 ? refuse(check.errors.join("; ")) : Result.succeed(workflow);
+  return check.errors.length > 0 ? refuse("invalid", check.errors.join("; ")) : Result.succeed(workflow);
 };
 
 const finish = (
@@ -89,14 +95,15 @@ const finish = (
   context: OperationContext,
 ): Outcome => {
   const step = stepOf(workflow, workflow.current);
-  if (step === undefined) return refuse(`the current step "${workflow.current}" is not in the workflow`);
-  if (workflow.status === "finished") return refuse("the workflow is finished");
-  if (!workflow.active) return refuse(OFF);
+  if (step === undefined)
+    return refuse("invalid", `the current step "${workflow.current}" is not in the workflow`);
+  if (workflow.status === "finished") return refuse("finished", "the workflow is finished");
+  if (!workflow.active) return refuse("off", OFF);
   if (workflow.status === "waiting") {
-    return refuse(`"${step.label}" is halted: wait for the user to say continue, then proceed`);
+    return refuse("halted", `"${step.label}" is halted: wait for the user to say continue, then proceed`);
   }
   if (step.kind === "user" && context.by !== "user") {
-    return refuse(`"${step.label}" is a user step: only the user can finish it`);
+    return refuse("user-step", `"${step.label}" is a user step: only the user can finish it`);
   }
   const out = edgesFrom(workflow, step.id);
   const note = operation.note?.trim() ?? "";
@@ -111,7 +118,10 @@ const finish = (
   });
   if (out.length === 0) {
     if (operation.outcome !== undefined && operation.outcome !== "") {
-      return refuse(`"${step.label}" is the last step: it has no outcome "${operation.outcome}"`);
+      return refuse(
+        "unknown-outcome",
+        `"${step.label}" is the last step: it has no outcome "${operation.outcome}"`,
+      );
     }
     return Result.succeed({
       ...workflow,
@@ -122,12 +132,14 @@ const finish = (
   const named = out.filter((edge) => edge.outcome !== undefined).map((edge) => edge.outcome!);
   let edge: WorkflowEdge | undefined;
   if (operation.outcome === undefined || operation.outcome === "") {
-    if (out.length > 1) return refuse(`"${step.label}" needs an outcome: ${named.join(", ")}`);
+    if (out.length > 1)
+      return refuse("needs-outcome", `"${step.label}" needs an outcome: ${named.join(", ")}`);
     edge = out[0];
   } else {
     edge = out.find((one) => one.outcome === operation.outcome);
     if (edge === undefined) {
       return refuse(
+        "unknown-outcome",
         named.length > 0
           ? `"${step.label}" has no outcome "${operation.outcome}": ${named.join(", ")}`
           : `"${step.label}" has no named outcomes: finish it without one`,
@@ -143,7 +155,7 @@ const finish = (
   }
   const next = stepOf(workflow, edge!.to);
   if (next === undefined)
-    return refuse(`the edge from "${step.id}" goes to "${edge!.to}", which is not a step`);
+    return refuse("invalid", `the edge from "${step.id}" goes to "${edge!.to}", which is not a step`);
   return Result.succeed({
     ...workflow,
     current: next.id,
@@ -153,8 +165,9 @@ const finish = (
 };
 
 const proceed = (workflow: ChangeWorkflow, context: OperationContext): Outcome => {
-  if (!workflow.active) return refuse(OFF);
-  if (workflow.status !== "waiting") return refuse("nothing is halted: the workflow is not waiting");
+  if (!workflow.active) return refuse("off", OFF);
+  if (workflow.status !== "waiting")
+    return refuse("not-halted", "nothing is halted: the workflow is not waiting");
   return Result.succeed({
     ...workflow,
     status: "running",
@@ -169,7 +182,7 @@ const proceed = (workflow: ChangeWorkflow, context: OperationContext): Outcome =
  * jumped already decided. */
 const jump = (workflow: ChangeWorkflow, target: string, context: OperationContext): Outcome => {
   const step = stepOf(workflow, target);
-  if (step === undefined) return refuse(`no step "${target}"`);
+  if (step === undefined) return refuse("unknown-step", `no step "${target}"`);
   return Result.succeed({
     ...workflow,
     current: step.id,
@@ -183,7 +196,7 @@ const withStep = (
   id: string,
   change: (step: WorkflowStep) => WorkflowStep,
 ): Outcome => {
-  if (stepOf(workflow, id) === undefined) return refuse(`no step "${id}"`);
+  if (stepOf(workflow, id) === undefined) return refuse("unknown-step", `no step "${id}"`);
   return checked({
     ...workflow,
     steps: workflow.steps.map((step) => (step.id === id ? change(step) : step)),
@@ -205,10 +218,10 @@ export const freshStepId = (definition: WorkflowDefinition, base: string): strin
  * becomes that step's way out; with no `after` it stands alone until it is connected. */
 const add = (workflow: ChangeWorkflow, after: string | undefined, context: OperationContext): Outcome => {
   const source = context.stepTemplate;
-  if (source === undefined) return refuse("no workflow step to copy");
+  if (source === undefined) return refuse("invalid", "no workflow step to copy");
   const id = freshStepId(workflow, source.id);
   const anchor = after === undefined ? undefined : stepOf(workflow, after);
-  if (after !== undefined && anchor === undefined) return refuse(`no step "${after}"`);
+  if (after !== undefined && anchor === undefined) return refuse("unknown-step", `no step "${after}"`);
   const lowest = workflow.steps.reduce((max, step) => Math.max(max, step.position.y), -140);
   const position =
     anchor === undefined ? { x: 0, y: lowest + 140 } : { x: anchor.position.x, y: anchor.position.y + 140 };
@@ -224,7 +237,10 @@ const add = (workflow: ChangeWorkflow, after: string | undefined, context: Opera
   if (anchor === undefined) return checked({ ...workflow, steps: [...workflow.steps, step] });
   const out = edgesFrom(workflow, anchor.id);
   if (out.length > 1) {
-    return refuse(`"${anchor.label}" has several ways out: add the step without "after" and connect it`);
+    return refuse(
+      "invalid",
+      `"${anchor.label}" has several ways out: add the step without "after" and connect it`,
+    );
   }
   const spliced = out[0];
   const edges =
@@ -248,9 +264,11 @@ const add = (workflow: ChangeWorkflow, after: string | undefined, context: Opera
  * removing a step from a chain leaves the chain; the current step and the start stay. */
 const remove = (workflow: ChangeWorkflow, id: string): Outcome => {
   const step = stepOf(workflow, id);
-  if (step === undefined) return refuse(`no step "${id}"`);
-  if (workflow.current === id) return refuse(`"${step.label}" is the current step: jump elsewhere first`);
-  if (workflow.start === id) return refuse(`"${step.label}" is the start: make another step the start first`);
+  if (step === undefined) return refuse("unknown-step", `no step "${id}"`);
+  if (workflow.current === id)
+    return refuse("invalid", `"${step.label}" is the current step: jump elsewhere first`);
+  if (workflow.start === id)
+    return refuse("invalid", `"${step.label}" is the start: make another step the start first`);
   const out = edgesFrom(workflow, id);
   // The one way out the ways in are reconnected to: a step, or the end (`null`).
   const bridge: string | null | undefined = out.length === 1 ? (out[0]!.to ?? null) : undefined;
@@ -280,8 +298,9 @@ const connect = (
   to: string | undefined,
   outcome: string | undefined,
 ): Outcome => {
-  if (stepOf(workflow, from) === undefined) return refuse(`no step "${from}"`);
-  if (to !== undefined && stepOf(workflow, to) === undefined) return refuse(`no step "${to}"`);
+  if (stepOf(workflow, from) === undefined) return refuse("unknown-step", `no step "${from}"`);
+  if (to !== undefined && stepOf(workflow, to) === undefined)
+    return refuse("unknown-step", `no step "${to}"`);
   const name = outcome?.trim() ?? "";
   const edge: WorkflowEdge = {
     from,
@@ -307,6 +326,7 @@ const disconnect = (
   const edges = workflow.edges.filter((edge) => !matches(edge));
   if (edges.length === workflow.edges.length) {
     return refuse(
+      "invalid",
       `no edge from "${from}" ${
         to !== undefined
           ? `to "${to}"`
@@ -369,6 +389,7 @@ export const replaceWorkflow = (previous: ChangeWorkflow | undefined, next: Chan
   // current step removed under it — which operations refuse.
   if (!kept && stepOf(previous, next.current) !== undefined) {
     return refuse(
+      "invalid",
       `"${previous.current}" is the step the workflow is at: it cannot be removed (jump elsewhere first)`,
     );
   }

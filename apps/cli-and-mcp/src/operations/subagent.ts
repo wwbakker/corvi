@@ -85,10 +85,33 @@ const statusLine = (status: SubagentAwaitStatusDto): string => {
   return `${status.id}: ${state}${status.presence === "detached" && !status.interrupted ? ", window closed" : ""}`;
 };
 
-/** The first line of a timeout: how long it waited, and that awaiting again goes on waiting —
- * with the parameter that waits longer, while the wait asked for was short of the most. */
+/** The call that waits for the same thing again, as the caller's surface spells it: the
+ * subagents, `all` and the turn as they were given. The wait is repeated only when one was asked
+ * for: without it the surface's own default applies again, and a check-in (0) repeated would not
+ * wait. */
+const awaitAgain = (
+  surface: Surface,
+  params: {
+    readonly ids?: readonly string[];
+    readonly all?: boolean;
+    readonly turn?: number;
+    readonly waitSeconds?: number;
+  },
+): string =>
+  surface.invocation(subagentAwait, {
+    ...(params.ids === undefined || params.ids.length === 0 ? {} : { ids: params.ids }),
+    ...(params.all === true ? { all: true } : {}),
+    ...(params.turn === undefined ? {} : { turn: params.turn }),
+    ...(params.waitSeconds === undefined || params.waitSeconds === 0
+      ? {}
+      : { waitSeconds: params.waitSeconds }),
+  });
+
+/** The first line of a timeout: how long it waited, and the call that goes on waiting — with the
+ * parameter that waits longer, while the wait asked for was short of the most. */
 const timeoutHeadline = (
   surface: Surface,
+  again: string,
   waitSeconds: number,
   waitedMs: number,
   subagents: readonly SubagentAwaitStatusDto[] | undefined,
@@ -100,7 +123,7 @@ const timeoutHeadline = (
     waitSeconds < SUBAGENT_AWAIT_MAX_WAIT_SECONDS
       ? ` (${surface.names(subagentAwait)("waitSeconds")} sets how long, up to ${SUBAGENT_AWAIT_MAX_WAIT_SECONDS})`
       : "";
-  return `${how}: nothing settled. Call ${surface.command(subagentAwait)} again to keep waiting${longer}.`;
+  return `${how}: nothing settled. Call ${again} again to keep waiting${longer}.`;
 };
 
 /** The shortest a request of a long wait takes: a server that ends its park early (a short test
@@ -333,7 +356,13 @@ export const subagentAwait = operation({
       result.outcomes.length === 0
         ? [
             result.status === "timeout"
-              ? timeoutHeadline(context.surface, waitSeconds, performance.now() - began, result.subagents)
+              ? timeoutHeadline(
+                  context.surface,
+                  awaitAgain(context.surface, params),
+                  waitSeconds,
+                  performance.now() - began,
+                  result.subagents,
+                )
               : result.status,
             ...(result.subagents ?? []).map(statusLine),
             ...(result.overdue ?? []).map((late) => overdueLine(late.id, late)),

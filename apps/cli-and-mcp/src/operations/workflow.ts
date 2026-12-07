@@ -6,7 +6,9 @@
 import { Schema } from "effect";
 
 import { ClientError } from "@corvi/client";
-import type { ChangeWorkflow } from "@corvi/contracts/change-workflow";
+import { WorkflowRefusalSchema, type ChangeWorkflow } from "@corvi/contracts/change-workflow";
+import { paneRoleOf } from "@corvi/contracts/pane-role";
+import { questionsThroughCorvi } from "@corvi/contracts/questions";
 
 import { CliFailure, EXIT } from "../errors.ts";
 import { done, fileKey, inChange, profileFileOperations } from "./shared.ts";
@@ -35,29 +37,21 @@ const finished = (workflow: ChangeWorkflow | null): string => {
   return `Finished ${stepName(workflow, last.step)}${via} → ${now} ${stepName(workflow, workflow.current)}.`;
 };
 
-/** Whether a refused `done` was refused for its outcome: the workflow was there to move (on,
- * running, at an agent step) and the step has no way out by that name. Those are the only
- * refusals a note typed where the outcome goes (`workflow done "fixed it"`) runs into. */
-const refusedForOutcome = (workflow: ChangeWorkflow | null, outcome: string): boolean => {
-  if (workflow === null || !workflow.active || workflow.status !== "running") return false;
-  const step = workflow.steps.find((one) => one.id === workflow.current);
-  if (step === undefined || step.kind !== "agent") return false;
-  return !workflow.edges.some((edge) => edge.from === step.id && edge.outcome === outcome);
-};
+const isRefusal = Schema.is(WorkflowRefusalSchema);
 
-/** A `done` given an outcome and no note, refused for that outcome: the refusal also says where a
- * note goes, as the caller's surface spells it — the outcome may be a note in the wrong place.
- * Any other error is left alone (undefined). */
-const noteHint = async (
+/** A `done` given an outcome and no note, refused because the step has no way out by that name:
+ * the refusal also says where a note goes, as the caller's surface spells it — the outcome may be
+ * a note in the wrong place (`workflow done "fixed it"`). The server names the reason in its
+ * answer; any other error is left alone (undefined). */
+const noteHint = (
   context: OperationContext,
   error: unknown,
   params: { readonly outcome?: string; readonly note?: string },
-): Promise<CliFailure | undefined> => {
-  if (!(error instanceof ClientError) || error.status !== 400) return undefined;
+): CliFailure | undefined => {
+  if (!(error instanceof ClientError) || !isRefusal(error.body)) return undefined;
+  if (error.body.reason !== "unknown-outcome") return undefined;
   const outcome = params.outcome;
   if (outcome === undefined || outcome === "" || params.note !== undefined) return undefined;
-  const guide = await context.client.workflow.guide(inChange(context), "step").catch(() => undefined);
-  if (guide === undefined || !refusedForOutcome(guide.workflow, outcome)) return undefined;
   const note = context.surface.names(workflowDone)("note");
   return new CliFailure(
     `${error.message} — if "${outcome}" was meant as a note, pass it as ${note}`,
@@ -70,6 +64,36 @@ const noteHint = async (
 const stepAfter = async (context: OperationContext, said: string, value: unknown): Promise<Outcome> => {
   const guide = await context.client.workflow.guide(inChange(context), "step");
   return done(value, `${said}\n\n${guide.text}`);
+};
+
+/** What a pane is told when its change's workflow sends questions through Corvi but the pane was
+ * opened before it did: where a pane's questions go is fixed when it opens, so this one has no
+ * `inbox` tool and no notice of an answer, and nothing else would tell its agent. Undefined for a
+ * pane that carries the setting, a pane of another change or of a subagent (whose questions are
+ * its replies), and outside a pane. The command line is named whatever the surface: the tool is
+ * what this pane lacks. */
+const unreachedPaneNotice = (
+  context: Pick<OperationContext, "env" | "role">,
+  workflow: ChangeWorkflow | null,
+): string | undefined => {
+  if (workflow?.questions !== "corvi" || questionsThroughCorvi(context.env)) return undefined;
+  const pane = paneRoleOf(context.env);
+  if (pane?.role !== "change" || context.role.role !== "change") return undefined;
+  if (pane.changeId.trim() !== context.role.changeId || context.env.CORVI_SUBAGENT_ID) return undefined;
+  return [
+    "This workflow sends questions through Corvi, but this pane was opened before it did: it has no",
+    "inbox tool and is not told when the user answers. Do not put a question to the user in your",
+    "reply: nobody is watching this terminal. Run `corvi inbox ask` as a shell command instead, and",
+    "run `corvi inbox read` yourself after each step. A window the user restarts gets the tool",
+    "(Corvi's Questions page names the ones to restart).",
+  ].join("\n");
+};
+
+/** The overview, with the notice for a pane the workflow's questions setting did not reach. */
+const overview = async (context: OperationContext): Promise<Outcome> => {
+  const guide = await context.client.workflow.guide(inChange(context), "overview");
+  const notice = unreachedPaneNotice(context, guide.workflow);
+  return done(guide.workflow, notice === undefined ? guide.text : `${guide.text}\n\n${notice}`);
 };
 
 /** An edit's answer: what changed, and the warnings the workflow now has. */
@@ -91,10 +115,7 @@ export const workflowShow = operation({
   summary: "the whole workflow, read once: its instructions, every step and its ways out, where it stands",
   scope: "change",
   parameters: NoParameters,
-  run: async (context) => {
-    const guide = await context.client.workflow.guide(inChange(context), "overview");
-    return done(guide.workflow, guide.text);
-  },
+  run: overview,
 });
 
 export const workflowStep = operation({
@@ -136,8 +157,8 @@ export const workflowDone = operation({
         },
         "agent",
       )
-      .catch(async (error: unknown) => {
-        throw (await noteHint(context, error, params)) ?? error;
+      .catch((error: unknown) => {
+        throw noteHint(context, error, params) ?? error;
       });
     return stepAfter(context, finished(answer.workflow), answer.workflow);
   },
@@ -399,8 +420,7 @@ export const workflowAttach = operation({
   cli: { positionals: ["template"] },
   run: async (context, params) => {
     await context.client.workflow.attach(inChange(context), params.template, "agent");
-    const guide = await context.client.workflow.guide(inChange(context), "overview");
-    return done(guide.workflow, guide.text);
+    return overview(context);
   },
 });
 
@@ -530,7 +550,7 @@ const workflowFileList = (
         files
           .map(
             (file) =>
-              `${fileKey(file)}\t${file.label ?? ""}${file.enabled === false ? "\t(off)" : ""}${file.problems === undefined ? "" : `\t${file.problems.join("; ")}`}`,
+              `${fileKey(file)}\t${file.label ?? ""}${file.enabled === false ? "\t(off)" : ""}${file.problems === undefined ? "" : `\t${file.problems.join("; ")}`}${file.warnings === undefined ? "" : `\twarnings: ${file.warnings.join("; ")}`}`,
           )
           .join("\n"),
       );

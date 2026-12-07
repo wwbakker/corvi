@@ -195,6 +195,31 @@ test("a workflow moves along its edges, halts where a step says, and ends on an 
   expect(refusal(workflow, { op: "done" }, user)).toBe("the workflow is finished");
 });
 
+test("a refusal names its reason, for a surface that acts on it", () => {
+  const reason = (workflow: ChangeWorkflow, operation: WorkflowOperation, context = agent): string => {
+    const result = applyWorkflowOperation(workflow, operation, context);
+    if (Result.isSuccess(result)) throw new Error("expected a refusal");
+    return result.failure.reason;
+  };
+  let workflow = started();
+  // A note typed where the outcome goes: the step has one unnamed way out.
+  expect(reason(workflow, { op: "done", outcome: "fixed it" })).toBe("unknown-outcome");
+  expect(reason(workflow, { op: "proceed" })).toBe("not-halted");
+  expect(reason(workflow, { op: "jump", step: "nope" })).toBe("unknown-step");
+  expect(reason(workflow, { op: "remove", step: "plan" })).toBe("invalid");
+  expect(reason({ ...workflow, active: false }, { op: "done" })).toBe("off");
+  workflow = apply(apply(workflow, { op: "done" }), { op: "done" });
+  expect(reason(workflow, { op: "done" })).toBe("needs-outcome");
+  expect(reason(workflow, { op: "done", outcome: "maybe" })).toBe("unknown-outcome");
+  workflow = apply(workflow, { op: "done", outcome: "approved" });
+  expect(reason(workflow, { op: "done", outcome: "approved" }, user)).toBe("halted");
+  workflow = apply(workflow, { op: "proceed" });
+  expect(reason(workflow, { op: "done", outcome: "approved" })).toBe("user-step");
+  // The last step: the user's review ends the workflow, and takes no further outcome.
+  workflow = apply(workflow, { op: "done", outcome: "approved" }, user);
+  expect(reason(workflow, { op: "done" }, user)).toBe("finished");
+});
+
 test("turning off the halt the workflow waits at releases it; a jump ignores halts", () => {
   let workflow = apply(started(), { op: "jump", step: "human" }, user);
   expect(workflow.status).toBe("running");
@@ -529,6 +554,32 @@ test("discovery resolves a template's references and skips one that names no ste
   // A file's own check is its structure only: which step files a change sees is discovery's.
   expect(checkTemplateText("steps: [{ id: a, step: gone }]\n", "dangling")).toMatchObject({
     value: { steps: [{ id: "a", step: "gone" }] },
+  });
+});
+
+test("a template's warnings are given once its references are resolved, and not before", () => {
+  // One step points to a step file, one is written out in full with nothing for its agent to follow.
+  const text = "steps: [{ id: a, step: plan }, { id: b, label: Empty }]\nedges: [{ from: a, to: b }]\n";
+  const written = { label: "Plan", kind: "agent" as const, halt: false, instructions: "Plan it." };
+  const empty = { ...written, instructions: "" };
+  const warningsOf = (checked: ReturnType<typeof checkTemplateText>): readonly string[] => {
+    if (!("value" in checked)) throw new Error(checked.reasons.join("; "));
+    return checked.warnings;
+  };
+  // Unresolved, the reference reads as an agent step with no instructions too: nothing is said.
+  expect(warningsOf(checkTemplateText(text, "mixed"))).toEqual([]);
+  // Resolved, only the step that really has none is named.
+  expect(warningsOf(checkTemplateText(text, "mixed", () => written))).toEqual([
+    '"b" is an agent step with no instructions',
+  ]);
+  // A step file with no instructions is named through the template that points to it.
+  expect(warningsOf(checkTemplateText(text, "mixed", () => empty))).toEqual([
+    '"a" is an agent step with no instructions',
+    '"b" is an agent step with no instructions',
+  ]);
+  // A reference that names no file is a reason, with no warnings beside it.
+  expect(checkTemplateText(text, "mixed", () => undefined)).toEqual({
+    reasons: ['steps[0].step: no workflow step "plan"'],
   });
 });
 

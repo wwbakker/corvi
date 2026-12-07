@@ -136,6 +136,9 @@ export type FeedbackUpdateDto = typeof FeedbackUpdateSchema.Type;
 export const FeedbackConvertResultSchema = Schema.Struct({
   entry: FeedbackEntrySchema,
   changeId: Schema.String,
+  /** Why the change has no workflow, when the one it was to start on (the entry's pickup
+   * workflow, else the workspace's default) could not be attached. The change exists all the same. */
+  workflowProblem: Schema.optional(Schema.String),
 });
 export type FeedbackConvertResultDto = typeof FeedbackConvertResultSchema.Type;
 

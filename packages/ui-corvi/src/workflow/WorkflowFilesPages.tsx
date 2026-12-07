@@ -261,6 +261,12 @@ function TemplateEditor({
           ...(status === "failed" ? ["the workflow step files could not be read"] : []),
           ...validateDefinition(definition).errors,
         ];
+  // Worth a look, not a reason to refuse the save: said only of a template whose references all
+  // resolved, since an unresolved one reads as an agent step with no instructions.
+  const warnings =
+    definition === undefined || problems.length > 0 || unresolved.size > 0
+      ? []
+      : validateDefinition(definition).warnings;
   // A checkout's template would need its step file in the checkout too, which this tab does not
   // write: its steps are saved to the catalogue from the Steps tab instead.
   const savesSteps = file.scope === "global" || file.scope === "workspace";
@@ -294,6 +300,7 @@ function TemplateEditor({
       <p className="hint">
         <code>{file.path}</code>
         {problems.length > 0 && <> — {problems.join("; ")}</>}
+        {warnings.length > 0 && <> — {warnings.join("; ")}</>}
       </p>
       {showingSource ? (
         <div className="action-editor">

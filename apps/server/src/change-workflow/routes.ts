@@ -22,6 +22,7 @@ import {
   WorkflowWriteRequestSchema,
   type ChangeWorkflowResponseDto,
   type WorkflowPointersDto,
+  type WorkflowRefusalDto,
 } from "@corvi/contracts/change-workflow";
 import { isFinished, type Change } from "@corvi/changes/record";
 import { stepOf } from "@corvi/change-workflow/transitions";
@@ -42,6 +43,7 @@ import {
   replaceWith,
   saveAsTemplate,
   workflowOf,
+  type WorkflowRefused,
 } from "./server/workflow.ts";
 
 const GuideQuery = Schema.Struct({ part: WorkflowGuidePart });
@@ -52,6 +54,11 @@ const announced = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<Response, E
     announce("changes");
     return json(value);
   });
+
+/** A refusal by the workflow's own rules is a 400 that also names its reason, so a surface can act
+ * on why (the CLI says where a note goes) without reading the workflow again. */
+const refusalResponse = (refused: WorkflowRefused): Effect.Effect<Response> =>
+  Effect.succeed(json({ error: refused.message, reason: refused.reason } satisfies WorkflowRefusalDto, 400));
 
 /** After an arrival: put the change in the phase the step names. The record is read again
  * first — the one the route started from may be older than the workflow write — and a refused
@@ -131,7 +138,9 @@ export const changeWorkflowRoutes = guard({
       withChange(req.params.id, (change) =>
         Effect.gen(function* () {
           const body = yield* bodyAs(req, WorkflowWriteRequestSchema);
-          return yield* announced(replaceWith(change, body.text, body.revision));
+          return yield* announced(replaceWith(change, body.text, body.revision)).pipe(
+            Effect.catchTag("WorkflowRefused", refusalResponse),
+          );
         }),
       ),
     DELETE: (req) => withChange(req.params.id, (change) => announced(detachWorkflow(change))),
@@ -142,8 +151,10 @@ export const changeWorkflowRoutes = guard({
       withChange(req.params.id, (change) =>
         Effect.gen(function* () {
           const body = yield* bodyAs(req, WorkflowOperationRequestSchema);
-          const { response, arrived } = yield* operateOn(change, body.operation, body.by);
-          return yield* announced(arrived ? followPhase(change, response) : Effect.succeed(response));
+          return yield* Effect.gen(function* () {
+            const { response, arrived } = yield* operateOn(change, body.operation, body.by);
+            return yield* announced(arrived ? followPhase(change, response) : Effect.succeed(response));
+          }).pipe(Effect.catchTag("WorkflowRefused", refusalResponse));
         }),
       ),
   },

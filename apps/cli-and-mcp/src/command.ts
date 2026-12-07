@@ -17,6 +17,7 @@ import {
   OPERATIONS,
   parameterSpecs,
   type AnyOperation,
+  type InvocationValue,
   type ParameterName,
   type ParameterSpec,
   type Surface,
@@ -53,10 +54,19 @@ export const CLI_SURFACE: Surface = {
   change: "--change <id>",
   enabled: (key) => `--${kebab(key)}`,
   invocation: (op, params) => {
-    const positionals = (op.cli?.positionals ?? []).filter((key) => key in params).map((key) => params[key]!);
+    const words = (value: InvocationValue): readonly string[] =>
+      typeof value === "object" ? value : [String(value)];
+    const positionals = (op.cli?.positionals ?? [])
+      .filter((key) => key in params)
+      .flatMap((key) => words(params[key]!));
     const flags = Object.entries(params)
       .filter(([key]) => !isPositional(op, key))
-      .map(([key, value]) => `--${kebab(key)} ${value}`);
+      .flatMap(([key, value]) => {
+        const flag = `--${kebab(key)}`;
+        // A switch is there or not; a list repeats its flag, one value each.
+        if (typeof value === "boolean") return value ? [flag] : [];
+        return words(value).map((word) => `${flag} ${word}`);
+      });
     return ["corvi", ...op.cliPath, ...positionals, ...flags].join(" ");
   },
   awaitWaitSeconds: SUBAGENT_AWAIT_DEFAULT_WAIT_SECONDS,

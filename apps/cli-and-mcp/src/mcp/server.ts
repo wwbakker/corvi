@@ -10,9 +10,10 @@
 import { Cause, Context, Effect, Exit, Layer, PlatformError, Schedule, Sink, Stdio, Stream } from "effect";
 import { McpProtocol, McpSchema, McpServer } from "effect/ai";
 
+import { questionsThroughCorvi } from "@corvi/contracts/questions";
+
 import { resolveRole } from "../change-context.ts";
 import { EXIT } from "../errors.ts";
-import { questionsThroughCorvi } from "../operations/index.ts";
 import {
   callTool,
   serverInstructions,

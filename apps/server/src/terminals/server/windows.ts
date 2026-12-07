@@ -12,11 +12,12 @@
 import { Effect } from "effect";
 
 import type { CommandFailure, NewWindowOptions } from "@corvi/terminals/model";
+import { QUESTIONS_ENV } from "@corvi/contracts/questions";
 import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
 import { announce } from "../../capabilities/bus.ts";
 import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
 import { ensureScreen } from "@corvi/terminals/node/session";
-import { paneQuestionsOf, QUESTIONS_ENV, QUESTIONS_METADATA } from "../../questions/server/mode.ts";
+import { paneQuestionsOf, QUESTIONS_METADATA } from "../../questions/server/mode.ts";
 import { presentStatus, statusOf } from "./status.ts";
 import { describeOwner, ownerKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
 import { type PresentedWindow } from "./presenter.ts";

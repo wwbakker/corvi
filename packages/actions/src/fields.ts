@@ -92,7 +92,7 @@ const documented = {
     about: "What the action says or runs: everything below the frontmatter.",
     input: {
       kind: "body",
-      note: "free text — {id}, {title}, {branch}, {plan}, {state}, {dir} and {repos} are filled in when the action runs",
+      note: "free text — {id}, {title}, {branch}, {plan}, {state}, {dir}, {repos} and {checkout} (a repository action's own checkout) are filled in when the action runs",
     },
   },
 } satisfies Record<keyof Action, FieldEntry>;

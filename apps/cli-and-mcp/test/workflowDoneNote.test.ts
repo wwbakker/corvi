@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { ClientError, makeCorviClient } from "@corvi/client";
-import type { ChangeWorkflow } from "@corvi/contracts/change-workflow";
+import type { WorkflowRefusalReason } from "@corvi/contracts/change-workflow";
 
 import { CLI_SURFACE } from "../src/command.ts";
 import { CliFailure, EXIT } from "../src/errors.ts";
@@ -12,43 +12,29 @@ import type { OperationContext, Surface } from "../src/operations/types.ts";
 /**
  * A note typed where the outcome goes (`workflow done "fixed it"`) is refused by the server as an
  * unknown outcome; the refusal then says where a note goes, as the caller's surface spells it.
- * Any other refusal — a user step, a halt, the workflow off — is left as the server said it.
+ * Any other refusal — a user step, a halt, the workflow off — is left as the server said it. The
+ * server names the reason in its answer, so the hint costs no second request.
  */
-const position = { x: 0, y: 0 };
-
-const workflow = (overrides: Partial<ChangeWorkflow> = {}): ChangeWorkflow => ({
-  label: "Feature",
-  instructions: "",
-  start: "plan",
-  steps: [
-    { id: "plan", label: "Plan", kind: "agent", halt: false, instructions: "Plan it.", position },
-    { id: "implement", label: "Implement", kind: "agent", halt: false, instructions: "Do it.", position },
-  ],
-  edges: [{ from: "plan", to: "implement" }, { from: "implement" }],
-  current: "plan",
-  status: "running",
-  active: true,
-  history: [],
-  ...overrides,
-});
-
 const OUTCOME_REFUSAL = '"Plan" has no named outcomes: finish it without one';
 
-/** A context whose server refuses the move with `refusal` (as `status`) and answers the guide with
- * `state`. */
+/** A context whose server refuses the move with `body` (as `status`), and answers nothing else:
+ * a request other than the move fails the test. */
 const refusing = (
   surface: Surface,
-  state: ChangeWorkflow | null = workflow(),
-  refusal = OUTCOME_REFUSAL,
+  body: { readonly error: string; readonly reason?: WorkflowRefusalReason } = {
+    error: OUTCOME_REFUSAL,
+    reason: "unknown-outcome",
+  },
   status = 400,
 ): OperationContext => ({
   client: makeCorviClient({
     baseUrl: "http://127.0.0.1:4000",
     fetch: async (input, init) => {
-      const json = { "content-type": "application/json" };
-      if ((init?.method ?? "GET") === "GET")
-        return new Response(JSON.stringify({ text: "", workflow: state }), { headers: json });
-      return new Response(JSON.stringify({ error: refusal }), { status, headers: json });
+      if (init?.method !== "POST") throw new Error(`unexpected request: ${init?.method ?? "GET"} ${input}`);
+      return new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
     },
   }),
   role: { role: "change", changeId: "c-1" },
@@ -88,46 +74,28 @@ test("with a note given, or no outcome, the refusal is left as the server said i
   }
 });
 
-test("a refusal that is not about the outcome gets no hint", async () => {
-  const userStep = workflow({
-    steps: [
-      { id: "plan", label: "Plan", kind: "user", halt: false, instructions: "", position },
-      { id: "implement", label: "Implement", kind: "agent", halt: false, instructions: "", position },
-    ],
-  });
-  const cases: readonly (ChangeWorkflow | null)[] = [
-    userStep,
-    workflow({ status: "waiting" }),
-    workflow({ active: false }),
-    workflow({ status: "finished" }),
-    null,
+test("a refusal for another reason, or with none, gets no hint", async () => {
+  const reasons: readonly (WorkflowRefusalReason | undefined)[] = [
+    "user-step",
+    "halted",
+    "off",
+    "finished",
+    "needs-outcome",
+    "invalid",
+    // A plain 400: no workflow attached, or a server that names no reason.
+    undefined,
   ];
-  for (const state of cases) {
-    const error = await failureOf(
-      workflowDone.run(refusing(CLI_SURFACE, state, "refused for another reason"), { outcome: "approved" }),
-    );
+  for (const reason of reasons) {
+    const body = { error: "refused for another reason", ...(reason === undefined ? {} : { reason }) };
+    const error = await failureOf(workflowDone.run(refusing(CLI_SURFACE, body), { outcome: "approved" }));
     expect(error).toBeInstanceOf(ClientError);
     expect((error as ClientError).message).toBe("refused for another reason");
   }
 });
 
-test("an outcome the step does have, refused anyway, gets no hint", async () => {
-  const review = workflow({
-    edges: [
-      { from: "plan", to: "implement", outcome: "approved" },
-      { from: "plan", outcome: "dropped" },
-      { from: "implement" },
-    ],
-  });
-  const error = await failureOf(
-    workflowDone.run(refusing(CLI_SURFACE, review, "refused for another reason"), { outcome: "approved" }),
-  );
-  expect(error).toBeInstanceOf(ClientError);
-});
-
 test("an error that is not a refusal is left alone", async () => {
   const error = await failureOf(
-    workflowDone.run(refusing(CLI_SURFACE, workflow(), "boom", 500), { outcome: "fixed it" }),
+    workflowDone.run(refusing(CLI_SURFACE, { error: "boom" }, 500), { outcome: "fixed it" }),
   );
   expect(error).toBeInstanceOf(ClientError);
 });

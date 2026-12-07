@@ -231,7 +231,9 @@ was finished more than once, how often. Under the inspector is the history: who
 finished which step, which way, and the note they left. Everything stays editable while the
 workflow runs; an edit made while an agent moved the workflow is refused and the tab re-reads.
 The tab warns about a step nothing leads to and about an agent step with no instructions for its
-agent to follow; so do the CLI's and the agent tools' edits.
+agent to follow; so do the CLI's and the agent tools' edits. A workflow template says the same on
+the **Workflows** page (in its row and in its editor) and in `setup workflow-templates list` and
+`write`, once the step files it points to are read, so an empty step shows before a change copies it.
 
 The step button in the title row, left of the phase, names the current step. Its first entry,
 **Follow the workflow**, pastes a prompt into the window you are on — offered only when that window
@@ -268,7 +270,9 @@ plan to pull request without you at the terminal.
 
 The setting is read when a terminal of the change is opened, and stays as it was for that
 terminal: changing it applies to the windows you open afterwards, and the **Questions** page names
-the agent windows opened before it, to restart. Every terminal of a change set to `corvi` carries
+the agent windows opened before it, to restart. An agent in such a window is told so when it reads
+the workflow (`workflow show`, or after `workflow attach`): it has no `inbox` tool, so it asks with
+`corvi inbox ask` in a shell and checks `corvi inbox read` itself. Every terminal of a change set to `corvi` carries
 `CORVI_QUESTIONS=corvi`, so an agent started in it, by a harness profile or typed into a shell, is
 offered the `inbox` tool. Claude Code is kept from asking in the terminal: a harness window starts
 it without its own question tool (`--disallowedTools AskUserQuestion`), and in a shell Corvi's
@@ -292,11 +296,14 @@ asking, but a step file only with `--overwrite`.
 Corvi ships these as files it copies into your global folders once (see
 [configuration](configuration.md#actions)), so they are yours to edit. The template **Feature** is Plan → Implement → Agent review, where the review — which the
 agent hands to a reviewer subagent — either sends the work back (`changes-requested`) or ends it
-(`approved`), with no halts. The shipped steps also include **Human review** (a user step),
-**Commit, PR, checks** (commit on the change's branch in the repository's own style, push, open
-the pull request, and watch its checks until they pass — a failure clearly unrelated to the change
-is re-run once and recorded as a flake; the pull request is never merged), and **New**, an empty
-step to fill in.
+(`approved`), with no halts. Implement finishes with a note of the checks it ran, which the review
+passes to its reviewer so they are not all run again, and a later round goes to the same reviewer. The shipped steps also include **Human review** (a user step),
+**Commit, PR, checks** (commit on the change's branch in the repository's own style, bring it up
+to date with the default branch, push, open the pull request, confirm it can be merged and that the
+repository's CI started — a pull request that conflicts runs none, and a lone code scanner passing
+is not the checks passing — and watch its checks until they pass; a failure clearly unrelated to
+the change is re-run once and recorded as a flake; the pull request is never merged), and **New**,
+an empty step to fill in.
 
 ## Names, state, and ordering
 

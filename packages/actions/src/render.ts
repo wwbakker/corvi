@@ -14,8 +14,8 @@
  * is the user's to change. */
 
 /** The change's own values, as an action's body needs them. `{title}` falls back to the branch,
- * then the id, and `{state}` to what an absent phase means, so a placeholder typo in a template
- * cannot leave a hole. `prompt` is the caller's own task text, present only when there is one
+ * then the id, `{state}` to what an absent phase means, and `{checkout}` to the change's directory,
+ * so a placeholder typo in a template cannot leave a hole. `prompt` is the caller's own task text, present only when there is one
  * (subagent bodies pass it; actions do not). */
 export type ActionFacts = {
   readonly id: string;
@@ -28,6 +28,9 @@ export type ActionFacts = {
   readonly dir?: string;
   /** The names of the change's checkouts. */
   readonly repos?: readonly string[];
+  /** The directory of the checkout the text came from, for a repository's own action: the one
+   * place such a file can name without knowing what its clone is called. */
+  readonly checkout?: string;
   /** The caller's task, filled into `{prompt}` last so its own braces are data. */
   readonly prompt?: string;
 };
@@ -50,6 +53,8 @@ export const renderActionBody = (template: string, facts: ActionFacts, mode: Ren
     "{state}": facts.state ?? "Implementation",
     "{dir}": facts.dir ?? "",
     "{repos}": (facts.repos ?? []).join(", "),
+    // Text that came from no checkout (a global or workspace file) runs from the change's directory.
+    "{checkout}": facts.checkout ?? facts.dir ?? "",
   };
   // Last and only when supplied, so a literal `{prompt}` in an action body stays put and a task
   // that itself contains `{id}` is data, not another template.

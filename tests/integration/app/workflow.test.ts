@@ -126,6 +126,10 @@ test("an agent follows the attached workflow through the CLI; the user finishes 
   expect(planned.out).toStartWith('Finished "Plan" (plan) → now at "Implement" (implement).');
   expect(planned.out).toContain('Current step: "Implement"');
   expect(await phase()).toBe("Implementation");
+  // A note typed where the outcome goes is refused, and the refusal says where a note goes.
+  const misplaced = await cli("workflow", "done", "did it");
+  expect(misplaced.code).not.toBe(0);
+  expect(misplaced.err).toContain('if "did it" was meant as a note, pass it as --note');
   expect((await cli("workflow", "done")).out).toContain('Current step: "Agent review"');
   expect(await phase()).toBe("Verification");
   // A phase set by hand stays until the workflow next arrives somewhere.
@@ -136,6 +140,13 @@ test("an agent follows the attached workflow through the CLI; the user finishes 
   const vague = await cli("workflow", "done");
   expect(vague.code).not.toBe(0);
   expect(vague.err).toContain("needs an outcome: changes-requested, approved");
+  // The refusal's body names its reason beside the words.
+  const refusal = await client.workflow.operate(changeId, { op: "done" }, "agent").catch((error) => error);
+  expect((refusal as ClientError).status).toBe(400);
+  expect((refusal as ClientError).body).toEqual({
+    error: '"Agent review" needs an outcome: changes-requested, approved',
+    reason: "needs-outcome",
+  });
   // The outcome as a flag, as the MCP tool names it, as well as positionally.
   const looped = await cli(
     "workflow",
@@ -346,6 +357,46 @@ test("a workflow step turned off leaves the library and cannot be added, until i
   });
   expect((await client.workflow.library(changeId)).steps.some((one) => one.id === "old-review")).toBe(true);
   await client.workflow.steps.deleteFile({ scope: "global", id: "old-review" });
+});
+
+test("a workflow template is listed and written with its warnings, before a change copies it", async () => {
+  // An agent step written out in full with no instructions, beside a reference that has them.
+  const text = [
+    "label: Hollow",
+    "steps:",
+    "  - { id: plan, step: plan }",
+    "  - { id: ship, label: Ship }",
+    "edges:",
+    "  - { from: plan, to: ship }",
+    "",
+  ].join("\n");
+  const file = join(tmp, "hollow.yaml");
+  await writeFile(file, text, "utf8");
+  const written = await cli(
+    "setup",
+    "workflow-templates",
+    "write",
+    "hollow",
+    "--scope",
+    "global",
+    "--from",
+    file,
+  );
+  expect(written.code).toBe(0);
+  expect(written.out).toBe('wrote global:hollow\nwarnings:\n  "ship" is an agent step with no instructions');
+  const listed = await cli("setup", "workflow-templates", "list");
+  expect(listed.out).toContain(
+    'global:hollow\tHollow\twarnings: "ship" is an agent step with no instructions',
+  );
+  // The shipped template points to step files that say what to do: nothing to warn about.
+  expect(listed.out.split("\n")).toContain("global:feature\tFeature");
+  // The page reads the same listing.
+  const files = (await client.workflow.templates.files()).files;
+  expect(files.find((one) => one.scope === "global" && one.id === "hollow")?.warnings).toEqual([
+    '"ship" is an agent step with no instructions',
+  ]);
+  expect(files.find((one) => one.scope === "global" && one.id === "feature")?.warnings).toBeUndefined();
+  expect((await cli("setup", "workflow-templates", "delete", "hollow", "--scope", "global")).code).toBe(0);
 });
 
 test("a change created with a workflow starts on it; an unknown template is reported, not fatal", async () => {

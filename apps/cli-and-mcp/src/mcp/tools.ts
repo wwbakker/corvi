@@ -181,8 +181,10 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role) => string>> = {
       "never in the terminal: nobody is watching it. ask posts your questions, each with a few options",
       "and the one you recommend, and returns at once; continue on your recommendations without waiting.",
       "The user confirms or changes the answers in Corvi when they get to it. A confirmed recommendation",
-      "tells you nothing new. An answer that differs is announced at the end of a later Corvi tool result",
-      "(or typed to you when you have stopped): read it with read, then redo the work it changes.",
+      "tells you nothing new and is never announced. An answer that differs is announced at the end of a",
+      "later Corvi tool result (or typed to you when you have stopped): read it with read, then redo the",
+      "work it changes. read also says how many questions are still open and how many were confirmed, so",
+      "nothing unread does not mean nobody answered.",
       "Ask only what you cannot decide from the code and the plan, and only what changes what you build.",
     ].join(" "),
   feedback: (role) =>

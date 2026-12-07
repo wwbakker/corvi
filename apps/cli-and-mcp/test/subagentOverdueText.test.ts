@@ -56,7 +56,7 @@ const contextAnswering = (answers: {
 
 /** A scripted server without `subagents` answers at once, so the tool's wait ends on its first
  * answer: a few seconds at most, however busy the machine. */
-const timedOutAfterNothing = String.raw`timeout after \d+s: nothing settled\. Call subagent await again to keep waiting\.`;
+const timedOutAfterNothing = String.raw`timeout after \d+s: nothing settled\. Call subagent \{"operation":"await","ids":\["rev-1"\]\} again to keep waiting\.`;
 /** `text` exactly, after a timeout's headline. */
 const afterHeadline = (text: string): RegExp =>
   new RegExp(

@@ -32,6 +32,13 @@ test("a placeholder typo leaves no hole: title falls back to branch then id, sta
   expect(renderActionBody("{repos}", { ...facts, repos: undefined }, "text")).toBe("");
 });
 
+test("{checkout} is the checkout a repository's action came from, else the change's directory", () => {
+  const checkout = "/home/me/corvi/changes/PROJ-1/my clone";
+  expect(renderActionBody("cd {checkout}", { ...facts, checkout }, "shell")).toBe(`cd '${checkout}'`);
+  expect(renderActionBody("cd {checkout}", facts, "text")).toBe("cd /home/me/corvi/changes/PROJ-1");
+  expect(renderActionBody("cd {checkout}", { ...facts, dir: undefined }, "text")).toBe("cd ");
+});
+
 test("a command gets the values shell-escaped; a prompt gets them as written", () => {
   const template = "echo {title}";
   expect(renderActionBody(template, facts, "text")).toBe("echo It's a title");

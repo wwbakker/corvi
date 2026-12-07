@@ -496,6 +496,52 @@ test("marking an entry for pickup needs a workflow and a repository, and null ta
   });
 });
 
+test("an entry its user converts starts on its pickup workflow, else the default, and a missing one is reported", async () => {
+  const workflowOfChange = async (changeId: string): Promise<string | undefined> =>
+    (await runEffect(workflowOf((await runEffect(readChange(changeId)))!))).workflow?.template;
+  await withRuntimeConfig({ workspaces: [{ id: "convert", name: "Convert" }] }, async () => {
+    // Unmarked, in a workspace with no default workflow: no workflow, and nothing to report.
+    const plain = await runEffect(
+      convertFeedback("convert", (await newEntry("convert", "No workflow to start on", { bare: true })).id),
+    );
+    expect(plain.workflowProblem).toBeUndefined();
+    expect(await workflowOfChange(plain.changeId)).toBeUndefined();
+    // A template that is not there does not undo the convert: the change exists, and says why
+    // it has no workflow.
+    const lost = await newEntry("convert", "Marked with a template that is gone").then((entry) =>
+      runEffect(updateFeedback("convert", entry.id, { pickup: { workflow: "nope" } })),
+    );
+    const reported = await runEffect(convertFeedback("convert", lost.id));
+    expect(reported.workflowProblem).toStartWith('no workflow template "nope"');
+    expect(reported.entry.convertedTo).toBe(reported.changeId);
+    expect(await workflowOfChange(reported.changeId)).toBeUndefined();
+  });
+  await withRuntimeConfig(
+    { workspaces: [{ id: "convert", name: "Convert" }], defaultWorkflow: "feature" },
+    async () => {
+      // Unmarked: the workspace's default workflow, as the wizard attaches it.
+      const defaulted = await runEffect(
+        convertFeedback("convert", (await newEntry("convert", "Default workflow", { bare: true })).id),
+      );
+      expect(defaulted.workflowProblem).toBeUndefined();
+      expect(await workflowOfChange(defaulted.changeId)).toBe("feature");
+    },
+  );
+  // Marked and with a default: the entry's own workflow wins. The default named here is no
+  // template at all, so falling back to it would be reported.
+  await withRuntimeConfig(
+    { workspaces: [{ id: "convert", name: "Convert" }], defaultWorkflow: "nope" },
+    async () => {
+      const marked = await newEntry("convert", "Marked, with a default beside it").then((entry) =>
+        runEffect(updateFeedback("convert", entry.id, { pickup: { workflow: "feature" } })),
+      );
+      const picked = await runEffect(convertFeedback("convert", marked.id));
+      expect(picked.workflowProblem).toBeUndefined();
+      expect(await workflowOfChange(picked.changeId)).toBe("feature");
+    },
+  );
+});
+
 test("an entry converted by hand gives its mark up, and one that is a change cannot be marked or unmarked", async () => {
   await withRuntimeConfig({ workspaces: [{ id: "byhand", name: "By hand" }] }, async () => {
     const workspace = workspaceById("byhand");
@@ -505,6 +551,13 @@ test("an entry converted by hand gives its mark up, and one that is a change can
     const converted = await runEffect(convertFeedback("byhand", marked.id));
     // Not the orchestrator's: the change is its user's, and counts against no cap.
     expect(converted.entry.pickup).toBeUndefined();
+    // It starts on the workflow the entry was marked with, as a change made in the wizard starts
+    // on the one chosen there: attached by its user, at the start.
+    expect(converted.workflowProblem).toBeUndefined();
+    const byHand = (await runEffect(readChange(converted.changeId)))!;
+    const attached = (await runEffect(workflowOf(byHand))).workflow;
+    expect(attached?.template).toBe("feature");
+    expect(attached?.history.map((entry) => [entry.event, entry.by])).toEqual([["start", "user"]]);
     expect((await runEffect(orchestratorStatus(workspace))).changes).toEqual([]);
     await expect(
       runEffect(updateFeedback("byhand", marked.id, { pickup: { workflow: "feature" } })),
@@ -573,7 +626,10 @@ test("a start turns the entry into a change on its workflow with an agent told t
       expect(started).toMatchObject({ entryId: first.id, started: true });
       const change = (await runEffect(readChange(started.changeId)))!;
       expect(change.workspace).toBe("starts");
-      expect((await runEffect(workflowOf(change))).workflow).not.toBeNull();
+      // Attached once, by the start: the convert it ran attaches nothing of its own.
+      expect(
+        (await runEffect(workflowOf(change))).workflow?.history.map((entry) => [entry.event, entry.by]),
+      ).toEqual([["start", "agent"]]);
       // The agent starts on the "Follow the workflow" prompt, on its command line.
       expect(opener.commands).toHaveLength(1);
       expect(opener.commands[0]).toContain("workflow");

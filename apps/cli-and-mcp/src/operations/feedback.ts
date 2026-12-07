@@ -248,7 +248,13 @@ export const feedbackConvert = operation({
   run: async (context, params) => {
     const target = feedbackTarget(context);
     const result = await context.client.feedback.convert(params.id, target);
-    return done(result, `converted ${params.id} to change ${result.changeId}`);
+    const converted = `converted ${params.id} to change ${result.changeId}`;
+    return done(
+      result,
+      result.workflowProblem === undefined
+        ? converted
+        : `${converted}\nit has no workflow: ${result.workflowProblem}`,
+    );
   },
 });
 
