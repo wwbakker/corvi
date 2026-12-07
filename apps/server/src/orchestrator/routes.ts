@@ -13,7 +13,7 @@ import { BadRequestError, type CorviError } from "@corvi/contracts/errors";
 import { OrchestratorSettingsPatchSchema, OrchestratorStartSchema } from "@corvi/contracts/orchestrator";
 import type { TerminalSession, TerminalSocket } from "@corvi/terminals/node/terminal-socket";
 
-import { runRoute } from "../capabilities/effect/run.ts";
+import { runRoute, type RouteRunOptions } from "../capabilities/effect/run.ts";
 import { bodyAs, guard, json, workspaceParam } from "../capabilities/web.ts";
 import { orchestratorOwner } from "../terminals/server/index.ts";
 import { openSession } from "../terminals/server/window-session.ts";
@@ -45,7 +45,8 @@ const localWorkspace = (req: Request): Effect.Effect<Workspace, BadRequestError>
 const inWorkspace = (
   req: Request,
   handle: (workspace: Workspace) => Effect.Effect<Response, CorviError>,
-): Promise<Response> => runRoute(Effect.flatMap(localWorkspace(req), handle));
+  options?: RouteRunOptions,
+): Promise<Response> => runRoute(Effect.flatMap(localWorkspace(req), handle), options);
 
 export const orchestratorRoutes = guard({
   "/api/orchestrator/status": {
@@ -62,13 +63,18 @@ export const orchestratorRoutes = guard({
       ),
   },
 
-  // Parked by design: it answers when the status changes, or `timeout` at the horizon.
+  // Parked by design: it answers when the status changes, or `timeout` at the horizon. A client
+  // that hangs up interrupts the park (`req.signal`) rather than leaving it to the horizon.
   "/api/orchestrator/await": {
     GET: (req) =>
-      inWorkspace(req, (workspace) => {
-        const since = new URL(req.url).searchParams.get("since")?.trim();
-        return Effect.map(awaitStatusChange(workspace, since ? since : undefined), json);
-      }),
+      inWorkspace(
+        req,
+        (workspace) => {
+          const since = new URL(req.url).searchParams.get("since")?.trim();
+          return Effect.map(awaitStatusChange(workspace, since ? since : undefined), json);
+        },
+        { signal: req.signal },
+      ),
   },
 
   // The orchestrator's own pane: whether it runs, starting it, and stopping it.
