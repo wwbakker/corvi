@@ -60,7 +60,7 @@ type BrowserTerminal = {
   buffer: {
     active: {
       length: number;
-      getLine(y: number): { translateToString(trimRight?: boolean): string } | undefined;
+      getLine(y: number): { isWrapped: boolean; translateToString(trimRight?: boolean): string } | undefined;
     };
   };
   options: {
@@ -88,6 +88,26 @@ const terminalText = (page: Page): Promise<string> =>
     const lines: string[] = [];
     for (let y = 0; y < buffer.length; y++) lines.push(buffer.getLine(y)?.translateToString(true) ?? "");
     return lines.join("\n");
+  });
+/** The buffer's logical lines: a row xterm soft-wrapped onto the next is joined back to it, so a
+ * long command's echo reads as one line however narrow the pane. */
+const terminalLines = (page: Page): Promise<string[]> =>
+  page.evaluate(() => {
+    const element = document.querySelector(".terminal-screen") as
+      (HTMLElement & { corviTerminal?: BrowserTerminal }) | null;
+    const term = element?.corviTerminal;
+    if (!term) return [];
+    const buffer = term.buffer.active;
+    const lines: string[] = [];
+    for (let y = 0; y < buffer.length; y++) {
+      const row = buffer.getLine(y);
+      // A wrapped row is full width, so only the last row of a logical line is trimmed.
+      const next = buffer.getLine(y + 1);
+      const text = row?.translateToString(!next?.isWrapped) ?? "";
+      if (row?.isWrapped && lines.length > 0) lines[lines.length - 1] += text;
+      else lines.push(text);
+    }
+    return lines;
   });
 const terminalLength = (page: Page): Promise<number> =>
   page.evaluate(() => {
@@ -298,17 +318,21 @@ const selectInTerminal = async (page: Page, needle: string): Promise<void> => {
   }, needle);
 };
 
-/** Type one command and wait for its output to appear on the screen (not merely be echoed). */
+/** Type one command on a cleared prompt line and wait for its output to appear on the screen, not merely be echoed: the
+ * needle must be on a line that does not also hold the typed command, since `echo X` echoes X before
+ * the shell prints it. Lines are read unwrapped, so a long command's echo still holds the whole command. */
 const typeUntilText = async (page: Page, command: string, needle: string): Promise<void> => {
   await awaitAttached(page);
+  // The tests share one shell: clear whatever an earlier test pasted onto its prompt line, which
+  // would otherwise run glued to the front of this command.
+  await page.keyboard.press("Control+U");
   await page.keyboard.type(`${command}\n`);
-  const shown = await poll(
-    () => terminalText(page),
-    (text) => text.includes(needle),
-    budget(30_000),
-  );
-  if (!shown.includes(needle)) {
-    throw new Error(`the terminal never showed ${needle} (tail ${JSON.stringify(shown.slice(-200))})`);
+  const printed = (lines: string[]): boolean =>
+    lines.some((line) => line.includes(needle) && !line.includes(command));
+  const shown = await poll(() => terminalLines(page), printed, budget(30_000));
+  if (!printed(shown)) {
+    const tail = shown.join("\n").slice(-200);
+    throw new Error(`the terminal never showed ${needle} (tail ${JSON.stringify(tail)})`);
   }
 };
 
@@ -1022,6 +1046,7 @@ test.skipIf(!usable)(
       term.select(0, row, term.cols);
       return { row, text: term.getSelection(), end: term.getSelectionPosition()?.end };
     });
+    expect(selection).not.toBeNull();
     expect(selection?.row).toBeGreaterThanOrEqual(0);
     // The highlight ends at the output's last cell, not in the blank cells after it; the text follows.
     expect(selection?.end).toEqual({ x: "SELECT-ME".length, y: selection!.row });
@@ -1112,10 +1137,21 @@ test.skipIf(!usable)(
         value: { writeText: async () => undefined, readText: async () => "MIDDLE_PASTE" },
       });
     });
+    // Select text with the mouse first: Chromium on Linux makes it the primary selection, which it
+    // would paste on the middle button's release beside the pane's own clipboard paste.
+    const start = await hoverPointFor(page, "MID_MARKER");
+    expect(start).not.toBeNull();
+    await page.mouse.dblclick(start!.x, start!.y);
+    await until(() => terminalSelection(page), "MID_MARKER", budget(10_000));
     const box = await page.locator(".terminal-screen").boundingBox();
     expect(box).not.toBeNull();
     await page.mouse.click(box!.x + 40, box!.y + 40, { button: "middle" });
     await until(async () => (await terminalText(page)).includes("MIDDLE_PASTE"), true, budget(10_000));
+    // Only the clipboard reached the prompt: the selection was not pasted with it.
+    const promptLine = (await terminalLines(page)).findLast((line) => line.includes("MIDDLE_PASTE"));
+    expect(promptLine).toBeDefined();
+    expect(promptLine).not.toContain("MID_MARKER");
+    await page.keyboard.press("Control+U");
     await page.close();
   },
   60_000,
@@ -1322,7 +1358,7 @@ test.skipIf(!usable)(
   "a multi-line paste is inserted, not executed",
   async () => {
     const { page, dir } = await openTerminal(MAIN);
-    await typeUntilText(page, "echo PASTE-READY", "PASTE-READY");
+    await typeUntilText(page, "echo PASTE-INSERT-READY", "PASTE-INSERT-READY");
     await awaitBracketedPaste(page);
     const one = join(dir, "paste-one.txt");
     const two = join(dir, "paste-two.txt");
