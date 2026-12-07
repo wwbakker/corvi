@@ -4,7 +4,8 @@ import type { Extension } from "@codemirror/state";
 import { fencedCodeLanguages, languageForFile, markdownSource } from "../src/editor/client/languages.ts";
 import { documentKey, forgetChange, openFoldersOf, seeOpenFolders } from "../src/app-root/remember.ts";
 import { holdsChange } from "../src/integrations/review/FileTree.tsx";
-import { inBatches, isStoreRecord, letterOf } from "../src/integrations/review/LocalPane.tsx";
+import { inBatches, isStoreRecord } from "../src/integrations/review/FocusPane.tsx";
+import { letterOf } from "../src/integrations/review/LocalPane.tsx";
 import { bytesOf } from "../src/integrations/review/FileViewer.tsx";
 
 /**

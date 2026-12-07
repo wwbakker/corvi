@@ -55,6 +55,8 @@ export type TerminalPaneProps = {
   readonly visible: boolean;
   /** Bumped to ask the pane to take the focus back. */
   readonly focusRequest?: number;
+  /** False for a pane beside a form: being shown does not take the keyboard. Default true. */
+  readonly takeFocus?: boolean;
   /** The server's platform: its key chords. */
   readonly platform: Platform;
   readonly page: TerminalPaneHost;

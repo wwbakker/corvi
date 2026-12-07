@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { budget } from "@corvi/test-support/wait";
+import type { TerminalsResponseDto } from "@corvi/contracts/api";
 import { fakeFileStore } from "./page/files.ts";
 import { usePageHarness, type OpenOptions } from "./page/harness.ts";
-import type { FakeHandler } from "./page/server.ts";
+import { CHANGE, WINDOWS, type FakeHandler } from "./page/server.ts";
 
 /**
  * Every top-level page opens with its chrome (`PageChrome`): the shell's rules for the window's top
@@ -76,7 +77,7 @@ const openRoute = async (route: Route, options: OpenOptions = {}): Promise<Page>
 
 /** Where the page's first rows are, read in the page. */
 type Measured = {
-  readonly firstClass: string;
+  readonly firstIsChrome: boolean;
   readonly top: number;
   readonly paddingTop: string;
   readonly overflow: number;
@@ -101,7 +102,7 @@ const measure = (page: Page): Promise<Measured> =>
     let next = first.nextElementSibling;
     while (next instanceof HTMLElement && next.offsetParent === null) next = next.nextElementSibling;
     return {
-      firstClass: first.className,
+      firstIsChrome: first.classList.contains("page-chrome"),
       top: Math.round(first.getBoundingClientRect().top),
       paddingTop: getComputedStyle(content).paddingTop,
       overflow: content.scrollHeight - content.clientHeight,
@@ -128,7 +129,7 @@ for (const route of ROUTES) {
     async () => {
       const page = await openRoute(route);
       const at = await measure(page);
-      expect(at.firstClass).toBe("page-chrome");
+      expect(at.firstIsChrome).toBe(true);
       expect(at.top).toBe(0);
       expect(at.paddingTop).toBe("0px");
       // Only the editors fill the window; a list this short must not scroll either.
@@ -164,10 +165,10 @@ for (const route of ROUTES) {
   );
 }
 
-/** The one page outside `.content`: the pairing screen replaces the whole app, so none of the
- * content's rules reach it, and the chrome still keeps its space below. */
+/** The one page outside the app: the pairing screen replaces it, in a content frame of its own, so
+ * the chrome keeps its space below and reaches the window's sides while the page keeps its padding. */
 test.skipIf(!usable)(
-  "the pairing screen's chrome keeps its space above the hint",
+  "the pairing screen's chrome is the window's, and its page keeps the content's padding",
   async () => {
     const page = await open("/", {
       handle: (request) =>
@@ -176,12 +177,68 @@ test.skipIf(!usable)(
           : undefined,
     });
     await page.locator(".page.pairing > .page-chrome").waitFor({ timeout: budget(10_000) });
-    const gap = await page.evaluate(() => {
+    const at = await page.evaluate(() => {
       const chrome = document.querySelector(".page.pairing > .page-chrome")!;
-      const next = chrome.nextElementSibling!;
-      return Math.round(next.getBoundingClientRect().top - chrome.getBoundingClientRect().bottom);
+      const box = chrome.getBoundingClientRect();
+      const next = chrome.nextElementSibling!.getBoundingClientRect();
+      const title = chrome.querySelector("h2")!.getBoundingClientRect();
+      const form = document.querySelector(".page.pairing form")!.getBoundingClientRect();
+      return {
+        gap: Math.round(next.top - box.bottom),
+        chrome: { top: Math.round(box.top), left: Math.round(box.left), right: Math.round(box.right) },
+        title: Math.round(title.left),
+        hint: Math.round(next.left),
+        form: Math.round(form.left),
+        width: window.innerWidth,
+      };
     });
-    expect(gap).toBe(16);
+    expect(at.gap).toBe(16);
+    expect(at.chrome).toEqual({ top: 0, left: 0, right: at.width });
+    expect([at.title, at.hint, at.form]).toEqual([24, 24, 24]);
+  },
+  60_000,
+);
+
+/** Where the column's line starts, from the top of the window: its custom property, resolved by
+ * laying out a probe as tall as it. */
+const columnEdgeTop = (page: Page): Promise<number> =>
+  page.locator(".sidebar").evaluate((el) => {
+    const probe = document.createElement("div");
+    probe.style.cssText = "position: absolute; width: 0; height: var(--column-edge-top)";
+    el.append(probe);
+    const height = Math.round(probe.getBoundingClientRect().height);
+    probe.remove();
+    return height;
+  });
+
+test.skipIf(!usable)(
+  "the column's line starts under the change's bar, a wrapped tab row included",
+  async () => {
+    // Enough windows that their tabs do not fit one row beside the column.
+    const windows = Array.from({ length: 14 }, (_, index) => ({
+      ...WINDOWS[0]!,
+      index,
+      id: `@${index + 1}`,
+      label: `a window with a long name ${index + 1}`,
+      active: index === 0,
+    }));
+    const page = await open(`/changes/${CHANGE.id}`, {
+      answers: { "/api/terminals": { [CHANGE.id]: windows } satisfies TerminalsResponseDto },
+    });
+    await page.locator(".change-chrome nav.window-tabs [data-window-index='13']").waitFor({
+      timeout: budget(10_000),
+    });
+    const chrome = async (): Promise<number> =>
+      Math.round((await page.locator(".change-chrome").boundingBox())!.height);
+    // The title row is the window's title bar; one tab row under it is 40px and its line.
+    const titleBar = Math.round((await page.locator(".change-bar").boundingBox())!.height);
+    const oneRow = titleBar + 41;
+    expect(await chrome()).toBeGreaterThan(oneRow);
+    expect(await columnEdgeTop(page)).toBe(await chrome());
+    // Away from the change, the line is back under the title row: the height is not left behind.
+    await page.locator(".sidebar .entry", { hasText: "Actions" }).click();
+    await page.locator(".page.actions-page").waitFor();
+    expect(await columnEdgeTop(page)).toBe(titleBar);
   },
   60_000,
 );

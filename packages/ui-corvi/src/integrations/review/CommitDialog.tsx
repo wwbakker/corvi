@@ -1,5 +1,6 @@
 import { type JSX, useEffect, useRef, useState } from "react";
 import { useChangeWireClient } from "../../app-root/sources/sources.ts";
+import { reviewUrl } from "./reviewUrl.ts";
 import { Schema } from "effect";
 import { CommitResultSchema, type CommitResult, type FileChange } from "@corvi/contracts/integrations/review";
 
@@ -10,11 +11,6 @@ const commitResultsSchema = Schema.mutable(Schema.Array(CommitResultSchema));
 export type Candidate = { repo: string; name: string; files: FileChange[] };
 
 const key = (repo: string, path: string): string => `${repo}\u0000${path}`;
-
-/** The extension's routes live under its own namespace, and the request names the workspace the
- * change belongs to, so the server's git calls inherit the right environment. */
-const url = (path: string, workspace?: string): string =>
-  workspace ? `${path}${path.includes("?") ? "&" : "?"}workspace=${encodeURIComponent(workspace)}` : path;
 
 /**
  * Committing, across the repositories of a change at once.
@@ -90,7 +86,7 @@ export function CommitDialog({
       ]),
     );
     wire
-      .request("POST", url(`/ext/review/changes/${changeId}/commit`, workspace), commitResultsSchema, {
+      .request("POST", reviewUrl(`/ext/review/changes/${changeId}/commit`, workspace), commitResultsSchema, {
         body: { message, files },
       })
       .then((next) => {

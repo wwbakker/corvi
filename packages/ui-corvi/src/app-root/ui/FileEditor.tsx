@@ -7,13 +7,13 @@
 import { type ComponentType, type JSX, useMemo, useState } from "react";
 import type { FieldSpec } from "@corvi/markdown/fields";
 
-import { MarkdownEditor } from "../../editor/client/MarkdownEditor.tsx";
+import { MarkdownEditor } from "../../editor/client/CodeEditor.tsx";
 import { frontmatterFields } from "../../editor/client/frontmatterFields.ts";
 import { FieldForm } from "./FieldForm.tsx";
 import { getPref, setPref } from "../prefs.ts";
 import { fieldAtLine } from "./caretField.ts";
 import { documentKey } from "../remember.ts";
-import { PageChrome } from "./PageChrome.tsx";
+import { EditorChrome } from "./EditorChrome.tsx";
 
 /** The cookie pref that remembers the view last used, across every kind of file. Text until Form
  * has been chosen: the file is what the editor always opened on. */
@@ -74,9 +74,7 @@ export function FileEditor({
   };
   return (
     <>
-      <PageChrome title={file.id}>
-        <span className="spacer" />
-        {notice && <span className="summary">{notice}</span>}
+      <EditorChrome title={file.id} notice={notice} onCancel={onCancel} onSave={onSave} onDelete={onDelete}>
         <span className="view-switch" role="group" aria-label="editor view">
           <button aria-pressed={view === "form"} onClick={() => choose("form")}>
             Form
@@ -94,12 +92,7 @@ export function FileEditor({
         >
           {docs ? "Hide docs" : "Show docs"}
         </button>
-        <button onClick={onCancel}>Cancel</button>
-        <button className="create" onClick={onSave}>
-          Save
-        </button>
-        <button onClick={onDelete}>Delete</button>
-      </PageChrome>
+      </EditorChrome>
       <p className="hint">
         <code>{file.path}</code>
         {file.problems && file.problems.length > 0 && <> — {file.problems.join("; ")}</>}

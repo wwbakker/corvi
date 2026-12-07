@@ -403,9 +403,10 @@ dialog .hint.error {
   display: grid;
   grid-template-columns: minmax(280px, 380px) 1fr;
   gap: 12px;
-  /* Everything around it: the strip (the window's title bar in the app), the change's window tabs
-     and its own tabs, and the page's own padding. */
-  height: calc(100vh - var(--titlebar-height) - 120px);
+  /* Fills the panel it is shown in, through the flex chain, as the plan and the workflow do: its
+     two panes scroll inside. */
+  flex: 1;
+  min-height: 0;
 }
 
 .local .files,
@@ -534,7 +535,8 @@ dialog .hint.error {
   display: grid;
   grid-template-columns: minmax(260px, 340px) 1fr;
   gap: 12px;
-  height: calc(100vh - var(--titlebar-height) - 120px);
+  flex: 1;
+  min-height: 0;
 }
 
 .transcripts .sessions,

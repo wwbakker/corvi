@@ -3,6 +3,11 @@
  *
  * `viewOf` and `pathOf` are the one place that knows which URL is which view — the shell, the
  * pages and the guard all go through them — so no component holds a path of its own.
+ *
+ * This module imports types only, and has to stay that way: `bun run screens` evaluates a base
+ * revision's copy of it on its own, out of an extracted tree with nothing installed
+ * (`readBaseRoutes`, scripts/screens/screens.ts), to learn which surfaces that revision had. A
+ * runtime import here breaks that comparison; test/navigationImports.test.ts says so first.
  */
 import type { ProvisionResult } from "./api.ts";
 import type { Page } from "./Sidebar.tsx";

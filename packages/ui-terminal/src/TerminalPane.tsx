@@ -71,6 +71,7 @@ export function TerminalPane({
   unavailable,
   visible,
   focusRequest,
+  takeFocus = true,
   platform,
   page,
 }: {
@@ -90,6 +91,10 @@ export function TerminalPane({
    * nothing in here would put the focus back by itself, and a terminal you have to click before
    * typing is a terminal you have clicked twice. */
   focusRequest?: number;
+  /** Whether showing the pane is asking to type in it. The change's page says yes; a pane beside a
+   * form says no, and is typed in once it is clicked. A `focusRequest` is asked for, and still
+   * honoured, when the pane next can take the focus. Default true. */
+  takeFocus?: boolean;
   /** The server's platform: the option-drag selection and the click hints follow it. */
   platform: Platform;
   /** The page's fonts and preferences. The font stack is read when the terminal is created. */
@@ -666,10 +671,17 @@ export function TerminalPane({
   }, [pasteClipboard]);
 
   // Opening it should be enough to start typing — and so should closing anything that took the
-  // keyboard away, which is what `focusRequest` counts.
+  // keyboard away, which is what `focusRequest` counts. A pane that does not take the focus by
+  // being shown (`takeFocus`) is left alone until it is asked; a request made while it cannot
+  // take the focus (hidden, or find open) waits, and is answered once it can.
+  const focusAnswered = useRef(focusRequest);
   useEffect(() => {
-    if (visible && !findOpen) terminal.current?.focus();
-  }, [visible, url, focusRequest, findOpen]);
+    const asked = focusAnswered.current !== focusRequest;
+    if (!takeFocus && !asked) return;
+    if (!visible || findOpen) return;
+    focusAnswered.current = focusRequest;
+    terminal.current?.focus();
+  }, [visible, url, focusRequest, findOpen, takeFocus]);
 
   // A tooltip belongs to the link under the pointer in one pane: a window switch, a reconnect or
   // a hidden-then-shown pane must not leave it over the new screen.

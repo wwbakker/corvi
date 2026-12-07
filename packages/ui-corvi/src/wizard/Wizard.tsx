@@ -6,7 +6,7 @@ import { type StepInfo } from "../integrations/client.tsx";
 import type { Workspace } from "../workspace/client/workspaces.ts";
 import { planPatch, seedPatch, stepContext, toChangeDraft, type Draft, type DraftPatch } from "./draft.ts";
 import { firstHeading, firstHeadingRange } from "./plan.ts";
-import { MarkdownEditor, type MarkdownEditorKeyboard } from "../editor/client/MarkdownEditor.tsx";
+import { MarkdownEditor, type MarkdownEditorKeyboard } from "../editor/client/CodeEditor.tsx";
 import {
   useLeaderActive,
   useLeaderConfirm,
