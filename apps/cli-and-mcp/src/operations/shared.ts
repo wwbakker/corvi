@@ -89,7 +89,12 @@ export type ProfileFileApi = {
   readonly writeRepositoryFile: (
     changeId: ChangeId,
     file: { readonly repository: string; readonly id: string; readonly text: string },
-  ) => Promise<unknown>;
+  ) => Promise<{
+    repositories: readonly {
+      repository: string;
+      files: readonly { id: string; warnings?: readonly string[] }[];
+    }[];
+  }>;
   readonly deleteRepositoryFile: (
     changeId: ChangeId,
     ref: { readonly repository: string; readonly id: string },
@@ -188,13 +193,28 @@ export const profileFileOperations = (options: {
     run: async (context, params) => {
       const api = options.api(context);
       const at = located(params);
+      // What the written file is worth a look for, where the kind has such a notion (a workflow
+      // template): said now, not when a change copies it.
+      const wrote = (
+        value: FileLocation & { readonly label?: string },
+        warnings: readonly string[],
+      ): Outcome =>
+        done(
+          warnings.length === 0 ? value : { ...value, warnings },
+          warnings.length === 0
+            ? `wrote ${fileKey(value)}`
+            : `wrote ${fileKey(value)}\nwarnings:\n  ${warnings.join("\n  ")}`,
+        );
       if (params.scope === "repository") {
-        await api.writeRepositoryFile(inChange(context), {
+        const answer = await api.writeRepositoryFile(inChange(context), {
           repository: params.repository!,
           id: params.id,
           text: params.content,
         });
-        return done(at, `wrote ${fileKey(at)}`);
+        const written = answer.repositories
+          .find((block) => block.repository === params.repository)
+          ?.files.find((file) => file.id === params.id);
+        return wrote(at, written?.warnings ?? []);
       }
       const answer = await api.writeFile({
         scope: params.scope,
@@ -205,15 +225,9 @@ export const profileFileOperations = (options: {
       const written = answer.files.find(
         (file) => file.id === params.id && file.scope === params.scope && file.workspace === params.workspace,
       );
-      const value = { ...at, ...(written?.label === undefined ? {} : { label: written.label }) };
-      // What the written file is worth a look for, where the kind has such a notion (a workflow
-      // template): said now, not when a change copies it.
-      const warnings = written?.warnings ?? [];
-      return done(
-        warnings.length === 0 ? value : { ...value, warnings },
-        warnings.length === 0
-          ? `wrote ${fileKey(value)}`
-          : `wrote ${fileKey(value)}\nwarnings:\n  ${warnings.join("\n  ")}`,
+      return wrote(
+        { ...at, ...(written?.label === undefined ? {} : { label: written.label }) },
+        written?.warnings ?? [],
       );
     },
   });

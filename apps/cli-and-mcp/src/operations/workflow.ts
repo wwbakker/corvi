@@ -82,9 +82,10 @@ const unreachedPaneNotice = (
   if (pane.changeId.trim() !== context.role.changeId || context.env.CORVI_SUBAGENT_ID) return undefined;
   return [
     "This workflow sends questions through Corvi, but this pane was opened before it did: it has no",
-    "inbox tool and is not told when the user answers. Ask with `corvi inbox ask` in a shell, never",
-    "in the terminal, and check `corvi inbox read` yourself after each step. A window the user",
-    "restarts gets the tool (Corvi's Questions page names the ones to restart).",
+    "inbox tool and is not told when the user answers. Do not put a question to the user in your",
+    "reply: nobody is watching this terminal. Run `corvi inbox ask` as a shell command instead, and",
+    "run `corvi inbox read` yourself after each step. A window the user restarts gets the tool",
+    "(Corvi's Questions page names the ones to restart).",
   ].join("\n");
 };
 

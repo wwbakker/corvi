@@ -366,7 +366,7 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
       </code>
       {file.enabled === false && <span className="summary">off</span>}
       {file.problems && <span className="summary">{file.problems.join("; ")}</span>}
-      {file.warnings && <span className="summary">{file.warnings.join("; ")}</span>}
+      {file.warnings && <span className="summary">warnings: {file.warnings.join("; ")}</span>}
       <span className="spacer" />
       <button
         onClick={() => {
