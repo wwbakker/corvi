@@ -8,7 +8,7 @@
  * A test answers differently for itself through the harness's overrides; these are what every page
  * reads to draw the shell, the home page and the change.
  */
-import type { ActionSummaryDto } from "@corvi/contracts/actions";
+import type { ActionFilesResponseDto, ActionSummaryDto } from "@corvi/contracts/actions";
 import type {
   AppUpdateStatusDto,
   CardInfoDto,
@@ -29,12 +29,18 @@ import type {
   WizardResponseDto,
   WorkspacesResponseDto,
 } from "@corvi/contracts/api";
-import type { ChangeWorkflowResponseDto, WorkflowPointersDto } from "@corvi/contracts/change-workflow";
+import type {
+  ChangeWorkflowResponseDto,
+  WorkflowFilesResponseDto,
+  WorkflowPointersDto,
+} from "@corvi/contracts/change-workflow";
+import type { FeedbackListDto } from "@corvi/contracts/feedback";
 import type {
   HarnessProfileChoicesResponseDto,
+  HarnessProfileFilesResponseDto,
   HarnessProfileListResponseDto,
 } from "@corvi/contracts/harness-profiles";
-import type { SubagentListResponseDto } from "@corvi/contracts/subagents";
+import type { SubagentFilesResponseDto, SubagentListResponseDto } from "@corvi/contracts/subagents";
 import type { ChangeQuestionsDto, QuestionsOverviewDto } from "@corvi/contracts/questions";
 import type { RemoteAvailabilitySnapshotDto } from "@corvi/contracts/availability";
 import type { DeviceSessionResponseDto } from "@corvi/contracts/devices";
@@ -70,6 +76,9 @@ const window: TerminalWindowDto = {
   panes: [WINDOW.pane],
   activePane: WINDOW.pane,
 };
+
+/** The windows the change's terminal answers with after a window action (choosing one). */
+export const WINDOWS: readonly TerminalWindowDto[] = [window];
 
 /** Settings as a fresh install reads them: nothing set but the builtins copied, every extension
  * there is to enable with the settings it declares. */
@@ -306,6 +315,9 @@ export const changePage = (id: string, title: string): Record<string, unknown> =
   [`/api/changes/${id}/plan`]: { text: `# ${title}\n`, revision: "r1" } satisfies PlanDocDto,
 });
 
+/** A file kind's listing with nothing in it, as every kind's files route answers one. */
+const noFiles = { workspaces: workspaces.workspaces, files: [] } as const;
+
 /** The GET answers by path. */
 export const answers: Readonly<Record<string, unknown>> = {
   "/api/devices/session": { authenticated: true, local: true } satisfies DeviceSessionResponseDto,
@@ -347,6 +359,14 @@ export const answers: Readonly<Record<string, unknown>> = {
   } satisfies RemoteAvailabilitySnapshotDto,
   "/api/app/update": appUpdate,
   "/api/settings": settings,
+  // The file pages' listings, with no files: a test that reads or edits files brings its own
+  // store (`fakeFileStore`).
+  "/api/actions/files": noFiles satisfies ActionFilesResponseDto,
+  "/api/subagents/files": noFiles satisfies SubagentFilesResponseDto,
+  "/api/harness-profile-files": noFiles satisfies HarnessProfileFilesResponseDto,
+  "/api/workflow-templates/files": noFiles satisfies WorkflowFilesResponseDto,
+  "/api/workflow-steps/files": noFiles satisfies WorkflowFilesResponseDto,
+  "/api/feedback": { entries: [] } satisfies FeedbackListDto,
   "/api/tailscale": {
     available: false,
     running: false,

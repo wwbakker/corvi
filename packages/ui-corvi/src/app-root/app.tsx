@@ -52,6 +52,7 @@ import { QuestionsPage } from "../questions/QuestionsPage.tsx";
 import { useOpenQuestions } from "../questions/useOpenQuestions.ts";
 import { HarnessProfilesPage } from "../harnesses/HarnessProfilesPage.tsx";
 import { LeaderProvider, useLeaderActive } from "./keyboard/leader.tsx";
+import { PageChrome } from "./ui/PageChrome.tsx";
 
 function Home({
   changes,
@@ -92,8 +93,7 @@ function Home({
 
   return (
     <div className="page">
-      <header>
-        <h2>Changes</h2>
+      <PageChrome title="Changes">
         <span className="spacer" />
         <button
           className="create"
@@ -103,7 +103,7 @@ function Home({
         >
           New
         </button>
-      </header>
+      </PageChrome>
       {error && <div className="error-banner">{error}</div>}
       {stale === true && (
         <p className="hint">

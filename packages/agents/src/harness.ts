@@ -155,6 +155,25 @@ export const launchOf = (input: HarnessInput): HarnessLaunch => {
   }
 };
 
+/** The program a harness's launch needs on the pane's PATH: the one its `launchOf` command runs,
+ * or, for claude, the one its shell script runs. */
+export const harnessProgram = (harness: Harness): string => {
+  switch (harness) {
+    case "pi":
+      return "pi";
+    case "claude":
+      return "claude";
+    case "antigravity":
+      return "agy";
+    case "opencode":
+      return "opencode";
+    default: {
+      const unknown: never = harness;
+      throw new Error(`no program for harness ${String(unknown)}`);
+    }
+  }
+};
+
 /** Whether a subagent's turns are typed into its pane by the server rather than submitted by a
  * relay inside the harness: claude and agy have no in-process API that could submit one, only
  * hooks. Their `Stop` hook relays the settled turn back (`corvi subagent turn`), as pi's and

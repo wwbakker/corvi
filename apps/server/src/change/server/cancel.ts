@@ -1,7 +1,7 @@
 /** Cancelling a change, through the lifecycle workflow.
  *
- * The app-level adapter keeps the HTTP-facing shape — the force question, the loose-end
- * report — while the orchestration, fresh safety rechecks, and journaling live in
+ * The app-level adapter keeps the HTTP-facing shape — the force question, the notes and the
+ * loose-end report — while the orchestration, fresh safety rechecks, and journaling live in
  * `@corvi/workflows/lifecycle`.
  */
 import { Effect, Layer } from "effect";
@@ -33,6 +33,9 @@ export type NeedsForce = { _tag: "NeedsForce"; needsForce: string[]; reasons: Fo
 export type Cancelled = {
   _tag: "Done";
   change: Change;
+  /** What the cancellation's own steps did worth saying, such as a repointed agent extension. */
+  notes: readonly string[];
+  /** What stays open for someone to close: pull requests, the issue, a kept branch. */
   loose: string[];
 };
 
@@ -138,7 +141,8 @@ export const cancelChange = (
       return {
         _tag: "Done",
         change: updated,
-        loose: [...outcome.loose, ...extensionNotes],
+        notes: [...outcome.notes, ...extensionNotes],
+        loose: [...outcome.loose],
       } satisfies Cancelled;
     }
     if (outcome._tag === "NeedsAcknowledgement") return needsForce(links, outcome.reasons);

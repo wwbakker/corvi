@@ -236,9 +236,11 @@ a new session.
 
 A link outlives the checkout it points into. The installed app keeps them working: its update
 repoints every installed link at the updated checkout (a dangling one included), and completing or
-cancelling a change first repoints a link that points into the change's worktree at the app's
-checkout — or refuses, when the app itself runs from that worktree. A development instance leaves
-the links alone and only says which will dangle.
+cancelling a change, or removing a repository from one, first repoints a link that points into the
+worktree at the app's checkout — or refuses, when the app itself runs from that worktree. A
+development instance leaves the links alone and only says which will dangle. After a cancellation or
+a repository removal, the change page's notice says which of these happened, as do
+`corvi change cancel` and `corvi change repository remove`.
 
 An extension's own errors — a failed `corvi` command, a report that could not be published — are
 Corvi's problem, not the agent's conversation, so they go to the app's log

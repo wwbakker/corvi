@@ -21,7 +21,7 @@ import { listSubagentsStrict } from "../../subagents/server/instances.ts";
 import { changeOwner, listWindows } from "../../terminals/server/index.ts";
 import { settingsOf, type Workspace } from "../../workspace/server/index.ts";
 import { nextEdgeOf, START_GRACE_MS, startedEntriesOf, statusFrom, type ChangeObservation } from "./model.ts";
-import { forgetChange, noteWorking, startedAtOf } from "./started.ts";
+import { forgetChange, noteWorking, startedAtOf, wasSeenWorking } from "./started.ts";
 
 const unreadable =
   (what: string) =>
@@ -46,7 +46,7 @@ const observe = (
     const startedAt = startedAtOf(changeId, START_GRACE_MS, now);
     if (isFinished(change)) {
       forgetChange(changeId);
-      return { changeId, open: false, title, agentWorking: false, agentReported: false };
+      return { changeId, open: false, title, agentWorking: false, agentSeenWorking: false };
     }
     const windows = yield* listWindows(changeOwner(change.id)).pipe(
       Effect.mapError(unreadable(`could not read the windows of ${changeId}`)),
@@ -61,8 +61,8 @@ const observe = (
       open: true,
       title,
       agentWorking,
-      // A window's agent that works or wants attention has spoken; so has a subagent that exists.
-      agentReported: windows.some((window) => window.working || window.attention) || subagents.length > 0,
+      // Seen working: noted just above when it works now. A subagent that exists was made by one.
+      agentSeenWorking: wasSeenWorking(changeId) || subagents.length > 0,
       ...(startedAt === undefined ? {} : { startedAt }),
       ...(lastWorkingAt === undefined ? {} : { lastWorkingAt }),
     };

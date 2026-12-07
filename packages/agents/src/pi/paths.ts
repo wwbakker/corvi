@@ -5,6 +5,7 @@ import type { HarnessProfileSectionMode } from "@corvi/contracts/harness-profile
 import type { HarnessProfileSection } from "../harnessProfileFields.ts";
 import type { HarnessProfileWarning, ResolvedHarnessProfile } from "../harnessProfileDiscovery.ts";
 import { type EnvironmentDirectoryItem } from "../environmentTypes.ts";
+import { normalizePath } from "../paths.ts";
 
 export const safeSegment = (value: string): string => {
   // A reversible escape: unsafe characters become `-x<codepoint>`, so two ids that differ only by
@@ -54,29 +55,6 @@ export const environmentStateDir = (stateDir: string, changeId: string): string 
   [withoutTrailingSlashes(stateDir), "harnesses", safeSegment(changeId)].join("/");
 
 export const joinPath = (base: string, entry: string): string => `${withoutTrailingSlashes(base)}/${entry}`;
-
-export const normalizePath = (path: string): string => {
-  const absolute = path.startsWith("/");
-  const parts: string[] = [];
-  for (const part of path.split("/")) {
-    if (part === "" || part === ".") continue;
-    if (part === "..") {
-      if (parts.length > 0 && parts[parts.length - 1] !== "..") parts.pop();
-      else if (!absolute) parts.push("..");
-      continue;
-    }
-    parts.push(part);
-  }
-  const joined = parts.join("/");
-  if (absolute) return `/${joined}`;
-  return joined === "" ? "." : joined;
-};
-
-export const isWithin = (directory: string, path: string): boolean => {
-  const base = normalizePath(directory);
-  const candidate = normalizePath(path);
-  return candidate === base || candidate.startsWith(`${base}/`);
-};
 
 export const lastSegment = (path: string): string => normalizePath(path).split("/").at(-1) ?? path;
 

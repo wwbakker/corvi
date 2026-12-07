@@ -80,6 +80,10 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
   too, as `failed`). A task that never wakes it (an armed monitor until it times out) keeps the
   pane working: the accepted false `working`. `StopFailure` carries no `background_tasks`, so a
   failed turn reads `waiting` until its work wakes the session: a known false `waiting`.
+- `timeout` (ms) in `.mcp.json` bounds an MCP tool call as a hard wall clock: past it Claude Code
+  sends `notifications/cancelled`, and progress notifications do not extend it; 1860000 lets a
+  30-minute `subagent await` be answered. Verified against `claude` 2.1.337 with
+  `scripts/mcp-timeout-probe.ts`.
 
 ## Does not own
 

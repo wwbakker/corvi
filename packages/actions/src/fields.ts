@@ -73,6 +73,13 @@ const documented = {
     input: { kind: "toggle" },
     defaultValue: "false",
   },
+  onCreate: {
+    required: false,
+    about:
+      "Command into a new window only: also run it once by itself when a change is created, after its checkouts are made — to set a fresh worktree up.",
+    input: { kind: "toggle" },
+    defaultValue: "false",
+  },
   enabled: {
     required: false,
     about:

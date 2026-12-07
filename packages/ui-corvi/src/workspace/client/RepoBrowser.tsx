@@ -1,7 +1,8 @@
-import { type JSX, type RefObject, useCallback, useEffect, useState } from "react";
+import { type JSX, type KeyboardEvent, type RefObject, useCallback, useEffect, useState } from "react";
 import type { CorviClient } from "@corvi/client";
 import { apiClient, type Branches, type Entry, type Listing, type Selection } from "../../app-root/api.ts";
-import { DirectoryListing } from "./DirectoryListing.tsx";
+import { digitOf } from "../../app-root/keyboard/leader.tsx";
+import { DirectoryListing, type KeyLine } from "./DirectoryListing.tsx";
 import { fetchListing } from "./repoListing.ts";
 
 /** Directory browser, unbounded: it opens where the context's repositories directory says and
@@ -11,7 +12,9 @@ import { fetchListing } from "./repoListing.ts";
  * and which branch it uses — plus what that branch starts from and merges into.
  *
  * Above the listing sits a strip of the repositories this context's recent changes used, so the
- * one worked on last week is a click away rather than a walk through the tree. */
+ * one worked on last week is a click away rather than a walk through the tree. Each chip is
+ * numbered, and Alt with its number adds it from anywhere in the browser — the filter, a row or
+ * a chip — so the strip is as keyboard-driven as the listing under it. */
 export function RepoBrowser({
   selected,
   onAdd,
@@ -96,23 +99,45 @@ export function RepoBrowser({
 
   const added = (path: string): boolean => selected.some((s) => s.path === path);
 
+  /** Alt+1 to Alt+8 add the recent repository with that number. Alt alone: a chord with Ctrl,
+   * Meta or Shift belongs to someone else. Matched on `code`, as the listing's chords are, so
+   * macOS's Option characters never change which number was pressed. A number with no chip, or
+   * a chip already added, leaves the key alone. The listing below takes only Alt+↑ under Alt and
+   * lets the rest through to here. */
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const index = digitOf(event.code);
+    const entry = index === undefined ? undefined : recent[index];
+    if (entry === undefined || added(entry.path)) return;
+    event.preventDefault();
+    onAdd(entry.path);
+  };
+
+  // The chord is in the keymap only while there are chips for it to press.
+  const recentKeys: readonly KeyLine[] =
+    recent.length === 0
+      ? []
+      : [{ keys: recent.length === 1 ? "Alt+1" : `Alt+1–${recent.length}`, what: "add recent" }];
+
   return (
-    <div className="browser">
+    <div className="browser" onKeyDown={onKeyDown}>
       {error && <div className="error-banner">{error}</div>}
       <div className="panes">
         <div className="pane">
           {recent.length > 0 && (
             <div className="recent" role="group" aria-label="Recent repositories">
               <span className="caption">Recent</span>
-              {recent.map(({ path, name }) => (
+              {recent.map(({ path, name }, index) => (
                 <button
                   key={path}
                   type="button"
                   className="chip"
-                  title={added(path) ? `${path} (added)` : path}
+                  title={added(path) ? `${path} (added)` : `${path} · Alt+${index + 1}`}
+                  aria-keyshortcuts={added(path) ? undefined : `Alt+${index + 1}`}
                   disabled={added(path)}
                   onClick={() => onAdd(path)}
                 >
+                  <kbd aria-hidden="true">{index + 1}</kbd>
                   {added(path) && <span aria-hidden="true">✓ </span>}
                   {name}
                 </button>
@@ -126,6 +151,7 @@ export function RepoBrowser({
             showHidden={showHidden}
             onShowHidden={show}
             showRepoTag
+            extraKeys={recentKeys}
             action={{
               label: (entry) => (added(entry.path) ? "Added" : "Add"),
               hint: "add",

@@ -553,6 +553,13 @@ dialog textarea.message {
   font-size: 13px;
 }
 
+/* The chip's number, for the Alt+number that adds it: a small key, quieter than the name. */
+.browser .recent button.chip kbd {
+  margin-right: 5px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
 .browser .filter {
   margin-bottom: 8px;
 }

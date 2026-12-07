@@ -14,8 +14,6 @@ import {
   withoutTrailingSlashes,
   withoutRefSuffix,
   joinPath,
-  normalizePath,
-  isWithin,
   lastSegment,
   isPathEntry,
   resolvePathEntry,
@@ -24,6 +22,7 @@ import {
   dedupe,
   dedupeWarnings,
 } from "./paths.ts";
+import { isWithin, normalizePath } from "../paths.ts";
 
 // --- Sections --------------------------------------------------------------------------------
 

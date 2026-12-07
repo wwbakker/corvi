@@ -6,6 +6,7 @@ import { testTempDir } from "../helpers.ts";
 import {
   affectedBaseOf,
   bunVersionProblem,
+  ELECTRON_RUNTIME_TEST,
   classify,
   discoverGroups,
   discoverTestFiles,
@@ -16,11 +17,15 @@ import {
   isMode,
   isTerminalGroup,
   recordTimingsOf,
+  pinnedToolchain,
   repeatOf,
+  runFiles,
   runPlan,
   selectAffected,
+  setupProblems,
   shardFiles,
   shardOf,
+  toolchainDrift,
   shardProblem,
   testArgs,
   timingsArgs,
@@ -211,6 +216,90 @@ test("a Bun older than engines.bun is refused, naming the fix", () => {
   );
   // No requirement declared: any Bun runs.
   expect(bunVersionProblem("1.3.14", undefined)).toBeUndefined();
+});
+
+test("a checkout that is not set up is refused with what is missing, a browser the run needs included", () => {
+  const ready = { nodeModules: true, chromium: true, browserFiles: 0 } as const;
+  expect(setupProblems(ready)).toEqual([]);
+  // Without node_modules nothing else can be read, and that one line is the whole story.
+  expect(setupProblems({ ...ready, nodeModules: false, chromium: false, browserFiles: 3 })).toEqual([
+    "no node_modules: the dependencies are not installed",
+  ]);
+  expect(setupProblems({ ...ready, electron: { _tag: "NoPackage" } })).toEqual([
+    "the electron package is not installed",
+  ]);
+  expect(setupProblems({ ...ready, electron: { _tag: "Package", packageVersion: "45.6.1" } })).toEqual([
+    `the Electron binary is not downloaded (${ELECTRON_RUNTIME_TEST} needs it)`,
+  ]);
+  expect(
+    setupProblems({
+      ...ready,
+      electron: { _tag: "Package", binaryVersion: "45.6.0", packageVersion: "45.6.1" },
+    }),
+  ).toEqual(["the Electron binary is 45.6.0 but the electron package is 45.6.1"]);
+  expect(
+    setupProblems({
+      ...ready,
+      electron: { _tag: "Package", binaryVersion: "45.6.1", packageVersion: "45.6.1" },
+    }),
+  ).toEqual([]);
+  // The browser files would only skip without Chromium, and a run of skips reads like a pass: a
+  // refusal, but only when the run selects some.
+  expect(setupProblems({ ...ready, chromium: false, browserFiles: 2 })).toEqual([
+    "Playwright's Chromium is not installed (2 selected browser test files need it)",
+  ]);
+  expect(setupProblems({ ...ready, chromium: false })).toEqual([]);
+  // Every missing piece is listed, so one look says what `bun run setup` will fix.
+  expect(
+    setupProblems({ ...ready, electron: { _tag: "NoPackage" }, chromium: false, browserFiles: 1 }),
+  ).toEqual([
+    "the electron package is not installed",
+    "Playwright's Chromium is not installed (1 selected browser test file needs it)",
+  ]);
+});
+
+test("the setup check sees what a run hands bun test: the mode's list, or a filter's discovery", () => {
+  const groups = {
+    unit: ["apps/a/test/a.test.ts", ELECTRON_RUNTIME_TEST],
+    e2eTerminal: ["tests/integration/e2e/terminal/t.test.ts"],
+    e2eRest: ["tests/integration/e2e/r.test.ts"],
+    e2e: ["tests/integration/e2e/terminal/t.test.ts", "tests/integration/e2e/r.test.ts"],
+  };
+  expect(runFiles("unit", groups, [])).toEqual(groups.unit);
+  expect(runFiles("e2e", groups, [])).toEqual(groups.e2e);
+  // A filter drops the mode's list, so it selects from every discovered file, not the mode's.
+  expect(runFiles("e2e", groups, ["node-runtime"])).toEqual([ELECTRON_RUNTIME_TEST]);
+  expect(runFiles("unit", groups, ["e2e/r"])).toEqual(["tests/integration/e2e/r.test.ts"]);
+});
+
+test("the Electron runtime test the setup check names is a real test file", () => {
+  expect(discoverTestFiles()).toContain(ELECTRON_RUNTIME_TEST);
+});
+
+test(".tool-versions pins are read in asdf's and mise's spelling", () => {
+  expect(pinnedToolchain("bun 1.4.5\nnodejs 26.14.0\n")).toEqual({ bun: "1.4.5", node: "26.14.0" });
+  expect(pinnedToolchain("node v26.14.0\n# comment\nbun\t1.4.5\n")).toEqual({
+    bun: "1.4.5",
+    node: "26.14.0",
+  });
+  // One strict format: setup-node cannot read a `nodejs` line with trailing whitespace.
+  expect(pinnedToolchain("bun 1.4.5 \nnodejs 26.14.0  \n")).toEqual({ bun: undefined, node: undefined });
+  expect(pinnedToolchain("python 3.13.1\n")).toEqual({ bun: undefined, node: undefined });
+});
+
+test("a toolchain other than the pinned one is named, and an unread version is not drift", () => {
+  const pinned = { bun: "1.4.5", node: "26.14.0" };
+  expect(toolchainDrift(pinned, { bun: "1.4.5", node: "26.14.0" })).toBeUndefined();
+  expect(toolchainDrift(pinned, { bun: "1.4.5", node: "26.13.1" })).toBe(
+    "running node 26.13.1 (pinned 26.14.0): .tool-versions is the pair CI runs; mise or asdf switch to it",
+  );
+  expect(toolchainDrift(pinned, { bun: "1.5.0", node: "26.13.1" })).toBe(
+    "running bun 1.5.0 (pinned 1.4.5), node 26.13.1 (pinned 26.14.0): .tool-versions is the pair CI runs; mise or asdf switch to it",
+  );
+  expect(toolchainDrift(pinned, { bun: "1.4.5", node: undefined })).toBeUndefined();
+  expect(
+    toolchainDrift({ bun: undefined, node: undefined }, { bun: "1.5.0", node: "24.0.0" }),
+  ).toBeUndefined();
 });
 
 test("--repeat is the runner's flag, not Bun's, and a malformed count is refused", () => {
@@ -686,6 +775,28 @@ test("the runner's shards balance by the file CORVI_TEST_TIMINGS names, if it na
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the runner refuses a browser file without Chromium before the web build, naming the setup", async () => {
+  // Playwright looks for its browsers where PLAYWRIGHT_BROWSERS_PATH says: an empty directory is a
+  // machine that never ran `bunx playwright install chromium`.
+  const browsers = await testTempDir("no-browsers");
+  try {
+    const refused = runner(process.cwd(), ["all", "packages/ui-corvi/test/repoBrowser.page.test.ts"], {
+      PLAYWRIGHT_BROWSERS_PATH: browsers,
+    });
+    expect(refused.code).toBe(5);
+    expect(refused.stderr).toContain("this checkout is not set up");
+    expect(refused.stderr).toContain(
+      "Playwright's Chromium is not installed (1 selected browser test file needs it)",
+    );
+    expect(refused.stderr).toContain("bun run setup");
+    // Refused before anything ran: no web build, no test.
+    expect(refused.stdout + refused.stderr).not.toContain("web: built");
+    expect(refused.stdout + refused.stderr).not.toContain(" pass");
+  } finally {
+    rmSync(browsers, { recursive: true, force: true });
   }
 });
 

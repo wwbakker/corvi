@@ -16,7 +16,7 @@ import {
   TERMINAL_MIN,
 } from "../src/change-page/client/ChangePanel.tsx";
 import { moment } from "../src/app-root/moment.ts";
-import { pathOf, viewOf } from "../src/app-root/navigation.ts";
+import { TOP_LEVEL_ROUTES, pathOf, viewOf, type TopLevelRoute } from "../src/app-root/navigation.ts";
 import { getPref, setPref } from "../src/app-root/prefs.ts";
 import {
   ALL,
@@ -268,6 +268,26 @@ test("the Workflows page's tab is in its URL, and the two pages it replaced open
   expect(viewOf("/workflow-steps")).toEqual({ name: "workflows", tab: "steps" });
   expect(pathOf({ name: "workflows", tab: "templates" })).toBe("/workflows/templates");
   expect(pathOf({ name: "workflows", tab: "steps" })).toBe("/workflows/steps");
+});
+
+test("the route table reads both ways: each fixed view's path and aliases open it, and it writes its path", () => {
+  const seen = new Set<string>();
+  const routes: readonly TopLevelRoute[] = TOP_LEVEL_ROUTES;
+  for (const route of routes) {
+    expect(viewOf(route.path)).toEqual(route.view);
+    expect(pathOf(route.view)).toBe(route.path);
+    for (const alias of route.aliases ?? []) expect(viewOf(alias)).toEqual(route.view);
+    for (const path of [route.path, ...(route.aliases ?? [])]) {
+      expect(seen.has(path)).toBe(false);
+      seen.add(path);
+    }
+  }
+  // The parameterised views stay outside the table.
+  expect(pathOf({ name: "change", source: "", id: "a b", page: "plan" })).toBe("/changes/a%20b");
+  expect(pathOf({ name: "change", source: "ws", id: "x", page: "dashboard" })).toBe(
+    "/changes/x/dashboard?source=ws",
+  );
+  expect(pathOf({ name: "ext-page", id: "leftovers", extension: "leftovers" })).toBe("/leftovers");
 });
 
 test("a tab that asks for the width takes the whole page; the core's views split with the terminal", () => {

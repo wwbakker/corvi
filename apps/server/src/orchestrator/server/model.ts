@@ -49,9 +49,11 @@ export type ChangeObservation = {
   readonly title: string;
   /** Whether any of its agents — a window's or a subagent — reports working. */
   readonly agentWorking: boolean;
-  /** Whether an agent of the change has reported anything yet: working, or waiting for its
-   * user. One that has is taken at its word. */
-  readonly agentReported: boolean;
+  /** Whether an agent of the change has been seen working since it was started (or a subagent
+   * of it exists). Until then a report of waiting is not taken at its word: a harness reports
+   * waiting as its session starts, before it reads the message it was started on (pi does), and
+   * that would end the grace and free the slot of an agent about to work. */
+  readonly agentSeenWorking: boolean;
   /** When the orchestrator started its agent, while this server remembers it. */
   readonly startedAt?: number;
   /** When one of its agents was last seen working, while this server remembers it: the start of
@@ -68,7 +70,9 @@ export type ChangeStanding = {
 
 /** The state of one started change. A change that is gone or closed is done; an open one is
  * working while an agent says so, or while it was started too recently for one to have spoken.
- * The grace ends with the first report: an agent that asks a question ten seconds in is waiting.
+ * The grace ends once an agent was seen working, not at its first report: a session that starts
+ * reports waiting before its first turn. An agent that asks a question ten seconds in was working
+ * first, so it waits once its cooldown ends.
  * A change whose agents were working and stopped keeps its slot for `cooldownMs` more, so an
  * answer typed straight away finds the slot still its own rather than taken by a new start. */
 export const standingOf = (
@@ -81,14 +85,14 @@ export const standingOf = (
   const coolingUntil =
     observation.lastWorkingAt === undefined ? undefined : observation.lastWorkingAt + cooldownMs;
   if (coolingUntil !== undefined && now < coolingUntil) return { state: "working", coolingUntil };
-  if (observation.agentReported) return { state: "waiting" };
+  if (observation.agentSeenWorking) return { state: "waiting" };
   const inGrace = observation.startedAt !== undefined && now - observation.startedAt < START_GRACE_MS;
   return { state: inGrace ? "working" : "waiting" };
 };
 
 /** When `observation`'s standing next changes by the clock alone, with nothing reported: its
- * cooldown ending, or its start grace running out. Undefined when only news can change it — it
- * is done, an agent works, or it already waits. A wait re-reads then rather than on a tick. */
+ * cooldown ending, or its start grace running out (while no agent of it was seen working).
+ * Undefined when only news can change it — it is done, an agent works, or it already waits. A wait re-reads then rather than on a tick. */
 export const nextEdgeOf = (
   observation: ChangeObservation,
   now: number,
@@ -98,7 +102,7 @@ export const nextEdgeOf = (
   const coolingUntil =
     observation.lastWorkingAt === undefined ? undefined : observation.lastWorkingAt + cooldownMs;
   if (coolingUntil !== undefined && now < coolingUntil) return coolingUntil;
-  if (observation.agentReported || observation.startedAt === undefined) return undefined;
+  if (observation.agentSeenWorking || observation.startedAt === undefined) return undefined;
   const graceEnds = observation.startedAt + START_GRACE_MS;
   return now < graceEnds ? graceEnds : undefined;
 };

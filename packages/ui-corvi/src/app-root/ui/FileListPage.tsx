@@ -9,6 +9,7 @@ import { apiClient, type Change } from "../api.ts";
 import { isFinished } from "../../domain/change.ts";
 import { pathOf, type LeaveGuard, type View } from "../navigation.ts";
 import { TemplatePicker } from "../../actions/TemplatePicker.tsx";
+import { PageChrome } from "./PageChrome.tsx";
 
 /** The fields a row reads; both file DTOs have them. */
 type FileShape = {
@@ -413,8 +414,7 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
 
   return (
     <div className={`page ${pageClass}`}>
-      <header>
-        <h2>{title}</h2>
+      <PageChrome title={title} tabs={tabs}>
         <span className="spacer" />
         {notice && <span className="summary">{notice}</span>}
         {builtins && (
@@ -427,8 +427,7 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
             Show built-ins
           </label>
         )}
-      </header>
-      {tabs}
+      </PageChrome>
       <p className="hint">{hint}</p>
       {builtins && showBuiltins && (
         <section className="widget builtins">

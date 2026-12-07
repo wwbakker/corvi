@@ -21,7 +21,7 @@ export type RowAction = {
 const KEYS_PREF = "directoryKeys";
 
 /** One chord of the keymap: the keys as they are written, and what they do. */
-type KeyLine = { keys: string; what: string };
+export type KeyLine = { keys: string; what: string };
 
 /**
  * One directory's contents: the breadcrumb, the hidden-directories toggle, the filter and the
@@ -49,6 +49,7 @@ export function DirectoryListing({
   action,
   showRepoTag = false,
   filterRef,
+  extraKeys = [],
 }: {
   listing: Listing;
   /** Navigate into a directory (an absolute path). */
@@ -64,6 +65,9 @@ export function DirectoryListing({
   /** The filter, for the dialog that opens this to put the keyboard in it. The dialog owns the
    * moment because `showModal` focuses the dialog itself; the field is the listing's. */
   filterRef?: RefObject<HTMLInputElement | null>;
+  /** Chords the pane around this listing takes, listed in the same keymap so there is one place
+   * to look. The listing only lists them; whoever passes a line handles its key. */
+  extraKeys?: readonly KeyLine[];
 }): JSX.Element {
   const [filter, setFilter] = useState("");
   // The keyboard's row, as an index into what the filter shows. It starts at the first row and
@@ -180,6 +184,7 @@ export function DirectoryListing({
     { keys: "Enter", what: "open" },
     { keys: "Alt+↑", what: "up" },
     ...(action === undefined ? [] : [{ keys: "Shift+Enter", what: action.hint }]),
+    ...extraKeys,
   ];
 
   return (

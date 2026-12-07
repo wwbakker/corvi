@@ -86,9 +86,11 @@ title)`. A test that writes and reads back keeps the state in a handler. These a
 - `fakeWorkflow` (`test/page/workflow.ts`): a change's workflow and the workflow files, under
   `@corvi/change-workflow`'s own rules.
 
-Run with `CORVI_FAKE_UNANSWERED=1` to
-print the reads a test's page made that the fake had no answer for. Keep the server's half of what
-a page test checks in the server's own tests: the fake only answers as the server would.
+A test fails when its page asked the fake for something it had no answer to, naming each
+request: give a new endpoint a default in `answers.ts`, or answer it in the test. A test that
+means a failure answers it with its own `handle` (a `Response` with the error status), which is
+not counted. Keep the server's half of what a page test checks in the server's own tests: the fake
+only answers as the server would.
 
 Whether a file runs as a browser file is still decided by what it imports, not where it sits:
 Playwright, a launch helper from `tests/integration/helpers.ts` or `@corvi/test-support/browser`, or the page
@@ -165,16 +167,21 @@ and a watched run shows the page the test reads. Watching is for seeing a page t
 does and for finding where a flake stalls; it is not verification, since frame timing and focus
 differ from the headless run.
 
-A browser that is not installed is a skip — the rest of Corvi works without one. A browser that is
-installed and cannot start is a failure, because that is a broken install or a headed run on a box
+A browser that is not installed is a skip inside the test file — the rest of Corvi works without
+one — but `bun run test` refuses to start a run that selects browser files without it (exit 5,
+below), since a run of skips reads like a pass. A browser that is installed and cannot start is a
+failure, because that is a broken install or a headed run on a box
 with no display, and neither is something a green suite should hide.
 
 ## CI and flakes
 
-CI installs Bun 1.4.5 and Node 26.13.1 — the versions the suite is verified in. Keep the
-development checkout on the same pair; an unpinned toolchain makes a CI-only failure look like a
-code failure. The browser jobs run without `--retry`: a test that passes on a later attempt hides
-the defect that reddened it, so a flake is meant to be red. Do not make a job green by adding a
+CI installs the Bun and Node that `.tool-versions` pins — the versions the suite is verified in —
+and mise or asdf switch a development checkout to the same pair; an unpinned toolchain makes a
+CI-only failure look like a code failure. Change a version in that file only: ci.yml reads it
+(`tests/integration/scripts/toolchain.test.ts` fails when a CI step names a version of its own),
+and `bun run test` warns when the Bun or Node it runs on is not the pinned one. The browser jobs
+run without `--retry`: a test that passes on a later attempt hides the defect that reddened it, so
+a flake is meant to be red. Do not make a job green by adding a
 retry or a longer sleep. Wait for the condition instead — `budget()` scales a deadline,
 `settleLayout()` waits for fonts and for the page's boxes to stop moving before a layout
 measurement, and a gate (the new session exists, the tooltip is visible) beats a guessed pause.
@@ -245,13 +252,20 @@ per-run root and its cleanup trap.
 
 The runner refuses a Bun older than `engines.bun` in `package.json` (exit 4): older Bun ships
 `ws` and `node:http` shims that fail the gateway, socket and pairing tests for reasons of their
-own. CI installs the newest Bun that satisfies the range; locally, `bun upgrade`.
+own. The pin in `.tool-versions` must satisfy that range, which the toolchain test checks.
 
-Install dependencies with `bun install --frozen-lockfile`. Browser tests need
-`bunx playwright install chromium`. The test that runs the server on Electron's Node needs the
-Electron binary, which `bun install` leaves for first use: run `bun run electron:install`. That
-test does not skip when the binary is missing or does not match the installed `electron` package;
-it fails and names the command, because a skip would hide the only proof of the app's runtime.
+A fresh checkout or worktree is set up with `bun run setup` (`scripts/setup.ts`): it runs
+`bun install --frozen-lockfile`, `bunx playwright install chromium` (browser tests) and
+`bun run electron:install` (the Electron binary, which `bun install` leaves for first use), and is
+quick and safe to run again. Corvi runs it by itself in a new change's new worktree (the
+repository's `onCreate` action, `.corvi/actions/setup.md`); any other checkout runs it by hand.
+The test that runs the server on Electron's Node does not skip when the binary is missing or
+does not match the installed `electron` package, because a skip would hide the only proof of
+the app's runtime. So the runner checks before the web build: without `node_modules`, when that
+test is selected without a matching Electron binary, or when any browser file is selected without
+Playwright's Chromium, it exits 5 listing what is missing and naming `bun run setup`. The browser
+files themselves only skip without Chromium (bare `bun test` still does), but a run whose browser
+files all skip reports nothing failed, and that reads like a pass.
 
 Before moving to another Electron version, run `bun run electron:check`, with the candidate's
 binary as its argument: it asks Chromium whether it still accepts the canvas font xterm's WebGL
@@ -266,9 +280,11 @@ page tests refuse a stale bundle (`requireFreshWebBundle`) and name the build th
 (`bun run build:web`; `bun run test` builds).
 
 The node-pty dependency is pinned for working native prebuilds, including executable permission
-on the macOS spawn helper. Before changing that pin, verify spawn, output, resize, and shutdown
-under both Node and Electron's Node on the supported platforms. A successful install alone is
-not a native-runtime test.
+on the macOS spawn helper. A successful install alone is not a native-runtime test:
+`tests/integration/app/node-runtime.test.ts` checks spawn, output, resize, exit, and shutdown on a
+terminal host under Node and on the one the server starts under Electron's Node. CI runs it on
+Linux only, so before changing the pin, also run that test on macOS (the spawn helper's executable
+bit is checked there and nowhere else).
 
 `bun run effect:lint` is available for Effect diagnostics. Do not suppress a diagnostic to hide
 an incorrect dependency or error type. Record any existing blockers separately from new failures.

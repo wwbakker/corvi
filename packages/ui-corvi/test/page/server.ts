@@ -2,7 +2,8 @@
  * The Corvi UI's test server: the test page (`main.tsx`, bundled with the UI's stylesheet) and a
  * small fake of the API it reads, without the Corvi server. One workspace, one change in it with
  * one terminal window, and an event stream that stays open and says nothing. Every other API path
- * answers 404 with the `{ error }` the client reads, which the UI shows as that read's failure.
+ * answers 404 with the `{ error }` the client reads, and is recorded in `unanswered`, which fails
+ * the test (`harness.ts`).
  *
  * The answers are shaped as the real server's (`@corvi/contracts/api`); the client decodes them, so
  * a drift fails the page rather than passing a test against a shape the app no longer reads.
@@ -10,7 +11,7 @@
 import { join } from "node:path";
 import { answers } from "./answers.ts";
 
-export { CHANGE, TERMINAL_URL, WINDOW } from "./answers.ts";
+export { CHANGE, TERMINAL_URL, WINDOW, WINDOWS } from "./answers.ts";
 
 const html = `<!doctype html>
 <html>
@@ -44,7 +45,8 @@ export type FakeCorvi = {
   readonly url: string;
   /** The API requests the page made, in order. */
   readonly requests: readonly FakeRequest[];
-  /** The requests the fake had no answer for (`METHOD /path`): what a port is still missing. */
+  /** The requests the fake had no answer for (`METHOD /path`), which fail the test: a read the
+   * page makes that neither the defaults nor the test answered. */
   readonly unanswered: readonly string[];
   /** Answer as `overrides` say until the next `reset`, on top of the defaults. */
   readonly override: (overrides: FakeOverrides) => void;

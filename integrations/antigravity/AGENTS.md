@@ -50,7 +50,7 @@ the settled reply.
 
 ## Invariants
 
-Verified against `agy` 1.5.22:
+Verified against `agy` 1.5.22 unless a bullet names a later version:
 
 - The agy process is the hook's nearest non-shell ancestor (agy runs a hook as its own child).
 - `PreInvocation` runs before every model call, including a wake-up after background work, so it
@@ -62,6 +62,10 @@ Verified against `agy` 1.5.22:
 - `SessionStart` runs for a new conversation, not for one resumed with `--continue` or `-r`.
 - A turn blocked on a permission prompt reads working: agy has no hook for it. That is the accepted
   side (a false working delays a power-off; a false waiting would not).
+- `timeoutSeconds` in a plugin's `mcp_config.json` bounds an MCP tool call as a hard wall clock:
+  past it agy sends `notifications/cancelled`, and progress notifications do not extend it; 1860
+  lets a 30-minute `subagent await` be answered. Verified against `agy` 1.5.25 with
+  `scripts/mcp-timeout-probe.ts`.
 
 ## Does not own
 

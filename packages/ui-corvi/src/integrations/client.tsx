@@ -62,13 +62,13 @@ export type WidgetComponent = ComponentType<{ change: Change; workspace?: string
 /** What a card's editor gets: the change it edits and the workspace that change belongs to,
  * the dialog's open state, and the two exits — nothing changed (`onClose`), or the change as
  * the write returned it (`onSaved`), with what its checkouts reported when the edit provisioned
- * any. The editor fetches through its own extension's routes, as a wizard step does. */
+ * any and what its removals said. The editor fetches through its own extension's routes, as a wizard step does. */
 export type EditComponent = ComponentType<{
   change: Change;
   workspace?: string;
   open: boolean;
   onClose: () => void;
-  onSaved: (change: Change, provision?: readonly ProvisionResult[]) => void;
+  onSaved: (change: Change, provision?: readonly ProvisionResult[], notes?: readonly string[]) => void;
 }>;
 
 export type ClientModule = {

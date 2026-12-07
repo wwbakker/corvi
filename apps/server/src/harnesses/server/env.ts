@@ -22,7 +22,15 @@ import {
   resolveOverlayPaths,
 } from "@corvi/agents/environment-generation";
 import { antigravityArgs, isClaudeEffort, OPENCODE_PANE_FLAGS } from "@corvi/agents/harness";
-import { discoverHarnessProfiles, discoverSubagentProfiles, generateEnvironment } from "@corvi/agents/node";
+import {
+  describeExtensionProblem,
+  discoverHarnessProfiles,
+  discoverSubagentProfiles,
+  generateEnvironment,
+  globalExtensionOf,
+  inspectGlobalExtension,
+  type ExtensionDirs,
+} from "@corvi/agents/node";
 import { harnessProfileFieldsOf } from "@corvi/agents/subagent-profile";
 import type { SubagentRecord } from "@corvi/agents/instance";
 import type { WorkflowQuestions } from "@corvi/contracts/change-workflow";
@@ -392,9 +400,31 @@ export type OpenHarnessWindow = (
 export type HarnessWindowStart = {
   readonly intent: "activate" | "background";
   readonly prompt?: string;
+  /** Where the global extensions are linked, when the window must report its agent's state to
+   * Corvi: a harness whose reporter loads from a global link (agy, opencode) is then refused while
+   * that link is missing, as a subagent's start is. Work started for the user counts on the
+   * reports (the orchestrator's slots do); a window the user opens does not, and checks nothing. */
+  readonly reporterDirs?: ExtensionDirs;
 };
 
 const USER_OPENED: HarnessWindowStart = { intent: "activate" };
+
+/** Why an agent on `harness` would never report its state to Corvi, or undefined when nothing
+ * stands in the way. Only agy and opencode depend on a global link; claude and pi load Corvi's
+ * extension from the running checkout in every pane. */
+const reporterProblem = (
+  harness: ResolvedHarnessProfile["harness"],
+  dirs: ExtensionDirs,
+): Effect.Effect<string | undefined> => {
+  const extension = globalExtensionOf(harness);
+  if (extension === undefined) return Effect.succeed(undefined);
+  return Effect.map(inspectGlobalExtension(extension, dirs), (inspection) => {
+    const problem = describeExtensionProblem(extension, inspection);
+    return problem === undefined
+      ? undefined
+      : `an agent on ${harness} here would never tell Corvi whether it is working: ${problem}`;
+  });
+};
 
 /** Open the new-terminal dialog's harness window: the profile's program, in the chosen directory (the
  * change root for the `change`/`current` sentinels), named after the harness. Returns the
@@ -415,6 +445,10 @@ export const openHarnessWindow = (
       );
     }
     const harnessProfile = resolved.success;
+    if (start.reporterDirs !== undefined) {
+      const problem = yield* reporterProblem(harnessProfile.harness, start.reporterDirs);
+      if (problem !== undefined) return yield* badHarness(problem);
+    }
     const launch = yield* generated(change, harnessProfile, {});
     // `change` and `current` are selector sentinels, never paths: with no current pane both mean
     // the change root. A literal relative path must never become a pty's cwd.

@@ -591,8 +591,20 @@ export function TerminalPane({
       term.focus();
       void pasteClipboard();
     };
+    // Chromium on Linux pastes the primary selection on the middle button's release, not its press:
+    // cancelling only the press would paste the last selection as well as the clipboard.
+    // Neither half reaches xterm, so a mouse-reporting program never sees the middle button.
+    const onUp = (e: MouseEvent): void => {
+      if (e.button !== 1) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
     element.addEventListener("mousedown", onDown, true);
-    return () => element.removeEventListener("mousedown", onDown, true);
+    element.addEventListener("mouseup", onUp, true);
+    return () => {
+      element.removeEventListener("mousedown", onDown, true);
+      element.removeEventListener("mouseup", onUp, true);
+    };
   }, [pasteClipboard]);
 
   // The keys xterm cannot encode are sent by the page itself, and the clipboard, find and

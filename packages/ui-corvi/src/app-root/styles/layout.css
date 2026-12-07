@@ -43,7 +43,7 @@ body::after {
    `--surface-blur`. The navigation column is its own material (`--nav`), because a theme may
    make it a solid block. The terminal's screen is deliberately absent: its well is opaque in
    every theme, and a full-window blur does not belong behind it. */
-.page > header,
+.page-chrome,
 .wizard > header,
 .change-chrome,
 .widget,
@@ -160,16 +160,16 @@ a {
   overflow-y: auto;
 }
 
-/* A page whose first row is the chrome — the page's header, the wizard's, or the change's two
-   rows — gives its top padding to that row. The chrome is sticky, and a sticky box's margin edge
+/* A page whose first row is the chrome — the page's block (`PageChrome`), the wizard's header, or
+   the change's two rows — gives its top padding to that row. The chrome is sticky, and a sticky box's margin edge
    is clamped to the scrollport: a negative top margin is discarded there rather than lifting the
    row, so the padding is what has to go for the row's own top edge to be the window's, level with
    the column's brand row. A page that opens with something else (a list still loading, a page
    with no chrome row of its own) keeps the padding. An extension page is the one page the shell
    wraps in a fieldset, between it and the content. */
-.content:not(.flush):has(> .page > :is(header, .change-chrome):first-child),
+.content:not(.flush):has(> .page > :is(.page-chrome, .change-chrome):first-child),
 .content:not(.flush):has(> .wizard > header:first-child),
-.content:not(.flush):has(> .widgets-fieldset > .page > header:first-child) {
+.content:not(.flush):has(> .widgets-fieldset > .page > .page-chrome:first-child) {
   padding-top: 0;
 }
 
@@ -803,24 +803,50 @@ body.drawer-open {
   }
 }
 
-/* A header stays put only when it is the page's own first row (`.page > header`) or the wizard's
-   own (`.wizard header`). On a change's page the window's row and the change's own row are wrapped
-   in `.change-chrome`, and the wrapper is what sticks, so the change-bar itself is ordinary flow. */
-.page > header,
+/* What stays put is the page's chrome block (`PageChrome`: the title row, and the page's tabs under
+   it) or the wizard's own header (`.wizard header`). A header elsewhere in a page is ordinary flow.
+   On a change's page the window's row and the change's own row are wrapped in `.change-chrome`,
+   which sticks the same way, so the change-bar itself is ordinary flow. */
+.page > .page-chrome,
 .wizard header {
   position: sticky;
   top: 0;
   z-index: 2;
 }
 
-/* Edge to edge, because it is the window's chrome: the content's own padding comes back on the row,
-   so it reaches the sides of the window — a drag area that stops 24px short is a drag area you
-   miss. Only the sides: the row's top edge is the window's, so it takes no negative top margin (the
-   scrollport's clamp would drop it anyway); the padding the row sits in is what goes instead, in
+/* The page's two rows are one surface, as the change's are: the material is the block's, and the
+   one line under it is the last row's — the title row's alone, or the tab row's when there is one. */
+.page-chrome {
+  margin-bottom: 16px;
+  background: var(--surface);
+}
+
+.page-chrome > header {
+  margin-bottom: 0;
+  background: transparent;
+}
+
+.page-chrome > header:has(+ .tabs) {
+  border-bottom: 0;
+}
+
+.page-chrome > .tabs {
+  margin-bottom: 0;
+}
+
+/* Edge to edge, because it is the window's chrome: the content's own padding comes back on the
+   rows, so they reach the sides of the window — a drag area that stops 24px short is a drag area
+   you miss. Only the sides: the block's top edge is the window's, so it takes no negative top margin
+   (the scrollport's clamp would drop it anyway); the padding it sits in is what goes instead, in
    the rule under `.content`. The terminal page is already flush: it has no padding to give back. */
-.content:not(.flush) .page > header,
+.content:not(.flush) .page > .page-chrome,
 .content:not(.flush) .wizard > header {
   margin: 0 -24px 16px;
+}
+
+.content:not(.flush) .page-chrome > header,
+.content:not(.flush) .page-chrome > .tabs,
+.content:not(.flush) .wizard > header {
   padding-inline: 24px;
 }
 
@@ -998,17 +1024,17 @@ body.drawer-open {
    menu — and the workspace switcher is the column's own version of the same. The tab row under it
    is not part of the drag region at all. A browser has neither the drag nor lights to lay out
    around. */
-.hosted .page > header,
+.hosted .page > .page-chrome > header,
 .hosted .page > .change-chrome > header,
 .hosted .wizard > header,
 .hosted .sidebar > .band {
   -webkit-app-region: drag;
 }
 
-.hosted .page > header button,
-.hosted .page > header select,
-.hosted .page > header input,
-.hosted .page > header a,
+.hosted .page > .page-chrome > header button,
+.hosted .page > .page-chrome > header select,
+.hosted .page > .page-chrome > header input,
+.hosted .page > .page-chrome > header a,
 .hosted .page > .change-chrome > header button,
 .hosted .page > .change-chrome > header select,
 .hosted .page > .change-chrome > header input,

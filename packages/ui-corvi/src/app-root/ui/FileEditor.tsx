@@ -13,6 +13,7 @@ import { FieldForm } from "./FieldForm.tsx";
 import { getPref, setPref } from "../prefs.ts";
 import { fieldAtLine } from "./caretField.ts";
 import { documentKey } from "../remember.ts";
+import { PageChrome } from "./PageChrome.tsx";
 
 /** The cookie pref that remembers the view last used, across every kind of file. Text until Form
  * has been chosen: the file is what the editor always opened on. */
@@ -73,8 +74,7 @@ export function FileEditor({
   };
   return (
     <>
-      <header>
-        <h2>{file.id}</h2>
+      <PageChrome title={file.id}>
         <span className="spacer" />
         {notice && <span className="summary">{notice}</span>}
         <span className="view-switch" role="group" aria-label="editor view">
@@ -99,7 +99,7 @@ export function FileEditor({
           Save
         </button>
         <button onClick={onDelete}>Delete</button>
-      </header>
+      </PageChrome>
       <p className="hint">
         <code>{file.path}</code>
         {file.problems && file.problems.length > 0 && <> — {file.problems.join("; ")}</>}

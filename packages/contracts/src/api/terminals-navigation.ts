@@ -146,8 +146,9 @@ export const DirectoryListingSchema = Schema.Struct({
 });
 export type DirectoryListingDto = typeof DirectoryListingSchema.Type;
 
-/** The repositories the context's changes have used, newest change first: the browser's shortcut
- * to the ones worked on time and again. Every entry is a repository that still exists. */
+/** The repositories the context's changes have used, most recently active change first (created,
+ * started or finished, whichever is latest): the browser's shortcut to the ones worked on time and
+ * again. Every entry is a repository that still exists. */
 export const RecentRepositoriesSchema = Schema.Struct({
   entries: Schema.Array(DirectoryEntrySchema),
 });

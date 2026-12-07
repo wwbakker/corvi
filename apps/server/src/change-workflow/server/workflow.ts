@@ -144,6 +144,13 @@ const responseOf = (read: Read): ChangeWorkflowResponseDto => ({
   ...(read.warnings === undefined ? {} : { warnings: read.warnings }),
 });
 
+/** The id of the shipped action that tells an agent to follow its change's workflow. */
+export const WORKFLOW_ACTION_ID = "workflow";
+
+/** Whether the change has a workflow attached: a file that reads, whatever its status. */
+export const hasWorkflow = (change: Change): Effect.Effect<boolean> =>
+  Effect.map(readWorkflowFile(change), (read) => read.workflow !== undefined);
+
 /** The change's workflow as the page and the CLI read it. */
 export const workflowOf = (change: Change): Effect.Effect<ChangeWorkflowResponseDto> =>
   Effect.map(readWorkflowFile(change), responseOf);
@@ -473,6 +480,13 @@ export const saveAsTemplate = (
     return { key, library: yield* libraryFor(change) };
   });
 
+/** What an agent reads when the change has none. An agent can be told to follow the workflow
+ * before the user has attached one (the Actions menu can run before a template is attached on
+ * the Workflow tab), so the answer says what to do rather than leave it to guess. */
+const NO_WORKFLOW_GUIDE =
+  "This change has no workflow. If you were told to follow one, it may not be attached yet: " +
+  "read it again in a moment. If there is still none, ask the user to attach one rather than pick a template yourself.";
+
 /** What an agent reads: the whole workflow once, or the current step. Placeholders are filled
  * with the change's facts, as an action's text is. */
 export const guideFor = (change: Change, part: "overview" | "step"): Effect.Effect<WorkflowGuideDto> =>
@@ -483,7 +497,7 @@ export const guideFor = (change: Change, part: "overview" | "step"): Effect.Effe
         workflow: null,
       };
     }
-    if (read.workflow === undefined) return { text: "This change has no workflow.", workflow: null };
+    if (read.workflow === undefined) return { text: NO_WORKFLOW_GUIDE, workflow: null };
     const fill = (text: string): string => renderActionBody(text, factsFor(change), "text");
     return {
       text:

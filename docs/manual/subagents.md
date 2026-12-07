@@ -156,6 +156,9 @@ agy and opencode load Corvi's plugin from a link in their own plugin folder (see
 [terminals](terminals.md)). Creating or reopening an agy or opencode subagent is refused while that
 link is missing, dangling or incomplete, with the link, where it points, and the
 `bun run extension:install:<agent>` that fixes it — rather than a subagent whose turns never settle.
+Starting any subagent is likewise refused when its program (`pi`, `claude`, `agy` or `opencode`) is
+not on the PATH its pane gets — the PATH Corvi was started with, plus Corvi's own CLI — naming the
+PATH it searched, rather than a window that ends at once and a subagent reported lost.
 
 When you delegate, await the turn you sent instead of polling `show`/`result` with sleeps; keep one
 outstanding request per subagent where practical; and check the `(answers turn n)` identity on a
