@@ -8,11 +8,12 @@
  *
  * An empty file is no workflow: detaching writes it empty (the change store has no sidecar
  * delete), and a change that never had one reads the same. */
-import { Effect, Result, Semaphore } from "effect";
+import { Effect, Result, Schema, Semaphore } from "effect";
 
 import { renderActionBody } from "@corvi/actions/render";
 import {
   ChangeWorkflowSchema,
+  WorkflowRefusalReason,
   type ChangeWorkflowResponseDto,
   type WorkflowActor,
   type WorkflowGuideDto,
@@ -59,6 +60,13 @@ import { textRevision } from "../../capabilities/files.ts";
 import { factsFor, readSidecar, writeSidecar } from "../../change/server/index.ts";
 import { settingsOf, workspaceOf } from "../../workspace/server/index.ts";
 import { workflowStepFiles, workflowTemplateFiles, writeWorkflowFile } from "./files.ts";
+
+/** An operation or a whole-file write the workflow's own rules refuse: the reason a surface can
+ * act on, and the words. The route answers it as a 400 that carries both. */
+export class WorkflowRefused extends Schema.TaggedError<WorkflowRefused>()("WorkflowRefused", {
+  reason: WorkflowRefusalReason,
+  message: Schema.String,
+}) {}
 
 /** One writer at a time, across every change: a workflow edit is a small file write. */
 const lock = Semaphore.makeUnsafe(1);
@@ -236,7 +244,7 @@ export const operateOn = (
   by: WorkflowActor,
 ): Effect.Effect<
   { readonly response: ChangeWorkflowResponseDto; readonly arrived: boolean },
-  BadRequestError | ConflictError | InternalError
+  WorkflowRefused | BadRequestError | ConflictError | InternalError
 > =>
   lock.withPermits(1)(
     Effect.gen(function* () {
@@ -264,7 +272,7 @@ export const operateOn = (
         at: now(),
         ...(stepTemplate === undefined ? {} : { stepTemplate }),
       });
-      if (Result.isFailure(next)) return yield* new BadRequestError({ message: next.failure.message });
+      if (Result.isFailure(next)) return yield* new WorkflowRefused(next.failure);
       const response = yield* store(change, next.success);
       return { response, arrived: arrivedIn(workflow, next.success) };
     }),
@@ -275,7 +283,10 @@ export const replaceWith = (
   change: Change,
   text: string,
   revision: string | undefined,
-): Effect.Effect<ChangeWorkflowResponseDto, BadRequestError | ConflictError | InternalError> =>
+): Effect.Effect<
+  ChangeWorkflowResponseDto,
+  WorkflowRefused | BadRequestError | ConflictError | InternalError
+> =>
   lock.withPermits(1)(
     Effect.gen(function* () {
       yield* writable(change);
@@ -289,7 +300,7 @@ export const replaceWith = (
       if (Result.isFailure(parsed))
         return yield* new BadRequestError({ message: parsed.failure.reasons.join("; ") });
       const next = replaceWorkflow(read.workflow, parsed.success);
-      if (Result.isFailure(next)) return yield* new BadRequestError({ message: next.failure.message });
+      if (Result.isFailure(next)) return yield* new WorkflowRefused(next.failure);
       return yield* store(change, next.success);
     }),
   );

@@ -195,6 +195,31 @@ test("a workflow moves along its edges, halts where a step says, and ends on an 
   expect(refusal(workflow, { op: "done" }, user)).toBe("the workflow is finished");
 });
 
+test("a refusal names its reason, for a surface that acts on it", () => {
+  const reason = (workflow: ChangeWorkflow, operation: WorkflowOperation, context = agent): string => {
+    const result = applyWorkflowOperation(workflow, operation, context);
+    if (Result.isSuccess(result)) throw new Error("expected a refusal");
+    return result.failure.reason;
+  };
+  let workflow = started();
+  // A note typed where the outcome goes: the step has one unnamed way out.
+  expect(reason(workflow, { op: "done", outcome: "fixed it" })).toBe("unknown-outcome");
+  expect(reason(workflow, { op: "proceed" })).toBe("not-halted");
+  expect(reason(workflow, { op: "jump", step: "nope" })).toBe("unknown-step");
+  expect(reason(workflow, { op: "remove", step: "plan" })).toBe("invalid");
+  expect(reason({ ...workflow, active: false }, { op: "done" })).toBe("off");
+  workflow = apply(apply(workflow, { op: "done" }), { op: "done" });
+  expect(reason(workflow, { op: "done" })).toBe("needs-outcome");
+  expect(reason(workflow, { op: "done", outcome: "maybe" })).toBe("unknown-outcome");
+  workflow = apply(workflow, { op: "done", outcome: "approved" });
+  expect(reason(workflow, { op: "done", outcome: "approved" }, user)).toBe("halted");
+  workflow = apply(workflow, { op: "proceed" });
+  expect(reason(workflow, { op: "done", outcome: "approved" })).toBe("user-step");
+  // The last step: the user's review ends the workflow, and takes no further outcome.
+  workflow = apply(workflow, { op: "done", outcome: "approved" }, user);
+  expect(reason(workflow, { op: "done" }, user)).toBe("finished");
+});
+
 test("turning off the halt the workflow waits at releases it; a jump ignores halts", () => {
   let workflow = apply(started(), { op: "jump", step: "human" }, user);
   expect(workflow.status).toBe("running");

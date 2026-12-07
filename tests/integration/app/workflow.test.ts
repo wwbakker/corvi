@@ -126,6 +126,10 @@ test("an agent follows the attached workflow through the CLI; the user finishes 
   expect(planned.out).toStartWith('Finished "Plan" (plan) → now at "Implement" (implement).');
   expect(planned.out).toContain('Current step: "Implement"');
   expect(await phase()).toBe("Implementation");
+  // A note typed where the outcome goes is refused, and the refusal says where a note goes.
+  const misplaced = await cli("workflow", "done", "did it");
+  expect(misplaced.code).not.toBe(0);
+  expect(misplaced.err).toContain('if "did it" was meant as a note, pass it as --note');
   expect((await cli("workflow", "done")).out).toContain('Current step: "Agent review"');
   expect(await phase()).toBe("Verification");
   // A phase set by hand stays until the workflow next arrives somewhere.
@@ -136,6 +140,13 @@ test("an agent follows the attached workflow through the CLI; the user finishes 
   const vague = await cli("workflow", "done");
   expect(vague.code).not.toBe(0);
   expect(vague.err).toContain("needs an outcome: changes-requested, approved");
+  // The refusal's body names its reason beside the words.
+  const refusal = await client.workflow.operate(changeId, { op: "done" }, "agent").catch((error) => error);
+  expect((refusal as ClientError).status).toBe(400);
+  expect((refusal as ClientError).body).toEqual({
+    error: '"Agent review" needs an outcome: changes-requested, approved',
+    reason: "needs-outcome",
+  });
   // The outcome as a flag, as the MCP tool names it, as well as positionally.
   const looped = await cli(
     "workflow",

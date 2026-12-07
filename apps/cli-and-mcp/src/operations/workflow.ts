@@ -6,7 +6,7 @@
 import { Schema } from "effect";
 
 import { ClientError } from "@corvi/client";
-import type { ChangeWorkflow } from "@corvi/contracts/change-workflow";
+import { WorkflowRefusalSchema, type ChangeWorkflow } from "@corvi/contracts/change-workflow";
 
 import { CliFailure, EXIT } from "../errors.ts";
 import { done, fileKey, inChange, profileFileOperations } from "./shared.ts";
@@ -35,29 +35,21 @@ const finished = (workflow: ChangeWorkflow | null): string => {
   return `Finished ${stepName(workflow, last.step)}${via} → ${now} ${stepName(workflow, workflow.current)}.`;
 };
 
-/** Whether a refused `done` was refused for its outcome: the workflow was there to move (on,
- * running, at an agent step) and the step has no way out by that name. Those are the only
- * refusals a note typed where the outcome goes (`workflow done "fixed it"`) runs into. */
-const refusedForOutcome = (workflow: ChangeWorkflow | null, outcome: string): boolean => {
-  if (workflow === null || !workflow.active || workflow.status !== "running") return false;
-  const step = workflow.steps.find((one) => one.id === workflow.current);
-  if (step === undefined || step.kind !== "agent") return false;
-  return !workflow.edges.some((edge) => edge.from === step.id && edge.outcome === outcome);
-};
+const isRefusal = Schema.is(WorkflowRefusalSchema);
 
-/** A `done` given an outcome and no note, refused for that outcome: the refusal also says where a
- * note goes, as the caller's surface spells it — the outcome may be a note in the wrong place.
- * Any other error is left alone (undefined). */
-const noteHint = async (
+/** A `done` given an outcome and no note, refused because the step has no way out by that name:
+ * the refusal also says where a note goes, as the caller's surface spells it — the outcome may be
+ * a note in the wrong place (`workflow done "fixed it"`). The server names the reason in its
+ * answer; any other error is left alone (undefined). */
+const noteHint = (
   context: OperationContext,
   error: unknown,
   params: { readonly outcome?: string; readonly note?: string },
-): Promise<CliFailure | undefined> => {
-  if (!(error instanceof ClientError) || error.status !== 400) return undefined;
+): CliFailure | undefined => {
+  if (!(error instanceof ClientError) || !isRefusal(error.body)) return undefined;
+  if (error.body.reason !== "unknown-outcome") return undefined;
   const outcome = params.outcome;
   if (outcome === undefined || outcome === "" || params.note !== undefined) return undefined;
-  const guide = await context.client.workflow.guide(inChange(context), "step").catch(() => undefined);
-  if (guide === undefined || !refusedForOutcome(guide.workflow, outcome)) return undefined;
   const note = context.surface.names(workflowDone)("note");
   return new CliFailure(
     `${error.message} — if "${outcome}" was meant as a note, pass it as ${note}`,
@@ -136,8 +128,8 @@ export const workflowDone = operation({
         },
         "agent",
       )
-      .catch(async (error: unknown) => {
-        throw (await noteHint(context, error, params)) ?? error;
+      .catch((error: unknown) => {
+        throw noteHint(context, error, params) ?? error;
       });
     return stepAfter(context, finished(answer.workflow), answer.workflow);
   },

@@ -178,6 +178,29 @@ export const WorkflowOperationRequestSchema = Schema.Struct({
 });
 export type WorkflowOperationRequestDto = typeof WorkflowOperationRequestSchema.Type;
 
+/** Why an operation was not applied, for a surface that acts on the reason (the CLI adds where a
+ * note goes to an `unknown-outcome`): the words are in the message beside it. `invalid` is an edit
+ * that would leave a workflow nobody can follow, and whatever has no reason of its own. */
+export const WorkflowRefusalReason = Schema.Literals([
+  "finished",
+  "off",
+  "halted",
+  "user-step",
+  "needs-outcome",
+  "unknown-outcome",
+  "not-halted",
+  "unknown-step",
+  "invalid",
+]);
+export type WorkflowRefusalReason = typeof WorkflowRefusalReason.Type;
+
+/** The body of the 400 a refused operation or whole-file write answers. */
+export const WorkflowRefusalSchema = Schema.Struct({
+  error: Schema.String,
+  reason: WorkflowRefusalReason,
+});
+export type WorkflowRefusalDto = typeof WorkflowRefusalSchema.Type;
+
 /** Replace the whole file (the page's editor, `workflow import`). `revision` is the one the
  * writer read; a file that moved since is refused rather than overwritten. */
 export const WorkflowWriteRequestSchema = Schema.Struct({
