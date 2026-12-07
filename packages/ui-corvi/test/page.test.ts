@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
+import type { WidgetDto } from "@corvi/contracts/api";
+import type { ShelfDto } from "@corvi/contracts/shelves";
 import { budget, until } from "@corvi/test-support/wait";
 import { usePageHarness } from "./page/harness.ts";
-import { CHANGE, TERMINAL_URL, WINDOW } from "./page/server.ts";
+import { CHANGE, TERMINAL_URL, WINDOW, WINDOWS, type FakeHandler } from "./page/server.ts";
 
 /**
  * The Corvi UI through a real browser, on its own test page: the whole UI with a stub in its
@@ -14,6 +16,12 @@ import { CHANGE, TERMINAL_URL, WINDOW } from "./page/server.ts";
  */
 
 const { usable, open } = await usePageHarness("ui-corvi-page");
+
+/** Choosing a window tab: the terminal answers with its windows. */
+const chooseWindow: FakeHandler = (request) =>
+  request.method === "POST" && request.path === `/api/changes/${CHANGE.id}/terminal/windows`
+    ? WINDOWS
+    : undefined;
 
 test.skipIf(!usable)(
   "the home page lists the change the server has",
@@ -56,7 +64,9 @@ test.skipIf(!usable)(
         [`/api/changes/${CHANGE.id}/tabs`]: {
           tabs: [{ id: "review", title: "Changes", extension: "review", layout: "full" }],
         },
+        [`/api/ext/review/changes/${CHANGE.id}/shelves`]: [] satisfies ShelfDto[],
       },
+      handle: chooseWindow,
     });
     const pane = page.locator(".stub-terminal");
     await pane.waitFor({ timeout: budget(15_000) });
@@ -157,7 +167,11 @@ test.skipIf(!usable)(
 test.skipIf(!usable)(
   "a page too narrow to split gives every view the whole page, and a window gives it back",
   async () => {
-    const page = await open(`/changes/${CHANGE.id}/plan`, {}, { viewport: { width: 760, height: 700 } });
+    const page = await open(
+      `/changes/${CHANGE.id}/plan`,
+      { handle: chooseWindow },
+      { viewport: { width: 760, height: 700 } },
+    );
     await page.locator(".change-panel").waitFor({ timeout: budget(15_000) });
     // The sidebar takes its share of the window: what is left cannot hold both.
     await page
@@ -192,6 +206,13 @@ test.skipIf(!usable)(
         [`/api/changes/${CHANGE.id}/cards`]: [
           { name: "notes", title: "Notes", perRepo: false, column: "left" },
         ],
+        [`/api/changes/${CHANGE.id}/cards/notes`]: {
+          integration: "notes",
+          title: "Notes",
+          state: "none",
+          summary: "",
+          items: [],
+        } satisfies WidgetDto,
       },
     });
     await page.locator(".change-panel .widgets").waitFor({ timeout: budget(15_000) });

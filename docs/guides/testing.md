@@ -86,9 +86,11 @@ title)`. A test that writes and reads back keeps the state in a handler. These a
 - `fakeWorkflow` (`test/page/workflow.ts`): a change's workflow and the workflow files, under
   `@corvi/change-workflow`'s own rules.
 
-Run with `CORVI_FAKE_UNANSWERED=1` to
-print the reads a test's page made that the fake had no answer for. Keep the server's half of what
-a page test checks in the server's own tests: the fake only answers as the server would.
+A test fails when its page asked the fake for something it had no answer to, naming each
+request: give a new endpoint a default in `answers.ts`, or answer it in the test. A test that
+means a failure answers it with its own `handle` (a `Response` with the error status), which is
+not counted. Keep the server's half of what a page test checks in the server's own tests: the fake
+only answers as the server would.
 
 Whether a file runs as a browser file is still decided by what it imports, not where it sits:
 Playwright, a launch helper from `tests/integration/helpers.ts` or `@corvi/test-support/browser`, or the page
