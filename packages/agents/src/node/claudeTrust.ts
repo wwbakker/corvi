@@ -4,10 +4,9 @@
  * something differs. The write is a sibling file renamed over the original, with its mode kept, so
  * a claude reading it sees a whole old file or a whole new one. A file that is not a JSON object is
  * never replaced. */
-import { randomUUID } from "node:crypto";
-import { chmod, lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { Effect, Semaphore } from "effect";
+import { Effect } from "effect";
 
 import { trimTrailingSeparators } from "@corvi/contracts/paths";
 
@@ -19,6 +18,7 @@ import {
   withClaudeTrust,
 } from "../claudeTrust.ts";
 import { isWithin } from "../transcripts.ts";
+import { keyedLock, writeFileAtomic } from "./atomicFiles.ts";
 
 const errorCode = (cause: unknown): string | undefined =>
   typeof cause === "object" && cause !== null && "code" in cause ? String(cause.code) : undefined;
@@ -84,34 +84,17 @@ const writeConfig = (file: string, config: unknown): Effect.Effect<void, ClaudeT
       Effect.map((stats) => stats.mode & 0o777),
       Effect.orElseSucceed(() => 0o600),
     );
-    const temporary = `${file}.${randomUUID()}.tmp`;
-    yield* Effect.tryPromise({
-      try: async () => {
-        await mkdir(dirname(file), { recursive: true });
-        await writeFile(temporary, `${JSON.stringify(config, null, 2)}\n`, { encoding: "utf8", mode });
-        // The mode `writeFile` gives is narrowed by the umask: set the kept one exactly.
-        await chmod(temporary, mode);
-        await rename(temporary, file);
-      },
-      catch: (cause) => new ClaudeTrustError({ file, message: `cannot write ${file}`, cause }),
-    }).pipe(
-      // A failure or an interruption leaves no temporary file behind.
-      Effect.onError(() => Effect.promise(() => rm(temporary, { force: true }).catch(() => undefined))),
+    const failure = (cause: unknown): ClaudeTrustError =>
+      new ClaudeTrustError({ file, message: `cannot write ${file}`, cause });
+    yield* Effect.tryPromise({ try: () => mkdir(dirname(file), { recursive: true }), catch: failure });
+    yield* writeFileAtomic(file, `${JSON.stringify(config, null, 2)}\n`, { mode }).pipe(
+      Effect.mapError((error) => failure(error.cause)),
     );
   });
 
-/** One lock per configuration file, created the first time it is needed, so two launches in this
- * process never read the file before the other has written it. Synchronous get-or-create: no
- * fiber can interleave between the read and the set. */
-const locks = new Map<string, Semaphore.Semaphore>();
-const lockFor = (file: string): Semaphore.Semaphore => {
-  let lock = locks.get(file);
-  if (lock === undefined) {
-    lock = Semaphore.makeUnsafe(1);
-    locks.set(file, lock);
-  }
-  return lock;
-};
+/** One lock per configuration file, so two launches in this process never read the file before
+ * the other has written it. */
+const configLock = keyedLock();
 
 /** Make a claude started in `directory` start without asking to trust it, when `directory` is the
  * changes root or under it: trust the changes root, and the repository `directory` is in when
@@ -135,7 +118,7 @@ export const trustClaudeDirectory = (input: {
     });
     if (trust.length === 0) return trust;
     const file = claudeGlobalConfigFile(input.env, input.home);
-    yield* lockFor(file).withPermits(1)(
+    yield* configLock(file)(
       Effect.gen(function* () {
         const config = yield* readConfig(file);
         const forget = yield* Effect.filter(claudeProjectsUnder(config, changesRoot), isGone);
