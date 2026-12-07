@@ -320,7 +320,7 @@ export function ChangeView({
       {/* The title row and the tab row are one sticky block: nothing sits between them, and the
           wrapper carries the stickiness so neither row needs an offset that tracks the other's
           height. The title row is the window's in the app; the row under it is the change's. */}
-      <div className="change-chrome" ref={chromeRef}>
+      <div className="page-chrome change-chrome" ref={chromeRef}>
         <ChangeControls
           step={
             <WorkflowStepButton

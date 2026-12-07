@@ -4,8 +4,8 @@
  * (`app-root/styles/layout.css`): it sticks, bleeds to the window's sides, takes the content's top
  * padding, clears the drawer toggle on a narrow window, and its title row is the window's drag
  * region in the app. A row of the page's own put above it would get none of that, so nothing
- * goes above it — an error banner or a hint comes after. The change's page has its own block of
- * the same shape (`.change-chrome`). */
+ * goes above it — an error banner or a hint comes after. The change's page builds the same block
+ * around its own two rows (`.page-chrome.change-chrome`, `ChangeView`), so the rules are shared. */
 import type { JSX, ReactNode } from "react";
 
 export function PageChrome({
