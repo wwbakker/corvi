@@ -4,6 +4,7 @@
  * Discovery is per request — a small directory read — so an edit or a new file needs no restart.
  * The client names an action by key and never sends text; the file is resolved again at run
  * time, so the click always runs what is on disk now. */
+import { basename } from "node:path";
 import { Effect } from "effect";
 
 import { discoverActions, type ActionRoots } from "@corvi/actions/node";
@@ -12,7 +13,8 @@ import { deliverAction, type CandidateWindow, type DeliveryFailure } from "@corv
 import { renderActionBody } from "@corvi/actions/render";
 import type { ActionSummaryDto, RunActionResultDto } from "@corvi/contracts/actions";
 import { BadRequestError } from "@corvi/contracts/errors";
-import type { Change } from "@corvi/changes/record";
+import type { Change, ProvisionResult } from "@corvi/changes/record";
+import type { ChangePhase } from "@corvi/contracts/changes";
 import { changeDir, factsFor } from "../../change/server/index.ts";
 import { hasWorkflow, WORKFLOW_ACTION_ID } from "../../change-workflow/server/workflow.ts";
 import { fileRootsFor } from "../../capabilities/fileRoots.ts";
@@ -42,13 +44,13 @@ export const listActionsFor = (change: Change): Effect.Effect<readonly ActionSum
     const discovery = yield* actionRootsFor(change).pipe(Effect.flatMap(discoverActions));
     const state = change.state ?? "Implementation";
     return discovery.actions
-      .filter(
-        (found) =>
-          found.action.enabled &&
-          (found.action.phases === undefined || found.action.phases.some((phase) => phase === state)),
-      )
+      .filter((found) => found.action.enabled && offeredIn(found, state))
       .map(summaryOf);
   });
+
+/** Whether an action is offered in this phase: one that names no phases is offered in every one. */
+const offeredIn = (found: DiscoveredAction, state: ChangePhase): boolean =>
+  found.action.phases === undefined || found.action.phases.some((phase) => phase === state);
 
 /** A delivery with nowhere to go, or a write that would not land: both are refusals at the
  * route boundary, not server faults. */
@@ -99,7 +101,7 @@ export const runActionFor = (
       });
     }
     const state = change.state ?? "Implementation";
-    if (found.action.phases !== undefined && !found.action.phases.some((phase) => phase === state)) {
+    if (!offeredIn(found, state)) {
       return yield* new BadRequestError({ message: `"${found.action.label}" is not offered in ${state}` });
     }
 
@@ -158,3 +160,44 @@ export const runActionFor = (
       window: delivery.window,
     };
   }).pipe(Effect.mapError((failure) => asBadRequest(failure)));
+
+/** Run a new change's `onCreate` actions, each once in a window of its own, in discovery order:
+ * what a freshly made worktree needs before it is used (its dependencies, say). They run only when
+ * provisioning made every checkout (`provision` is what it reported) and at least one of them is a
+ * new worktree; a repository's own action runs only when that repository's checkout is one —
+ * never in a checkout used in place, which is the user's own. An action that is turned off or not
+ * offered in the change's phase does not run. Nothing here undoes the change: an action that
+ * cannot start is reported by its label, and the others still run. The caller does not wait for
+ * the commands themselves — they run in their windows. */
+export const runCreateActionsFor = (
+  change: Change,
+  provision: readonly ProvisionResult[],
+): Effect.Effect<readonly ProvisionResult[]> =>
+  Effect.gen(function* () {
+    if (!provision.every((result) => result.ok)) return [];
+    const newRepositories = new Set(
+      (change.checkouts ?? []).filter((spec) => spec.location === "new").map((spec) => basename(spec.path)),
+    );
+    if (newRepositories.size === 0) return [];
+    const discovery = yield* actionRootsFor(change).pipe(Effect.flatMap(discoverActions));
+    const state = change.state ?? "Implementation";
+    const due = discovery.actions.filter(
+      (found) =>
+        found.action.onCreate &&
+        found.action.enabled &&
+        offeredIn(found, state) &&
+        (found.source !== "repository" || newRepositories.has(found.sourceLabel ?? "")),
+    );
+    const failures: ProvisionResult[] = [];
+    for (const found of due) {
+      const run = yield* Effect.result(runActionFor(change, found.key));
+      if (run._tag === "Failure") {
+        failures.push({
+          integration: "actions",
+          ok: false,
+          error: `${found.action.label}: ${run.failure.message}`,
+        });
+      }
+    }
+    return failures;
+  });

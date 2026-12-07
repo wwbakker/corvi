@@ -25,6 +25,7 @@ test("a prompt file parses, with the documented defaults", () => {
     phases: undefined,
     notify: false,
     keepOpen: false,
+    onCreate: false,
     enabled: true,
     body: "Do the thing.",
   });
@@ -35,6 +36,24 @@ test("enabled: false turns an action off, and only a boolean is accepted", () =>
   if (Result.isFailure(parsed)) throw new Error("expected the file to parse");
   expect(parsed.success.enabled).toBe(false);
   expect(reasonsOf(promptFile("label: A\nkind: prompt\nenabled: soon"))).toEqual(["enabled: a boolean"]);
+});
+
+test("onCreate is for a command into a new window, and only a boolean is accepted", () => {
+  const parsed = parseActionFile(
+    promptFile("label: Set up\nkind: command\ntarget: new\nonCreate: true", "bun run setup"),
+  );
+  if (Result.isFailure(parsed)) throw new Error("expected the file to parse");
+  expect(parsed.success.onCreate).toBe(true);
+  for (const frontmatter of [
+    "label: A\nkind: command\nonCreate: true",
+    "label: A\nkind: prompt\ntarget: new\nstart: pi\nonCreate: true",
+    "label: A\nkind: prompt\ntarget: agent\nonCreate: true",
+  ]) {
+    expect(reasonsOf(promptFile(frontmatter))).toEqual(["onCreate: applies to a command with target: new"]);
+  }
+  expect(reasonsOf(promptFile("label: A\nkind: command\ntarget: new\nonCreate: soon"))).toEqual([
+    "onCreate: a boolean",
+  ]);
 });
 
 test("a prompt for an agent starts nothing unless it says so, and phases are kept", () => {

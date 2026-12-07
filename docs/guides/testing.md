@@ -257,13 +257,15 @@ own. The pin in `.tool-versions` must satisfy that range, which the toolchain te
 A fresh checkout or worktree is set up with `bun run setup` (`scripts/setup.ts`): it runs
 `bun install --frozen-lockfile`, `bunx playwright install chromium` (browser tests) and
 `bun run electron:install` (the Electron binary, which `bun install` leaves for first use), and is
-quick and safe to run again. The test that runs the server on Electron's Node does not skip when
-the binary is missing or does not match the installed `electron` package, because a skip would
-hide the only proof of the app's runtime. So the runner checks before the web build: without
-`node_modules`, when that test is selected without a matching Electron binary, or when any browser
-file is selected without Playwright's Chromium, it exits 5 listing what is missing and naming
-`bun run setup`. The browser files themselves only skip without Chromium (bare `bun test` still
-does), but a run whose browser files all skip reports nothing failed, and that reads like a pass.
+quick and safe to run again. Corvi runs it by itself in a new change's new worktree (the
+repository's `onCreate` action, `.corvi/actions/setup.md`); any other checkout runs it by hand.
+The test that runs the server on Electron's Node does not skip when the binary is missing or
+does not match the installed `electron` package, because a skip would hide the only proof of
+the app's runtime. So the runner checks before the web build: without `node_modules`, when that
+test is selected without a matching Electron binary, or when any browser file is selected without
+Playwright's Chromium, it exits 5 listing what is missing and naming `bun run setup`. The browser
+files themselves only skip without Chromium (bare `bun test` still does), but a run whose browser
+files all skip reports nothing failed, and that reads like a pass.
 
 Before moving to another Electron version, run `bun run electron:check`, with the candidate's
 binary as its argument: it asks Chromium whether it still accepts the canvas font xterm's WebGL

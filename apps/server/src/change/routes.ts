@@ -45,6 +45,7 @@ import { isFinished } from "@corvi/changes/record";
 import type { Change } from "@corvi/changes/record";
 import type { Changes } from "../integrations/api/capabilities.ts";
 import { attachOnCreate } from "../change-workflow/server/workflow.ts";
+import { runCreateActionsFor } from "../actions/server/run.ts";
 import { announce } from "../capabilities/bus.ts";
 import { repoStates } from "./checkouts.ts";
 import { guard } from "../capabilities/web.ts";
@@ -123,6 +124,9 @@ export const changeRoutes = guard({
             workflowProblem === undefined
               ? []
               : [{ integration: "workflow", ok: false, error: workflowProblem }];
+          // What a new worktree needs before it is used (`onCreate` actions), once the checkouts
+          // all exist.
+          const actions = yield* runCreateActionsFor(change, run.provision);
           // Your own action lands on the stream at once, not within a tick.
           yield* Effect.sync(() => announce("changes"));
           // `changeDir` is the creation location: where a brand-new record is written. A change
@@ -132,7 +136,7 @@ export const changeRoutes = guard({
           return json(
             {
               change,
-              provision: [...run.provision, ...jira, ...workflow],
+              provision: [...run.provision, ...jira, ...workflow, ...actions],
               refresh: run.refresh,
               changeDir: changeDir(change),
             },

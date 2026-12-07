@@ -48,6 +48,7 @@ test("every documented field is one the parser validates, by name", () => {
     phases: `${base}\nphases: 3`,
     notify: "label: A\nkind: command\nnotify: 3",
     keepOpen: "label: A\nkind: command\nkeepOpen: 3",
+    onCreate: "label: A\nkind: command\ntarget: new\nonCreate: 3",
     enabled: `${base}\nenabled: 3`,
   };
   for (const doc of actionFields) {
@@ -63,21 +64,24 @@ test("every documented field is one the parser validates, by name", () => {
 });
 
 test("the documented values are the ones the parser accepts, and no others", () => {
-  for (const name of ["kind", "target", "submit", "phases", "notify", "keepOpen", "enabled"]) {
+  for (const name of ["kind", "target", "submit", "phases", "notify", "keepOpen", "onCreate", "enabled"]) {
     const values = fieldValues(docsOf(name).input);
     if (values.kind !== "choices") throw new Error(`${name} should offer choices`);
     for (const choice of values.choices) {
       // Each choice stands in a file valid for it: a prompt for kind/submit/target, a command
-      // for notify/keepOpen (which only a command may carry), and target: new takes a start.
+      // for notify/keepOpen (which only a command may carry), a command into a new window for
+      // onCreate, and target: new takes a start.
       const line = `${name}: ${name === "phases" ? `[${choice}]` : choice}`;
       const lines =
-        name === "notify" || name === "keepOpen"
-          ? ["label: A", "kind: command", line]
-          : [
-              "label: A",
-              ...(name === "kind" ? [line] : ["kind: prompt", line]),
-              ...(name === "target" && choice === "new" ? ["start: pi"] : []),
-            ];
+        name === "onCreate"
+          ? ["label: A", "kind: command", "target: new", line]
+          : name === "notify" || name === "keepOpen"
+            ? ["label: A", "kind: command", line]
+            : [
+                "label: A",
+                ...(name === "kind" ? [line] : ["kind: prompt", line]),
+                ...(name === "target" && choice === "new" ? ["start: pi"] : []),
+              ];
       expect(
         Result.isSuccess(parseActionFile(promptFile(lines.join("\n")))),
         `${name}: ${choice} must parse`,
@@ -85,13 +89,15 @@ test("the documented values are the ones the parser accepts, and no others", () 
     }
     // And the list is exhaustive: one value past its end is refused.
     const lines =
-      name === "notify" || name === "keepOpen"
-        ? ["label: A", "kind: command", `${name}: soon`]
-        : [
-            "label: A",
-            ...(name === "kind" ? [] : ["kind: prompt"]),
-            `${name}: ${name === "phases" ? "[Soon]" : "soon"}`,
-          ];
+      name === "onCreate"
+        ? ["label: A", "kind: command", "target: new", `${name}: soon`]
+        : name === "notify" || name === "keepOpen"
+          ? ["label: A", "kind: command", `${name}: soon`]
+          : [
+              "label: A",
+              ...(name === "kind" ? [] : ["kind: prompt"]),
+              `${name}: ${name === "phases" ? "[Soon]" : "soon"}`,
+            ];
     expect(reasonsOf(promptFile(lines.join("\n"))).some((reason) => reason.startsWith(`${name}:`))).toBe(
       true,
     );
@@ -111,5 +117,6 @@ test("the documented defaults are what an absent field means", () => {
   expect(docsOf("phases").defaultValue).toBe("every phase");
   expect(docsOf("notify").defaultValue).toBe(String(plain.notify));
   expect(docsOf("keepOpen").defaultValue).toBe(String(plain.keepOpen));
+  expect(docsOf("onCreate").defaultValue).toBe(String(plain.onCreate));
   expect(docsOf("enabled").defaultValue).toBe(String(plain.enabled));
 });
