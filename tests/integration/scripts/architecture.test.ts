@@ -460,6 +460,49 @@ test("a path into another workspace from a package's tests needs a runtime edge 
   );
 });
 
+const testingServer = (source: string): readonly FixturePackage[] => [
+  contractsPackage({ "changes.ts": "export const x = 1;\n" }),
+  changesPackage({ "index.ts": "export const y = 1;\n" }),
+  { ...serverPackage({ "index.ts": "export const z = 1;\n" }), tests: { "fixture.test.ts": source } },
+];
+
+test("a package test's join under a temp directory or a parameter is a fixture, not a reach", async () => {
+  const shapes = {
+    parameter:
+      'import { join } from "node:path";\nexport const p = (checkout: string) => join(checkout, "packages", "contracts", "bin");\n',
+    temp: 'import { mkdtempSync } from "node:fs";\nimport { tmpdir } from "node:os";\nimport { join, resolve } from "node:path";\nconst tmp = mkdtempSync(join(tmpdir(), "x-"));\nexport const p = resolve(tmp, "packages", "contracts");\n',
+    oneString:
+      'import { join } from "node:path";\nexport const p = (tmp: string) => join(tmp, "packages/contracts/bin");\n',
+    // Another function's rooted `root` is not this one's.
+    sibling:
+      'import { mkdtempSync } from "node:fs";\nimport { join } from "node:path";\nexport const a = () => { const root = join(import.meta.dir, "..", "..", ".."); return root; };\nexport const b = () => { const root = mkdtempSync("/tmp/x-"); return join(root, "packages", "contracts", "bin"); };\n',
+    shadowed:
+      'import { join } from "node:path";\nconst root = join(import.meta.dir, "..", "..", "..");\nexport const p = (root: string) => join(root, "packages", "contracts", "bin");\n',
+    beforeEach:
+      'import { beforeEach } from "bun:test";\nimport { mkdtempSync } from "node:fs";\nimport { join } from "node:path";\nlet tmp = "";\nbeforeEach(() => { tmp = mkdtempSync("/tmp/x-"); });\nexport const p = () => join(tmp, "packages", "contracts", "bin");\n',
+  };
+  for (const [label, source] of Object.entries(shapes)) {
+    const root = await writeFixture(`runtime-fixture-${label}`, runtimeGraph(), testingServer(source));
+    expect(problemsOf(root)).not.toContain("runtime edge");
+  }
+});
+
+test("a package test's join from the repository root still needs a runtime edge", async () => {
+  const shapes = {
+    bound:
+      'import { join } from "node:path";\nconst root = join(import.meta.dir, "..", "..", "..");\nexport const p = join(root, "packages", "contracts", "bin");\n',
+    cwd: 'import { join } from "node:path";\nexport const p = join(process.cwd(), "packages", "contracts");\n',
+    noBase: 'import { resolve } from "node:path";\nexport const p = resolve("packages", "contracts");\n',
+    enclosing:
+      'import { join } from "node:path";\nconst root = join(import.meta.dir, "..", "..", "..");\nexport const p = () => join(root, "packages", "contracts", "bin");\n',
+  };
+  for (const [label, source] of Object.entries(shapes)) {
+    const root = await writeFixture(`runtime-rooted-${label}`, runtimeGraph(), testingServer(source));
+    expect(problemsOf(root)).toContain("packages/server/test/fixture.test.ts:");
+    expect(problemsOf(root)).toContain("reaches @corvi/contracts by path without a runtime edge");
+  }
+});
+
 test("a package test's workspace import must be declared; a devDependency counts", async () => {
   const testing = (manifest: Record<string, unknown>): readonly FixturePackage[] => [
     contractsPackage({ "changes.ts": "export const x = 1;\n" }),

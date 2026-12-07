@@ -28,7 +28,7 @@ const withDirs = async (body: (root: string, dirs: ExtensionDirs) => Promise<voi
 
 /** A stand-in for agy's plugin folder in a checkout, with the files agy loads. */
 const agyPlugin = async (checkout: string, files = ["plugin.json", "hooks.json"]): Promise<string> => {
-  const plugin = join(checkout, "agy-plugin");
+  const plugin = join(checkout, "integrations", "antigravity", "plugin");
   await mkdir(plugin, { recursive: true });
   for (const file of files) await writeFile(join(plugin, file), "{}");
   return plugin;
@@ -60,7 +60,7 @@ test("nothing at the install path is missing, and says how to install it", () =>
 
 test("a link into a removed worktree dangles, and names where it pointed", () =>
   withDirs(async (root, dirs) => {
-    const gone = join(root, "removed", "agy-plugin");
+    const gone = join(root, "removed", "integrations", "antigravity", "plugin");
     await symlink(gone, join(dirs.antigravity, "corvi"));
     const inspection = await Effect.runPromise(inspectGlobalExtension("antigravity", dirs));
     expect(inspection).toEqual({ _tag: "Dangling", path: join(dirs.antigravity, "corvi"), target: gone });
