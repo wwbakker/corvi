@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { budget } from "@corvi/test-support/wait";
+import type { TerminalsResponseDto } from "@corvi/contracts/api";
 import { fakeFileStore } from "./page/files.ts";
 import { usePageHarness, type OpenOptions } from "./page/harness.ts";
-import type { FakeHandler } from "./page/server.ts";
+import { CHANGE, WINDOWS, type FakeHandler } from "./page/server.ts";
 
 /**
  * Every top-level page opens with its chrome (`PageChrome`): the shell's rules for the window's top
@@ -194,6 +195,50 @@ test.skipIf(!usable)(
     expect(at.gap).toBe(16);
     expect(at.chrome).toEqual({ top: 0, left: 0, right: at.width });
     expect([at.title, at.hint, at.form]).toEqual([24, 24, 24]);
+  },
+  60_000,
+);
+
+/** Where the column's line starts, from the top of the window: its custom property, resolved by
+ * laying out a probe as tall as it. */
+const columnEdgeTop = (page: Page): Promise<number> =>
+  page.locator(".sidebar").evaluate((el) => {
+    const probe = document.createElement("div");
+    probe.style.cssText = "position: absolute; width: 0; height: var(--column-edge-top)";
+    el.append(probe);
+    const height = Math.round(probe.getBoundingClientRect().height);
+    probe.remove();
+    return height;
+  });
+
+test.skipIf(!usable)(
+  "the column's line starts under the change's bar, a wrapped tab row included",
+  async () => {
+    // Enough windows that their tabs do not fit one row beside the column.
+    const windows = Array.from({ length: 14 }, (_, index) => ({
+      ...WINDOWS[0]!,
+      index,
+      id: `@${index + 1}`,
+      label: `a window with a long name ${index + 1}`,
+      active: index === 0,
+    }));
+    const page = await open(`/changes/${CHANGE.id}`, {
+      answers: { "/api/terminals": { [CHANGE.id]: windows } satisfies TerminalsResponseDto },
+    });
+    await page.locator(".change-chrome nav.window-tabs [data-window-index='13']").waitFor({
+      timeout: budget(10_000),
+    });
+    const chrome = async (): Promise<number> =>
+      Math.round((await page.locator(".change-chrome").boundingBox())!.height);
+    // The title row is the window's title bar; one tab row under it is 40px and its line.
+    const titleBar = Math.round((await page.locator(".change-bar").boundingBox())!.height);
+    const oneRow = titleBar + 41;
+    expect(await chrome()).toBeGreaterThan(oneRow);
+    expect(await columnEdgeTop(page)).toBe(await chrome());
+    // Away from the change, the line is back under the title row: the height is not left behind.
+    await page.locator(".sidebar .entry", { hasText: "Actions" }).click();
+    await page.locator(".page.actions-page").waitFor();
+    expect(await columnEdgeTop(page)).toBe(titleBar);
   },
   60_000,
 );

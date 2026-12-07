@@ -236,11 +236,12 @@ a {
   overflow-y: auto;
 }
 
-/* A change's bar is two rows — the title row and the tab row under it (`.change-tabs`: 40px and
-   its line) — and the column's line leaves both alone, starting where the bar's own line runs. A
-   tab row that wraps is taller; the line then starts beside its second row. */
+/* A change's bar is two rows — the title row and the tab row under it — and the column's line
+   leaves both alone, starting where the bar's own line runs. The change's page publishes the bar's
+   height (`ChangeView`), so a tab row that wraps moves the line's start with it; until it has, the
+   one-row height (`.change-tabs`: 40px and its line) stands in. */
 .sidebar:has(~ .app-body .change-chrome) {
-  --column-edge-top: calc(var(--titlebar-height) + 41px);
+  --column-edge-top: var(--change-chrome-height, calc(var(--titlebar-height) + 41px));
 }
 
 .sidebar .entry {
