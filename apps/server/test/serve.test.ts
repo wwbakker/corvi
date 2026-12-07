@@ -1,6 +1,8 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { connect } from "node:net";
+import { Effect } from "effect";
 import { serve, type Serving } from "../src/capabilities/serve.ts";
+import { runRoute } from "../src/capabilities/effect/run.ts";
 
 /**
  * The route matching `serve` owns now that Bun's router is gone.
@@ -161,5 +163,59 @@ test("an upgrade whose handshake never completes calls onAbort", async () => {
     expect(aborted).toBe(true);
   } finally {
     server.stop();
+  }
+});
+
+test("a parked route run with the request's signal is interrupted when the client hangs up", async () => {
+  // The long polls' wiring end to end: the client's socket closes, `serve` aborts the request's
+  // signal, the route runtime interrupts the parked fiber (its finalizer runs), and the rejection
+  // that follows is the normal end of an aborted request — no log, no 500 on a gone socket.
+  let entered = false;
+  let released = false;
+  let run: Promise<Response> | undefined;
+  const parked = await serve({
+    port: 0,
+    routes: {
+      "/parked": (req: Request) => {
+        entered = true;
+        run = runRoute(
+          Effect.never.pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                released = true;
+              }),
+            ),
+          ),
+          { signal: req.signal },
+        );
+        return run;
+      },
+    },
+  });
+  const logged: unknown[] = [];
+  const originalError = console.error;
+  console.error = (...args: unknown[]) => {
+    logged.push(args);
+  };
+  try {
+    const socket = connect(parked.port, "127.0.0.1", () => {
+      socket.write(["GET /parked HTTP/1.1", "Host: 127.0.0.1", "", ""].join("\r\n"));
+    });
+    socket.on("error", () => {});
+    const started = Date.now();
+    while (!entered && Date.now() - started < 2_000) await Bun.sleep(10);
+    expect(entered).toBe(true);
+    socket.destroy();
+    const hungUp = Date.now();
+    while (!released && Date.now() - hungUp < 2_000) await Bun.sleep(10);
+    expect(released).toBe(true);
+    // The run's rejection, then a turn of the event loop: by then `serve`'s request chain has
+    // taken it to its catch (only promise jobs stand between them).
+    await run?.catch(() => undefined);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(logged).toEqual([]);
+  } finally {
+    console.error = originalError;
+    parked.stop();
   }
 });

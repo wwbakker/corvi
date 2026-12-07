@@ -31,11 +31,22 @@ export const installRouteRuntime: Effect.Effect<void, never, Scope.Scope> = Effe
     ),
 ).pipe(Effect.asVoid);
 
+/** How a route is run: `signal`, when given, interrupts the route's fiber as it aborts. */
+export type RouteRunOptions = { readonly signal?: AbortSignal | undefined };
+
 /**
  * Execute a route effect against the installed route runtime, mapping both expected errors and
  * escaped defects through `http.ts`.
+ *
+ * A route that parks (a long poll) passes its request's signal: `serve` aborts it when the client
+ * hangs up, which interrupts the fiber so its finalizers free the park at once. The returned
+ * promise then rejects, which `serve` takes as the normal end of an aborted request. Other routes
+ * leave it out and finish their work even when nobody waits for the answer.
  */
-export const runRoute = (effect: Effect.Effect<Response, unknown, Shell>): Promise<Response> => {
+export const runRoute = (
+  effect: Effect.Effect<Response, unknown, Shell>,
+  options: RouteRunOptions = {},
+): Promise<Response> => {
   if (installed === undefined) throw new Error("the route runtime has not been installed");
   return installed.runPromise(
     effect.pipe(
@@ -53,5 +64,6 @@ export const runRoute = (effect: Effect.Effect<Response, unknown, Shell>): Promi
         }),
       ),
     ),
+    options.signal === undefined ? undefined : { signal: options.signal },
   );
 };

@@ -125,20 +125,30 @@ export const nextNotice = (
     const deadline = Date.now() + longPollMs();
     for (;;) {
       // Park before looking: a wake that comes while this looks is then not lost.
-      const waiting = park(session.sessionId);
-      const step = yield* Effect.gen(function* () {
-        const idle = yield* asked(() => idleAtPrompt(session.sessionId, session.incarnation)).pipe(
-          Effect.catch(() => Effect.succeed(false)),
-        );
-        if (idle) {
-          const notice = unreadNotice(yield* claimUnnotified(change, session), INBOX_READ_WITH);
-          if (notice !== undefined) return { status: "notice" as const, text: notice };
-        }
-        const remaining = deadline - Date.now();
-        if (remaining <= 0) return { status: "none" as const };
-        const woken = yield* waiting.woken.pipe(Effect.timeoutOption(remaining));
-        return woken._tag === "None" ? { status: "none" as const } : undefined;
-      }).pipe(Effect.ensuring(Effect.sync(waiting.leave)));
+      // Acquired and released as one: an interruption (an extension that hangs up) can never
+      // land between the registration and the finalizer that removes it.
+      const step = yield* Effect.acquireUseRelease(
+        Effect.sync(() => park(session.sessionId)),
+        (waiting) =>
+          Effect.gen(function* () {
+            const idle = yield* asked(() => idleAtPrompt(session.sessionId, session.incarnation)).pipe(
+              Effect.catch(() => Effect.succeed(false)),
+            );
+            if (idle) {
+              // Uninterruptible: an extension that hangs up lands at the park below, never inside
+              // this locked read-modify-write (an interrupted fiber gives the lock back while its
+              // write still runs, and could then overwrite answers written after it).
+              const claimed = yield* Effect.uninterruptible(claimUnnotified(change, session));
+              const notice = unreadNotice(claimed, INBOX_READ_WITH);
+              if (notice !== undefined) return { status: "notice" as const, text: notice };
+            }
+            const remaining = deadline - Date.now();
+            if (remaining <= 0) return { status: "none" as const };
+            const woken = yield* waiting.woken.pipe(Effect.timeoutOption(remaining));
+            return woken._tag === "None" ? { status: "none" as const } : undefined;
+          }),
+        (waiting) => Effect.sync(waiting.leave),
+      );
       if (step !== undefined) return step;
     }
   });

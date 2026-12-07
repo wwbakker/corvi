@@ -42,6 +42,7 @@ import { pendingInbound, type SubagentRecord } from "@corvi/agents/instance";
 import { typedTurn } from "@corvi/agents/harness";
 import { BadRequestError } from "@corvi/contracts/errors";
 import { waiterCount } from "../src/subagents/server/waiters.ts";
+import { subagentsRoutes } from "../src/subagents/routes.ts";
 import {
   claimIsStale,
   LAUNCHING,
@@ -1647,3 +1648,62 @@ test("a typed turn is stale only once its window is gone, never while it is laun
   expect(claimIsStale({ inFlight: 3, inFlightWindow: LAUNCHING }, undefined)).toBe(false);
   expect(claimIsStale({ inFlightWindow: "w-1" }, live)).toBe(false);
 });
+
+/** Call a subagent long-poll route with a client signal, standing in for the one `serve` aborts
+ * when the client hangs up (that wiring is pinned in `serve.test.ts`). Park it, hang up, and pin
+ * that the waiter is released at once (the horizon is a minute away) and the run ends as
+ * interrupted, not answered. */
+const parkThenHangUp = async (
+  pattern: "/api/changes/:id/subagents/await" | "/api/changes/:id/subagents/:subagent/next",
+  path: string,
+  params: Record<string, string>,
+): Promise<void> => {
+  const client = new AbortController();
+  const request = Object.assign(new Request(`http://localhost${path}`, { signal: client.signal }), {
+    params,
+  });
+  const route = subagentsRoutes[pattern] as { GET: (req: typeof request) => Promise<Response> };
+  const ended = route.GET(request).then(
+    () => "answered",
+    () => "interrupted",
+  );
+  await waitFor(`${path} to park`, async () => waiterCount() === 1, 5_000);
+  client.abort();
+  await waitFor(`${path} to let go of its waiter`, async () => waiterCount() === 0, 2_000);
+  expect(await ended).toBe("interrupted");
+};
+
+test("a parked next or await whose client hangs up is interrupted, freeing its waiter at once", async () => {
+  const savedPollMs = process.env.CORVI_SUBAGENT_POLL_MS;
+  const own = await isolatedChange();
+  // On disk, as a real change is: the route reads the change by its id.
+  await Effect.runPromise(writeChange(own));
+  // `next` parks once its one message is handed over and the turn settled; `await` parks on a
+  // live subagent that is busy with nothing to settle it.
+  const settled = (
+    await run(createSubagent(own, { profile: "global:reviewer", prompt: "Review it" }, fakeLauncher))
+  ).id;
+  await run(nextForSubagent(own, settled));
+  await run(recordTurn(own, settled, { text: "done" }));
+  const busy = await liveBusy(own);
+  try {
+    // A horizon far beyond the waits below: only the hang-up can end these parks in time.
+    process.env.CORVI_SUBAGENT_POLL_MS = "60000";
+    await parkThenHangUp(
+      "/api/changes/:id/subagents/:subagent/next",
+      `/api/changes/${own.id}/subagents/${settled}/next`,
+      { id: own.id, subagent: settled },
+    );
+    await parkThenHangUp(
+      "/api/changes/:id/subagents/await",
+      `/api/changes/${own.id}/subagents/await?id=${busy}`,
+      {
+        id: own.id,
+      },
+    );
+  } finally {
+    if (savedPollMs === undefined) delete process.env.CORVI_SUBAGENT_POLL_MS;
+    else process.env.CORVI_SUBAGENT_POLL_MS = savedPollMs;
+    await closeAndWait(own, busy);
+  }
+}, 30_000);
