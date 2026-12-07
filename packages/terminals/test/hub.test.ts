@@ -4,8 +4,14 @@ import { join } from "node:path";
 import { testTempDir } from "@corvi/test-support/temp";
 import { waitFor } from "@corvi/test-support/wait";
 import { hostClient, closeHostClient } from "../src/node/server/host-connection.ts";
-import { closeAttachments, openSession as openHostSession } from "../src/node/server/session.ts";
-import { hubStats } from "../src/node/server/hub-stats.ts";
+import {
+  closeAttachments,
+  flushScreens,
+  openSession as openHostSession,
+} from "../src/node/server/session.ts";
+import { hubs, type Hub } from "../src/node/server/hub.ts";
+import { hubStats, screenForTest } from "../src/node/server/hub-stats.ts";
+import { clearSnapshots, setSnapshot, snapshotOf } from "../src/node/server/snapshots.ts";
 
 /**
  * The WebSocket hub and its server-owned screen, against a real host session. The host must run
@@ -73,9 +79,10 @@ const openSession = (
 const openShell = async (
   change: string,
   size: { cols: number; rows: number } = { cols: 80, rows: 24 },
+  command: readonly string[] = ["sh", "-i"],
 ): Promise<Awaited<ReturnType<typeof openSession>>> => {
   const id = `${change.toLowerCase()}-shell`;
-  await (await hostClient()).open(id, { cwd: dir, command: ["sh", "-i"], ...size, metadata: { change } });
+  await (await hostClient()).open(id, { cwd: dir, command: [...command], ...size, metadata: { change } });
   shells.set(change, id);
   return openSession(change, size);
 };
@@ -120,6 +127,7 @@ const runAndWait = async (
 
 afterEach(() => {
   closeAttachments();
+  clearSnapshots();
 });
 
 afterAll(async () => {
@@ -306,4 +314,73 @@ test("a hub whose host connection closed is reaped and its page told the session
   await closeHostClient();
   await waitFor("the hub to be reaped", async () => hubStats().hubs === 0, 15_000);
   expect(page.stops).toEqual(["exit"]);
+}, 60_000);
+
+/** The live hub behind a session, once its host listener is in place. */
+const hubOf = async (session: { sessionId: string; incarnation: number }): Promise<Hub> => {
+  const key = `${session.sessionId}#${session.incarnation}`;
+  await waitFor("the hub to attach the host", async () => hubs.get(key)?.dataListener !== undefined, 15_000);
+  return hubs.get(key)!;
+};
+
+/** Deliver a chunk at the received offset through the hub's own data listener, as the host would.
+ * The screen applies it on a later turn, so the caller can flush in between. */
+const receive = (hub: Hub, data: string): void => {
+  hub.dataListener!(Buffer.from(data), hub.incarnation, hub.received);
+};
+
+test("a flush of a screen still applying its bytes stores what it has and stays dirty", async () => {
+  // A silent session fed only here, so no shell output can race the dirty flag.
+  const session = await openShell("HUB-LAG", { cols: 80, rows: 24 }, ["sleep", "60"]);
+  const hub = await hubOf(session);
+  receive(hub, "LAG_BEFORE\r\n");
+  await waitFor(
+    "the screen to apply the output",
+    async () => (screenForTest(session.sessionId, session.incarnation) ?? "").includes("LAG_BEFORE"),
+    15_000,
+  );
+  flushScreens();
+  expect(snapshotOf(session.sessionId, session.incarnation)?.data).toContain("LAG_BEFORE");
+  expect(hub.dirty).toBe(false);
+
+  // Received but not applied yet: the flush stores the screen as it stands and leaves it dirty, so
+  // the next write carries the rest. Clearing it here left the store stale until the shell printed
+  // again.
+  receive(hub, "LAG_AFTER\r\n");
+  flushScreens();
+  expect(snapshotOf(session.sessionId, session.incarnation)?.data).not.toContain("LAG_AFTER");
+  expect(hub.dirty).toBe(true);
+
+  await waitFor(
+    "the screen to apply the late bytes",
+    async () => (screenForTest(session.sessionId, session.incarnation) ?? "").includes("LAG_AFTER"),
+    15_000,
+  );
+  flushScreens();
+  expect(snapshotOf(session.sessionId, session.incarnation)?.data).toContain("LAG_AFTER");
+  expect(hub.dirty).toBe(false); // caught up: the write that covers every byte clears it
+}, 60_000);
+
+test("a screen that has not drawn its bytes yet is not mistaken for an empty one", async () => {
+  // A silent session: its screen serializes to "" until something is applied. A stored entry
+  // stands in for the deep screen a restart seeds, which the screen has not parsed yet either.
+  const session = await openShell("HUB-UNDRAWN", { cols: 80, rows: 24 }, ["sleep", "60"]);
+  const hub = await hubOf(session);
+  setSnapshot(session.sessionId, session.incarnation, "STORED-SCREEN", hub.received);
+
+  // An empty serialize of a screen still applying its bytes is not a genuinely empty screen: the
+  // flush must keep the stored entry rather than forget it, and leave the screen dirty.
+  receive(hub, "UNDRAWN_MARK\r\n");
+  flushScreens();
+  expect(snapshotOf(session.sessionId, session.incarnation)?.data).toBe("STORED-SCREEN");
+  expect(hub.dirty).toBe(true);
+
+  await waitFor(
+    "the screen to apply the bytes",
+    async () => (screenForTest(session.sessionId, session.incarnation) ?? "").includes("UNDRAWN_MARK"),
+    15_000,
+  );
+  flushScreens();
+  expect(snapshotOf(session.sessionId, session.incarnation)?.data).toContain("UNDRAWN_MARK");
+  expect(hub.dirty).toBe(false);
 }, 60_000);

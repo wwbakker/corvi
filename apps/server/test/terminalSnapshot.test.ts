@@ -653,14 +653,22 @@ test("an over-cap screen serializes to a truncated screen, never the empty senti
 
 test("an over-cap screen does not blank the page and does not drop the stored screen", async () => {
   const session = await openShell("SNAP-OVER", dir, { cols: 500, rows: 50 });
-  const command = "echo OVERCAP-BASE\n";
+  // The shell computes the markers, so the echo of a typed command cannot satisfy a wait.
+  const command = "echo OVERCAP_$(( 1 + 1 ))_BASE\n";
   await runAndWait(session, command);
+  // The host's byte offset advances before the screen applies the output, and the flush stores
+  // what the screen has applied: wait for the text, not only the bytes.
+  await waitFor(
+    "the screen to apply the output",
+    async () => (screenForTest(session.sessionId, session.incarnation) ?? "").includes("OVERCAP_2_BASE"),
+    budget(15_000),
+  );
   flushScreens();
-  expect(snapshotOf(session.sessionId, session.incarnation)?.data).toContain("OVERCAP-BASE");
+  expect(snapshotOf(session.sessionId, session.incarnation)?.data).toContain("OVERCAP_2_BASE");
 
   // Overfill past the cap, then flush: the store must keep a screen (the trimmed one, or the
   // previous entry), and the page must get a non-empty snapshot rather than a blank `reset`.
-  session.write("head -c 2500000 /dev/zero | tr '\\0' X; echo OVERCAP-END\n");
+  session.write("head -c 2500000 /dev/zero | tr '\\0' X; echo OVERCAP_$(( 1 + 1 ))_END\n");
   await waitFor(
     "the fill",
     async () =>
@@ -668,7 +676,14 @@ test("an over-cap screen does not blank the page and does not drop the stored sc
       2000000,
     budget(30_000),
   );
-  await Bun.sleep(500);
+  // Flush only once the screen has applied the whole fill, so the flush really is of an over-cap
+  // screen. An over-cap serialize keeps the most recent rows, so the tail marker survives the
+  // trim.
+  await waitFor(
+    "the screen to apply the fill",
+    async () => (screenForTest(session.sessionId, session.incarnation) ?? "").includes("OVERCAP_2_END"),
+    budget(30_000),
+  );
   flushScreens();
   expect(snapshotOf(session.sessionId, session.incarnation)).toBeDefined();
 
@@ -680,7 +695,7 @@ test("an over-cap screen does not blank the page and does not drop the stored sc
   );
   await waitFor("the page snapshot", async () => snapshots.length > 0, budget(15_000));
   expect(snapshots[0]?.data).not.toBe("");
-}, 60_000);
+}, 90_000);
 
 test("a kept-open window's snapshot store entry survives its dead session; a plain dead one is pruned", () => {
   const record = (id: string, keepOpen: boolean): WindowRecord => ({
