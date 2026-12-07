@@ -14,6 +14,7 @@ import {
   DEFAULT_ORCHESTRATOR_COOLDOWN_SECONDS,
   DEFAULT_ORCHESTRATOR_MAX_ACTIVE,
 } from "@corvi/contracts/config";
+import { TOOLING } from "../src/capabilities/os.ts";
 import { runEffect, testTempDir } from "./helpers.ts";
 /**
  * The settings page writes the file the whole program reads, so the two things worth testing are
@@ -174,14 +175,72 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
   expect(runtimeConfig().harnessProfileDefaults).toEqual({});
   expect(runtimeConfig().remoteAccess.enabled).toBe(false);
   expect(runtimeConfig().contextMenu).toBe(true);
-  expect(runtimeConfig().planTemplate).not.toBe("# Plan");
-  expect(runtimeConfig().defaultWorkflow).not.toBe("feature");
-  expect(runtimeConfig().worktreeCopy).not.toEqual([".idea"]);
+  expect(runtimeConfig().planTemplate).toBe("# ");
+  expect(runtimeConfig().defaultWorkflow).toBe("");
+  expect(runtimeConfig().worktreeCopy).toEqual(TOOLING);
   expect(runtimeConfig().orchestratorMaxOpen).toBeUndefined();
   expect(runtimeConfig().orchestratorCooldownSeconds).toBe(DEFAULT_ORCHESTRATOR_COOLDOWN_SECONDS);
   expect(runtimeConfig().orchestratorHarnessProfile).toBe("");
   expect(runtimeConfig().extensionSettings?.jira?.project).toBeUndefined();
   expect(runtimeConfig().changesRoot).not.toBe(join(tmp, "changes"));
+  expect(runtimeConfig().archiveRoot).not.toBe(join(tmp, "archive"));
+  expect(runtimeConfig().repositoriesDirectory).not.toBe(join(tmp, "repositories"));
+});
+test("saving the page's draft unchanged loses nothing: no setting, no secret, no token", async () => {
+  // The page starts its draft from the view's file — secrets and remote tokens masked, the devices
+  // redacted — and sends it back as JSON. A write clears every known key it leaves out, so this
+  // round trip is what keeps a save of an untouched page from being a loss.
+  const stored = {
+    changesRoot: join(tmp, "changes"),
+    archiveRoot: join(tmp, "archive"),
+    repositoriesDirectory: join(tmp, "repositories"),
+    notificationSound: false,
+    contextMenu: false,
+    ideationPrompt: "legacy",
+    planTemplate: "# Plan",
+    defaultWorkflow: "feature",
+    harnessProfileDefaults: { user: "global:claude", subagents: "global:claude" },
+    orchestratorMaxActive: 5,
+    orchestratorMaxOpen: 7,
+    orchestratorCooldownSeconds: 10,
+    orchestratorHarnessProfile: "global:claude",
+    worktreeCopy: [".idea"],
+    extensions: ["git", "jira"],
+    extensionSettings: { jira: { server: "https://x.example", token: "root-secret" } },
+    env: { CORVI_TEST: "1" },
+    remoteAccess: { enabled: false, port: 4999 },
+    workspaces: [
+      {
+        id: "client",
+        name: "Client",
+        settings: { extensionSettings: { jira: { token: "client-secret" } } },
+      },
+      {
+        id: "away",
+        name: "Away",
+        remote: { url: "https://corvi.example", workspace: "main", token: "device-token" },
+      },
+    ],
+    devices: [{ id: "d1", name: "Laptop", tokenHash: "abc", createdAt: "2026-01-01T00:00:00.000Z" }],
+    builtinsCopied: { actions: ["brief"] },
+    somethingNewer: 1,
+  } satisfies Settings & { somethingNewer: number };
+  // Every setting Corvi knows is in it, so a new one is covered here from the day it is added.
+  expect(Object.keys(stored).sort()).toEqual([...Object.keys(ConfigFile.fields), "somethingNewer"].sort());
+  await Bun.write(file, JSON.stringify(stored));
+  reloadConfigSync();
+
+  const draft = JSON.parse(JSON.stringify(settingsViewSync().file)) as Settings;
+  // What the page holds is masked: the round trip is not passing because nothing was hidden.
+  expect(draft.extensionSettings?.["jira"]?.["token"]).toBe(MASK);
+  expect(draft.workspaces?.[1]?.remote?.token).toBe(MASK);
+  expect(JSON.stringify(draft)).not.toContain("secret");
+  await runEffect(writeSettings(draft));
+
+  expect(JSON.parse(await readFile(file, "utf8"))).toEqual(stored);
+  // The tests after this one start from a file with no decisions in it.
+  await Bun.write(file, "{}");
+  reloadConfigSync();
 });
 test("silencing notifications is a decision the file keeps; absent means sound", async () => {
   // The default is on, and only the decision to silence is written down, so an untouched file
