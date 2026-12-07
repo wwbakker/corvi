@@ -6,6 +6,7 @@ import { testTempDir } from "../helpers.ts";
 import {
   affectedBaseOf,
   bunVersionProblem,
+  ELECTRON_RUNTIME_TEST,
   classify,
   discoverGroups,
   discoverTestFiles,
@@ -18,8 +19,10 @@ import {
   recordTimingsOf,
   pinnedToolchain,
   repeatOf,
+  runFiles,
   runPlan,
   selectAffected,
+  setupProblems,
   shardFiles,
   shardOf,
   toolchainDrift,
@@ -213,6 +216,58 @@ test("a Bun older than engines.bun is refused, naming the fix", () => {
   );
   // No requirement declared: any Bun runs.
   expect(bunVersionProblem("1.3.14", undefined)).toBeUndefined();
+});
+
+test("a checkout that is not set up is refused with what is missing; a missing browser is a note", () => {
+  const ready = { nodeModules: true, chromium: true, browserFiles: 0 } as const;
+  expect(setupProblems(ready)).toEqual({ problems: [], notes: [] });
+  // Without node_modules nothing else can be read, and that one line is the whole story.
+  expect(setupProblems({ ...ready, nodeModules: false, chromium: false, browserFiles: 3 })).toEqual({
+    problems: ["no node_modules: the dependencies are not installed"],
+    notes: [],
+  });
+  expect(setupProblems({ ...ready, electron: { _tag: "NoPackage" } }).problems).toEqual([
+    "the electron package is not installed",
+  ]);
+  expect(
+    setupProblems({ ...ready, electron: { _tag: "Package", packageVersion: "45.6.1" } }).problems,
+  ).toEqual([`the Electron binary is not downloaded (${ELECTRON_RUNTIME_TEST} needs it)`]);
+  expect(
+    setupProblems({
+      ...ready,
+      electron: { _tag: "Package", binaryVersion: "45.6.0", packageVersion: "45.6.1" },
+    }).problems,
+  ).toEqual(["the Electron binary is 45.6.0 but the electron package is 45.6.1"]);
+  expect(
+    setupProblems({
+      ...ready,
+      electron: { _tag: "Package", binaryVersion: "45.6.1", packageVersion: "45.6.1" },
+    }),
+  ).toEqual({ problems: [], notes: [] });
+  // The browser files skip without Chromium: a note, never a refusal, and only when some run.
+  expect(setupProblems({ ...ready, chromium: false, browserFiles: 2 })).toEqual({
+    problems: [],
+    notes: ["Playwright's Chromium is not installed: 2 browser test files will skip"],
+  });
+  expect(setupProblems({ ...ready, chromium: false })).toEqual({ problems: [], notes: [] });
+});
+
+test("the setup check sees what a run hands bun test: the mode's list, or a filter's discovery", () => {
+  const groups = {
+    unit: ["apps/a/test/a.test.ts", ELECTRON_RUNTIME_TEST],
+    e2eTerminal: ["tests/integration/e2e/terminal/t.test.ts"],
+    e2eRest: ["tests/integration/e2e/r.test.ts"],
+    e2e: ["tests/integration/e2e/terminal/t.test.ts", "tests/integration/e2e/r.test.ts"],
+  };
+  expect(runFiles("unit", groups, [])).toEqual(groups.unit);
+  expect(runFiles("e2e", groups, [])).toEqual(groups.e2e);
+  // A filter drops the mode's list, so it selects from every discovered file, not the mode's.
+  expect(runFiles("e2e", groups, ["node-runtime"])).toEqual([ELECTRON_RUNTIME_TEST]);
+  expect(runFiles("unit", groups, ["e2e/r"])).toEqual(["tests/integration/e2e/r.test.ts"]);
+});
+
+test("the Electron runtime test the setup check names is a real test file", () => {
+  expect(discoverTestFiles()).toContain(ELECTRON_RUNTIME_TEST);
 });
 
 test(".tool-versions pins are read in asdf's and mise's spelling", () => {

@@ -250,11 +250,15 @@ The runner refuses a Bun older than `engines.bun` in `package.json` (exit 4): ol
 `ws` and `node:http` shims that fail the gateway, socket and pairing tests for reasons of their
 own. The pin in `.tool-versions` must satisfy that range, which the toolchain test checks.
 
-Install dependencies with `bun install --frozen-lockfile`. Browser tests need
-`bunx playwright install chromium`. The test that runs the server on Electron's Node needs the
-Electron binary, which `bun install` leaves for first use: run `bun run electron:install`. That
-test does not skip when the binary is missing or does not match the installed `electron` package;
-it fails and names the command, because a skip would hide the only proof of the app's runtime.
+A fresh checkout or worktree is set up with `bun run setup` (`scripts/setup.ts`): it runs
+`bun install --frozen-lockfile`, `bunx playwright install chromium` (browser tests) and
+`bun run electron:install` (the Electron binary, which `bun install` leaves for first use), and is
+quick and safe to run again. The test that runs the server on Electron's Node does not skip when
+the binary is missing or does not match the installed `electron` package, because a skip would
+hide the only proof of the app's runtime. So the runner checks before the web build: without
+`node_modules`, or, when that test is selected, without a matching Electron binary, it exits 5
+listing what is missing and naming `bun run setup`. A missing Chromium is only a note on stderr,
+since the browser tests skip without it.
 
 Before moving to another Electron version, run `bun run electron:check`, with the candidate's
 binary as its argument: it asks Chromium whether it still accepts the canvas font xterm's WebGL
@@ -269,9 +273,11 @@ page tests refuse a stale bundle (`requireFreshWebBundle`) and name the build th
 (`bun run build:web`; `bun run test` builds).
 
 The node-pty dependency is pinned for working native prebuilds, including executable permission
-on the macOS spawn helper. Before changing that pin, verify spawn, output, resize, and shutdown
-under both Node and Electron's Node on the supported platforms. A successful install alone is
-not a native-runtime test.
+on the macOS spawn helper. A successful install alone is not a native-runtime test:
+`tests/integration/app/node-runtime.test.ts` checks spawn, output, resize, exit, and shutdown on a
+terminal host under Node and on the one the server starts under Electron's Node. CI runs it on
+Linux only, so before changing the pin, also run that test on macOS (the spawn helper's executable
+bit is checked there and nowhere else).
 
 `bun run effect:lint` is available for Effect diagnostics. Do not suppress a diagnostic to hide
 an incorrect dependency or error type. Record any existing blockers separately from new failures.
