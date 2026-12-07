@@ -16,7 +16,7 @@ import {
   type FieldSpec,
 } from "@corvi/markdown/fields";
 
-import { MarkdownEditor } from "../../editor/client/MarkdownEditor.tsx";
+import { MarkdownEditor } from "../../editor/client/CodeEditor.tsx";
 
 type Fields = Readonly<Record<string, unknown>>;
 

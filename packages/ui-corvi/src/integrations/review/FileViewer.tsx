@@ -13,7 +13,7 @@ import {
   useSourceAvailability,
 } from "../../app-root/sources/sources.ts";
 import { documentKey } from "../../app-root/remember.ts";
-import { CodeEditor } from "../../editor/client/MarkdownEditor.tsx";
+import { CodeEditor } from "../../editor/client/CodeEditor.tsx";
 import { languageForFile } from "../../editor/client/languages.ts";
 import { useSavedText } from "../../editor/client/useSavedText.ts";
 

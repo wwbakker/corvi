@@ -7,7 +7,7 @@
 import { type ComponentType, type JSX, useMemo, useState } from "react";
 import type { FieldSpec } from "@corvi/markdown/fields";
 
-import { MarkdownEditor } from "../../editor/client/MarkdownEditor.tsx";
+import { MarkdownEditor } from "../../editor/client/CodeEditor.tsx";
 import { frontmatterFields } from "../../editor/client/frontmatterFields.ts";
 import { FieldForm } from "./FieldForm.tsx";
 import { getPref, setPref } from "../prefs.ts";

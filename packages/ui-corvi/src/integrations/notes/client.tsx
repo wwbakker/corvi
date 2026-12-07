@@ -6,7 +6,7 @@ import {
   useSource,
   useSourceAvailability,
 } from "../../app-root/sources/sources.ts";
-import { MarkdownEditor } from "../../editor/client/MarkdownEditor.tsx";
+import { MarkdownEditor } from "../../editor/client/CodeEditor.tsx";
 import { useSavedText } from "../../editor/client/useSavedText.ts";
 import type { WidgetComponent } from "../client.tsx";
 
