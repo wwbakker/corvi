@@ -50,7 +50,7 @@ const parkThenHangUp = async (
     () => "interrupted",
   );
   // A guessed wait, as neither park is observable from outside: the inbox's registry is private
-  // and the orchestrator's wait is a re-read loop. It only has to outlast a wrong request, which
+  // and the orchestrator's wait listens for news through the bus's private listeners. It only has to outlast a wrong request, which
   // answers 400 at once and would show here; a slow machine makes it a weaker check, never a
   // failing one.
   const early = await Promise.race([ended, Bun.sleep(300).then(() => "parked")]);

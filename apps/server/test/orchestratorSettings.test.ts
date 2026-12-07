@@ -133,14 +133,18 @@ test("a workspace's last orchestrator setting cleared leaves no empty settings, 
 
 test("a parked wait wakes when the workspace's own cap is written, not only at its horizon", async () => {
   writeTestConfig({ workspaces: [{ id: "parked", name: "Parked" }] });
-  await withEnv({ CORVI_ORCHESTRATOR_AWAIT_MS: "10000", CORVI_ORCHESTRATOR_RECHECK_MS: "50" }, async () => {
-    const started = Date.now();
-    const parked = runEffect(awaitStatusChange(workspaceById("parked")));
-    await Bun.sleep(150);
-    await runEffect(writeOrchestratorSettings(workspaceById("parked"), { maxActive: 1 }));
-    const answer = await parked;
-    expect(answer.outcome).toBe("changed");
-    expect(answer.status.maxActive).toBe(1);
-    expect(Date.now() - started).toBeLessThan(5_000);
-  });
+  // The re-read is far away: the write's own announcement is what wakes the wait.
+  await withEnv(
+    { CORVI_ORCHESTRATOR_AWAIT_MS: "60000", CORVI_ORCHESTRATOR_RECHECK_MS: "60000" },
+    async () => {
+      const started = Date.now();
+      const parked = runEffect(awaitStatusChange(workspaceById("parked")));
+      await Bun.sleep(150);
+      await runEffect(writeOrchestratorSettings(workspaceById("parked"), { maxActive: 1 }));
+      const answer = await parked;
+      expect(answer.outcome).toBe("changed");
+      expect(answer.status.maxActive).toBe(1);
+      expect(Date.now() - started).toBeLessThan(5_000);
+    },
+  );
 });

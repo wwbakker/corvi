@@ -11,7 +11,7 @@ import type { FakeHandler } from "./page/server.ts";
  * The fake keeps one entry and an orchestrator that can be started and stopped. What the server
  * does with a mark and a start is its own (`tests/integration/app/orchestrator.test.ts`).
  */
-const { usable, open } = await usePageHarness("feedback");
+const { usable, open, fake } = await usePageHarness("feedback");
 
 const FEEDBACK = { id: "20261201-100000-demo", description: "Demo feedback" } as const;
 const WORKFLOW = { key: "global:feature", id: "feature", label: "Feature" } as const;
@@ -279,11 +279,18 @@ test.skipIf(!usable)(
         entryId: FEEDBACK.id,
         title: "Started change",
         state: "working",
-        coolingUntil: "2026-12-01T10:01:00.000Z",
+        coolingUntil: new Date(Date.now() + 1_500).toISOString(),
       },
     ]);
+    // The tab reads again when the server says an agent's window changed, not on a timer: well
+    // inside its fallback re-read.
+    fake().push("windows");
     const row = panel.locator(".feedback-orchestrated-row", { hasText: "Started change" });
-    await row.locator(".tag", { hasText: "cooling down" }).waitFor({ timeout: budget(10_000) });
+    await row.locator(".tag", { hasText: "cooling down" }).waitFor({ timeout: budget(5_000) });
+    // Its slot frees by the clock, with no event: the tab reads again when the cooldown ends, well
+    // inside its fallback re-read.
+    api.setChanges([{ changeId: "c-1", entryId: FEEDBACK.id, title: "Started change", state: "waiting" }]);
+    await row.locator(".tag", { hasText: "waiting" }).waitFor({ timeout: budget(5_000) });
     await panel.getByRole("button", { name: "Stop" }).click();
     await pane.waitFor({ state: "detached", timeout: budget(5_000) });
     await panel.getByRole("button", { name: "Start", exact: true }).waitFor({ timeout: budget(5_000) });

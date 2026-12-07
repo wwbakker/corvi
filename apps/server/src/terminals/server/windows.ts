@@ -653,6 +653,8 @@ export const stopHostTerminals = (owner: TerminalOwner): Promise<void> =>
       }
     }
     removeRecords(ownerKey(owner));
+    // The watcher does not list an orchestrator's windows: the pages that show one hear it here.
+    announce("windows");
   });
 
 // --- Effect wrappers for the routes --------------------------------------------------------------

@@ -3,7 +3,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { FeedbackEntryDto } from "@corvi/contracts/feedback";
-import type { OrchestratorStatusDto } from "@corvi/contracts/orchestrator";
+import type { OrchestratorAwaitResultDto, OrchestratorStatusDto } from "@corvi/contracts/orchestrator";
 
 import { serverInstructions, toolDefinitions } from "../../../apps/cli-and-mcp/src/mcp/tools.ts";
 import { readChange } from "../../../apps/server/src/change/server/index.ts";
@@ -15,9 +15,11 @@ import {
   updateFeedback,
 } from "../../../apps/server/src/feedback/server/store.ts";
 import type { OpenHarnessWindow } from "../../../apps/server/src/harnesses/server/env.ts";
+import { announce } from "../../../apps/server/src/capabilities/bus.ts";
 import { awaitStatusChange } from "../../../apps/server/src/orchestrator/server/await.ts";
 import {
   START_GRACE_MS,
+  nextEdgeOf,
   queueOf,
   standingOf,
   startRefusal,
@@ -28,7 +30,11 @@ import { copyBuiltins } from "../../../apps/server/src/settings/server/builtinCo
 import { problems } from "../../../apps/server/src/settings/server/settings.ts";
 import { submitOrchestratorPrompt } from "../../../apps/server/src/orchestrator/server/pane.ts";
 import { startEntry } from "../../../apps/server/src/orchestrator/server/start.ts";
-import { forgetChange, noteWorking } from "../../../apps/server/src/orchestrator/server/started.ts";
+import {
+  forgetChange,
+  noteWorking,
+  rememberStart,
+} from "../../../apps/server/src/orchestrator/server/started.ts";
 import { orchestratorStatus } from "../../../apps/server/src/orchestrator/server/status.ts";
 import {
   changeOwner,
@@ -41,6 +47,7 @@ import {
   records as registryRecords,
   save as saveWindows,
 } from "../../../apps/server/src/terminals/server/registry.ts";
+import { setStatus } from "../../../apps/server/src/terminals/server/status.ts";
 import { allWindowsAsync } from "../../../apps/server/src/terminals/server/window-reads.ts";
 import { workspaceById } from "../../../apps/server/src/workspace/server/index.ts";
 import { runEffect, runSh, useOwnChangeRoot, withRuntimeConfig } from "../helpers.ts";
@@ -197,16 +204,46 @@ test("a change whose agents stopped keeps its slot through the cooldown, then wa
   );
 });
 
+test("a change's next edge is when the clock alone moves it: its cooldown ending, else its start grace", () => {
+  const now = 6_000_000;
+  const change = { changeId: "c", open: true, title: "C", agentWorking: false, agentReported: true };
+  // Cooling down: the edge is when the slot frees.
+  expect(nextEdgeOf({ ...change, lastWorkingAt: now - 10_000 }, now, 60_000)).toBe(now + 50_000);
+  // Cooled down, or never seen working, with an agent that has spoken: only news moves it.
+  expect(nextEdgeOf({ ...change, lastWorkingAt: now - 60_000 }, now, 60_000)).toBeUndefined();
+  expect(nextEdgeOf(change, now, 60_000)).toBeUndefined();
+  // A working agent and a closed change wait for news too.
+  expect(nextEdgeOf({ ...change, agentWorking: true, lastWorkingAt: now }, now, 60_000)).toBeUndefined();
+  expect(nextEdgeOf({ ...change, open: false, lastWorkingAt: now - 1 }, now, 60_000)).toBeUndefined();
+  // Just started and silent: the grace's end, which is the standing's own edge.
+  const silent = { ...change, agentReported: false, startedAt: now - 1_000 };
+  const edge = nextEdgeOf(silent, now, 60_000);
+  expect(edge).toBe(now - 1_000 + START_GRACE_MS);
+  expect(standingOf(silent, edge! - 1, 60_000).state).toBe("working");
+  expect(standingOf(silent, edge!, 60_000).state).toBe("waiting");
+  // The grace is over: nothing left for the clock.
+  expect(nextEdgeOf({ ...silent, startedAt: now - START_GRACE_MS }, now, 60_000)).toBeUndefined();
+});
+
 test("a change seen working is remembered through its cooldown, then forgotten; a finished one at once", () => {
   const now = 7_000_000;
   // Never seen working: nothing to cool down from.
   expect(noteWorking("cool-a", false, 60_000, now)).toBeUndefined();
   expect(noteWorking("cool-a", true, 60_000, now)).toBe(now);
-  // Stopped since: the last sighting stands while it is within the cooldown…
-  expect(noteWorking("cool-a", false, 60_000, now + 10_000)).toBe(now);
-  // …and is forgotten after it, so a later stop does not revive it.
-  expect(noteWorking("cool-a", false, 60_000, now + 60_000)).toBeUndefined();
-  expect(noteWorking("cool-a", false, 60_000, now + 61_000)).toBeUndefined();
+  // The first read that finds it stopped is its last sighting: it stopped since the read before,
+  // and a read comes the moment its status flips. The cooldown runs from there…
+  expect(noteWorking("cool-a", false, 60_000, now + 10_000)).toBe(now + 10_000);
+  expect(noteWorking("cool-a", false, 60_000, now + 60_000)).toBe(now + 10_000);
+  // …and the sighting is forgotten after it, so a later read does not revive it.
+  expect(noteWorking("cool-a", false, 60_000, now + 70_000)).toBeUndefined();
+  expect(noteWorking("cool-a", false, 60_000, now + 71_000)).toBeUndefined();
+
+  // Stopped during a gap with no reads: the stop counts from at most the wait's longest gap
+  // (15 s) after the sighting, so a change that stopped long ago gets no fresh cooldown.
+  noteWorking("cool-c", true, 60_000, now);
+  expect(noteWorking("cool-c", false, 60_000, now + 20_000)).toBe(now + 15_000);
+  noteWorking("cool-d", true, 60_000, now);
+  expect(noteWorking("cool-d", false, 60_000, now + 2 * 3_600_000)).toBeUndefined();
 
   noteWorking("cool-b", true, 60_000, now);
   forgetChange("cool-b");
@@ -618,5 +655,87 @@ test("await answers at once for a stale revision, when the status changes, and t
     const woken = await parked;
     expect(woken.outcome).toBe("changed");
     expect(woken.status.queue.map((one) => one.id)).toEqual([entry.id]);
+  });
+});
+
+const awaitAnswer = (
+  workspace: ReturnType<typeof workspaceById>,
+  since: string,
+): Promise<OrchestratorAwaitResultDto> => runEffect(awaitStatusChange(workspace, since));
+
+/** Park a wait on `workspace`'s current status, with the safety re-read and the horizon a minute
+ * away: only news or the clock's edge can answer it in time. */
+const parkedWait = async (
+  workspace: ReturnType<typeof workspaceById>,
+): Promise<{
+  readonly answer: Promise<OrchestratorAwaitResultDto>;
+  readonly settled: () => boolean;
+}> => {
+  process.env.CORVI_ORCHESTRATOR_RECHECK_MS = "60000";
+  process.env.CORVI_ORCHESTRATOR_AWAIT_MS = "60000";
+  const status = await runEffect(orchestratorStatus(workspace));
+  let settled = false;
+  const answer = awaitAnswer(workspace, status.revision).finally(() => {
+    settled = true;
+  });
+  // Past its first read, so what follows lands on a parked wait.
+  await Bun.sleep(200);
+  expect(settled).toBe(false);
+  return { answer, settled: () => settled };
+};
+
+test("a parked await wakes on the news its status is made of, and not on other news", async () => {
+  await withRuntimeConfig({ workspaces: [{ id: "news", name: "News" }] }, async () => {
+    const workspace = workspaceById("news");
+    const started = Date.now();
+    const parked = await parkedWait(workspace);
+    // The store writes without announcing; the routes announce after it.
+    const entry = await newEntry("news", "Announced");
+    await runEffect(updateFeedback("news", entry.id, { pickup: { workflow: "feature" } }));
+    // News the status is not made of does not wake it into the read that would find the entry.
+    announce("power");
+    await Bun.sleep(300);
+    expect(parked.settled()).toBe(false);
+    announce("feedback");
+    const woken = await parked.answer;
+    expect(woken.outcome).toBe("changed");
+    expect(woken.status.queue.map((one) => one.id)).toEqual([entry.id]);
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+});
+
+test("a parked await wakes when an agent's status flips", async () => {
+  await withRuntimeConfig({ workspaces: [{ id: "flips", name: "Flips" }] }, async () => {
+    const workspace = workspaceById("flips");
+    const parked = await parkedWait(workspace);
+    const entry = await newEntry("flips", "Seen on the flip");
+    await runEffect(updateFeedback("flips", entry.id, { pickup: { workflow: "feature" } }));
+    // Any session's flip is news: the wait re-reads and finds the unannounced entry.
+    setStatus(`flip-${Math.random().toString(36).slice(2, 8)}`, 1, {
+      state: "working",
+      at: new Date().toISOString(),
+    });
+    const woken = await parked.answer;
+    expect(woken.outcome).toBe("changed");
+    expect(woken.status.queue.map((one) => one.id)).toEqual([entry.id]);
+  });
+});
+
+test("a parked await answers at the clock's edge with no news: a start grace running out", async () => {
+  await withRuntimeConfig({ workspaces: [{ id: "edges", name: "Edges" }] }, async () => {
+    const workspace = workspaceById("edges");
+    const entry = await newEntry("edges", "Started, never speaks");
+    await runEffect(updateFeedback("edges", entry.id, { pickup: { workflow: "feature" } }));
+    const started = await runEffect(startEntry(workspace, entry.id, recordingOpener().open));
+    // Its grace ends shortly: working until then, waiting after, and nothing announces it.
+    rememberStart(started.changeId, Date.now() - START_GRACE_MS + 700);
+    const parked = await parkedWait(workspace);
+    const before = Date.now();
+    const woken = await parked.answer;
+    expect(woken.outcome).toBe("changed");
+    expect(woken.status.changes.map((one) => [one.changeId, one.state])).toEqual([
+      [started.changeId, "waiting"],
+    ]);
+    expect(Date.now() - before).toBeLessThan(5_000);
   });
 });

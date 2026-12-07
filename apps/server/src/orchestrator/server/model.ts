@@ -86,6 +86,23 @@ export const standingOf = (
   return { state: inGrace ? "working" : "waiting" };
 };
 
+/** When `observation`'s standing next changes by the clock alone, with nothing reported: its
+ * cooldown ending, or its start grace running out. Undefined when only news can change it — it
+ * is done, an agent works, or it already waits. A wait re-reads then rather than on a tick. */
+export const nextEdgeOf = (
+  observation: ChangeObservation,
+  now: number,
+  cooldownMs: number,
+): number | undefined => {
+  if (!observation.open || observation.agentWorking) return undefined;
+  const coolingUntil =
+    observation.lastWorkingAt === undefined ? undefined : observation.lastWorkingAt + cooldownMs;
+  if (coolingUntil !== undefined && now < coolingUntil) return coolingUntil;
+  if (observation.agentReported || observation.startedAt === undefined) return undefined;
+  const graceEnds = observation.startedAt + START_GRACE_MS;
+  return now < graceEnds ? graceEnds : undefined;
+};
+
 /** FNV-1a over the text's UTF-16 units, from `seed`, as eight hex digits. */
 const fnv1a = (text: string, seed: number): string => {
   let hash = seed >>> 0;

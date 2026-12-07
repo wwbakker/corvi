@@ -11,14 +11,34 @@
 import { type JSX, useCallback, useEffect, useRef, useState } from "react";
 import type { OrchestratorPaneDto, OrchestratorStatusDto } from "@corvi/contracts/orchestrator";
 import type { Platform } from "@corvi/terminals/model";
+import { useServerEvent, type ServerEvent } from "../app-root/events.ts";
 import { sourceOf, useWorkspaceClient, useWorkspaceSource } from "../app-root/sources/sources.ts";
 import { terminalPage } from "../app-root/terminalPage.ts";
 import { useTerminalSlot } from "../app-root/terminalSlotContext.ts";
 import { OrchestratorSettings } from "./OrchestratorSettings.tsx";
 
-/** How often the tab reads the orchestrator again while it shows: the changes' states move with
- * their agents, and no server event says so. */
-const REFRESH_MS = 3_000;
+/** The server events after which the tab reads the orchestrator again: its entries and settings
+ * (`feedback`), the changes it started (`changes`), and the windows their agents work in, which
+ * carry each agent's working state (`windows`). */
+const NEWS: ReadonlySet<string> = new Set<ServerEvent>(["feedback", "changes", "windows"]);
+
+/** A slow re-read while the tab shows, for what changes with no event: a started change's grace
+ * running out, an agent whose reporter stopped heartbeating, and the orchestrator's own harness
+ * exiting in its pane. */
+const FALLBACK_MS = 10_000;
+
+/** How long from `now` until the first cooling change's slot frees, or undefined when none frees
+ * later than `now`. An end already past is the server's to have seen: the read that showed it was
+ * older than its clock, and the next news or the fallback brings the newer one. */
+const untilCooled = (status: OrchestratorStatusDto | null, now: number): number | undefined => {
+  let earliest: number | undefined;
+  for (const change of status?.changes ?? []) {
+    if (change.coolingUntil === undefined) continue;
+    const at = Date.parse(change.coolingUntil);
+    if (Number.isFinite(at) && at > now && (earliest === undefined || at < earliest)) earliest = at;
+  }
+  return earliest === undefined ? undefined : earliest - now;
+};
 
 export type OrchestratorPanelProps = {
   /** The workspace id on the server that hosts it. */
@@ -61,7 +81,11 @@ export function OrchestratorPanel({
   // back over the answer the click got.
   const paneGeneration = useRef(0);
 
-  const refresh = useCallback(async (): Promise<void> => {
+  // One read at a time: news that comes during a read (a reconnect says every event at once)
+  // asks for one more read after it, not one each.
+  const reading = useRef<{ again: boolean } | null>(null);
+
+  const readOnce = useCallback(async (): Promise<void> => {
     const generation = paneGeneration.current;
     try {
       const [nextPane, nextStatus] = await Promise.all([
@@ -76,12 +100,69 @@ export function OrchestratorPanel({
     }
   }, [client, workspace]);
 
+  const refresh = useCallback(async (): Promise<void> => {
+    if (reading.current !== null) {
+      reading.current.again = true;
+      return;
+    }
+    const current = { again: true };
+    reading.current = current;
+    try {
+      while (current.again) {
+        current.again = false;
+        await readOnce();
+      }
+    } finally {
+      reading.current = null;
+    }
+  }, [readOnce]);
+
   useEffect(() => {
     if (!visible) return;
     void refresh();
-    const timer = setInterval(() => void refresh(), REFRESH_MS);
+    const timer = setInterval(() => void refresh(), FALLBACK_MS);
     return () => clearInterval(timer);
   }, [visible, refresh]);
+
+  // Read again when the server says something the status is made of changed: the workspace's own
+  // events for a local workspace, its relayed ones for a remote one.
+  const onLocalNews = useCallback(() => {
+    if (visible && source === "") void refresh();
+  }, [visible, source, refresh]);
+  useServerEvent("feedback", onLocalNews);
+  useServerEvent("changes", onLocalNews);
+  useServerEvent("windows", onLocalNews);
+  useServerEvent(
+    "source",
+    useCallback(
+      (raw: string) => {
+        if (!visible || source === "") return;
+        // A reconnect says every event with no payload: what was missed is this source's too.
+        if (raw === "") {
+          void refresh();
+          return;
+        }
+        try {
+          const envelope = JSON.parse(raw) as { source?: string; event?: string };
+          if (envelope.source === source && envelope.event !== undefined && NEWS.has(envelope.event))
+            void refresh();
+        } catch {
+          // A malformed envelope says nothing about this workspace.
+        }
+      },
+      [visible, source, refresh],
+    ),
+  );
+
+  // A cooling change frees its slot by the clock, with no event: read again when the first does.
+  useEffect(() => {
+    if (!visible) return;
+    const wait = untilCooled(status, Date.now());
+    if (wait === undefined) return;
+    // A moment past the edge, so the read lands after the server's own clock has passed it.
+    const timer = setTimeout(() => void refresh(), wait + 250);
+    return () => clearTimeout(timer);
+  }, [visible, status, refresh]);
 
   const run = async (
     what: "start" | "stop" | "prompt",

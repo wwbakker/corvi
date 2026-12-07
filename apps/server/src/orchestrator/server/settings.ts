@@ -12,6 +12,7 @@ import type { SettingsOverridesDto } from "@corvi/contracts/config";
 import { BadRequestError } from "@corvi/contracts/errors";
 import type { OrchestratorSettingsDto, OrchestratorSettingsPatchDto } from "@corvi/contracts/orchestrator";
 
+import { announce } from "../../capabilities/bus.ts";
 import { orchestratorHarnessProfileKey } from "../../harnesses/server/env.ts";
 import { problems } from "../../settings/server/settings.ts";
 import {
@@ -119,5 +120,8 @@ export const writeOrchestratorSettings = (
       return { ...stored, workspaces };
     });
     yield* reloadConfig;
+    // The caps and the cooldown are part of the orchestrator's status: its parked wait and the
+    // Feedback page's Orchestrator tab re-read on the Feedback page's own event.
+    yield* Effect.sync(() => announce("feedback"));
     return orchestratorSettings(workspaceById(workspace.id));
   });

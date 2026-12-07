@@ -82,6 +82,8 @@ function forget(client: Client): void {
   if (clients.size === 0) stopWatcher();
 }
 
+const announceListeners = new Set<(event: EventName) => void>();
+
 /** Tell everyone that something changed, now rather than within a tick — and forget what the
  * watcher last saw, so its next look says whatever is true by then instead of deduplicating
  * against what this said.
@@ -96,6 +98,24 @@ function forget(client: Client): void {
 export function announce(event: EventName): void {
   forgetWatchedNews(event);
   broadcast(event);
+  for (const listener of announceListeners) {
+    try {
+      listener(event);
+    } catch (error) {
+      console.error("an announce listener failed:", error);
+    }
+  }
+}
+
+/** Be told, in this process, of every `announce`: what a route says it changed, as it says it.
+ * Only announcements reach it, not the watcher's sampled news, so it does not start the watcher.
+ * A parked wait (the orchestrator's) uses it to wake as soon as something it reads has changed.
+ * Answers the unsubscribe. */
+export function onAnnounce(listener: (event: EventName) => void): () => void {
+  announceListeners.add(listener);
+  return () => {
+    announceListeners.delete(listener);
+  };
 }
 
 /** Re-emit a remote workspace's event on the local bus, under the one `source` name.

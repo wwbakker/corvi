@@ -20,7 +20,7 @@ import { agentBlockers, agentStates } from "../../power/rule.ts";
 import { listSubagentsStrict } from "../../subagents/server/instances.ts";
 import { changeOwner, listWindows } from "../../terminals/server/index.ts";
 import { settingsOf, type Workspace } from "../../workspace/server/index.ts";
-import { START_GRACE_MS, startedEntriesOf, statusFrom, type ChangeObservation } from "./model.ts";
+import { nextEdgeOf, START_GRACE_MS, startedEntriesOf, statusFrom, type ChangeObservation } from "./model.ts";
 import { forgetChange, noteWorking, startedAtOf } from "./started.ts";
 
 const unreadable =
@@ -68,12 +68,26 @@ const observe = (
     };
   });
 
+/** One read of the orchestrator: its status, and when that status next changes by the clock
+ * alone (a cooldown or a start grace running out), if it does. */
+export type OrchestratorReading = {
+  readonly status: OrchestratorStatusDto;
+  readonly nextEdgeAt?: number;
+};
+
 /** The status of `workspace`'s orchestrator from entries already read. */
 export const statusOfEntries = (
   workspace: Workspace,
   entries: readonly FeedbackEntryDto[],
   now: number = Date.now(),
 ): Effect.Effect<OrchestratorStatusDto, InternalError> =>
+  Effect.map(readingOfEntries(workspace, entries, now), (reading) => reading.status);
+
+const readingOfEntries = (
+  workspace: Workspace,
+  entries: readonly FeedbackEntryDto[],
+  now: number,
+): Effect.Effect<OrchestratorReading, InternalError> =>
   Effect.gen(function* () {
     const settings = settingsOf(workspace);
     const cooldownMs = settings.orchestratorCooldownSeconds * 1000;
@@ -85,10 +99,14 @@ export const statusOfEntries = (
       },
     );
     const observations = new Map<string, ChangeObservation>();
+    let nextEdgeAt: number | undefined;
     for (const observation of observed) {
-      if (observation !== undefined) observations.set(observation.changeId, observation);
+      if (observation === undefined) continue;
+      observations.set(observation.changeId, observation);
+      const edge = nextEdgeOf(observation, now, cooldownMs);
+      if (edge !== undefined && (nextEdgeAt === undefined || edge < nextEdgeAt)) nextEdgeAt = edge;
     }
-    return statusFrom({
+    const status = statusFrom({
       workspace: workspace.id,
       maxActive: settings.orchestratorMaxActive,
       ...(settings.orchestratorMaxOpen === undefined ? {} : { maxOpen: settings.orchestratorMaxOpen }),
@@ -97,8 +115,14 @@ export const statusOfEntries = (
       observations,
       now,
     });
+    return nextEdgeAt === undefined ? { status } : { status, nextEdgeAt };
   });
 
 /** The orchestrator's status for `workspace`, as it is now. */
 export const orchestratorStatus = (workspace: Workspace): Effect.Effect<OrchestratorStatusDto, CorviError> =>
-  Effect.flatMap(listFeedback(workspace.id), (entries) => statusOfEntries(workspace, entries));
+  Effect.map(orchestratorReading(workspace), (reading) => reading.status);
+
+/** The orchestrator's status for `workspace` as it is now, with when the clock alone next
+ * changes it. */
+export const orchestratorReading = (workspace: Workspace): Effect.Effect<OrchestratorReading, CorviError> =>
+  Effect.flatMap(listFeedback(workspace.id), (entries) => readingOfEntries(workspace, entries, Date.now()));

@@ -2,9 +2,10 @@
  * The long poll's parking lot: one `Deferred` per waiting request, keyed by change and subagent,
  * resolved directly by the route that appends a message or loses a window.
  *
- * Not the browser event bus. `capabilities/bus.ts` is SSE to `EventSource`s only, its events are
- * coarse pokes, and `announce` forgets them — none of which can wake a `wait` reliably. This is
- * the reliable wake: the append route calls `notify` and the parked effect resolves.
+ * Not the browser event bus. `capabilities/bus.ts`'s events are coarse pokes that name no subagent,
+ * and the watcher's sampled news reaches no in-process listener — neither can wake one subagent's
+ * `wait` reliably. This is the reliable wake: the append route calls `notify` and the parked
+ * effect resolves.
  *
  * `subscribe` registers the waiter and hands back the `/await`, so a caller can **subscribe, then
  * read state, then await**. That order is what closes the lost-wake race: an event that fires

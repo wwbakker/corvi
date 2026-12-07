@@ -12,6 +12,7 @@
  * later slice's per-window token is the extension point, not this one.
  */
 import type { SessionStatus, WaitingReason } from "@corvi/terminals/protocol";
+import { announce } from "../../capabilities/bus.ts";
 import { envNumber } from "../../capabilities/effect/support.ts";
 import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
 import { ownerOfKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
@@ -45,8 +46,33 @@ const MESSAGE_CAP = 400;
 const capped = (value: string | undefined, max: number): string | undefined =>
   value === undefined || value.length === 0 ? undefined : value.slice(0, max);
 
+/** Whether `next` presents differently from `previous`. A stale `working` (`isStale`) presents as
+ * no status, so a heartbeat that revives it is a change. A clear says something only when there
+ * was a status to clear: re-clearing a dead session whose tombstone was pruned is not news. */
+const presentsDifferently = (previous: AgentStatus | null | undefined, next: AgentStatus | null): boolean => {
+  if (next === null) return previous !== undefined && previous !== null;
+  return (
+    previous === undefined ||
+    previous === null ||
+    isStale(previous) ||
+    previous.state !== next.state ||
+    (previous.blocked === true) !== (next.blocked === true)
+  );
+};
+
+/** Store a status, and say `windows` when what a reader sees of it changed: a window's working and
+ * attention are made of it, and so is the orchestrator's status (its parked wait listens). A
+ * reporter's heartbeat, which only moves `at`, says nothing. The watcher would see a change
+ * window's flip on its next look, but not the orchestrator's own pane, which it does not list. */
+const store = (sessionId: string, incarnation: number, status: AgentStatus | null): void => {
+  const at = key(sessionId, incarnation);
+  const previous = statuses.get(at);
+  statuses.set(at, status);
+  if (presentsDifferently(previous, status)) announce("windows");
+};
+
 export const setStatus = (sessionId: string, incarnation: number, status: AgentStatus): void => {
-  statuses.set(key(sessionId, incarnation), status);
+  store(sessionId, incarnation, status);
 };
 
 /** Mark a live session's state from the server's own knowledge, keeping what its reporter said
@@ -106,7 +132,7 @@ export const onWaiting = (listener: (report: WaitingReport) => void): (() => voi
 /** Clear the status. Stored as a tombstone rather than deleted: the presenter must not fall back
  * to an older OSC status for a session the CLI explicitly cleared. */
 export const clearStatus = (sessionId: string, incarnation: number): void => {
-  statuses.set(key(sessionId, incarnation), null);
+  store(sessionId, incarnation, null);
 };
 
 /** The reported status, or `null` for an explicit clear, or `undefined` when nothing was
