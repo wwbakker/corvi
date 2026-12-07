@@ -58,17 +58,6 @@ export const opencodeConfigContent = (
   });
 };
 
-/** The variables `corvi mcp` reads, from a pane's environment: Corvi's own, and the state root
- * its server discovery looks in. Only those that are set: an empty `XDG_STATE_HOME` would point
- * discovery at a relative directory. */
-export const corviMcpEnvironment = (
-  paneEnv: Readonly<Record<string, string | undefined>>,
-): Readonly<Record<string, string>> =>
-  Object.fromEntries(
-    Object.entries(paneEnv).filter(
-      (entry): entry is [string, string] =>
-        (entry[0].startsWith("CORVI_") || entry[0] === "XDG_STATE_HOME") &&
-        entry[1] !== undefined &&
-        entry[1] !== "",
-    ),
-  );
+/** The variables `corvi mcp` reads, from a pane's environment. One filter for every harness that
+ * registers the server (`@corvi/contracts/mcp-environment`; pi carries a pinned copy). */
+export { mcpEnvironment as corviMcpEnvironment } from "@corvi/contracts/mcp-environment";
