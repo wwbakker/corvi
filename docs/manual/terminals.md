@@ -162,7 +162,10 @@ command as a new process under `claude`. For agy, every model call is working (a
 before each one, including when the session wakes on its own after background work), and a stop
 is waiting with its answer's first sentence — unless background work it started is still running,
 which keeps it working until a stop leaves nothing in flight; an interrupted turn (Esc) stops too,
-so it reads waiting. agy runs no hook for a permission prompt, so a turn blocked on one keeps
+so it reads waiting. A stop says its turn is done; one that ended on an error (a model call that
+failed, a quota that ran out) says it needs your input, with the error as its message. A
+subagent's reply then carries the error too — `(the run ended on an error, without a reply:
+<error>)` — so its orchestrator reads why there is no answer. agy runs no hook for a permission prompt, so a turn blocked on one keeps
 reading working: the side that makes **Power down when done** wait longer. agy's own subagents (a
 research or `invoke_subagent` child) run hooks too; their events are ignored, since a child that
 settles says nothing about the session's turn. Its session name is the first sentence of the
@@ -304,8 +307,8 @@ window. When the agent says why it is waiting, the notification says it too: an 
 your input (a permission prompt, a question, a failed turn) reads "Needs your input: …" with the
 usual notification sound, and one whose turn is done shows its answer with a quieter sound
 (`complete` from the sound theme on Linux, Glass on macOS). A done turn that turns into a question
-without working in between notifies again. Today Claude Code says why; pi, opencode and agy
-notify as plain waiting. Selecting the same change is not enough to suppress it if another view/window is active.
+without working in between notifies again. Claude Code and agy say why; pi says when its turn is
+done, and opencode notifies as plain waiting. Selecting the same change is not enough to suppress it if another view/window is active.
 A subagent never notifies: its settled turn is waiting for its orchestrator (`corvi subagent
 await`, the dashboard's subagent card), not for you, so it raises no attention edge — the window
 tab and the subagent card still show its state. Notification sound is configurable. With no connected page,

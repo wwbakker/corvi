@@ -15,6 +15,8 @@
  *   wakes on its own (a background task finished), so no transcript has to be watched for that.
  * - `Stop` runs when the execution loop ends. `fullyIdle` is false while background work the turn
  *   started is still running: that work wakes the session again, so it still reads working.
+ *   `terminationReason` says why the loop ended (`ERROR` with the text in `error`, `USER_CANCELED`
+ *   for an Esc), as the hook documentation built into agy 1.5.25 states.
  * - `SessionStart` runs when a new conversation starts (not when one is resumed with `-r`).
  *
  * `PreToolUse` is deliberately not used: agy requires its answer to carry a `decision`, and an
@@ -33,9 +35,14 @@ export const isHookEvent = (value: string | undefined): value is HookEvent =>
 /** What the session reports: a status fact, or `clear` once the agy process has ended. */
 export type ReportedStatus = "working" | "waiting" | "clear";
 
+/** Why a waiting session waits: its turn is done, or it needs the user's input. */
+export type WaitingReason = "done" | "input";
+
 /** What an event changes, before it is numbered. */
 export type StateChange = {
   readonly status: ReportedStatus;
+  /** Why it waits; only with `waiting`, and only when the event says. */
+  readonly reason?: WaitingReason;
   readonly message?: string;
   /** The session's title, when the hook could read one. */
   readonly sessionName?: string;
@@ -90,16 +97,42 @@ export const isSessionConversation = (input: unknown): boolean => {
  * agy) counts as idle, the state every stop read as before the field existed. */
 export const stoppedIdle = (input: unknown): boolean => field(input, "fullyIdle") !== false;
 
+/** How a run ended when it did not end by itself: on an error (with agy's text for it, when it
+ * gave one), or cancelled by the user. */
+export type StopEnd = { readonly kind: "error"; readonly detail?: string } | { readonly kind: "cancelled" };
+
+/** How a `Stop` says its run ended, when not by itself: `terminationReason` `ERROR` or a non-empty
+ * `error` (a model call that failed, a quota that ran out), or `USER_CANCELED`. Undefined for a
+ * run that ended normally, and for an input without the fields (an older agy). */
+export const stopEndOf = (input: unknown): StopEnd | undefined => {
+  const reason = stringField(input, "terminationReason");
+  const error = stringField(input, "error")?.trim() ?? "";
+  if (reason === "ERROR" || error !== "")
+    return error === "" ? { kind: "error" } : { kind: "error", detail: error };
+  return reason === "USER_CANCELED" ? { kind: "cancelled" } : undefined;
+};
+
+/** What a run that ended on an error says in place of an answer's first sentence. */
+const errorMessage = (end: StopEnd & { readonly kind: "error" }): string =>
+  firstSentence(
+    end.detail === undefined ? "The run ended on an error." : `The run ended on an error: ${end.detail}`,
+  );
+
 /** What an event changes, or undefined when it changes nothing. */
 export const stateAfter = (event: HookEvent, input: unknown): StateChange | undefined => {
   switch (event) {
     case "SessionStart":
     case "PreInvocation":
       return { status: "working" };
-    case "Stop":
-      return stoppedIdle(input)
-        ? { status: "waiting" }
-        : { status: "working", message: "Waiting for background work to finish." };
+    case "Stop": {
+      if (!stoppedIdle(input))
+        return { status: "working", message: "Waiting for background work to finish." };
+      const end = stopEndOf(input);
+      // A run that failed needs the user (a quota, a model that is gone); one the user cancelled
+      // says nothing about why it waits; any other stop is a finished turn.
+      if (end?.kind === "error") return { status: "waiting", reason: "input", message: errorMessage(end) };
+      return end?.kind === "cancelled" ? { status: "waiting" } : { status: "waiting", reason: "done" };
+    }
   }
 };
 
@@ -114,6 +147,7 @@ export const numbered = (
   return {
     seq: (previous?.seq ?? 0) + 1,
     status: change.status,
+    ...(change.status === "waiting" && change.reason !== undefined ? { reason: change.reason } : {}),
     ...(change.message === undefined ? {} : { message: change.message }),
     ...(sessionName === undefined ? {} : { sessionName }),
   };
@@ -181,13 +215,14 @@ export const sessionTitle = (jsonl: string): string | undefined => {
 
 /** The arguments `corvi status` takes for a state. */
 export const statusArgs = (
-  state: Pick<ReportedState, "status" | "message" | "sessionName">,
+  state: Pick<ReportedState, "status" | "reason" | "message" | "sessionName">,
 ): readonly string[] =>
   state.status === "clear"
     ? ["status", "clear"]
     : [
         "status",
         state.status,
+        ...(state.status === "waiting" && state.reason !== undefined ? ["--reason", state.reason] : []),
         "--name",
         "antigravity",
         ...(state.sessionName === undefined || state.sessionName === ""
@@ -202,13 +237,17 @@ export const statusArgs = (
  * names it: a key two turns could share would drop the second reply, and agy's `executionNum` is no
  * help (it was 0 on every stop, measured with agy 1.5.22). Such a turn is keyed by `nonce`, one the
  * hook makes up for this stop, so its own retries are still recorded once; without one it has no
- * key. agy does not know which message the turn answered; the server, which delivered it, does. */
+ * key. agy does not know which message the turn answered; the server, which delivered it, does.
+ *
+ * A run that did not end by itself (`end`) says so: the orchestrator reads why there is no reply
+ * (a quota that ran out reads as its error, not as silence), or that an answer was cut short. */
 export const turnArgs = (input: {
   readonly subagentId: string;
   readonly conversationId: string;
   readonly stepIndex: number | undefined;
   readonly answer: string;
   readonly nonce?: string;
+  readonly end?: StopEnd;
 }): readonly string[] => {
   const key = turnKey(input);
   return [
@@ -219,8 +258,21 @@ export const turnArgs = (input: {
     ...(key === undefined ? [] : ["--idempotency-key", key]),
     "--json",
     "--",
-    input.answer.trim() === "" ? "(the run ended without a reply)" : input.answer,
+    turnBody(input.answer, input.end),
   ];
+};
+
+/** What a settled turn relays: the answer, and how the run ended when it did not end by itself. */
+const turnBody = (answer: string, end: StopEnd | undefined): string => {
+  const detail = end?.kind === "error" && end.detail !== undefined ? `: ${end.detail}` : "";
+  if (answer.trim() === "") {
+    if (end?.kind === "error") return `(the run ended on an error, without a reply${detail})`;
+    return end?.kind === "cancelled"
+      ? "(the run was cancelled before it replied)"
+      : "(the run ended without a reply)";
+  }
+  if (end?.kind === "error") return `${answer}\n\n(the run then ended on an error${detail})`;
+  return end?.kind === "cancelled" ? `${answer}\n\n(the run was then cancelled)` : answer;
 };
 
 /** The idempotency key `turnArgs` gives a turn, or undefined when nothing names it. */

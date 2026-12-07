@@ -62,10 +62,18 @@ const session = async (
   await mkdir(bin, { recursive: true });
   const published = join(dir, "published.log");
   // While the session's `down` file exists, `subagent` calls are refused as an unreachable server
-  // refuses them (recorded in `refused.log`).
+  // refuses them (recorded in `refused.log`). While `old-cli` exists, a `status` with `--reason`
+  // is refused as a `corvi` older than the plugin refuses it.
   await writeFile(
     join(bin, "corvi"),
     `#!/bin/sh
+if [ "$1" = status ] && [ -e '${dir}/old-cli' ]; then
+  case " $* " in *" --reason "*)
+    printf '%s\\n' "$*" >> '${dir}/refused.log'
+    echo '{"error":"unknown option --reason","exitCode":2}' >&2
+    exit 2
+  ;; esac
+fi
 if [ "$1" = subagent ] && [ -e '${dir}/down' ]; then
   printf '%s\\n' "$*" >> '${dir}/refused.log'
   echo '{"error":"no Corvi server answered","exitCode":3}' >&2
@@ -184,7 +192,7 @@ test("a session's states are published in order, with its answer and title, then
     // title is read at every stop, and kept from then on.
     "status working --name antigravity --session-name Fix the build. --message Waiting for background work to finish.",
     "status working --name antigravity --session-name Fix the build.",
-    "status waiting --name antigravity --session-name Fix the build. --message Fixed it.",
+    "status waiting --reason done --name antigravity --session-name Fix the build. --message Fixed it.",
   ];
   for (const index of [0, 1, 2, 3, 4]) {
     await run.step(index);
@@ -257,6 +265,71 @@ test("a subagent's settled turn is relayed with its whole answer, once agy is fu
   expect((await run.answer(3)).trim()).toBe("{}");
   expect((await lines(run.published)).filter((line) => line.startsWith("subagent"))).toEqual([
     "subagent turn --subagent reviewer-1 --idempotency-key agy-c-2-3 --json -- Reviewed the diff. Two problems, both in the parser.",
+  ]);
+  await run.exit();
+  await waitFor("the reporter's clear", async () => (await lines(run.published)).at(-1) === "status clear");
+});
+
+test("a run that ends on an error relays the error in place of a reply, and waits for the user", async () => {
+  // As agy leaves it when a model call fails at once: the request, and no response after it.
+  const transcript = join(root, "quota.jsonl");
+  await writeFile(
+    transcript,
+    JSON.stringify({
+      step_index: 0,
+      type: "USER_INPUT",
+      content: "<USER_REQUEST>\nReview it.\n</USER_REQUEST>",
+    }),
+  );
+  const error = "transport error (ResourceExhausted, HTTP 429): Individual quota reached. Resets in 1h5m.";
+  const run = await session(
+    "quota",
+    [
+      { hook: "PreInvocation", input: { conversationId: "c-3" } },
+      {
+        hook: "Stop",
+        input: {
+          conversationId: "c-3",
+          fullyIdle: true,
+          terminationReason: "ERROR",
+          error,
+          transcriptPath: transcript,
+        },
+      },
+    ],
+    { CORVI_SUBAGENT_ID: "reviewer-2" },
+  );
+  await run.step(0);
+  await run.step(1);
+  expect((await run.answer(1)).trim()).toBe("{}");
+  await waitFor("the waiting state", async () => (await lines(run.published)).length >= 3);
+  expect((await lines(run.published)).toSorted()).toEqual(
+    [
+      "status working --name antigravity",
+      "status waiting --reason input --name antigravity --session-name Review it. --message The run ended on an error: transport error (ResourceExhausted, HTTP 429): Individual quota reached.",
+      `subagent turn --subagent reviewer-2 --idempotency-key agy-c-3-0 --json -- (the run ended on an error, without a reply: ${error})`,
+    ].toSorted(),
+  );
+  await run.exit();
+  await waitFor("the reporter's clear", async () => (await lines(run.published)).at(-1) === "status clear");
+});
+
+test("a corvi older than the plugin still hears the wait, without why", async () => {
+  const transcript = await transcriptOf("old-cli", "Fixed it. The tests pass.");
+  const run = await session("old-cli", [
+    { hook: "PreInvocation", input: { conversationId: "c-1" } },
+    { hook: "Stop", input: { conversationId: "c-1", fullyIdle: true, transcriptPath: transcript } },
+  ]);
+  await writeFile(join(run.dir, "old-cli"), "");
+  await run.step(0);
+  await recordedAfter(run.published, 1);
+  await run.step(1);
+  expect(await recordedAfter(run.published, 2)).toEqual([
+    "status working --name antigravity",
+    "status waiting --name antigravity --session-name Fix the build. --message Fixed it.",
+  ]);
+  expect(await lines(join(run.dir, "refused.log"))).toEqual([
+    "status waiting --reason done --name antigravity --session-name Fix the build. --message Fixed it.",
   ]);
   await run.exit();
   await waitFor("the reporter's clear", async () => (await lines(run.published)).at(-1) === "status clear");

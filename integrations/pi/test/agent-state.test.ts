@@ -5,19 +5,29 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import reporter, { firstSentence, textOf } from "../src/agent-state.ts";
 
 /** A fake pi whose events this test drives and whose `corvi status` calls it records. */
-const fakePi = (): {
+const fakePi = (
+  options: { readonly oldCli?: boolean } = {},
+): {
   readonly pi: ExtensionAPI;
   readonly emit: (event: string) => Promise<void>;
   readonly statuses: string[];
+  /** Every `corvi` call, whole: what the reporter said, and what an old `corvi` refused. */
+  readonly calls: string[];
 } => {
   const handlers = new Map<string, (() => void | Promise<void>)[]>();
   const statuses: string[] = [];
+  const calls: string[] = [];
   const pi = {
     on: (event: string, handler: () => void | Promise<void>) => {
       handlers.set(event, [...(handlers.get(event) ?? []), handler]);
       return () => undefined;
     },
     exec: async (_command: string, args: readonly string[]) => {
+      calls.push(args.join(" "));
+      // A `corvi` from before `--reason` refuses it as a usage error.
+      if (options.oldCli === true && args.includes("--reason")) {
+        return { code: 2, stdout: "", stderr: "unknown option --reason" };
+      }
       statuses.push(args[0] === "status" ? (args[1] ?? "") : args.join(" "));
       return { code: 0, stdout: "", stderr: "" };
     },
@@ -26,6 +36,7 @@ const fakePi = (): {
   return {
     pi,
     statuses,
+    calls,
     emit: async (event) => {
       for (const handler of handlers.get(event) ?? []) await handler();
     },
@@ -62,6 +73,37 @@ test("a working reporter re-publishes on the heartbeat and stops when it settles
     expect(statuses.length).toBe(after); // the heartbeat stopped
   });
 }, 10_000);
+
+test("a settled run waits because it is done; a session that just started does not say why", async () => {
+  await withStatusEnv("0", async () => {
+    const { pi, emit, calls } = fakePi();
+    reporter(pi);
+    await emit("session_start");
+    await emit("agent_start");
+    await emit("agent_settled");
+    expect(calls).toEqual([
+      "status waiting --name pi",
+      "status working --name pi",
+      "status waiting --reason done --name pi",
+    ]);
+  });
+});
+
+test("a corvi older than the extension still hears the wait, without why", async () => {
+  await withStatusEnv("0", async () => {
+    const { pi, emit, calls, statuses } = fakePi({ oldCli: true });
+    reporter(pi);
+    await emit("agent_start");
+    await emit("agent_settled");
+    await Bun.sleep(20); // the refusal, then the plain wait
+    expect(calls).toEqual([
+      "status working --name pi",
+      "status waiting --reason done --name pi",
+      "status waiting --name pi",
+    ]);
+    expect(statuses).toEqual(["working", "waiting"]);
+  });
+});
 
 test("session shutdown stops the heartbeat", async () => {
   await withStatusEnv("30", async () => {

@@ -4,8 +4,9 @@
 
 Pi's agent-state reporter: `src/agent-state.ts`, the pi extension that publishes Corvi's agent
 protocol (the status facts of docs/manual/terminals.md, via `corvi status`) from pi's own events —
-working/waiting, the agent's name, the session's name, and the first sentence of the last answer.
-It runs inside pi, not inside Corvi: `bun run extension:install:pi` symlinks the entry file into
+working/waiting (a settled run waits with `--reason done`, sent again without it when an older
+`corvi` refuses the option), the agent's name, the session's name, and the first sentence of the
+last answer. It runs inside pi, not inside Corvi: `bun run extension:install:pi` symlinks the entry file into
 pi's extensions directory (`scripts/extension.ts` owns the mechanics).
 
 - `src/mcp.ts`: Corvi's tools — registers the `corvi mcp` server with `registerMcpServer` behind
