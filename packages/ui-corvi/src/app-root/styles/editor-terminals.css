@@ -250,12 +250,9 @@
   container: change-panel / inline-size;
 }
 
-/* Views that size themselves against the window — the review's two panes, a finished change's
-   transcripts — fill the panel instead, inset like the terminal beside them. */
+/* The two-pane views — the review, a finished change's transcripts — are inset like the terminal
+   beside them. */
 .change-panel :is(.local, .transcripts) {
-  flex: 1;
-  min-height: 0;
-  height: auto;
   margin: 14px;
 }
 
