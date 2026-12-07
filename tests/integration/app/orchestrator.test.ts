@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { FeedbackEntryDto } from "@corvi/contracts/feedback";
@@ -28,7 +28,12 @@ import { copyBuiltins } from "../../../apps/server/src/settings/server/builtinCo
 import { problems } from "../../../apps/server/src/settings/server/settings.ts";
 import { submitOrchestratorPrompt } from "../../../apps/server/src/orchestrator/server/pane.ts";
 import { startEntry } from "../../../apps/server/src/orchestrator/server/start.ts";
-import { forgetChange, noteWorking } from "../../../apps/server/src/orchestrator/server/started.ts";
+import {
+  forgetChange,
+  noteWorking,
+  rememberStart,
+  wasSeenWorking,
+} from "../../../apps/server/src/orchestrator/server/started.ts";
 import { orchestratorStatus } from "../../../apps/server/src/orchestrator/server/status.ts";
 import {
   changeOwner,
@@ -43,7 +48,15 @@ import {
 } from "../../../apps/server/src/terminals/server/registry.ts";
 import { allWindowsAsync } from "../../../apps/server/src/terminals/server/window-reads.ts";
 import { workspaceById } from "../../../apps/server/src/workspace/server/index.ts";
-import { runEffect, runSh, useOwnChangeRoot, withRuntimeConfig } from "../helpers.ts";
+import {
+  runEffect,
+  runSh,
+  testTempDir,
+  useOwnChangeRoot,
+  withRuntime,
+  withRuntimeConfig,
+} from "../helpers.ts";
+import { runtimeConfig } from "../../../apps/server/src/capabilities/runtime.ts";
 
 /**
  * The feedback orchestrator: which entries wait, which changes it started and what state they are
@@ -106,21 +119,22 @@ test("the queue is the marked entries that are still open and not yet a change, 
 test("a started change is working while an agent says so or it was just started, else waiting, and done when closed", () => {
   const now = 5_000_000;
   const open = { changeId: "c", open: true, title: "C" };
-  expect(stateOf({ ...open, agentWorking: true, agentReported: true }, now)).toBe("working");
-  expect(stateOf({ ...open, agentWorking: false, agentReported: false }, now)).toBe("waiting");
-  // The grace: no reporter has spoken yet, but the start is recent.
-  expect(stateOf({ ...open, agentWorking: false, agentReported: false, startedAt: now - 1_000 }, now)).toBe(
-    "working",
-  );
+  expect(stateOf({ ...open, agentWorking: true, agentSeenWorking: true }, now)).toBe("working");
+  expect(stateOf({ ...open, agentWorking: false, agentSeenWorking: false }, now)).toBe("waiting");
+  // The grace: no agent was seen working yet, but the start is recent. A report of waiting does
+  // not end it: claude and pi say so as their session starts, before their first turn.
   expect(
-    stateOf({ ...open, agentWorking: false, agentReported: false, startedAt: now - START_GRACE_MS }, now),
+    stateOf({ ...open, agentWorking: false, agentSeenWorking: false, startedAt: now - 1_000 }, now),
+  ).toBe("working");
+  expect(
+    stateOf({ ...open, agentWorking: false, agentSeenWorking: false, startedAt: now - START_GRACE_MS }, now),
   ).toBe("waiting");
-  // The grace ends with the first report: an agent that asked a question is waiting already.
-  expect(stateOf({ ...open, agentWorking: false, agentReported: true, startedAt: now - 1_000 }, now)).toBe(
+  // The grace ends once an agent was seen working: one that worked and stopped is waiting.
+  expect(stateOf({ ...open, agentWorking: false, agentSeenWorking: true, startedAt: now - 1_000 }, now)).toBe(
     "waiting",
   );
   expect(
-    stateOf({ changeId: "c", open: false, title: "C", agentWorking: true, agentReported: true }, now),
+    stateOf({ changeId: "c", open: false, title: "C", agentWorking: true, agentSeenWorking: true }, now),
   ).toBe("done");
 });
 
@@ -137,10 +151,10 @@ test("only working changes hold a slot: waiting ones free it, done and missing o
   const status = statusOf(
     entries,
     [
-      { changeId: "c-a", open: true, title: "A", agentWorking: true, agentReported: true },
-      { changeId: "c-b", open: true, title: "B", agentWorking: false, agentReported: false },
-      { changeId: "c-c", open: false, title: "C", agentWorking: false, agentReported: false },
-      { changeId: "c-hand", open: true, title: "Hand", agentWorking: true, agentReported: true },
+      { changeId: "c-a", open: true, title: "A", agentWorking: true, agentSeenWorking: true },
+      { changeId: "c-b", open: true, title: "B", agentWorking: false, agentSeenWorking: false },
+      { changeId: "c-c", open: false, title: "C", agentWorking: false, agentSeenWorking: false },
+      { changeId: "c-hand", open: true, title: "Hand", agentWorking: true, agentSeenWorking: true },
     ],
     2,
   );
@@ -156,8 +170,8 @@ test("only working changes hold a slot: waiting ones free it, done and missing o
   const over = statusOf(
     entries,
     [
-      { changeId: "c-a", open: true, title: "A", agentWorking: true, agentReported: true },
-      { changeId: "c-b", open: true, title: "B", agentWorking: true, agentReported: true },
+      { changeId: "c-a", open: true, title: "A", agentWorking: true, agentSeenWorking: true },
+      { changeId: "c-b", open: true, title: "B", agentWorking: true, agentSeenWorking: true },
     ],
     1,
   );
@@ -167,7 +181,7 @@ test("only working changes hold a slot: waiting ones free it, done and missing o
 
 test("a change whose agents stopped keeps its slot through the cooldown, then waits", () => {
   const now = 5_000_000;
-  const stopped = { changeId: "c", open: true, title: "C", agentWorking: false, agentReported: true };
+  const stopped = { changeId: "c", open: true, title: "C", agentWorking: false, agentSeenWorking: true };
   // Seen working 10 s ago, a 60 s cooldown: still holding the slot, and saying until when.
   expect(standingOf({ ...stopped, lastWorkingAt: now - 10_000 }, now, 60_000)).toEqual({
     state: "working",
@@ -211,6 +225,21 @@ test("a change seen working is remembered through its cooldown, then forgotten; 
   noteWorking("cool-b", true, 60_000, now);
   forgetChange("cool-b");
   expect(noteWorking("cool-b", false, 60_000, now + 1)).toBeUndefined();
+  expect(wasSeenWorking("cool-b")).toBe(false);
+});
+
+test("a change is seen working from its first working read until it is forgotten", () => {
+  const now = 8_000_000;
+  rememberStart("seen-a", now);
+  expect(wasSeenWorking("seen-a")).toBe(false);
+  noteWorking("seen-a", false, 60_000, now + 1_000);
+  expect(wasSeenWorking("seen-a")).toBe(false);
+  noteWorking("seen-a", true, 60_000, now + 2_000);
+  // Still seen after the cooldown forgot when: the grace is over for good.
+  noteWorking("seen-a", false, 60_000, now + 120_000);
+  expect(wasSeenWorking("seen-a")).toBe(true);
+  forgetChange("seen-a");
+  expect(wasSeenWorking("seen-a")).toBe(false);
 });
 
 test("the open cap counts waiting changes too: a start needs room under both caps", () => {
@@ -220,8 +249,8 @@ test("the open cap counts waiting changes too: a start needs room under both cap
     entryOf({ id: "q", pickup }),
   ];
   const waiting = [
-    { changeId: "c-a", open: true, title: "A", agentWorking: false, agentReported: true },
-    { changeId: "c-b", open: true, title: "B", agentWorking: false, agentReported: true },
+    { changeId: "c-a", open: true, title: "A", agentWorking: false, agentSeenWorking: true },
+    { changeId: "c-b", open: true, title: "B", agentWorking: false, agentSeenWorking: true },
   ];
   const unbounded = statusOf(entries, waiting, 3);
   expect(unbounded.maxOpen).toBeUndefined();
@@ -241,12 +270,12 @@ test("the open cap counts waiting changes too: a start needs room under both cap
 
 test("the revision names one status: it moves with a change's state, the queue and the cap, and with nothing else", () => {
   const entries = [entryOf({ id: "a", pickup, convertedTo: "c-a" }), entryOf({ id: "q", pickup })];
-  const working = [{ changeId: "c-a", open: true, title: "A", agentWorking: true, agentReported: true }];
+  const working = [{ changeId: "c-a", open: true, title: "A", agentWorking: true, agentSeenWorking: true }];
   const base = statusOf(entries, working);
   expect(statusOf(entries, working, 3, 2_000_000).revision).toBe(base.revision);
   expect(
     statusOf(entries, [
-      { changeId: "c-a", open: true, title: "A", agentWorking: false, agentReported: false },
+      { changeId: "c-a", open: true, title: "A", agentWorking: false, agentSeenWorking: false },
     ]).revision,
   ).not.toBe(base.revision);
   expect(statusOf(entries, working, 4).revision).not.toBe(base.revision);
@@ -258,7 +287,7 @@ test("the revision names one status: it moves with a change's state, the queue a
 test("the cooldown does not move the revision: entering it or sitting in it wakes no wait, ending it does", () => {
   const now = 9_000_000;
   const entries = [entryOf({ id: "a", pickup, convertedTo: "c-a" })];
-  const change = { changeId: "c-a", open: true, title: "A", agentReported: true };
+  const change = { changeId: "c-a", open: true, title: "A", agentSeenWorking: true };
   const at = (observation: ChangeObservation, cooldownSeconds = 60): string =>
     statusOf(entries, [observation], 3, now, { cooldownSeconds }).revision;
   const working = at({ ...change, agentWorking: true, lastWorkingAt: now });
@@ -275,7 +304,7 @@ test("a start is refused for an entry that cannot be started, and when no slot i
   const free = statusOf([], []);
   const full = statusOf(
     [entryOf({ id: "a", pickup, convertedTo: "c-a" })],
-    [{ changeId: "c-a", open: true, title: "A", agentWorking: true, agentReported: true }],
+    [{ changeId: "c-a", open: true, title: "A", agentWorking: true, agentSeenWorking: true }],
     1,
   );
   const queued = entryOf({ id: "q", pickup });
@@ -595,6 +624,36 @@ test("a start that fails after the change was made says so, keeps the change, an
     expect(status.active).toBe(0);
     expect(status.queue).toEqual([]);
   });
+});
+
+test("a start on agy without Corvi's plugin opens no window: started false, with the fix, and no slot", async () => {
+  const root = await testTempDir("orchestrator-reporter");
+  const dirs = { opencode: join(root, "opencode"), antigravity: join(root, "agy") };
+  await mkdir(dirs.opencode, { recursive: true });
+  await mkdir(dirs.antigravity, { recursive: true });
+  const config = {
+    ...runtimeConfig(),
+    workspaces: [{ id: "unreported", name: "Unreported" }],
+    harnessProfileDefaults: { user: "builtin:antigravity" },
+  };
+  try {
+    await withRuntime({ config, agentExtensions: { dirs, appRoot: root, repoint: false } }, async () => {
+      const workspace = workspaceById("unreported");
+      const entry = await newEntry("unreported", "Would never report").then((made) =>
+        runEffect(updateFeedback("unreported", made.id, { pickup: { workflow: "feature" } })),
+      );
+      const opener = recordingOpener();
+      const result = await runEffect(startEntry(workspace, entry.id, opener.open));
+      expect(result.started).toBe(false);
+      expect(result.problem).toContain("opening the agent's window: ");
+      expect(result.problem).toContain("bun run extension:install:antigravity");
+      expect(opener.commands).toEqual([]);
+      const status = await runEffect(orchestratorStatus(workspace));
+      expect(status.active).toBe(0);
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("await answers at once for a stale revision, when the status changes, and timeout at the horizon", async () => {

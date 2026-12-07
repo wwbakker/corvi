@@ -726,6 +726,42 @@ test("the harness window route translates sentinels and runs the harness's own a
   });
 });
 
+test("a window that must report is refused on agy or opencode without its plugin; pi needs none", async () => {
+  reloadConfigSync();
+  const dirs = { opencode: join(own, "reporter-opencode"), antigravity: join(own, "reporter-agy") };
+  await mkdir(dirs.opencode, { recursive: true });
+  await mkdir(dirs.antigravity, { recursive: true });
+  const opened: string[] = [];
+  const fake = async (_owner: unknown, _directory: string, command: string): Promise<string> => {
+    opened.push(command);
+    return "w-test";
+  };
+  const start = { intent: "background", prompt: "Follow the workflow.", reporterDirs: dirs } as const;
+  for (const [profile, fix] of [
+    ["builtin:antigravity", "extension:install:antigravity"],
+    ["builtin:opencode", "extension:install:opencode"],
+  ] as const) {
+    const refused = runEffect(
+      openHarnessWindow(change, { harnessProfile: profile, directory: "change" }, fake as never, start),
+    );
+    await expect(refused).rejects.toThrow(/never tell Corvi whether it is working/);
+    await expect(refused).rejects.toThrow(new RegExp(fix));
+  }
+  expect(opened).toEqual([]);
+
+  await runEffect(
+    openHarnessWindow(change, { harnessProfile: "builtin:pi", directory: "change" }, fake as never, start),
+  );
+  expect(opened).toEqual(["exec pi -- 'Follow the workflow.'"]);
+
+  // A window the user opens checks nothing: it is theirs to watch.
+  opened.length = 0;
+  await runEffect(
+    openHarnessWindow(change, { harnessProfile: "builtin:antigravity", directory: "change" }, fake as never),
+  );
+  expect(opened).toHaveLength(1);
+});
+
 test("a harness window runs its agent, with opencode's model and claude's model and effort", () => {
   const dir = "/work/change";
   expect(harnessWindowCommand({ harness: "pi", fields: {} as never }, undefined, dir)).toBe("exec pi");
