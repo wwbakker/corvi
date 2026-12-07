@@ -248,6 +248,9 @@ test("a subagent's settled turn is relayed with its whole answer, once agy is fu
     { CORVI_SUBAGENT_ID: "reviewer-1" },
   );
   await run.step(0);
+  // The reporter publishes the newest state it finds: one that starts only after the next hook has
+  // written (a loaded machine) would publish that state alone, and the first would never arrive.
+  await recordedAfter(run.published, 1);
   await run.step(1);
   await recordedAfter(run.published, 2);
   // Not idle yet: no turn is relayed.
@@ -300,6 +303,7 @@ test("a run that ends on an error relays the error in place of a reply, and wait
     { CORVI_SUBAGENT_ID: "reviewer-2" },
   );
   await run.step(0);
+  await recordedAfter(run.published, 1);
   await run.step(1);
   expect((await run.answer(1)).trim()).toBe("{}");
   await waitFor("the waiting state", async () => (await lines(run.published)).length >= 3);
