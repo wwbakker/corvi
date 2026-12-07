@@ -189,6 +189,16 @@ test("an untouched copy of the old review instructions is updated; an edited one
   await writeFile(join(templatesDir, "feature.yaml"), oldTemplate);
   await runEffect(copyBuiltins);
   expect(await readFile(join(templatesDir, "feature.yaml"), "utf8")).toBe(shippedTemplate);
+
+  // The step as it shipped next, before it said where a long await belongs: updated as well.
+  const foregroundAwait = await readFile(join(before, "agent-review-foreground-await.md"), "utf8");
+  expect(foregroundAwait).not.toContain("background shell");
+  expect(shippedStep).toContain("background shell");
+  await writeFile(join(stepsDir, "agent-review.md"), foregroundAwait);
+  await writeFile(join(workspaceSteps, "agent-review.md"), `${foregroundAwait}\nMine.\n`);
+  await runEffect(copyBuiltins);
+  expect(await readFile(join(stepsDir, "agent-review.md"), "utf8")).toBe(shippedStep);
+  expect(await readFile(join(workspaceSteps, "agent-review.md"), "utf8")).toBe(`${foregroundAwait}\nMine.\n`);
   await rm(join(own, "workspaces"), { recursive: true, force: true });
 });
 

@@ -61,10 +61,14 @@ import { commandAvailable } from "./capabilities/os.ts";
 import { ID, env } from "@corvi/configuration/node";
 import { copyBuiltins } from "./settings/server/builtinCopies.ts";
 import { watchConfigFile } from "./settings/server/configWatch.ts";
-import { reloadConfig } from "./workspace/server/index.ts";
+import { configFileSignature, reloadConfig } from "./workspace/server/index.ts";
 
 // A time on every line this process writes, before the first one: its output is the app's log.
 installLogStamps();
+
+// The config file's version before anything below reads it: what its watcher starts from, so an
+// edit made while the server starts is still applied.
+const configLoadedFrom = configFileSignature();
 
 // The CLI on PATH for every session this server starts (see the function's own comment). The checkout is
 // where this server's own code lives — derived from this file, not the cwd: every documented
@@ -285,7 +289,7 @@ await inAppScope(
     // An agent told of an answer while it worked hears of it when it says it waits.
     yield* watchWaitingAskers;
     // A hand edit of the config file is applied like a save from the settings page.
-    yield* watchConfigFile();
+    yield* watchConfigFile({ loaded: configLoadedFrom });
   }),
 );
 const remoteStatus = runtimeRemoteAccessStatus();

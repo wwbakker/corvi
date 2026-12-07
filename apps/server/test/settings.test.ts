@@ -16,7 +16,7 @@ import {
 } from "@corvi/contracts/config";
 import { Effect } from "effect";
 import { watchConfigFile } from "../src/settings/server/configWatch.ts";
-import { updateConfigFile } from "../src/workspace/server/index.ts";
+import { configFileSignature, updateConfigFile } from "../src/workspace/server/index.ts";
 import { runEffect, testTempDir, waitFor } from "./helpers.ts";
 /**
  * The settings page writes the file the whole program reads, so the two things worth testing are
@@ -438,7 +438,18 @@ test("a hand edit of the file is applied without a restart, and a broken one is 
     await runEffect(
       Effect.scoped(
         Effect.gen(function* () {
-          yield* watchConfigFile(20);
+          // An edit made after the config was loaded and before the watch started is applied too.
+          const loaded = configFileSignature();
+          yield* Effect.promise(() =>
+            writeFile(file, JSON.stringify({ changesRoot: join(tmp, "while-starting") })),
+          );
+          yield* watchConfigFile({ loaded, intervalMs: 20 });
+          yield* Effect.promise(() =>
+            waitFor(
+              "the edit made while starting to be applied",
+              async () => runtimeConfig().changesRoot === join(tmp, "while-starting"),
+            ),
+          );
           const edit = (text: string): Effect.Effect<void> => Effect.promise(() => writeFile(file, text));
           const settled = (what: string, check: () => boolean): Effect.Effect<void> =>
             Effect.promise(() => waitFor(what, async () => check()));

@@ -41,13 +41,16 @@ const look = (seen: string): Effect.Effect<string> =>
     return now;
   });
 
-/** Follow the config file for as long as the scope lives. The version there at the start is the
- * one the server just loaded. */
+/** Follow the config file for as long as the scope lives. `loaded` is the version the server
+ * read its configuration from (`configFileSignature()`, taken before that read): the watch starts
+ * some time after it, and an edit made in between is still a version nobody applied. Without it
+ * the version there when the watch starts counts as the one loaded. */
 export const watchConfigFile = (
-  intervalMs: number = DEFAULT_INTERVAL_MS,
+  options: { readonly loaded?: string; readonly intervalMs?: number } = {},
 ): Effect.Effect<void, never, Scope.Scope> =>
   Effect.gen(function* () {
-    let seen = configFileSignature();
+    const intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
+    let seen = options.loaded ?? configFileSignature();
     yield* Effect.suspend(() => look(seen)).pipe(
       Effect.tap((now) =>
         Effect.sync(() => {
