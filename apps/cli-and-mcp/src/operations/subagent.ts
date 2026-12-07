@@ -12,6 +12,7 @@ import {
   type SubagentInstanceDto,
   type SubagentPaneStatusDto,
   type SubagentReplyOverdueDto,
+  type SubagentWindowEndedDto,
 } from "@corvi/contracts/subagents";
 
 import { EXIT } from "../errors.ts";
@@ -49,14 +50,30 @@ const unpinnedHarnessProfileLine = (
   return `harness profile: ${value.currentHarnessProfileKey} (not pinned: ${from} decides at each start)`;
 };
 
+/** How an interrupted subagent's window ended: `its window ended at 2026-12-06T16:23:05Z (exit
+ * code 1)`. The time and the cause are each left out when the host did not keep them. */
+const windowEndedText = (ended: SubagentWindowEndedDto): string => {
+  const cause =
+    ended.signal !== undefined
+      ? ` (signal ${ended.signal})`
+      : ended.exitCode !== undefined
+        ? ` (exit code ${ended.exitCode})`
+        : "";
+  return `its window ended${ended.at === undefined ? "" : ` at ${ended.at}`}${cause}`;
+};
+
 const awaitOutcomeLine =
-  (surface: Surface) =>
+  (surface: Surface, statuses: readonly SubagentAwaitStatusDto[]) =>
   (outcome: SubagentAwaitOutcomeDto): string => {
     if (outcome.status !== "ready") {
       const line = `${outcome.status} ${outcome.id}${outcome.turn === undefined ? "" : ` (turn ${outcome.turn})`}`;
       // Lost with a turn is a message no window will deliver: `open` starts the subagent on it.
-      return outcome.status === "lost" && outcome.turn !== undefined
-        ? `${line}: its window is gone; ${surface.invocation(subagentOpen, { id: outcome.id })} delivers what is pending`
+      if (outcome.status === "lost" && outcome.turn !== undefined) {
+        return `${line}: its window is gone; ${surface.invocation(subagentOpen, { id: outcome.id })} delivers what is pending`;
+      }
+      const ended = statuses.find((status) => status.id === outcome.id)?.windowEnded;
+      return outcome.status === "interrupted" && ended !== undefined
+        ? `${line}: ${windowEndedText(ended)}`
         : line;
     }
     if (outcome.reason !== "replied") return `ready ${outcome.id} (idle)`;
@@ -87,7 +104,9 @@ const paneLine = (pane: SubagentPaneStatusDto): string => {
 const statusLine = (status: SubagentAwaitStatusDto): string => {
   const turn = status.turn === undefined ? "" : ` on turn ${status.turn}${sentAt(status.turnAt)}`;
   const state = status.interrupted
-    ? `interrupted${turn}: its window is gone; send to continue`
+    ? `interrupted${turn}: ${
+        status.windowEnded === undefined ? "its window is gone" : windowEndedText(status.windowEnded)
+      }; send to continue`
     : status.activity === "working"
       ? `working${turn}`
       : status.awaitingReply
@@ -212,6 +231,7 @@ export const subagentShow = operation({
               value.harnessProfileFrom === undefined ? "" : ` (${value.harnessProfileFrom})`
             }`,
         ...(value.pane === undefined ? [] : [paneLine(value.pane)]),
+        ...(value.windowEnded === undefined ? [] : [windowEndedText(value.windowEnded)]),
         ...(value.replyOverdue === undefined ? [] : [overdueLine(value.id, value.replyOverdue)]),
       ].join("\n"),
     );
@@ -384,7 +404,7 @@ export const subagentAwait = operation({
             ...(result.subagents ?? []).map(statusLine),
             ...(result.overdue ?? []).map((late) => overdueLine(late.id, late)),
           ].join("\n")
-        : result.outcomes.map(awaitOutcomeLine(context.surface)).join("\n"),
+        : result.outcomes.map(awaitOutcomeLine(context.surface, result.subagents ?? [])).join("\n"),
       result.status === "lost" || result.status === "interrupted"
         ? EXIT.lost
         : result.status === "timeout"

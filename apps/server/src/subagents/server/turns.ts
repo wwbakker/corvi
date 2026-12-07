@@ -32,11 +32,13 @@ import {
   now,
   viewInputOf,
   paneStatusOf,
+  endedBySubagent,
   notFound,
   replyOverdueFor,
   currentExtensionProblems,
   reopenDetached,
   requireInstance,
+  type Ended,
   type Live,
   type SubagentLauncher,
 } from "./instances.ts";
@@ -278,7 +280,11 @@ export type AwaitInput = {
 };
 
 /** One target as it stands, for every await's answer: what the orchestrator checks in on. */
-const statusOf = (record: SubagentWithMessages, live: Live | undefined): SubagentAwaitStatusDto => {
+const statusOf = (
+  record: SubagentWithMessages,
+  live: Live | undefined,
+  ended: Ended | undefined,
+): SubagentAwaitStatusDto => {
   const view = viewOf(record, viewInputOf(live), record.messages);
   const turn = latestInboundNumber(record.messages);
   const turnAt = record.messages.find((message) => message.number === turn)?.at;
@@ -292,6 +298,7 @@ const statusOf = (record: SubagentWithMessages, live: Live | undefined): Subagen
     ...(turn > 0 ? { turn } : {}),
     ...(turnAt === undefined ? {} : { turnAt }),
     ...(pane === undefined ? {} : { pane }),
+    ...(view.interrupted && ended !== undefined ? { windowEnded: ended } : {}),
   };
 };
 
@@ -355,20 +362,23 @@ export const awaitReady = (
       readonly live: Map<string, Live>;
       /** Whether the host answered: when it did not, `live` is empty without saying anything. */
       readonly hostRead: boolean;
+      /** How each subagent's last window ended, as the host still knows it. */
+      readonly ended: Map<string, Ended>;
       readonly latest: readonly SubagentWithMessages[];
       readonly problems: ReadonlyMap<GlobalExtensionName, string>;
     };
     const snapshot: Effect.Effect<Snapshot> = Effect.gen(function* () {
       const { live, hostRead } = yield* livePresence;
+      const ended = yield* endedBySubagent(change.id);
       const latest = yield* listInstances(changeDir(change));
       const problems = yield* currentExtensionProblems();
-      return { live, hostRead, latest, problems };
+      return { live, hostRead, ended, latest, problems };
     });
     /** Every target as it stands in the snapshot, in the order awaited: part of every answer. */
     const statusesIn = (snap: Snapshot): SubagentAwaitStatusDto[] =>
       targets.flatMap((id) => {
         const record = snap.latest.find((one) => one.id === id);
-        return record === undefined ? [] : [statusOf(record, snap.live.get(id))];
+        return record === undefined ? [] : [statusOf(record, snap.live.get(id), snap.ended.get(id))];
       });
 
     if (targets.length === 0) return { status: "timeout", outcomes: [], subagents: [] };

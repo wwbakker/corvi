@@ -155,6 +155,11 @@ A turn whose pane says it waits on a prompt of its own (Claude Code's permission
 at once, and as what it is: `<id>: turn <n> is blocked on a prompt in its pane since <time>`.
 Nothing is lost; the turn goes on once the prompt is answered in the pane.
 
+An `interrupted` subagent says how its window ended while the terminal host still knows:
+`interrupted <id> (turn <n>): its window ended at <time> (exit code 1)`, also in `show`. The host
+keeps the last ended sessions, and none across its own restart, so after a reboot the line is the
+bare `interrupted <id> (turn <n>)`.
+
 `show` and the per-subagent lines of a `timeout` also say what the subagent's pane last reported
 about itself, when it has reported anything: `its pane reported working 3m ago: <its message>`. A
 working agent reports every few seconds, so a recent report means it is alive and busy; a

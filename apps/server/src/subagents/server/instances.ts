@@ -58,11 +58,13 @@ import { announce } from "../../capabilities/bus.ts";
 import { envNumber } from "../../capabilities/effect/support.ts";
 import { changeDir, factsFor } from "../../change/server/index.ts";
 import {
+  endedSubagents,
   killHostWindow,
   liveSubagents,
   newSubagentWindow,
   subagentWindowEnv,
   selectWindowById,
+  type EndedSubagent,
   type LiveSubagent,
 } from "../../terminals/server/index.ts";
 import type { Change } from "@corvi/changes/record";
@@ -99,6 +101,12 @@ const openLock = (key: string): Semaphore.Semaphore => {
 };
 
 export type Live = LiveSubagent;
+export type Ended = EndedSubagent;
+
+/** How each subagent's last window ended, as the host still knows it. Best-effort, like presence:
+ * a host that cannot be read knows none. */
+export const endedBySubagent = (changeId: string): Effect.Effect<Map<string, Ended>> =>
+  endedSubagents(changeOwner(changeId)).pipe(Effect.catch(() => Effect.succeed(new Map<string, Ended>())));
 
 /** The live subagent host sessions of a change, keyed by subagent id. A host that is not running
  * is an empty map: presence is best-effort, never a request failure. */
@@ -164,13 +172,19 @@ export type CurrentHarnessProfile =
     }
   | { readonly problem: string };
 
-/** `current` is what an unpinned record's next start runs in; a read that does not show it (the
- * power monitor's) leaves it out. */
+/** What a view shows beyond the record and its live window. `current` is what an unpinned
+ * record's next start runs in; a read that does not show it (the power monitor's) leaves it out.
+ * `ended` is how the subagent's last window ended, shown only while it is interrupted. */
+export type ViewExtras = {
+  readonly current?: CurrentHarnessProfile;
+  readonly problems?: ReadonlyMap<GlobalExtensionName, string>;
+  readonly ended?: Ended;
+};
+
 export const toDto = (
   record: SubagentWithMessages,
   live: Live | undefined,
-  current?: CurrentHarnessProfile,
-  problems?: ReadonlyMap<GlobalExtensionName, string>,
+  { current, problems, ended }: ViewExtras = {},
 ): SubagentInstanceDto => {
   const view = viewOf(record, viewInputOf(live), record.messages);
   const replyOverdue = replyOverdueFor(record, live, problems);
@@ -195,6 +209,7 @@ export const toDto = (
     ...view,
     ...(replyOverdue === undefined ? {} : { replyOverdue }),
     ...(pane === undefined ? {} : { pane }),
+    ...(view.interrupted && ended !== undefined ? { windowEnded: ended } : {}),
     // Stable identities for the pane to render and the window to focus; `windowIndex` is a
     // positional fallback only, and is omitted when the rebuild did not contain the window.
     ...(live === undefined
@@ -250,7 +265,9 @@ const viewDto = (
   Effect.gen(function* () {
     const current = yield* currentHarnessProfiles(change, [record]);
     const problems = yield* currentExtensionProblems();
-    return toDto(record, live, current.get(record.id), problems);
+    // Read only for a record with no live window: nothing else shows how a window ended.
+    const ended = live === undefined ? (yield* endedBySubagent(change.id)).get(record.id) : undefined;
+    return toDto(record, live, { current: current.get(record.id), problems, ended });
   });
 
 /** The DTO for one instance, freshly read with its live window. */
@@ -267,7 +284,14 @@ export const listSubagents = (change: Change): Effect.Effect<readonly SubagentIn
     const live = yield* liveBySubagent(change.id);
     const current = yield* currentHarnessProfiles(change, records);
     const problems = yield* currentExtensionProblems();
-    return records.map((record) => toDto(record, live.get(record.id), current.get(record.id), problems));
+    const ended = yield* endedBySubagent(change.id);
+    return records.map((record) =>
+      toDto(record, live.get(record.id), {
+        current: current.get(record.id),
+        problems,
+        ended: ended.get(record.id),
+      }),
+    );
   });
 
 /** The subagent views, read strictly for the power monitor: an unreadable store or host is a

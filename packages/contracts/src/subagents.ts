@@ -215,6 +215,15 @@ export const SubagentPaneStatusSchema = Schema.Struct({
 });
 export type SubagentPaneStatusDto = typeof SubagentPaneStatusSchema.Type;
 
+/** How the window of an interrupted subagent ended, as the terminal host still knows it: when,
+ * and with which exit code or signal. */
+export const SubagentWindowEndedSchema = Schema.Struct({
+  at: Schema.optional(Schema.String),
+  exitCode: Schema.optional(Schema.Number),
+  signal: Schema.optional(Schema.Number),
+});
+export type SubagentWindowEndedDto = typeof SubagentWindowEndedSchema.Type;
+
 /** A turn whose pane has been waiting with the turn still in flight. `blocked` says the pane
  * waits on a prompt of its own (a permission prompt), so the turn goes on once that is answered. */
 const WaitingOverdue = {
@@ -275,6 +284,8 @@ export const SubagentInstanceSchema = Schema.Struct({
   replyOverdue: Schema.optional(SubagentReplyOverdueSchema),
   /** What the live pane last reported about itself. */
   pane: Schema.optional(SubagentPaneStatusSchema),
+  /** For an interrupted subagent: how its window ended, when the terminal host still knows. */
+  windowEnded: Schema.optional(SubagentWindowEndedSchema),
   /** The window index of the live window, for the page to focus it. Positional and only a
    * fallback: prefer `windowId`/`paneId`, which survive a reorder. */
   windowIndex: Schema.optional(Schema.Number),
@@ -361,6 +372,8 @@ export const SubagentAwaitStatusSchema = Schema.Struct({
   turnAt: Schema.optional(Schema.String),
   /** What its live pane last reported about itself. */
   pane: Schema.optional(SubagentPaneStatusSchema),
+  /** When it is interrupted: how its window ended, when the terminal host still knows. */
+  windowEnded: Schema.optional(SubagentWindowEndedSchema),
 });
 export type SubagentAwaitStatusDto = typeof SubagentAwaitStatusSchema.Type;
 

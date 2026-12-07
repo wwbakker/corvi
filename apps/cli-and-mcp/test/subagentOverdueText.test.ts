@@ -193,3 +193,62 @@ test("show and a timed-out await say what a subagent's pane last reported", asyn
     "rev-1: working on turn 2; its pane reported waiting on a prompt of its own 3m ago",
   );
 });
+
+test("an interrupted subagent says how its window ended", async () => {
+  const windowEnded = { at: "2026-12-06T16:23:05.000Z", exitCode: 1 };
+  const status = {
+    id: "rev-1",
+    presence: "detached",
+    activity: "idle",
+    interrupted: true,
+    awaitingReply: false,
+    turn: 2,
+    windowEnded,
+  };
+  const settled = await subagentAwait.run(
+    contextAnswering({
+      await: {
+        status: "interrupted",
+        outcomes: [{ id: "rev-1", status: "interrupted", turn: 2 }],
+        subagents: [status],
+      },
+    }),
+    { ids: ["rev-1"] },
+  );
+  expect(settled.human).toBe(
+    "interrupted rev-1 (turn 2): its window ended at 2026-12-06T16:23:05.000Z (exit code 1)",
+  );
+  // A check-in on several: the status line says it, and a signal reads as one.
+  const checked = await subagentAwait.run(
+    contextAnswering({
+      await: {
+        status: "timeout",
+        outcomes: [],
+        subagents: [{ ...status, windowEnded: { signal: 9 } }],
+      },
+    }),
+    { ids: ["rev-1"], waitSeconds: 0 },
+  );
+  expect(checked.human.split("\n")[1]).toBe(
+    "rev-1: interrupted on turn 2: its window ended (signal 9); send to continue",
+  );
+  // An end the host no longer knows reads as before.
+  const unknown = await subagentAwait.run(
+    contextAnswering({
+      await: {
+        status: "interrupted",
+        outcomes: [{ id: "rev-1", status: "interrupted", turn: 2 }],
+        subagents: [{ ...status, windowEnded: undefined }],
+      },
+    }),
+    { ids: ["rev-1"] },
+  );
+  expect(unknown.human).toBe("interrupted rev-1 (turn 2)");
+  const shown = await subagentShow.run(
+    contextAnswering({
+      read: { ...view(), presence: "detached", activity: "idle", interrupted: true, windowEnded },
+    }),
+    { id: "rev-1" },
+  );
+  expect(shown.human.split("\n").at(-1)).toBe("its window ended at 2026-12-06T16:23:05.000Z (exit code 1)");
+});

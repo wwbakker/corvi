@@ -441,6 +441,43 @@ export const liveSubagents = (
 ): Effect.Effect<Map<string, LiveSubagent>, CommandFailure> =>
   Effect.tryPromise({ try: () => liveSubagentsAsync(owner), catch: asFailure });
 
+/** How a subagent's last host session ended, as the host retains it: when, and with which exit
+ * code or signal. The host keeps a bounded number of ended sessions, and none across its own
+ * restart, so an older end may not be known. */
+export type EndedSubagent = {
+  readonly at?: string;
+  readonly exitCode?: number;
+  readonly signal?: number;
+};
+
+const endedSubagentsAsync = async (owner: TerminalOwner): Promise<Map<string, EndedSubagent>> => {
+  const map = new Map<string, EndedSubagent>();
+  if (!hostRunning()) return map;
+  const key = ownerKey(owner);
+  for (const session of await (await hostClient()).list()) {
+    if (session.alive || sessionOwnerKey(session) !== key) continue;
+    const subagentId = session.metadata?.subagentId?.trim();
+    if (!subagentId) continue;
+    // The most recent end is the one that matters: an earlier window of the same subagent ended
+    // before the current turn began.
+    const known = map.get(subagentId);
+    if (known !== undefined && (known.at ?? "") >= (session.exitedAt ?? "")) continue;
+    map.set(subagentId, {
+      ...(session.exitedAt === undefined ? {} : { at: session.exitedAt }),
+      ...(session.exitCode === undefined ? {} : { exitCode: session.exitCode }),
+      ...(session.signal === undefined ? {} : { signal: session.signal }),
+    });
+  }
+  return map;
+};
+
+/** The ended host sessions of a change's subagents, keyed by subagent id: the latest end of each.
+ * A host that is not running knows none. */
+export const endedSubagents = (
+  owner: TerminalOwner,
+): Effect.Effect<Map<string, EndedSubagent>, CommandFailure> =>
+  Effect.tryPromise({ try: () => endedSubagentsAsync(owner), catch: asFailure });
+
 /** Bring the window named by id to the front, under the registry lock. A window id is stable
  * across a reorder, so a caller that knows it (an explicit open) does not have to rely on a
  * position another read computed. A missing window is a failure, not a silent no-op: the caller

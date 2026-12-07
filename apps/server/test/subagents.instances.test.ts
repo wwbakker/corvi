@@ -13,6 +13,7 @@ import {
   createSubagent,
   launchPrompt,
   listSubagents,
+  showSubagent,
   openSubagent,
   subagentLaunch,
   type SubagentLauncher,
@@ -344,6 +345,40 @@ test("await reports an in-flight turn with no live window as interrupted", async
   expect(awaited.status).toBe("interrupted");
   expect(awaited.outcomes).toEqual([{ id, status: "interrupted", turn: 1 }]);
 });
+
+test("an interrupted turn says how its window ended, in await and the view", async () => {
+  const own = await isolatedChange();
+  // A program that ends on its own mid-turn, as an agent that crashes does.
+  const crashing: SubagentLauncher = (inChange, record: SubagentRecord) =>
+    newSubagentWindow(changeOwner(inChange.id), {
+      changeDir: changeDir(inChange),
+      cwd: instanceDir(changeDir(inChange), record.id),
+      subagentId: record.id,
+      label: record.label,
+      command: ["sh", "-c", "sleep 1; exit 3"],
+    }).pipe(Effect.mapError((failure) => new BadRequestError({ message: failure.message })));
+  const created = await run(
+    createSubagent(own, { profile: "global:reviewer", prompt: "Review it" }, crashing),
+  );
+  await run(nextForSubagent(own, created.id)); // claim #1
+  // While its window lives there is no end to speak of.
+  expect((await run(showSubagent(own, created.id))).windowEnded).toBeUndefined();
+  await waitFor(
+    "the subagent's host session to end",
+    async () => !(await Effect.runPromise(liveSubagents(changeOwner(own.id)))).has(created.id),
+    15_000,
+  );
+  const awaited = await run(awaitReady(own, { ids: [created.id], mode: "any" }));
+  expect(awaited.outcomes).toEqual([{ id: created.id, status: "interrupted", turn: 1 }]);
+  expect(awaited.subagents?.[0]?.windowEnded).toMatchObject({ exitCode: 3 });
+  expect(Date.parse(awaited.subagents?.[0]?.windowEnded?.at ?? "")).toBeGreaterThan(0);
+  const view = await run(showSubagent(own, created.id));
+  expect(view.interrupted).toBe(true);
+  expect(view.windowEnded).toMatchObject({ exitCode: 3 });
+  // Settled, it is no longer interrupted, and the old window's end is not its news.
+  await run(recordTurn(own, created.id, { text: "late answer", inReplyTo: 1 }));
+  expect((await run(showSubagent(own, created.id))).windowEnded).toBeUndefined();
+}, 30_000);
 
 test("an await with no wait answers from state at once, with how the subagent stands", async () => {
   const id = await fresh();
