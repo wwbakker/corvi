@@ -121,7 +121,7 @@ const timeoutHeadline = (
     waitSeconds === 0 ? "timeout (checked now)" : `timeout after ${duration(Math.round(waitedMs / 1000))}`;
   const longer =
     waitSeconds < SUBAGENT_AWAIT_MAX_WAIT_SECONDS
-      ? ` (${surface.names(subagentAwait)("waitSeconds")} sets how long, up to ${SUBAGENT_AWAIT_MAX_WAIT_SECONDS})`
+      ? ` (${surface.names(subagentAwait)("waitSeconds")} sets how long, up to ${SUBAGENT_AWAIT_MAX_WAIT_SECONDS}${surface.longAwaitAdvice})`
       : "";
   return `${how}: nothing settled. Call ${again} again to keep waiting${longer}.`;
 };

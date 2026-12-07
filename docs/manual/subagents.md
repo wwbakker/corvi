@@ -119,14 +119,17 @@ subagent stands with how long ago its turn was sent, so the orchestrator checks 
 again:
 
 ```text
-timeout after 5m: nothing settled. Call corvi subagent await reviewer --turn 3 again to keep waiting (--wait-seconds sets how long, up to 1800).
+timeout after 5m: nothing settled. Call corvi subagent await reviewer --turn 3 again to keep waiting (--wait-seconds sets how long, up to 1800; run it in a background shell when that is longer than your shell allows).
 reviewer: working on turn 3 (sent 2026-12-05T21:03:12.000Z, 12m ago)
 ```
 
 A reviewer still working after half an hour is normal, not a reason to spawn another. A wait of 0
 answers at once: a check-in without waiting. Where the harness runs a shell in the background and
 wakes the agent when it exits (Claude Code), `corvi subagent await <id> --turn <n> --wait-seconds
-1800` can run there while the agent goes on with other work. A long wait is several requests to
+1800` can run there while the agent goes on with other work; a foreground shell is cut off long
+before that (Claude Code's after 600 seconds). A client may likewise move a long `await` tool call
+to the background and hand the agent its answer later (Claude Code does after about two minutes):
+that await is still running, and the agent should not issue it again. A long wait is several requests to
 the server, each parked at most four minutes, so no single request outlives the HTTP client's
 own limits. With no subagents at all it answers `timeout: no subagents to wait for` at once. `--all`
 pays for that completeness: on `timeout` its already-settled siblings are discarded, so re-issue
