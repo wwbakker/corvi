@@ -26,9 +26,15 @@ export const estimateScreenBytes = (hub: Hub): number => {
 
 /** What a dirty screen yields for the store: an `input` to write, `"empty"` when the screen is
  * genuinely empty (so any stored entry is dropped), or undefined when there is nothing to do — a
- * clean screen, a serializer that threw, or a serialization too large for the store's cap, in
- * which case the previous entry is kept and the screen stays dirty. */
-const screenSnapshot = (hub: Hub): SnapshotInput | "empty" | undefined => {
+ * clean screen, a serializer that threw, a serialization too large for the store's cap, or an
+ * empty serialization of a screen still applying its bytes (a seed or host output not yet parsed),
+ * in which case the previous entry is kept and the screen stays dirty. `current` says whether the
+ * screen had applied every byte received when it was serialized: the screen applies host bytes
+ * asynchronously, so a write of a lagging screen must leave it dirty, or the bytes it had not
+ * applied yet would never reach the store. */
+type ScreenWrite = { readonly input: SnapshotInput; readonly current: boolean } | "empty";
+
+const screenSnapshot = (hub: Hub): ScreenWrite | undefined => {
   if (!hub.dirty) return undefined;
   const startedAt = Date.now();
   let snapshot: ScreenSnapshot;
@@ -42,6 +48,13 @@ const screenSnapshot = (hub: Hub): SnapshotInput | "empty" | undefined => {
   const bytes = byteLength(snapshot.data);
   hub.serializedBytes = bytes;
   hub.lastPersistMs = Date.now() - startedAt;
+  const current = snapshot.offset >= hub.received;
+  if (snapshot.data === "" && !current) {
+    // Not a genuinely empty screen, only one that has not drawn yet: never forget the stored
+    // entry for it; try again on the next cadence.
+    hub.lastPersist = Date.now();
+    return undefined;
+  }
   if (snapshot.data === "") return "empty";
   if (bytes > SNAPSHOT_MAX_BYTES) {
     // The store cannot hold this screen; wait for the next cadence instead of hammering the
@@ -49,7 +62,15 @@ const screenSnapshot = (hub: Hub): SnapshotInput | "empty" | undefined => {
     hub.lastPersist = Date.now();
     return undefined;
   }
-  return { sessionId: hub.id, incarnation: hub.incarnation, data: snapshot.data, highWater: snapshot.offset };
+  return {
+    input: {
+      sessionId: hub.id,
+      incarnation: hub.incarnation,
+      data: snapshot.data,
+      highWater: snapshot.offset,
+    },
+    current,
+  };
 };
 
 /** Count a screen that actually reached the store (a write or an empty-screen forget). */
@@ -59,52 +80,60 @@ const countPersist = (hub: Hub): void => {
   counters.lastPersistMs = hub.lastPersistMs;
 };
 
-/** Mark screens stored: `dirty` clears only after the write succeeded; `lastPersist` always moves,
- * so a failed write retries on the next cadence rather than on every tick. */
-const markStored = (entries: readonly { readonly hub: Hub }[], at: number, stored: boolean): void => {
-  for (const { hub } of entries) {
+/** Mark screens stored: `dirty` clears only after the write succeeded and only for a screen that
+ * was current when serialized; `lastPersist` always moves, so a failed or lagging write retries on
+ * the next cadence rather than on every tick. */
+const markStored = (entries: readonly Due[], at: number, stored: boolean): void => {
+  for (const { hub, current } of entries) {
     hub.lastPersist = at;
     if (stored) {
-      hub.dirty = false;
+      if (current) hub.dirty = false;
       countPersist(hub);
     }
   }
 };
 
-/** Write one dirty screen (session exit or lost host connection). */
-export const persistScreen = (hub: Hub): void => {
-  const result = screenSnapshot(hub);
-  if (result === undefined) return;
-  if (result === "empty") {
-    if (forgetSnapshot(hub.id, hub.incarnation)) {
-      hub.dirty = false;
-      countPersist(hub);
-    }
-    hub.lastPersist = Date.now();
-    return;
-  }
-  markStored([{ hub }], Date.now(), setSnapshots([result]));
-};
+type Due = { readonly hub: Hub; readonly input: SnapshotInput; readonly current: boolean };
 
-/** Write every dirty screen in one pass, for the controlled shutdown. Synchronous on purpose: a
- * signal handler has no time to await, and the store persists with a rename. */
-export const flushScreens = (): void => {
-  const due: { hub: Hub; input: SnapshotInput }[] = [];
-  const empty: Hub[] = [];
-  for (const hub of hubs.values()) {
-    const result = screenSnapshot(hub);
-    if (result === "empty") empty.push(hub);
-    else if (result !== undefined) due.push({ hub, input: result });
-  }
-  if (due.length > 0) {
-    markStored(due, Date.now(), setSnapshots(due.map((entry) => entry.input)));
-  }
+/** Drop the stored entries of genuinely empty screens. */
+const forgetEmpty = (empty: readonly Hub[]): void => {
   for (const hub of empty) {
     if (forgetSnapshot(hub.id, hub.incarnation)) {
       hub.dirty = false;
       countPersist(hub);
     }
   }
+};
+
+/** Sort one hub's write into the store writes and the forgets. */
+const collect = (hub: Hub, write: ScreenWrite | undefined, due: Due[], empty: Hub[]): void => {
+  if (write === undefined) return;
+  if (write === "empty") empty.push(hub);
+  else due.push({ hub, ...write });
+};
+
+/** Write one dirty screen (session exit or lost host connection). */
+export const persistScreen = (hub: Hub): void => {
+  const due: Due[] = [];
+  const empty: Hub[] = [];
+  collect(hub, screenSnapshot(hub), due, empty);
+  if (due.length > 0) markStored(due, Date.now(), setSnapshots(due.map((entry) => entry.input)));
+  if (empty.length > 0) {
+    forgetEmpty(empty);
+    hub.lastPersist = Date.now();
+  }
+};
+
+/** Write every dirty screen in one pass, for the controlled shutdown. Synchronous on purpose: a
+ * signal handler has no time to await, and the store persists with a rename. */
+export const flushScreens = (): void => {
+  const due: Due[] = [];
+  const empty: Hub[] = [];
+  for (const hub of hubs.values()) collect(hub, screenSnapshot(hub), due, empty);
+  if (due.length > 0) {
+    markStored(due, Date.now(), setSnapshots(due.map((entry) => entry.input)));
+  }
+  forgetEmpty(empty);
 };
 
 /** The persistence tick: write dirty screens on the cadence. Cheap enough to run often, so the
@@ -116,7 +145,7 @@ export const sweepScreens = (onHostLost: (hub: Hub) => void): void => {
   const cadence = cadenceMs();
   const traceDue = traceEnabled() && now - lastTraceAt >= tracePeriodMs();
   if (traceDue) lastTraceAt = now;
-  const due: { hub: Hub; input: SnapshotInput }[] = [];
+  const due: Due[] = [];
   const empty: Hub[] = [];
   for (const hub of hubs.values()) {
     if (hub.attachingPage) continue; // an in-flight attach owns the screen right now
@@ -129,20 +158,13 @@ export const sweepScreens = (onHostLost: (hub: Hub) => void): void => {
       continue;
     }
     if (!hub.dirty || now - hub.lastPersist < cadence) continue;
-    const result = screenSnapshot(hub);
-    if (result === "empty") empty.push(hub);
-    else if (result !== undefined) due.push({ hub, input: result });
+    collect(hub, screenSnapshot(hub), due, empty);
   }
   if (due.length > 0) {
     markStored(due, now, setSnapshots(due.map((entry) => entry.input)));
   }
-  for (const hub of empty) {
-    if (forgetSnapshot(hub.id, hub.incarnation)) {
-      hub.dirty = false;
-      countPersist(hub);
-    }
-    hub.lastPersist = now;
-  }
+  forgetEmpty(empty);
+  for (const hub of empty) hub.lastPersist = now;
   if (traceDue) {
     for (const hub of hubs.values()) {
       logLine(

@@ -42,7 +42,11 @@ total.
 - Every screen is persisted uniformly. The hub writes a **dirty** screen on a 5 s cadence —
   serializing a 5,000-row screen is ~18–20 ms and only changed screens are written — and
   synchronously in `flushScreens()`, which the shutdown handler calls before
-  `closeAttachments()`. Several due screens are written in one store rewrite.
+  `closeAttachments()`. Several due screens are written in one store rewrite. The screen applies
+  host bytes asynchronously, so a write only clears **dirty** when the serialized offset has
+  reached every byte received; a screen written while still applying stays dirty, and the next
+  cadence (or flush) stores the rest. An empty serialize of such a screen (a seed or output not yet
+  parsed) is not a genuinely empty screen and never forgets the stored entry.
 - `serialize()` trims the oldest scrollback to the cap and flags `truncated`; `""` means a
   genuinely empty screen only. An over-cap screen is never the empty sentinel: the page would read
   it as a blank `reset`, and `forgetSnapshot` would drop the deep screen the cap protects.
