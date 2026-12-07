@@ -82,7 +82,7 @@ test.skipIf(!usable)(
     expect(await format.getByRole("radio", { name: "Your own answer" }).isChecked()).toBe(true);
 
     await change.getByRole("button", { name: "Send answers" }).click();
-    expect(await until(async () => api.sent.length, 1, budget(5_000), 50)).toBe(1);
+    await until(async () => api.sent.length, 1, budget(5_000), 50);
     // One request for the change: the untouched question confirms its recommendation.
     expect(api.sent[0]).toEqual({
       answers: [

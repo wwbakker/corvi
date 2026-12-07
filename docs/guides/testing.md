@@ -172,11 +172,14 @@ retry or a longer sleep. Wait for the condition instead — `budget()` scales a 
 `settleLayout()` waits for fonts and for the page's boxes to stop moving before a layout
 measurement, and a gate (the new session exists, the tooltip is visible) beats a guessed pause.
 
-`until` returns the last value it read when its deadline passes, so assert that value (or use
-`waitFor`, which throws). A wait whose result is ignored and whose condition can never hold costs
-its whole scaled budget — minutes in CI — and still passes. Every wait that runs out says so on
-stderr (`until: gave up after …ms at <file:line>: wanted …, last read …`); a run that prints one is
-a wait to fix, not noise.
+`until(read, want)` fails when its deadline passes
+(`until: gave up after …ms at <file:line>: wanted …, last read …`), and so does
+`waitFor(what, read)`, which names the fact that never arrived. Neither result needs an assert: a
+wait that does not hold fails its test, rather than costing its whole scaled budget (minutes in CI)
+and still passing. `poll(read, accept)` is for a caller that checks the value itself, because it
+accepts more than one value or builds its own failure message. It returns the last value it read
+whether or not `accept` took it, so its result must be asserted. A poll that runs out says so on
+stderr (`poll: gave up after …`), and a run that prints one has a wait to fix, not noise.
 
 A browser test's own timeout must be longer than Playwright's default wait (30s). When they are
 equal, a stuck wait is cut off by Bun's test timeout instead of failing inside the test: no

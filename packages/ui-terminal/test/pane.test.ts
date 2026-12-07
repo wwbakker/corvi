@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import type { Browser, Page } from "playwright";
 import { browserAvailable, closePages, launchBrowser, watchPage } from "@corvi/test-support/browser";
 import { testTempDir } from "@corvi/test-support/temp";
-import { budget, until, waitFor } from "@corvi/test-support/wait";
+import { budget, poll, until, waitFor } from "@corvi/test-support/wait";
 import { ensureHost } from "@corvi/terminals/node/host-client";
 import { hostBuildId } from "@corvi/terminals/node/host-identity";
 
@@ -42,13 +42,16 @@ const awaitAttached = (page: Page): Promise<void> =>
 const runCommand = async (page: Page, command: string, file: string, want: string): Promise<void> => {
   await awaitAttached(page);
   await page.keyboard.type(`${command}\n`);
-  const wrote = await until(async () => (await fileText(file)) === want, true, budget(60_000));
-  if (!wrote) {
+  const wrote = await poll(
+    () => fileText(file),
+    (text) => text === want,
+    budget(60_000),
+  );
+  if (wrote !== want) {
     throw new Error(
-      `the command never wrote ${file} with ${JSON.stringify(want)} (saw ${JSON.stringify(await fileText(file))})`,
+      `the command never wrote ${file} with ${JSON.stringify(want)} (saw ${JSON.stringify(wrote)})`,
     );
   }
-  expect(await fileText(file)).toBe(want);
 };
 
 /** The xterm buffer, read through the seam the pane sets on its host element: the WebGL canvas
@@ -299,11 +302,13 @@ const selectInTerminal = async (page: Page, needle: string): Promise<void> => {
 const typeUntilText = async (page: Page, command: string, needle: string): Promise<void> => {
   await awaitAttached(page);
   await page.keyboard.type(`${command}\n`);
-  const shown = await until(async () => (await terminalText(page)).includes(needle), true, budget(30_000));
-  if (!shown) {
-    throw new Error(
-      `the terminal never showed ${needle} (tail ${JSON.stringify((await terminalText(page)).slice(-200))})`,
-    );
+  const shown = await poll(
+    () => terminalText(page),
+    (text) => text.includes(needle),
+    budget(30_000),
+  );
+  if (!shown.includes(needle)) {
+    throw new Error(`the terminal never showed ${needle} (tail ${JSON.stringify(shown.slice(-200))})`);
   }
 };
 
@@ -558,7 +563,7 @@ test.skipIf(!usable)(
     // A smaller font is a larger grid; if the grid does not change the check below proves nothing.
     await page.keyboard.press("Control+Minus");
     await until(() => terminalFontSize(page), 12, budget(5_000));
-    const changed = await until(
+    await until(
       async () => {
         const size = await terminalSize(page);
         return size.cols !== before.cols || size.rows !== before.rows;
@@ -566,7 +571,6 @@ test.skipIf(!usable)(
       true,
       budget(5_000),
     );
-    expect(changed).toBe(true);
     await waitFor(
       "the resized grid to settle",
       async () => {
@@ -684,7 +688,7 @@ test.skipIf(!usable)(
       async () => (await fileText(log)).includes("READY"),
       budget(20_000),
     );
-    expect(await until(() => mouseState(page), "drag:SGR", budget(15_000))).toBe("drag:SGR");
+    await until(() => mouseState(page), "drag:SGR", budget(15_000));
 
     const screen = page.locator(".terminal-screen");
     const wheel = async (): Promise<void> => {
@@ -706,7 +710,7 @@ test.skipIf(!usable)(
     await page.waitForSelector(".terminal-screen .xterm-screen", { timeout: 15_000 });
     await page.locator(".terminal-screen").click();
     await awaitAttached(page);
-    expect(await until(() => mouseState(page), "drag:SGR", budget(20_000))).toBe("drag:SGR");
+    await until(() => mouseState(page), "drag:SGR", budget(20_000));
 
     const before = ((await fileText(log)).match(/1b5b3c/g) ?? []).length;
     await wheel();
@@ -766,14 +770,14 @@ test.skipIf(!usable)(
       async () => (await fileText(log)).includes("READY"),
       budget(20_000),
     );
-    expect(await until(() => mouseState(page), "drag:DEFAULT", budget(15_000))).toBe("drag:DEFAULT");
+    await until(() => mouseState(page), "drag:DEFAULT", budget(15_000));
 
     // A reload restores the tracking mode; with no `?1006h` set the snapshot must not invent one.
     await page.reload();
     await page.waitForSelector(".terminal-screen .xterm-screen", { timeout: 15_000 });
     await page.locator(".terminal-screen").click();
     await awaitAttached(page);
-    expect(await until(() => mouseState(page), "drag:DEFAULT", budget(20_000))).toBe("drag:DEFAULT");
+    await until(() => mouseState(page), "drag:DEFAULT", budget(20_000));
 
     // Aim at the right edge of the grid: the X10 x byte is `32 + col`, so the last column makes it
     // >= 0x80, the byte the old UTF-8 round-trip replaced with U+FFFD. The middle of the grid would
@@ -960,13 +964,11 @@ test.skipIf(!usable)(
     await page.keyboard.down(chord);
     await page.mouse.click(point.x, point.y);
     await page.keyboard.up(chord);
-    expect(
-      await until(
-        async () => (await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened))[0],
-        url,
-        budget(10_000),
-      ),
-    ).toBe(url);
+    await until(
+      async () => (await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened))[0],
+      url,
+      budget(10_000),
+    );
     await page.close();
   },
   90_000,
@@ -1128,13 +1130,11 @@ test.skipIf(!usable)(
     await page.keyboard.type("cat ");
     await dropOnTerminal(page, { files: [{ name: "drop me.txt", text: "DROPPED-CONTENT" }] });
     // The stored copy's path, quoted for the shell, lands on the command line.
-    expect(
-      await until(async () => (await terminalText(page)).includes("drop me.txt'"), true, budget(15_000)),
-    ).toBe(true);
+    await until(async () => (await terminalText(page)).includes("drop me.txt'"), true, budget(15_000));
     expect(await attachmentsOf(dir)).toContain("drop me.txt");
     const out = join(dir, "drop-out.txt");
     await page.keyboard.type("> drop-out.txt\n");
-    expect(await until(() => fileText(out), "DROPPED-CONTENT", budget(10_000))).toBe("DROPPED-CONTENT");
+    await until(() => fileText(out), "DROPPED-CONTENT", budget(10_000));
     await page.close();
   },
   60_000,
@@ -1147,13 +1147,7 @@ test.skipIf(!usable)(
     await typeUntilText(page, "echo DROP-TEXT-READY", "DROP-TEXT-READY");
     await awaitBracketedPaste(page);
     await dropOnTerminal(page, { text: "DROPPED_TEXT_MARKER" });
-    expect(
-      await until(
-        async () => (await terminalText(page)).includes("DROPPED_TEXT_MARKER"),
-        true,
-        budget(10_000),
-      ),
-    ).toBe(true);
+    await until(async () => (await terminalText(page)).includes("DROPPED_TEXT_MARKER"), true, budget(10_000));
     await page.keyboard.press("Control+U");
     await page.close();
   },
@@ -1184,9 +1178,7 @@ test.skipIf(!usable)(
     await dropOnTerminal(page, large);
     await question.waitFor({ timeout: budget(10_000) });
     await question.getByRole("button", { name: "Upload", exact: true }).click();
-    expect(
-      await until(async () => (await terminalText(page)).includes("huge.bin"), true, budget(30_000)),
-    ).toBe(true);
+    await until(async () => (await terminalText(page)).includes("huge.bin"), true, budget(30_000));
     expect(await attachmentsOf(dir)).toContain("huge.bin");
     await page.keyboard.press("Control+U");
     await page.close();
@@ -1265,9 +1257,7 @@ test.skipIf(!usable)(
     await waitFor("the pasted image to be stored", async () => (await added()) !== undefined, budget(15_000));
     const stored = await added();
     expect(stored).toMatch(/^paste-\d{8}-\d{6}(-\d+)?\.png$/);
-    expect(await until(async () => (await terminalText(page)).includes(stored!), true, budget(10_000))).toBe(
-      true,
-    );
+    await until(async () => (await terminalText(page)).includes(stored!), true, budget(10_000));
     await page.keyboard.press("Control+U");
     await page.close();
   },
@@ -1286,8 +1276,7 @@ test.skipIf(!usable)(
       `printf '\\033]1337;File=inline=1;size=75;width=4;height=2;preserveAspectRatio=0:${png}\\a'; echo IMAGE-DRAWN`,
       "IMAGE-DRAWN",
     );
-    const painted = await until(() => redPainted(page), true, budget(15_000));
-    expect(painted).toBe(true);
+    await until(() => redPainted(page), true, budget(15_000));
     await page.close();
   },
   60_000,
@@ -1311,16 +1300,16 @@ test.skipIf(!usable)(
       `clear; ${kitty("a=T,f=100,q=2,C=1,c=4,r=2,i=7", png)}; echo KITTY-SENT`,
       "KITTY-SENT",
     );
-    expect(await until(() => redPainted(page), true, budget(15_000))).toBe(true);
+    await until(() => redPainted(page), true, budget(15_000));
 
     await typeUntilText(page, `${kitty("a=d,d=a,q=2")}; echo KITTY-CLEARED`, "KITTY-CLEARED");
-    expect(await until(() => redPainted(page), false, budget(15_000))).toBe(false);
+    await until(() => redPainted(page), false, budget(15_000));
 
     await typeUntilText(page, `${kitty("a=p,q=2,i=7,c=4,r=2,C=1")}; echo KITTY-PLACED`, "KITTY-PLACED");
-    expect(await until(() => redPainted(page), true, budget(15_000))).toBe(true);
+    await until(() => redPainted(page), true, budget(15_000));
 
     await typeUntilText(page, `${kitty("a=d,d=I,i=7,q=2")}; echo KITTY-DELETED`, "KITTY-DELETED");
-    expect(await until(() => redPainted(page), false, budget(15_000))).toBe(false);
+    await until(() => redPainted(page), false, budget(15_000));
     await typeUntilText(page, `${kitty("a=p,q=2,i=7,c=4,r=2,C=1")}; echo KITTY-GONE`, "KITTY-GONE");
     await Bun.sleep(500);
     expect(await redPainted(page)).toBe(false);
@@ -1339,9 +1328,7 @@ test.skipIf(!usable)(
     const two = join(dir, "paste-two.txt");
     await pasteText(page, "touch paste-one.txt\ntouch paste-two.txt\n");
     // Both lines sit in the shell's edit buffer — a bracketed paste — so nothing has run yet.
-    expect(
-      await until(async () => (await terminalText(page)).includes("paste-two.txt"), true, budget(10_000)),
-    ).toBe(true);
+    await until(async () => (await terminalText(page)).includes("paste-two.txt"), true, budget(10_000));
     await Bun.sleep(500);
     expect(await Bun.file(one).exists()).toBe(false);
     expect(await Bun.file(two).exists()).toBe(false);
@@ -1376,13 +1363,11 @@ test.skipIf(!usable)(
     const one = join(dir, "paste-reload-one.txt");
     const two = join(dir, "paste-reload-two.txt");
     await pasteText(page, "touch paste-reload-one.txt\ntouch paste-reload-two.txt\n");
-    expect(
-      await until(
-        async () => (await terminalText(page)).includes("paste-reload-two.txt"),
-        true,
-        budget(10_000),
-      ),
-    ).toBe(true);
+    await until(
+      async () => (await terminalText(page)).includes("paste-reload-two.txt"),
+      true,
+      budget(10_000),
+    );
     await Bun.sleep(500);
     expect(await Bun.file(one).exists()).toBe(false);
     expect(await Bun.file(two).exists()).toBe(false);

@@ -46,7 +46,7 @@ export { testRun, testTempDir };
 /** Condition waits and deadlines: shared with every workspace's tests, so a wait means the same
  * thing wherever a test lives. Waiting is condition-driven throughout — a test never sleeps for a
  * duration it guessed. */
-export { budget, until, waitFor } from "@corvi/test-support/wait";
+export { budget, poll, until, waitFor } from "@corvi/test-support/wait";
 
 const tempDirName = (label: string): string => join(testTempBase(), `corvi-${testRun()}-${label}-`);
 

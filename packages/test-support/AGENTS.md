@@ -17,7 +17,9 @@ A workspace's own fixtures (the server's are `apps/server/test/helpers.ts`), and
 
 - `@corvi/test-support/temp`: `testTempBase`, `testTempBaseFor`, `testRun`, `testTempDir`,
   `isRunToken`, `RUN_TOKEN_PATTERN`, `runPidPath`, `claimRunPidFile`, `pidAlive`
-- `@corvi/test-support/wait`: `budget`, `until` (reports a wait that runs out on stderr), `waitFor`
+- `@corvi/test-support/wait`: `budget`, `until` (throws when a wait runs out), `waitFor` (the same,
+  naming what never happened), `poll` (returns the last value read for the caller to assert, and
+  reports a wait that runs out on stderr)
 - `@corvi/test-support/timeouts`: `scaleTestTimeouts` (the `bun:test` functions with every
   timeout scaled by `budget`; `scripts/test-timeouts.ts` installs it as a preload)
 - `@corvi/test-support/browser`: `browserAvailable`, `launchBrowser`, `headlessFor`, `watchPage`,

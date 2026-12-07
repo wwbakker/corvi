@@ -13,6 +13,7 @@ import {
   requireFreshWebBundle,
   runSh,
   testTempDir,
+  poll,
   until,
   waitFor,
   startTestServer,
@@ -69,21 +70,27 @@ const focusVisiblePane = (page: Page): Promise<void> =>
 const runCommand = async (page: Page, command: string, file: string, want: string): Promise<void> => {
   await awaitAttached(page);
   await page.keyboard.type(`${command}\n`);
-  const wrote = await until(async () => (await fileText(file)) === want, true, budget(60_000));
-  if (!wrote) {
+  const wrote = await poll(
+    () => fileText(file),
+    (text) => text === want,
+    budget(60_000),
+  );
+  if (wrote !== want) {
     throw new Error(
-      `the command never wrote ${file} with ${JSON.stringify(want)} (saw ${JSON.stringify(await fileText(file))})`,
+      `the command never wrote ${file} with ${JSON.stringify(want)} (saw ${JSON.stringify(wrote)})`,
     );
   }
-  expect(await fileText(file)).toBe(want);
 };
 
 /** Run one command and wait for it to write anything to `file` (for output whose exact bytes vary). */
 const runToFile = async (page: Page, command: string, file: string): Promise<string> => {
   await awaitAttached(page);
   await page.keyboard.type(`${command}\n`);
-  await until(async () => (await fileText(file)).length > 0, true, budget(60_000));
-  const text = await fileText(file);
+  const text = await poll(
+    () => fileText(file),
+    (written) => written.length > 0,
+    budget(60_000),
+  );
   if (text.length === 0) throw new Error(`the command never wrote ${file}`);
   return text;
 };
@@ -201,11 +208,13 @@ const terminalLayout = (page: Page): Promise<TerminalLayout | null> =>
 const typeUntilText = async (page: Page, command: string, needle: string): Promise<void> => {
   await awaitAttached(page);
   await page.keyboard.type(`${command}\n`);
-  const shown = await until(async () => (await terminalText(page)).includes(needle), true, budget(30_000));
-  if (!shown) {
-    throw new Error(
-      `the terminal never showed ${needle} (tail ${JSON.stringify((await terminalText(page)).slice(-200))})`,
-    );
+  const shown = await poll(
+    () => terminalText(page),
+    (text) => text.includes(needle),
+    budget(30_000),
+  );
+  if (!shown.includes(needle)) {
+    throw new Error(`the terminal never showed ${needle} (tail ${JSON.stringify(shown.slice(-200))})`);
   }
 };
 
@@ -461,13 +470,9 @@ test.skipIf(!usable)(
     await again.locator(".terminal-screen").click();
     // Assert the read that satisfied the wait, rather than a second read that could race a late
     // reset: the scrollback really is back.
-    let restored = "";
-    await until(
-      async () => {
-        restored = await terminalText(again);
-        return restored.includes("SRV-DEEP-MARKER");
-      },
-      true,
+    const restored = await poll(
+      () => terminalText(again),
+      (text) => text.includes("SRV-DEEP-MARKER"),
       budget(30_000),
     );
     expect(restored).toContain("SRV-DEEP-MARKER");
@@ -541,7 +546,7 @@ test.skipIf(!usable)(
     await page.keyboard.press("1");
 
     await page.waitForSelector(".new-terminal-dialog[open]", { state: "detached" });
-    expect(await until(() => tabs.count(), 2)).toBe(2);
+    await until(() => tabs.count(), 2);
 
     // The navigation column says the change has terminals: its activity icon opens one of the
     // registry's windows.
@@ -566,13 +571,11 @@ test.skipIf(!usable)(
     // switch landed; the pane's own attach follows it, and `runCommand` waits for that before
     // typing.
     await page.locator(`.window-tab[data-window-id="${firstWindowId}"]`).click();
-    expect(
-      await until(
-        () => page.locator(".window-tab.current").getAttribute("data-window-id"),
-        firstWindowId,
-        budget(20_000),
-      ),
-    ).toBe(firstWindowId);
+    await until(
+      () => page.locator(".window-tab.current").getAttribute("data-window-id"),
+      firstWindowId,
+      budget(20_000),
+    );
     await runCommand(
       page,
       `echo "\${TAB_MARK:-none}" > ${join(dir, "first-tab.txt")}`,
@@ -600,18 +603,16 @@ test.skipIf(!usable)(
     // opened in; the process in front of it follows in brackets, as a terminal shows it. This
     // shell's prompt announces nothing of its own, so the test announces a place for it.
     await page.keyboard.type("printf '\\033]7;file://host/tmp\\007'\n");
-    expect(await until(async () => /^tmp \(\w+\)$/.test(await label()), true, budget(30_000))).toBe(true);
+    await until(async () => /^tmp \(\w+\)$/.test(await label()), true, budget(30_000));
     // A command holds the brackets while it runs and gives them back to the shell afterwards; the
     // place is what stays put. The navigation column says the same thing, from one server answer.
     await page.keyboard.type("sleep 8\n");
-    expect(await until(label, "tmp (sleep)", budget(30_000))).toBe("tmp (sleep)");
-    expect(await until(async () => /^tmp \(\w+\)$/.test(await label()), true, budget(30_000))).toBe(true);
+    await until(label, "tmp (sleep)", budget(30_000));
+    await until(async () => /^tmp \(\w+\)$/.test(await label()), true, budget(30_000));
     // Put the shared window back where it was found: the suite reuses this change, and the later
     // tests open windows "here", which is the change's own directory for them.
     await page.keyboard.type(`printf '\\033]7;file://host${dir}\\007'\n`);
-    expect(await until(async () => /^PROJ-TERM \(\w+\)$/.test(await label()), true, budget(30_000))).toBe(
-      true,
-    );
+    await until(async () => /^PROJ-TERM \(\w+\)$/.test(await label()), true, budget(30_000));
     await page.close();
   },
   60_000,
@@ -645,9 +646,7 @@ test.skipIf(!usable)(
 
     // The tab names the window, and the tooltip says where it is and what runs in it. The name and the tooltip are separate facts, so the name need not
     // appear in the tooltip; the old `ctrl-b` chord in it was never implemented.
-    expect(
-      await until(async () => (await tab.locator(".label").innerText()).trim(), "Build logs", budget(10_000)),
-    ).toBe("Build logs");
+    await until(async () => (await tab.locator(".label").innerText()).trim(), "Build logs", budget(10_000));
     expect(await tab.getAttribute("title")).toContain(" in ");
     expect(await tab.getAttribute("title")).not.toContain("ctrl-b");
 
@@ -655,9 +654,7 @@ test.skipIf(!usable)(
     await page.reload();
     await page.waitForSelector(".terminal-screen .xterm-screen", { timeout: 15_000 });
     const reloaded = page.locator(`.window-tab[data-window-id="${windowId}"] .label`);
-    expect(await until(async () => (await reloaded.innerText()).trim(), "Build logs", budget(15_000))).toBe(
-      "Build logs",
-    );
+    await until(async () => (await reloaded.innerText()).trim(), "Build logs", budget(15_000));
 
     // Opening it again starts from the name you gave; an empty field clears it back to the default.
     await page.locator(`.window-tab[data-window-id="${windowId}"]`).click({ button: "right" });
@@ -667,14 +664,11 @@ test.skipIf(!usable)(
     expect(await again.locator("input").inputValue()).toBe("Build logs");
     await again.locator("input").fill("");
     await again.locator("button", { hasText: "OK" }).click();
-    expect(
-      await until(
-        async () =>
-          (await page.locator(`.window-tab[data-window-id="${windowId}"] .label`).innerText()).trim(),
-        defaultLabel,
-        budget(10_000),
-      ),
-    ).toBe(defaultLabel);
+    await until(
+      async () => (await page.locator(`.window-tab[data-window-id="${windowId}"] .label`).innerText()).trim(),
+      defaultLabel,
+      budget(10_000),
+    );
     await page.close();
   },
   90_000,
@@ -709,25 +703,21 @@ test.skipIf(!usable)(
       "xterm-helper-textarea",
     );
     await page.keyboard.press("Escape");
-    expect(await until(() => menu.count(), 0, budget(5_000))).toBe(0);
+    await until(() => menu.count(), 0, budget(5_000));
     await page.keyboard.type("ESC_MARKER\n");
-    expect(
-      await until(async () => (await terminalText(page)).includes("ESC_MARKER"), true, budget(10_000)),
-    ).toBe(true);
+    await until(async () => (await terminalText(page)).includes("ESC_MARKER"), true, budget(10_000));
     expect(await terminalText(page)).not.toContain("^[");
     // Leave cat before the rest of the test types at a prompt. The name follows the process in
     // front of the shell, so it comes back asynchronously after cat is gone; wait for it rather
     // than assuming a fixed pause is long enough.
     await page.keyboard.press("Control+C");
-    expect(
-      await until(async () => (await tab.locator(".label").innerText()).trim(), before, budget(20_000)),
-    ).toBe(before);
+    await until(async () => (await tab.locator(".label").innerText()).trim(), before, budget(20_000));
 
     // A click anywhere else dismisses it too.
     await tab.click({ button: "right" });
     await menu.waitFor({ timeout: 5_000 });
     await page.locator(".terminal-screen").click();
-    expect(await until(() => menu.count(), 0, budget(5_000))).toBe(0);
+    await until(() => menu.count(), 0, budget(5_000));
 
     // "new" is the strip's fixed end, not a window: it has no menu.
     await page.locator(".window-tab.new").click({ button: "right" });
@@ -765,17 +755,17 @@ test.skipIf(!usable)(
     await openRename();
     await dialog.locator("input").fill("Never saved");
     await page.keyboard.press("Escape");
-    expect(await until(() => page.locator("dialog.window-rename[open]").count(), 0, budget(5_000))).toBe(0);
+    await until(() => page.locator("dialog.window-rename[open]").count(), 0, budget(5_000));
     expect((await tab.locator(".label").innerText()).trim()).toBe(defaultLabel);
-    expect(await until(focusedClass, "xterm-helper-textarea", budget(5_000))).toBe("xterm-helper-textarea");
+    await until(focusedClass, "xterm-helper-textarea", budget(5_000));
 
     // Cancel does the same, and the next Rename still starts from the default: nothing was stored.
     await openRename();
     await dialog.locator("input").fill("Never saved either");
     await dialog.locator("button", { hasText: "Cancel" }).click();
-    expect(await until(() => page.locator("dialog.window-rename[open]").count(), 0, budget(5_000))).toBe(0);
+    await until(() => page.locator("dialog.window-rename[open]").count(), 0, budget(5_000));
     expect((await tab.locator(".label").innerText()).trim()).toBe(defaultLabel);
-    expect(await until(focusedClass, "xterm-helper-textarea", budget(5_000))).toBe("xterm-helper-textarea");
+    await until(focusedClass, "xterm-helper-textarea", budget(5_000));
     await openRename();
     expect(await dialog.locator("input").inputValue()).toBe("");
     await page.keyboard.press("Escape");
@@ -800,7 +790,7 @@ test.skipIf(!usable)(
     await page.waitForSelector(".new-terminal-dialog[open]");
     await page.keyboard.press("1");
     await page.waitForSelector(".new-terminal-dialog[open]", { state: "detached" });
-    expect(await until(() => tabs.count(), 2)).toBe(2);
+    await until(() => tabs.count(), 2);
     const bId = await page
       .locator(`.window-tab:not(.new):not([data-window-id="${aId}"])`)
       .getAttribute("data-window-id");
@@ -812,13 +802,11 @@ test.skipIf(!usable)(
     for (let round = 0; round < 5; round++) {
       await page.locator(`.window-tab[data-window-id="${bId}"]`).click();
       await page.locator(`.window-tab[data-window-id="${aId}"]`).click();
-      expect(
-        await until(
-          () => page.locator(".window-tab.current").getAttribute("data-window-id"),
-          aId,
-          budget(20_000),
-        ),
-      ).toBe(aId);
+      await until(
+        () => page.locator(".window-tab.current").getAttribute("data-window-id"),
+        aId,
+        budget(20_000),
+      );
       // A's screen came back, and B's is not in it.
       await until(async () => (await terminalText(page)).includes("RAPID_A_MARK"), true, budget(20_000));
       expect(await terminalText(page)).not.toContain("RAPID_B_MARK");
@@ -969,7 +957,7 @@ test.skipIf(!usable)(
     await page.waitForSelector(".new-terminal-dialog[open]");
     await page.keyboard.press("1");
     await page.waitForSelector(".new-terminal-dialog[open]", { state: "detached" });
-    expect(await until(() => tabs.count(), 2)).toBe(2);
+    await until(() => tabs.count(), 2);
     await awaitAttached(page);
     expect(await hostSessionsOf(exitsTwo)).toHaveLength(2);
 
@@ -977,7 +965,7 @@ test.skipIf(!usable)(
     await page.keyboard.type("exit\n");
     // The window that exited is dropped and the change keeps the other one: the page stays on the
     // terminal view, which is where the window it still has belongs.
-    expect(await until(() => tabs.count(), 1)).toBe(1);
+    await until(() => tabs.count(), 1);
     expect(new URL(page.url()).pathname).toBe(`/changes/${exitsTwo}/terminals`);
     expect(await windowsOf(exitsTwo)).toHaveLength(1);
     // The survivor is a real shell, not a window record with nothing behind it.
@@ -1153,7 +1141,7 @@ test.skipIf(!usable)(
     await page.keyboard.press("1");
     await page.waitForSelector(".new-terminal-dialog[open]", { state: "detached" });
     // The change's windows accumulate across the tests in this file, so assert the delta, not 2.
-    expect(await until(() => tabs.count(), tabsBefore + 1)).toBe(tabsBefore + 1);
+    await until(() => tabs.count(), tabsBefore + 1);
     // The new tab becomes current and its pane attaches only after the switch; typing before the
     // visible pane is attached lands in the old shell (which the marker guard then ignores).
     await page.waitForSelector(".terminal-screen:not([hidden])[data-attached]", {
@@ -1192,7 +1180,7 @@ test.skipIf(!usable)(
     await page.waitForSelector(".new-terminal-dialog[open]");
     await page.keyboard.press("1");
     await page.waitForSelector(".new-terminal-dialog[open]", { state: "detached" });
-    expect(await until(() => tabs.count(), before + 1)).toBe(before + 1);
+    await until(() => tabs.count(), before + 1);
     // The new window becomes current. Its id is the thing to wait for: a new window is inserted
     // at the front, so its index says nothing about which window it is.
     const current = async (): Promise<string | null> =>
@@ -1451,16 +1439,14 @@ test.skipIf(!usable)(
     expect(screen).not.toContain("late-");
     expect(screen).not.toContain("LATE_CLIPBOARD_TEXT");
     await offers.first().getByRole("button", { name: "Copy path" }).click();
-    const copied = await until(
-      async () =>
-        await page.evaluate(() => (window as unknown as { __clip: { copied: string } }).__clip.copied),
-      join(dir, ".attachments", "late-one.txt"),
+    // Either upload may finish first; the first offer is whichever did.
+    const late = [join(dir, ".attachments", "late-one.txt"), join(dir, ".attachments", "late-two.txt")];
+    const copied = await poll(
+      () => page.evaluate(() => (window as unknown as { __clip: { copied: string } }).__clip.copied),
+      (path) => late.includes(path),
       budget(5_000),
     );
-    // Either upload may finish first; the first offer is whichever did.
-    expect([join(dir, ".attachments", "late-one.txt"), join(dir, ".attachments", "late-two.txt")]).toContain(
-      copied,
-    );
+    expect(late).toContain(copied);
     expect(await offers.count()).toBe(1);
     await page.close();
   },
@@ -1504,7 +1490,7 @@ test.skipIf(!usable)(
       ].join("\n"),
     );
     await typeUntilText(page, `sh ${script}`, "KITTY-READY");
-    expect(await until(() => redPainted(page), true, budget(15_000))).toBe(true);
+    await until(() => redPainted(page), true, budget(15_000));
 
     // Another window takes the pane, and the first comes back: its screen is replayed without the
     // image, and the program places it again from the upload the page kept.
@@ -1519,7 +1505,7 @@ test.skipIf(!usable)(
       budget(20_000),
     );
     await awaitAttached(page);
-    expect(await until(() => redPainted(page), false, budget(10_000))).toBe(false);
+    await until(() => redPainted(page), false, budget(10_000));
 
     // The second window counts the resizes it is sent: it has no images, so coming back to it must
     // not nudge it the way the first is nudged.
@@ -1541,7 +1527,7 @@ test.skipIf(!usable)(
       await awaitAttached(page);
     };
     await show(first);
-    expect(await until(() => redPainted(page), true, budget(15_000))).toBe(true);
+    await until(() => redPainted(page), true, budget(15_000));
     await show(counting);
     await Bun.sleep(1000);
     expect(await fileText(winches)).toBe("");
@@ -1550,7 +1536,7 @@ test.skipIf(!usable)(
     // Another change's page takes the place of this one — the pane is unmounted with it — and the
     // window is opened again by going back: the app keeps the uploads, not the pane.
     await show(first);
-    expect(await until(() => redPainted(page), true, budget(15_000))).toBe(true);
+    await until(() => redPainted(page), true, budget(15_000));
     await page.evaluate(() => {
       (document.querySelector(".terminal-screen") as HTMLElement & { leftBehind?: boolean }).leftBehind =
         true;
@@ -1571,7 +1557,7 @@ test.skipIf(!usable)(
             ?.leftBehind === true,
       ),
     ).toBe(false);
-    expect(await until(() => redPainted(page), true, budget(15_000))).toBe(true);
+    await until(() => redPainted(page), true, budget(15_000));
     await page.keyboard.press("Control+C");
     await page.close();
   },
@@ -1629,7 +1615,7 @@ test.skipIf(!usable)(
       )?.corviTerminal;
       term?.write("\u001b[?25l");
     });
-    expect(await until(async () => (await cursorHidden()) === true, true, budget(10_000))).toBe(true);
+    await until(async () => (await cursorHidden()) === true, true, budget(10_000));
 
     // A new window and back: each attach replays through the pane's erase, which shows the cursor.
     const tabs = page.locator(".window-tab:not(.new)");
@@ -1638,9 +1624,9 @@ test.skipIf(!usable)(
     await page.waitForSelector(".new-terminal-dialog[open]");
     await page.keyboard.press("1");
     await page.waitForSelector(".new-terminal-dialog[open]", { state: "detached" });
-    expect(await until(() => tabs.count(), before + 1)).toBe(before + 1);
+    await until(() => tabs.count(), before + 1);
     await tabs.first().click();
-    expect(await until(async () => (await cursorHidden()) === false, true, budget(20_000))).toBe(true);
+    await until(async () => (await cursorHidden()) === false, true, budget(20_000));
     await page.close();
   },
   60_000,
@@ -1669,19 +1655,15 @@ test.skipIf(!usable)(
     await page.waitForSelector(".new-terminal-dialog[open]");
     await page.keyboard.press("1");
     await page.waitForSelector(".new-terminal-dialog[open]", { state: "detached" });
-    expect(await until(() => tabs.count(), 2)).toBe(2);
+    await until(() => tabs.count(), 2);
     await page.locator(`.window-tab[data-window-id="${liveId}"]`).click();
-    expect(
-      await until(async () => (await terminalText(page)).includes("SRV-LIVE-MARKER"), true, budget(20_000)),
-    ).toBe(true);
+    await until(async () => (await terminalText(page)).includes("SRV-LIVE-MARKER"), true, budget(20_000));
 
     // A reconnecting page gets the same screen.
     await page.reload();
     await page.waitForSelector(".terminal-screen .xterm-screen", { timeout: 15_000 });
     await page.locator(".terminal-screen").click();
-    expect(
-      await until(async () => (await terminalText(page)).includes("SRV-LIVE-MARKER"), true, budget(20_000)),
-    ).toBe(true);
+    await until(async () => (await terminalText(page)).includes("SRV-LIVE-MARKER"), true, budget(20_000));
 
     // Clean up: the loop is the foreground process of this shell.
     await page.keyboard.press("Control+C");
@@ -1712,15 +1694,15 @@ test.skipIf(!usable)(
     expect((await fontOf()).family).toBe(stack);
     await page.locator(".terminal-screen").click();
     await page.keyboard.press("Control+Minus");
-    expect(await until(async () => (await fontOf()).size, 12, budget(5_000))).toBe(12);
+    await until(async () => (await fontOf()).size, 12, budget(5_000));
     await page.reload({ waitUntil: "domcontentloaded" });
-    expect(await until(async () => (await fontOf()).size, 12, budget(20_000))).toBe(12);
+    await until(async () => (await fontOf()).size, 12, budget(20_000));
     expect((await page.context().cookies()).find((c) => c.name === "corvi:terminal-font-size")?.value).toBe(
       "12",
     );
     await page.locator(".terminal-screen").click();
     await page.keyboard.press("Control+Digit0");
-    expect(await until(async () => (await fontOf()).size, 13, budget(5_000))).toBe(13);
+    await until(async () => (await fontOf()).size, 13, budget(5_000));
     await page.close();
   },
   60_000,
