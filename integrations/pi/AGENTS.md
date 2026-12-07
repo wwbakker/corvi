@@ -4,8 +4,9 @@
 
 Pi's agent-state reporter: `src/agent-state.ts`, the pi extension that publishes Corvi's agent
 protocol (the status facts of docs/manual/terminals.md, via `corvi status`) from pi's own events —
-working/waiting, the agent's name, the session's name, and the first sentence of the last answer.
-It runs inside pi, not inside Corvi: `bun run extension:install:pi` symlinks the entry file into
+working/waiting (a settled run waits with `--reason done`, sent again without it when an older
+`corvi` refuses the option), the agent's name, the session's name, and the first sentence of the
+last answer. It runs inside pi, not inside Corvi: `bun run extension:install:pi` symlinks the entry file into
 pi's extensions directory (`scripts/extension.ts` owns the mechanics).
 
 - `src/mcp.ts`: Corvi's tools — registers the `corvi mcp` server with `registerMcpServer` behind
@@ -19,6 +20,10 @@ pi's extensions directory (`scripts/extension.ts` owns the mechanics).
   `packages/contracts/src/paneRole.ts` (`@corvi/contracts/pane-role`, which the CLI and the server
   use), pinned by `tests/integration/app/relayParity.test.ts`: a new role changes both in the same
   commit, and is then a compile error wherever it is not handled.
+- `src/mcp-environment.ts`: the variables `corvi mcp` is started with (`CORVI_*` and
+  `XDG_STATE_HOME`, the ones that are set). Byte-for-byte the same file as
+  `packages/contracts/src/mcpEnvironment.ts` (`@corvi/contracts/mcp-environment`, which the server
+  uses for opencode's registration), pinned by `tests/integration/app/relayParity.test.ts`.
 - `src/relay-core.ts`: the relay loop the turn relay runs (`src/turns.ts` keeps only the harness
   wiring) — the CLI protocol parsing, reconnect with exponential backoff and jitter, the log gate and
   the abortable waits. Byte-for-byte the same file as `integrations/opencode/src/relay-core.ts`, pinned

@@ -283,6 +283,41 @@ test("a subagent's stop settles its turn with the answer, keyed by the session a
   expect(settledTurn("Stop", input, "")).toEqual({ answer: "Done." });
 });
 
+test("an artifact watch is not work in flight: a stop that leaves only one is waiting", () => {
+  const working = { seq: 1, status: "working" as const };
+  const watch = {
+    type: "monitor",
+    description:
+      "live updates for artifact https://claude.ai/artifact/0b1c2d3e-0000-4000-8000-000000000000 (auto-armed on publish)",
+  };
+  const shell = { type: "shell", description: "Run the test suite." };
+  expect(backgroundTasks({ background_tasks: [watch] })).toEqual([]);
+  expect(
+    stateAfter("Stop", { last_assistant_message: "Published it.", background_tasks: [watch] }, working),
+  ).toEqual({
+    status: "waiting",
+    reason: "done",
+    message: "Published it.",
+  });
+  // Real work beside it still counts, and only that is named.
+  expect(stateAfter("Stop", { background_tasks: [watch, shell] }, working)).toEqual({
+    status: "working",
+    message: "Waiting on 1 background task: Run the test suite.",
+  });
+  // However it was armed, it is the same watch.
+  expect(
+    backgroundTasks({
+      background_tasks: [
+        { type: "monitor", description: "live updates for artifact https://x (watch requested)" },
+      ],
+    }),
+  ).toEqual([]);
+  // A subagent's turn that leaves only a watch has settled: its reply is relayed.
+  expect(
+    settledTurn("Stop", { last_assistant_message: "Published it.", background_tasks: [watch] }, ""),
+  ).toBeDefined();
+});
+
 test("a stop that left background work has not settled, and only stops settle a turn", () => {
   const busy = {
     session_id: "abc",

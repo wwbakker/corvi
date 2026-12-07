@@ -47,22 +47,28 @@ import {
   SubagentStoreError,
   withCreateLock,
 } from "@corvi/agents/node";
-import type { SubagentCreateRequestDto, SubagentInstanceDto } from "@corvi/contracts/subagents";
+import type {
+  SubagentCreateRequestDto,
+  SubagentInstanceDto,
+  SubagentPaneStatusDto,
+} from "@corvi/contracts/subagents";
 import { BadRequestError, ConflictError, NotFoundError } from "@corvi/contracts/errors";
 import type { CommandFailure } from "@corvi/terminals/model";
 import { announce } from "../../capabilities/bus.ts";
 import { envNumber } from "../../capabilities/effect/support.ts";
 import { changeDir, factsFor } from "../../change/server/index.ts";
 import {
+  endedSubagents,
   killHostWindow,
   liveSubagents,
   newSubagentWindow,
   subagentWindowEnv,
   selectWindowById,
+  type EndedSubagent,
   type LiveSubagent,
 } from "../../terminals/server/index.ts";
 import type { Change } from "@corvi/changes/record";
-import { profileOfferedIn, resolveProfileFor } from "./run.ts";
+import { profileNamed, profileOfferedIn } from "./run.ts";
 import {
   harnessProfileDiscoveryFor,
   resolveSubagentHarnessProfile,
@@ -95,6 +101,12 @@ const openLock = (key: string): Semaphore.Semaphore => {
 };
 
 export type Live = LiveSubagent;
+export type Ended = EndedSubagent;
+
+/** How each subagent's last window ended, as the host still knows it. Best-effort, like presence:
+ * a host that cannot be read knows none. */
+export const endedBySubagent = (changeId: string): Effect.Effect<Map<string, Ended>> =>
+  endedSubagents(changeOwner(changeId)).pipe(Effect.catch(() => Effect.succeed(new Map<string, Ended>())));
 
 /** The live subagent host sessions of a change, keyed by subagent id. A host that is not running
  * is an empty map: presence is best-effort, never a request failure. */
@@ -110,6 +122,18 @@ export const viewInputOf = (
   agentStatus: live?.agentStatus,
 });
 
+/** What a live pane last reported about itself, for the views: absent when it has reported
+ * nothing (or there is no live pane). */
+export const paneStatusOf = (live: Live | undefined): SubagentPaneStatusDto | undefined =>
+  live?.agentStatus === undefined
+    ? undefined
+    : {
+        status: live.agentStatus,
+        ...(live.agentStatusAt === undefined ? {} : { at: live.agentStatusAt }),
+        ...(live.agentMessage === undefined ? {} : { message: live.agentMessage }),
+        ...(live.agentBlocked === true ? { blocked: true } : {}),
+      };
+
 /** Whether the record's turn in flight looks finished without a recorded reply (`replyOverdueOf`),
  * now. A silent turn names its harness's extension problem, when `problems` (`extensionProblems`)
  * has one, as its cause. `CORVI_REPLY_OVERDUE_MS` and `CORVI_REPLY_SILENT_MS` shorten the graces
@@ -124,6 +148,7 @@ export const replyOverdueFor = (
     {
       ...viewInputOf(live),
       ...(live?.agentStatusAt === undefined ? {} : { agentStatusAt: live.agentStatusAt }),
+      ...(live?.agentBlocked === true ? { agentBlocked: true } : {}),
     },
     Date.now(),
     envNumber("CORVI_REPLY_OVERDUE_MS", REPLY_OVERDUE_MS, 0),
@@ -147,16 +172,23 @@ export type CurrentHarnessProfile =
     }
   | { readonly problem: string };
 
-/** `current` is what an unpinned record's next start runs in; a read that does not show it (the
- * power monitor's) leaves it out. */
+/** What a view shows beyond the record and its live window. `current` is what an unpinned
+ * record's next start runs in; a read that does not show it (the power monitor's) leaves it out.
+ * `ended` is how the subagent's last window ended, shown only while it is interrupted. */
+export type ViewExtras = {
+  readonly current?: CurrentHarnessProfile;
+  readonly problems?: ReadonlyMap<GlobalExtensionName, string>;
+  readonly ended?: Ended;
+};
+
 export const toDto = (
   record: SubagentWithMessages,
   live: Live | undefined,
-  current?: CurrentHarnessProfile,
-  problems?: ReadonlyMap<GlobalExtensionName, string>,
+  { current, problems, ended }: ViewExtras = {},
 ): SubagentInstanceDto => {
   const view = viewOf(record, viewInputOf(live), record.messages);
   const replyOverdue = replyOverdueFor(record, live, problems);
+  const pane = paneStatusOf(live);
   return {
     id: record.id,
     changeId: record.changeId,
@@ -176,6 +208,8 @@ export const toDto = (
     createdAt: record.createdAt,
     ...view,
     ...(replyOverdue === undefined ? {} : { replyOverdue }),
+    ...(pane === undefined ? {} : { pane }),
+    ...(view.interrupted && ended !== undefined ? { windowEnded: ended } : {}),
     // Stable identities for the pane to render and the window to focus; `windowIndex` is a
     // positional fallback only, and is omitted when the rebuild did not contain the window.
     ...(live === undefined
@@ -231,7 +265,9 @@ const viewDto = (
   Effect.gen(function* () {
     const current = yield* currentHarnessProfiles(change, [record]);
     const problems = yield* currentExtensionProblems();
-    return toDto(record, live, current.get(record.id), problems);
+    // Read only for a record with no live window: nothing else shows how a window ended.
+    const ended = live === undefined ? (yield* endedBySubagent(change.id)).get(record.id) : undefined;
+    return toDto(record, live, { current: current.get(record.id), problems, ended });
   });
 
 /** The DTO for one instance, freshly read with its live window. */
@@ -248,7 +284,14 @@ export const listSubagents = (change: Change): Effect.Effect<readonly SubagentIn
     const live = yield* liveBySubagent(change.id);
     const current = yield* currentHarnessProfiles(change, records);
     const problems = yield* currentExtensionProblems();
-    return records.map((record) => toDto(record, live.get(record.id), current.get(record.id), problems));
+    const ended = yield* endedBySubagent(change.id);
+    return records.map((record) =>
+      toDto(record, live.get(record.id), {
+        current: current.get(record.id),
+        problems,
+        ended: ended.get(record.id),
+      }),
+    );
   });
 
 /** The subagent views, read strictly for the power monitor: an unreadable store or host is a
@@ -432,10 +475,9 @@ export const createSubagent = (
       );
       if (existing) return yield* viewDto(change, existing, undefined);
     }
-    const profile = yield* resolveProfileFor(change, input.profile);
-    if (!profile) {
-      return yield* new BadRequestError({ message: `no such profile: ${input.profile}` });
-    }
+    const named = yield* profileNamed(change, input.profile);
+    if ("problem" in named) return yield* new BadRequestError({ message: named.problem });
+    const profile = named.profile;
     if (!profile.profile.enabled) {
       return yield* new BadRequestError({ message: `"${profile.profile.label}" is turned off` });
     }

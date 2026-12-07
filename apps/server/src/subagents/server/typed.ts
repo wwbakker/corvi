@@ -13,7 +13,9 @@
  * moment something may have become deliverable calls `deliverTyped`: a message sent, a turn
  * settled, the reporter saying the session waits (a turn of the user's own, or the reporter's lag,
  * may have held a message back). A window that opened without a message and has not reported may
- * still be starting, so a message for it waits until it is `STARTUP_MS` old.
+ * still be starting, so a message for it waits until it is `STARTUP_MS` old. A pane that waits on
+ * a prompt of its own (a permission prompt) gets nothing typed: the return would answer the
+ * prompt. Its message stays pending until the pane reports waiting at its own prompt again.
  *
  * A claim names the window it was delivered to (`inFlightWindow`), so a turn whose window is gone
  * is told from one still running (`claimIsStale`). The server sees a turn settle before the
@@ -65,7 +67,7 @@ export const startingFor = (openedAt: string | undefined, now: number): number =
 };
 
 /** Type the subagent's next inbound message into its pane, when it runs a harness whose turns are
- * typed, its window is live, it is not working, and a message is waiting. `settled` says the call
+ * typed, its window is live, it is not working or blocked on a prompt, and a message is waiting. `settled` says the call
  * comes from a turn that just settled: the program is running and reading, whatever the reporter last
  * said. */
 export const deliverTyped = (
@@ -79,7 +81,8 @@ export const deliverTyped = (
     const record = yield* readInstance(dir, id);
     if (record === null || !turnsTypedIntoPane(record.harness)) return;
     let live = (yield* liveSubagents(changeOwner(change.id))).get(id);
-    if (live === undefined || (live.agentStatus === "working" && !settled)) return;
+    if (live === undefined || live.agentBlocked === true) return;
+    if (live.agentStatus === "working" && !settled) return;
     if (live.agentStatus === undefined && !settled) {
       const openedAt = record.log.findLast((entry) => entry.kind === "opened")?.at;
       const wait = startingFor(openedAt, Date.now());
@@ -87,7 +90,8 @@ export const deliverTyped = (
         yield* Effect.sleep(wait);
         // The window may have started a turn, closed or been replaced while it was starting.
         const now = (yield* liveSubagents(changeOwner(change.id))).get(id);
-        if (now === undefined || now.window !== live.window || now.agentStatus === "working") return;
+        if (now === undefined || now.window !== live.window) return;
+        if (now.agentStatus === "working" || now.agentBlocked === true) return;
         live = now;
       }
     }

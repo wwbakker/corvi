@@ -267,19 +267,26 @@ export const writeSettings = (next: Settings): Effect.Effect<SettingsView, BadRe
       }) ?? {}) as ConfigFile;
     });
 
-    yield* reloadConfig;
-    // Remote access is a listener, not just a value: a save that toggles it or moves its port
-    // brings the external listener in line now, without a restart.
-    yield* runtimeReconcileRemoteAccess();
-    // Remote workspaces' event subscriptions follow the same rule: a save that adds, removes or
-    // retargets one starts or stops its stream now.
-    yield* runtimeReconcileRemoteEvents();
-    // Everything the CLIs answered was answered for the settings just replaced: another
-    // organisation, another Jira site, another set of environments. Cheaper to ask again than to
-    // reason about which.
-    runtimeCache().invalidate("");
+    yield* applyConfigFromDisk;
     return yield* settingsView;
   });
+
+/** Make the running server follow the config file as it is on disk now. The settings save runs
+ * it after its write, and the watcher for hand edits (`configWatch.ts`) when the file changed
+ * under the server. */
+export const applyConfigFromDisk: Effect.Effect<void> = Effect.gen(function* () {
+  yield* reloadConfig;
+  // Remote access is a listener, not just a value: a save that toggles it or moves its port
+  // brings the external listener in line now, without a restart.
+  yield* runtimeReconcileRemoteAccess();
+  // Remote workspaces' event subscriptions follow the same rule: a save that adds, removes or
+  // retargets one starts or stops its stream now.
+  yield* runtimeReconcileRemoteEvents();
+  // Everything the CLIs answered was answered for the settings just replaced: another
+  // organisation, another Jira site, another set of environments. Cheaper to ask again than to
+  // reason about which.
+  runtimeCache().invalidate("");
+});
 
 /** A workspace as the page adds one: everything off by default is wrong — a new context is
  * usually another client, with both. */

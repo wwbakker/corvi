@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { existsSync, readFileSync as readFileNodeSync } from "node:fs";
+import { existsSync, readFileSync as readFileNodeSync, statSync } from "node:fs";
 import { chmod, copyFile, mkdir } from "node:fs/promises";
 import { dirname, join, isAbsolute } from "node:path";
 import { Effect, Schema } from "effect";
@@ -119,11 +119,38 @@ const backupConfig = (): Promise<void> => {
  * kept as `config.json.bak`. The file may hold tokens, so it is created 0600 and chmodded after
  * the rename as well. */
 const writeConfigFileNow = async (next: ConfigFile): Promise<void> => {
+  // Before the backup is made, so a refused write costs neither the file nor the copy of it.
+  // `JSON.stringify(undefined)` is the text `undefined`: a save pruned to nothing once wrote that
+  // over the whole configuration.
+  const given: unknown = next;
+  if (typeof given !== "object" || given === null || Array.isArray(given)) {
+    throw new Error(
+      `refusing to write a config file that is not an object: ${JSON.stringify(given) ?? "undefined"}`,
+    );
+  }
   await mkdir(dirname(configPath()), { recursive: true });
   await backupConfig();
   await writeAtomic(configPath(), `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
   await chmod(configPath(), 0o600);
+  ownWrite = configFileSignature();
 };
+
+/** What tells one version of the config file from the next without reading it: its modification
+ * time and its size, or `absent`. */
+export const configFileSignature = (path: string = configPath()): string => {
+  try {
+    const stats = statSync(path);
+    return `${stats.mtimeMs}:${stats.size}`;
+  } catch {
+    return "absent";
+  }
+};
+
+/** The file as this server last wrote it. Every writer here applies what it wrote itself, so the
+ * watcher for hand edits (`settings/server/configWatch.ts`) passes this version by. */
+let ownWrite: string | undefined;
+
+export const ownConfigWriteSignature = (): string | undefined => ownWrite;
 
 /** Every config read-modify-write is serialized through this promise chain: the read, the update
  * and the write happen inside one turn, so two device redemptions cannot lose one another and a

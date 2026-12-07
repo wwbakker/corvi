@@ -96,7 +96,10 @@ export type BackgroundTask = { readonly type: string; readonly description: stri
  *
  * Each task wakes the session when it ends — a shell killed from outside too, as `failed` — and
  * that turn's own stop settles it. A task that ended without waking it would leave the session
- * working: the accepted false `working`, which delays a power-off and never cuts work short. */
+ * working: the accepted false `working`, which delays a power-off and never cuts work short.
+ *
+ * A watch that has no end is not work in flight, and is left out (`isOpenEndedWatch`): counted, it
+ * would keep the session working for as long as it lives. */
 export const backgroundTasks = (input: unknown): readonly BackgroundTask[] => {
   if (typeof input !== "object" || input === null) return [];
   const tasks = (input as Record<string, unknown>)["background_tasks"];
@@ -104,14 +107,25 @@ export const backgroundTasks = (input: unknown): readonly BackgroundTask[] => {
   return tasks.flatMap((task): BackgroundTask[] => {
     if (typeof task !== "object" || task === null) return [];
     const { type, description } = task as Record<string, unknown>;
-    return [
-      {
-        type: typeof type === "string" ? type : "task",
-        description: typeof description === "string" ? description : "",
-      },
-    ];
+    const listed = {
+      type: typeof type === "string" ? type : "task",
+      description: typeof description === "string" ? description : "",
+    };
+    return isOpenEndedWatch(listed) ? [] : [listed];
   });
 };
+
+/** How Claude Code names the watch it arms on an artifact: `live updates for artifact <url>
+ * (auto-armed on publish)`, or `(watch requested)` and the like for one armed another way. Read
+ * from the `claude` 2.1.337 binary and from a traced `Stop`. */
+const ARTIFACT_WATCH = "live updates for artifact ";
+
+/** Whether a listed task is a subscription with no end of its own: an artifact watch, which
+ * Claude Code arms by itself on every publish and keeps for the rest of the session. It does wake
+ * the session when someone comments, and that turn reports working like any other; until then the
+ * session is idle at its prompt. Told by its description: the `type` Claude Code gives it in a
+ * `Stop` is not known. */
+const isOpenEndedWatch = (task: BackgroundTask): boolean => task.description.startsWith(ARTIFACT_WATCH);
 
 /** What a session waiting on its background work says: how many, and the first one's name. */
 export const backgroundMessage = (tasks: readonly BackgroundTask[]): string => {

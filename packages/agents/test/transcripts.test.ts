@@ -1,6 +1,6 @@
 import { testTempDir } from "@corvi/test-support/temp";
 import { expect, test } from "bun:test";
-import { mkdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { AbsolutePath } from "@corvi/contracts/paths";
@@ -14,7 +14,12 @@ import {
   piSessionDirectoryName,
   TranscriptError,
 } from "../src/transcripts.ts";
-import { piSessionRoots, transcriptsLayer, type OpencodeCli } from "../src/node/transcripts.ts";
+import {
+  claudeProjectsRoots,
+  piSessionRoots,
+  transcriptsLayer,
+  type OpencodeCli,
+} from "../src/node/transcripts.ts";
 const inTemp = async (body: (root: string) => Promise<void>): Promise<void> => {
   const root = await testTempDir("transcripts");
   try {
@@ -325,7 +330,7 @@ test("collecting copies Claude Code's sessions that ran in the change, confirmed
         });
         expect(collected).toEqual({ copied: 3, notes: [] });
         return yield* transcripts.list(AbsolutePath.make(to));
-      }).pipe(Effect.provide(transcriptsLayer({ piSessionRoots: [], claudeProjectsRoot: projects }))),
+      }).pipe(Effect.provide(transcriptsLayer({ piSessionRoots: [], claudeProjectsRoots: [projects] }))),
     );
     expect(listed.map((summary) => [summary.id, summary.where, summary.harness]).sort()).toEqual([
       [
@@ -459,7 +464,7 @@ test("the sessions to resume are the change's own, newest first, without its sub
           // The same root twice is one set of sessions.
           transcriptsLayer({
             piSessionRoots: [sessions, `${sessions}/`],
-            claudeProjectsRoot: projects,
+            claudeProjectsRoots: [projects],
             opencode,
           }),
         ),
@@ -519,4 +524,52 @@ test("a harness whose store cannot be read leaves the other harnesses' sessions"
     );
     expect(listed.map((session) => [session.harness, session.sessionId])).toEqual([["pi", "own"]]);
     expect(asked).toBe(1);
+  }));
+
+test("the sessions of the selected Omarchy account are collected beside the main account's", () =>
+  inTemp(async (root) => {
+    // Omarchy's dispatcher first on PATH, and its helper naming the account's own configuration:
+    // the server's environment has no CLAUDE_CONFIG_DIR, as the dispatcher sets it only for claude.
+    const bin = join(root, "omarchy", "agent-accounts", "bin");
+    await mkdir(bin, { recursive: true });
+    await writeFile(join(bin, "claude"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    const helper = join(bin, "omarchy-agent-account-home");
+    const account = join(root, "accounts", "work");
+    await writeFile(helper, `#!/bin/sh\n[ "$1" = claude ] && printf '%s\\n' '${account}'\n`);
+    await chmod(helper, 0o755);
+    const home = join(root, "home");
+    const env = { PATH: `${bin}:/usr/bin:/bin` };
+
+    const roots = await Effect.runPromise(claudeProjectsRoots(env, home));
+    expect(roots).toEqual([join(home, ".claude", "projects"), join(account, "projects")]);
+    // Without the dispatcher there is one place, and an environment that names it is believed.
+    expect(await Effect.runPromise(claudeProjectsRoots({ PATH: "/usr/bin:/bin" }, home))).toEqual([
+      join(home, ".claude", "projects"),
+    ]);
+    expect(
+      await Effect.runPromise(claudeProjectsRoots({ ...env, CLAUDE_CONFIG_DIR: account }, home)),
+    ).toEqual([join(account, "projects")]);
+
+    const change = join(root, "changes", "fix");
+    const write = async (projects: string, file: string, said: string): Promise<void> => {
+      const dir = join(projects, claudeProjectDirectoryName(change));
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, file), claudeSession(change, file.replace(".jsonl", ""), said));
+    };
+    await write(join(home, ".claude", "projects"), "main.jsonl", "under the main account");
+    await write(join(account, "projects"), "work.jsonl", "under the work account");
+    await mkdir(change, { recursive: true });
+    const to = join(change, "transcripts");
+    const listed = await Effect.runPromise(
+      Effect.gen(function* () {
+        const transcripts = yield* AgentTranscripts;
+        const collected = yield* transcripts.collect({
+          from: AbsolutePath.make(change),
+          to: AbsolutePath.make(to),
+        });
+        expect(collected).toEqual({ copied: 2, notes: [] });
+        return yield* transcripts.list(AbsolutePath.make(to));
+      }).pipe(Effect.provide(transcriptsLayer({ piSessionRoots: [], claudeProjectsRoots: roots }))),
+    );
+    expect(listed.map((summary) => summary.id).sort()).toEqual(["claude/main.jsonl", "claude/work.jsonl"]);
   }));

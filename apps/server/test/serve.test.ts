@@ -3,6 +3,7 @@ import { connect } from "node:net";
 import { Effect } from "effect";
 import { serve, type Serving } from "../src/capabilities/serve.ts";
 import { runRoute } from "../src/capabilities/effect/run.ts";
+import { requestLine, stamped, type AnsweredRequest } from "../src/capabilities/serverLog.ts";
 
 /**
  * The route matching `serve` owns now that Bun's router is gone.
@@ -17,6 +18,8 @@ const params = (req: Request): Record<string, string> =>
 
 let server: Serving;
 let url: string;
+/** Every request the listener said it answered. */
+const answered: AnsweredRequest[] = [];
 
 beforeAll(async () => {
   server = await serve({
@@ -36,6 +39,7 @@ beforeAll(async () => {
       },
       "/*": () => new Response("fallback"),
     },
+    onAnswered: (request) => answered.push(request),
   });
   url = server.url.toString();
 });
@@ -55,6 +59,35 @@ test("a method map answers 405 with what was allowed", async () => {
   expect(response.status).toBe(405);
   expect(response.headers.get("allow")).toBe("GET, POST");
   expect((await fetch(`${url}one/abc`, { method: "POST" })).status).toBe(201);
+});
+
+test("the listener tells of every answer: its method, its path without the query, its status", async () => {
+  const from = answered.length;
+  await fetch(`${url}one/abc?token=secret`, { method: "POST" });
+  await fetch(`${url}one/abc`, { method: "DELETE" });
+  await fetch(`${url}static`);
+  expect(answered.slice(from)).toEqual([
+    { method: "POST", pathname: "/one/abc", status: 201 },
+    { method: "DELETE", pathname: "/one/abc", status: 405 },
+    { method: "GET", pathname: "/static", status: 200 },
+  ]);
+  // The log keeps the ones that may have changed something, and not the agents' status reports.
+  expect(answered.slice(from).map(requestLine)).toEqual([
+    "POST /one/abc 201",
+    "DELETE /one/abc 405",
+    undefined,
+  ]);
+  expect(requestLine({ method: "POST", pathname: "/api/terminals/status", status: 200 })).toBeUndefined();
+});
+
+test("every line of the server's output carries the time", () => {
+  const at = new Date("2026-12-07T16:41:17.000Z");
+  expect(stamped("corvi on http://127.0.0.1:4000/", at)).toBe(
+    "[2026-12-07T16:41:17.000Z] corvi on http://127.0.0.1:4000/",
+  );
+  expect(stamped("request failed:\n    at serve", at)).toBe(
+    "[2026-12-07T16:41:17.000Z] request failed:\n[2026-12-07T16:41:17.000Z]     at serve",
+  );
 });
 
 test("parameters arrive raw, exactly as Bun handed them over", async () => {
