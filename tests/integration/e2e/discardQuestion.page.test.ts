@@ -17,8 +17,9 @@ import {
  * What happens to untracked files when a worktree goes, through the page: removing a repository
  * from a change stops at a worktree holding them, names them, and goes ahead only once that is
  * acknowledged; cancelling a change shelves them instead, and reopening it brings them back. The
- * server's rules are pinned in repos.test.ts and cancel.test.ts; this is what the user sees and
- * clicks.
+ * server's rules are pinned in repos.test.ts and cancel.test.ts, and the dialog's question on its
+ * own (what it names, what an edit does to it) in packages/ui-corvi/test/discardQuestion.page.test.ts;
+ * this is the round trip against real worktrees, the files on disk included.
  */
 let browser: Browser;
 const usable = await openBrowser((opened) => {

@@ -77,9 +77,16 @@ page, starts the fake and the browser, and closes pages and resets the fake afte
 test then opens a path with the answers it needs on top of the defaults in `test/page/answers.ts`.
 Those defaults are typed against `@corvi/contracts`: a fresh install with one change (`CHANGE`)
 in a workspace with no extensions. To make a different change's page answer, use `changePage(id,
-title)`. A test that writes and reads back keeps the state in a handler; two are shared:
-`fakeFileStore` (`test/page/files.ts`) for a file kind's listing, and `fakeChanges`
-(`test/page/changes.ts`) for the changes list and creation. Run with `CORVI_FAKE_UNANSWERED=1` to
+title)`. A test that writes and reads back keeps the state in a handler. These are shared:
+- `fakeFileStore` (`test/page/files.ts`): a file kind's listing and its checkouts' files. Give it
+  the kind's own parser, and a write the server would refuse is refused the same way.
+- `fakeChanges` (`test/page/changes.ts`): the changes list and creation.
+- `fakePlans` (`test/page/plan.ts`): the plans under their revision contract, and an edit made
+  outside Corvi.
+- `fakeWorkflow` (`test/page/workflow.ts`): a change's workflow and the workflow files, under
+  `@corvi/change-workflow`'s own rules.
+
+Run with `CORVI_FAKE_UNANSWERED=1` to
 print the reads a test's page made that the fake had no answer for. Keep the server's half of what
 a page test checks in the server's own tests: the fake only answers as the server would.
 

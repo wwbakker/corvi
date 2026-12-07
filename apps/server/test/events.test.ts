@@ -129,6 +129,18 @@ test("a change written by anything at all is noticed", async () => {
   await stop();
 }, 20_000);
 
+test("a plan edited outside Corvi is announced like a save", async () => {
+  // An agent or an IDE writing PLAN.md: the open plan editor re-reads on this event and follows
+  // the file, or asks when typing is in flight (`packages/ui-corvi/test/plan.page.test.ts`).
+  const { seen, stop } = await listen();
+  const before = seen.length;
+  await Bun.write(join(tmp, "changes", "PROJ-EVENT", "PLAN.md"), "edited on disk\n");
+
+  expect(await until(() => seen.length > before)).toBe(true);
+  expect(seen.slice(before)).toContain("changes");
+  await stop();
+}, 20_000);
+
 test("a quiet stream stays open", async () => {
   // Bun closes an idle connection after ten seconds, and an event stream is idle by definition:
   // it exists to say nothing most of the time. The browser reconnects, so the failure looks like

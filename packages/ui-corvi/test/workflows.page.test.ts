@@ -10,7 +10,7 @@ import type { FakeHandler } from "./page/server.ts";
  * The Workflows page: the sidebar's one entry for the workflow templates and the workflow steps,
  * a tab each. The tab is in the URL, the two pages it replaced keep their URLs, and changing tabs
  * with an unsaved edit asks first, as leaving the page does. What each list does with its files is
- * the shared file page's (`fieldForm.page.test.ts`, `tests/integration/e2e/workflow.page.test.ts`).
+ * the shared file page's (`fieldForm.page.test.ts`, `workflow.page.test.ts`).
  */
 const { usable, open } = await usePageHarness("workflows");
 
