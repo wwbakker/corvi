@@ -30,8 +30,10 @@ opens with the cursor in the filter and the first row selected, `↑`/`↓` move
 the ends), `Enter` walks into it, `Alt+↑` goes up a directory, and `Shift+Enter` presses the row's
 button. The keyboard mark beside the hidden-directories switch lists the same chords, and the settings'
 directory picker behaves the same way. Above the listing, **Recent** offers the repositories this
-workspace's changes used, newest change first (up to eight, only those still on disk): a click adds
-one, and one already selected shows a ✓.
+workspace's changes used, the most recently active change first: the latest of when it was
+created, started or finished (up to eight, only those still on disk). A click adds one, and so does
+`Alt` with the number on its chip, from anywhere in the browser; one already selected shows a ✓.
+Where the desktop takes `Alt`+number for itself, the click and `Tab` still reach the chips.
 
 Leaving the wizard preserves one draft in the page. It appears under **Ideas** as *New idea* or
 its title. Reopening restores the fields and selections. **Discard** removes it; closing/reloading

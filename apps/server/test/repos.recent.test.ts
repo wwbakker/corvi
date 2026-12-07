@@ -6,9 +6,9 @@ import type { Workspace } from "@corvi/configuration/config";
 import { runEffect, testTempDir, withRuntimeConfig } from "./helpers.ts";
 
 /**
- * The repository browser's recent strip: the repositories a workspace's changes used, newest
- * change first, each once, and only those that are still a checkout. Derived from the change
- * records, so these tests hand it records and a filesystem, nothing else.
+ * The repository browser's recent strip: the repositories a workspace's changes used, most
+ * recently active change first, each once, and only those that are still a checkout. Derived
+ * from the change records, so these tests hand it records and a filesystem, nothing else.
  */
 let tmp: string;
 const personal: Workspace = { id: "personal", name: "Personal" };
@@ -17,6 +17,8 @@ const client: Workspace = { id: "client", name: "Client" };
 const repo = (name: string): string => join(tmp, name);
 type ChangeLike = {
   readonly createdAt: string;
+  readonly startedAt?: string;
+  readonly completedAt?: string;
   readonly workspace?: string;
   readonly checkouts?: readonly { readonly path: string }[];
 };
@@ -45,13 +47,30 @@ const recent = (changes: ChangeLike[], workspace: Workspace): Promise<string[]> 
     (await runEffect(recentRepositories(changes, workspace))).entries.map((e) => e.name),
   );
 
-test("recentRepositories: newest change first, each repository once", async () => {
+test("recentRepositories: most recently active change first, each repository once", async () => {
   const changes = [
     change("2026-12-01T00:00:00.000Z", [repo("alpha"), repo("beta")]),
     change("2026-12-03T00:00:00.000Z", [repo("gamma"), repo("alpha")]),
     change("2026-12-02T00:00:00.000Z", [repo("worktree")]),
   ];
   expect(await recent(changes, personal)).toEqual(["gamma", "alpha", "worktree", "beta"]);
+});
+
+test("recentRepositories: a change started or finished later counts from then, not from its creation", async () => {
+  const changes = [
+    // Created first, but started last: the work on it is the newest.
+    { ...change("2026-11-01T00:00:00.000Z", [repo("alpha")]), startedAt: "2026-12-05T00:00:00.000Z" },
+    change("2026-12-03T00:00:00.000Z", [repo("beta")]),
+    // Started before beta was created, finished after it.
+    {
+      ...change("2026-11-02T00:00:00.000Z", [repo("gamma")]),
+      startedAt: "2026-11-03T00:00:00.000Z",
+      completedAt: "2026-12-04T00:00:00.000Z",
+    },
+    // An older fact never pulls a change back behind its own creation.
+    { ...change("2026-12-02T00:00:00.000Z", [repo("delta")]), startedAt: "2026-11-01T00:00:00.000Z" },
+  ];
+  expect(await recent(changes, personal)).toEqual(["alpha", "gamma", "beta", "delta"]);
 });
 
 test("recentRepositories: only the workspace's own changes, and a change without one is the default's", async () => {
