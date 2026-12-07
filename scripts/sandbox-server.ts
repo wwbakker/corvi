@@ -19,9 +19,11 @@
  * its terminal host are stopped and the fresh root is removed.
  *
  * A sandbox started in the background (an agent's) is stopped with `--stop <root>`: the sandbox
- * writes its own pid to `<root>/sandbox.pid`, and `--stop` sends that process SIGINT — the same
- * Ctrl+C, so the same cleanup runs — after checking that it is still this script. Nothing is found
- * by name or port, so nothing else can be stopped by it.
+ * writes its own pid and start time to `<root>/sandbox.pid`, and `--stop` sends that process
+ * SIGINT — the same Ctrl+C, so the same cleanup runs — after checking that the process with that
+ * pid started at that time and is this script. Nothing is found by name or port, and a pid the
+ * system handed to another process since is not the one recorded, so nothing else can be stopped
+ * by it.
  *
  * The root is not named with the reserved `corvi-` prefix: `bun run test:clean` sweeps those as
  * test runs, and a sandbox someone is looking at is not a leftover.
@@ -113,12 +115,24 @@ const commandOf = (pid: number): string | undefined => {
 const isSandbox = (command: string | undefined): boolean =>
   command !== undefined && command.includes("sandbox-server.ts");
 
+/** When a running process started, as `ps` words it, or undefined when it cannot be read. With the
+ * pid it names one process: a pid is handed out again, a pid at a start time is not. */
+const startedAt = (pid: number): string | undefined => {
+  const result = Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)], {
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const started = result.stdout.toString().trim();
+  return result.exitCode === 0 && started !== "" ? started : undefined;
+};
+
 /** How long `--stop` waits for the sandbox to finish its cleanup before giving up on it. */
 const STOP_WAIT_MS = 30_000;
 
 /** Stop the sandbox running on `root`: SIGINT to the pid it recorded, once that process is seen to
- * be this script still. A pid file that is missing, stale (the process is gone) or foreign (the pid
- * now belongs to something else) is reported and nothing is signalled. Resolves the exit code. */
+ * be the one that wrote the record — started when the record says, and this script. A pid file
+ * that is missing, stale (the process is gone) or foreign (the pid now belongs to something else,
+ * another sandbox included) is reported and nothing is signalled. Resolves the exit code. */
 const stop = async (root: string): Promise<number> => {
   const file = pidFile(root);
   const text = await readFile(file, "utf8").catch(() => undefined);
@@ -126,13 +140,18 @@ const stop = async (root: string): Promise<number> => {
     console.error(`sandbox:server: no sandbox is recorded on ${root} (no ${file})`);
     return 1;
   }
-  const pid = Number(text.trim());
+  const [pidLine = "", recorded = ""] = text.split("\n").map((line) => line.trim());
+  const pid = Number(pidLine);
+  if (!Number.isInteger(pid) || pid <= 0 || recorded === "") {
+    console.error(`sandbox:server: ${file} does not record a sandbox; nothing was stopped`);
+    return 1;
+  }
   if (!pidAlive(pid)) {
-    console.log(`sandbox:server: the sandbox on ${root} is already gone (pid ${text.trim()})`);
+    console.log(`sandbox:server: the sandbox on ${root} is already gone (pid ${pid})`);
     return 0;
   }
   const command = commandOf(pid);
-  if (!isSandbox(command)) {
+  if (startedAt(pid) !== recorded || !isSandbox(command)) {
     console.error(
       `sandbox:server: pid ${pid} is not a sandbox any more (${command ?? "unreadable"}); nothing was stopped`,
     );
@@ -230,7 +249,7 @@ const main = async (): Promise<void> => {
   });
 
   try {
-    await writeFile(pidFile(root), `${process.pid}\n`);
+    await writeFile(pidFile(root), `${process.pid}\n${startedAt(process.pid) ?? ""}\n`);
     const dist = join(root, "web-dist");
     console.log(`sandbox:server: building the page bundle into ${dist}`);
     await run(["bun", "apps/web/src/node/build.ts", "--out", dist]);

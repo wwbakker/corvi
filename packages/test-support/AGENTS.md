@@ -20,7 +20,7 @@ A workspace's own fixtures (the server's are `apps/server/test/helpers.ts`), and
 - `@corvi/test-support/isolation`: `isolatedEnv` (every isolated location under a root, by its
   variable), `ISOLATED_NAMES`, `PANE_VARIABLES` (what a Corvi pane exports and a run drops),
   `withoutPaneVariables`
-- `@corvi/test-support/server`: `serverEnv` (a spawned server's isolated environment)
+- `@corvi/test-support/server`: `serverEnv` (a spawned server's isolated environment), `followServerUrl` (the URL a spawned server prints, its output drained)
 - `@corvi/test-support/wait`: `budget`, `until` (throws when a wait runs out), `waitFor` (the same,
   naming what never happened), `poll` (returns the last value read for the caller to assert, and
   reports a wait that runs out on stderr),

@@ -742,8 +742,8 @@ test("an empty selection passes without building or starting bun test", async ()
   // The build's own marker (apps/web/src/node/build.ts): the runner does not echo its commands.
   expect(result.stdout + result.stderr).not.toContain("web: built");
   expect(result.stdout + result.stderr).not.toContain("bun test v");
-  // Nothing ran, so there is no result to state.
-  expect(result.stdout).not.toContain("scripts/test-run.ts: passed");
+  // The last line is the result here too: a CI shard that selects nothing ends like any other.
+  expect(lines(result.stdout).at(-1)).toBe("scripts/test-run.ts: passed (no test files selected)");
 });
 
 test("--affected refuses a file filter, and a base git cannot resolve is an error", async () => {

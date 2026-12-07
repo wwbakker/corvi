@@ -757,8 +757,8 @@ const withTimeout = async (promise: Promise<number | undefined>, ms: number): Pr
 };
 
 /** How the tests ended, once they ran: printed last, after the cleanup's own output. Undefined for a
- * run that stopped before `bun test` (a usage error, a checkout that is not set up, nothing
- * selected) or was interrupted, which have said so themselves. */
+ * run that stopped before `bun test` (a usage error, a checkout that is not set up) or was
+ * interrupted, which have said so themselves. A run that selected no test files passed. */
 let verdict: string | undefined;
 
 /** Cleanup is synchronous (`Bun.spawnSync`), so it still runs from the `exit` handler however the
@@ -951,7 +951,10 @@ const main = async (): Promise<number> => {
   const groups = shardGroups(selected, mode, shard);
   // Nothing affected (or an empty shard) is a pass, not a reason to let `bun test` discover the
   // whole suite: an empty file list would run everything.
-  if ((base !== undefined || shard.count > 1) && filesForMode(mode, groups).length === 0) return 0;
+  if ((base !== undefined || shard.count > 1) && filesForMode(mode, groups).length === 0) {
+    verdict = "passed (no test files selected)";
+    return 0;
+  }
 
   const passes = runPasses(mode, groups, passthrough, base !== undefined);
   const setup = setupProblems(

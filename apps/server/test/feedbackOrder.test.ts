@@ -28,3 +28,18 @@ test("entries created at the same instant list in the order they were written, n
   expect(new Set(listed.map((entry) => entry.createdAt)).size).toBe(6);
   expect(new Set(written).size).toBe(6);
 });
+
+/** The instant is the store's, not only the caller's: a `now` at or before the last entry's is
+ * moved just past it, so an entry written later never lists as older. */
+test("an entry written later with an earlier clock still lists as the newer one", async () => {
+  const workspace = "order-clock-ws";
+  const create = (description: string, now: Date): Promise<{ createdAt: string }> =>
+    Effect.runPromise(
+      createFeedback({ description, source: "user", metadata: { workspace, repositories: [] } }, now),
+    );
+  const first = await create("first", new Date());
+  const second = await create("second", new Date(Date.parse(first.createdAt) - 60_000));
+  expect(Date.parse(second.createdAt)).toBe(Date.parse(first.createdAt) + 1);
+  const listed = await Effect.runPromise(listFeedback(workspace));
+  expect(listed.map((entry) => entry.description)).toEqual(["second", "first"]);
+});

@@ -41,7 +41,8 @@ test("a sandbox started in the background is stopped by --stop <root>, and clean
     if (root === undefined) {
       throw new Error(`the sandbox never came up:\n${output}\n${await new Response(sandbox.stderr).text()}`);
     }
-    expect(Number(await Bun.file(join(root, "sandbox.pid")).text())).toBe(sandbox.pid);
+    const [recordedPid] = (await Bun.file(join(root, "sandbox.pid")).text()).split("\n");
+    expect(Number(recordedPid)).toBe(sandbox.pid);
 
     const stopped = await stopSandbox(root);
     expect(stopped).toEqual({ code: 0, output: expect.stringContaining("stopped the sandbox") });
@@ -58,15 +59,47 @@ test("a sandbox started in the background is stopped by --stop <root>, and clean
   }
 }, 120_000);
 
+const startedAt = (pid: number): string =>
+  Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)])
+    .stdout.toString()
+    .trim();
+
 test("--stop leaves a pid alone that is not a sandbox", async () => {
   const root = await testTempDir("sandbox-stop");
-  // This test's own process: alive, and not scripts/sandbox-server.ts.
-  await Bun.write(join(root, "sandbox.pid"), `${process.pid}\n`);
+  // This test's own process: alive, started when the record says, and not scripts/sandbox-server.ts.
+  await Bun.write(join(root, "sandbox.pid"), `${process.pid}\n${startedAt(process.pid)}\n`);
   try {
     const refused = await stopSandbox(root);
     expect(refused).toEqual({ code: 1, output: expect.stringContaining("is not a sandbox any more") });
     expect(refused.output).toContain("nothing was stopped");
   } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+/** A sandbox that was killed leaves its record behind, and the system hands its pid out again —
+ * possibly to another checkout's sandbox, whose command line names the same script. The record's
+ * start time is what tells the two apart. */
+test("--stop leaves a pid alone that another process took over, even one that names the script", async () => {
+  const root = await testTempDir("sandbox-stale");
+  const other = Bun.spawn(["bun", "-e", "setInterval(() => {}, 1000)", "scripts/sandbox-server.ts"], {
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  try {
+    await Bun.write(join(root, "sandbox.pid"), `${other.pid}\nMon Jan  1 00:00:00 2001\n`);
+    const refused = await stopSandbox(root);
+    expect(refused).toEqual({ code: 1, output: expect.stringContaining("nothing was stopped") });
+    expect(pidAlive(other.pid)).toBe(true);
+
+    // A record without a start time proves nothing either.
+    await Bun.write(join(root, "sandbox.pid"), `${other.pid}\n`);
+    const unproven = await stopSandbox(root);
+    expect(unproven).toEqual({ code: 1, output: expect.stringContaining("does not record a sandbox") });
+    expect(pidAlive(other.pid)).toBe(true);
+  } finally {
+    other.kill();
+    await other.exited;
     await rm(root, { recursive: true, force: true });
   }
 });

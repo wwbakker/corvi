@@ -25,7 +25,7 @@ is the CI form. Markdown is content and is not formatted (`*.md` is in `.prettie
 two minutes). Allow five minutes for `bun run test`. Both passes run whatever the first one did, so
 a failing unit test does not hide the browser results; the run exits non-zero when either failed.
 Its last line is the result (`scripts/test-run.ts: passed`, or `FAILED (exit <code>)`), after the
-cleanup's one line, so the end of the output is the answer even through `| tail`. A pipeline's exit
+cleanup's summary, so the end of the output is the answer even through `| tail`. A pipeline's exit
 code is its last command's: read the line, or the code of the run itself.
 
 For a focused run, the wrapper's modes are available as scripts:
