@@ -30,6 +30,8 @@ import {
   type CollectedTranscripts,
 } from "../transcripts.ts";
 import { isWithin } from "../paths.ts";
+import type { ClaudeAccountError } from "../claudeTrust.ts";
+import { claudeAccountEnvironment } from "./claudeTrust.ts";
 
 /** How opencode is asked about its sessions. The node implementation runs its CLI; tests script it. */
 export type OpencodeCli = {
@@ -276,27 +278,28 @@ const piSessionsUnder = (
  * after them, each session confirmed by the working directory its entries record. Only a project's
  * own sessions; a subagent's side chains live in folders beside them. */
 const claudeSessionsUnder = (
-  root: string | undefined,
+  roots: readonly string[],
   bases: readonly string[],
 ): Effect.Effect<readonly FoundSession[], TranscriptError> =>
   Effect.gen(function* () {
-    if (root === undefined) return [];
     const prefixes = bases.map(claudeProjectDirectoryPrefix);
     const found: FoundSession[] = [];
-    for (const project of yield* entriesOf(root)) {
-      if (!project.directory || !prefixes.some((prefix) => project.name.startsWith(prefix))) continue;
-      for (const file of yield* entriesOf(join(root, project.name))) {
-        if (file.directory || !file.name.endsWith(".jsonl")) continue;
-        const path = join(root, project.name, file.name);
-        // The working directory is recorded near the top; the whole file is read only when the
-        // head of a large one does not have it.
-        const head = yield* headOf(path, CLAUDE_HEAD_BYTES);
-        const cwd =
-          claudeSessionCwd(head.text) ??
-          (head.whole
-            ? undefined
-            : claudeSessionCwd(yield* attempt(`could not read ${path}`, () => readFile(path, "utf8"))));
-        if (cwd !== undefined && bases.some((base) => isWithin(base, cwd))) found.push({ path, cwd });
+    for (const root of roots) {
+      for (const project of yield* entriesOf(root)) {
+        if (!project.directory || !prefixes.some((prefix) => project.name.startsWith(prefix))) continue;
+        for (const file of yield* entriesOf(join(root, project.name))) {
+          if (file.directory || !file.name.endsWith(".jsonl")) continue;
+          const path = join(root, project.name, file.name);
+          // The working directory is recorded near the top; the whole file is read only when the
+          // head of a large one does not have it.
+          const head = yield* headOf(path, CLAUDE_HEAD_BYTES);
+          const cwd =
+            claudeSessionCwd(head.text) ??
+            (head.whole
+              ? undefined
+              : claudeSessionCwd(yield* attempt(`could not read ${path}`, () => readFile(path, "utf8"))));
+          if (cwd !== undefined && bases.some((base) => isWithin(base, cwd))) found.push({ path, cwd });
+        }
       }
     }
     return found;
@@ -324,11 +327,25 @@ const orNone = (
     ),
   );
 
+/** Every `projects/` directory a claude started from `env` may have written to: the one `env`
+ * itself names, and the one of the Omarchy account selected now. Omarchy's dispatcher sets
+ * `CLAUDE_CONFIG_DIR` only inside its own process, so the server's environment does not say where
+ * the sessions of a second account went (`claudeAccountEnvironment`). Both are given: the sessions
+ * of the main account stay where they were, and a session's own working directory decides whose it
+ * is. A session written under an account that is no longer the selected one is not found. */
+export const claudeProjectsRoots = (
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  home: string = homedir(),
+): Effect.Effect<readonly string[], ClaudeAccountError> =>
+  Effect.map(claudeAccountEnvironment(env), (account) => [
+    ...new Set([claudeProjectsRoot(env, home), claudeProjectsRoot(account, home)]),
+  ]);
+
 export const transcriptsLayer = (options: {
   readonly piSessionRoots: readonly string[];
   readonly opencode?: OpencodeCli;
-  /** Claude Code's `projects/` directory; a directory that is not there holds no sessions. */
-  readonly claudeProjectsRoot?: string;
+  /** Claude Code's `projects/` directories; one that is not there holds no sessions. */
+  readonly claudeProjectsRoots?: readonly string[];
 }): Layer.Layer<AgentTranscripts> =>
   Layer.succeed(AgentTranscripts, {
     collect: ({ from, to }) =>
@@ -358,7 +375,7 @@ export const transcriptsLayer = (options: {
           yield* copyInto(found.path, "pi", relativeWithin(base, found.cwd), basename(found.path));
           copied += 1;
         }
-        for (const found of yield* claudeSessionsUnder(options.claudeProjectsRoot, bases)) {
+        for (const found of yield* claudeSessionsUnder(options.claudeProjectsRoots ?? [], bases)) {
           const base = baseOf(found.cwd);
           if (base === undefined || inCopies(found.cwd)) continue;
           yield* copyInto(found.path, "claude", relativeWithin(base, found.cwd), basename(found.path));
@@ -486,7 +503,7 @@ export const transcriptsLayer = (options: {
         );
         const claude = yield* orNone(
           "claude",
-          Effect.flatMap(claudeSessionsUnder(options.claudeProjectsRoot, bases), (found) =>
+          Effect.flatMap(claudeSessionsUnder(options.claudeProjectsRoots ?? [], bases), (found) =>
             fromFiles("claude", found, parseClaudeSession),
           ),
         );
