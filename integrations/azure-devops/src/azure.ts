@@ -1,5 +1,4 @@
 import { Effect, Schema } from "effect";
-import { shOrThrow } from "@corvi/shell/cli";
 import type { Config } from "@corvi/configuration/config";
 import { Cache, Settings, Shell, Workspace } from "@corvi/contracts/capabilities";
 import { CliError, DecodeError } from "@corvi/contracts/errors";
@@ -50,23 +49,27 @@ export function azureOf(workspace: WorkspaceSource, settings: Config): AzureSite
  * below). */
 const globalAzure = (settings: Config): AzureSite => azureOf({}, settings);
 
-/** Organisation and project default to whatever `az devops configure` already holds, so the
- * Azure CLI stays the single place this is configured. Shared per process through the cache,
- * keyed without a workspace: every workspace falls back to the same CLI configuration. Tests
- * reset it with `clearCache`, like every other cached answer. A failed `az` call is not cached:
- * this answer then holds only the settings, and the next call asks the CLI again. */
+/** The organisation and project `az devops configure` holds, under the settings that beat it;
+ * `error` says why the CLI could not be read, when it could not. */
+export type AzDefaults = { organization?: string; project?: string; error?: string };
 
-export const azDefaults = (): Effect.Effect<
-  { organization?: string; project?: string },
-  never,
-  Shell | Workspace | Cache | Settings
-> =>
+/** Organisation and project default to whatever `az devops configure` already holds, so the
+ * Azure CLI stays the single place this is configured. Cached per workspace, since a workspace's
+ * `env` can point `az` at a configuration of its own (`AZURE_CONFIG_DIR`). Tests reset it with
+ * `clearCache`, like every other cached answer. A failed `az` call is not cached: this answer
+ * then holds only the settings and the reason, and the next call asks the CLI again. */
+export const azDefaults = (): Effect.Effect<AzDefaults, never, Shell | Workspace | Cache | Settings> =>
   Effect.gen(function* () {
     const cache = yield* Cache;
     const settings = yield* Settings;
+    const workspace = yield* Workspace;
     return yield* cache
-      .swr("az:cli-defaults", 5 * 60_000, loadDefaults())
-      .pipe(Effect.catchTag("CliError", () => Effect.succeed(definedOnly(globalAzure(settings)))));
+      .swr(`az:cli-defaults:${workspace.id}`, 5 * 60_000, loadDefaults())
+      .pipe(
+        Effect.catchTag("CliError", (failed) =>
+          Effect.succeed({ ...definedOnly(globalAzure(settings)), error: failed.message }),
+        ),
+      );
   });
 
 const definedOnly = (site: AzureSite): { organization?: string; project?: string } => ({
@@ -104,7 +107,15 @@ const loadDefaults = (): Effect.Effect<
  * and that includes one workspace before and after its settings name another project — a read
  * still in flight across that save must not file its answer under the new project.
  */
-export type Az = { key: string; args: string[]; organization?: string; project?: string };
+export type Az = {
+  key: string;
+  args: string[];
+  organization?: string;
+  project?: string;
+  /** Why `az devops configure` could not be read, when the settings left the organisation or the
+   * project to it and it is still missing: said instead of "nothing configured". */
+  unresolved?: string;
+};
 
 export const azFor = (workspace: {
   id: string;
@@ -114,10 +125,12 @@ export const azFor = (workspace: {
   Effect.gen(function* () {
     const settings = yield* Settings;
     const own = azureOf(workspace, settings);
-    const fallback = yield* azDefaults();
+    // A workspace that names both has nothing to ask the CLI.
+    const fallback: AzDefaults = own.organization && own.project ? {} : yield* azDefaults();
     const organization = own.organization || fallback.organization;
     const project = own.project || fallback.project;
     return {
+      ...(fallback.error !== undefined && (!organization || !project) ? { unresolved: fallback.error } : {}),
       key: `${workspace.id}@${organization ?? ""}/${project ?? ""}`,
       args: [
         ...(organization ? ["--organization", organization] : []),
@@ -136,18 +149,24 @@ export const azFor = (workspace: {
  * the last good answer only when the work fails, and an expired login answering "no pipelines"
  * would otherwise be kept — and restored after a restart — as if Azure DevOps had said so.
  */
-export const azRun = (cmd: readonly string[]): Effect.Effect<string, CliError> =>
-  Effect.mapError(
-    shOrThrow(cmd),
-    (failed) =>
+export const azRun = (cmd: readonly string[]): Effect.Effect<string, CliError, Shell | Workspace> =>
+  Effect.gen(function* () {
+    const shell = yield* Shell;
+    const failed = (stderr: string, exitCode: number): CliError =>
       new CliError({
-        tool: failed.tool,
-        command: failed.command,
-        stderr: failed.stderr,
-        exitCode: failed.exitCode,
-        message: `${subcommandOf(cmd)} failed: ${firstLine(failed.stderr) || `exit code ${failed.exitCode}`}`,
-      }),
-  );
+        tool: cmd[0] ?? "",
+        command: cmd.join(" "),
+        stderr,
+        exitCode,
+        message: `${subcommandOf(cmd)} failed: ${firstLine(stderr) || `exit code ${exitCode}`}`,
+      });
+    // The one failure `run` raises is a timeout, which says so in its stderr.
+    const result = yield* shell
+      .run(cmd)
+      .pipe(Effect.mapError((e) => failed(e.stderr || e.message, e.exitCode)));
+    if (result.code !== 0) return yield* Effect.fail(failed(result.stderr || result.stdout, result.code));
+    return result.stdout;
+  });
 
 /** Why an `az` read has no answer: the call failed, or it answered something that is not the JSON
  * asked for. Either way there is nothing to cache, and the message says which. */
@@ -160,17 +179,15 @@ export type AzFailure = CliError | DecodeError;
  * cannot read is not an empty project. Printing nothing at all is the one tolerated case — it
  * answers `empty` — because that is the CLI's own way of saying there is nothing.
  */
-export const azJson = <S extends Schema.Constraint, B extends Schema.Schema.Type<S>>(
+export const azJson = <T>(
   cmd: readonly string[],
-  schema: S,
-  empty: B,
-): Effect.Effect<B, AzFailure> =>
+  schema: Schema.Codec<T, unknown>,
+  empty: NoInfer<T>,
+): Effect.Effect<T, AzFailure, Shell | Workspace> =>
   Effect.flatMap(azRun(cmd), (stdout) =>
     stdout.trim()
       ? Effect.mapError(
-          // JSON.parse produces mutable arrays at runtime; Schema's readonly type is tightened back
-          // to `empty`'s here, as `cliJson` does.
-          Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(stdout) as Effect.Effect<B, unknown>,
+          Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(stdout),
           () =>
             new DecodeError({
               source: "cli",

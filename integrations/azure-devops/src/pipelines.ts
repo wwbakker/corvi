@@ -138,7 +138,7 @@ const DefinitionListSchema = Schema.Struct({ value: DefinitionsSchema });
 const listDefinitions = (
   az: Az,
   repo: string,
-): Effect.Effect<Definition[], AzFailure, Shell | Workspace | Cache> =>
+): Effect.Effect<readonly Definition[], AzFailure, Shell | Workspace | Cache> =>
   Effect.gen(function* () {
     const repository = yield* nameWithOwner(repo).pipe(Effect.catch(() => Effect.void));
     const { project, organization } = az;
@@ -176,7 +176,10 @@ const listDefinitions = (
     );
   });
 
-const runsFor = (az: Az, refs: string[]): Effect.Effect<Run[], AzFailure, Shell | Workspace | Cache> =>
+const runsFor = (
+  az: Az,
+  refs: string[],
+): Effect.Effect<readonly Run[], AzFailure, Shell | Workspace | Cache> =>
   Effect.gen(function* () {
     // One query per ref; grouping per pipeline happens here rather than in a query per pipeline.
     // The branch ref is the same for every repository of a change, so this is asked six times at
@@ -238,7 +241,7 @@ export const activeRuns = (
  * slow run — a cold agent, a re-run — speak for all of them, while the median moves once the slow
  * ones reach half the window. */
 // Pure and synchronous: nothing for an Effect to wrap.
-export function typicalDuration(runs: Run[]): number | undefined {
+export function typicalDuration(runs: readonly Run[]): number | undefined {
   const durations = runs
     .filter((r) => r.status === "completed" && r.result === "succeeded")
     .map((r) =>
@@ -300,7 +303,7 @@ const VERSION_PATTERNS = [
 ];
 
 // Pure and synchronous: nothing for an Effect to wrap.
-export function versionInLines(lines: string[]): string | undefined {
+export function versionInLines(lines: readonly string[]): string | undefined {
   for (const line of lines) {
     for (const pattern of VERSION_PATTERNS) {
       const match = pattern.exec(line);
@@ -315,7 +318,7 @@ const logIds = (
   project: string,
   pipelineId: number,
   runId: number,
-): Effect.Effect<number[], AzFailure, Shell | Workspace> =>
+): Effect.Effect<readonly number[], AzFailure, Shell | Workspace> =>
   Effect.gen(function* () {
     const parsed = yield* azJson(
       [
@@ -345,7 +348,7 @@ const logLines = (
   project: string,
   runId: number,
   logId: number,
-): Effect.Effect<string[], AzFailure, Shell | Workspace> =>
+): Effect.Effect<readonly string[], AzFailure, Shell | Workspace> =>
   Effect.gen(function* () {
     const log = yield* azJson(
       [
@@ -401,7 +404,7 @@ const findVersion = (
     // the version turns up in the first batch.
     // A log that could not be read makes the answer unknown rather than "printed none" — and
     // rather than an older log's version, which the unread newer one might have superseded.
-    const ids = (yield* logIds(project, pipelineId, runId)).sort((a, b) => b - a);
+    const ids = [...(yield* logIds(project, pipelineId, runId))].sort((a, b) => b - a);
     let unread: AzFailure | undefined;
     for (let i = 0; i < ids.length; i += 5) {
       const batch = yield* Effect.all(

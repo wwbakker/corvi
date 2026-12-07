@@ -12,6 +12,7 @@ import {
   type Run,
 } from "@corvi/azure-devops/pipelines";
 import { pipelineItems, runState } from "@corvi/azure-devops/widget";
+import { serviceList } from "@corvi/azure-devops/server";
 import { azDefaults, azFor, type Az } from "@corvi/azure-devops/azure";
 import type { Change } from "@corvi/changes/record";
 import type { WidgetItemDto, WidgetStateDto } from "@corvi/contracts/api";
@@ -23,6 +24,7 @@ import {
   checkoutsOf,
   fakeShell,
   runWithShell,
+  runWithShellAs,
   runWithShellEither,
   type FakeShell,
   testTempDir,
@@ -226,6 +228,66 @@ test("azDefaults reads az devops configure, and reads it once", async () => {
     await rm(empty, { recursive: true, force: true });
     reloadConfigSync();
   }
+});
+/** Run `body` with nothing configuring Azure DevOps but the CLI: no environment override, no
+ * settings bag, and a config file without legacy fields. */
+const withOnlyTheCli = async <A>(body: () => Promise<A>): Promise<A> => {
+  const { rm } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const { reloadConfigSync } = await import("../src/workspace/server/index.ts");
+  const empty = await testTempDir("az-only-cli");
+  try {
+    return await withEnv(
+      {
+        CORVI_CONFIG: join(empty, "config.json"),
+        CORVI_AZURE_ORG: undefined,
+        CORVI_AZURE_PROJECT: undefined,
+      },
+      () =>
+        withRuntimeConfig({ extensionSettings: undefined }, async () => {
+          await Bun.write(join(empty, "config.json"), "{}");
+          reloadConfigSync();
+          return body();
+        }),
+    );
+  } finally {
+    await rm(empty, { recursive: true, force: true });
+    reloadConfigSync();
+  }
+};
+test("an az devops configure that fails is said, rather than read as nothing configured", () =>
+  withOnlyTheCli(async () => {
+    const shell = fakeShell({ "az devops configure -l": { code: 1, stderr: "ERROR: az is broken\nmore" } });
+    const result = await runWithShell(shell, azFor({ id: "own" }));
+    expect(result.project).toBeUndefined();
+    expect(result.unresolved).toBe("az devops configure failed: ERROR: az is broken");
+    await expect(runWithShell(shell, serviceList(false))).resolves.toMatchObject({
+      error: "az devops configure failed: ERROR: az is broken",
+    });
+  }));
+test("each workspace reads az devops configure in its own environment", () =>
+  withOnlyTheCli(async () => {
+    const shell = fakeShell({
+      "az devops configure -l": "organization = https://dev.azure.com/org\nproject = proj\n",
+    });
+    await runWithShellAs({ id: "first", name: "First" }, shell, azDefaults());
+    await runWithShellAs({ id: "second", name: "Second" }, shell, azDefaults());
+    await runWithShellAs({ id: "first", name: "First" }, shell, azDefaults());
+    // Once per workspace: a workspace's `env` can point az at another AZURE_CONFIG_DIR.
+    expect(shell.calls.filter((c) => c.cmd.join(" ") === "az devops configure -l")).toHaveLength(2);
+  }));
+test("a workspace that names its organisation and project does not ask az for defaults", async () => {
+  const shell = fakeShell();
+  await runWithShell(
+    shell,
+    azFor({
+      id: "named",
+      settings: {
+        extensionSettings: { "azure-devops": { organization: "https://dev.azure.com/x", project: "p" } },
+      },
+    }),
+  );
+  expect(shell.calls).toEqual([]);
 });
 test("azFor names the workspace's own Azure DevOps when it has one", async () => {
   const workspace = {

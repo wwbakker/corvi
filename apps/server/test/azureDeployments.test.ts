@@ -214,6 +214,43 @@ test("the promotion gate refuses before it reaches az, whatever the pipeline ver
   expect(deployCommand(shell.calls)).toBeUndefined();
 });
 
+/** A deploy shell whose deploy runs are whatever `deployed.runs` holds when asked. */
+const promotionShell = (deployed: { runs: Scripted }): FakeShell =>
+  fakeShell((cmd): Scripted | undefined => {
+    const line = cmd.join(" ");
+    if (line === "az devops configure -l") return AZ_CONFIGURED;
+    if (line.startsWith("az pipelines list")) {
+      return JSON.stringify([{ id: 7, name: "deploy-example-service", path: "\\example-service" }]);
+    }
+    if (line.startsWith("az pipelines runs list")) return deployed.runs;
+    if (line.startsWith("az pipelines run ")) return JSON.stringify({ id: 42 });
+    return undefined;
+  });
+
+test("the promotion gate decides on what accept holds now, not on what the page cached", async () => {
+  const deployed: { runs: Scripted } = { runs: JSON.stringify([run(1, "v1")]) };
+  const shell = promotionShell(deployed);
+  // The page has read accept holding v1, and cached it.
+  await runWithShell(shell, serviceDeployments("example-service", false));
+  // Since then somebody deployed v2 to accept.
+  deployed.runs = JSON.stringify([run(2, "v2"), run(1, "v1")]);
+  const refused = await runWithShellEither(shell, deploy("example-service", "v1", "production", undefined));
+  expect(Result.isFailure(refused) && refused.failure.message).toContain("v1 is not on accept (v2 is");
+  expect(deployCommand(shell.calls)).toBeUndefined();
+});
+
+test("a deploy whose runs cannot be read now is refused, whatever the cache holds", async () => {
+  const deployed: { runs: Scripted } = { runs: JSON.stringify([run(1, "v1")]) };
+  const shell = promotionShell(deployed);
+  await runWithShell(shell, serviceDeployments("example-service", false));
+  deployed.runs = { code: 1, stderr: "ERROR: please run az login" };
+  const refused = await runWithShellEither(shell, deploy("example-service", "v1", "production", undefined));
+  expect(Result.isFailure(refused) && refused.failure.message).toBe(
+    "example-service: could not read what deploy-example-service deployed where, so nothing was deployed — az pipelines runs list failed: ERROR: please run az login",
+  );
+  expect(deployCommand(shell.calls)).toBeUndefined();
+});
+
 test("the branches offered are the ones of the repository the definition is defined in", async () => {
   const shell = deployShell((line) => {
     if (line.startsWith("az pipelines show --id 7")) {

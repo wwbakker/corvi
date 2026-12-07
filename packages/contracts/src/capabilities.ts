@@ -49,18 +49,28 @@ export class Cache extends Context.Service<
   Cache,
   {
     swr<A, E, R>(key: string, ttlMs: number, work: Effect.Effect<A, E, R>): Effect.Effect<A, E, R>;
+    /** Run the work now as the key's refresh — superseding one in flight, whose outcome is then
+     * not kept — and answer its outcome: a success is cached, a failure keeps the last good
+     * answer. For an answer a decision or a Refresh click is made on, never served from cache. */
+    revalidate<A, E, R>(key: string, work: Effect.Effect<A, E, R>): Effect.Effect<A, E, R>;
     invalidate(prefix: string): Effect.Effect<void>;
   }
 >()("corvi/Cache") {}
 
-/** Use the answer cache without resolving it first: `swr` reads through the capability and
- * `invalidate` drops what an action has just made wrong. Both require `Cache` — there is no
- * uncached fallback; a caller outside the host's composition provides the capability. */
+/** Use the answer cache without resolving it first: `swr` reads through the capability,
+ * `revalidate` reads now and keeps the answer, and `invalidate` drops what an action has just made
+ * wrong. All require `Cache` — there is no uncached fallback; a caller outside the host's
+ * composition provides the capability. */
 export const swr = <A, E, R>(
   key: string,
   ttlMs: number,
   work: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R | Cache> => Effect.flatMap(Cache, (cache) => cache.swr(key, ttlMs, work));
+
+export const revalidate = <A, E, R>(
+  key: string,
+  work: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R | Cache> => Effect.flatMap(Cache, (cache) => cache.revalidate(key, work));
 
 export const invalidate = (prefix: string): Effect.Effect<void, never, Cache> =>
   Effect.flatMap(Cache, (cache) => cache.invalidate(prefix));

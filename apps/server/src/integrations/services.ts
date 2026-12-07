@@ -53,6 +53,7 @@ export const ShellLive = Layer.effect(
 export const cacheLive = (cache: CacheStore): Layer.Layer<Cache> =>
   Layer.succeed(Cache, {
     swr: <A, E, R>(key: string, ttlMs: number, work: Effect.Effect<A, E, R>) => cache.swr(key, ttlMs, work),
+    revalidate: <A, E, R>(key: string, work: Effect.Effect<A, E, R>) => cache.revalidate(key, work),
     invalidate: (prefix) => Effect.sync(() => cache.invalidate(prefix)),
   });
 
