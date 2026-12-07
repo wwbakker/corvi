@@ -7,6 +7,8 @@ import { Schema } from "effect";
 
 import { ClientError } from "@corvi/client";
 import { WorkflowRefusalSchema, type ChangeWorkflow } from "@corvi/contracts/change-workflow";
+import { paneRoleOf } from "@corvi/contracts/pane-role";
+import { questionsThroughCorvi } from "@corvi/contracts/questions";
 
 import { CliFailure, EXIT } from "../errors.ts";
 import { done, fileKey, inChange, profileFileOperations } from "./shared.ts";
@@ -64,6 +66,35 @@ const stepAfter = async (context: OperationContext, said: string, value: unknown
   return done(value, `${said}\n\n${guide.text}`);
 };
 
+/** What a pane is told when its change's workflow sends questions through Corvi but the pane was
+ * opened before it did: where a pane's questions go is fixed when it opens, so this one has no
+ * `inbox` tool and no notice of an answer, and nothing else would tell its agent. Undefined for a
+ * pane that carries the setting, a pane of another change or of a subagent (whose questions are
+ * its replies), and outside a pane. The command line is named whatever the surface: the tool is
+ * what this pane lacks. */
+const unreachedPaneNotice = (
+  context: Pick<OperationContext, "env" | "role">,
+  workflow: ChangeWorkflow | null,
+): string | undefined => {
+  if (workflow?.questions !== "corvi" || questionsThroughCorvi(context.env)) return undefined;
+  const pane = paneRoleOf(context.env);
+  if (pane?.role !== "change" || context.role.role !== "change") return undefined;
+  if (pane.changeId.trim() !== context.role.changeId || context.env.CORVI_SUBAGENT_ID) return undefined;
+  return [
+    "This workflow sends questions through Corvi, but this pane was opened before it did: it has no",
+    "inbox tool and is not told when the user answers. Ask with `corvi inbox ask` in a shell, never",
+    "in the terminal, and check `corvi inbox read` yourself after each step. A window the user",
+    "restarts gets the tool (Corvi's Questions page names the ones to restart).",
+  ].join("\n");
+};
+
+/** The overview, with the notice for a pane the workflow's questions setting did not reach. */
+const overview = async (context: OperationContext): Promise<Outcome> => {
+  const guide = await context.client.workflow.guide(inChange(context), "overview");
+  const notice = unreachedPaneNotice(context, guide.workflow);
+  return done(guide.workflow, notice === undefined ? guide.text : `${guide.text}\n\n${notice}`);
+};
+
 /** An edit's answer: what changed, and the warnings the workflow now has. */
 const edited = (
   said: string,
@@ -83,10 +114,7 @@ export const workflowShow = operation({
   summary: "the whole workflow, read once: its instructions, every step and its ways out, where it stands",
   scope: "change",
   parameters: NoParameters,
-  run: async (context) => {
-    const guide = await context.client.workflow.guide(inChange(context), "overview");
-    return done(guide.workflow, guide.text);
-  },
+  run: overview,
 });
 
 export const workflowStep = operation({
@@ -391,8 +419,7 @@ export const workflowAttach = operation({
   cli: { positionals: ["template"] },
   run: async (context, params) => {
     await context.client.workflow.attach(inChange(context), params.template, "agent");
-    const guide = await context.client.workflow.guide(inChange(context), "overview");
-    return done(guide.workflow, guide.text);
+    return overview(context);
   },
 });
 

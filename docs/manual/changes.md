@@ -268,7 +268,9 @@ plan to pull request without you at the terminal.
 
 The setting is read when a terminal of the change is opened, and stays as it was for that
 terminal: changing it applies to the windows you open afterwards, and the **Questions** page names
-the agent windows opened before it, to restart. Every terminal of a change set to `corvi` carries
+the agent windows opened before it, to restart. An agent in such a window is told so when it reads
+the workflow (`workflow show`, or after `workflow attach`): it has no `inbox` tool, so it asks with
+`corvi inbox ask` in a shell and checks `corvi inbox read` itself. Every terminal of a change set to `corvi` carries
 `CORVI_QUESTIONS=corvi`, so an agent started in it, by a harness profile or typed into a shell, is
 offered the `inbox` tool. Claude Code is kept from asking in the terminal: a harness window starts
 it without its own question tool (`--disallowedTools AskUserQuestion`), and in a shell Corvi's
