@@ -10,7 +10,7 @@ import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { testRun, testTempBase, testTempDir } from "@corvi/test-support/temp";
 import { isolatedEnv } from "@corvi/test-support/isolation";
-import { serverEnv } from "@corvi/test-support/server";
+import { followServerUrl, serverEnv } from "@corvi/test-support/server";
 import { Effect, Exit, Layer, Result, Schema, Scope } from "effect";
 import { TestClock, TestConsole } from "effect/testing";
 import type { Workspace } from "../src/workspace/server/index.ts";
@@ -259,38 +259,14 @@ export const withRuntimeConfig = <T>(patch: RuntimeConfigPatch, body: () => Prom
  * (`scripts/sandbox-server.ts`), so a test server and a sandbox are isolated by the same list. */
 export { serverEnv };
 
-/** Read a spawned server's stdout until it says where it is listening (`corvi on <url>`,
+/** Follow a spawned server's stdout until it says where it is listening (`corvi on <url>`,
  * apps/server/src/server.ts), and hand back the URL without its trailing slash. Readiness is the server's
  * own line rather than a poll: a random port picked here once landed on a busy one, and then
  * the test said only "connection refused" (tests/integration/app/node-runtime.test.ts). Rejects if the
- * server exits first, or says nothing within a minute. */
-export const waitForUrl = async (proc: ReturnType<typeof Bun.spawn>, timeoutMs = 60_000): Promise<string> => {
-  const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader();
-  const decoder = new TextDecoder();
-  let seen = "";
-  const failure = proc.exited.then((): string => {
-    throw new Error(`the server exited before it was up:\n${seen}`);
-  });
-  // The race below observes the outcome; this silences the loser path, which would otherwise
-  // reject unhandled when the server is killed at the end of a passing test.
-  failure.catch(() => undefined);
-  const line = (async (): Promise<string> => {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) throw new Error(`the server exited before it was up:\n${seen}`);
-      seen += decoder.decode(value, { stream: true });
-      const found = /corvi on (http:\/\/127\.0\.0\.1:\d+\/)/.exec(seen);
-      if (found?.[1]) return found[1].replace(/\/$/, "");
-    }
-  })();
-  const timeout = new Promise<string>((_, reject) =>
-    setTimeout(
-      () => reject(new Error(`the server did not come up within ${timeoutMs}ms:\n${seen}`)),
-      timeoutMs,
-    ),
-  );
-  return await Promise.race([line, failure, timeout]);
-};
+ * server exits first, or says nothing within a minute. The stream stays drained for the server's
+ * life (`followServerUrl`). */
+export const waitForUrl = (proc: ReturnType<typeof Bun.spawn>, timeoutMs = 60_000): Promise<string> =>
+  followServerUrl({ stdout: proc.stdout as ReadableStream<Uint8Array>, exited: proc.exited }, { timeoutMs });
 
 /** Start a test server on an OS-picked port, with the run's isolated environment, and wait for
  * its readiness line. The caller owns the temp dir and the teardown. */

@@ -194,10 +194,19 @@ export const headlessFor = (environ: Readonly<Record<string, string | undefined>
 /** The browser a page test drives: Chromium, because the app's window is Electron and Electron is
  * Chromium. The flags keep a window that other windows cover compositing, so a watched run shows
  * the page the test reads rather than a frame from whenever it last painted. */
-export const launchBrowser = (): Promise<Browser> =>
+export const launchBrowser = (
+  options: {
+    /** Set by a script that traps SIGINT itself and closes the browser in its own cleanup.
+     * Playwright otherwise installs a SIGINT handler of its own that closes every browser and
+     * exits the process (130) a few milliseconds later, before a cleanup that is still awaiting
+     * `browser.close()` has removed anything else. A test leaves it unset: `bun test` owns Ctrl+C. */
+    readonly ownsSigint?: boolean;
+  } = {},
+): Promise<Browser> =>
   chromium.launch({
     headless: headlessFor(process.env),
     args: ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"],
+    ...(options.ownsSigint ? { handleSIGINT: false } : {}),
   });
 
 /** The viewport the page tests drive, and the numbers a layout assertion reads. */

@@ -69,8 +69,8 @@ For documentation changes, also check local links and remove references to delet
 Do not claim target boundary checks exist before they are implemented.
 
 When the change affects the UI, look at it before calling it done: start an isolated instance with
-`bun run sandbox:server` (it prints the URL) and capture against it with
-`CORVI_URL=<url> bun run shot [surface…] [--click <selector>]` — words pick catalog surfaces,
+`bun run sandbox:server` (it prints the URL, and the `--stop <root>` command that ends it) and
+capture against it with `CORVI_URL=<url> bun run shot [surface…] [--click <selector>]` — words pick catalog surfaces,
 clicks drive the one picked into a state such as a tab or a settings section; `CORVI_HEADED=1`
 when shots come out stale. For one dialog or surface, `bun run shot:fake <route> --click <selector>`
 captures it against the page tests' fake, with no instance to run
