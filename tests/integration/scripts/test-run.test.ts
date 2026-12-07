@@ -218,38 +218,44 @@ test("a Bun older than engines.bun is refused, naming the fix", () => {
   expect(bunVersionProblem("1.3.14", undefined)).toBeUndefined();
 });
 
-test("a checkout that is not set up is refused with what is missing; a missing browser is a note", () => {
+test("a checkout that is not set up is refused with what is missing, a browser the run needs included", () => {
   const ready = { nodeModules: true, chromium: true, browserFiles: 0 } as const;
-  expect(setupProblems(ready)).toEqual({ problems: [], notes: [] });
+  expect(setupProblems(ready)).toEqual([]);
   // Without node_modules nothing else can be read, and that one line is the whole story.
-  expect(setupProblems({ ...ready, nodeModules: false, chromium: false, browserFiles: 3 })).toEqual({
-    problems: ["no node_modules: the dependencies are not installed"],
-    notes: [],
-  });
-  expect(setupProblems({ ...ready, electron: { _tag: "NoPackage" } }).problems).toEqual([
+  expect(setupProblems({ ...ready, nodeModules: false, chromium: false, browserFiles: 3 })).toEqual([
+    "no node_modules: the dependencies are not installed",
+  ]);
+  expect(setupProblems({ ...ready, electron: { _tag: "NoPackage" } })).toEqual([
     "the electron package is not installed",
   ]);
-  expect(
-    setupProblems({ ...ready, electron: { _tag: "Package", packageVersion: "45.6.1" } }).problems,
-  ).toEqual([`the Electron binary is not downloaded (${ELECTRON_RUNTIME_TEST} needs it)`]);
+  expect(setupProblems({ ...ready, electron: { _tag: "Package", packageVersion: "45.6.1" } })).toEqual([
+    `the Electron binary is not downloaded (${ELECTRON_RUNTIME_TEST} needs it)`,
+  ]);
   expect(
     setupProblems({
       ...ready,
       electron: { _tag: "Package", binaryVersion: "45.6.0", packageVersion: "45.6.1" },
-    }).problems,
+    }),
   ).toEqual(["the Electron binary is 45.6.0 but the electron package is 45.6.1"]);
   expect(
     setupProblems({
       ...ready,
       electron: { _tag: "Package", binaryVersion: "45.6.1", packageVersion: "45.6.1" },
     }),
-  ).toEqual({ problems: [], notes: [] });
-  // The browser files skip without Chromium: a note, never a refusal, and only when some run.
-  expect(setupProblems({ ...ready, chromium: false, browserFiles: 2 })).toEqual({
-    problems: [],
-    notes: ["Playwright's Chromium is not installed: 2 browser test files will skip"],
-  });
-  expect(setupProblems({ ...ready, chromium: false })).toEqual({ problems: [], notes: [] });
+  ).toEqual([]);
+  // The browser files would only skip without Chromium, and a run of skips reads like a pass: a
+  // refusal, but only when the run selects some.
+  expect(setupProblems({ ...ready, chromium: false, browserFiles: 2 })).toEqual([
+    "Playwright's Chromium is not installed (2 selected browser test files need it)",
+  ]);
+  expect(setupProblems({ ...ready, chromium: false })).toEqual([]);
+  // Every missing piece is listed, so one look says what `bun run setup` will fix.
+  expect(
+    setupProblems({ ...ready, electron: { _tag: "NoPackage" }, chromium: false, browserFiles: 1 }),
+  ).toEqual([
+    "the electron package is not installed",
+    "Playwright's Chromium is not installed (1 selected browser test file needs it)",
+  ]);
 });
 
 test("the setup check sees what a run hands bun test: the mode's list, or a filter's discovery", () => {
@@ -769,6 +775,28 @@ test("the runner's shards balance by the file CORVI_TEST_TIMINGS names, if it na
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the runner refuses a browser file without Chromium before the web build, naming the setup", async () => {
+  // Playwright looks for its browsers where PLAYWRIGHT_BROWSERS_PATH says: an empty directory is a
+  // machine that never ran `bunx playwright install chromium`.
+  const browsers = await testTempDir("no-browsers");
+  try {
+    const refused = runner(process.cwd(), ["all", "packages/ui-corvi/test/repoBrowser.page.test.ts"], {
+      PLAYWRIGHT_BROWSERS_PATH: browsers,
+    });
+    expect(refused.code).toBe(5);
+    expect(refused.stderr).toContain("this checkout is not set up");
+    expect(refused.stderr).toContain(
+      "Playwright's Chromium is not installed (1 selected browser test file needs it)",
+    );
+    expect(refused.stderr).toContain("bun run setup");
+    // Refused before anything ran: no web build, no test.
+    expect(refused.stdout + refused.stderr).not.toContain("web: built");
+    expect(refused.stdout + refused.stderr).not.toContain(" pass");
+  } finally {
+    rmSync(browsers, { recursive: true, force: true });
   }
 });
 
