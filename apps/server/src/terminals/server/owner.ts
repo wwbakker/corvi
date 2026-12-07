@@ -17,10 +17,11 @@
  * written in one place each: `./registry.ts`, and `sessionOwnerKey` here (the metadata is written
  * where a window is opened, `./windows.ts`).
  */
+import type { PaneRole } from "@corvi/contracts/pane-role";
 
-export type TerminalOwner =
-  | { readonly role: "change"; readonly changeId: string }
-  | { readonly role: "orchestrator"; readonly workspace: string };
+/** A window's owner is the role its panes are given (`@corvi/contracts/pane-role`), so a new role
+ * is a compile error here and wherever an owner is switched on. */
+export type TerminalOwner = PaneRole;
 
 export const changeOwner = (changeId: string): TerminalOwner => ({ role: "change", changeId });
 
@@ -36,8 +37,16 @@ export type OwnerKey = string & { readonly __brand: "OwnerKey" };
 const ORCHESTRATOR_KEY_PREFIX = "orchestrator/";
 
 /** The owner's key. */
-export const ownerKey = (owner: TerminalOwner): OwnerKey =>
-  (owner.role === "change" ? owner.changeId : `${ORCHESTRATOR_KEY_PREFIX}${owner.workspace}`) as OwnerKey;
+export const ownerKey = (owner: TerminalOwner): OwnerKey => {
+  switch (owner.role) {
+    case "change":
+      return owner.changeId as OwnerKey;
+    case "orchestrator":
+      return `${ORCHESTRATOR_KEY_PREFIX}${owner.workspace}` as OwnerKey;
+    default:
+      return owner satisfies never;
+  }
+};
 
 /** A key read back from the registry file or a host session's metadata. Every string is a key: one
  * without the orchestrator's prefix names a change. */
@@ -59,5 +68,13 @@ export const ownerOfKey = (key: OwnerKey): TerminalOwner =>
     : changeOwner(key);
 
 /** The owner, as a message names it. */
-export const describeOwner = (owner: TerminalOwner): string =>
-  owner.role === "change" ? `change ${owner.changeId}` : `the orchestrator of ${owner.workspace}`;
+export const describeOwner = (owner: TerminalOwner): string => {
+  switch (owner.role) {
+    case "change":
+      return `change ${owner.changeId}`;
+    case "orchestrator":
+      return `the orchestrator of ${owner.workspace}`;
+    default:
+      return owner satisfies never;
+  }
+};

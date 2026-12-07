@@ -2,7 +2,7 @@
  * `corvi mcp`: the agent-facing operations as an MCP server over stdio.
  *
  * A harness inside a Corvi pane starts it as a child process with the pane's environment
- * (`CORVI_CHANGE_ID`, the session identity) and talks JSON-RPC over stdin/stdout; it exits when
+ * (its role, `@corvi/contracts/pane-role`, and the session identity) and talks JSON-RPC over stdin/stdout; it exits when
  * stdin closes. `initialize` and `tools/list` are answered from the operation table without a
  * server, so a harness starts even while Corvi is restarting; each call then finds the server the
  * way the CLI does (`./tools.ts`), so a server restarted on another port is found again.

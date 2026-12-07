@@ -1,14 +1,16 @@
 /**
  * Corvi's MCP server (`corvi mcp`) for pi, registered by this extension behind the pane gate
- * (`CORVI_CHANGE_ID`), so a pi outside Corvi sees nothing of it. Registered rather than written
- * into the pane's `mcp.json`, so a harness profile's MCP section cannot drop it: working in Corvi
- * depends on it.
+ * (the pane's role, `./pane-role.ts`), so a pi outside Corvi sees nothing of it. Registered rather
+ * than written into the pane's `mcp.json`, so a harness profile's MCP section cannot drop it:
+ * working in Corvi depends on it.
  *
  * `direct`: pi's default exposure (`codemode`) hides a server's tools from the model, and these
  * are four small tools used often. The timeout covers the longest `subagent await` (30 minutes,
  * `SUBAGENT_AWAIT_MAX_WAIT_SECONDS`); the server also sends progress, which resets it.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+import { paneRoleOf } from "./pane-role.ts";
 
 /** The server's name, and so its tools' prefix: `mcp__corvi__subagent`. */
 export const MCP_SERVER = "corvi";
@@ -37,20 +39,19 @@ export const mcpEnvironment = (env: Record<string, string | undefined>): Record<
     ),
   );
 
-const set = (value: string | undefined): value is string => value !== undefined && value !== "";
-
-/** What the server is for in this pane: a workspace's feedback orchestrator, or a change. The
- * orchestrator's pane names its workspace and no change (`corvi mcp` reads the same variables,
- * in the same order). Undefined outside a Corvi pane. */
+/** What the server is for in this pane: a workspace's feedback orchestrator, or a change
+ * (`corvi mcp` reads the same role). Undefined outside a Corvi pane. */
 const paneDescription = (env: Record<string, string | undefined>): string | undefined => {
-  const workspace = env.CORVI_ORCHESTRATOR_WORKSPACE;
-  if (set(workspace)) {
-    return `Corvi feedback orchestrator of the workspace ${workspace}: the pickup queue, the changes it started, and feedback`;
+  const pane = paneRoleOf(env);
+  if (pane === undefined) return undefined;
+  switch (pane.role) {
+    case "orchestrator":
+      return `Corvi feedback orchestrator of the workspace ${pane.workspace}: the pickup queue, the changes it started, and feedback`;
+    case "change":
+      return `Corvi change ${pane.changeId}: its record, subagents, actions and configuration`;
+    default:
+      return pane satisfies never;
   }
-  const changeId = env.CORVI_CHANGE_ID;
-  return set(changeId)
-    ? `Corvi change ${changeId}: its record, subagents, actions and configuration`
-    : undefined;
 };
 
 /** The registration inside a Corvi pane, and none outside. */

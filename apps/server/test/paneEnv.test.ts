@@ -1,3 +1,4 @@
+import { paneRoleOf } from "@corvi/contracts/pane-role";
 import { SUBAGENT_AWAIT_MAX_WAIT_SECONDS } from "@corvi/contracts/subagents";
 import { expect, test } from "bun:test";
 
@@ -90,4 +91,11 @@ test("corvi mcp is started with Corvi's variables and the state root, only those
       PATH: "/bin",
     }),
   ).toEqual({ CORVI_CHANGE_ID: "PROJ-1", XDG_STATE_HOME: "/state" });
+});
+
+/** What the server writes into a pane is what everything inside it reads back as the pane's role. */
+test("a pane's environment reads back as its owner's role", () => {
+  for (const owner of [changeOwner("PROJ-1"), orchestratorOwner("personal")]) {
+    expect(paneRoleOf(paneEnv(owner, "/somewhere"))).toEqual(owner);
+  }
 });

@@ -32,3 +32,15 @@ for (const file of ["src/node/turn-outbox.ts", "src/node/log.ts"] as const) {
     expect(antigravity).toBe(claude);
   });
 }
+
+/**
+ * pi reads its pane's role with its own copy of `@corvi/contracts/pane-role`, the module the CLI
+ * and the server use, so the role union and its variables cannot drift between them.
+ */
+test("pi keeps its pane-role.ts byte-for-byte identical to @corvi/contracts", async () => {
+  const [contracts, pi] = await Promise.all([
+    readFile(join(root, "packages", "contracts", "src", "paneRole.ts"), "utf8"),
+    readFile(join(root, "integrations", "pi", "src", "pane-role.ts"), "utf8"),
+  ]);
+  expect(pi).toBe(contracts);
+});

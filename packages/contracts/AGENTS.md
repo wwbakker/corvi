@@ -45,6 +45,10 @@ transport boundary.
   `Card`, `Page`, `ChangeTab`, `DashboardWidget`, `WizardStep`, `ExtensionSetting`, routes) and
   the overview contributor shapes (`TitleSource`,
   `SummaryContributor`, `DescriptionSection`, `NamedContribution`)
+- `@corvi/contracts/pane-role`: `PaneRole` (a change's pane or a workspace orchestrator's),
+  `paneRoleOf` (read from a pane's environment), `paneRoleVariables` (its inverse, which the
+  server writes) and `PANE_ROLE_VARIABLES` (every role variable, for a scrub). It has no imports: pi carries a byte-for-byte copy
+  (`integrations/pi/src/pane-role.ts`), pinned by `tests/integration/app/relayParity.test.ts`.
 - `@corvi/contracts/display`: `ago`, `worst`
 - `@corvi/contracts/settings-view`: `Settings`, `SettingsView`
 - `@corvi/contracts/integrations/*`: the provider wire schemas both halves decode
