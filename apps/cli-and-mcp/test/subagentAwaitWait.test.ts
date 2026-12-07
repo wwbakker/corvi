@@ -105,7 +105,7 @@ test("a wait of 0 is one check-in, and one with no status to report is not asked
   // An older server reports no `subagents`: its timeout is the answer.
   const old = scripted([{ status: "timeout", outcomes: [] }]);
   expect((await subagentAwait.run(old.context, { ids: ["rev-1"], waitSeconds: 60 })).human).toMatch(
-    /^timeout after \d+s: nothing settled\. Call subagent await again to keep waiting \(waitSeconds sets how long, up to 1800\)\.$/,
+    /^timeout after \d+s: nothing settled\. Call subagent \{"operation":"await","ids":\["rev-1"\],"waitSeconds":60\} again to keep waiting \(waitSeconds sets how long, up to 1800\)\.$/,
   );
   expect(old.waits).toEqual(["60"]);
   // A wait of one second asks for that second.
@@ -138,7 +138,7 @@ test("a timeout says how each subagent stands", async () => {
   const outcome = await subagentAwait.run(context, { waitSeconds: 0 });
   const lines = outcome.human.split("\n");
   expect(lines[0]).toBe(
-    "timeout (checked now): nothing settled. Call subagent await again to keep waiting (waitSeconds sets how long, up to 1800).",
+    'timeout (checked now): nothing settled. Call subagent {"operation":"await"} again to keep waiting (waitSeconds sets how long, up to 1800).',
   );
   // A turn's age is read against the clock, so its words are matched, not computed.
   expect(lines[1]).toMatch(
@@ -164,7 +164,7 @@ test("a turn sent at a moment that does not read as one is not given an age", as
   ]);
 });
 
-test("a timeout says how long it waited and how to wait on, as each surface calls it", async () => {
+test("a timeout says how long it waited and the call that waits on, as each surface spells it", async () => {
   // The scripted server ends each park at once: two requests a floor apart, then the time is up.
   const cli = await subagentAwait.run(scripted([timedOut()], CLI_SURFACE).context, {
     ids: ["rev-1"],
@@ -172,7 +172,7 @@ test("a timeout says how long it waited and how to wait on, as each surface call
   });
   expect(cli.exitCode).toBe(6);
   expect(cli.human.split("\n")[0]).toMatch(
-    /^timeout after \d+s: nothing settled\. Call subagent await again to keep waiting \(--wait-seconds sets how long, up to 1800\)\.$/,
+    /^timeout after \d+s: nothing settled\. Call corvi subagent await rev-1 --wait-seconds 2 again to keep waiting \(--wait-seconds sets how long, up to 1800\)\.$/,
   );
   // A wait of the most has nothing longer to offer.
   const controller = new AbortController();
@@ -182,7 +182,24 @@ test("a timeout says how long it waited and how to wait on, as each surface call
     waitSeconds: SUBAGENT_AWAIT_MAX_WAIT_SECONDS,
   });
   expect(most.human.split("\n")[0]).toMatch(
-    /^timeout after \d+s: nothing settled\. Call subagent await again to keep waiting\.$/,
+    /^timeout after \d+s: nothing settled\. Call subagent \{"operation":"await","ids":\["rev-1"\],"waitSeconds":1800\} again to keep waiting\.$/,
+  );
+  // Every subagent, a turn, a switch: the call repeats what was asked, each as its surface types it.
+  const all = await subagentAwait.run(scripted([timedOut()], CLI_SURFACE).context, {
+    ids: ["rev-1", "rev-2"],
+    all: true,
+    waitSeconds: 0,
+  });
+  expect(all.human.split("\n")[0]).toBe(
+    "timeout (checked now): nothing settled. Call corvi subagent await rev-1 rev-2 --all again to keep waiting (--wait-seconds sets how long, up to 1800).",
+  );
+  const turn = await subagentAwait.run(scripted([timedOut()], MCP_SURFACE).context, {
+    ids: ["rev-1"],
+    turn: 3,
+    waitSeconds: 0,
+  });
+  expect(turn.human.split("\n")[0]).toBe(
+    'timeout (checked now): nothing settled. Call subagent {"operation":"await","ids":["rev-1"],"turn":3} again to keep waiting (waitSeconds sets how long, up to 1800).',
   );
   // With nothing to wait for, awaiting again would not help.
   const none = await subagentAwait.run(scripted([timedOut([])]).context, { waitSeconds: 60 });

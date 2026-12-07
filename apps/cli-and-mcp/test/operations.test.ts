@@ -87,6 +87,16 @@ test("each surface spells messages and next steps its own way", () => {
   );
   expect(CLI_SURFACE.enabled("force")).toBe("--force");
   expect(MCP_SURFACE.enabled("force")).toBe("force: true");
+  // A call's values keep their types: a list is every word of it (a positional's words, or its
+  // flag once per value), a switch is given only when it is on, a number is itself.
+  const wait = operationNamed("subagent.await");
+  const params = { ids: ["rev-1", "rev-2"], all: true, any: false, waitSeconds: 60 };
+  expect(CLI_SURFACE.invocation(wait, params)).toBe(
+    "corvi subagent await rev-1 rev-2 --all --wait-seconds 60",
+  );
+  expect(MCP_SURFACE.invocation(wait, params)).toBe(
+    'subagent {"operation":"await","ids":["rev-1","rev-2"],"all":true,"any":false,"waitSeconds":60}',
+  );
 });
 
 test("a positional parameter may be given as its flag, as the MCP tools name it", () => {

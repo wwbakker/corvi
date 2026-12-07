@@ -54,6 +54,10 @@ export type CliShape = {
 /** How a surface spells a parameter in a message, from its schema key (`branchName`). */
 export type ParameterName = (key: string) => string;
 
+/** One parameter's value in a call a message spells out (`Surface.invocation`): text, a number,
+ * a switch, or a list of words. */
+export type InvocationValue = string | number | boolean | readonly string[];
+
 /** How a surface — the CLI, or the MCP tools — spells what an operation's messages refer to, so
  * a message names what the caller can type: `--branch-name` on the CLI, `branchName` in a tool
  * call. Each surface defines its one value beside its grammar. */
@@ -66,9 +70,10 @@ export type Surface = {
   readonly change: string;
   /** A boolean parameter turned on: `--force`, `force: true`. */
   readonly enabled: (key: string) => string;
-  /** A call of an operation, for a next step to take: string parameters by key, `change` for
-   * the change to act on. */
-  readonly invocation: (op: AnyOperation, params: Readonly<Record<string, string>>) => string;
+  /** A call of an operation, for a next step to take: its parameters by key, each as its own type
+   * (a list is every word of it, a switch is given only when true), and `change` for the change
+   * to act on. */
+  readonly invocation: (op: AnyOperation, params: Readonly<Record<string, InvocationValue>>) => string;
   /** How long `subagent await` waits when it is given no wait, in seconds: what a call on this
    * surface can sit through (a foreground shell, a tool call). */
   readonly awaitWaitSeconds: number;

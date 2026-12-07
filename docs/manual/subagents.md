@@ -113,13 +113,13 @@ settles, `--all` waits for every one and orders the aggregate `lost` > `interrup
 An await waits as long as `--wait-seconds` (the tool's `waitSeconds`) says: five minutes on the
 command line when not given, which fits a foreground shell; 30 minutes as a tool, which every
 harness's MCP timeout is registered above; 30 minutes at most. When the time is up with nothing
-settled it answers `timeout` (exit 6): how long it waited, that awaiting again goes on waiting
-(and, when the wait was short of 30 minutes, the parameter that waits longer), and how each
+settled it answers `timeout` (exit 6): how long it waited, the call that goes on waiting, as it
+was asked (and, when the wait was short of 30 minutes, the parameter that waits longer), and how each
 subagent stands with how long ago its turn was sent, so the orchestrator checks in and awaits
 again:
 
 ```text
-timeout after 5m: nothing settled. Call subagent await again to keep waiting (--wait-seconds sets how long, up to 1800).
+timeout after 5m: nothing settled. Call corvi subagent await reviewer --turn 3 again to keep waiting (--wait-seconds sets how long, up to 1800).
 reviewer: working on turn 3 (sent 2026-12-05T21:03:12.000Z, 12m ago)
 ```
 

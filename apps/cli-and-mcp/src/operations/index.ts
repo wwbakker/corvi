@@ -26,6 +26,7 @@ export type {
   OperationContext,
   Outcome,
   CliShape,
+  InvocationValue,
   ParameterName,
   Surface,
   ToolGroup,
