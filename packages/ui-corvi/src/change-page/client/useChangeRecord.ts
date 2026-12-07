@@ -12,6 +12,7 @@ import type {
   Completion,
   CompletionRefusal,
   CardInfo,
+  CardSaved,
   ProvisionResult,
 } from "../../app-root/api.ts";
 import { useCached } from "../../app-root/cache.ts";
@@ -62,7 +63,7 @@ export type ChangeRecord = {
   cancelAcked: boolean;
   setCancelAcked: (acked: boolean) => void;
   finished: boolean;
-  saved: (updated: Change, provision?: readonly ProvisionResult[], notes?: readonly string[]) => void;
+  saved: CardSaved;
   copyDescription: () => Promise<void>;
   complete: (force?: boolean) => void;
   cancel: (force?: boolean) => void;
@@ -159,11 +160,7 @@ export function useChangeRecord({
 
   // A card's editor saved: the change it wrote is the response, the lists elsewhere are stale,
   // and the cards remount to re-read the world — which is also what closes the editor's dialog.
-  const saved = (
-    updated: Change,
-    provision?: readonly ProvisionResult[],
-    notes?: readonly string[],
-  ): void => {
+  const saved: CardSaved = (updated, provision, notes) => {
     setChange(updated);
     onChanged();
     setGeneration((g) => g + 1);
