@@ -72,7 +72,7 @@ const shells = new Map<string, string>();
 const openSession = (
   change: string,
   size: { readonly cols: number; readonly rows: number },
-): ReturnType<typeof openHostSession> => openHostSession(change, shells.get(change)!, size, () => false);
+): ReturnType<typeof openHostSession> => openHostSession(shells.get(change)!, size, () => false);
 
 /** The change's shell, opened explicitly on the host, and a page's session on it: a page attaches
  * to a session that exists, and only an explicit open creates one. */

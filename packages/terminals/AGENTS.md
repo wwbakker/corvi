@@ -26,7 +26,8 @@ terminal host process that owns the ptys, and the session bridge a page's socket
 Windows, changes and agents. The window registry, which session a page means, whether a window
 keeps its screen after its session ends, agent status and presentation, action delivery and the
 routes stay in the application (`apps/server/src/terminals`). The bridge takes those answers as
-arguments (`openSession(changeId, sessionId, size, keptOpen)`), so it never imports them.
+arguments (`openSession(sessionId, size, keptOpen)`, with `keptOpen` already bound to the
+session), so it never imports them and never knows who owns a session.
 
 ## Dependencies
 

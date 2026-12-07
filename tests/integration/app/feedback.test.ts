@@ -15,6 +15,7 @@ import {
 import { feedbackRoutes } from "../../../apps/server/src/feedback/routes.ts";
 import { CHANGE_IMAGES_DIR } from "../../../apps/server/src/feedback/server/convert.ts";
 import { feedbackDirectory } from "../../../apps/server/src/feedback/server/store.ts";
+import { changeOwner, ownerKey } from "../../../apps/server/src/terminals/server/owner.ts";
 import { save as saveWindows } from "../../../apps/server/src/terminals/server/registry.ts";
 import { setStatus } from "../../../apps/server/src/terminals/server/status.ts";
 import { MCP_SURFACE } from "../../../apps/cli-and-mcp/src/mcp/tools.ts";
@@ -231,7 +232,7 @@ test("agent submission auto-fills change, repositories, harness, agent and sessi
         ],
       }),
     );
-    saveWindows(sourceChange.id, [
+    saveWindows(ownerKey(changeOwner(sourceChange.id)), [
       {
         id: "win-1",
         kind: "host",

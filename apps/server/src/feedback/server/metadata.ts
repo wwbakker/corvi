@@ -9,12 +9,13 @@
 import { hostname } from "node:os";
 import type { Change, CheckoutSpec } from "@corvi/changes/record";
 import type { FeedbackMetadataDto, FeedbackSessionDto } from "@corvi/contracts/feedback";
+import { changeOwner, ownerKey } from "../../terminals/server/owner.ts";
 import { records } from "../../terminals/server/registry.ts";
 import { statusOf } from "../../terminals/server/status.ts";
 
 /** The harness profile key of the window holding this pane, if the change has one. */
 const harnessOf = (changeId: string, sessionId: string): string | undefined =>
-  records(changeId).find((record) => record.panes.includes(sessionId))?.harness;
+  records(ownerKey(changeOwner(changeId))).find((record) => record.panes.includes(sessionId))?.harness;
 
 /** What a change made from the entry does with one of the change's repositories: the same
  * repository, starting from and merging into the same branches, as a new worktree on the new
