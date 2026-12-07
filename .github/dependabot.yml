@@ -1,0 +1,11 @@
+# Keeps the commit pins in .github/workflows current: each action is pinned by SHA (see ci.yml),
+# and Dependabot proposes the next release's SHA, updating the version comment beside it.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
