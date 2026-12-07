@@ -74,10 +74,11 @@ export const renderWorkflowOverview = (workflow: ChangeWorkflow, fill: Fill): st
   }
   lines.push(
     "",
-    "How to follow it: read the current step with `workflow step` each time you arrive at one, and",
-    "finish it with `workflow done` (naming the outcome when it has several ways out, with an",
-    "optional note). When a step is halted, stop and wait for the user; when they say continue,",
-    "call `workflow proceed`. A user step is the user's to finish: stop and wait.",
+    "How to follow it: read the step you are at with `workflow step`, and finish it with",
+    "`workflow done` (naming the outcome when it has several ways out, with an optional note).",
+    "`workflow done` and `workflow proceed` answer with the step they lead to: no need to read it",
+    "again. When a step is halted, stop and wait for the user; when they say continue, call",
+    "`workflow proceed`. A user step is the user's to finish: stop and wait.",
     ...(workflow.questions === "corvi"
       ? [
           "Ask the user through Corvi's inbox (`inbox ask`, or `corvi inbox ask` in a shell), never in",
@@ -113,7 +114,7 @@ export const renderWorkflowStep = (workflow: ChangeWorkflow, fill: Fill): string
     lines.push(
       "",
       "HALTED: the workflow stops before this step. Stop and wait for the user. When they say",
-      "continue, call `workflow proceed`, then read the step again with `workflow step`.",
+      "continue, call `workflow proceed`: it answers with this step's instructions.",
     );
     return lines.join("\n");
   }

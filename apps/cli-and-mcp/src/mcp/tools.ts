@@ -152,8 +152,9 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role) => string>> = {
     [
       "This change's own workflow: the steps it works through, where it stands, and editing this change's copy.",
       "If this change has a workflow, call show once to learn it (its instructions apply to every step),",
-      "then step each time you arrive at a step, and follow that step's instructions. Finish a step with done",
-      "(naming the outcome when it has several ways out, with an optional note for the next step). When told",
+      "then step to read the step you are at, and follow that step's instructions. Finish a step with done",
+      "(naming the outcome when it has several ways out, with an optional note for the next step); done and",
+      "proceed answer with the step they lead to, so there is no need to call step after them. When told",
       "a step is halted, stop and wait for the user; when they say continue, call proceed. A user step is the",
       "user's to finish: stop and wait. A workflow that is off is the user working without it: do not",
       "follow it unless they ask. Reusable workflow templates and workflow steps are under setup,",

@@ -264,6 +264,9 @@ test("the guide tells the agent where it is, what to do, and how to leave", () =
   expect(overview).toContain("Commit between steps.");
   expect(overview).toContain('> implement: "Implement" (agent step) — done 1×');
   expect(overview).toContain("approved → (end of the workflow)");
+  // `done` and `proceed` already answer with the step they lead to: nothing says to read it again.
+  expect(overview).toContain("`workflow done` and `workflow proceed` answer with the step they lead to");
+  expect(overview).not.toContain("each time you arrive");
   expect(renderWorkflowStep(started(), fill)).toContain("Plan my-change.");
   const waiting = apply(
     apply(apply(started(), { op: "jump", step: "review" }, user), { op: "done", outcome: "approved" }),
@@ -273,7 +276,10 @@ test("the guide tells the agent where it is, what to do, and how to leave", () =
       on: true,
     },
   );
-  expect(renderWorkflowStep(waiting, fill)).toContain("HALTED");
+  const halted = renderWorkflowStep(waiting, fill);
+  expect(halted).toContain("HALTED");
+  expect(halted).toContain("call `workflow proceed`: it answers with this step's instructions.");
+  expect(halted).not.toContain("`workflow step`");
 });
 
 test("workflow step files parse with defaults and refuse a missing label", () => {

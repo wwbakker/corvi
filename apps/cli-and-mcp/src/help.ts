@@ -95,9 +95,10 @@ and claude and antigravity the model and effort.`,
   {
     name: "workflow",
     title: "this change's workflow: the steps to follow, where it is, and the graph",
-    notes: `Read 'workflow show' once for the whole workflow and 'workflow step' on arriving at each step;
+    notes: `Read 'workflow show' once for the whole workflow and 'workflow step' for the step you are at;
 finish a step with 'workflow done [outcome] --note "…"', which moves on (or halts, if the next step
-waits for a person). Edits to the graph (add, remove, connect, disconnect, instructions) apply to
+waits for a person) and answers with the step it leads to, as 'workflow proceed' does: no need to
+call 'workflow step' after them. Edits to the graph (add, remove, connect, disconnect, instructions) apply to
 this change's own copy, never to the template it came from. 'workflow off' sets it aside while the
 user works by hand — it keeps its place and history — and 'workflow on' picks it up again.`,
   },
