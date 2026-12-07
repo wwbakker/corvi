@@ -7,6 +7,7 @@
  *   bun run test:clean --kill --all     # end every test-owned process (the escape hatch)
  *   bun run test:clean --prune          # ...and remove paths (only with --run=T or --all)
  *   bun run test:clean --verbose        # also say so when there is nothing
+ *   bun run test:clean --quiet …        # counts only, no lists (what the test runner passes)
  *
  * Tests start real things — servers and terminal hosts on Node — and an aborted run leaves them
  * behind. Killing those by port or by process name is how a live Corvi.app server was once
@@ -215,6 +216,8 @@ const main = async (): Promise<void> => {
   const prune = has("prune");
   const all = has("all");
   const verbose = has("verbose");
+  // One line of counts and no lists: for the test runner, whose own last lines are the result.
+  const quiet = has("quiet");
   const run = args.find((a) => a.startsWith("--run="))?.slice("--run=".length);
   if (all && run !== undefined) {
     console.error("--all and --run= are alternatives: --all ignores whose run it is");
@@ -253,8 +256,10 @@ const main = async (): Promise<void> => {
       (t) => coversRun({ all, run }, t),
       coversUnnamed({ all, run }),
     );
-    if (removed.length)
-      console.log(`removed ${removed.length} leftover test path(s):\n  ${removed.join("\n  ")}`);
+    if (!removed.length) return;
+    console.log(
+      `removed ${removed.length} leftover test path(s)` + (quiet ? "" : `:\n  ${removed.join("\n  ")}`),
+    );
   };
 
   if (!procs.length) {
@@ -263,16 +268,21 @@ const main = async (): Promise<void> => {
     return;
   }
 
-  console.log(
-    `${kill ? "ending" : "found"} ${chosenProcs.length} test process(es)` +
-      (all ? " (--all)" : run !== undefined ? ` (run ${run})` : " of runs that are gone") +
-      ` — ${procs.length} test-owned in all:`,
-  );
-  for (const p of procs) console.log(`  ${p.pid} ${p.command.slice(0, 120)} ${note(tokenOf(p.command))}`);
-  const untouched = (await processes()).filter((p) => looksLikeApp(p.command) && !isTestCommand(p.command));
-  if (untouched.length) {
-    console.log(`${untouched.length} server/terminal process(es) left alone (not test-owned):`);
-    for (const p of untouched) console.log(`  ${p.pid} ${p.command.slice(0, 120)}`);
+  if (quiet) {
+    if (chosenProcs.length)
+      console.log(`${kill ? "ending" : "found"} ${chosenProcs.length} test process(es)`);
+  } else {
+    console.log(
+      `${kill ? "ending" : "found"} ${chosenProcs.length} test process(es)` +
+        (all ? " (--all)" : run !== undefined ? ` (run ${run})` : " of runs that are gone") +
+        ` — ${procs.length} test-owned in all:`,
+    );
+    for (const p of procs) console.log(`  ${p.pid} ${p.command.slice(0, 120)} ${note(tokenOf(p.command))}`);
+    const untouched = (await processes()).filter((p) => looksLikeApp(p.command) && !isTestCommand(p.command));
+    if (untouched.length) {
+      console.log(`${untouched.length} server/terminal process(es) left alone (not test-owned):`);
+      for (const p of untouched) console.log(`  ${p.pid} ${p.command.slice(0, 120)}`);
+    }
   }
   if (!kill) {
     console.log("nothing was ended; pass --kill to end them, or --all for the ones no run names");

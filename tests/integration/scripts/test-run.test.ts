@@ -19,8 +19,8 @@ import {
   recordTimingsOf,
   pinnedToolchain,
   repeatOf,
-  runFiles,
-  runPlan,
+  runEvery,
+  runPasses,
   selectAffected,
   setupProblems,
   shardFiles,
@@ -190,22 +190,77 @@ test("a positional argument is a file filter; a flag's value is not", () => {
   expect(fileFiltersOf(["--timeout", "30000", "--parallel"])).toEqual([]);
 });
 
+/** A run's passes as `[name, files handed to bun test or "discovers", parallel]`. */
+const passesOf = (
+  mode: Parameters<typeof runPasses>[0],
+  groups: Parameters<typeof runPasses>[1],
+  passthrough: readonly string[],
+  selected = false,
+): unknown[] =>
+  runPasses(mode, groups, passthrough, selected).map((pass) => [
+    pass.name,
+    pass.listed ? pass.files : "discovers",
+    pass.parallel,
+  ]);
+
+const PASS_GROUPS = {
+  unit: ["test/a.test.ts"],
+  e2eTerminal: ["tests/integration/e2e/terminal/t.test.ts"],
+  e2eRest: ["test/b.page.test.ts"],
+  e2e: ["tests/integration/e2e/terminal/t.test.ts", "test/b.page.test.ts"],
+};
+
+test("all is the unit files across workers, then the browser files one at a time", () => {
+  expect(passesOf("all", PASS_GROUPS, [])).toEqual([
+    ["unit", PASS_GROUPS.unit, true],
+    ["browser", PASS_GROUPS.e2e, false],
+  ]);
+  // A pass with no files is left out: an empty list would make `bun test` run everything.
+  expect(passesOf("all", { ...PASS_GROUPS, unit: [] }, [])).toEqual([["browser", PASS_GROUPS.e2e, false]]);
+  expect(passesOf("unit", { ...PASS_GROUPS, unit: [] }, [])).toEqual([]);
+});
+
+test("a failing unit pass does not keep the browser pass from running", async () => {
+  const passes = runPasses("all", PASS_GROUPS, [], false);
+  const ran: string[] = [];
+  const codes: Record<string, number> = { unit: 1, browser: 0 };
+  const run = (pass: (typeof passes)[number]): Promise<number> => {
+    ran.push(pass.name);
+    return Promise.resolve(codes[pass.name] ?? 0);
+  };
+  expect(await runEvery(passes, run)).toEqual({ code: 1, failed: ["unit"] });
+  expect(ran).toEqual(["unit", "browser"]);
+
+  // The first failing code is the run's, and every failed pass is named.
+  codes.unit = 3;
+  codes.browser = 7;
+  expect(await runEvery(passes, run)).toEqual({ code: 3, failed: ["unit", "browser"] });
+  codes.unit = 0;
+  expect(await runEvery(passes, run)).toEqual({ code: 7, failed: ["browser"] });
+  codes.browser = 0;
+  expect(await runEvery(passes, run)).toEqual({ code: 0, failed: [] });
+});
+
 test("a pass-through all run keeps the browser files sequential", () => {
   // `all` with a flag is one discovery pass, but the browser files still contend for one machine.
-  expect(runPlan("all", [], ["--retry=2"])).toEqual({ files: [], parallel: false });
+  expect(passesOf("all", PASS_GROUPS, ["--retry=2"])).toEqual([["all", "discovers", false]]);
+  // An `--affected` run keeps its selection and hands the flag to both passes instead.
+  expect(passesOf("all", PASS_GROUPS, ["--retry=2"], true)).toEqual([
+    ["unit", PASS_GROUPS.unit, true],
+    ["browser", PASS_GROUPS.e2e, false],
+  ]);
 });
 
 test("a filter drops the mode's file list so Bun discovers what it names", () => {
-  const files = ["test/a.test.ts", "test/b.page.test.ts"];
   // A list plus a positional runs every listed file and drops the filter, so the list has to go.
-  expect(runPlan("e2e-rest", files, ["subagentsCard"])).toEqual({ files: [], parallel: false });
-  expect(runPlan("e2e", files, ["test/b"])).toEqual({ files: [], parallel: false });
-  expect(runPlan("unit", files, ["gateway"])).toEqual({ files: [], parallel: true });
+  expect(passesOf("e2e-rest", PASS_GROUPS, ["subagentsCard"])).toEqual([["filtered", "discovers", false]]);
+  expect(passesOf("e2e", PASS_GROUPS, ["test/b"])).toEqual([["filtered", "discovers", false]]);
+  expect(passesOf("unit", PASS_GROUPS, ["gateway"])).toEqual([["filtered", "discovers", true]]);
 
   // Flags change how the mode's files run, not which: `-t` still filters names within them.
-  expect(runPlan("e2e-rest", files, ["--retry=2"])).toEqual({ files, parallel: false });
-  expect(runPlan("unit", files, ["-t", "the card lists"])).toEqual({ files, parallel: true });
-  expect(runPlan("unit", files, [])).toEqual({ files, parallel: true });
+  expect(passesOf("e2e-rest", PASS_GROUPS, ["--retry=2"])).toEqual([["browser", PASS_GROUPS.e2eRest, false]]);
+  expect(passesOf("unit", PASS_GROUPS, ["-t", "the card lists"])).toEqual([["unit", PASS_GROUPS.unit, true]]);
+  expect(passesOf("unit", PASS_GROUPS, [])).toEqual([["unit", PASS_GROUPS.unit, true]]);
 });
 
 test("a Bun older than engines.bun is refused, naming the fix", () => {
@@ -265,11 +320,14 @@ test("the setup check sees what a run hands bun test: the mode's list, or a filt
     e2eRest: ["tests/integration/e2e/r.test.ts"],
     e2e: ["tests/integration/e2e/terminal/t.test.ts", "tests/integration/e2e/r.test.ts"],
   };
-  expect(runFiles("unit", groups, [])).toEqual(groups.unit);
-  expect(runFiles("e2e", groups, [])).toEqual(groups.e2e);
+  const files = (mode: "unit" | "e2e" | "all", passthrough: readonly string[]): readonly string[] =>
+    runPasses(mode, groups, passthrough, false).flatMap((pass) => pass.files);
+  expect(files("unit", [])).toEqual(groups.unit);
+  expect(files("e2e", [])).toEqual(groups.e2e);
+  expect(files("all", ["--retry=2"])).toEqual([...groups.unit, ...groups.e2e]);
   // A filter drops the mode's list, so it selects from every discovered file, not the mode's.
-  expect(runFiles("e2e", groups, ["node-runtime"])).toEqual([ELECTRON_RUNTIME_TEST]);
-  expect(runFiles("unit", groups, ["e2e/r"])).toEqual(["tests/integration/e2e/r.test.ts"]);
+  expect(files("e2e", ["node-runtime"])).toEqual([ELECTRON_RUNTIME_TEST]);
+  expect(files("unit", ["e2e/r"])).toEqual(["tests/integration/e2e/r.test.ts"]);
 });
 
 test("the Electron runtime test the setup check names is a real test file", () => {
@@ -643,8 +701,11 @@ test("an empty selection passes without building or starting bun test", async ()
   const result = runner(root, ["unit", `--affected=${base}`]);
   expect(result.code).toBe(0);
   expect(result.stderr).toContain("affected: nothing");
-  expect(result.stdout + result.stderr).not.toContain("build:web");
+  // The build's own marker (apps/web/src/node/build.ts): the runner does not echo its commands.
+  expect(result.stdout + result.stderr).not.toContain("web: built");
   expect(result.stdout + result.stderr).not.toContain("bun test v");
+  // Nothing ran, so there is no result to state.
+  expect(result.stdout).not.toContain("scripts/test-run.ts: passed");
 });
 
 test("--affected refuses a file filter, and a base git cannot resolve is an error", async () => {
@@ -826,8 +887,10 @@ test("the default test timeout is scaled like a wait deadline: by CORVI_TEST_WAI
   try {
     process.env.CORVI_TEST_WAIT_SCALE = "3";
     // The load factor is between 1 and 4.
-    expect(timeoutOf(true)).toBeGreaterThanOrEqual(90_000);
-    expect(timeoutOf(true)).toBeLessThanOrEqual(360_000);
+    // The unit pass's default is the browser passes': above the 30s default wait, so a wait that
+    // runs out reports itself before Bun cuts the test off.
+    expect(timeoutOf(true)).toBeGreaterThanOrEqual(135_000);
+    expect(timeoutOf(true)).toBeLessThanOrEqual(540_000);
     expect(timeoutOf(false)).toBeGreaterThanOrEqual(135_000);
     expect(timeoutOf(false)).toBeLessThanOrEqual(540_000);
   } finally {
