@@ -726,6 +726,36 @@ test("the harness window route translates sentinels and runs the harness's own a
     expect(opened[0]?.agent).toBe("claude");
     expect(await readFile(join(claudeConfig, ".claude.json"), "utf8")).toBe("{ half");
   });
+
+  // An Omarchy `claude` dispatcher sets CLAUDE_CONFIG_DIR only when it runs claude: its helper is
+  // asked for the account, and trust goes into that account's configuration. A helper that fails
+  // is logged, and the default configuration (`.claude.json` in the claude's HOME) is trusted.
+  const bin = join(own, "omarchy", "agent-accounts", "bin");
+  await mkdir(bin, { recursive: true });
+  await writeFile(join(bin, "claude"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const helper = join(bin, "omarchy-agent-account-home");
+  const account = join(own, "omarchy-account");
+  const home = join(own, "omarchy-home");
+  const omarchy = { HOME: home, CLAUDE_CONFIG_DIR: undefined, PATH: `${bin}:${process.env.PATH ?? ""}` };
+  const changesRoot = await realpath(dirname(changeDir(change)));
+  const launchClaude = (): Promise<void> =>
+    withEnv(omarchy, async () => {
+      opened.length = 0;
+      await runEffect(
+        openHarnessWindow(change, { harnessProfile: "builtin:claude", directory: "change" }, fake as never),
+      );
+      expect(opened[0]?.agent).toBe("claude");
+    });
+  await writeFile(helper, `#!/bin/sh\nprintf '%s\\n' '${account}'\n`, { mode: 0o755 });
+  await launchClaude();
+  const accountConfig = JSON.parse(await readFile(join(account, ".claude.json"), "utf8"));
+  expect(Object.keys(accountConfig.projects)).toEqual([changesRoot]);
+  expect(await lstat(join(home, ".claude.json")).catch(() => "missing")).toBe("missing");
+
+  await writeFile(helper, "#!/bin/sh\nexit 3\n", { mode: 0o755 });
+  await launchClaude();
+  const homeConfig = JSON.parse(await readFile(join(home, ".claude.json"), "utf8"));
+  expect(Object.keys(homeConfig.projects)).toEqual([changesRoot]);
 });
 
 test("a window that must report is refused on agy or opencode without its plugin; pi needs none", async () => {

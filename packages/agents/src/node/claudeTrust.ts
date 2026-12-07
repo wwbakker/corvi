@@ -4,13 +4,16 @@
  * something differs. The write is a sibling file renamed over the original, with its mode kept, so
  * a claude reading it sees a whole old file or a whole new one. A file that is not a JSON object is
  * never replaced. */
-import { lstat, mkdir, readFile, realpath, stat } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
-import { Effect } from "effect";
+import { execFile } from "node:child_process";
+import { constants } from "node:fs";
+import { access, lstat, mkdir, readFile, realpath, stat } from "node:fs/promises";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { Duration, Effect } from "effect";
 
 import { trimTrailingSeparators } from "@corvi/contracts/paths";
 
 import {
+  ClaudeAccountError,
   ClaudeTrustError,
   claudeGlobalConfigFile,
   claudeProjectsUnder,
@@ -95,6 +98,88 @@ const writeConfig = (file: string, config: unknown): Effect.Effect<void, ClaudeT
 /** One lock per configuration file, so two launches in this process never read the file before
  * the other has written it. */
 const configLock = keyedLock();
+
+/** The helper Omarchy's `claude` dispatcher asks for the selected account's configuration
+ * directory, just before it runs the real CLI with `CLAUDE_CONFIG_DIR` set to it. */
+const OMARCHY_ACCOUNT_HOME = "omarchy-agent-account-home";
+
+/** Where Omarchy's dispatchers are: a `claude` found here is one, as `omarchy-agent-account-exec`
+ * itself tells them from the real CLI. */
+const OMARCHY_DISPATCHERS = "/omarchy/agent-accounts/bin/";
+
+const accountError = (message: string, cause?: unknown): ClaudeAccountError =>
+  new ClaudeAccountError({ helper: OMARCHY_ACCOUNT_HOME, message, cause });
+
+/** The program a shell finds for `name` on `path`: the first executable file of that name. */
+const firstOnPath = (name: string, path: string): Effect.Effect<string | undefined> =>
+  Effect.gen(function* () {
+    for (const directory of path.split(":")) {
+      if (directory === "") continue;
+      const candidate = join(directory, name);
+      const executable = yield* Effect.tryPromise(async () => {
+        await access(candidate, constants.X_OK);
+        return (await stat(candidate)).isFile();
+      }).pipe(Effect.orElseSucceed(() => false));
+      if (executable) return candidate;
+    }
+    return undefined;
+  });
+
+/** What `omarchy-agent-account-home claude` prints, run with `env`; `""` when it is not on
+ * `env.PATH`. Interrupting the lookup kills the helper. */
+const askAccountHome = (env: Readonly<Record<string, string>>): Effect.Effect<string, ClaudeAccountError> =>
+  Effect.callback<string, ClaudeAccountError>((resume) => {
+    const child = execFile(OMARCHY_ACCOUNT_HOME, ["claude"], { env, encoding: "utf8" }, (error, stdout) => {
+      if (error === null) resume(Effect.succeed(stdout));
+      else if (errorCode(error) === "ENOENT") resume(Effect.succeed(""));
+      else
+        resume(
+          Effect.fail(accountError(`${OMARCHY_ACCOUNT_HOME} claude failed: ${error.message.trim()}`, error)),
+        );
+    });
+    return Effect.sync(() => {
+      child.kill();
+    });
+  });
+
+/** The environment a claude started with `env` reads its configuration with. It is `env` itself
+ * when `env` sets `CLAUDE_CONFIG_DIR`, when the first `claude` on `env.PATH` is not Omarchy's
+ * dispatcher, or when `env.PATH` holds no `omarchy-agent-account-home`. Otherwise the dispatcher
+ * sets `CLAUDE_CONFIG_DIR` only inside its own process: the helper it runs is asked the same
+ * question with the same `env`, so the answer is the account it is about to pick. A blank answer
+ * is the main account, whose configuration is the default. Fails when the helper is there but
+ * fails, takes longer than `timeout` (two seconds unless given), or answers with anything but one
+ * absolute directory. */
+export const claudeAccountEnvironment = (
+  env: Readonly<Record<string, string | undefined>>,
+  options: { readonly timeout?: Duration.Duration } = {},
+): Effect.Effect<Readonly<Record<string, string | undefined>>, ClaudeAccountError> =>
+  Effect.gen(function* () {
+    if (env.CLAUDE_CONFIG_DIR || !env.PATH) return env;
+    const claude = yield* firstOnPath("claude", env.PATH);
+    if (claude === undefined || !claude.includes(OMARCHY_DISPATCHERS)) return env;
+    const defined = Object.fromEntries(
+      Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+    );
+    const timeout = options.timeout ?? Duration.seconds(2);
+    const answer = yield* askAccountHome(defined).pipe(
+      Effect.timeout(timeout),
+      Effect.catchTag("TimeoutError", () =>
+        Effect.fail(
+          accountError(`${OMARCHY_ACCOUNT_HOME} claude timed out after ${Duration.format(timeout)}`),
+        ),
+      ),
+    );
+    // As the dispatcher's `$(…)` reads it: only the trailing line ends go.
+    const home = answer.replace(/\n+$/, "");
+    if (home === "") return env;
+    if (!isAbsolute(home) || /[\r\n\0]/.test(home)) {
+      return yield* accountError(
+        `${OMARCHY_ACCOUNT_HOME} claude did not print one absolute directory: ${JSON.stringify(home)}`,
+      );
+    }
+    return { ...env, CLAUDE_CONFIG_DIR: home };
+  });
 
 /** Make a claude started in `directory` start without asking to trust it, when `directory` is the
  * changes root or under it: trust the changes root, and the repository `directory` is in when

@@ -1,15 +1,16 @@
 import { testTempDir } from "@corvi/test-support/temp";
+import { budget, until } from "@corvi/test-support/wait";
 import { expect, test } from "bun:test";
-import { mkdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Effect, type Result } from "effect";
+import { Duration, Effect, type Result } from "effect";
 import {
   claudeGlobalConfigFile,
   claudeProjectsUnder,
   claudeTrustDirectories,
   withClaudeTrust,
 } from "../src/claudeTrust.ts";
-import { trustClaudeDirectory } from "../src/node/claudeTrust.ts";
+import { claudeAccountEnvironment, trustClaudeDirectory } from "../src/node/claudeTrust.ts";
 
 test("Claude's configuration file is .claude.json in CLAUDE_CONFIG_DIR, else in the home directory", () => {
   expect(claudeGlobalConfigFile({}, "/home/u")).toBe("/home/u/.claude.json");
@@ -318,4 +319,104 @@ test("launches at once in one process do not lose each other's entries", () =>
     );
     const config = JSON.parse(await readFile(join(root, ".claude.json"), "utf8"));
     expect(Object.keys(config.projects).sort()).toEqual([changesRoot, ...worktrees].sort());
+  }));
+
+/** A `PATH` whose `claude` is a fake Omarchy dispatcher, beside a fake
+ * `omarchy-agent-account-home` that runs `script` (`$1` is the provider), and the system
+ * directories they need. */
+const fakeAccountHome = async (root: string, script: string): Promise<string> => {
+  const bin = join(root, "omarchy", "agent-accounts", "bin");
+  await mkdir(bin, { recursive: true });
+  await writeFile(join(bin, "claude"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const helper = join(bin, "omarchy-agent-account-home");
+  await writeFile(helper, `#!/bin/sh\n${script}\n`);
+  await chmod(helper, 0o755);
+  return `${bin}:/usr/bin:/bin`;
+};
+
+const accountOf = async (env: Readonly<Record<string, string | undefined>>): Promise<string | undefined> => {
+  const result = await run(claudeAccountEnvironment(env));
+  if (result._tag !== "Success") throw new Error(`no environment: ${String(result.failure.message)}`);
+  return result.success.CLAUDE_CONFIG_DIR;
+};
+
+test("an Omarchy account's configuration is the one the dispatcher's helper names, asked with the claude's environment", () =>
+  inTemp(async (root) => {
+    // The helper answers from the environment it is given, as Omarchy's pin does.
+    const PATH = await fakeAccountHome(root, `[ "$1" = claude ] && printf '%s\\n' "$ACCOUNT"`);
+    const account = join(root, "accounts", "work");
+    const result = await run(claudeAccountEnvironment({ PATH, ACCOUNT: account, UNSET: undefined }));
+    expect(result._tag === "Success" && result.success).toEqual({
+      PATH,
+      ACCOUNT: account,
+      UNSET: undefined,
+      CLAUDE_CONFIG_DIR: account,
+    });
+    // An empty CLAUDE_CONFIG_DIR is not set, for claude and for the dispatcher.
+    expect(await accountOf({ PATH, ACCOUNT: account, CLAUDE_CONFIG_DIR: "" })).toBe(account);
+
+    // Trusting with it writes that account's file, not the home directory's.
+    const changesRoot = join(root, "changes");
+    await mkdir(join(changesRoot, "a"), { recursive: true });
+    await run(
+      trustClaudeDirectory({
+        changesRoot,
+        directory: join(changesRoot, "a"),
+        env: { PATH, CLAUDE_CONFIG_DIR: account },
+        home: root,
+      }),
+    );
+    expect(JSON.parse(await readFile(join(account, ".claude.json"), "utf8"))).toEqual({
+      projects: { [changesRoot]: { hasTrustDialogAccepted: true } },
+    });
+    expect(await stat(join(root, ".claude.json")).catch(() => "missing")).toBe("missing");
+  }));
+
+test("the main account, an explicit CLAUDE_CONFIG_DIR, no helper or no PATH keeps the environment as it is", () =>
+  inTemp(async (root) => {
+    // The helper prints nothing for the main account: claude's default configuration.
+    expect(await accountOf({ PATH: await fakeAccountHome(join(root, "main"), "exit 0") })).toBeUndefined();
+    // An explicit directory wins, and the helper (which would fail) is not asked.
+    const failing = await fakeAccountHome(join(root, "failing"), "exit 3");
+    expect(await accountOf({ PATH: failing, CLAUDE_CONFIG_DIR: "/cfg" })).toBe("/cfg");
+    // No Omarchy on the PATH: nothing to ask.
+    expect(await accountOf({ PATH: join(root, "empty-bin") })).toBeUndefined();
+    // A claude ahead of the dispatcher on the PATH is the real CLI, which reads its own default.
+    const real = join(root, "real-bin");
+    await mkdir(real);
+    await writeFile(join(real, "claude"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    const elsewhere = await fakeAccountHome(join(root, "elsewhere"), "echo /accounts/work");
+    expect(await accountOf({ PATH: elsewhere })).toBe("/accounts/work");
+    expect(await accountOf({ PATH: `${real}:${elsewhere}` })).toBeUndefined();
+    // No PATH at all: not the system's default search path either.
+    expect(await accountOf({})).toBeUndefined();
+    expect(await accountOf({ PATH: "" })).toBeUndefined();
+  }));
+
+test("a helper that fails, answers with anything but one absolute directory, or hangs is a ClaudeAccountError", () =>
+  inTemp(async (root) => {
+    const failure = async (script: string, timeout?: Duration.Duration): Promise<string | undefined> => {
+      const PATH = await fakeAccountHome(join(root, String(Math.random())), script);
+      const result = await run(claudeAccountEnvironment({ PATH }, timeout === undefined ? {} : { timeout }));
+      return result._tag === "Failure" ? `${result.failure._tag}: ${result.failure.message}` : undefined;
+    };
+    expect(await failure("echo broken >&2; exit 3")).toContain("ClaudeAccountError: ");
+    expect(await failure("echo relative/home")).toContain("did not print one absolute directory");
+    expect(await failure("echo ' /padded'")).toContain("did not print one absolute directory");
+    expect(await failure("printf '/a\\n/b\\n'")).toContain("did not print one absolute directory");
+    // A helper that hangs is killed, not only left behind.
+    const pidFile = join(root, "hung.pid");
+    expect(await failure(`echo $$ > '${pidFile}'; exec sleep 30`, Duration.millis(200))).toContain(
+      "timed out",
+    );
+    const pid = Number(await readFile(pidFile, "utf8"));
+    const alive = (): boolean => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    expect(await until(async () => alive(), false, budget(2_000), 20)).toBe(false);
   }));
