@@ -60,6 +60,7 @@ import { putCliOnPath } from "./capabilities/env.ts";
 import { commandAvailable } from "./capabilities/os.ts";
 import { ID, env } from "@corvi/configuration/node";
 import { copyBuiltins } from "./settings/server/builtinCopies.ts";
+import { watchConfigFile } from "./settings/server/configWatch.ts";
 import { reloadConfig } from "./workspace/server/index.ts";
 
 // A time on every line this process writes, before the first one: its output is the app's log.
@@ -283,6 +284,8 @@ await inAppScope(
     yield* watchWaitingSubagents;
     // An agent told of an answer while it worked hears of it when it says it waits.
     yield* watchWaitingAskers;
+    // A hand edit of the config file is applied like a save from the settings page.
+    yield* watchConfigFile();
   }),
 );
 const remoteStatus = runtimeRemoteAccessStatus();

@@ -1,5 +1,5 @@
 import { test, expect, beforeAll, afterAll, afterEach } from "bun:test";
-import { rm, readFile, stat } from "node:fs/promises";
+import { rm, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   MASK,
@@ -14,7 +14,10 @@ import {
   DEFAULT_ORCHESTRATOR_COOLDOWN_SECONDS,
   DEFAULT_ORCHESTRATOR_MAX_ACTIVE,
 } from "@corvi/contracts/config";
-import { runEffect, testTempDir } from "./helpers.ts";
+import { Effect } from "effect";
+import { watchConfigFile } from "../src/settings/server/configWatch.ts";
+import { updateConfigFile } from "../src/workspace/server/index.ts";
+import { runEffect, testTempDir, waitFor } from "./helpers.ts";
 /**
  * The settings page writes the file the whole program reads, so the two things worth testing are
  * that a bad value never reaches it and that a good one takes effect without a restart. The
@@ -421,4 +424,70 @@ test("the settings file is written for its owner alone", async () => {
   await runEffect(writeSettings({ extensionSettings: { jira: { token: "hunter2" } } }));
   // It may hold a token, and a mode that depended on whether it happened to would flap.
   expect((await stat(file)).mode & 0o777).toBe(0o600);
+});
+
+test("a hand edit of the file is applied without a restart, and a broken one is not", async () => {
+  await runEffect(writeSettings({ changesRoot: join(tmp, "from-the-page") }));
+  expect(runtimeConfig().changesRoot).toBe(join(tmp, "from-the-page"));
+  const errors: string[] = [];
+  const realError = console.error;
+  const realLog = console.log;
+  console.error = (...args: unknown[]) => void errors.push(args.join(" "));
+  console.log = () => undefined;
+  try {
+    await runEffect(
+      Effect.scoped(
+        Effect.gen(function* () {
+          yield* watchConfigFile(20);
+          const edit = (text: string): Effect.Effect<void> => Effect.promise(() => writeFile(file, text));
+          const settled = (what: string, check: () => boolean): Effect.Effect<void> =>
+            Effect.promise(() => waitFor(what, async () => check()));
+
+          // An editor's save: nothing but the file says so.
+          yield* edit(JSON.stringify({ changesRoot: join(tmp, "by-hand") }));
+          yield* settled(
+            "the hand edit to be applied",
+            () => runtimeConfig().changesRoot === join(tmp, "by-hand"),
+          );
+
+          // A half-saved file is not "nothing configured": what runs stays as it was, and it is said once.
+          yield* edit('{ "changesRoot": ');
+          yield* settled("the broken file to be noticed", () => errors.length > 0);
+          yield* Effect.sleep("80 millis");
+          expect(errors).toHaveLength(1);
+          expect(errors[0]).toContain("cannot be read as a config file");
+          expect(runtimeConfig().changesRoot).toBe(join(tmp, "by-hand"));
+
+          // Fixed, it is applied.
+          yield* edit(JSON.stringify({ changesRoot: join(tmp, "fixed-by-hand") }));
+          yield* settled(
+            "the fixed file to be applied",
+            () => runtimeConfig().changesRoot === join(tmp, "fixed-by-hand"),
+          );
+        }),
+      ),
+    );
+  } finally {
+    console.error = realError;
+    console.log = realLog;
+  }
+});
+
+test("the writer refuses anything that is not an object, and leaves the file as it was", async () => {
+  await runEffect(writeSettings({ changesRoot: join(tmp, "kept") }));
+  const before = await readFile(file, "utf8");
+  for (const notAConfig of [undefined, null, ["changesRoot"], "text"]) {
+    const failure: unknown = await runEffect(updateConfigFile(() => notAConfig as never)).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    // The file boundary wraps what the writer threw; the reason is its cause.
+    expect(String((failure as { readonly cause?: unknown } | undefined)?.cause)).toContain(
+      "refusing to write a config file that is not an object",
+    );
+  }
+  expect(await readFile(file, "utf8")).toBe(before);
+  // The writer still works after a refusal.
+  await runEffect(writeSettings({ changesRoot: join(tmp, "after") }));
+  expect(runtimeConfig().changesRoot).toBe(join(tmp, "after"));
 });
