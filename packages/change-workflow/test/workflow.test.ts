@@ -94,7 +94,13 @@ test("a template parses with defaults: agent steps, no halt, a column layout", (
     position: { x: 0, y: 140 },
   });
   expect(parsed.edges.at(-1)).toEqual({ from: "human", outcome: "approved" });
-  expect(validateDefinition(parsed)).toEqual({ errors: [], warnings: [] });
+  expect(validateDefinition(parsed)).toEqual({
+    errors: [],
+    warnings: [
+      '"implement" is an agent step with no instructions',
+      '"review" is an agent step with no instructions',
+    ],
+  });
 });
 
 test("a malformed template names every field it cannot read", () => {
@@ -110,7 +116,7 @@ test("a malformed template names every field it cannot read", () => {
   expect(Result.isFailure(parseWorkflowDefinition("{ unclosed"))).toBe(true);
 });
 
-test("the validator refuses what cannot be followed and warns about what nothing reaches", () => {
+test("the validator refuses what cannot be followed and warns about what nothing reaches or has no instructions", () => {
   const broken = definition(`
 start: nowhere
 steps: [{ id: a }, { id: b }, { id: c }]
@@ -126,12 +132,21 @@ edges:
     '"a" has several ways out: the edge to "c" needs an outcome name',
   ]);
   const unreachable = definition(`
-steps: [{ id: a }, { id: b }]
+steps: [{ id: a, instructions: Do a. }, { id: b, instructions: Do b. }]
 edges: []
 `);
   expect(validateDefinition(unreachable)).toEqual({
     errors: [],
     warnings: ['nothing leads to "b" from the start'],
+  });
+  // An agent step with nothing to follow is worth a look; a user step needs no instructions.
+  const empty = definition(`
+steps: [{ id: a }, { id: b, kind: user }]
+edges: [{ from: a, to: b }]
+`);
+  expect(validateDefinition(empty)).toEqual({
+    errors: [],
+    warnings: ['"a" is an agent step with no instructions'],
   });
   const duplicate = definition(`
 steps: [{ id: a }, { id: b }]
