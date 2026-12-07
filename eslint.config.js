@@ -105,4 +105,35 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // The `bun:test` preload scales every test and hook timeout by `budget` (scripts/test-timeouts.ts):
+    // one passed through `budget` here as well would be scaled twice.
+    files: ["**/test/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}", "**/*.test.{ts,tsx}"],
+    languageOptions: { parser: tseslint.parser },
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          // A registration — a hook, `test`/`it`, or one reached through up to two modifiers,
+          // curried or not (`test.skip`, `test.serial.skipIf(c)`, `test.skipIf(c).only`, `test.skipIf(c).each(rows)`) —
+          // given `budget(…)` as an argument or as an options object's `timeout`.
+          selector: [
+            "[callee.name=/^(test|it|beforeAll|afterAll|beforeEach|afterEach|onTestFinished)$/]",
+            "[callee.object.name=/^(test|it)$/]",
+            "[callee.object.object.name=/^(test|it)$/]",
+            "[callee.callee.object.name=/^(test|it)$/]",
+            "[callee.object.callee.object.name=/^(test|it)$/]",
+            "[callee.callee.object.object.name=/^(test|it)$/]",
+            "[callee.callee.object.callee.object.name=/^(test|it)$/]",
+          ]
+            .flatMap((registration) => [
+              `CallExpression${registration} > CallExpression.arguments[callee.name="budget"]`,
+              `CallExpression${registration} > ObjectExpression.arguments > Property[key.name="timeout"] > CallExpression.value[callee.name="budget"]`,
+            ])
+            .join(", "),
+          message: "A test timeout is a plain literal: the bun:test preload already scales it by budget().",
+        },
+      ],
+    },
+  },
 );

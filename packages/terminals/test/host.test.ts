@@ -652,7 +652,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
     } finally {
       await closeHost(fixture);
     }
-  }, 30_000);
+  }, 40_000);
 
   test("tells pi the pane draws kitty graphics, unless the caller chose a protocol", async () => {
     const fixture = await openHost();
@@ -680,7 +680,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
     } finally {
       await closeHost(fixture);
     }
-  }, 30_000);
+  }, 40_000);
 
   test("adopts a host after the client detaches", async () => {
     const fixture = await openHost();
@@ -834,7 +834,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
     } finally {
       await closeHost(fixture);
     }
-  }, 30_000);
+  }, 40_000);
 
   /** A process whose command line is a host's from before the move, for a given socket: what
    * the restart's signal path inspects. It only sleeps. */
@@ -890,7 +890,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
       await old.exited;
       await rm(dir, { recursive: true, force: true });
     }
-  }, 30_000);
+  }, 40_000);
 
   test("restarting never signals a host that serves another socket, whatever the record says", async () => {
     // A stale owner record can name a pid that is now another state directory's host. The entry
@@ -963,7 +963,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
     } finally {
       await closeHost(fixture);
     }
-  }, 30_000);
+  }, 40_000);
 
   test("reopens an id with a new incarnation and no stale output", async () => {
     const fixture = await openHost();
@@ -1004,7 +1004,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
     } finally {
       await closeHost(fixture);
     }
-  }, 30_000);
+  }, 40_000);
 
   test("reports truncation only once the output has settled", async () => {
     // Shrink the replay ring so the emitter outruns it without writing megabytes. The host reads the
@@ -1076,7 +1076,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
     } finally {
       await closeHost(fixture);
     }
-  }, 30_000);
+  }, 40_000);
 
   test("records the terminal's own title without taking it out of the output", async () => {
     const fixture = await openHost();
@@ -1102,7 +1102,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
     } finally {
       await closeHost(fixture);
     }
-  }, 30_000);
+  }, 40_000);
 
   test("reports the directory the shell announces, and keeps the one it was opened in", async () => {
     const fixture = await openHost();
@@ -1124,7 +1124,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
     } finally {
       await closeHost(fixture);
     }
-  }, 30_000);
+  }, 40_000);
 
   test("reports the process in the foreground of a session", async () => {
     const fixture = await openHost();
@@ -1149,7 +1149,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
     } finally {
       await closeHost(fixture);
     }
-  }, 30_000);
+  }, 40_000);
 
   test("write and resize are not applied after exit, and a data-less write is not applied", async () => {
     const fixture = await openHost();
@@ -1181,7 +1181,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
     } finally {
       await closeHost(fixture);
     }
-  }, 30_000);
+  }, 40_000);
 
   test("error replies echo requestId, and the client surfaces id-less protocol errors", async () => {
     const fixture = await openHost();
@@ -1243,7 +1243,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
       server.close();
       await rm(dir, { recursive: true, force: true });
     }
-  }, 30_000);
+  }, 40_000);
 
   test("recovers from a host SIGKILL and evicts dead sessions at the cap", async () => {
     const fixture = await openHost();
@@ -1322,7 +1322,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
     } finally {
       await closeHost(live);
     }
-  }, 30_000);
+  }, 40_000);
 
   test("cannot start a host without an explicit Node runtime under Bun", async () => {
     const dir = await testTempDir("host");

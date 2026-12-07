@@ -225,331 +225,286 @@ const control = (frames: (string | Uint8Array)[]): Record<string, unknown>[] =>
     .filter((frame): frame is string => typeof frame === "string")
     .map((frame) => JSON.parse(frame) as Record<string, unknown>);
 
-test(
-  "a page gets the server's snapshot first, then the live bytes after its offset",
-  async () => {
-    const session = await openShell("SNAP-1", dir);
-    const command = "echo FIRST_$(( 0 + 1 ))_MARK\n";
-    await runAndWait(session, command);
-    // The host's byte offset advances before the screen applies the output; the snapshot the page
-    // is served serializes the screen, so wait for the text, not only the bytes.
-    await waitFor(
-      "the screen to apply the output",
-      async () => (screenForTest(session.sessionId, session.incarnation) ?? "").includes("FIRST_1_MARK"),
-      budget(15_000),
-    );
-    const first = fakeSocket(session);
-    terminalSockets.open(first);
-    await waitFor(
-      "the snapshot frame",
-      async () => control(first.frames).some((frame) => frame.type === "snapshot"),
-      budget(15_000),
-    );
-    const opening = control(first.frames);
-    expect(opening).toHaveLength(1);
-    expect(opening[0]).toMatchObject({
-      type: "snapshot",
-      incarnation: session.incarnation,
-      sessionId: session.sessionId,
-    });
-    expect(opening[0]?.data).toContain("FIRST_1_MARK");
+test("a page gets the server's snapshot first, then the live bytes after its offset", async () => {
+  const session = await openShell("SNAP-1", dir);
+  const command = "echo FIRST_$(( 0 + 1 ))_MARK\n";
+  await runAndWait(session, command);
+  // The host's byte offset advances before the screen applies the output; the snapshot the page
+  // is served serializes the screen, so wait for the text, not only the bytes.
+  await waitFor(
+    "the screen to apply the output",
+    async () => (screenForTest(session.sessionId, session.incarnation) ?? "").includes("FIRST_1_MARK"),
+    budget(15_000),
+  );
+  const first = fakeSocket(session);
+  terminalSockets.open(first);
+  await waitFor(
+    "the snapshot frame",
+    async () => control(first.frames).some((frame) => frame.type === "snapshot"),
+    budget(15_000),
+  );
+  const opening = control(first.frames);
+  expect(opening).toHaveLength(1);
+  expect(opening[0]).toMatchObject({
+    type: "snapshot",
+    incarnation: session.incarnation,
+    sessionId: session.sessionId,
+  });
+  expect(opening[0]?.data).toContain("FIRST_1_MARK");
 
-    // Bytes produced after the snapshot arrive live, exactly once.
-    session.write("echo SECOND_$(( 0 + 1 ))_MARK\n");
-    await waitFor("the live bytes", async () => text(first.frames).includes("SECOND_1_MARK"), budget(15_000));
-    expect(text(first.frames).split("SECOND_1_MARK").length - 1).toBe(1);
-  },
-  budget(30_000),
-);
+  // Bytes produced after the snapshot arrive live, exactly once.
+  session.write("echo SECOND_$(( 0 + 1 ))_MARK\n");
+  await waitFor("the live bytes", async () => text(first.frames).includes("SECOND_1_MARK"), budget(15_000));
+  expect(text(first.frames).split("SECOND_1_MARK").length - 1).toBe(1);
+}, 30_000);
 
-test(
-  "the backpressure bound closes a page that stops draining, without an exit",
-  async () => {
-    const session = await openShell("SNAP-BP", dir);
+test("the backpressure bound closes a page that stops draining, without an exit", async () => {
+  const session = await openShell("SNAP-BP", dir);
+  const ws = fakeSocket(session);
+  terminalSockets.open(ws);
+  await waitFor(
+    "the opening frame",
+    async () => control(ws.frames).some((frame) => frame.type === "snapshot" || frame.type === "reset"),
+    budget(15_000),
+  );
+  // A send with the queue under the bound arms the steady-state bound.
+  await runAndWait(session, "echo BP_ARM\n");
+  await waitFor("the armed chunk", async () => text(ws.frames).includes("BP_ARM"), budget(15_000));
+  expect(ws.closed()).toBe(false);
+
+  // The page stops reading: the next live byte is not queued behind it without bound.
+  ws.bufferedAmount = (1 << 20) + 1;
+  session.write("echo BP_OVER\n");
+  await waitFor("the lagging socket to close", async () => ws.closed(), budget(15_000));
+  expect(ws.closeCount()).toBe(1);
+  // No `exit`: the page must reconnect to a fresh snapshot, not treat the session as gone.
+  expect(control(ws.frames).some((frame) => frame.type === "exit")).toBe(false);
+  expect(text(ws.frames)).not.toContain("BP_OVER");
+}, 30_000);
+
+test("the backpressure grace defers the close, then allows one per grace window", async () => {
+  process.env.CORVI_BACKPRESSURE_GRACE_MS = "400";
+  try {
+    const session = await openShell("SNAP-BP-GRACE", dir);
     const ws = fakeSocket(session);
+    // Over the bound from the first live byte: a large snapshot draining on a slow link.
+    ws.bufferedAmount = (1 << 20) + 1;
     terminalSockets.open(ws);
     await waitFor(
       "the opening frame",
       async () => control(ws.frames).some((frame) => frame.type === "snapshot" || frame.type === "reset"),
       budget(15_000),
     );
-    // A send with the queue under the bound arms the steady-state bound.
-    await runAndWait(session, "echo BP_ARM\n");
-    await waitFor("the armed chunk", async () => text(ws.frames).includes("BP_ARM"), budget(15_000));
-    expect(ws.closed()).toBe(false);
+    session.write("echo BP_EARLY\n");
+    await waitFor(
+      "the chunk inside the grace",
+      async () => text(ws.frames).includes("BP_EARLY"),
+      budget(15_000),
+    );
+    expect(ws.closed()).toBe(false); // deferred: the snapshot is still draining
 
-    // The page stops reading: the next live byte is not queued behind it without bound.
-    ws.bufferedAmount = (1 << 20) + 1;
-    session.write("echo BP_OVER\n");
-    await waitFor("the lagging socket to close", async () => ws.closed(), budget(15_000));
+    await Bun.sleep(500); // past the grace
+    session.write("echo BP_LATE\n");
+    await waitFor("the socket to close after the grace", async () => ws.closed(), budget(15_000));
     expect(ws.closeCount()).toBe(1);
-    // No `exit`: the page must reconnect to a fresh snapshot, not treat the session as gone.
     expect(control(ws.frames).some((frame) => frame.type === "exit")).toBe(false);
-    expect(text(ws.frames)).not.toContain("BP_OVER");
-  },
-  budget(30_000),
-);
+  } finally {
+    delete process.env.CORVI_BACKPRESSURE_GRACE_MS;
+  }
+}, 30_000);
 
-test(
-  "the backpressure grace defers the close, then allows one per grace window",
-  async () => {
-    process.env.CORVI_BACKPRESSURE_GRACE_MS = "400";
-    try {
-      const session = await openShell("SNAP-BP-GRACE", dir);
-      const ws = fakeSocket(session);
-      // Over the bound from the first live byte: a large snapshot draining on a slow link.
-      ws.bufferedAmount = (1 << 20) + 1;
-      terminalSockets.open(ws);
-      await waitFor(
-        "the opening frame",
-        async () => control(ws.frames).some((frame) => frame.type === "snapshot" || frame.type === "reset"),
-        budget(15_000),
-      );
-      session.write("echo BP_EARLY\n");
-      await waitFor(
-        "the chunk inside the grace",
-        async () => text(ws.frames).includes("BP_EARLY"),
-        budget(15_000),
-      );
-      expect(ws.closed()).toBe(false); // deferred: the snapshot is still draining
+test("a session that exits while attached tells the page before closing", async () => {
+  const session = await openShell("SNAP-EXIT", dir);
+  const ws = fakeSocket(session);
+  terminalSockets.open(ws);
+  session.write("echo EXIT_$(( 0 + 1 ))_MARK\n");
+  await waitFor("the output", async () => text(ws.frames).includes("EXIT_1_MARK"), budget(15_000));
 
-      await Bun.sleep(500); // past the grace
-      session.write("echo BP_LATE\n");
-      await waitFor("the socket to close after the grace", async () => ws.closed(), budget(15_000));
-      expect(ws.closeCount()).toBe(1);
-      expect(control(ws.frames).some((frame) => frame.type === "exit")).toBe(false);
-    } finally {
-      delete process.env.CORVI_BACKPRESSURE_GRACE_MS;
-    }
-  },
-  budget(30_000),
-);
+  const client = await hostClient();
+  await client.kill(session.sessionId);
+  await waitFor(
+    "the exit frame",
+    async () => control(ws.frames).some((frame) => frame.type === "exit"),
+    budget(15_000),
+  );
+}, 30_000);
 
-test(
-  "a session that exits while attached tells the page before closing",
-  async () => {
-    const session = await openShell("SNAP-EXIT", dir);
-    const ws = fakeSocket(session);
-    terminalSockets.open(ws);
-    session.write("echo EXIT_$(( 0 + 1 ))_MARK\n");
-    await waitFor("the output", async () => text(ws.frames).includes("EXIT_1_MARK"), budget(15_000));
+test("a second page over one session detaches the first with a detached frame, not an exit", async () => {
+  const first = await openShell("SNAP-DETACHED", dir);
+  const one = fakeSocket(first);
+  terminalSockets.open(one);
+  await waitFor(
+    "the first opening frame",
+    async () => control(one.frames).some((frame) => frame.type === "snapshot" || frame.type === "reset"),
+    budget(15_000),
+  );
 
-    const client = await hostClient();
-    await client.kill(session.sessionId);
-    await waitFor(
-      "the exit frame",
-      async () => control(ws.frames).some((frame) => frame.type === "exit"),
-      budget(15_000),
-    );
-  },
-  budget(30_000),
-);
+  // A second socket over the same session supersedes the first with a frame that says so, then
+  // closes it. The page reads that as "take it back", not as the session ending.
+  const second = await openSession(changeOwner("SNAP-DETACHED"), { cols: 80, rows: 24 });
+  const two = fakeSocket(second);
+  terminalSockets.open(two);
+  await waitFor(
+    "the detached frame",
+    async () => control(one.frames).some((frame) => frame.type === "detached"),
+    budget(15_000),
+  );
+  expect(control(one.frames).some((frame) => frame.type === "exit")).toBe(false);
+  expect(one.closed()).toBe(true);
+  await waitFor(
+    "the second opening frame",
+    async () => control(two.frames).some((frame) => frame.type === "snapshot" || frame.type === "reset"),
+    budget(15_000),
+  );
+}, 30_000);
 
-test(
-  "a second page over one session detaches the first with a detached frame, not an exit",
-  async () => {
-    const first = await openShell("SNAP-DETACHED", dir);
-    const one = fakeSocket(first);
-    terminalSockets.open(one);
-    await waitFor(
-      "the first opening frame",
-      async () => control(one.frames).some((frame) => frame.type === "snapshot" || frame.type === "reset"),
-      budget(15_000),
-    );
+test("a session that exits with no page releases its screen when not kept open", async () => {
+  const session = await openShell("SNAP-DETACH", dir);
+  expect(hubStats().hubs).toBe(1);
+  const client = await hostClient();
+  await client.kill(session.sessionId);
+  // A non-kept-open window's frozen screen is not wanted; P2 owns the full policy.
+  await waitFor("the hub to clear on a detached exit", async () => hubStats().hubs === 0, budget(15_000));
+}, 30_000);
 
-    // A second socket over the same session supersedes the first with a frame that says so, then
-    // closes it. The page reads that as "take it back", not as the session ending.
-    const second = await openSession(changeOwner("SNAP-DETACHED"), { cols: 80, rows: 24 });
-    const two = fakeSocket(second);
-    terminalSockets.open(two);
-    await waitFor(
-      "the detached frame",
-      async () => control(one.frames).some((frame) => frame.type === "detached"),
-      budget(15_000),
-    );
-    expect(control(one.frames).some((frame) => frame.type === "exit")).toBe(false);
-    expect(one.closed()).toBe(true);
-    await waitFor(
-      "the second opening frame",
-      async () => control(two.frames).some((frame) => frame.type === "snapshot" || frame.type === "reset"),
-      budget(15_000),
-    );
-  },
-  budget(30_000),
-);
+test("a dead kept-open window's screen is served on a later attach", async () => {
+  const change = "SNAP-DEAD";
+  const changeDir = join(process.env.CORVI_ROOT ?? dir, change);
+  await mkdir(changeDir, { recursive: true });
+  // A kept-open command window whose pty has already exited: opening its terminal must show what
+  // it printed, which now comes from the hub's screen replay of the host ring.
+  const id = await newWindowRunningAsync(changeOwner(change), changeDir, "echo DEAD_$(( 0 + 1 ))_MARK", {
+    keepOpen: true,
+    announce: { label: "Dead", notify: true },
+  });
+  await waitFor(
+    "the command to finish",
+    async () => (await (await hostClient()).list()).some((entry) => entry.id === id && !entry.alive),
+    budget(15_000),
+  );
 
-test(
-  "a session that exits with no page releases its screen when not kept open",
-  async () => {
-    const session = await openShell("SNAP-DETACH", dir);
-    expect(hubStats().hubs).toBe(1);
-    const client = await hostClient();
-    await client.kill(session.sessionId);
-    // A non-kept-open window's frozen screen is not wanted; P2 owns the full policy.
-    await waitFor("the hub to clear on a detached exit", async () => hubStats().hubs === 0, budget(15_000));
-  },
-  budget(30_000),
-);
+  const session = await openSession(changeOwner(change), { cols: 80, rows: 24 }, id);
+  const ws = fakeSocket(session);
+  terminalSockets.open(ws);
+  await waitFor(
+    "the dead screen",
+    async () => control(ws.frames).some((frame) => frame.type === "snapshot"),
+    budget(15_000),
+  );
+  expect(control(ws.frames)[0]?.data).toContain("DEAD_1_MARK");
+  // The session is dead and the page is told so, but the window asked to be kept open: its screen
+  // stays for the next look rather than being evicted with the rest.
+  await waitFor(
+    "the exit frame",
+    async () => control(ws.frames).some((frame) => frame.type === "exit"),
+    budget(15_000),
+  );
+  expect(hubStats().hubs).toBe(1);
+}, 30_000);
 
-test(
-  "a dead kept-open window's screen is served on a later attach",
-  async () => {
-    const change = "SNAP-DEAD";
-    const changeDir = join(process.env.CORVI_ROOT ?? dir, change);
-    await mkdir(changeDir, { recursive: true });
-    // A kept-open command window whose pty has already exited: opening its terminal must show what
-    // it printed, which now comes from the hub's screen replay of the host ring.
-    const id = await newWindowRunningAsync(changeOwner(change), changeDir, "echo DEAD_$(( 0 + 1 ))_MARK", {
-      keepOpen: true,
-      announce: { label: "Dead", notify: true },
-    });
-    await waitFor(
-      "the command to finish",
-      async () => (await (await hostClient()).list()).some((entry) => entry.id === id && !entry.alive),
-      budget(15_000),
-    );
+test("a stored screen is seeded and the ring applies on top when the ring has a gap", async () => {
+  const change = "SNAP-GAP";
+  const changeDir = join(process.env.CORVI_ROOT ?? dir, change);
+  await mkdir(changeDir, { recursive: true });
+  const id = await newWindowRunningAsync(
+    changeOwner(change),
+    changeDir,
+    "echo RING-TAIL; head -c 320000 /dev/zero | tr '\\0' X; echo GAP-DONE",
+    { keepOpen: true, announce: { label: "Gap", notify: true } },
+  );
+  await waitFor(
+    "the command to finish",
+    async () => (await (await hostClient()).list()).some((entry) => entry.id === id && !entry.alive),
+    budget(15_000),
+  );
+  const incarnation = (await (await hostClient()).list()).find((entry) => entry.id === id)?.incarnation ?? 0;
 
-    const session = await openSession(changeOwner(change), { cols: 80, rows: 24 }, id);
-    const ws = fakeSocket(session);
-    terminalSockets.open(ws);
-    await waitFor(
-      "the dead screen",
-      async () => control(ws.frames).some((frame) => frame.type === "snapshot"),
-      budget(15_000),
-    );
-    expect(control(ws.frames)[0]?.data).toContain("DEAD_1_MARK");
-    // The session is dead and the page is told so, but the window asked to be kept open: its screen
-    // stays for the next look rather than being evicted with the rest.
-    await waitFor(
-      "the exit frame",
-      async () => control(ws.frames).some((frame) => frame.type === "exit"),
-      budget(15_000),
-    );
-    expect(hubStats().hubs).toBe(1);
-  },
-  budget(30_000),
-);
+  // A stored screen ending in a deep marker, at offset 0 — before the ring's oldest byte, so the
+  // host cannot replay from it. The policy keeps the deep screen and lets the ring land on top.
+  // Dispose the hub the window was opened with, so the next `openSession` is the restart path.
+  closeAttachments();
+  const seed = makeScreen({ cols: 80, rows: 24 });
+  seed.write(bytes("DEEP-SEED-MARK\r\n"), 0);
+  await seed.whenApplied(byteLength("DEEP-SEED-MARK\r\n"));
+  const seeded = seed.serialize();
+  seed.dispose();
+  setSnapshot(id, incarnation, seeded.data, 0);
 
-test(
-  "a stored screen is seeded and the ring applies on top when the ring has a gap",
-  async () => {
-    const change = "SNAP-GAP";
-    const changeDir = join(process.env.CORVI_ROOT ?? dir, change);
-    await mkdir(changeDir, { recursive: true });
-    const id = await newWindowRunningAsync(
-      changeOwner(change),
-      changeDir,
-      "echo RING-TAIL; head -c 320000 /dev/zero | tr '\\0' X; echo GAP-DONE",
-      { keepOpen: true, announce: { label: "Gap", notify: true } },
-    );
-    await waitFor(
-      "the command to finish",
-      async () => (await (await hostClient()).list()).some((entry) => entry.id === id && !entry.alive),
-      budget(15_000),
-    );
-    const incarnation =
-      (await (await hostClient()).list()).find((entry) => entry.id === id)?.incarnation ?? 0;
+  const session = await openSession(changeOwner(change), { cols: 80, rows: 24 }, id);
+  const ws = fakeSocket(session);
+  terminalSockets.open(ws);
+  await waitFor(
+    "the seeded screen",
+    async () => control(ws.frames).some((frame) => frame.type === "snapshot"),
+    budget(15_000),
+  );
+  const screen = String(control(ws.frames)[0]?.data ?? "");
+  expect(screen).toContain("DEEP-SEED-MARK"); // the store's deep history survives the gap
+  expect(screen).toContain("GAP-DONE"); // and the ring's tail landed on top
+}, 30_000);
 
-    // A stored screen ending in a deep marker, at offset 0 — before the ring's oldest byte, so the
-    // host cannot replay from it. The policy keeps the deep screen and lets the ring land on top.
-    // Dispose the hub the window was opened with, so the next `openSession` is the restart path.
-    closeAttachments();
-    const seed = makeScreen({ cols: 80, rows: 24 });
-    seed.write(bytes("DEEP-SEED-MARK\r\n"), 0);
-    await seed.whenApplied(byteLength("DEEP-SEED-MARK\r\n"));
-    const seeded = seed.serialize();
-    seed.dispose();
-    setSnapshot(id, incarnation, seeded.data, 0);
-
-    const session = await openSession(changeOwner(change), { cols: 80, rows: 24 }, id);
-    const ws = fakeSocket(session);
-    terminalSockets.open(ws);
-    await waitFor(
-      "the seeded screen",
-      async () => control(ws.frames).some((frame) => frame.type === "snapshot"),
-      budget(15_000),
-    );
-    const screen = String(control(ws.frames)[0]?.data ?? "");
-    expect(screen).toContain("DEEP-SEED-MARK"); // the store's deep history survives the gap
-    expect(screen).toContain("GAP-DONE"); // and the ring's tail landed on top
-  },
-  budget(30_000),
-);
-
-test(
-  "the cadence persists a dirty screen",
-  async () => {
-    process.env.CORVI_SCREEN_CADENCE_MS = "300";
-    try {
-      const session = await openShell("SNAP-CADENCE", dir);
-      const command = "echo CADENCE_MARK\n";
-      await runAndWait(session, command);
-      await waitFor(
-        "the store to fill",
-        async () => (snapshotOf(session.sessionId, session.incarnation)?.data ?? "").includes("CADENCE_MARK"),
-        budget(15_000),
-      );
-    } finally {
-      delete process.env.CORVI_SCREEN_CADENCE_MS;
-    }
-  },
-  budget(30_000),
-);
-
-test(
-  "flushScreens writes a dirty screen synchronously",
-  async () => {
-    const session = await openShell("SNAP-FLUSH", dir);
-    const command = "echo FLUSH_MARK\n";
+test("the cadence persists a dirty screen", async () => {
+  process.env.CORVI_SCREEN_CADENCE_MS = "300";
+  try {
+    const session = await openShell("SNAP-CADENCE", dir);
+    const command = "echo CADENCE_MARK\n";
     await runAndWait(session, command);
-    // The host's bytes reach the screen asynchronously; flush only once the marker is applied.
     await waitFor(
-      "the screen to apply the marker",
-      async () => (screenForTest(session.sessionId, session.incarnation) ?? "").includes("FLUSH_MARK"),
-      budget(20_000),
-    );
-    flushScreens();
-    expect(snapshotOf(session.sessionId, session.incarnation)?.data).toContain("FLUSH_MARK");
-  },
-  budget(60_000),
-);
-
-test(
-  "a screen stays warm and keeps being fed with no page",
-  async () => {
-    const session = await openShell("SNAP-WARM", dir);
-    // Attach once so the screen is served, then detach: the screen belongs to the session and must
-    // stay warm, not be released after a grace.
-    const first = fakeSocket(session);
-    terminalSockets.open(first);
-    await waitFor(
-      "the first opening frame",
-      async () => control(first.frames).some((frame) => frame.type === "snapshot" || frame.type === "reset"),
+      "the store to fill",
+      async () => (snapshotOf(session.sessionId, session.incarnation)?.data ?? "").includes("CADENCE_MARK"),
       budget(15_000),
     );
-    session.kill();
-    expect(hubStats()).toMatchObject({ hubs: 1, attached: 1, subscribers: 0 });
+  } finally {
+    delete process.env.CORVI_SCREEN_CADENCE_MS;
+  }
+}, 30_000);
 
-    // Produced with no page attached. The screen is still fed it while the shell stays untouched.
-    const command = "echo WARM_MARK\n";
-    await runAndWait(session, command);
-    await Bun.sleep(500);
-    expect(hubStats()).toMatchObject({ hubs: 1, attached: 1, subscribers: 0 });
+test("flushScreens writes a dirty screen synchronously", async () => {
+  const session = await openShell("SNAP-FLUSH", dir);
+  const command = "echo FLUSH_MARK\n";
+  await runAndWait(session, command);
+  // The host's bytes reach the screen asynchronously; flush only once the marker is applied.
+  await waitFor(
+    "the screen to apply the marker",
+    async () => (screenForTest(session.sessionId, session.incarnation) ?? "").includes("FLUSH_MARK"),
+    budget(20_000),
+  );
+  flushScreens();
+  expect(snapshotOf(session.sessionId, session.incarnation)?.data).toContain("FLUSH_MARK");
+}, 60_000);
 
-    const second = fakeSocket(session);
-    terminalSockets.open(second);
-    await waitFor(
-      "the warm snapshot",
-      async () => control(second.frames).some((frame) => frame.type === "snapshot"),
-      budget(15_000),
-    );
-    expect(String(control(second.frames)[0]?.data ?? "")).toContain("WARM_MARK");
-    expect(
-      (await (await hostClient()).list()).some((entry) => entry.id === session.sessionId && entry.alive),
-    ).toBe(true);
-  },
-  budget(30_000),
-);
+test("a screen stays warm and keeps being fed with no page", async () => {
+  const session = await openShell("SNAP-WARM", dir);
+  // Attach once so the screen is served, then detach: the screen belongs to the session and must
+  // stay warm, not be released after a grace.
+  const first = fakeSocket(session);
+  terminalSockets.open(first);
+  await waitFor(
+    "the first opening frame",
+    async () => control(first.frames).some((frame) => frame.type === "snapshot" || frame.type === "reset"),
+    budget(15_000),
+  );
+  session.kill();
+  expect(hubStats()).toMatchObject({ hubs: 1, attached: 1, subscribers: 0 });
+
+  // Produced with no page attached. The screen is still fed it while the shell stays untouched.
+  const command = "echo WARM_MARK\n";
+  await runAndWait(session, command);
+  await Bun.sleep(500);
+  expect(hubStats()).toMatchObject({ hubs: 1, attached: 1, subscribers: 0 });
+
+  const second = fakeSocket(session);
+  terminalSockets.open(second);
+  await waitFor(
+    "the warm snapshot",
+    async () => control(second.frames).some((frame) => frame.type === "snapshot"),
+    budget(15_000),
+  );
+  expect(String(control(second.frames)[0]?.data ?? "")).toContain("WARM_MARK");
+  expect(
+    (await (await hostClient()).list()).some((entry) => entry.id === session.sessionId && entry.alive),
+  ).toBe(true);
+}, 30_000);
 
 test("a seeded screen's applied offset never regresses when a ring byte lands behind it", async () => {
   const screen = makeScreen({ cols: 80, rows: 24 });
@@ -566,135 +521,118 @@ test("a seeded screen's applied offset never regresses when a ring byte lands be
   screen.dispose();
 });
 
-test(
-  "a persisted and reseeded hub resumes from the stored high-water, not the ring",
-  async () => {
-    const change = "SNAP-MONO";
-    const changeDir = join(process.env.CORVI_ROOT ?? dir, change);
-    await mkdir(changeDir, { recursive: true });
-    const id = await newWindowRunningAsync(
-      changeOwner(change),
-      changeDir,
-      "echo DEEP-AT-H; head -c 320000 /dev/zero | tr '\\0' X; echo RING-END",
-      { keepOpen: true, announce: { label: "Mono", notify: true } },
-    );
-    await waitFor(
-      "the command to finish",
-      async () => (await (await hostClient()).list()).some((entry) => entry.id === id && !entry.alive),
-      budget(15_000),
-    );
-    const incarnation =
-      (await (await hostClient()).list()).find((entry) => entry.id === id)?.incarnation ?? 0;
-    const emitted = (await (await hostClient()).list()).find((entry) => entry.id === id)?.lastSeq ?? 0;
+test("a persisted and reseeded hub resumes from the stored high-water, not the ring", async () => {
+  const change = "SNAP-MONO";
+  const changeDir = join(process.env.CORVI_ROOT ?? dir, change);
+  await mkdir(changeDir, { recursive: true });
+  const id = await newWindowRunningAsync(
+    changeOwner(change),
+    changeDir,
+    "echo DEEP-AT-H; head -c 320000 /dev/zero | tr '\\0' X; echo RING-END",
+    { keepOpen: true, announce: { label: "Mono", notify: true } },
+  );
+  await waitFor(
+    "the command to finish",
+    async () => (await (await hostClient()).list()).some((entry) => entry.id === id && !entry.alive),
+    budget(15_000),
+  );
+  const incarnation = (await (await hostClient()).list()).find((entry) => entry.id === id)?.incarnation ?? 0;
+  const emitted = (await (await hostClient()).list()).find((entry) => entry.id === id)?.lastSeq ?? 0;
 
-    // A stored screen at the host's end, holding a deep marker. The ring's oldest byte is far behind
-    // it; the hub must claim the stored offset rather than the ring's. Dispose the hub the window
-    // was opened with, so this is the restart path.
-    closeAttachments();
-    const seed = makeScreen({ cols: 80, rows: 24 });
-    seed.write(bytes("DEEP-AT-H\r\n"), 0);
-    await seed.whenApplied(byteLength("DEEP-AT-H\r\n"));
-    const seeded = seed.serialize();
-    seed.dispose();
-    setSnapshot(id, incarnation, seeded.data, emitted);
+  // A stored screen at the host's end, holding a deep marker. The ring's oldest byte is far behind
+  // it; the hub must claim the stored offset rather than the ring's. Dispose the hub the window
+  // was opened with, so this is the restart path.
+  closeAttachments();
+  const seed = makeScreen({ cols: 80, rows: 24 });
+  seed.write(bytes("DEEP-AT-H\r\n"), 0);
+  await seed.whenApplied(byteLength("DEEP-AT-H\r\n"));
+  const seeded = seed.serialize();
+  seed.dispose();
+  setSnapshot(id, incarnation, seeded.data, emitted);
 
-    const session = await openSession(changeOwner(change), { cols: 80, rows: 24 }, id);
-    const snapshots: { data: string; offset: number }[] = [];
-    session.attach(
-      () => undefined,
-      (frame) => snapshots.push(frame),
-      () => undefined,
-    );
-    await waitFor("the seeded screen", async () => snapshots.length > 0, budget(15_000));
-    expect(snapshots[0]?.data).toContain("DEEP-AT-H");
-    expect(snapshots[0]?.offset).toBe(emitted);
-  },
-  budget(30_000),
-);
+  const session = await openSession(changeOwner(change), { cols: 80, rows: 24 }, id);
+  const snapshots: { data: string; offset: number }[] = [];
+  session.attach(
+    () => undefined,
+    (frame) => snapshots.push(frame),
+    () => undefined,
+  );
+  await waitFor("the seeded screen", async () => snapshots.length > 0, budget(15_000));
+  expect(snapshots[0]?.data).toContain("DEEP-AT-H");
+  expect(snapshots[0]?.offset).toBe(emitted);
+}, 30_000);
 
-test(
-  "a stale session cannot attach after closeAttachments",
-  async () => {
-    const session = await openShell("SNAP-STALE", dir);
-    expect(hubStats().hubs).toBe(1);
-    // The reset disposes the screen and forgets the hub; a session object from before it must be
-    // refused rather than touch the disposed screen.
-    closeAttachments();
-    let exited = false;
-    const snapshots: { data: string; offset: number }[] = [];
-    session.attach(
-      () => undefined,
-      (frame) => snapshots.push(frame),
-      () => {
-        exited = true;
-      },
-    );
-    await until(async () => exited, true, budget(5_000));
-    expect(exited).toBe(true);
-    expect(snapshots).toHaveLength(0);
-  },
-  budget(30_000),
-);
+test("a stale session cannot attach after closeAttachments", async () => {
+  const session = await openShell("SNAP-STALE", dir);
+  expect(hubStats().hubs).toBe(1);
+  // The reset disposes the screen and forgets the hub; a session object from before it must be
+  // refused rather than touch the disposed screen.
+  closeAttachments();
+  let exited = false;
+  const snapshots: { data: string; offset: number }[] = [];
+  session.attach(
+    () => undefined,
+    (frame) => snapshots.push(frame),
+    () => {
+      exited = true;
+    },
+  );
+  await until(async () => exited, true, budget(5_000));
+  expect(exited).toBe(true);
+  expect(snapshots).toHaveLength(0);
+}, 30_000);
 
-test(
-  "a killed non-kept session disposes its hub and refuses a stale attach",
-  async () => {
-    const session = await openShell("SNAP-EXIT-STALE", dir);
-    expect(hubStats().hubs).toBe(1);
-    // A non-kept session exit disposes the hub. A session object from before the exit must be
-    // refused rather than touch the disposed screen.
-    await (await hostClient()).kill(session.sessionId);
-    await waitFor("the hub to be disposed", async () => hubStats().hubs === 0, budget(15_000));
-    let exited = false;
-    const snapshots: { data: string; offset: number }[] = [];
-    session.attach(
-      () => undefined,
-      (frame) => snapshots.push(frame),
-      () => {
-        exited = true;
-      },
-    );
-    await until(async () => exited, true, budget(5_000));
-    expect(exited).toBe(true);
-    expect(snapshots).toHaveLength(0);
-  },
-  budget(30_000),
-);
+test("a killed non-kept session disposes its hub and refuses a stale attach", async () => {
+  const session = await openShell("SNAP-EXIT-STALE", dir);
+  expect(hubStats().hubs).toBe(1);
+  // A non-kept session exit disposes the hub. A session object from before the exit must be
+  // refused rather than touch the disposed screen.
+  await (await hostClient()).kill(session.sessionId);
+  await waitFor("the hub to be disposed", async () => hubStats().hubs === 0, budget(15_000));
+  let exited = false;
+  const snapshots: { data: string; offset: number }[] = [];
+  session.attach(
+    () => undefined,
+    (frame) => snapshots.push(frame),
+    () => {
+      exited = true;
+    },
+  );
+  await until(async () => exited, true, budget(5_000));
+  expect(exited).toBe(true);
+  expect(snapshots).toHaveLength(0);
+}, 30_000);
 
-test(
-  "a window with no page captures its startup before the ring evicts it",
-  async () => {
-    const change = "SNAP-NOPAGE";
-    const changeDir = join(process.env.CORVI_ROOT ?? dir, change);
-    await mkdir(changeDir, { recursive: true });
-    // A window opened with no page: it draws a base, waits for the screen to attach, then emits far
-    // more than the host ring holds. Only the screen created when the window opened can keep the
-    // base once the ring has evicted it.
-    const id = await newWindowRunningAsync(
-      changeOwner(change),
-      changeDir,
-      "printf 'NO-PAGE-BASE-MARK\\n'; sleep 0.5; head -c 320000 /dev/zero | tr '\\0' X; echo NO-PAGE-TAIL",
-      { keepOpen: true, announce: { label: "NoPage", notify: true } },
-    );
-    await waitFor(
-      "the command to finish",
-      async () => (await (await hostClient()).list()).some((entry) => entry.id === id && !entry.alive),
-      budget(15_000),
-    );
-    const session = await openSession(changeOwner(change), { cols: 80, rows: 24 }, id);
-    const ws = fakeSocket(session);
-    terminalSockets.open(ws);
-    await waitFor(
-      "the screen",
-      async () => control(ws.frames).some((frame) => frame.type === "snapshot"),
-      budget(15_000),
-    );
-    const screen = String(control(ws.frames)[0]?.data ?? "");
-    expect(screen).toContain("NO-PAGE-BASE-MARK"); // the startup draw, which the ring no longer holds
-    expect(screen).toContain("NO-PAGE-TAIL"); // and the recent output
-  },
-  budget(30_000),
-);
+test("a window with no page captures its startup before the ring evicts it", async () => {
+  const change = "SNAP-NOPAGE";
+  const changeDir = join(process.env.CORVI_ROOT ?? dir, change);
+  await mkdir(changeDir, { recursive: true });
+  // A window opened with no page: it draws a base, waits for the screen to attach, then emits far
+  // more than the host ring holds. Only the screen created when the window opened can keep the
+  // base once the ring has evicted it.
+  const id = await newWindowRunningAsync(
+    changeOwner(change),
+    changeDir,
+    "printf 'NO-PAGE-BASE-MARK\\n'; sleep 0.5; head -c 320000 /dev/zero | tr '\\0' X; echo NO-PAGE-TAIL",
+    { keepOpen: true, announce: { label: "NoPage", notify: true } },
+  );
+  await waitFor(
+    "the command to finish",
+    async () => (await (await hostClient()).list()).some((entry) => entry.id === id && !entry.alive),
+    budget(15_000),
+  );
+  const session = await openSession(changeOwner(change), { cols: 80, rows: 24 }, id);
+  const ws = fakeSocket(session);
+  terminalSockets.open(ws);
+  await waitFor(
+    "the screen",
+    async () => control(ws.frames).some((frame) => frame.type === "snapshot"),
+    budget(15_000),
+  );
+  const screen = String(control(ws.frames)[0]?.data ?? "");
+  expect(screen).toContain("NO-PAGE-BASE-MARK"); // the startup draw, which the ring no longer holds
+  expect(screen).toContain("NO-PAGE-TAIL"); // and the recent output
+}, 30_000);
 
 test("an over-cap screen serializes to a truncated screen, never the empty sentinel", async () => {
   const screen = makeScreen({ cols: 500, rows: 50 });
@@ -713,40 +651,36 @@ test("an over-cap screen serializes to a truncated screen, never the empty senti
   screen.dispose();
 });
 
-test(
-  "an over-cap screen does not blank the page and does not drop the stored screen",
-  async () => {
-    const session = await openShell("SNAP-OVER", dir, { cols: 500, rows: 50 });
-    const command = "echo OVERCAP-BASE\n";
-    await runAndWait(session, command);
-    flushScreens();
-    expect(snapshotOf(session.sessionId, session.incarnation)?.data).toContain("OVERCAP-BASE");
+test("an over-cap screen does not blank the page and does not drop the stored screen", async () => {
+  const session = await openShell("SNAP-OVER", dir, { cols: 500, rows: 50 });
+  const command = "echo OVERCAP-BASE\n";
+  await runAndWait(session, command);
+  flushScreens();
+  expect(snapshotOf(session.sessionId, session.incarnation)?.data).toContain("OVERCAP-BASE");
 
-    // Overfill past the cap, then flush: the store must keep a screen (the trimmed one, or the
-    // previous entry), and the page must get a non-empty snapshot rather than a blank `reset`.
-    session.write("head -c 2500000 /dev/zero | tr '\\0' X; echo OVERCAP-END\n");
-    await waitFor(
-      "the fill",
-      async () =>
-        ((await (await hostClient()).list()).find((entry) => entry.id === session.sessionId)?.lastSeq ?? 0) >
-        2000000,
-      budget(30_000),
-    );
-    await Bun.sleep(500);
-    flushScreens();
-    expect(snapshotOf(session.sessionId, session.incarnation)).toBeDefined();
+  // Overfill past the cap, then flush: the store must keep a screen (the trimmed one, or the
+  // previous entry), and the page must get a non-empty snapshot rather than a blank `reset`.
+  session.write("head -c 2500000 /dev/zero | tr '\\0' X; echo OVERCAP-END\n");
+  await waitFor(
+    "the fill",
+    async () =>
+      ((await (await hostClient()).list()).find((entry) => entry.id === session.sessionId)?.lastSeq ?? 0) >
+      2000000,
+    budget(30_000),
+  );
+  await Bun.sleep(500);
+  flushScreens();
+  expect(snapshotOf(session.sessionId, session.incarnation)).toBeDefined();
 
-    const snapshots: { data: string; offset: number }[] = [];
-    session.attach(
-      () => undefined,
-      (frame) => snapshots.push(frame),
-      () => undefined,
-    );
-    await waitFor("the page snapshot", async () => snapshots.length > 0, budget(15_000));
-    expect(snapshots[0]?.data).not.toBe("");
-  },
-  budget(60_000),
-);
+  const snapshots: { data: string; offset: number }[] = [];
+  session.attach(
+    () => undefined,
+    (frame) => snapshots.push(frame),
+    () => undefined,
+  );
+  await waitFor("the page snapshot", async () => snapshots.length > 0, budget(15_000));
+  expect(snapshots[0]?.data).not.toBe("");
+}, 60_000);
 
 test("a kept-open window's snapshot store entry survives its dead session; a plain dead one is pruned", () => {
   const record = (id: string, keepOpen: boolean): WindowRecord => ({
@@ -820,62 +754,54 @@ test("setSnapshot persists to the state dir, and load prunes to the live keys", 
   expect(Object.keys(after.snapshots)).toEqual(["BOOT#1"]);
 });
 
-test(
-  "a store write that fails is reported and returns false, never throws",
-  () => {
-    // `stateDir()` is `<XDG_STATE_HOME>/corvi`; a regular file there makes the store's mkdir/write
-    // fail. The cadence calls `setSnapshots` from a timer, so the failure must not escape it.
-    const bad = join(dir, "not-a-directory");
-    writeFileSync(bad, "a file, not a directory", "utf8");
-    const saved = process.env.XDG_STATE_HOME;
-    const savedLog = process.env.CORVI_LOG;
-    const original = console.error;
-    const errors: string[] = [];
-    console.error = (...args: unknown[]) => {
-      errors.push(args.join(" "));
-    };
-    let stored: boolean | undefined;
-    try {
-      // The store prefers the app log when `CORVI_LOG` is set (a Corvi pane exports it); force the
-      // stderr path this test asserts on.
-      delete process.env.CORVI_LOG;
-      process.env.XDG_STATE_HOME = bad;
-      stored = setSnapshot("STORE-FAIL", 1, "screen", 5);
-    } finally {
-      console.error = original;
-      if (saved === undefined) delete process.env.XDG_STATE_HOME;
-      else process.env.XDG_STATE_HOME = saved;
-      if (savedLog !== undefined) process.env.CORVI_LOG = savedLog;
-    }
-    expect(stored).toBe(false);
-    expect(errors.some((line) => line.includes("could not write the snapshot store"))).toBe(true);
-    clearSnapshots(); // the failed write's in-memory entry goes with the rest
-  },
-  budget(30_000),
-);
+test("a store write that fails is reported and returns false, never throws", () => {
+  // `stateDir()` is `<XDG_STATE_HOME>/corvi`; a regular file there makes the store's mkdir/write
+  // fail. The cadence calls `setSnapshots` from a timer, so the failure must not escape it.
+  const bad = join(dir, "not-a-directory");
+  writeFileSync(bad, "a file, not a directory", "utf8");
+  const saved = process.env.XDG_STATE_HOME;
+  const savedLog = process.env.CORVI_LOG;
+  const original = console.error;
+  const errors: string[] = [];
+  console.error = (...args: unknown[]) => {
+    errors.push(args.join(" "));
+  };
+  let stored: boolean | undefined;
+  try {
+    // The store prefers the app log when `CORVI_LOG` is set (a Corvi pane exports it); force the
+    // stderr path this test asserts on.
+    delete process.env.CORVI_LOG;
+    process.env.XDG_STATE_HOME = bad;
+    stored = setSnapshot("STORE-FAIL", 1, "screen", 5);
+  } finally {
+    console.error = original;
+    if (saved === undefined) delete process.env.XDG_STATE_HOME;
+    else process.env.XDG_STATE_HOME = saved;
+    if (savedLog !== undefined) process.env.CORVI_LOG = savedLog;
+  }
+  expect(stored).toBe(false);
+  expect(errors.some((line) => line.includes("could not write the snapshot store"))).toBe(true);
+  clearSnapshots(); // the failed write's in-memory entry goes with the rest
+}, 30_000);
 
-test(
-  "a store write that fails is appended to CORVI_LOG when one is set",
-  () => {
-    const bad = join(dir, "not-a-directory-log");
-    const log = join(dir, "store-failure.log");
-    writeFileSync(bad, "a file, not a directory", "utf8");
-    const savedState = process.env.XDG_STATE_HOME;
-    const savedLog = process.env.CORVI_LOG;
-    let stored: boolean | undefined;
-    try {
-      process.env.CORVI_LOG = log;
-      process.env.XDG_STATE_HOME = bad;
-      stored = setSnapshot("STORE-LOG", 1, "screen", 5);
-    } finally {
-      if (savedState === undefined) delete process.env.XDG_STATE_HOME;
-      else process.env.XDG_STATE_HOME = savedState;
-      if (savedLog === undefined) delete process.env.CORVI_LOG;
-      else process.env.CORVI_LOG = savedLog;
-    }
-    expect(stored).toBe(false);
-    expect(readFileSync(log, "utf8")).toContain("could not write the snapshot store");
-    clearSnapshots();
-  },
-  budget(30_000),
-);
+test("a store write that fails is appended to CORVI_LOG when one is set", () => {
+  const bad = join(dir, "not-a-directory-log");
+  const log = join(dir, "store-failure.log");
+  writeFileSync(bad, "a file, not a directory", "utf8");
+  const savedState = process.env.XDG_STATE_HOME;
+  const savedLog = process.env.CORVI_LOG;
+  let stored: boolean | undefined;
+  try {
+    process.env.CORVI_LOG = log;
+    process.env.XDG_STATE_HOME = bad;
+    stored = setSnapshot("STORE-LOG", 1, "screen", 5);
+  } finally {
+    if (savedState === undefined) delete process.env.XDG_STATE_HOME;
+    else process.env.XDG_STATE_HOME = savedState;
+    if (savedLog === undefined) delete process.env.CORVI_LOG;
+    else process.env.CORVI_LOG = savedLog;
+  }
+  expect(stored).toBe(false);
+  expect(readFileSync(log, "utf8")).toContain("could not write the snapshot store");
+  clearSnapshots();
+}, 30_000);

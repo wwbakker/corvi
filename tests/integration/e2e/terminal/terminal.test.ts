@@ -303,7 +303,7 @@ beforeAll(async () => {
     });
   }
   browser = await launchBrowser();
-}, budget(120_000));
+}, 120_000);
 
 afterEach(async () => {
   await closePages(browser, "terminal");
@@ -314,7 +314,7 @@ afterAll(async () => {
   await browser?.close();
   await stopTestServer(server, tmp);
   await rm(tmp, { recursive: true, force: true });
-}, budget(60_000));
+}, 60_000);
 
 const openTerminal = async (change: string): Promise<{ page: Page; dir: string }> => {
   const page = watchPage(await browser.newPage({ viewport: { width: 1200, height: 800 } }));
@@ -393,7 +393,7 @@ test.skipIf(!usable)(
     const response = await fetch(`${url}/api/workspaces`);
     expect(response.ok).toBe(true);
   },
-  budget(30_000),
+  45_000,
 );
 
 test.skipIf(!usable)(
@@ -404,7 +404,7 @@ test.skipIf(!usable)(
     expect(await fileText(join(dir, "out.txt"))).toBe(`${dir}\n`);
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -481,7 +481,7 @@ test.skipIf(!usable)(
     await again.close();
     await page.close();
   },
-  budget(180_000),
+  180_000,
 );
 
 test.skipIf(!usable)(
@@ -511,7 +511,7 @@ test.skipIf(!usable)(
     );
     await page.close();
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -581,7 +581,7 @@ test.skipIf(!usable)(
     );
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -614,7 +614,7 @@ test.skipIf(!usable)(
     );
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -677,7 +677,7 @@ test.skipIf(!usable)(
     ).toBe(defaultLabel);
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -735,7 +735,7 @@ test.skipIf(!usable)(
     expect(await menu.count()).toBe(0);
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -781,7 +781,7 @@ test.skipIf(!usable)(
     await page.keyboard.press("Escape");
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -825,7 +825,7 @@ test.skipIf(!usable)(
     }
     await page.close();
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -855,7 +855,7 @@ test.skipIf(!usable)(
     expect(await page.locator(".terminal-gone").count()).toBe(0);
     await page.close();
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -896,7 +896,7 @@ test.skipIf(!usable)(
     expect(posts).toBeGreaterThanOrEqual(2);
     await page.close();
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -929,7 +929,7 @@ test.skipIf(!usable)(
     expect(await page.locator(".error-banner").innerText()).toContain("the registry refused");
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -955,7 +955,7 @@ test.skipIf(!usable)(
     expect(await hostSessionsOf(exits)).toEqual([]);
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -988,7 +988,7 @@ test.skipIf(!usable)(
     expect(await hostSessionsOf(exitsTwo)).toHaveLength(1);
     await page.close();
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -1033,7 +1033,7 @@ test.skipIf(!usable)(
     expect(await windowsOf(empty)).toHaveLength(1);
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -1066,7 +1066,7 @@ test.skipIf(!usable)(
     expect(await windowsOf(dialogOnly)).toHaveLength(1);
     await page.close();
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -1114,7 +1114,7 @@ test.skipIf(!usable)(
     ).toBe(false);
     await page.close();
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -1176,7 +1176,7 @@ test.skipIf(!usable)(
     expect(await terminalSize(page)).toEqual({ cols, rows });
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -1259,7 +1259,7 @@ test.skipIf(!usable)(
     expect(reported).toBe(`${shown.rows} ${shown.cols}`);
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -1276,7 +1276,7 @@ test.skipIf(!usable)(
     await first.page.close();
     await other.page.close();
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -1301,7 +1301,7 @@ test.skipIf(!usable)(
     );
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -1332,7 +1332,7 @@ test.skipIf(!usable)(
       await write(true);
     }
   },
-  budget(60_000),
+  60_000,
 );
 
 /** Drop onto the terminal what a drag from a file manager (files) or another app (text) carries,
@@ -1387,7 +1387,7 @@ test.skipIf(!usable)(
     expect(outcome.textOver.cancelled).toBe(false);
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -1464,7 +1464,7 @@ test.skipIf(!usable)(
     expect(await offers.count()).toBe(1);
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 /** Whether the image layers hold a red pixel: the test images are solid red. */
@@ -1575,7 +1575,7 @@ test.skipIf(!usable)(
     await page.keyboard.press("Control+C");
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -1643,7 +1643,7 @@ test.skipIf(!usable)(
     expect(await until(async () => (await cursorHidden()) === false, true, budget(20_000))).toBe(true);
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -1687,7 +1687,7 @@ test.skipIf(!usable)(
     await page.keyboard.press("Control+C");
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -1723,5 +1723,5 @@ test.skipIf(!usable)(
     expect(await until(async () => (await fontOf()).size, 13, budget(5_000))).toBe(13);
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );

@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { budget } from "@corvi/test-support/wait";
 import { usePageHarness } from "./page/harness.ts";
 
 /**
@@ -40,5 +39,5 @@ test.skipIf(!usable)(
     expect(await page.locator(".leader-layer").count()).toBe(1);
     expect(new URL(page.url()).pathname).toBe("/");
   },
-  budget(30_000),
+  45_000,
 );

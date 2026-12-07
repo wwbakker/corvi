@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
 import type { WorkspacesResponseDto } from "@corvi/contracts/api";
 import type { SettingsView } from "@corvi/contracts/settings-view";
-import { budget } from "@corvi/test-support/wait";
 import { settings } from "./page/answers.ts";
 import { usePageHarness } from "./page/harness.ts";
 
@@ -143,7 +142,7 @@ test.skipIf(!usable)(
       await page.getByText("nothing matches").waitFor();
     }
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -174,7 +173,7 @@ test.skipIf(!usable)(
       expect(await currentScope(page)).toBe("Global");
     }
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -222,7 +221,7 @@ test.skipIf(!usable)(
       expect(await currentScope(page)).toBe("Unnamed");
     }
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -243,7 +242,7 @@ test.skipIf(!usable)(
       expect(await page.getByRole("checkbox", { name: "Jira" }).count()).toBe(0);
     }
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -277,7 +276,7 @@ test.skipIf(!usable)(
       expect(await currentScope(page)).toBe("Global");
     }
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -305,5 +304,5 @@ test.skipIf(!usable)(
       expect(await currentScope(page)).toBe("Beta");
     }
   },
-  budget(60_000),
+  60_000,
 );

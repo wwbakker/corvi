@@ -117,7 +117,7 @@ test.skipIf(!usable)(
     expect(await page.getByRole("heading", { name: "Pair this device" }).count()).toBe(0);
     expect(api.devices.map((device) => device.name)).toEqual(["Remote browser"]);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -136,7 +136,7 @@ test.skipIf(!usable)(
     await page.getByRole("button", { name: "Pair" }).click();
     await page.locator(".error-banner", { hasText: "too many" }).waitFor();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -150,7 +150,7 @@ test.skipIf(!usable)(
     expect(await page.getByRole("heading", { name: "Pair this device" }).count()).toBe(0);
     expect(await page.getByRole("button", { name: "Retry" }).count()).toBe(0);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -175,7 +175,7 @@ test.skipIf(!usable)(
     // The revoke button is gone once revoked.
     expect(await row.getByRole("button", { name: "Revoke" }).count()).toBe(0);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -198,5 +198,5 @@ test.skipIf(!usable)(
     expect(await page.locator(".pairing-code").count()).toBe(0);
     await page.getByText("Revoking a device invalidates outstanding pairing codes").waitFor();
   },
-  budget(60_000),
+  60_000,
 );

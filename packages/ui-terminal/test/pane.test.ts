@@ -511,7 +511,7 @@ beforeAll(async () => {
   sessions = join(tmp, "sessions");
   await startServer();
   browser = await launchBrowser();
-}, budget(120_000));
+}, 120_000);
 
 afterEach(async () => {
   await closePages(browser, "pane");
@@ -524,7 +524,7 @@ afterAll(async () => {
   await server?.exited.catch(() => undefined);
   await stopHost();
   await rm(tmp, { recursive: true, force: true });
-}, budget(60_000));
+}, 60_000);
 
 const started = new Set<string>();
 
@@ -593,7 +593,7 @@ test.skipIf(!usable)(
     expect(reported).toBe(`${shown.rows} ${shown.cols}`);
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -625,7 +625,7 @@ test.skipIf(!usable)(
     await first.page.close();
     await second.page.close();
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -646,7 +646,7 @@ test.skipIf(!usable)(
     expect(await fileText(join(dir, "keep.txt"))).toBe("yes\n");
     await again.close();
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -670,7 +670,7 @@ test.skipIf(!usable)(
     expect(after).toBeLessThan(before + 50);
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -752,7 +752,7 @@ test.skipIf(!usable)(
     );
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -813,7 +813,7 @@ test.skipIf(!usable)(
     );
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -841,7 +841,7 @@ test.skipIf(!usable)(
     await until(() => page.locator(".terminal-find").count(), 0, budget(5_000));
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -889,7 +889,7 @@ test.skipIf(!usable)(
     );
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -937,7 +937,7 @@ test.skipIf(!usable)(
     );
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -969,7 +969,7 @@ test.skipIf(!usable)(
     ).toBe(url);
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -996,7 +996,7 @@ test.skipIf(!usable)(
     );
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -1026,7 +1026,7 @@ test.skipIf(!usable)(
     expect(selection?.text).toBe("SELECT-ME");
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -1096,7 +1096,7 @@ test.skipIf(!usable)(
     await until(async () => (await terminalText(page)).includes("INSERT_PASTE"), true, budget(10_000));
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -1116,7 +1116,7 @@ test.skipIf(!usable)(
     await until(async () => (await terminalText(page)).includes("MIDDLE_PASTE"), true, budget(10_000));
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -1137,7 +1137,7 @@ test.skipIf(!usable)(
     expect(await until(() => fileText(out), "DROPPED-CONTENT", budget(10_000))).toBe("DROPPED-CONTENT");
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -1157,7 +1157,7 @@ test.skipIf(!usable)(
     await page.keyboard.press("Control+U");
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -1191,7 +1191,7 @@ test.skipIf(!usable)(
     await page.keyboard.press("Control+U");
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -1214,7 +1214,7 @@ test.skipIf(!usable)(
     expect(await terminalText(page)).not.toContain("a-folder'");
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -1238,7 +1238,7 @@ test.skipIf(!usable)(
     expect(await page.locator(".terminal-transfer").count()).toBe(0);
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -1271,7 +1271,7 @@ test.skipIf(!usable)(
     await page.keyboard.press("Control+U");
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -1290,7 +1290,7 @@ test.skipIf(!usable)(
     expect(painted).toBe(true);
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -1326,7 +1326,7 @@ test.skipIf(!usable)(
     expect(await redPainted(page)).toBe(false);
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -1356,7 +1356,7 @@ test.skipIf(!usable)(
     expect(await Bun.file(two).exists()).toBe(true);
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -1394,7 +1394,7 @@ test.skipIf(!usable)(
     );
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -1423,7 +1423,7 @@ test.skipIf(!usable)(
     await until(() => terminalFontSize(page), 13, budget(5_000));
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -1454,5 +1454,5 @@ test.skipIf(!usable)(
     await typeUntilText(page, "echo STILL-SERVING", "STILL-SERVING");
     await page.close();
   },
-  budget(60_000),
+  60_000,
 );

@@ -51,7 +51,7 @@ test.skipIf(!usable)(
     // Still the one entry, current on either tab.
     expect(await page.locator(".sidebar .entry.current > .label").allTextContents()).toEqual(["Workflows"]);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -69,7 +69,7 @@ test.skipIf(!usable)(
     await templates.locator(".workflow-templates-page .file-row", { hasText: "feature.yaml" }).waitFor();
     expect(pathOf(templates)).toBe("/workflows/templates");
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -101,5 +101,5 @@ test.skipIf(!usable)(
     expect(pathOf(page)).toBe("/workflows/steps");
     await page.waitForSelector(".workflow-steps-page.editing");
   },
-  budget(60_000),
+  60_000,
 );

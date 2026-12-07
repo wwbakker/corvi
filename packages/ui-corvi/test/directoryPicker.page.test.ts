@@ -111,7 +111,7 @@ test.skipIf(!usable)(
     await page.waitForSelector(".settings-tree");
     expect(await page.getByLabel("Repositories directory").inputValue()).toBe(GLOBAL);
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -175,5 +175,5 @@ test.skipIf(!usable)(
     await page.locator("dialog[open]").getByRole("button", { name: "Cancel" }).click();
     await page.waitForSelector("dialog[open]", { state: "hidden" });
   },
-  budget(60_000),
+  60_000,
 );

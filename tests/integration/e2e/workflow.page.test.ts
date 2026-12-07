@@ -6,7 +6,6 @@ import { type Browser } from "playwright";
 import { ChangeId } from "@corvi/contracts/changes";
 import { makeCorviClient } from "@corvi/client";
 import {
-  budget,
   checkoutsOf,
   closePages,
   openBrowser,
@@ -57,7 +56,7 @@ beforeAll(async () => {
     }),
   });
   expect(created.ok).toBe(true);
-}, budget(120_000));
+}, 120_000);
 
 afterAll(async () => {
   if (!usable) return;
@@ -208,7 +207,7 @@ test.skipIf(!usable)(
       await page.locator('.workflow-header button[aria-label="Disable"]').waitFor();
     });
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -241,7 +240,7 @@ test.skipIf(!usable)(
         await page.screenshot({ path: join(process.env.CORVI_WORKFLOW_SHOTS, "builtins.png") });
     });
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -325,7 +324,7 @@ test.skipIf(!usable)(
       expect(await page.locator(".action-editor").textContent()).toContain("step: human-review");
     });
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -364,5 +363,5 @@ test.skipIf(!usable)(
       await client.workflow.templates.deleteFile({ scope: "global", id: "dangling" });
     }
   },
-  budget(60_000),
+  60_000,
 );

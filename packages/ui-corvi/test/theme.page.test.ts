@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Page } from "playwright";
 import type { ChangeWireDto } from "@corvi/contracts/api";
-import { budget } from "@corvi/test-support/wait";
 import { CORVI_COLOURS, coloursOf, THEMES, type ThemeId } from "../src/domain/theme.ts";
 import { change, changePage } from "./page/answers.ts";
 import { usePageHarness } from "./page/harness.ts";
@@ -143,7 +142,7 @@ test.skipIf(!usable)(
     await page.waitForSelector(".settings-tree");
     await onScreen(page, "raven");
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -163,7 +162,7 @@ test.skipIf(!usable)(
       await page.close();
     }
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -192,7 +191,7 @@ test.skipIf(!usable)(
       await page.locator(".md-editor .cm-content").evaluate((element) => getComputedStyle(element).color),
     ).toBe(await resolvedToken(page, "--text"));
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -223,7 +222,7 @@ test.skipIf(!usable)(
     }
     await page.waitForFunction(() => document.documentElement.style.getPropertyValue("--sky-x") !== "");
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -278,5 +277,5 @@ test.skipIf(!usable)(
     await onScreen(page, "raven");
     expect((await hues(page)).swatch).toBe("none");
   },
-  budget(60_000),
+  60_000,
 );

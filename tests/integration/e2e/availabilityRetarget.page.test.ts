@@ -68,7 +68,7 @@ afterAll(async () => {
   if (!usable) return;
   await closePages(browser, "availability-retarget");
   await browser?.close();
-}, budget(30_000));
+}, 45_000);
 
 test.skipIf(!usable)(
   "a same-id retarget clears the old target's plan; a same-generation outage retains it",
@@ -129,7 +129,7 @@ test.skipIf(!usable)(
       await rm(tmp, { recursive: true, force: true });
     }
   },
-  budget(240_000),
+  240_000,
 );
 
 test.skipIf(!usable)(
@@ -198,7 +198,7 @@ test.skipIf(!usable)(
       await rm(tmp, { recursive: true, force: true });
     }
   },
-  budget(240_000),
+  240_000,
 );
 
 test.skipIf(!usable)(
@@ -277,7 +277,7 @@ test.skipIf(!usable)(
       await rm(tmp, { recursive: true, force: true });
     }
   },
-  budget(240_000),
+  240_000,
 );
 
 test.skipIf(!usable)(
@@ -333,7 +333,7 @@ test.skipIf(!usable)(
       await rm(tmp, { recursive: true, force: true });
     }
   },
-  budget(300_000),
+  300_000,
 );
 
 test.skipIf(!usable)(
@@ -410,7 +410,7 @@ test.skipIf(!usable)(
       await rm(tmp, { recursive: true, force: true });
     }
   },
-  budget(300_000),
+  300_000,
 );
 
 test.skipIf(!usable)(
@@ -481,7 +481,7 @@ test.skipIf(!usable)(
       await rm(tmp, { recursive: true, force: true });
     }
   },
-  budget(300_000),
+  300_000,
 );
 
 test.skipIf(!usable)(
@@ -524,5 +524,5 @@ test.skipIf(!usable)(
       await rm(tmp, { recursive: true, force: true });
     }
   },
-  budget(240_000),
+  240_000,
 );

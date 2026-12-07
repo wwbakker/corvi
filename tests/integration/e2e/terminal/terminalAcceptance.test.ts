@@ -82,7 +82,7 @@ beforeAll(async () => {
   );
   ({ server, url } = await startTestServer(tmp, { env: { PATH: fakePath } }));
   browser = await launchBrowser();
-}, budget(120_000));
+}, 120_000);
 
 afterEach(async () => {
   await closePages(browser, "terminal-acceptance");
@@ -93,7 +93,7 @@ afterAll(async () => {
   await browser?.close();
   await stopTestServer(server, tmp);
   await rm(tmp, { recursive: true, force: true });
-}, budget(60_000));
+}, 60_000);
 
 /** A change with one git repo, and the directory its terminals open in. */
 const createChange = async (id: string): Promise<string> => {
@@ -270,7 +270,7 @@ test.skipIf(!usable)(
     await page.keyboard.press("Control+C");
     await page.close();
   },
-  budget(90_000),
+  90_000,
 );
 
 test.skipIf(!usable)(
@@ -347,7 +347,7 @@ test.skipIf(!usable)(
     expect(await terminalText(page)).not.toContain("W1-DEEP-80");
     await page.close();
   },
-  budget(180_000),
+  180_000,
 );
 
 test.skipIf(!usable)(
@@ -383,7 +383,7 @@ test.skipIf(!usable)(
     expect(await page.locator(".terminal-status", { hasText: "starting terminal…" }).count()).toBe(0);
     await page.close();
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -426,7 +426,7 @@ test.skipIf(!usable)(
     expect(terminalRequests).toHaveLength(before);
     await page.close();
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -455,7 +455,7 @@ test.skipIf(!usable)(
     expect(size).toEqual(await terminalSize(page));
     await page.close();
   },
-  budget(120_000),
+  120_000,
 );
 
 test.skipIf(!usable)(
@@ -538,5 +538,5 @@ test.skipIf(!usable)(
     ).toBe(true);
     await page.close();
   },
-  budget(120_000),
+  120_000,
 );

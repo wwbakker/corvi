@@ -22,6 +22,7 @@ import {
   shardFiles,
   shardOf,
   shardProblem,
+  testArgs,
   timingsArgs,
   withoutAffected,
   withoutRecordTimings,
@@ -703,4 +704,23 @@ test("the e2e-rest group's shards cover it exactly", () => {
   const rest = discoverGroups().e2eRest;
   const shards = [1, 2].map((index) => shardFiles(rest, { index, count: 2 }, {}));
   expect(shards.flat().sort()).toEqual([...rest].sort());
+});
+
+test("the default test timeout is scaled like a wait deadline: by CORVI_TEST_WAIT_SCALE and the load", () => {
+  const previous = process.env.CORVI_TEST_WAIT_SCALE;
+  const timeoutOf = (parallel: boolean): number => {
+    const args = testArgs(["a.test.ts"], [], parallel, []);
+    return Number(args[args.indexOf("--timeout") + 1]);
+  };
+  try {
+    process.env.CORVI_TEST_WAIT_SCALE = "3";
+    // The load factor is between 1 and 4.
+    expect(timeoutOf(true)).toBeGreaterThanOrEqual(90_000);
+    expect(timeoutOf(true)).toBeLessThanOrEqual(360_000);
+    expect(timeoutOf(false)).toBeGreaterThanOrEqual(135_000);
+    expect(timeoutOf(false)).toBeLessThanOrEqual(540_000);
+  } finally {
+    if (previous === undefined) delete process.env.CORVI_TEST_WAIT_SCALE;
+    else process.env.CORVI_TEST_WAIT_SCALE = previous;
+  }
 });

@@ -173,7 +173,7 @@ test.skipIf(!usable)(
     await marked.waitFor({ state: "detached", timeout: budget(5_000) });
     expect(api.edits[2]).toMatchObject({ pickup: null });
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -210,7 +210,7 @@ test.skipIf(!usable)(
     await pane.waitFor({ state: "detached", timeout: budget(5_000) });
     await panel.getByRole("button", { name: "Start" }).waitFor({ timeout: budget(5_000) });
   },
-  budget(60_000),
+  60_000,
 );
 
 test.skipIf(!usable)(
@@ -288,5 +288,5 @@ test.skipIf(!usable)(
     await pane.waitFor({ state: "detached", timeout: budget(5_000) });
     await panel.getByRole("button", { name: "Start", exact: true }).waitFor({ timeout: budget(5_000) });
   },
-  budget(60_000),
+  60_000,
 );

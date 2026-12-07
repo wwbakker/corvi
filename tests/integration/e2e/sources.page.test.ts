@@ -615,5 +615,5 @@ test.skipIf(!usable)(
       await page.close();
     }
   },
-  budget(90_000),
+  90_000,
 );
