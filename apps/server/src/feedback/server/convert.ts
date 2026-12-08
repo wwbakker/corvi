@@ -76,6 +76,17 @@ export const planOf = (entry: FeedbackEntryDto): string => {
     "",
     ...facts.filter(([, value]) => value !== undefined).map(([label, value]) => `- ${label}: ${value}`),
     "",
+    ...((entry.comments ?? []).length
+      ? [
+          "## Comments",
+          "",
+          ...(entry.comments ?? []).map(
+            (comment) =>
+              `- ${comment.agent ?? comment.source}, ${comment.createdAt}: ${comment.text.replace(/\n/g, "\n  ")}`,
+          ),
+          "",
+        ]
+      : []),
     ...(entry.images.length
       ? [
           "## Images",
@@ -113,6 +124,11 @@ export const convertFeedback = (
     if (entry.convertedTo) {
       return yield* new ConflictError({
         message: `feedback ${id} is already the change ${entry.convertedTo}`,
+      });
+    }
+    if (entry.mergedInto) {
+      return yield* new ConflictError({
+        message: `feedback ${id} was merged into ${entry.mergedInto}: convert that one instead`,
       });
     }
     const title = titleOf(entry);

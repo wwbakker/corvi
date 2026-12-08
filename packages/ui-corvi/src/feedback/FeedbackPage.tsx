@@ -1,12 +1,18 @@
 /**
  * The Feedback page: the selected workspace's issues, improvements and ideas — filter and triage
- * them, write a new one ("New", the same dialog the sidebar opens), edit an entry's details,
- * metadata and repositories, attach screenshots, turn an entry into an idea change, or mark it
- * for automated pickup. Its second tab is the orchestrator that picks the marked entries up
+ * and search them, write a new one ("New", the same dialog the sidebar opens), edit an entry's
+ * details, metadata and repositories, attach screenshots, comment on it, merge others into it,
+ * turn it into an idea change, or mark it for automated pickup. Its second tab is the orchestrator that picks the marked entries up
  * (`OrchestratorPanel.tsx`).
  */
 import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FeedbackEntryDto, FeedbackKind, FeedbackStatus } from "@corvi/contracts/feedback";
+import type {
+  FeedbackEntryDto,
+  FeedbackKind,
+  FeedbackMergeResultDto,
+  FeedbackSource,
+  FeedbackStatus,
+} from "@corvi/contracts/feedback";
 import type { Platform } from "@corvi/terminals/model";
 import type { Change, Selection } from "../app-root/api.ts";
 import { useServerEvent } from "../app-root/events.ts";
@@ -17,14 +23,18 @@ import {
   addRepository,
   imageFilesFrom,
   KINDS,
+  matchesSearch,
   NEW_CHANGE_BRANCH,
   parseTags,
   pastedImagesFrom,
   patchRepository,
+  rememberedPickupWorkflow,
+  rememberPickupWorkflow,
   removeRepository,
   selectionOf,
   STATUSES,
 } from "./model.ts";
+import { MergeFeedbackDialog } from "./MergeFeedbackDialog.tsx";
 import { NewFeedbackDialog } from "./NewFeedbackDialog.tsx";
 import { OrchestratorPanel } from "./OrchestratorPanel.tsx";
 import { PageChrome } from "../app-root/ui/PageChrome.tsx";
@@ -57,6 +67,19 @@ const relativeTime = (iso: string): string => {
   return moment(iso);
 };
 
+/** What the detail panel is started over on: the entry, and the fields a merge (here or by anyone
+ * else — the orchestrator, the CLI, another tab) rewrites. A save from fields read before such a
+ * write would undo it. A comment or a status change rewrites none of these, so edits in progress
+ * survive them. */
+const detailKey = (entry: FeedbackEntryDto): string =>
+  JSON.stringify([
+    entry.id,
+    entry.details ?? "",
+    entry.tags,
+    entry.metadata.repositories,
+    entry.pickup ?? null,
+  ]);
+
 const imageUrlFor = (source: string, workspace: string | undefined, id: string, name: string): string => {
   const base = sourceOf(source).baseUrl;
   const query = workspace ? `?workspace=${encodeURIComponent(workspace)}` : "";
@@ -76,6 +99,8 @@ export function FeedbackPage({ workspace, changes, platform, onOpenChange }: Fee
   const [kindFilter, setKindFilter] = useState<FeedbackKind | "all">("all");
   const [tagFilter, setTagFilter] = useState<string>("");
   const [pickupFilter, setPickupFilter] = useState(false);
+  const [sourceFilter, setSourceFilter] = useState<FeedbackSource | "all">("all");
+  const [search, setSearch] = useState("");
 
   const [tab, setTab] = useState<FeedbackTab>("entries");
   // The orchestrator's terminal keeps its attachment once opened, so the tab is mounted on its
@@ -155,9 +180,10 @@ export function FeedbackPage({ workspace, changes, platform, onOpenChange }: Fee
         if (kindFilter !== "all" && entry.kind !== kindFilter) return false;
         if (tagFilter && !entry.tags.includes(tagFilter)) return false;
         if (pickupFilter && entry.pickup === undefined) return false;
-        return true;
+        if (sourceFilter !== "all" && entry.source !== sourceFilter) return false;
+        return matchesSearch(entry, search);
       }),
-    [entries, statusFilter, kindFilter, tagFilter, pickupFilter],
+    [entries, statusFilter, kindFilter, tagFilter, pickupFilter, sourceFilter, search],
   );
 
   const selected = useMemo(
@@ -168,6 +194,15 @@ export function FeedbackPage({ workspace, changes, platform, onOpenChange }: Fee
   const replaceEntry = useCallback((updated: FeedbackEntryDto) => {
     setEntries((prev) => (prev ?? []).map((one) => (one.id === updated.id ? updated : one)));
   }, []);
+
+  // The target as it is now; the entries merged into it changed too, so the list is read again.
+  const mergedEntries = useCallback(
+    (result: FeedbackMergeResultDto) => {
+      replaceEntry(result.entry);
+      load();
+    },
+    [replaceEntry, load],
+  );
 
   const removeEntry = useCallback((id: string) => {
     setEntries((prev) => (prev ?? []).filter((one) => one.id !== id));
@@ -212,6 +247,14 @@ export function FeedbackPage({ workspace, changes, platform, onOpenChange }: Fee
         <section className="widget feedback-list-card">
           <div className="feedback-list-head">
             <div className="feedback-filters">
+              <input
+                type="search"
+                className="feedback-search"
+                aria-label="Search feedback"
+                placeholder="Search…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
               <div className="feedback-filter-group" role="group" aria-label="Status filter">
                 {(["open", "done", "dismissed", "all"] as const).map((status) => (
                   <button
@@ -250,6 +293,15 @@ export function FeedbackPage({ workspace, changes, platform, onOpenChange }: Fee
                   ))}
                 </select>
               )}
+              <select
+                aria-label="Filter by source"
+                value={sourceFilter}
+                onChange={(e) => setSourceFilter(e.target.value as FeedbackSource | "all")}
+              >
+                <option value="all">All sources</option>
+                <option value="agent">agent</option>
+                <option value="user">user</option>
+              </select>
               <label className="feedback-pickup-filter">
                 <input
                   type="checkbox"
@@ -300,6 +352,16 @@ export function FeedbackPage({ workspace, changes, platform, onOpenChange }: Fee
                     {entry.convertedTo && (
                       <span className="tag feedback-converted-tag">→ {entry.convertedTo}</span>
                     )}
+                    {entry.mergedInto && (
+                      <span className="tag feedback-merged-tag">merged → {entry.mergedInto}</span>
+                    )}
+                    {(entry.comments ?? []).length > 0 && (
+                      <span className="tag feedback-comments-tag">
+                        {(entry.comments ?? []).length === 1
+                          ? "1 comment"
+                          : `${(entry.comments ?? []).length} comments`}
+                      </span>
+                    )}
                   </span>
                   <span className={`feedback-source feedback-source-${entry.source}`}>{entry.source}</span>
                   <span className="feedback-time" title={moment(entry.createdAt)}>
@@ -313,12 +375,15 @@ export function FeedbackPage({ workspace, changes, platform, onOpenChange }: Fee
 
         {selected && (
           <FeedbackDetail
-            key={selected.id}
+            key={detailKey(selected)}
             entry={selected}
+            entries={entries ?? []}
             source={source}
             workspace={workspace}
             workflows={workflows}
             onUpdated={replaceEntry}
+            onMerged={mergedEntries}
+            onSelect={setSelectedId}
             onDeleted={removeEntry}
             onClose={() => setSelectedId(null)}
             onOpenChange={(changeId) => onOpenChange(source, changeId)}
@@ -342,11 +407,16 @@ export function FeedbackPage({ workspace, changes, platform, onOpenChange }: Fee
 
 type FeedbackDetailProps = {
   readonly entry: FeedbackEntryDto;
+  /** Every entry of the workspace: what the merge dialog offers. */
+  readonly entries: readonly FeedbackEntryDto[];
   readonly source: string;
   readonly workspace?: string;
   /** The workflow templates a picked-up entry's change can follow. */
   readonly workflows: readonly WorkflowChoice[];
   readonly onUpdated: (entry: FeedbackEntryDto) => void;
+  readonly onMerged: (result: FeedbackMergeResultDto) => void;
+  /** Show another entry in the panel: the one this was merged into. */
+  readonly onSelect: (id: string) => void;
   readonly onDeleted: (id: string) => void;
   readonly onClose: () => void;
   readonly onOpenChange: (changeId: string) => void;
@@ -354,10 +424,13 @@ type FeedbackDetailProps = {
 
 function FeedbackDetail({
   entry,
+  entries,
   source,
   workspace,
   workflows,
   onUpdated,
+  onMerged,
+  onSelect,
   onDeleted,
   onClose,
   onOpenChange,
@@ -383,6 +456,8 @@ function FeedbackDetail({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [merging, setMerging] = useState(false);
+  const [comment, setComment] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Keep status synced if updated externally.
@@ -430,6 +505,47 @@ function FeedbackDetail({
         target,
       );
       onUpdated(updated);
+      if (updated.pickup !== undefined) rememberPickupWorkflow(workspace, updated.pickup.workflow);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** Turn automated pickup on or off. On, with no workflow chosen yet, it proposes the one last
+   * saved with pickup in this workspace, while that one is still offered. */
+  const togglePickup = (on: boolean): void => {
+    setPickup(on);
+    if (!on || pickupWorkflow !== "") return;
+    const remembered = rememberedPickupWorkflow(workspace);
+    if (remembered !== null && workflows.some((one) => one.key === remembered)) setPickupWorkflow(remembered);
+  };
+
+  const addComment = async (): Promise<void> => {
+    if (!comment.trim() || busy !== null) return;
+    setBusy("comment");
+    setError(null);
+    try {
+      const updated = await client.feedback.comment(
+        entry.id,
+        { text: comment.trim(), source: "user" },
+        target,
+      );
+      onUpdated(updated);
+      setComment("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const removeComment = async (commentId: string): Promise<void> => {
+    setBusy(`comment:${commentId}`);
+    setError(null);
+    try {
+      onUpdated(await client.feedback.deleteComment(entry.id, commentId, target));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -542,6 +658,16 @@ function FeedbackDetail({
 
       {error && <div className="error-banner">{error}</div>}
 
+      {entry.mergedInto && (
+        <p className="hint feedback-merged-note">
+          Merged into{" "}
+          <button type="button" className="link" onClick={() => onSelect(entry.mergedInto!)}>
+            {entry.mergedInto}
+          </button>
+          : its content lives on there.
+        </p>
+      )}
+
       <div className="feedback-detail-actions">
         <div className="feedback-filter-group" role="group" aria-label="Status">
           {STATUSES.map((s) => (
@@ -557,12 +683,21 @@ function FeedbackDetail({
           ))}
         </div>
         <span className="spacer" />
+        {entry.convertedTo === undefined && entry.mergedInto === undefined && (
+          <button type="button" disabled={busy !== null} onClick={() => setMerging(true)}>
+            Merge into this…
+          </button>
+        )}
         {entry.convertedTo ? (
           <button type="button" onClick={() => onOpenChange(entry.convertedTo!)}>
             Open change {entry.convertedTo}
           </button>
         ) : (
-          <button type="button" disabled={busy !== null} onClick={() => void convert()}>
+          <button
+            type="button"
+            disabled={busy !== null || entry.mergedInto !== undefined}
+            onClick={() => void convert()}
+          >
             {busy === "convert" ? "Converting…" : "Convert to change"}
           </button>
         )}
@@ -609,8 +744,8 @@ function FeedbackDetail({
             <input
               type="checkbox"
               checked={pickup}
-              disabled={entry.convertedTo !== undefined}
-              onChange={(e) => setPickup(e.target.checked)}
+              disabled={entry.convertedTo !== undefined || (entry.mergedInto !== undefined && !pickup)}
+              onChange={(e) => togglePickup(e.target.checked)}
             />
             <span>Automated pickup</span>
           </label>
@@ -643,6 +778,58 @@ function FeedbackDetail({
               : "The orchestrator turns a marked entry into a change that follows this workflow, with an agent of its own. Save to apply."}
           </p>
         </div>
+
+        <section className="feedback-comments" aria-label="Comments">
+          <span className="feedback-comments-head">Comments ({(entry.comments ?? []).length})</span>
+          {(entry.comments ?? []).length > 0 && (
+            <ul className="feedback-comment-list">
+              {(entry.comments ?? []).map((one) => (
+                <li key={one.id} className="feedback-comment">
+                  <div className="feedback-comment-head">
+                    <span className={`feedback-source feedback-source-${one.source}`}>
+                      {one.agent ?? one.source}
+                    </span>
+                    <span className="feedback-time" title={moment(one.createdAt)}>
+                      {relativeTime(one.createdAt)}
+                    </span>
+                    <button
+                      type="button"
+                      className="feedback-comment-remove"
+                      aria-label={`Delete comment ${one.id}`}
+                      disabled={busy !== null}
+                      onClick={() => void removeComment(one.id)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                  <p className="feedback-comment-text">{one.text}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+          <textarea
+            aria-label="New comment"
+            rows={2}
+            placeholder="Add a comment — Ctrl+Enter to post"
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
+                e.preventDefault();
+                void addComment();
+              }
+            }}
+          />
+          <div className="feedback-comment-actions">
+            <button
+              type="button"
+              disabled={busy !== null || !comment.trim()}
+              onClick={() => void addComment()}
+            >
+              {busy === "comment" ? "Posting…" : "Comment"}
+            </button>
+          </div>
+        </section>
 
         <div className="feedback-images-section">
           <div className="feedback-images-head">
@@ -736,6 +923,15 @@ function FeedbackDetail({
           </button>
         </div>
       </div>
+      {merging && (
+        <MergeFeedbackDialog
+          target={entry}
+          entries={entries}
+          workspace={workspace}
+          onMerged={onMerged}
+          onClose={() => setMerging(false)}
+        />
+      )}
     </section>
   );
 }

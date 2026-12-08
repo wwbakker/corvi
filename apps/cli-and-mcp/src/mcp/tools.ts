@@ -55,7 +55,9 @@ const ORCHESTRATOR_OPERATION_NAMES: ReadonlySet<string> = new Set([
   "feedback.list",
   "feedback.get",
   "feedback.update",
+  "feedback.comment",
   "feedback.set-status",
+  "feedback.merge",
   "change.list",
   "change.show",
 ]);
@@ -124,8 +126,13 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role) => string>> = {
       "pickup wait in a queue; each becomes a change that follows its workflow, worked by an agent of its",
       "own. Only a few may be working at once (the cap), and the server refuses a start beyond it.",
       "The loop: status (the cap, the free slots, the changes you started) and queue (what waits, with",
-      "repositories and details); while a slot is free and something is queued, choose an entry and",
-      "start it; then await with the revision status gave you, and look again when it answers.",
+      "repositories and details); merge first, then start: when queued entries report the same thing or",
+      "closely related ones that belong in one change, merge them into one (the feedback tool's merge,",
+      "into the oldest queued one), and look with the feedback tool's list and its search for open",
+      "entries that duplicate a queued one, to merge into it too. The entry merged into stays queued",
+      "and is the one you start; the others are done. Then, while a slot is free and something is",
+      "queued, choose an entry and start it; await with the revision status gave you, and look again",
+      "when it answers.",
       "You choose which entry and when. Prefer the oldest unless there is a reason not to. Do not",
       "run two entries together that would edit the same code: they would conflict when merged, so let",
       "the first finish (its change leaves status) before starting the second. A large refactor",
@@ -137,7 +144,7 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role) => string>> = {
       "that cap until they are completed or cancelled; freeSlots already accounts for both caps.",
       "A start that answers started false made the change but not its agent: note it and go on.",
       "await answers timeout after five minutes: check status and await again. When you hold an entry",
-      "back, note on it why (the feedback tool's update), so the user sees it in the queue. When the",
+      "back, say why in a comment on it (the feedback tool's comment), so the user sees it. When the",
       "queue is empty and nothing you started is working, say what was started and stop. When",
       "nothing is working and every entry still queued is held back for a change that waits on its",
       "user, stop too, saying which entries wait for which change: an await would only time out.",
@@ -193,13 +200,14 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role) => string>> = {
     role.role === "orchestrator"
       ? [
           "Issues, improvements and ideas for this workspace. Use it to read an entry in full before",
-          "starting it, to note on an entry why you held it back, to set one aside, or to log what did",
-          "not work. An entry becomes a change only through the orchestrator tool's start.",
+          "starting it, to search for entries that report the same thing and merge them into one before",
+          "starting it, to comment on an entry (why you held it back), to set one aside, or to log what",
+          "did not work. An entry becomes a change only through the orchestrator tool's start.",
         ].join(" ")
       : [
           "Issues, improvements and ideas for this workspace (about a repository, a tool, the process,",
-          "a harness or Corvi itself). Use when the user asks to log, inspect, edit, triage or convert",
-          "feedback. Context (workspace, machine, change, repositories, harness, agent, session) is",
+          "a harness or Corvi itself). Use when the user asks to log, inspect, edit, comment on, merge,",
+          "triage or convert feedback. Context (workspace, machine, change, repositories, harness, agent, session) is",
           "filled in automatically by the server; only description is required for create.",
         ].join(" "),
 };

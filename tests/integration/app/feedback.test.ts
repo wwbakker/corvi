@@ -452,3 +452,197 @@ test("repositories are checkout specs: given at create, validated on update, rea
     expect(change!.checkouts).toEqual([{ path: repo, location: "original", branch: { kind: "current" } }]);
   });
 });
+
+test("comments: a person's and an agent's (named by its pane), listed oldest first, removable, and in the converted plan", async () => {
+  await withRuntimeConfig({ workspaces: [{ id: "talk", name: "Talk" }] }, async () => {
+    const target = { workspace: "talk" };
+    const entry = await client.feedback.create({ description: "Discuss me" }, target);
+    expect(entry.comments).toEqual([]);
+
+    await expect(client.feedback.comment(entry.id, { text: "  " }, target)).rejects.toMatchObject({
+      status: 400,
+    });
+
+    const first = await client.feedback.comment(entry.id, { text: " Looks like a duplicate " }, target);
+    expect(first.comments).toHaveLength(1);
+    expect(first.comments![0]).toMatchObject({ source: "user", text: "Looks like a duplicate" });
+    expect(first.comments![0]!.agent).toBeUndefined();
+
+    setStatus("sess-talk", 1, { state: "working", name: "pi", at: new Date().toISOString() });
+    const second = await client.feedback.comment(
+      entry.id,
+      {
+        text: "Held back: waits on another change",
+        source: "agent",
+        session: { sessionId: "sess-talk", incarnation: 1 },
+      },
+      target,
+    );
+    expect(second.comments!.map((c) => [c.source, c.agent, c.text])).toEqual([
+      ["user", undefined, "Looks like a duplicate"],
+      ["agent", "pi", "Held back: waits on another change"],
+    ]);
+
+    // Search reads comments too.
+    const found = await client.feedback.list(target, { q: "WAITS ON" });
+    expect(found.entries.map((e) => e.id)).toEqual([entry.id]);
+
+    const removed = await client.feedback.deleteComment(entry.id, first.comments![0]!.id, target);
+    expect(removed.comments!.map((c) => c.text)).toEqual(["Held back: waits on another change"]);
+    await expect(client.feedback.deleteComment(entry.id, "nope", target)).rejects.toMatchObject({
+      status: 404,
+    });
+
+    const converted = await client.feedback.convert(entry.id, target);
+    const plan = await readFile(
+      join((await runEffect(currentDirOf(converted.changeId)))!, PLAN_FILE),
+      "utf8",
+    );
+    expect(plan).toContain("## Comments");
+    expect(plan).toContain("Held back: waits on another change");
+  });
+});
+
+test("search and source filters: text anywhere in an entry, case ignored, and who wrote it", async () => {
+  await withRuntimeConfig({ workspaces: [{ id: "find", name: "Find" }] }, async () => {
+    const target = { workspace: "find" };
+    const byUser = await client.feedback.create({ description: "Sidebar flickers", tags: ["ui"] }, target);
+    const byAgent = await client.feedback.create(
+      { description: "Tests hang", source: "agent", details: "The SIDEBAR test times out" },
+      target,
+    );
+    await client.feedback.create({ description: "Unrelated" }, target);
+
+    expect((await client.feedback.list(target, { q: "sidebar" })).entries.map((e) => e.id)).toEqual([
+      byAgent.id,
+      byUser.id,
+    ]);
+    expect(
+      (await client.feedback.list(target, { q: "sidebar", source: "user" })).entries.map((e) => e.id),
+    ).toEqual([byUser.id]);
+    expect((await client.feedback.list(target, { q: byUser.id })).entries.map((e) => e.id)).toEqual([
+      byUser.id,
+    ]);
+    const bad = await routeFetch("/api/feedback?workspace=find&source=robot");
+    expect(bad.status).toBe(400);
+  });
+});
+
+test("merge: the target takes in the others' content and pickup, they become done and leave the queue", async () => {
+  await withRuntimeConfig({ workspaces: [{ id: "merge", name: "Merge" }] }, async () => {
+    const target = { workspace: "merge" };
+    const keep = await client.feedback.create(
+      { description: "Search is slow", details: "Typing lags.", tags: ["search"] },
+      target,
+    );
+    const dup = await client.feedback.create(
+      {
+        description: "Search lags on big lists",
+        details: "With 500 entries.",
+        tags: ["perf", "search"],
+        repositories: checkoutsOf([repo]),
+      },
+      target,
+    );
+    await client.feedback.uploadImage(
+      dup.id,
+      "shot.png",
+      new Blob([await readFile(sampleImage)], { type: "image/png" }),
+      target,
+    );
+    await client.feedback.update(dup.id, { pickup: { workflow: "feature" } }, target);
+    await client.feedback.comment(dup.id, { text: "Seen twice" }, target);
+    // The target already has an image of the same name: the copy is numbered.
+    await client.feedback.uploadImage(
+      keep.id,
+      "shot.png",
+      new Blob([await readFile(sampleImage)], { type: "image/png" }),
+      target,
+    );
+
+    // Refusals: none to merge, itself, twice.
+    await expect(client.feedback.merge(keep.id, [], target)).rejects.toMatchObject({ status: 400 });
+    await expect(client.feedback.merge(keep.id, [keep.id], target)).rejects.toMatchObject({ status: 400 });
+    await expect(client.feedback.merge(keep.id, [dup.id, dup.id], target)).rejects.toMatchObject({
+      status: 400,
+    });
+
+    const result = await client.feedback.merge(keep.id, [dup.id], target);
+    expect(result.merged).toEqual([dup.id]);
+    const merged = result.entry;
+    expect(merged.description).toBe("Search is slow");
+    expect(merged.status).toBe("open");
+    expect(merged.details).toBe(
+      `Typing lags.\n\n### Merged from ${dup.id}\n\nSearch lags on big lists\n\nWith 500 entries.`,
+    );
+    expect(merged.tags).toEqual(["search", "perf"]);
+    expect(merged.metadata.repositories).toEqual(checkoutsOf([repo]));
+    expect(merged.pickup).toEqual({ workflow: "feature" });
+    expect(merged.images).toEqual(["shot.png", "shot-1.png"]);
+    expect(merged.comments!.map((c) => c.text)).toEqual(["Seen twice"]);
+    const dir = await runEffect(feedbackDirectory("merge"));
+    expect(existsSync(join(dir, keep.id, "shot-1.png"))).toBe(true);
+
+    const source = await client.feedback.get(dup.id, target);
+    expect(source.status).toBe("done");
+    expect(source.mergedInto).toBe(keep.id);
+    expect(source.pickup).toBeUndefined();
+    // Its own images stay with it.
+    expect(existsSync(join(dir, dup.id, "shot.png"))).toBe(true);
+
+    // A merged entry takes part in no further merge, conversion or pickup.
+    await expect(client.feedback.merge(keep.id, [dup.id], target)).rejects.toMatchObject({ status: 400 });
+    const another = await client.feedback.create({ description: "Another" }, target);
+    await expect(client.feedback.merge(dup.id, [another.id], target)).rejects.toMatchObject({ status: 400 });
+    await expect(client.feedback.convert(dup.id, target)).rejects.toMatchObject({ status: 409 });
+    await expect(
+      client.feedback.update(dup.id, { pickup: { workflow: "feature" } }, target),
+    ).rejects.toMatchObject({ status: 400 });
+
+    // A converted entry is refused as a target or a source.
+    const converted = await client.feedback.convert(another.id, target);
+    expect(converted.entry.convertedTo).toBeDefined();
+    await expect(client.feedback.merge(keep.id, [another.id], target)).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+test("CLI/MCP comment, merge and search operations", async () => {
+  await withRuntimeConfig({ workspaces: [{ id: "ops", name: "Ops" }] }, async () => {
+    const change = await runEffect(createChange({ id: "PROJ-OPS", workspace: "ops", state: "Ideation" }));
+    const ctx: OperationContext = {
+      client,
+      role: { role: "change", changeId: change.id },
+      env: {},
+      cwd: tmp,
+      surface: MCP_SURFACE,
+    };
+    const a = await client.feedback.create({ description: "Crash on start" }, { workspace: "ops" });
+    const b = await client.feedback.create({ description: "Crashes when starting" }, { workspace: "ops" });
+
+    const commentOp = operationNamed("feedback.comment");
+    const commented = await perform(
+      commentOp,
+      ctx,
+      prepare(commentOp, { id: a.id, text: "Same as the other" }, MCP_SURFACE),
+    );
+    expect((commented.value as FeedbackEntryDto).comments!.map((c) => [c.source, c.text])).toEqual([
+      ["agent", "Same as the other"],
+    ]);
+
+    const listOp = operationNamed("feedback.list");
+    const listed = await perform(listOp, ctx, prepare(listOp, { search: "crash" }, MCP_SURFACE));
+    expect((listed.value as FeedbackEntryDto[]).map((e) => e.id).sort()).toEqual([a.id, b.id].sort());
+
+    const mergeOp = operationNamed("feedback.merge");
+    expect(() => prepare(mergeOp, { id: a.id, sources: [] }, MCP_SURFACE)).toThrow();
+    const merged = await perform(mergeOp, ctx, prepare(mergeOp, { id: a.id, sources: [b.id] }, MCP_SURFACE));
+    expect(merged.human).toBe(`merged ${b.id} into ${a.id}`);
+
+    const getOp = operationNamed("feedback.get");
+    const shown = await perform(getOp, ctx, prepare(getOp, { id: b.id }, MCP_SURFACE));
+    expect(shown.human).toContain(`merged into: ${a.id}`);
+    const shownTarget = await perform(getOp, ctx, prepare(getOp, { id: a.id }, MCP_SURFACE));
+    expect(shownTarget.human).toContain("comments:");
+    expect(shownTarget.human).toContain("Same as the other");
+  });
+});

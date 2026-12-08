@@ -290,3 +290,150 @@ test.skipIf(!usable)(
   },
   60_000,
 );
+
+/** Two entries that report the same thing, and what the page asked of them. */
+const twoEntriesApi = (): {
+  readonly handle: FakeHandler;
+  readonly merges: unknown[];
+  readonly comments: unknown[];
+} => {
+  const merges: unknown[] = [];
+  const comments: unknown[] = [];
+  const base = {
+    kind: "issue",
+    status: "open",
+    source: "user",
+    tags: [],
+    images: [],
+    comments: [] as unknown[],
+    metadata: {
+      workspace: "default",
+      repositories: [{ path: "/repos/demo", location: "new", branch: { kind: "change" } }],
+    },
+    updatedAt: "2026-12-01T10:00:00.000Z",
+  };
+  let entries: Record<string, unknown>[] = [
+    {
+      ...base,
+      id: "20261201-110000-aaaa",
+      description: "Search is slow",
+      createdAt: "2026-12-01T11:00:00.000Z",
+    },
+    {
+      ...base,
+      id: "20261201-100000-bbbb",
+      source: "agent",
+      description: "Search lags on big lists",
+      createdAt: "2026-12-01T10:00:00.000Z",
+    },
+    {
+      ...base,
+      id: "20261201-090000-cccc",
+      kind: "idea",
+      description: "Dark mode for dialogs",
+      createdAt: "2026-12-01T09:00:00.000Z",
+    },
+  ];
+  const byId = (id: string): Record<string, unknown> => entries.find((one) => one["id"] === id)!;
+  const replace = (next: Record<string, unknown>): Record<string, unknown> => {
+    entries = entries.map((one) => (one["id"] === next["id"] ? next : one));
+    return next;
+  };
+  const handle: FakeHandler = (request) => {
+    const route = `${request.method} ${request.path}`;
+    if (route === "GET /api/feedback") return { entries };
+    if (route === "GET /api/wizard") return { steps: [], planTemplate: "# ", workflows: [WORKFLOW] };
+    const patch = /^PATCH \/api\/feedback\/([^/]+)$/.exec(route);
+    if (patch) {
+      // The metadata stays as it is: what this test edits is the pickup mark.
+      const { metadata: _metadata, ...edit } = request.body as Record<string, unknown>;
+      return replace({ ...byId(patch[1]!), ...edit });
+    }
+    const comment = /^POST \/api\/feedback\/([^/]+)\/comments$/.exec(route);
+    if (comment) {
+      comments.push(request.body);
+      const entry = byId(comment[1]!);
+      const text = (request.body as { text: string }).text;
+      return replace({
+        ...entry,
+        comments: [
+          ...(entry["comments"] as unknown[]),
+          { id: `c${comments.length}`, source: "user", text, createdAt: "2026-12-01T12:00:00.000Z" },
+        ],
+      });
+    }
+    const merge = /^POST \/api\/feedback\/([^/]+)\/merge$/.exec(route);
+    if (merge) {
+      merges.push({ target: merge[1], ...(request.body as object) });
+      const sources = (request.body as { sources: string[] }).sources;
+      for (const id of sources) replace({ ...byId(id), status: "done", mergedInto: merge[1] });
+      return { entry: replace({ ...byId(merge[1]!), details: "merged" }), merged: sources };
+    }
+    return undefined;
+  };
+  return { handle, merges, comments };
+};
+
+test.skipIf(!usable)(
+  "search and source filter the list, a comment is posted, another entry is merged in, and the pickup workflow is remembered",
+  async () => {
+    const api = twoEntriesApi();
+    const page = await open("/feedback", { handle: api.handle });
+    const rows = page.locator(".feedback-row");
+    await rows.first().waitFor({ timeout: budget(15_000) });
+    expect(await rows.count()).toBe(3);
+
+    // Search reads the statement, case ignored; the source filter narrows by who wrote it.
+    await page.getByLabel("Search feedback").fill("BIG LISTS");
+    await until(async () => rows.count(), 1, budget(5_000), 50);
+    await page.getByLabel("Search feedback").fill("");
+    await page.getByLabel("Filter by source").selectOption("agent");
+    await until(async () => rows.count(), 1, budget(5_000), 50);
+    expect(await rows.first().textContent()).toContain("Search lags on big lists");
+    await page.getByLabel("Filter by source").selectOption("all");
+    await until(async () => rows.count(), 3, budget(5_000), 50);
+
+    // A comment, posted with Ctrl+Enter.
+    await rows.filter({ hasText: "Search is slow" }).click();
+    const detail = page.getByRole("region", { name: "Feedback details" });
+    const box = detail.getByLabel("New comment");
+    await box.fill("Same as the agent's");
+    await box.press("Control+Enter");
+    await detail
+      .locator(".feedback-comment", { hasText: "Same as the agent's" })
+      .waitFor({ timeout: budget(5_000) });
+    expect(api.comments).toEqual([{ text: "Same as the agent's", source: "user" }]);
+    expect(await box.inputValue()).toBe("");
+
+    // Merge the other entry into this one.
+    await detail.getByRole("button", { name: "Merge into this…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Merge feedback" });
+    // Only open entries are offered until a search looks further; this one is picked.
+    expect(await dialog.getByRole("checkbox").count()).toBe(2);
+    await dialog.locator("label", { hasText: "Search lags on big lists" }).getByRole("checkbox").check();
+    await dialog.getByRole("button", { name: /Merge 1/ }).click();
+    await dialog.waitFor({ state: "detached", timeout: budget(5_000) });
+    expect(api.merges).toEqual([{ target: "20261201-110000-aaaa", sources: ["20261201-100000-bbbb"] }]);
+    // The source is done now: the open list no longer shows it.
+    await until(async () => rows.count(), 2, budget(5_000), 50);
+
+    // Pickup saved with a workflow; the next entry marked proposes the same one.
+    await detail.getByLabel("Automated pickup").check();
+    await detail.getByLabel("Pickup workflow").selectOption(WORKFLOW.key);
+    await detail.getByRole("button", { name: "Save changes" }).click();
+    await page.locator(".feedback-row .feedback-pickup-tag").waitFor({ timeout: budget(5_000) });
+    await rows.filter({ hasText: "Dark mode for dialogs" }).click();
+    const next = page.getByRole("region", { name: "Feedback details" });
+    await next.locator("h3", { hasText: "20261201-090000-cccc" }).waitFor({ timeout: budget(5_000) });
+    await next.getByLabel("Automated pickup").check();
+    expect(await next.getByLabel("Pickup workflow").inputValue()).toBe(WORKFLOW.key);
+
+    // The entry merged away says where it went, and cannot be marked any more.
+    await page.locator(".feedback-filter-group button", { hasText: "all" }).click();
+    await rows.filter({ hasText: "Search lags on big lists" }).click();
+    const merged = page.getByRole("region", { name: "Feedback details" });
+    await merged.getByText("Merged into").waitFor({ timeout: budget(5_000) });
+    expect(await merged.getByLabel("Automated pickup").isDisabled()).toBe(true);
+  },
+  60_000,
+);

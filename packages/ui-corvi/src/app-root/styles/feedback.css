@@ -98,6 +98,73 @@
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
+  /* The list scrolls in its card, under the filters, rather than taking the page with it. */
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.feedback-list-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  box-sizing: border-box;
+}
+
+.feedback-list-head {
+  flex: none;
+}
+
+/* Side by side, the entries tab fills the window below the page's own rows: the list card and the
+   detail each scroll on their own, so a long list never moves the detail out of view. */
+@media (min-width: 961px) {
+  /* The page sits in the shell's fieldset: the content, the fieldset and the page each pass the
+     height on, and none of them scrolls. */
+  .content:has(> .widgets-fieldset > .feedback-page > .feedback-body:not([hidden])) {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding-bottom: 16px;
+  }
+
+  .widgets-fieldset:has(> .feedback-page > .feedback-body:not([hidden])) {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .feedback-page:has(> .feedback-body:not([hidden])) {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .feedback-page > :not(.feedback-body) {
+    flex: none;
+  }
+
+  .feedback-body {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .feedback-list-card,
+  .feedback-detail {
+    max-height: 100%;
+  }
+
+  .feedback-detail {
+    box-sizing: border-box;
+    overflow-y: auto;
+  }
+}
+
+/* Stacked, the page scrolls as a whole, and the list keeps a scroll of its own so the detail
+   below it is never far away. */
+@media (max-width: 960px) {
+  .feedback-list {
+    max-height: 60vh;
+  }
 }
 
 .feedback-row {
@@ -504,4 +571,119 @@
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+}
+
+/* Text inputs fill their field everywhere else; this one shares its row with the filters. */
+.feedback-filters input.feedback-search {
+  flex: 0 1 14rem;
+  width: auto;
+  min-width: 8rem;
+}
+
+.feedback-merged-note {
+  margin: 0;
+}
+
+.feedback-merged-tag {
+  color: var(--muted);
+}
+
+.feedback-comments-tag {
+  color: var(--muted);
+}
+
+.feedback-comments {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.feedback-comment-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.feedback-comment {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.45rem 0.6rem;
+}
+
+.feedback-comment-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.feedback-comment-remove {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 0 0.3rem;
+}
+
+.feedback-comment-text {
+  margin: 0.3rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.feedback-comments > textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  resize: vertical;
+  background: var(--well);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.feedback-comment-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.feedback-merge-dialog input[type="search"] {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.feedback-merge-list {
+  list-style: none;
+  margin: 0.75rem 0;
+  padding: 0;
+  max-height: 50vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.feedback-merge-list label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.feedback-merge-list label:hover {
+  background: var(--selection);
+}
+
+.feedback-merge-id {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--muted);
 }

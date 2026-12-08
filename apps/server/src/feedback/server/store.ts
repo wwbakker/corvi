@@ -21,6 +21,7 @@ import type { CheckoutSpecDto } from "@corvi/contracts/api";
 import { BadRequestError, InternalError, NotFoundError } from "@corvi/contracts/errors";
 import {
   FeedbackEntrySchema,
+  type FeedbackCommentDto,
   type FeedbackEntryDto,
   type FeedbackKind,
   type FeedbackMetadataDto,
@@ -239,6 +240,7 @@ export const createFeedback = (
       ...(details ? { details } : {}),
       tags: cleanTags(draft.tags ?? []),
       images: [],
+      comments: [],
       metadata: { ...draft.metadata, repositories },
       createdAt: at,
       updatedAt: at,
@@ -265,6 +267,11 @@ const pickupAfter = (
   repositories: readonly CheckoutSpecDto[],
 ): Effect.Effect<FeedbackPickupDto | undefined, BadRequestError> =>
   Effect.gen(function* () {
+    if (entry.mergedInto !== undefined && patch.pickup !== undefined && patch.pickup !== null) {
+      return yield* new BadRequestError({
+        message: `feedback ${entry.id} was merged into ${entry.mergedInto}: mark that one instead`,
+      });
+    }
     // An entry the orchestrator turned into a change keeps the mark it was picked up with: the
     // mark is how that change is known as the orchestrator's, so neither a new mark nor taking
     // it off is an edit any more.
@@ -490,4 +497,166 @@ export const removeImage = (
       images: entry.images.filter((one) => one !== name),
       updatedAt: new Date().toISOString(),
     });
+  });
+
+/** A new comment, before it has an id. */
+export type FeedbackCommentDraft = {
+  readonly text: string;
+  readonly source: FeedbackSource;
+  readonly agent?: string;
+};
+
+/** Add a comment to the entry, after the ones it has. Its text is required. */
+export const addComment = (
+  workspace: string,
+  id: string,
+  draft: FeedbackCommentDraft,
+  now: Date = new Date(),
+): Effect.Effect<FeedbackEntryDto, BadRequestError | NotFoundError | InternalError> =>
+  Effect.gen(function* () {
+    const text = draft.text.trim();
+    if (text === "") return yield* new BadRequestError({ message: "a comment needs text" });
+    const entry = yield* readFeedback(workspace, id);
+    const agent = draft.agent?.trim();
+    const comment: FeedbackCommentDto = {
+      id: newFeedbackId(now),
+      source: draft.source,
+      ...(agent ? { agent } : {}),
+      text,
+      createdAt: now.toISOString(),
+    };
+    return yield* save(yield* feedbackDirectory(workspace), {
+      ...entry,
+      comments: [...(entry.comments ?? []), comment],
+      updatedAt: now.toISOString(),
+    });
+  });
+
+/** Remove one comment from the entry. */
+export const removeComment = (
+  workspace: string,
+  id: string,
+  commentId: string,
+  now: Date = new Date(),
+): Effect.Effect<FeedbackEntryDto, BadRequestError | NotFoundError | InternalError> =>
+  Effect.gen(function* () {
+    const entry = yield* readFeedback(workspace, id);
+    const comments = entry.comments ?? [];
+    if (!comments.some((comment) => comment.id === commentId)) {
+      return yield* new NotFoundError({ message: `feedback ${id} has no comment ${commentId}` });
+    }
+    return yield* save(yield* feedbackDirectory(workspace), {
+      ...entry,
+      comments: comments.filter((comment) => comment.id !== commentId),
+      updatedAt: now.toISOString(),
+    });
+  });
+
+/** Why an entry cannot take part in a merge, or undefined when it can. */
+const mergeRefusal = (entry: FeedbackEntryDto): string | undefined =>
+  entry.convertedTo !== undefined
+    ? `feedback ${entry.id} is already the change ${entry.convertedTo}`
+    : entry.mergedInto !== undefined
+      ? `feedback ${entry.id} was already merged into ${entry.mergedInto}`
+      : undefined;
+
+/** What a merged-in entry adds to the target's details: its own statement and details, under a
+ * heading that names it. */
+const mergedSection = (source: FeedbackEntryDto): string =>
+  [
+    `### Merged from ${source.id}`,
+    "",
+    source.description,
+    ...(source.details ? ["", source.details] : []),
+  ].join("\n");
+
+/** Merge `sources` into the entry `id`, in the order given. The target keeps its description, kind
+ * and status, and takes in each source's statement and details (a "Merged from" section each), its
+ * tags, the repositories it lacks, copies of its images and its comments; it keeps its own pickup
+ * mark, else takes the first source's. Each source is then done, points at the target and loses
+ * its mark, so it leaves the orchestrator's queue; its own file and images stay.
+ *
+ * The target is written before the sources: a merge cut off part-way leaves a source open whose
+ * content is in the target as well, never content that is nowhere. */
+export const mergeFeedback = (
+  workspace: string,
+  id: string,
+  sourceIds: readonly string[],
+  now: Date = new Date(),
+): Effect.Effect<
+  { readonly entry: FeedbackEntryDto; readonly merged: readonly string[] },
+  BadRequestError | NotFoundError | InternalError
+> =>
+  Effect.gen(function* () {
+    if (sourceIds.length === 0) {
+      return yield* new BadRequestError({ message: "a merge needs at least one entry to merge in" });
+    }
+    if (sourceIds.includes(id)) {
+      return yield* new BadRequestError({ message: `feedback ${id} cannot be merged into itself` });
+    }
+    if (new Set(sourceIds).size !== sourceIds.length) {
+      return yield* new BadRequestError({ message: "an entry is named twice in the merge" });
+    }
+    const target = yield* readFeedback(workspace, id);
+    const sources: FeedbackEntryDto[] = [];
+    for (const sourceId of sourceIds) sources.push(yield* readFeedback(workspace, sourceId));
+    for (const entry of [target, ...sources]) {
+      const refusal = mergeRefusal(entry);
+      if (refusal !== undefined) return yield* new BadRequestError({ message: refusal });
+    }
+    const repositories = [...target.metadata.repositories];
+    for (const source of sources) {
+      for (const spec of source.metadata.repositories) {
+        if (!repositories.some((one) => one.path === spec.path)) repositories.push(spec);
+      }
+    }
+    const pickup = target.pickup ?? sources.find((source) => source.pickup !== undefined)?.pickup;
+    if (pickup !== undefined && repositories.length === 0) {
+      return yield* new BadRequestError({ message: "automated pickup needs a repository" });
+    }
+    const directory = yield* feedbackDirectory(workspace);
+    const targetImages = join(directory, id);
+    const images = [...target.images];
+    for (const source of sources) {
+      if (source.images.length === 0) continue;
+      const from = join(directory, source.id);
+      const copied = yield* Effect.tryPromise({
+        try: async () => {
+          await mkdir(targetImages, { recursive: true });
+          const names: string[] = [];
+          for (const name of source.images) {
+            const { path, handle } = await createFreeFile(targetImages, name);
+            await handle.close();
+            await copyFile(join(from, name), path);
+            names.push(basename(path));
+          }
+          return names;
+        },
+        catch: internal(`could not copy the images of ${source.id}`),
+      });
+      images.push(...copied);
+    }
+    const details = [target.details, ...sources.map(mergedSection)].filter(
+      (part): part is string => part !== undefined && part !== "",
+    );
+    const comments = [target, ...sources]
+      .flatMap((entry) => entry.comments ?? [])
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    const at = now.toISOString();
+    const { pickup: _pickup, ...rest } = target;
+    const merged = yield* save(directory, {
+      ...rest,
+      ...(pickup === undefined ? {} : { pickup }),
+      details: details.join("\n\n"),
+      tags: cleanTags([...target.tags, ...sources.flatMap((source) => source.tags)]),
+      images,
+      comments,
+      metadata: { ...target.metadata, repositories },
+      updatedAt: at,
+    });
+    for (const source of sources) {
+      const { pickup: _sourcePickup, ...kept } = source;
+      yield* save(directory, { ...kept, status: "done", mergedInto: id, updatedAt: at });
+    }
+    return { entry: merged, merged: sources.map((source) => source.id) };
   });
