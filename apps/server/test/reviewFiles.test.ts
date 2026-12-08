@@ -25,7 +25,7 @@ import type {
   FileSaved,
   TreeListing,
 } from "@corvi/contracts/integrations/review";
-import { checkoutsOf, runEffect, runSh, useOwnChangeRoot, gitRepo } from "./helpers.ts";
+import { checkoutsOf, commitIn, runEffect, runSh, useOwnChangeRoot, gitRepo } from "./helpers.ts";
 
 /**
  * The review tab's file browser over the extension's routes: a checkout's tree as git sees it,
@@ -468,7 +468,7 @@ test("a folder is made empty, renamed with what is in it, never into itself or o
 test("in a checkout a rename can be git mv, staged, and the answer says when git ignores the new path", async () => {
   await writeFile(join(worktree, "tracked.ts"), "tracked\n");
   await runSh(["git", "add", "tracked.ts"], worktree);
-  await runSh(["git", "commit", "-q", "-m", "tracked"], worktree);
+  expect((await commitIn(worktree, "tracked")).code).toBe(0);
   const moved = await ext(`changes/${change.id}/file/rename`, "POST", {
     path: repo,
     from: "tracked.ts",
