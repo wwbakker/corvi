@@ -8,10 +8,26 @@ import {
   ServicesResponseSchema,
   autoDeployedApp,
   type Deployed,
+  type DeployTarget,
   type MainBuildResponse,
   type Service,
   type ServicesResponse,
 } from "@corvi/contracts/integrations/azure-devops";
+
+/** Where a listed service deploys to: the listing's target and its deploy pipeline. Undefined when
+ * the listing could not say which Azure DevOps it was read from. */
+export const deployTargetOf = (listing: ServicesResponse, service: Service): DeployTarget | undefined =>
+  listing.target ? { ...listing.target, pipelineId: service.pipeline.id } : undefined;
+
+const sameDeployTarget = (a: DeployTarget | undefined, b: DeployTarget | undefined): boolean =>
+  a?.organization === b?.organization && a?.project === b?.project && a?.pipelineId === b?.pipelineId;
+
+/** A deploy target as the read routes take it, so the server answers only for that target. */
+export const deployTargetQuery = (target: DeployTarget): Record<string, string> => ({
+  organization: target.organization,
+  project: target.project,
+  pipelineId: String(target.pipelineId),
+});
 
 /** How often a row reads while something on it is deploying, and while nothing is. Watching a
  * deploy is the one thing this page is for; an idle row is a glance now and then. */
@@ -93,8 +109,8 @@ const setRead = <A>(
  * at once and fills in row by row rather than waiting for its slowest pipeline.
  *
  * Every row keeps its own cadence: a row with something deploying reads every ten seconds, an
- * idle one every minute, and so does the list. Arriving is the moment you want the truth, so each
- * row's first read is live (`refresh=1`), and so is everything a Refresh click asks; a tick reads
+ * idle one every minute, and so does the list. Arriving is the moment you want the truth, so the
+ * list's and each row's first read is live (`refresh=1`), and so is everything a Refresh click asks; a tick reads
  * what the server has cached.
  */
 export function useServiceReads(workspace: string | undefined): ServiceReads {
@@ -129,6 +145,11 @@ export function useServiceReads(workspace: string | undefined): ServiceReads {
     const queue: Job[] = [];
     let inFlight = 0;
     let services: readonly string[] = [];
+    // What each row is about: the Azure DevOps and the deploy pipeline it was listed from. A row
+    // listed again under another identity — the project changed, and has a service of the same
+    // name — is a different row, and nothing the old one showed may stand in for it. Every row read
+    // names it too, so the server refuses to answer for another target than the row's.
+    let targets = new Map<string, DeployTarget | undefined>();
     // The services there is a main build to ask for ({@link hasMainBuild}).
     let withMainBuild = new Set<string>();
     // When each read last settled, and whether each row is deploying: what the cadence is decided
@@ -185,10 +206,11 @@ export function useServiceReads(workspace: string | undefined): ServiceReads {
       return undefined;
     };
 
-    const query = (live: boolean): string =>
+    const query = (live: boolean, target?: DeployTarget): string =>
       new URLSearchParams({
         ...(workspace ? { workspace } : {}),
         ...(live ? { refresh: "1" } : {}),
+        ...(target ? deployTargetQuery(target) : {}),
       }).toString();
 
     const request = <A>(path: string, schema: Schema.Codec<A, unknown>): Promise<A> =>
@@ -221,19 +243,22 @@ export function useServiceReads(workspace: string | undefined): ServiceReads {
       setMainBuilds(without);
     };
 
-    // The list has no live read: what it answers is pipeline names, which the server keeps cached
-    // even for a Refresh — names are not deployments.
+    // The list's live read is the page opening and its Refresh: a pipeline just added shows up, and
+    // an `az` that cannot be reached says so instead of hiding behind the cached list. A poll reads
+    // it from the cache.
     const readList = (job: Job, current: () => boolean): Promise<void> =>
-      request(`/ext/azure-devops/services?${query(false)}`, ServicesResponseSchema).then(
+      request(`/ext/azure-devops/services?${query(job.live)}`, ServicesResponseSchema).then(
         (answer) => {
           if (!current()) return;
           setListing(answer);
           setListError(answer.error);
-          const previous = services;
+          const previous = targets;
           services = answer.services.map((s) => s.name);
           withMainBuild = new Set(answer.services.filter(hasMainBuild).map((s) => s.name));
-          const listed = new Set(services);
-          for (const service of previous) if (!listed.has(service)) forgetRow(service);
+          targets = new Map(answer.services.map((s) => [s.name, deployTargetOf(answer, s)]));
+          for (const [service, target] of previous) {
+            if (!sameDeployTarget(targets.get(service), target)) forgetRow(service);
+          }
           // In the order of the table this answer draws. A Refresh reads every row again, live; a
           // row that has never been read is read now, live, because it is being arrived at.
           for (const service of services) {
@@ -255,7 +280,7 @@ export function useServiceReads(workspace: string | undefined): ServiceReads {
       const service = encodeURIComponent(job.service);
       if (job.kind === "deployments") {
         return request(
-          `/ext/azure-devops/services/${service}/deployments?${query(job.live)}`,
+          `/ext/azure-devops/services/${service}/deployments?${query(job.live, targets.get(job.service))}`,
           ServiceDeploymentsSchema,
         ).then(
           (answer) => {
@@ -279,7 +304,7 @@ export function useServiceReads(workspace: string | undefined): ServiceReads {
         );
       }
       return request(
-        `/ext/azure-devops/services/${service}/main-build?${query(job.live)}`,
+        `/ext/azure-devops/services/${service}/main-build?${query(job.live, targets.get(job.service))}`,
         MainBuildResponseSchema,
       ).then(
         (answer) => {

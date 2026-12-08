@@ -2,7 +2,7 @@ import { test, expect, beforeEach, afterAll } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Effect, Deferred, Exit, Fiber } from "effect";
+import { Effect, Deferred, Exit, Fiber, Option, Scheduler } from "effect";
 import { TestClock } from "effect/testing";
 import { createCache, type CacheStore } from "../src/capabilities/cache.ts";
 import { runtimeCache } from "../src/capabilities/runtime.ts";
@@ -388,6 +388,110 @@ test("a failed refresh keeps the last good answer", async () => {
       // With nothing to fall back on, the failure is the answer.
       const boom: Error = yield* Effect.flip(runtimeCache().swr("empty", 1000, failing("boom")));
       expect(boom.message).toBe("boom");
+    }),
+  );
+});
+
+test("a first read that is interrupted leaves the key for the next reader to fill", async () => {
+  const cache = createCache();
+  const answer = await Effect.runPromise(
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const leader = yield* Effect.forkChild(cache.swr("k", 1000, staged(started, Effect.never)));
+      yield* Deferred.await(started);
+      yield* Fiber.interrupt(leader);
+      // Whoever asks next runs the work, rather than waiting on a refresh nobody will finish.
+      return yield* Effect.timeoutOption(cache.swr("k", 1000, Effect.succeed("filled")), "1 second");
+    }),
+  );
+  expect(answer).toEqual(Option.some("filled"));
+});
+
+test("a reader that joined an interrupted refresh gets an answer, not the interruption", async () => {
+  const cache = createCache();
+  const exit = await Effect.runPromise(
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const leader = yield* Effect.forkChild(cache.swr("k", 1000, staged(started, Effect.never)));
+      yield* Deferred.await(started);
+      const joined = yield* Effect.forkChild(cache.swr("k", 1000, Effect.succeed("its own")));
+      yield* Effect.yieldNow;
+      yield* Fiber.interrupt(leader);
+      return yield* Effect.timeoutOption(Fiber.await(joined), "1 second");
+    }),
+  );
+  expect(Option.map(exit, (e) => Exit.isSuccess(e) && e.value)).toEqual(Option.some("its own"));
+});
+
+test("cold readers share one run even when the scheduler switches between them at every step", async () => {
+  const cache = createCache();
+  let runs = 0;
+  const answers = await Effect.runPromise(
+    Effect.all(
+      Array.from({ length: 5 }, () =>
+        cache.swr(
+          "k",
+          1000,
+          Effect.sync(() => `run ${++runs}`),
+        ),
+      ),
+      { concurrency: "unbounded" },
+    ).pipe(Effect.provideService(Scheduler.MaxOpsBeforeYield, 1)),
+  );
+  // Deciding to lead and registering as the leader is one step: no second reader slips between.
+  expect(runs).toBe(1);
+  expect(new Set(answers)).toEqual(new Set(["run 1"]));
+});
+
+test("revalidate reads now, keeps a success and keeps the last good answer on failure", async () => {
+  const cache = createCache();
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      yield* cache.swr("k", 60_000, Effect.succeed("old"));
+      // Fresh by its ttl, and still read now.
+      expect(yield* cache.revalidate("k", Effect.succeed("new"))).toBe("new");
+      expect(yield* cache.swr("k", 60_000, Effect.succeed("unused"))).toBe("new");
+      const failed = yield* Effect.flip(
+        cache.revalidate("k", Effect.fail(new TestError({ message: "down" }))),
+      );
+      expect(failed.message).toBe("down");
+      expect(yield* cache.swr("k", 60_000, Effect.succeed("unused"))).toBe("new");
+    }),
+  );
+});
+
+test("a revalidate supersedes a read in flight, so the older read finishing last is not kept", async () => {
+  const cache = createCache();
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const older = yield* Effect.forkChild(
+        cache.revalidate("k", staged(started, Effect.as(Deferred.await(release), "older"))),
+      );
+      yield* Deferred.await(started);
+      expect(yield* cache.revalidate("k", Effect.succeed("newer"))).toBe("newer");
+      yield* Deferred.succeed(release, undefined);
+      // The older read still answers its own caller…
+      expect(yield* Fiber.join(older)).toBe("older");
+      // …but the cache keeps the newer one.
+      expect(yield* cache.swr("k", 60_000, Effect.succeed("unused"))).toBe("newer");
+    }),
+  );
+});
+
+test("held answers what the cache has, without running or joining any work", async () => {
+  const cache = createCache();
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      expect(yield* cache.held("k")).toEqual(Option.none());
+      const started = yield* Deferred.make<void>();
+      yield* Effect.forkChild(cache.swr("k", 1000, staged(started, Effect.never)));
+      yield* Deferred.await(started);
+      // A first read still in flight is nothing held, and looking does not wait for it.
+      expect(yield* cache.held("k")).toEqual(Option.none());
+      yield* cache.swr("other", 1000, Effect.succeed("good"));
+      expect(yield* cache.held("other")).toEqual(Option.some("good"));
     }),
   );
 });

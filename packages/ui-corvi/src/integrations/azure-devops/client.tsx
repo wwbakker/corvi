@@ -5,11 +5,12 @@ import { ago } from "../../domain/time.ts";
 import { duration, Progress } from "../../app-root/ui/Progress.tsx";
 import { RefreshIcon } from "../../app-root/ui/icons.tsx";
 import { DeployDialog, type DeployPreset } from "./DeployDialog.tsx";
-import { hasMainBuild, useServiceReads, type RowRead } from "./serviceReads.ts";
+import { deployTargetOf, hasMainBuild, useServiceReads, type RowRead } from "./serviceReads.ts";
 import {
   autoDeployedApp,
   comparedWithMain,
   type Deployed,
+  type DeployTarget,
   type MainBuildResponse,
   type Service,
 } from "@corvi/contracts/integrations/azure-devops";
@@ -84,7 +85,13 @@ export function AzureDevopsPage({ workspace }: { workspace?: string }): JSX.Elem
 function DeploymentsTable({ workspace }: { workspace?: string }): JSX.Element {
   const reads = useServiceReads(workspace);
   const [notice, setNotice] = useState<string | null>(null);
-  const [deploying, setDeploying] = useState<{ service: string; preset?: DeployPreset } | null>(null);
+  // The target is taken when the dialog opens, not read again while it is open: a later read of
+  // the list that names another project must not move a deploy somebody is already looking at.
+  const [deploying, setDeploying] = useState<{
+    service: string;
+    preset?: DeployPreset;
+    target: DeployTarget | null;
+  } | null>(null);
 
   const services = reads.listing?.services;
   const columns = reads.listing?.environments ?? [];
@@ -123,7 +130,13 @@ function DeploymentsTable({ workspace }: { workspace?: string }): JSX.Element {
                 columns={columns}
                 deployments={reads.deployments.get(service.name)}
                 mainBuild={reads.mainBuilds.get(service.name)}
-                onDeploy={(preset) => setDeploying({ service: service.name, ...(preset ? { preset } : {}) })}
+                onDeploy={(preset) =>
+                  setDeploying({
+                    service: service.name,
+                    ...(preset ? { preset } : {}),
+                    target: (reads.listing && deployTargetOf(reads.listing, service)) ?? null,
+                  })
+                }
               />
             ))}
           </tbody>
@@ -132,6 +145,7 @@ function DeploymentsTable({ workspace }: { workspace?: string }): JSX.Element {
       <DeployDialog
         workspace={workspace}
         service={deploying?.service ?? null}
+        target={deploying?.target ?? null}
         environments={columns}
         preset={deploying?.preset}
         open={deploying !== null}

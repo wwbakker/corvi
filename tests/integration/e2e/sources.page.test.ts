@@ -55,6 +55,8 @@ let remoteServices: string[];
 let remoteRows: string[];
 /** The workspace ids the remote's deploy and leftovers routes were asked for. */
 let remoteDeploys: string[];
+/** What those deploy POSTs said they were aimed at. */
+let remoteDeployTargets: unknown[];
 let remoteLeftovers: string[];
 /** The workspace ids the remote's change-create route was asked for, and what it created. */
 let remoteCreates: string[];
@@ -69,6 +71,7 @@ beforeAll(async () => {
   remoteServices = [];
   remoteRows = [];
   remoteDeploys = [];
+  remoteDeployTargets = [];
   remoteLeftovers = [];
   remoteCreates = [];
 
@@ -182,6 +185,7 @@ beforeAll(async () => {
           return json({
             services: [{ name: "remote-svc", pipeline: { id: 1, name: "remote-svc-pipeline" } }],
             environments: ["acceptance", "production"],
+            target: { organization: "https://dev.azure.com/client", project: "client-proj" },
           });
         },
       },
@@ -217,8 +221,9 @@ beforeAll(async () => {
           ]),
       },
       "/api/ext/azure-devops/services/:service/deploy": {
-        POST: (req) => {
+        POST: async (req) => {
           remoteDeploys.push(new URL(req.url).searchParams.get("workspace") ?? "");
+          remoteDeployTargets.push(((await req.json()) as { target?: unknown }).target);
           return json({ runId: 99 });
         },
       },
@@ -476,6 +481,10 @@ test.skipIf(!usable)(
         await page.getByRole("button", { name: /^Deploy 20260101\.1 to acceptance$/ }).click();
         await until(async () => remoteDeploys.includes("client"), true, 10_000);
         expect(remoteDeploys).not.toContain("remote-client");
+        // And it names the target the page read, so the server can refuse one that has changed.
+        expect(remoteDeployTargets).toEqual([
+          { organization: "https://dev.azure.com/client", project: "client-proj", pipelineId: 1 },
+        ]);
       },
       VIEWPORT,
     );

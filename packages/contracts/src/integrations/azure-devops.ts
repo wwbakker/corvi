@@ -34,14 +34,30 @@ export const ServiceSchema = Schema.Struct({
 });
 export type Service = typeof ServiceSchema.Type;
 
+/** Which Azure DevOps a page was read from. */
+export const AzureTargetSchema = Schema.Struct({ organization: Schema.String, project: Schema.String });
+export type AzureTarget = typeof AzureTargetSchema.Type;
+
 /** The page's read: the services and the environment columns, or why there are none. */
 export const ServicesResponseSchema = Schema.Struct({
   services: Schema.Array(ServiceSchema),
   /** In the order they are deployed to, which is the order of the columns. */
   environments: Schema.Array(Schema.String),
+  /** Where the services were read, when it is known: a deploy from this page names it, so it
+   * cannot land somewhere else if the default changes while the page is open. */
+  target: Schema.optional(AzureTargetSchema),
   error: Schema.optional(Schema.String),
 });
 export type ServicesResponse = typeof ServicesResponseSchema.Type;
+
+/** What a deploy is aimed at, as the page that offered it read it: the organisation, the project
+ * and the deploy pipeline. The server refuses a deploy whose live answer differs. */
+export const DeployTargetSchema = Schema.Struct({
+  organization: Schema.String,
+  project: Schema.String,
+  pipelineId: Schema.Number,
+});
+export type DeployTarget = typeof DeployTargetSchema.Type;
 
 /** One row's read: where each environment of one service stands, in column order. */
 export const ServiceDeploymentsSchema = Schema.Struct({

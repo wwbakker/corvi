@@ -1,8 +1,10 @@
 import { beforeEach, expect, test } from "bun:test";
+import { Effect, Option, Result } from "effect";
 import {
   activeRuns,
   buildUrl,
   expectedDuration,
+  pipelineSource,
   refsFor,
   typicalDuration,
   versionInLines,
@@ -10,6 +12,7 @@ import {
   type Run,
 } from "@corvi/azure-devops/pipelines";
 import { pipelineItems, runState } from "@corvi/azure-devops/widget";
+import { serviceList } from "@corvi/azure-devops/server";
 import { azDefaults, azFor, type Az } from "@corvi/azure-devops/azure";
 import type { Change } from "@corvi/changes/record";
 import type { WidgetItemDto, WidgetStateDto } from "@corvi/contracts/api";
@@ -21,6 +24,8 @@ import {
   checkoutsOf,
   fakeShell,
   runWithShell,
+  runWithShellAs,
+  runWithShellEither,
   type FakeShell,
   testTempDir,
   withEnv,
@@ -157,6 +162,10 @@ test("versionInLines reads the version out of the line a pipeline prints it on",
   expect(versionInLines(["pushing manifest for my.registry.io/team/app:20260818.12"])).toBe("20260818.12");
   expect(versionInLines(["Built and pushed image as registry/app:20260818.4"])).toBe("20260818.4");
   expect(versionInLines(["nothing to see", "still nothing"])).toBeUndefined();
+  // A line of repeated prefixes is answered at once, not after polynomial backtracking.
+  const started = performance.now();
+  expect(versionInLines(["Built and pushed image as ".repeat(20_000)])).toBeUndefined();
+  expect(performance.now() - started).toBeLessThan(1000);
   // Line order wins, not pattern order: the first line with any version answers.
   expect(versionInLines(["pushing manifest for app:20260818.9", "Version is: '20260818.1'"])).toBe(
     "20260818.9",
@@ -224,6 +233,73 @@ test("azDefaults reads az devops configure, and reads it once", async () => {
     reloadConfigSync();
   }
 });
+/** Run `body` with nothing configuring Azure DevOps but the CLI: no environment override, no
+ * settings bag, and a config file without legacy fields. */
+const withOnlyTheCli = async <A>(body: () => Promise<A>): Promise<A> => {
+  const { rm } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const { reloadConfigSync } = await import("../src/workspace/server/index.ts");
+  const empty = await testTempDir("az-only-cli");
+  try {
+    return await withEnv(
+      {
+        CORVI_CONFIG: join(empty, "config.json"),
+        CORVI_AZURE_ORG: undefined,
+        CORVI_AZURE_PROJECT: undefined,
+      },
+      () =>
+        withRuntimeConfig({ extensionSettings: undefined }, async () => {
+          await Bun.write(join(empty, "config.json"), "{}");
+          reloadConfigSync();
+          return body();
+        }),
+    );
+  } finally {
+    await rm(empty, { recursive: true, force: true });
+    reloadConfigSync();
+  }
+};
+test("an az devops configure that fails is said, rather than read as nothing configured", () =>
+  withOnlyTheCli(async () => {
+    const shell = fakeShell({ "az devops configure -l": { code: 1, stderr: "ERROR: az is broken\nmore" } });
+    const result = await runWithShell(shell, azFor({ id: "own" }));
+    expect(result.project).toBeUndefined();
+    expect(result.unresolved).toBe("az devops configure failed: ERROR: az is broken");
+    await expect(runWithShell(shell, serviceList(false))).resolves.toMatchObject({
+      error: "az devops configure failed: ERROR: az is broken",
+    });
+  }));
+test("az devops configure is read to the end of the line, and a blank value is none", () =>
+  withOnlyTheCli(async () => {
+    const shell = fakeShell({
+      "az devops configure -l": "[defaults]\nproject = Client Portal\norganization =\n",
+    });
+    expect(await runWithShell(shell, azDefaults())).toEqual({ project: "Client Portal" });
+  }));
+test("each workspace reads az devops configure in its own environment", () =>
+  withOnlyTheCli(async () => {
+    const shell = fakeShell({
+      "az devops configure -l": "organization = https://dev.azure.com/org\nproject = proj\n",
+    });
+    await runWithShellAs({ id: "first", name: "First" }, shell, azDefaults());
+    await runWithShellAs({ id: "second", name: "Second" }, shell, azDefaults());
+    await runWithShellAs({ id: "first", name: "First" }, shell, azDefaults());
+    // Once per workspace: a workspace's `env` can point az at another AZURE_CONFIG_DIR.
+    expect(shell.calls.filter((c) => c.cmd.join(" ") === "az devops configure -l")).toHaveLength(2);
+  }));
+test("a workspace that names its organisation and project does not ask az for defaults", async () => {
+  const shell = fakeShell();
+  await runWithShell(
+    shell,
+    azFor({
+      id: "named",
+      settings: {
+        extensionSettings: { "azure-devops": { organization: "https://dev.azure.com/x", project: "p" } },
+      },
+    }),
+  );
+  expect(shell.calls).toEqual([]);
+});
 test("azFor names the workspace's own Azure DevOps when it has one", async () => {
   const workspace = {
     id: "client",
@@ -239,7 +315,9 @@ test("azFor names the workspace's own Azure DevOps when it has one", async () =>
   };
   const result = await runWithShell(fakeShell(), azFor(workspace));
   expect(result).toMatchObject({
-    key: "client",
+    // The organisation and project are part of the cache's namespace: a settings save that names
+    // another project cannot have a read still in flight file its answer under the new one.
+    key: "client@https://dev.azure.com/client/ClientProj",
     organization: "https://dev.azure.com/client",
     project: "ClientProj",
   });
@@ -315,6 +393,56 @@ test("a failed or unreadable duration query has no estimate, not an error", asyn
   );
   expect(await runWithShell(garbage, expectedDuration(az(), 503))).toBeUndefined();
 });
+test("a failed duration query is not kept: the next ask tries az again", async () => {
+  const answer = { runs: { code: 1, stderr: "azure is down" } as string | Partial<ShellResult> };
+  const shell = fakeShell((cmd) =>
+    cmd.join(" ").startsWith("az pipelines runs list --pipeline-ids 507") ? answer.runs : undefined,
+  );
+  expect(await runWithShell(shell, expectedDuration(az(), 507))).toBeUndefined();
+  answer.runs = JSON.stringify([
+    runRow(1, "completed", "succeeded", 507, {
+      startTime: "2026-01-01T10:00:00Z",
+      finishTime: "2026-01-01T10:05:00Z",
+    }),
+  ]);
+  expect(await runWithShell(shell, expectedDuration(az(), 507))).toBe(5 * 60_000);
+});
+test("a failed pipeline show says why, and is not kept", async () => {
+  const answer = {
+    show: { code: 1, stderr: "ERROR: login expired\nextra" } as string | Partial<ShellResult>,
+  };
+  const shell = fakeShell((cmd) =>
+    cmd.join(" ").startsWith("az pipelines show --id 61") ? answer.show : undefined,
+  );
+  expect(await runWithShell(shell, pipelineSource(az(), 61))).toEqual({
+    error: "az pipelines show failed: ERROR: login expired",
+  });
+  answer.show = JSON.stringify({
+    id: 61,
+    repository: { name: "acme/deploy", defaultBranch: "refs/heads/main" },
+  });
+  expect(await runWithShell(shell, pipelineSource(az(), 61))).toEqual({
+    repository: "acme/deploy",
+    defaultBranch: "main",
+  });
+});
+test("a pipeline show answer that is not a definition is not kept as one without a repository", async () => {
+  const answer = { show: JSON.stringify({ message: "not a pipeline" }) };
+  const shell = fakeShell((cmd) =>
+    cmd.join(" ").startsWith("az pipelines show --id 62") ? answer.show : undefined,
+  );
+  expect(await runWithShell(shell, pipelineSource(az(), 62))).toEqual({
+    error: expect.stringContaining("az pipelines show answered something unreadable"),
+  });
+  answer.show = JSON.stringify({ id: 62, repository: { name: "acme/deploy" } });
+  expect(await runWithShell(shell, pipelineSource(az(), 62))).toEqual({ repository: "acme/deploy" });
+});
+test("azDefaults does not keep a failed az devops configure", async () => {
+  const shell = fakeShell({ "az devops configure -l": { code: 1, stderr: "az is broken" } });
+  await runWithShell(shell, azDefaults());
+  await runWithShell(shell, azDefaults());
+  expect(shell.calls.filter((c) => c.cmd.join(" ") === "az devops configure -l")).toHaveLength(2);
+});
 test("expectedDuration asks az for as much history as CORVI_AZURE_HISTORY names", async () => {
   return withEnv({ CORVI_AZURE_HISTORY: "3" }, async () => {
     let seen = "";
@@ -329,9 +457,9 @@ test("expectedDuration asks az for as much history as CORVI_AZURE_HISTORY names"
 });
 test("versionOf asks nothing for a run that did not succeed", async () => {
   const shell = fakeShell();
-  expect(await runWithShell(shell, versionOf(runRow(700001, "inProgress", null, 9), "proj"))).toBeUndefined();
+  expect(await runWithShell(shell, versionOf(runRow(700001, "inProgress", null, 9), az()))).toBeUndefined();
   expect(
-    await runWithShell(shell, versionOf(runRow(700002, "completed", "failed", 9), "proj")),
+    await runWithShell(shell, versionOf(runRow(700002, "completed", "failed", 9), az())),
   ).toBeUndefined();
   expect(shell.calls).toEqual([]);
 });
@@ -350,11 +478,43 @@ test("versionOf finds the version in the newest log that printed one, and rememb
     return undefined;
   });
   const run = runRow(700003, "completed", "succeeded", 77);
-  expect(await runWithShell(shell, versionOf(run, "proj"))).toBe("20260818.7");
+  expect(await runWithShell(shell, versionOf(run, az()))).toBe("20260818.7");
   // A finished run's logs never change, so the second lookup is answered from the cache.
   const calls = shell.calls.length;
-  expect(await runWithShell(shell, versionOf(run, "proj"))).toBe("20260818.7");
+  expect(await runWithShell(shell, versionOf(run, az()))).toBe("20260818.7");
   expect(shell.calls.length).toBe(calls);
+});
+test("versionOf reads a run's logs in its own organisation, and keeps the answer per organisation", async () => {
+  const shell = fakeShell((cmd) => {
+    const line = cmd.join(" ");
+    if (line.includes("--area pipelines --resource logs")) return JSON.stringify({ logs: [{ id: 1 }] });
+    if (line.includes("--area build --resource logs")) {
+      const version = line.includes("--organization https://dev.azure.com/first")
+        ? "20260818.1"
+        : "20260818.2";
+      return JSON.stringify({ value: [`Version is: '${version}'`] });
+    }
+    return undefined;
+  });
+  // The same run id in two organisations is two runs.
+  const run = runRow(700011, "completed", "succeeded", 84);
+  const first: Az = { ...az("first"), organization: "https://dev.azure.com/first" };
+  const second: Az = { ...az("second"), organization: "https://dev.azure.com/second" };
+  expect(await runWithShell(shell, versionOf(run, first))).toBe("20260818.1");
+  expect(await runWithShell(shell, versionOf(run, second))).toBe("20260818.2");
+});
+test("versionOf does not keep a log answer of the wrong shape as a run that printed no version", async () => {
+  const answer = { log: JSON.stringify({ message: "not a log" }) };
+  const shell = fakeShell((cmd) => {
+    const line = cmd.join(" ");
+    if (line.includes("--area pipelines --resource logs")) return JSON.stringify({ logs: [{ id: 1 }] });
+    if (line.includes("--area build --resource logs")) return answer.log;
+    return undefined;
+  });
+  const run = runRow(700012, "completed", "succeeded", 85);
+  expect(await runWithShell(shell, versionOf(run, az()))).toBeUndefined();
+  answer.log = JSON.stringify({ value: ["Version is: '20260818.3'"] });
+  expect(await runWithShell(shell, versionOf(run, az()))).toBe("20260818.3");
 });
 test("versionOf finds nothing when no log printed a version", async () => {
   const shell = fakeShell((cmd) => {
@@ -368,7 +528,7 @@ test("versionOf finds nothing when no log printed a version", async () => {
     return undefined;
   });
   expect(
-    await runWithShell(shell, versionOf(runRow(700004, "completed", "succeeded", 78), "proj")),
+    await runWithShell(shell, versionOf(runRow(700004, "completed", "succeeded", 78), az())),
   ).toBeUndefined();
 });
 test("versionOf finds nothing when the log listing fails or the run names no pipeline", async () => {
@@ -376,11 +536,11 @@ test("versionOf finds nothing when the log listing fails or the run names no pip
     cmd.join(" ").includes("--area pipelines --resource logs") ? { code: 1, stderr: "no logs" } : undefined,
   );
   expect(
-    await runWithShell(failing, versionOf(runRow(700005, "completed", "succeeded", 79), "proj")),
+    await runWithShell(failing, versionOf(runRow(700005, "completed", "succeeded", 79), az())),
   ).toBeUndefined();
   const noPipeline = fakeShell();
   expect(
-    await runWithShell(noPipeline, versionOf(runRow(700006, "completed", "succeeded"), "proj")),
+    await runWithShell(noPipeline, versionOf(runRow(700006, "completed", "succeeded"), az())),
   ).toBeUndefined();
   expect(noPipeline.calls).toEqual([]);
 });
@@ -394,8 +554,96 @@ test("versionOf finds nothing when reading a log fails", async () => {
     return undefined;
   });
   expect(
-    await runWithShell(shell, versionOf(runRow(700007, "completed", "succeeded", 80), "proj")),
+    await runWithShell(shell, versionOf(runRow(700007, "completed", "succeeded", 80), az())),
   ).toBeUndefined();
+});
+test("versionOf does not keep a log az could not read as a run that printed no version", async () => {
+  const answer = { log: { code: 1, stderr: "log gone" } as string | Partial<ShellResult> };
+  const shell = fakeShell((cmd) => {
+    const line = cmd.join(" ");
+    if (line.includes("--area pipelines --resource logs")) return JSON.stringify({ logs: [{ id: 1 }] });
+    if (line.includes("--area build --resource logs")) return answer.log;
+    return undefined;
+  });
+  const run = runRow(700008, "completed", "succeeded", 81);
+  expect(await runWithShell(shell, versionOf(run, az()))).toBeUndefined();
+  answer.log = JSON.stringify({ value: ["Version is: '20260818.9'"] });
+  expect(await runWithShell(shell, versionOf(run, az()))).toBe("20260818.9");
+});
+test("versionOf takes a version found before any log failed, whatever older logs say", async () => {
+  const shell = fakeShell((cmd) => {
+    const line = cmd.join(" ");
+    if (line.includes("--area pipelines --resource logs")) {
+      return JSON.stringify({ logs: [{ id: 1 }, { id: 2 }, { id: 3 }] });
+    }
+    if (line.includes("--area build --resource logs")) {
+      if (line.includes("logId=2")) return { code: 1, stderr: "log gone" };
+      return JSON.stringify({ value: line.includes("logId=3") ? ["Version is: '20260818.6'"] : ["nothing"] });
+    }
+    return undefined;
+  });
+  expect(await runWithShell(shell, versionOf(runRow(700009, "completed", "succeeded", 82), az()))).toBe(
+    "20260818.6",
+  );
+});
+test("versionOf does not settle for an older log's version while a newer log could not be read", async () => {
+  const answer = { newest: { code: 1, stderr: "log gone" } as string | Partial<ShellResult> };
+  const shell = fakeShell((cmd) => {
+    const line = cmd.join(" ");
+    if (line.includes("--area pipelines --resource logs"))
+      return JSON.stringify({ logs: [{ id: 1 }, { id: 2 }] });
+    if (line.includes("--area build --resource logs")) {
+      return line.includes("logId=2")
+        ? answer.newest
+        : JSON.stringify({ value: ["Version is: '20260818.1'"] });
+    }
+    return undefined;
+  });
+  const run = runRow(700010, "completed", "succeeded", 83);
+  expect(await runWithShell(shell, versionOf(run, az()))).toBeUndefined();
+  answer.newest = JSON.stringify({ value: ["Version is: '20260818.2'"] });
+  expect(await runWithShell(shell, versionOf(run, az()))).toBe("20260818.2");
+});
+test("one ref's failed runs query does not leave the other ref's shared read unfinished", async () => {
+  // The branch read is slow and the merge-ref read fails first: the failure must not interrupt
+  // the branch read while it is filling the cache, or every later read of it waits forever.
+  const failing = { merge: true };
+  const shell: FakeShell = {
+    calls: [],
+    run: (cmd) => {
+      const line = cmd.join(" ");
+      const answer = (stdout: string): ShellResult => ({ code: 0, stdout, stderr: "" });
+      const checkout = azureCheckoutAnswer("acme/repo")(line);
+      if (checkout !== undefined) return Effect.succeed(answer(checkout));
+      if (line.includes("--resource definitions")) {
+        return Effect.succeed(
+          answer(JSON.stringify({ value: [{ id: 403, name: "build-a", path: "\\repo" }] })),
+        );
+      }
+      if (line.includes("--branch refs/pull/7/merge")) {
+        // After the branch read has started, and before it has finished.
+        return Effect.as(
+          Effect.sleep("10 millis"),
+          failing.merge ? { code: 1, stdout: "", stderr: "azure is down" } : answer(JSON.stringify([])),
+        );
+      }
+      if (line.includes("--branch refs/heads/")) {
+        return Effect.as(
+          Effect.sleep("50 millis"),
+          answer(JSON.stringify([runRow(420, "completed", "succeeded", 403)])),
+        );
+      }
+      return Effect.succeed(answer(""));
+    },
+  };
+  const failed = await runWithShell(shell, pipelineItems(change, "/repos/repo", 7));
+  expect(failed.items[0]?.state).toBe("error");
+  failing.merge = false;
+  const recovered = await runWithShell(
+    shell,
+    Effect.timeoutOption(pipelineItems(change, "/repos/repo", 7), "2 seconds"),
+  );
+  expect(Option.getOrUndefined(recovered)?.items.map((item) => item.label)).toEqual(["build-a"]);
 });
 test("activeRuns counts only in-flight runs of this repository's pipelines", async () => {
   const shell = repositoryShell((line) => {
@@ -436,7 +684,7 @@ test("activeRuns asks about the merge ref too once there is a pull request", asy
   expect(asked.some((l) => l.includes("--branch refs/pull/7/merge"))).toBe(true);
   expect(asked.some((l) => l.includes("--branch refs/heads/PROJ-1-thing"))).toBe(true);
 });
-test("activeRuns reads a failed query as no runs, not as an error", async () => {
+test("activeRuns fails when az cannot be read, rather than counting nothing as idle", async () => {
   const shell = repositoryShell((line) => {
     if (line.includes("--resource definitions")) {
       return JSON.stringify({ value: [{ id: 11, name: "build-a", path: "\\repo" }] });
@@ -446,7 +694,10 @@ test("activeRuns reads a failed query as no runs, not as an error", async () => 
     }
     return undefined;
   });
-  expect(await runWithShell(shell, activeRuns(change, "/repos/repo"))).toBe(0);
+  const counted = await runWithShellEither(shell, activeRuns(change, "/repos/repo"));
+  expect(Result.isFailure(counted) && counted.failure.message).toBe(
+    "az pipelines runs list failed: azure is down",
+  );
 });
 test("pipelineItems nests each pipeline's newest runs under it", async () => {
   const shell = repositoryShell((line) => {
@@ -568,7 +819,41 @@ test("pipelineItems turns a failed runs query into one error row", async () => {
   });
   const { items, count } = await runWithShell(shell, pipelineItems(change, "/repos/repo"));
   expect(count).toBe(0);
-  expect(items).toEqual([{ label: "pipelines", detail: "azure is down", state: "error" }]);
+  expect(items).toEqual([
+    { label: "pipelines", detail: "az pipelines runs list failed: azure is down", state: "error" },
+  ]);
+});
+test("a failed runs query is not kept: the next read asks again and shows the runs", async () => {
+  const answer = { runs: { code: 1, stderr: "azure is down" } as string | Partial<ShellResult> };
+  const shell = repositoryShell((line) => {
+    if (line.includes("--resource definitions")) {
+      return JSON.stringify({ value: [{ id: 402, name: "build-a", path: "\\repo" }] });
+    }
+    if (line.startsWith("az pipelines runs list --branch")) return answer.runs;
+    return undefined;
+  });
+  expect((await runWithShell(shell, pipelineItems(change, "/repos/repo"))).items[0]?.state).toBe("error");
+  answer.runs = JSON.stringify([runRow(410, "completed", "succeeded", 402)]);
+  const recovered = await runWithShell(shell, pipelineItems(change, "/repos/repo"));
+  expect(recovered.items.map((item) => item.label)).toEqual(["build-a"]);
+});
+test("pipelineItems says a pipeline listing az could not read, rather than that there are none", async () => {
+  const answer = {
+    definitions: { code: 1, stderr: "ERROR: login expired\nextra" } as string | Partial<ShellResult>,
+  };
+  const shell = repositoryShell((line) => {
+    if (line.includes("--resource definitions")) return answer.definitions;
+    if (line.startsWith("az pipelines runs list")) return JSON.stringify([]);
+    return undefined;
+  });
+  const failed = await runWithShell(shell, pipelineItems(change, "/repos/repo"));
+  expect(failed.items).toEqual([
+    { label: "pipelines", detail: "az devops invoke failed: ERROR: login expired", state: "error" },
+  ]);
+  // Not kept: the next read asks again and finds the pipeline.
+  answer.definitions = JSON.stringify({ value: [{ id: 901, name: "build-a", path: "\\repo" }] });
+  const recovered = await runWithShell(shell, pipelineItems(change, "/repos/repo"));
+  expect(recovered.items.map((item) => item.label)).toEqual(["build-a"]);
 });
 test("pipelineItems finds a repository's pipelines by the repository they build, whatever folder they sit in", async () => {
   const shell = repositoryShell((line) => {
