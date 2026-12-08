@@ -239,6 +239,43 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
+  "opening and hiding a view from the strip or its header hands the focus back to the pane",
+  async () => {
+    const page = await open(`/changes/${CHANGE.id}/terminals`);
+    const pane = page.locator(".stub-terminal");
+    await pane.waitFor({ timeout: budget(15_000) });
+    let requests = Number(await pane.getAttribute("data-focus-request"));
+    /** The pane was asked to take the keyboard back once more than before. */
+    const askedAgain = async (): Promise<void> => {
+      requests += 1;
+      await page
+        .locator(`.stub-terminal[data-focus-request="${requests}"]`)
+        .waitFor({ timeout: budget(5_000) });
+    };
+    const plan = page.locator('.tool-strip .tool-tab[title="Plan"]');
+
+    // Opening a view from the strip: the click took the keyboard, and the terminal is still beside it.
+    await plan.click();
+    await page.locator(".change-panel").waitFor({ timeout: budget(5_000) });
+    await askedAgain();
+
+    // Hiding it with the header's button.
+    await page.getByRole("button", { name: "Hide Plan" }).click();
+    await page.locator(".change-panel").waitFor({ state: "detached", timeout: budget(5_000) });
+    await askedAgain();
+
+    // Hiding it with the open view's own button in the strip.
+    await plan.click();
+    await page.locator(".change-panel").waitFor({ timeout: budget(5_000) });
+    await askedAgain();
+    await plan.click();
+    await page.locator(".change-panel").waitFor({ state: "detached", timeout: budget(5_000) });
+    await askedAgain();
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
   "the change's menu opens the slot's cheat sheet, and closing it hands the focus back to the pane",
   async () => {
     const page = await open(`/changes/${CHANGE.id}/terminals`);
