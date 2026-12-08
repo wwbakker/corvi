@@ -53,6 +53,18 @@ export const FeedbackPickupSchema = Schema.Struct({
 });
 export type FeedbackPickupDto = typeof FeedbackPickupSchema.Type;
 
+/** A remark on an entry, by a person on the page or an agent through its tool: why it was held
+ * back, what was found looking into it, a reply. Kept in the entry, oldest first. */
+export const FeedbackCommentSchema = Schema.Struct({
+  id: Schema.String,
+  source: FeedbackSource,
+  /** The agent's own name, as its reporter says it, when an agent wrote it. */
+  agent: Schema.optional(Schema.String),
+  text: Schema.String,
+  createdAt: Schema.String,
+});
+export type FeedbackCommentDto = typeof FeedbackCommentSchema.Type;
+
 /** One entry as stored and as listed. `images` are file names in the entry's own directory. */
 export const FeedbackEntrySchema = Schema.Struct({
   id: Schema.String,
@@ -71,6 +83,11 @@ export const FeedbackEntrySchema = Schema.Struct({
   /** Set while the entry is marked for automated pickup; kept after the orchestrator turned it
    * into a change, which is how that change is known as one the orchestrator started. */
   pickup: Schema.optional(FeedbackPickupSchema),
+  /** The comments on the entry, oldest first. Absent reads as none: entries written before
+   * comments, and a remote server that predates them, have no such field. */
+  comments: Schema.optional(Schema.Array(FeedbackCommentSchema)),
+  /** The entry this one was merged into: its content lives on there, and this one is done. */
+  mergedInto: Schema.optional(Schema.String),
   createdAt: Schema.String,
   updatedAt: Schema.String,
 });
@@ -130,6 +147,27 @@ export const FeedbackUpdateSchema = Schema.Struct({
   pickup: Schema.optional(Schema.NullOr(FeedbackPickupSchema)),
 });
 export type FeedbackUpdateDto = typeof FeedbackUpdateSchema.Type;
+
+/** A new comment. Only the text is required; `session` is the agent's pane, which names the agent. */
+export const FeedbackCommentCreateSchema = Schema.Struct({
+  text: Schema.String,
+  source: Schema.optional(FeedbackSource),
+  session: Schema.optional(FeedbackSessionSchema),
+});
+export type FeedbackCommentCreateDto = typeof FeedbackCommentCreateSchema.Type;
+
+/** A merge request: the entries to merge into the one addressed, in the order they are taken in. */
+export const FeedbackMergeSchema = Schema.Struct({
+  sources: Schema.Array(Schema.String),
+});
+export type FeedbackMergeDto = typeof FeedbackMergeSchema.Type;
+
+/** What a merge answers: the entry merged into, as it is now, and the entries merged into it. */
+export const FeedbackMergeResultSchema = Schema.Struct({
+  entry: FeedbackEntrySchema,
+  merged: Schema.Array(Schema.String),
+});
+export type FeedbackMergeResultDto = typeof FeedbackMergeResultSchema.Type;
 
 /** What turning an entry into a change answers: the entry as it is now (done, pointing at the
  * change) and the new change's id. */

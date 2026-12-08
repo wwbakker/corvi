@@ -1,11 +1,12 @@
-/** Feedback entries for a workspace: create, list, read, edit, change status, delete, and turn
- * into an idea change. The workspace is the change's own, or the orchestrator's; with neither
+/** Feedback entries for a workspace: create, list, read, edit, comment on, change status, merge,
+ * delete, and turn into an idea change. The workspace is the change's own, or the orchestrator's; with neither
  * there is no workspace to act in — feedback is only accepted inside Corvi. */
 import { resolve } from "node:path";
 import { Schema } from "effect";
 
 import {
   FeedbackKind,
+  FeedbackSource,
   FeedbackStatus,
   type FeedbackEntryDto,
   type FeedbackSessionDto,
@@ -43,7 +44,11 @@ const sessionFrom = (env: Readonly<Record<string, string | undefined>>): Feedbac
 
 const summaryLine = (entry: FeedbackEntryDto): string => {
   const tags = entry.tags.length ? ` [${entry.tags.join(", ")}]` : "";
-  const converted = entry.convertedTo ? ` -> ${entry.convertedTo}` : "";
+  const converted = entry.convertedTo
+    ? ` -> ${entry.convertedTo}`
+    : entry.mergedInto
+      ? ` (merged into ${entry.mergedInto})`
+      : "";
   return `${entry.id}\t${entry.status}\t${entry.kind}\t${entry.source}\t${entry.description}${tags}${converted}`;
 };
 
@@ -66,6 +71,14 @@ const formatEntry = (entry: FeedbackEntryDto): string => {
   lines.push("", `context: ${context.join(" ")}`);
   if (entry.images.length) lines.push(`images: ${entry.images.join(", ")}`);
   if (entry.convertedTo) lines.push(`converted to: ${entry.convertedTo}`);
+  if (entry.mergedInto) lines.push(`merged into: ${entry.mergedInto}`);
+  const comments = entry.comments ?? [];
+  if (comments.length) {
+    lines.push("", "comments:");
+    for (const comment of comments) {
+      lines.push(`- ${comment.id} ${comment.agent ?? comment.source}, ${comment.createdAt}: ${comment.text}`);
+    }
+  }
   return lines.join("\n");
 };
 
@@ -130,6 +143,13 @@ export const feedbackList = operation({
     tag: Schema.optionalKey(Schema.String).annotate({
       description: "filter to entries carrying this tag",
     }),
+    source: Schema.optionalKey(FeedbackSource).annotate({
+      description: "filter by who wrote it: agent or user",
+    }),
+    search: Schema.optionalKey(Schema.String).annotate({
+      description:
+        "filter to entries that say this text (case ignored) in their id, description, details, tags or comments",
+    }),
   }),
   run: async (context, params) => {
     const target = feedbackTarget(context);
@@ -137,6 +157,8 @@ export const feedbackList = operation({
       ...(params.status === undefined ? {} : { status: params.status }),
       ...(params.kind === undefined ? {} : { kind: params.kind }),
       ...(params.tag === undefined ? {} : { tag: params.tag }),
+      ...(params.source === undefined ? {} : { source: params.source }),
+      ...(params.search === undefined ? {} : { q: params.search }),
     });
     return done(entries, entries.length ? entries.map(summaryLine).join("\n") : "no feedback entries");
   },
@@ -197,6 +219,52 @@ export const feedbackUpdate = operation({
       target,
     );
     return done(entry, `updated feedback ${entry.id}`);
+  },
+});
+
+export const feedbackComment = operation({
+  name: "feedback.comment",
+  cliPath: ["feedback", "comment"],
+  audience: { agent: "feedback" },
+  summary: "add a comment to a feedback entry: what you found, why it waits, a reply",
+  scope: "change",
+  parameters: Schema.Struct({
+    id: Schema.NonEmptyString.annotate({ description: "the feedback entry's id" }),
+    text: Schema.NonEmptyString.annotate({ description: "the comment" }),
+  }),
+  cli: { positionals: ["id", "text"] },
+  run: async (context, params) => {
+    const target = feedbackTarget(context);
+    const session = sessionFrom(context.env);
+    const entry = await context.client.feedback.comment(
+      params.id,
+      { text: params.text, source: "agent", ...(session === undefined ? {} : { session }) },
+      target,
+    );
+    return done(entry, `commented on feedback ${entry.id}`);
+  },
+});
+
+export const feedbackMerge = operation({
+  name: "feedback.merge",
+  cliPath: ["feedback", "merge"],
+  audience: { agent: "feedback" },
+  summary:
+    "merge entries into one: the target takes in their details, tags, repositories, images and comments, and they become done",
+  scope: "change",
+  parameters: Schema.Struct({
+    id: Schema.NonEmptyString.annotate({ description: "the entry to merge into, which stays" }),
+    sources: Schema.Array(Schema.NonEmptyString).annotate({
+      description: "the ids of the entries to merge into it, in the order it takes them in",
+    }),
+  }),
+  cli: { positionals: ["id", "sources"] },
+  check: (params, name) =>
+    params.sources.length === 0 ? `feedback merge needs at least one entry in ${name("sources")}` : undefined,
+  run: async (context, params) => {
+    const target = feedbackTarget(context);
+    const result = await context.client.feedback.merge(params.id, params.sources, target);
+    return done(result, `merged ${result.merged.join(", ")} into ${result.entry.id}`);
   },
 });
 
@@ -263,7 +331,9 @@ export const FEEDBACK_OPERATIONS = [
   feedbackList,
   feedbackGet,
   feedbackUpdate,
+  feedbackComment,
   feedbackSetStatus,
+  feedbackMerge,
   feedbackDelete,
   feedbackConvert,
 ] as const;

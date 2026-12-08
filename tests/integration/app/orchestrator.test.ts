@@ -112,6 +112,8 @@ test("the queue is the marked entries that are still open and not yet a change, 
     entryOf({ id: "older", pickup, createdAt: "2026-12-02T10:00:00.000Z" }),
     entryOf({ id: "dismissed", pickup, status: "dismissed" }),
     entryOf({ id: "started", pickup, status: "done", convertedTo: "c-1" }),
+    // Merged into another: done, and its mark went with the merge.
+    entryOf({ id: "merged", status: "done", mergedInto: "older" }),
   ];
   expect(queueOf(entries).map((entry) => entry.id)).toEqual(["older", "newer"]);
 });
@@ -342,8 +344,16 @@ test("the orchestrator's pane is offered its own tools, and a change's pane is n
   expect(operationsOf("orchestrator")).toEqual(["queue", "status", "start", "await"]);
   // It reads the changes and never drives one; an entry becomes a change through `start` alone.
   expect(operationsOf("change")).toEqual(["list", "show"]);
-  expect(operationsOf("feedback")).not.toContain("convert");
-  expect(operationsOf("feedback")).not.toContain("delete");
+  // It merges and comments on entries; it never converts or deletes one.
+  expect(operationsOf("feedback")).toEqual([
+    "create",
+    "list",
+    "get",
+    "update",
+    "comment",
+    "set-status",
+    "merge",
+  ]);
   expect(serverInstructions({ role: "orchestrator", workspace: "personal" })).toContain(
     "feedback orchestrator of the Corvi workspace personal",
   );

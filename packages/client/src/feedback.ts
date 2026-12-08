@@ -5,12 +5,16 @@ import {
   FeedbackDeletedSchema,
   FeedbackEntrySchema,
   FeedbackListSchema,
+  FeedbackMergeResultSchema,
+  type FeedbackCommentCreateDto,
   type FeedbackConvertResultDto,
   type FeedbackCreateDto,
   type FeedbackDeletedDto,
   type FeedbackEntryDto,
   type FeedbackKind,
   type FeedbackListDto,
+  type FeedbackMergeResultDto,
+  type FeedbackSource,
   type FeedbackStatus,
   type FeedbackUpdateDto,
 } from "@corvi/contracts/feedback";
@@ -28,6 +32,9 @@ export type FeedbackFilters = {
   readonly status?: FeedbackStatus;
   readonly kind?: FeedbackKind;
   readonly tag?: string;
+  readonly source?: FeedbackSource;
+  /** Text the entry says somewhere: its id, statement, details, tags or comments. */
+  readonly q?: string;
 };
 
 const feedbackQuery = (target?: FeedbackTarget, extra?: Record<string, string | undefined>): string => {
@@ -71,6 +78,25 @@ export interface FeedbackApi {
     target?: FeedbackTarget,
     options?: RequestOptions,
   ) => Promise<FeedbackConvertResultDto>;
+  /** Merge `sources` into the entry `id`: it takes in their content, and they become done. */
+  readonly merge: (
+    id: string,
+    sources: readonly string[],
+    target?: FeedbackTarget,
+    options?: RequestOptions,
+  ) => Promise<FeedbackMergeResultDto>;
+  readonly comment: (
+    id: string,
+    body: FeedbackCommentCreateDto,
+    target?: FeedbackTarget,
+    options?: RequestOptions,
+  ) => Promise<FeedbackEntryDto>;
+  readonly deleteComment: (
+    id: string,
+    commentId: string,
+    target?: FeedbackTarget,
+    options?: RequestOptions,
+  ) => Promise<FeedbackEntryDto>;
   readonly uploadImage: (
     id: string,
     name: string,
@@ -91,7 +117,13 @@ export const makeFeedbackApi = (send: Send): FeedbackApi => ({
     request(
       send,
       "GET",
-      `/feedback${feedbackQuery(target, { status: filters?.status, kind: filters?.kind, tag: filters?.tag })}`,
+      `/feedback${feedbackQuery(target, {
+        status: filters?.status,
+        kind: filters?.kind,
+        tag: filters?.tag,
+        source: filters?.source,
+        q: filters?.q,
+      })}`,
       FeedbackListSchema,
       options,
     ),
@@ -112,6 +144,24 @@ export const makeFeedbackApi = (send: Send): FeedbackApi => ({
       "POST",
       `${entryPath(id)}/convert${feedbackQuery(target)}`,
       FeedbackConvertResultSchema,
+      options,
+    ),
+  merge: (id, sources, target, options) =>
+    request(send, "POST", `${entryPath(id)}/merge${feedbackQuery(target)}`, FeedbackMergeResultSchema, {
+      ...options,
+      body: { sources },
+    }),
+  comment: (id, body, target, options) =>
+    request(send, "POST", `${entryPath(id)}/comments${feedbackQuery(target)}`, FeedbackEntrySchema, {
+      ...options,
+      body,
+    }),
+  deleteComment: (id, commentId, target, options) =>
+    request(
+      send,
+      "DELETE",
+      `${entryPath(id)}/comments/${encodeURIComponent(commentId)}${feedbackQuery(target)}`,
+      FeedbackEntrySchema,
       options,
     ),
   uploadImage: (id, name, bytes, target, options) =>

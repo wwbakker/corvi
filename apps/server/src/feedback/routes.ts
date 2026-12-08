@@ -9,8 +9,11 @@ import { extname } from "node:path";
 import { Effect } from "effect";
 import { BadRequestError, NotFoundError, type CorviError } from "@corvi/contracts/errors";
 import {
+  FeedbackCommentCreateSchema,
   FeedbackCreateSchema,
   FeedbackKind,
+  FeedbackMergeSchema,
+  FeedbackSource,
   FeedbackStatus,
   FeedbackUpdateSchema,
   type FeedbackEntryDto,
@@ -25,13 +28,16 @@ import { workspaceById, workspaceOf } from "../workspace/server/index.ts";
 import { convertFeedback } from "./server/convert.ts";
 import { resolveMetadata } from "./server/metadata.ts";
 import {
+  addComment,
   addImageFromPath,
   addUploadedImage,
   createFeedback,
   deleteFeedback,
   imagePath,
   listFeedback,
+  mergeFeedback,
   readFeedback,
+  removeComment,
   removeImage,
   updateFeedback,
 } from "./server/store.ts";
@@ -67,6 +73,20 @@ const resolveWorkspace = (req: Request): Effect.Effect<string, CorviError> =>
 
 const decodeStatus = Schema.decodeUnknownOption(FeedbackStatus);
 const decodeKind = Schema.decodeUnknownOption(FeedbackKind);
+const decodeSource = Schema.decodeUnknownOption(FeedbackSource);
+
+/** Whether the entry says `query` anywhere a person would look for it: its id, statement,
+ * details, tags or comments. Case is ignored. */
+const entryMatches = (entry: FeedbackEntryDto, query: string): boolean => {
+  const needle = query.toLowerCase();
+  return [
+    entry.id,
+    entry.description,
+    entry.details ?? "",
+    ...entry.tags,
+    ...(entry.comments ?? []).map((comment) => comment.text),
+  ].some((text) => text.toLowerCase().includes(needle));
+};
 
 const filterEntries = (
   req: Request,
@@ -77,6 +97,8 @@ const filterEntries = (
     const rawStatus = params.get("status")?.trim();
     const rawKind = params.get("kind")?.trim();
     const rawTag = params.get("tag")?.trim();
+    const rawSource = params.get("source")?.trim();
+    const query = params.get("q")?.trim();
     let status: FeedbackStatus | undefined;
     if (rawStatus) {
       const parsed = decodeStatus(rawStatus);
@@ -93,10 +115,20 @@ const filterEntries = (
       }
       kind = parsed.value;
     }
+    let source: FeedbackSource | undefined;
+    if (rawSource) {
+      const parsed = decodeSource(rawSource);
+      if (parsed._tag === "None") {
+        return yield* new BadRequestError({ message: `unknown source: ${rawSource}` });
+      }
+      source = parsed.value;
+    }
     return entries.filter((entry) => {
       if (status !== undefined && entry.status !== status) return false;
       if (kind !== undefined && entry.kind !== kind) return false;
+      if (source !== undefined && entry.source !== source) return false;
       if (rawTag && !entry.tags.includes(rawTag)) return false;
+      if (query && !entryMatches(entry, query)) return false;
       return true;
     });
   });
@@ -199,6 +231,53 @@ export const feedbackRoutes = guard({
         Effect.gen(function* () {
           const workspace = yield* resolveWorkspace(req);
           return json(yield* convertFeedback(workspace, req.params.id), 201);
+        }),
+      ),
+  },
+
+  "/api/feedback/:id/merge": {
+    POST: (req) =>
+      runRoute(
+        Effect.gen(function* () {
+          const workspace = yield* resolveWorkspace(req);
+          const body = yield* bodyAs(req, FeedbackMergeSchema);
+          const result = yield* mergeFeedback(workspace, req.params.id, body.sources);
+          yield* Effect.sync(() => announce("feedback"));
+          return json(result);
+        }),
+      ),
+  },
+
+  "/api/feedback/:id/comments": {
+    POST: (req) =>
+      runRoute(
+        Effect.gen(function* () {
+          const workspace = yield* resolveWorkspace(req);
+          const body = yield* bodyAs(req, FeedbackCommentCreateSchema);
+          // The agent's name, as its pane's reporter says it; a person's comment names no one.
+          const agent = body.session
+            ? resolveMetadata({ workspace, session: body.session }).agent
+            : undefined;
+          const entry = yield* addComment(workspace, req.params.id, {
+            text: body.text,
+            source: body.source ?? "user",
+            ...(agent === undefined ? {} : { agent }),
+          });
+          yield* Effect.sync(() => announce("feedback"));
+          return json(entry, 201);
+        }),
+      ),
+  },
+
+  "/api/feedback/:id/comments/:comment": {
+    DELETE: (req) =>
+      runRoute(
+        Effect.gen(function* () {
+          const workspace = yield* resolveWorkspace(req);
+          const comment = yield* decodeSegment(req.params.comment);
+          const entry = yield* removeComment(workspace, req.params.id, comment);
+          yield* Effect.sync(() => announce("feedback"));
+          return json(entry);
         }),
       ),
   },

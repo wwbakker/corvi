@@ -276,17 +276,32 @@ sidebar while a change is on screen, the dialog starts with that change picked. 
 `Ctrl+Enter`) saves the entry; **Cancel** (or `Escape`) discards it.
 
 Repositories are edited with the same repository editor as the new-change wizard, behind
-**Edit…**: each one says where a change made from the entry checks it out (a new worktree or the
+**Edit…**, with its strip of the repositories recent changes used (`Alt+1`–`8` adds one): each one says where a change made from the entry checks it out (a new worktree or the
 checkout in place) and which branch it uses, starts from and merges into. Picking a change fills
 them in from its repositories — each as a new worktree on the new change's own branch, keeping
 what it starts from and merges into — until you edit them yourself.
 
 The page's list shows the selected workspace's entries newest first, filtered to `open` by default,
-with filters for status (`open`, `done`, `dismissed`, `all`), kind and tag, and a checkbox that
-keeps only the entries marked for automated pickup.
+with a search box (text anywhere in the id, description, details, tags or comments, case ignored),
+filters for status (`open`, `done`, `dismissed`, `all`), kind, tag and source (`agent` or `user`),
+and a checkbox that keeps only the entries marked for automated pickup. The list scrolls inside its
+card, so the filters and the detail panel stay in view.
 
 Selecting a row opens its detail panel, where every field — including auto-filled metadata
 (machine, change, harness, agent, session), the repositories and attached images — can be edited.
+Below the details sit the entry's **Comments**: people write theirs there (**Comment**, or
+`Ctrl+Enter`), agents with `corvi feedback comment`, which names the agent; `×` deletes one. A
+converted entry's comments are part of its change's `PLAN.md`.
+
+**Merge into this…** merges other entries that report the same thing into the one open: pick them
+in the dialog (it lists the open entries; a search reaches the rest). The entry merged into keeps its
+description, kind and status, and takes in each other entry's description and details (as a
+"Merged from" section), its tags, the repositories it lacks, copies of its images and its comments;
+when it is not marked for automated pickup itself, it takes the first mark among them. The entries
+merged in become `done`, say **Merged into** with a link to it, and lose their pickup mark; their
+own files stay. An entry that is already a change, or already merged, takes no part in a merge.
+`corvi feedback merge <target> <source…>` does the same.
+
 **Convert to change** creates a new change in **Ideation** with the entry's title, a `PLAN.md`
 containing the description, details, context and image links, the images copied into the change's
 directory and the entry's repositories carried over as its checkouts, exactly as specified; the
@@ -301,7 +316,8 @@ to keep an entry out of the default view).
 An entry that is clear enough to be worked without you can be marked **Automated pickup** in its
 detail panel. The mark names the workflow template the entry's change will follow — it is required
 — and needs at least one repository, because the change's agent works in its checkout; **Save
-changes** applies it. Marked entries carry a `pickup` tag in the list. **Convert to change** on a
+changes** applies it, and the workflow saved is remembered for the workspace: marking the next
+entry proposes it. Marked entries carry a `pickup` tag in the list. **Convert to change** on a
 marked entry is you taking it yourself: the mark goes, and the change is not the orchestrator's. Once
 the orchestrator has turned an entry into a change, its mark is fixed.
 
@@ -313,9 +329,11 @@ into the pane and sends them (press it again after clearing the session). **Stop
 changes it started keep running. The orchestrator reads the
 queue of marked entries, oldest first, and for each one it starts: the entry becomes a change (as
 **Convert to change** makes it), the change gets the entry's workflow, and an agent is started in it
-on the "Follow the workflow" action's prompt, with the change's own harness profile. The
-orchestrator decides the order, holds back entries that would edit the same code, and runs a large
-refactor alone.
+on the "Follow the workflow" action's prompt, with the change's own harness profile. Before it starts
+anything, the orchestrator merges the queued entries that report the same thing into one (and open
+entries that duplicate a queued one into that one), so each becomes one change. It decides the
+order, holds back entries that would edit the same code (saying why in a comment on the entry), and
+runs a large refactor alone.
 
 At most `orchestratorMaxActive` of those changes (3 unless set, see
 [configuration](configuration.md#workflow-templates-and-workflow-steps)) have an agent working at once,

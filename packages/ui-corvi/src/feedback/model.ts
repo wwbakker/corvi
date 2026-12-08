@@ -1,12 +1,13 @@
 /**
  * What the Feedback page and the new-feedback dialog share: the vocabularies, how typed tags are
- * read, how images arrive (a file picker, a drop, a paste), and the repositories an entry takes
- * from a change.
+ * read, how images arrive (a file picker, a drop, a paste), the repositories an entry takes from a
+ * change, the search, and the pickup workflow remembered between visits.
  */
 import type { ClipboardEvent } from "react";
 import type { CheckoutSpecDto } from "@corvi/contracts/api";
-import type { FeedbackKind, FeedbackStatus } from "@corvi/contracts/feedback";
+import type { FeedbackEntryDto, FeedbackKind, FeedbackStatus } from "@corvi/contracts/feedback";
 import type { Selection } from "../app-root/api.ts";
+import { getPref, setPref } from "../app-root/prefs.ts";
 
 /** The extension a pasted image's MIME type is stored with. */
 const extensionOf = (type: string): string => {
@@ -98,3 +99,32 @@ export const patchRepository = (
   path: string,
   patch: Partial<Selection>,
 ): Selection[] => repos.map((r) => (r.path === path ? { ...r, ...patch } : r));
+
+/** Whether the entry says `query` anywhere a person would look for it: its id, statement,
+ * details, tags or comments, case ignored. The server's `q` filter reads the same fields. */
+export const matchesSearch = (entry: FeedbackEntryDto, query: string): boolean => {
+  const needle = query.trim().toLowerCase();
+  if (needle === "") return true;
+  return [
+    entry.id,
+    entry.description,
+    entry.details ?? "",
+    ...entry.tags,
+    ...(entry.comments ?? []).map((comment) => comment.text),
+  ].some((text) => text.toLowerCase().includes(needle));
+};
+
+/** Whether the entry can take part in a merge: not a change yet, and not merged already. */
+export const canMerge = (entry: FeedbackEntryDto): boolean =>
+  entry.convertedTo === undefined && entry.mergedInto === undefined;
+
+/** The preference that remembers the workflow last chosen for automated pickup, per workspace. */
+const pickupWorkflowPref = (workspace: string | undefined): string =>
+  `corvi:feedback-pickup-workflow:${encodeURIComponent(workspace ?? "")}`;
+
+/** The workflow last saved with automated pickup in this workspace, if any. */
+export const rememberedPickupWorkflow = (workspace: string | undefined): string | null =>
+  getPref(pickupWorkflowPref(workspace));
+
+export const rememberPickupWorkflow = (workspace: string | undefined, workflow: string): void =>
+  setPref(pickupWorkflowPref(workspace), workflow);
