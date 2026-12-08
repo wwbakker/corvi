@@ -1,7 +1,7 @@
 import { type JSX, useEffect, useState } from "react";
 import { ClientError } from "@corvi/client";
 import { TextSchema } from "@corvi/contracts/api";
-import type { LocalStatus, Selection } from "@corvi/contracts/integrations/review";
+import type { FilePlaced, LocalStatus, Selection } from "@corvi/contracts/integrations/review";
 import { useChangeWireClient } from "../../app-root/sources/sources.ts";
 import { FileViewer } from "./FileViewer.tsx";
 import { Diff } from "./LocalRows.tsx";
@@ -57,6 +57,7 @@ export function FocusPane({
   changeKey,
   finished,
   onError,
+  onRenamed,
 }: {
   focus: Focus | null;
   /** Each repository's status as the list last read it. */
@@ -68,6 +69,8 @@ export function FocusPane({
   /** A finished change's files are a record: shown, not edited. */
   finished: boolean;
   onError: (message: string) => void;
+  /** A file shown here was renamed: where it is now, in the same root. */
+  onRenamed: (repo: string | undefined, placed: FilePlaced) => void;
 }): JSX.Element {
   const wire = useChangeWireClient();
   const selected: Selection | null = focus?.kind === "diff" ? focus.selection : null;
@@ -166,6 +169,7 @@ export function FocusPane({
           repo={focus.repo}
           file={focus.file}
           readOnly={finished || (focus.repo === undefined && isStoreRecord(focus.file))}
+          onRenamed={(placed) => onRenamed(focus.repo, placed)}
         />
       ) : focus?.kind === "repository" ? (
         repoDiff === null ? (

@@ -3,7 +3,9 @@ import type { Extension } from "@codemirror/state";
 
 import { fencedCodeLanguages, languageForFile, markdownSource } from "../src/editor/client/languages.ts";
 import { documentKey, forgetChange, openFoldersOf, seeOpenFolders } from "../src/app-root/remember.ts";
-import { holdsChange } from "../src/integrations/review/FileTree.tsx";
+import { foldersOf, holdsChange, movedPath, newFileStart } from "../src/integrations/review/FileTree.tsx";
+import { nameSelection } from "../src/integrations/review/NameField.tsx";
+import { fuzzyMatch, rankPaths } from "../src/integrations/review/quickOpen.ts";
 import { inBatches, isStoreRecord } from "../src/integrations/review/FocusPane.tsx";
 import { letterOf } from "../src/integrations/review/LocalPane.tsx";
 import { bytesOf } from "../src/integrations/review/FileViewer.tsx";
@@ -89,4 +91,54 @@ test("a repository's diffs are asked for a few at a time, and come back in order
   });
   expect(answers).toEqual([10, 20, 30, 40, 50, 60, 70, 80, 90]);
   expect(most).toBe(4);
+});
+
+test("quick open matches a query's characters in order, case ignored", () => {
+  expect(fuzzyMatch("rvfl", "server/review/files.ts")).toBeDefined();
+  expect(fuzzyMatch("MAIN", "src/main.ts")?.positions).toEqual([4, 5, 6, 7]);
+  expect(fuzzyMatch("ts main", "src/main.ts")).toBeUndefined();
+  expect(fuzzyMatch("xyz", "src/main.ts")).toBeUndefined();
+  // An empty query picks everything.
+  expect(fuzzyMatch("", "anything")).toBeDefined();
+});
+
+test("quick open ranks the file's own name, word starts and runs above stray letters", () => {
+  const paths = [
+    "docs/manual/integrations.md",
+    "packages/ui-corvi/src/integrations/review/FileTree.tsx",
+    "packages/ui-corvi/test/fileBrowser.test.ts",
+    "src/fit.ts",
+  ].map((path) => ({ path }));
+  const best = (query: string): string | undefined => rankPaths(query, paths, 10)[0]?.path;
+  expect(best("filetree")).toBe("packages/ui-corvi/src/integrations/review/FileTree.tsx");
+  expect(best("ft")).toBe("packages/ui-corvi/src/integrations/review/FileTree.tsx");
+  expect(best("fit")).toBe("src/fit.ts");
+  expect(best("integ")).toBe("docs/manual/integrations.md");
+  expect(rankPaths("", paths, 2).map((one) => one.path)).toEqual([
+    "src/fit.ts",
+    "docs/manual/integrations.md",
+  ]);
+  expect(rankPaths("zzz", paths, 10)).toEqual([]);
+});
+
+test("a file's folders open around it, and a new file starts in the folder being looked at", () => {
+  expect(foldersOf("README.md")).toEqual([""]);
+  expect(foldersOf("src/deep/notes.md")).toEqual(["", "src", "src/deep"]);
+  expect(newFileStart(null)).toBe("");
+  expect(newFileStart("README.md")).toBe("");
+  expect(newFileStart("src/deep/notes.md")).toBe("src/deep/");
+});
+
+test("a renamed folder takes the paths inside it along, and nothing else", () => {
+  expect(movedPath("src", "src", "lib")).toBe("lib");
+  expect(movedPath("src/deep/a.ts", "src", "lib")).toBe("lib/deep/a.ts");
+  expect(movedPath("srcx/a.ts", "src", "lib")).toBe("srcx/a.ts");
+  expect(movedPath("other/src/a.ts", "src", "lib")).toBe("other/src/a.ts");
+});
+
+test("a rename starts with the last name selected, without its extension", () => {
+  expect(nameSelection("src/util.ts")).toEqual({ start: 4, end: 8 });
+  expect(nameSelection("src/deep")).toEqual({ start: 4, end: 8 });
+  expect(nameSelection(".gitignore")).toEqual({ start: 0, end: 10 });
+  expect(nameSelection("archive.tar.gz")).toEqual({ start: 0, end: 11 });
 });

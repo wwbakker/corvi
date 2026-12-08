@@ -37,6 +37,7 @@ export class OperationError extends Schema.TaggedError<OperationError>()("Git.Op
     "diff",
     "commit",
     "push",
+    "move",
   ]),
   message: Schema.String,
   directory: Schema.optional(Schema.String),
@@ -178,6 +179,21 @@ export interface Interface {
       repository: Repository,
       under: string,
     ) => Effect.Effect<readonly string[], OperationError>;
+    /** Which of `paths` (worktree-relative) git ignores, as `git check-ignore` says: the ones a
+     * browser listing what git shows will not list. */
+    readonly ignoredPaths: (
+      repository: Repository,
+      paths: readonly string[],
+    ) => Effect.Effect<readonly string[], OperationError>;
+  };
+  readonly move: {
+    /** `git mv` one path (a file or a folder) to a new path whose folder exists and where nothing
+     * is: the rename staged. Never forced, so git refuses an untracked path and anything that would
+     * be overwritten, in its own words. */
+    readonly path: (
+      repository: Repository,
+      input: { readonly from: string; readonly to: string },
+    ) => Effect.Effect<void, OperationError>;
   };
   readonly diff: {
     /** One file's diff as `git diff` writes it: the index against HEAD (`staged`), the working tree

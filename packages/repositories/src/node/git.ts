@@ -526,6 +526,38 @@ export const layer: Layer.Layer<Git.Service, never, Command> = Layer.effect(
       return [...paths].sort();
     });
 
+    const ignoredPaths = Effect.fn("Git.status.ignoredPaths")(function* (
+      repository: Git.Repository,
+      paths: readonly string[],
+    ) {
+      // One path at a time, by exit code — 0 ignored, 1 not — so no quoted output is parsed. A
+      // tracked file is never called ignored (no `--no-index`). The callers ask about one or two.
+      const ignored: string[] = [];
+      for (const path of paths) {
+        const checked = yield* run("status", repository.worktree, ["check-ignore", "-q", "--", path]);
+        if (checked.exitCode === 0) ignored.push(path);
+        else if (checked.exitCode !== 1) {
+          yield* expectOk(
+            checked,
+            "status",
+            repository.worktree,
+            checked.stderr.trim() || "git check-ignore failed",
+          );
+        }
+      }
+      return ignored;
+    });
+
+    const movePath = Effect.fn("Git.move.path")(function* (
+      repository: Git.Repository,
+      input: { readonly from: string; readonly to: string },
+    ) {
+      const moved = yield* run("move", repository.worktree, ["mv", "--", input.from, input.to]);
+      yield* expectOk(moved, "move", repository.worktree, moved.stderr.trim() || "git mv failed", {
+        exitCode: true,
+      });
+    });
+
     const writePatch = Effect.fn("Git.patch.write")(function* (
       repository: Git.Repository,
       input: { readonly file: AbsolutePath; readonly untracked: readonly string[] },
@@ -844,7 +876,8 @@ export const layer: Layer.Layer<Git.Service, never, Command> = Layer.effect(
         upstreamCommits,
         countCommitsSince,
       },
-      status: { workingTree: statusWorkingTree, branchStatus, changedPaths, listedFiles },
+      status: { workingTree: statusWorkingTree, branchStatus, changedPaths, listedFiles, ignoredPaths },
+      move: { path: movePath },
       diff: { file: fileDiff },
       commit: { paths: commitPaths },
       patch: { write: writePatch, applies: patchApplies, apply: applyPatch },

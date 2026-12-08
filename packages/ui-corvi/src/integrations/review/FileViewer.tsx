@@ -1,11 +1,17 @@
 /**
  * One file of a change's checkout, in the local-changes pane's right half: an image is shown, a
  * text file opens in the source editor and saves like the plan does, and anything else says what
- * it is.
+ * it is. Its heading renames it.
  */
 import { type JSX, useEffect, useMemo, useState } from "react";
 import { ClientError } from "@corvi/client";
-import { FileContentSchema, FileSavedSchema, type FileContent } from "@corvi/contracts/integrations/review";
+import {
+  FileContentSchema,
+  FilePlacedSchema,
+  FileSavedSchema,
+  type FileContent,
+  type FilePlaced,
+} from "@corvi/contracts/integrations/review";
 import {
   changeKey,
   useChangeWireClient,
@@ -16,6 +22,8 @@ import { documentKey } from "../../app-root/remember.ts";
 import { CodeEditor } from "../../editor/client/CodeEditor.tsx";
 import { languageForFile } from "../../editor/client/languages.ts";
 import { useSavedText } from "../../editor/client/useSavedText.ts";
+import { NameField } from "./NameField.tsx";
+import { reviewUrl } from "./reviewUrl.ts";
 
 /** A size the way people say it. */
 export const bytesOf = (bytes: number): string =>
@@ -28,12 +36,71 @@ export const bytesOf = (bytes: number): string =>
 const withWorkspace = (path: string, workspace?: string): string =>
   workspace ? `${path}&workspace=${encodeURIComponent(workspace)}` : path;
 
+/** A file's path above it, its size, and — where it may be renamed — Rename…, which turns the path
+ * into the browser's path field. */
+function FileHeading({
+  file,
+  bytes,
+  rename,
+}: {
+  file: string;
+  bytes: number | undefined;
+  /** How to rename it, absent where it may not be; `blocked` says why not just now, and `git`
+   * offers `git mv` (a checkout's file). */
+  rename?: {
+    readonly blocked: string | undefined;
+    readonly git: boolean;
+    readonly submit: (to: string, git: boolean) => Promise<void>;
+  };
+}): JSX.Element {
+  const [naming, setNaming] = useState(false);
+  if (naming && rename) {
+    return (
+      <div className="viewer-heading renaming">
+        <NameField
+          label="New path"
+          initial={file}
+          action="Rename"
+          selectName
+          offerGit={rename.git}
+          // On success the pane moves to the new path, which replaces this heading.
+          onSubmit={async (to, git) => {
+            if (to === file) setNaming(false);
+            else await rename.submit(to, git);
+          }}
+          onCancel={() => setNaming(false)}
+        />
+      </div>
+    );
+  }
+  return (
+    <div className="viewer-heading">
+      <span className="viewer-path" title={file}>
+        {file}
+      </span>
+      {bytes !== undefined && <span className="viewer-size">{bytesOf(bytes)}</span>}
+      {rename && (
+        <button
+          type="button"
+          className="viewer-rename-button"
+          disabled={rename.blocked !== undefined}
+          title={rename.blocked ?? "rename or move this file"}
+          onClick={() => setNaming(true)}
+        >
+          Rename…
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function FileViewer({
   changeId,
   workspace,
   repo,
   file,
   readOnly,
+  onRenamed,
 }: {
   changeId: string;
   workspace?: string;
@@ -43,6 +110,8 @@ export function FileViewer({
   file: string;
   /** A finished change's files are a record. */
   readOnly: boolean;
+  /** The file was renamed: the pane follows it. Without it, nothing is renamed here. */
+  onRenamed?: (placed: FilePlaced) => void;
 }): JSX.Element {
   const wire = useChangeWireClient();
   const [content, setContent] = useState<FileContent | null>(null);
@@ -66,14 +135,28 @@ export function FileViewer({
     };
   }, [url, wire]);
 
-  const heading = (
-    <div className="viewer-heading">
-      <span className="viewer-path" title={file}>
-        {file}
-      </span>
-      {content && <span className="viewer-size">{bytesOf(content.bytes)}</span>}
-    </div>
+  const rename = (to: string, git: boolean): Promise<void> =>
+    wire
+      .request(
+        "POST",
+        reviewUrl(`/ext/review/changes/${changeId}/file/rename`, workspace),
+        FilePlacedSchema,
+        {
+          body: { ...(repo === undefined ? {} : { path: repo }), from: file, to, ...(git ? { git } : {}) },
+        },
+      )
+      .then((placed) => onRenamed?.(placed));
+  /** The heading, with Rename… unless the file is read-only here; `blocked` disables it for now. */
+  const headingOf = (blocked?: string): JSX.Element => (
+    <FileHeading
+      file={file}
+      bytes={content?.bytes}
+      {...(readOnly || onRenamed === undefined
+        ? {}
+        : { rename: { blocked, git: repo !== undefined, submit: rename } })}
+    />
   );
+  const heading = headingOf();
   if (error) return <div className="error-banner">{error}</div>;
   if (!content) return <p className="hint">loading…</p>;
   switch (content._tag) {
@@ -111,7 +194,7 @@ export function FileViewer({
           repo={repo}
           file={file}
           readOnly={readOnly}
-          heading={heading}
+          heading={headingOf}
         />
       );
   }
@@ -159,7 +242,8 @@ function TextFile({
   repo: string | undefined;
   file: string;
   readOnly: boolean;
-  heading: JSX.Element;
+  /** The heading, given why it may not rename just now, if it may not. */
+  heading: (blocked?: string) => JSX.Element;
 }): JSX.Element {
   const wire = useChangeWireClient();
   const language = useMemo(() => languageForFile(file), [file]);
@@ -208,7 +292,8 @@ function TextFile({
   return (
     <div className="viewer text">
       <div className="viewer-heading-row">
-        {heading}
+        {/* Not while an edit is on its way to the old name, nor while the server is away. */}
+        {heading(blocked ? "the server is unavailable" : saved ? undefined : "saving first…")}
         <span className="summary">
           {readOnly ? "read-only" : blocked ? "unavailable" : saved ? "" : "unsaved"}
         </span>

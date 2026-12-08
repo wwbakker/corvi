@@ -203,3 +203,48 @@ test(
     ),
   TEST_TIMEOUT_MS,
 );
+
+test(
+  "git says which paths it ignores, and moves a tracked path with the rename staged, never forced",
+  () =>
+    withRepositories(
+      Effect.gen(function* () {
+        const { repo } = yield* Fixture;
+        const repositories = yield* Repositories;
+        const directory = AbsolutePath.make(repo);
+        yield* Effect.promise(() => writeFile(join(repo, ".gitignore"), "dist/\n*.log\n"));
+        yield* Effect.promise(() => mkdir(join(repo, "lib"), { recursive: true }));
+        yield* Effect.promise(() => writeFile(join(repo, "lib", "one.ts"), "one\n"));
+        yield* Effect.promise(() => writeFile(join(repo, "loose.ts"), "loose\n"));
+        git(repo, "add", ".gitignore", "lib/one.ts");
+        git(repo, "commit", "--quiet", "-m", "lib");
+
+        expect(
+          yield* repositories.ignoredPaths({
+            directory,
+            paths: ["dist/out.js", "notes.log", "lib/one.ts", "new.ts"],
+          }),
+        ).toEqual(["dist/out.js", "notes.log"]);
+        expect(yield* repositories.ignoredPaths({ directory, paths: ["new.ts"] })).toEqual([]);
+        expect(yield* repositories.ignoredPaths({ directory, paths: [] })).toEqual([]);
+
+        // A folder moves with its files, and git sees renames, staged.
+        yield* repositories.movePath({ directory, from: "lib", to: "src" });
+        const staged = execFileSync("git", ["diff", "--cached", "--name-status", "-M"], {
+          cwd: repo,
+          encoding: "utf8",
+        });
+        expect(staged).toMatch(/^R\d*\tlib\/one\.ts\tsrc\/one\.ts$/m);
+
+        // An untracked file is git's to refuse, in its own words.
+        const refused = yield* repositories
+          .movePath({ directory, from: "loose.ts", to: "moved.ts" })
+          .pipe(Effect.result);
+        if (!Result.isFailure(refused) || refused.failure._tag !== "CheckoutError")
+          throw new Error("expected a refusal");
+        expect(refused.failure.operation).toBe("move");
+        expect(refused.failure.message).toMatch(/not under version control/);
+      }),
+    ),
+  TEST_TIMEOUT_MS,
+);
