@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import { baseName } from "@corvi/contracts/paths";
 import { worstItem } from "@corvi/contracts/display";
 import type { ChangeWireDto as Change } from "@corvi/contracts/api";
@@ -8,6 +8,7 @@ import type { IncludedIntegration } from "@corvi/contracts/integration";
 import type { SummaryContribution, SummaryContributor } from "@corvi/contracts/integration";
 import { BadRequestError } from "@corvi/contracts/errors";
 import { bodyAs } from "@corvi/contracts/body";
+import { DeployTargetSchema, type DeployTarget } from "@corvi/contracts/integrations/azure-devops";
 import {
   serviceList,
   serviceDeployments,
@@ -33,16 +34,31 @@ import { DEPLOY_ENVIRONMENTS_ENV } from "./deploySettings.ts";
  * this module only describes it.
  */
 
-/** The deploy the page asks for: a version and an environment, both required by the handler, and
- * the pipeline version to run — a branch of the definition — optional. */
+/** The deploy the page asks for: a version, an environment and the target the page read, all
+ * required by the handler, and the pipeline version to run — a branch of the definition —
+ * optional. */
 const DeployBody = Schema.Union([
   Schema.Null,
   Schema.Struct({
     version: Schema.optional(Schema.String),
     environment: Schema.optional(Schema.String),
     branch: Schema.optional(Schema.String),
+    target: Schema.optional(DeployTargetSchema),
   }),
 ]);
+
+/** The target a row or the deploy dialog was listed from (`organization`, `project`,
+ * `pipelineId`), which every read that supplies a deploy choice names: the answer is refused when
+ * Azure DevOps now means another one. */
+const expectedOf = (req: Request): Effect.Effect<DeployTarget, BadRequestError> => {
+  const query = new URL(req.url).searchParams;
+  const organization = query.get("organization");
+  const project = query.get("project");
+  const pipelineId = Number(query.get("pipelineId") ?? Number.NaN);
+  return organization && project && Number.isInteger(pipelineId)
+    ? Effect.succeed({ organization, project, pipelineId })
+    : Effect.fail(new BadRequestError({ message: "organization, project and pipelineId required" }));
+};
 
 /** repository > pipelines > runs, as one collapsible tree per repository. Pipelines run on the
  * PR merge ref once a PR exists, so the pull request number is looked up first through the
@@ -74,16 +90,24 @@ const summaryContribution = (
   change: Change,
 ): Effect.Effect<SummaryContribution, unknown, Shell | Workspace | Cache | Settings | GitFacts | Changes> =>
   Effect.gen(function* () {
+    // Every repository settles before a failure is raised: failing fast would interrupt a sibling's
+    // read that is filling the shared cache for everyone else.
     const perRepo = yield* Effect.forEach(
       change.checkouts ?? [],
       ({ path: repo }) =>
-        Effect.gen(function* () {
-          const number = yield* prNumberOf(change, repo);
-          return yield* activeRuns(change, repo, number);
-        }),
+        Effect.result(
+          Effect.gen(function* () {
+            const number = yield* prNumberOf(change, repo);
+            return yield* activeRuns(change, repo, number);
+          }),
+        ),
       { concurrency: "unbounded" },
     );
-    const pipelines = perRepo.reduce((n, r) => n + r, 0);
+    let pipelines = 0;
+    for (const counted of perRepo) {
+      if (Result.isFailure(counted)) return yield* Effect.fail(counted.failure);
+      pipelines += counted.success;
+    }
     return {
       facts: [
         {
@@ -167,7 +191,8 @@ export default {
       method: "GET",
       path: "/services",
       // The rows and columns only: each row reads what its environments hold on its own.
-      handler: () => Effect.map(serviceList(), Response.json),
+      // `refresh=1` is the page opening or its Refresh control: read the pipeline list now.
+      handler: (req) => Effect.map(serviceList(new URL(req.url).searchParams.has("refresh")), Response.json),
     },
     {
       // What each environment of one service holds.
@@ -175,10 +200,11 @@ export default {
       path: "/services/:service/deployments",
       // `refresh=1` is the page's Refresh control: read the deploys now instead of as cached.
       handler: (req, params) =>
-        Effect.map(
-          serviceDeployments(params.service!, new URL(req.url).searchParams.has("refresh")),
-          Response.json,
-        ),
+        Effect.gen(function* () {
+          const expected = yield* expectedOf(req);
+          const refresh = new URL(req.url).searchParams.has("refresh");
+          return Response.json(yield* serviceDeployments(params.service!, refresh, expected));
+        }),
     },
     {
       // The newest build on the build pipeline's default branch, for the page's "New" label.
@@ -186,7 +212,11 @@ export default {
       path: "/services/:service/main-build",
       // `refresh=1` is the page's Refresh control, as for the deployments.
       handler: (req, params) =>
-        Effect.map(mainBuild(params.service!, new URL(req.url).searchParams.has("refresh")), Response.json),
+        Effect.gen(function* () {
+          const expected = yield* expectedOf(req);
+          const refresh = new URL(req.url).searchParams.has("refresh");
+          return Response.json(yield* mainBuild(params.service!, refresh, expected));
+        }),
     },
     {
       // The versions a service has built and could be given, newest first.
@@ -194,14 +224,22 @@ export default {
       path: "/services/:service/versions",
       // `refresh=1` is the dialog opening: it is about to act on the answer.
       handler: (req, params) =>
-        Effect.map(versionsFor(params.service!, new URL(req.url).searchParams.has("refresh")), Response.json),
+        Effect.gen(function* () {
+          const expected = yield* expectedOf(req);
+          const refresh = new URL(req.url).searchParams.has("refresh");
+          return Response.json(yield* versionsFor(params.service!, refresh, expected));
+        }),
     },
     {
       // The branches a service's deploy pipeline can be run from, and its default one. Asked when
       // the dialog's Change is pressed, not when it opens: the fields it fills are optional.
       method: "GET",
       path: "/services/:service/pipeline-branches",
-      handler: (_req, params) => Effect.map(pipelineBranches(params.service!), Response.json),
+      handler: (req, params) =>
+        Effect.gen(function* () {
+          const expected = yield* expectedOf(req);
+          return Response.json(yield* pipelineBranches(params.service!, expected));
+        }),
     },
     {
       // The one irreversible thing on that page: start a deploy. The promotion guard — a later
@@ -214,11 +252,17 @@ export default {
           // A JSON body may be null or a primitive, not only an object: "no version or
           // environment to read" is the caller's mistake, whichever shape it arrived in.
           const body = yield* bodyAs(req, DeployBody);
-          if (!body?.version || !body.environment) {
-            return yield* new BadRequestError({ message: "version and environment required" });
+          if (!body?.version || !body.environment || !body.target) {
+            return yield* new BadRequestError({ message: "version, environment and target required" });
           }
           return Response.json(
-            yield* deploy(params.service!, body.version, body.environment, body.branch?.trim() || undefined),
+            yield* deploy(
+              params.service!,
+              body.version,
+              body.environment,
+              body.branch?.trim() || undefined,
+              body.target,
+            ),
           );
         }),
     },

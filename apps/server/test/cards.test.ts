@@ -40,6 +40,7 @@ import {
   forgetRateLimit,
   runEffect,
   runWithShell,
+  runWithShellEither,
   TestError,
   testTempDir,
   withRuntimeConfig,
@@ -516,6 +517,23 @@ test("a vendor being down loses the facts, not the summary", async () => {
   expect(summary.state).toBeUndefined();
 });
 
+test("an az that cannot be read fails the pipelines fact rather than saying the pipelines are idle", async () => {
+  const healthy = summaryShell(1, 0);
+  const shell: FakeShell = {
+    calls: healthy.calls,
+    run: (cmd, opts) =>
+      cmd.join(" ").includes("--branch refs/pull/5/merge")
+        ? Effect.succeed({ code: 1, stdout: "", stderr: "ERROR: please run az login" })
+        : healthy.run(cmd, opts),
+  };
+  const summary = await runWithShellEither(
+    shell,
+    azureDevopsSummaryContributor.facts(change({ checkouts: checkoutsOf([orderRepo]) })),
+  );
+  // The host drops a failed contribution (dashboard/server/summary.ts): no fact, rather than "idle".
+  expect(Result.isFailure(summary)).toBe(true);
+});
+
 test("loose ends name each open pull request, and a failed lookup contributes nothing", async () => {
   const brokenRepo = "/repos/broken-api";
   const brokenWt = "/worktrees/broken-api";
@@ -604,7 +622,7 @@ test("the services route answers for a workspace that enabled azure-devops", asy
   expect(await jsonOf(result)).toEqual({
     services: [],
     environments: ["accept", "production"],
-    error: "no pipelines found — is `az` logged in?",
+    error: "no pipelines in acme-proj",
   });
   // The named context's organisation and project reach the CLI, so a second client is not read
   // through the first client's login.
@@ -639,13 +657,14 @@ test("an absent workspace parameter means the first context", async () => {
   expect(await jsonOf(result)).toEqual({
     services: [],
     environments: ["accept", "production"],
-    error: "no pipelines found — is `az` logged in?",
+    error: "no pipelines in proj",
   });
 });
 
 test("the versions route reads the deploy runs of a *-app service", async () => {
   const shell = fakeShell((cmd) => {
     const line = cmd.join(" ");
+    if (line === "az devops configure -l") return AZ_CONFIGURED;
     if (line.startsWith("az pipelines list ")) {
       return JSON.stringify([{ id: 7, name: "deploy-example-app", path: "\\example-app" }]);
     }
@@ -669,7 +688,7 @@ test("the versions route reads the deploy runs of a *-app service", async () => 
   const result = await runRoute(
     shell,
     versionsRoute.handler(
-      new Request("http://localhost/api/ext/azure-devops/services/example-app/versions"),
+      new Request(`http://localhost/api/ext/azure-devops/services/example-app/versions${rowQuery(7, "")}`),
       { service: "example-app" },
     ),
   );
@@ -724,6 +743,17 @@ const configuredShell = (respond: (line: string) => string | Partial<ShellResult
     return respond(line);
   });
 
+/** A row read's query as the page sends it: `query` (`?refresh=1` for the Refresh control) and the
+ * target the row was listed from, with `az` configured as `AZ_CONFIGURED` says. */
+const rowQuery = (pipelineId: number, query: string): string => {
+  const target = new URLSearchParams({
+    organization: "https://dev.azure.com/org",
+    project: "proj",
+    pipelineId: String(pipelineId),
+  }).toString();
+  return query ? `${query}&${target}` : `?${target}`;
+};
+
 /** The page's whole read: the list, then every row's deployments, asked the way the page asks
  * them — `query` is what each row read carries, `?refresh=1` for the Refresh control. */
 const readServices = async (shell: FakeShell, query = ""): Promise<ServicesBody> => {
@@ -734,12 +764,14 @@ const readServices = async (shell: FakeShell, query = ""): Promise<ServicesBody>
     ),
   )) as ServicesResponse;
   const services = [];
-  for (const { name } of listing.services) {
+  for (const { name, pipeline } of listing.services) {
     const row = (await jsonOf(
       await runRoute(
         shell,
         deploymentsRoute.handler(
-          new Request(`http://localhost/api/ext/azure-devops/services/${name}/deployments${query}`),
+          new Request(
+            `http://localhost/api/ext/azure-devops/services/${name}/deployments${rowQuery(pipeline.id, query)}`,
+          ),
           { service: name },
         ),
       ),
@@ -749,12 +781,19 @@ const readServices = async (shell: FakeShell, query = ""): Promise<ServicesBody>
   return { services, ...(listing.error === undefined ? {} : { error: listing.error }) };
 };
 
-const readMainBuild = async (shell: FakeShell, service: string, query = ""): Promise<MainBuildResponse> =>
+const readMainBuild = async (
+  shell: FakeShell,
+  service: string,
+  pipelineId: number,
+  query = "",
+): Promise<MainBuildResponse> =>
   (await jsonOf(
     await runRoute(
       shell,
       mainBuildRoute.handler(
-        new Request(`http://localhost/api/ext/azure-devops/services/${service}/main-build${query}`),
+        new Request(
+          `http://localhost/api/ext/azure-devops/services/${service}/main-build${rowQuery(pipelineId, query)}`,
+        ),
         { service },
       ),
     ),
@@ -763,13 +802,16 @@ const readMainBuild = async (shell: FakeShell, service: string, query = ""): Pro
 const readVersions = async (
   shell: FakeShell,
   service: string,
+  pipelineId: number,
   query = "",
 ): Promise<{ runId: number; version?: string; deployedTo: string[] }[]> =>
   (await jsonOf(
     await runRoute(
       shell,
       versionsRoute.handler(
-        new Request(`http://localhost/api/ext/azure-devops/services/${service}/versions${query}`),
+        new Request(
+          `http://localhost/api/ext/azure-devops/services/${service}/versions${rowQuery(pipelineId, query)}`,
+        ),
         { service },
       ),
     ),
@@ -1071,13 +1113,13 @@ test("the versions route reads the runs again only when the dialog asks it to", 
     return undefined;
   });
 
-  expect((await readVersions(shell, "example-api")).map((v) => [v.runId, v.version, v.deployedTo])).toEqual([
-    [31, "v31", ["accept"]],
-  ]);
+  expect(
+    (await readVersions(shell, "example-api", 22)).map((v) => [v.runId, v.version, v.deployedTo]),
+  ).toEqual([[31, "v31", ["accept"]]]);
   expect([runsAsks(shell, 21), runsAsks(shell, 22)]).toEqual([1, 1]);
 
   // A second open without the flag is the same question: the cache answers without reading `az`.
-  expect((await readVersions(shell, "example-api")).map((v) => v.runId)).toEqual([31]);
+  expect((await readVersions(shell, "example-api", 22)).map((v) => v.runId)).toEqual([31]);
   expect([runsAsks(shell, 21), runsAsks(shell, 22)]).toEqual([1, 1]);
 
   // The dialog opening asks live instead. A build that finished a moment ago is offered now, and
@@ -1085,7 +1127,11 @@ test("the versions route reads the runs again only when the dialog asks it to", 
   newerBuild = true;
   deployVersion = "v32";
   expect(
-    (await readVersions(shell, "example-api", "?refresh=1")).map((v) => [v.runId, v.version, v.deployedTo]),
+    (await readVersions(shell, "example-api", 22, "?refresh=1")).map((v) => [
+      v.runId,
+      v.version,
+      v.deployedTo,
+    ]),
   ).toEqual([
     [32, "v32", ["accept"]],
     [31, "v31", []],
@@ -1110,13 +1156,15 @@ test("the versions route reads a *-app service's deploy runs again when asked", 
     return undefined;
   });
 
-  expect((await readVersions(shell, "example-app")).map((v) => [v.runId, v.version])).toEqual([[1, "v9"]]);
+  expect((await readVersions(shell, "example-app", 7)).map((v) => [v.runId, v.version])).toEqual([[1, "v9"]]);
   // A second open without the flag answers from the cache.
-  expect((await readVersions(shell, "example-app")).map((v) => v.runId)).toEqual([1]);
+  expect((await readVersions(shell, "example-app", 7)).map((v) => v.runId)).toEqual([1]);
   expect(runsAsks(shell, 7)).toBe(1);
 
   newer = true;
-  expect((await readVersions(shell, "example-app", "?refresh=1")).map((v) => [v.runId, v.version])).toEqual([
+  expect(
+    (await readVersions(shell, "example-app", 7, "?refresh=1")).map((v) => [v.runId, v.version]),
+  ).toEqual([
     [2, "v10"],
     [1, "v9"],
   ]);
@@ -1133,7 +1181,10 @@ test("the main-build route reads the default branch's builds again only when the
       ]);
     }
     if (line.startsWith("az pipelines show --id 41")) {
-      return JSON.stringify({ repository: { name: "acme/example-api", defaultBranch: "refs/heads/main" } });
+      return JSON.stringify({
+        id: 41,
+        repository: { name: "acme/example-api", defaultBranch: "refs/heads/main" },
+      });
     }
     if (line.startsWith("az pipelines runs list --pipeline-ids 41 --branch refs/heads/main")) {
       return JSON.stringify([
@@ -1158,14 +1209,14 @@ test("the main-build route reads the default branch's builds again only when the
     shell.calls.filter((c) => c.cmd.join(" ").startsWith("az pipelines runs list --pipeline-ids 41 --branch"))
       .length;
 
-  expect((await readMainBuild(shell, "example-api")).newest).toMatchObject({
+  expect((await readMainBuild(shell, "example-api", 42)).newest).toMatchObject({
     runId: 51,
     version: "20260101.51",
   });
   newest = 52;
-  expect((await readMainBuild(shell, "example-api")).newest?.runId).toBe(51);
+  expect((await readMainBuild(shell, "example-api", 42)).newest?.runId).toBe(51);
   expect(mainAsks()).toBe(1);
-  expect((await readMainBuild(shell, "example-api", "?refresh=1")).newest).toMatchObject({
+  expect((await readMainBuild(shell, "example-api", 42, "?refresh=1")).newest).toMatchObject({
     runId: 52,
     version: "20260101.52",
   });
@@ -1190,7 +1241,10 @@ test("the deploy route refuses a body that is not JSON", async () => {
   }
 });
 
-test("the deploy route refuses a body missing the version or the environment, or not an object at all", async () => {
+/** What a page read with `az` configured as `AZ_CONFIGURED` would send a deploy to. */
+const DEPLOY_TARGET = { organization: "https://dev.azure.com/org", project: "proj", pipelineId: 1 };
+
+test("the deploy route refuses a body missing the version, the environment or the target, or not an object at all", async () => {
   const call = (body: unknown): Promise<Result.Result<Response, unknown>> =>
     runRoute(
       fakeShell(),
@@ -1205,13 +1259,19 @@ test("the deploy route refuses a body missing the version or the environment, or
     );
 
   // An empty object, a missing field and a body that is not an object at all are the same
-  // caller's mistake: the version and the environment have to be there.
-  for (const body of [{}, { version: "v1" }, { environment: "accept" }, null]) {
+  // caller's mistake: the version, the environment and the target the page read have to be there.
+  for (const body of [
+    {},
+    { version: "v1", target: DEPLOY_TARGET },
+    { environment: "accept", target: DEPLOY_TARGET },
+    { version: "v1", environment: "accept" },
+    null,
+  ]) {
     const result = await call(body);
     expect(Result.isFailure(result)).toBe(true);
     if (Result.isFailure(result)) {
       expect(result.failure).toBeInstanceOf(Error);
-      expect((result.failure as Error).message).toBe("version and environment required");
+      expect((result.failure as Error).message).toBe("version, environment and target required");
     }
   }
 });
@@ -1237,12 +1297,12 @@ test("the deploy route passes a complete body to the promotion-guarded deploy", 
     );
 
   // The known environment gets as far as the pipeline lookup; the unknown one is refused first.
-  const known = await call({ version: "v1", environment: "accept" });
+  const known = await call({ version: "v1", environment: "accept", target: DEPLOY_TARGET });
   expect(Result.isFailure(known)).toBe(true);
   if (Result.isFailure(known))
     expect((known.failure as Error).message).toBe("no deploy pipeline for example-api");
 
-  const unknown = await call({ version: "v1", environment: "staging" });
+  const unknown = await call({ version: "v1", environment: "staging", target: DEPLOY_TARGET });
   expect(Result.isFailure(unknown)).toBe(true);
   if (Result.isFailure(unknown))
     expect((unknown.failure as Error).message).toBe("unknown environment: staging");

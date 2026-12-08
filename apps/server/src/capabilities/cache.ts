@@ -20,7 +20,7 @@
 import { join } from "node:path";
 import { cacheDir, env } from "@corvi/configuration/node";
 import { mkdir } from "node:fs/promises";
-import { Clock, Deferred, Effect, Exit, pipe } from "effect";
+import { Cause, Clock, Deferred, Effect, Exit, Option, pipe } from "effect";
 import { fs } from "./effect/support.ts";
 import { file, write } from "./files.ts";
 
@@ -40,6 +40,15 @@ export interface CacheStore {
    * work; every later one is instant, and pays only for a background refresh. Concurrent callers
    * share one run rather than starting several. */
   readonly swr: <T, E, R>(key: string, ttl: number, work: Effect.Effect<T, E, R>) => Effect.Effect<T, E, R>;
+  /** Run the work now as the key's refresh and answer its outcome: a success becomes the cached
+   * answer, a failure keeps the last good one. A refresh already running is superseded rather
+   * than joined — it may have started before what this caller needs to see — and its outcome is
+   * then not written back, so the newest read is the one that stays. For an answer that must not
+   * come from the cache: what a decision is made on, or what a Refresh click asks for. */
+  readonly revalidate: <T, E, R>(key: string, work: Effect.Effect<T, E, R>) => Effect.Effect<T, E, R>;
+  /** The last good answer for the key, however old; none for a key never answered or whose
+   * first read is still in flight. Runs, starts and joins nothing. */
+  readonly held: <T>(key: string) => Effect.Effect<Option.Option<T>>;
   /** Milliseconds since this key was last produced; undefined when it was never asked for. */
   readonly ageOf: (key: string) => number | undefined;
   /** Forget everything under a prefix, for when an action has just made it wrong. */
@@ -61,43 +70,77 @@ export const createCache = (): CacheStore => {
    * entry is still this refresh's own: an `invalidate` during the work means the answer it
    * produced has been superseded, and writing it back would serve that older answer again until
    * the ttl expired. If nothing took the key in the meantime the outcome is dropped entirely, and
-   * the next caller pays for a run of its own. */
-  const refresh = <T, E, R>(key: string, work: Effect.Effect<T, E, R>): Effect.Effect<T, E, R> =>
-    Effect.gen(function* () {
-      const found = store.get(key);
-      if (found?.work) {
-        // One refresh per key, shared.
-        return yield* Deferred.await<T, E>(found.work as unknown as Deferred.Deferred<T, E>);
-      }
+   * the next caller pays for a run of its own. `supersede` starts a run of its own even while one
+   * is in flight (`revalidate`), which makes the one in flight no longer the entry's own. */
+  const refresh = <T, E, R>(
+    key: string,
+    work: Effect.Effect<T, E, R>,
+    supersede: boolean,
+  ): Effect.Effect<T, E, R> =>
+    Effect.uninterruptibleMask((restore): Effect.Effect<T, E, R> =>
+      Effect.gen(function* () {
+        // Join or lead, decided and registered in one synchronous step: with a yield in between,
+        // two readers of a cold key could both decide to lead, or a refresh could install an entry
+        // from a snapshot an invalidate has since replaced.
+        const role = yield* Effect.sync(
+          ():
+            | { readonly join: Deferred.Deferred<T, E> }
+            | { readonly lead: Deferred.Deferred<T, E>; readonly found: Entry | undefined } => {
+            const found = store.get(key);
+            if (found?.work && !supersede) {
+              return { join: found.work as unknown as Deferred.Deferred<T, E> };
+            }
+            const lead = Deferred.makeUnsafe<T, E>();
+            store.set(key, {
+              at: found?.at ?? 0,
+              value: found?.value,
+              work: lead as unknown as Deferred.Deferred<unknown, unknown>,
+            });
+            return { lead, found };
+          },
+        );
 
-      const inFlight = yield* Deferred.make<T, E>();
-      store.set(key, {
-        at: found?.at ?? 0,
-        value: found?.value,
-        work: inFlight as unknown as Deferred.Deferred<unknown, unknown>,
-      });
-      const outcome = yield* Effect.exit(work);
-      // Still ours: nothing invalidated, replaced or forgot the entry while the work ran.
-      const ours = (): boolean => store.get(key)?.work === inFlight;
-      if (Exit.isSuccess(outcome)) {
-        // The timestamp is read before the check, so no reschedule can slip between deciding the
-        // entry is ours and writing it — there is no yield after `ours()`.
-        const at = yield* Clock.currentTimeMillis;
-        if (ours()) store.set(key, { at, value: outcome.value });
-        // Everyone who joined mid-flight gets the same answer.
+        if ("join" in role) {
+          // One refresh per key, shared.
+          const joined = yield* Effect.exit(restore(Deferred.await(role.join)));
+          if (Exit.isSuccess(joined)) return joined.value;
+          // The refresh was interrupted — its reader went away, which says nothing about the work —
+          // so this reader runs one of its own rather than inheriting the interruption. Its own
+          // interruption, if that is what ended the wait, ends the retry at once: `restore` makes
+          // it interruptible again.
+          if (Cause.hasInterruptsOnly(joined.cause)) return yield* restore(refresh(key, work, false));
+          return yield* Effect.failCause(joined.cause);
+        }
+
+        // Only the work is interruptible. The bookkeeping around it always runs, so an interrupted
+        // reader still puts the entry back and settles the Deferred: otherwise everyone who asks
+        // for the key afterwards waits on a refresh nobody will finish.
+        const { lead: inFlight, found } = role;
+        const outcome = yield* Effect.exit(restore(work));
+        // Still ours: nothing invalidated, replaced or forgot the entry while the work ran.
+        const ours = (): boolean => store.get(key)?.work === inFlight;
+        if (Exit.isSuccess(outcome)) {
+          // The timestamp is read before the check, so no reschedule can slip between deciding the
+          // entry is ours and writing it — there is no yield after `ours()`.
+          const at = yield* Clock.currentTimeMillis;
+          if (ours()) store.set(key, { at, value: outcome.value });
+          // Everyone who joined mid-flight gets the same answer.
+          yield* Deferred.done(inFlight, outcome);
+          return outcome.value;
+        }
+        // Keep what we had; with nothing to fall back on, the entry is gone and the failure is the
+        // answer. A replaced entry is left alone for the same reason as above.
+        if (ours()) {
+          // `at === 0` is a first read still in flight that this one superseded: nothing to keep.
+          if (found && found.at !== 0) store.set(key, { at: found.at, value: found.value });
+          else store.delete(key);
+        }
+        // Everyone who joined mid-flight gets the same failure — or, for an interruption, runs
+        // the work again themselves.
         yield* Deferred.done(inFlight, outcome);
-        return outcome.value;
-      }
-      // Keep what we had; with nothing to fall back on, the entry is gone and the failure is the
-      // answer. A replaced entry is left alone for the same reason as above.
-      if (ours()) {
-        if (found) store.set(key, { at: found.at, value: found.value });
-        else store.delete(key);
-      }
-      // Everyone who joined mid-flight gets the same failure.
-      yield* Deferred.done(inFlight, outcome);
-      return yield* Effect.failCause(outcome.cause);
-    });
+        return yield* Effect.failCause(outcome.cause);
+      }),
+    );
 
   const swr = <T, E, R>(key: string, ttl: number, work: Effect.Effect<T, E, R>): Effect.Effect<T, E, R> =>
     Effect.gen(function* () {
@@ -105,7 +148,7 @@ export const createCache = (): CacheStore => {
 
       // Nothing to serve yet — never asked, or a first run still in flight — so this one waits.
       // `at === 0` is that first run: the entry exists only to hold the shared Deferred.
-      if (!found || found.at === 0) return yield* refresh(key, work);
+      if (!found || found.at === 0) return yield* refresh(key, work, false);
 
       // Time comes from Effect's `Clock`, not the wall clock, so a test can drive staleness
       // without sleeping. Under the default clock this is `Date.now()`.
@@ -114,7 +157,7 @@ export const createCache = (): CacheStore => {
         // a daemon, so it outlives this request. `Effect.exit` makes the fiber infallible: the
         // refresh's failure is news about the CLI, not about the page, and never reaches the
         // value served here.
-        yield* Effect.forkDetach(Effect.exit(refresh(key, work)));
+        yield* Effect.forkDetach(Effect.exit(refresh(key, work, false)));
       }
       return found.value as T;
     });
@@ -188,5 +231,14 @@ export const createCache = (): CacheStore => {
       yield* fs(() => write(cacheFile(), JSON.stringify(plain)).then(() => undefined));
     });
 
-  return { swr, ageOf, invalidate, clear, load, save };
+  const revalidate = <T, E, R>(key: string, work: Effect.Effect<T, E, R>): Effect.Effect<T, E, R> =>
+    refresh(key, work, true);
+
+  const held = <T>(key: string): Effect.Effect<Option.Option<T>> =>
+    Effect.sync(() => {
+      const found = store.get(key);
+      return found && found.at !== 0 ? Option.some(found.value as T) : Option.none();
+    });
+
+  return { swr, revalidate, held, ageOf, invalidate, clear, load, save };
 };

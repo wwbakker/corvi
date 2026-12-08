@@ -1,9 +1,8 @@
-import { Effect, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import { Cache, Settings, Shell, Workspace, swr } from "@corvi/contracts/capabilities";
-import { cliJson, shSoft } from "@corvi/shell/cli";
 import { nameWithOwner } from "@corvi/github/issues";
 import { env } from "@corvi/configuration/node";
-import { azFor, type Az } from "./azure.ts";
+import { azFor, azJson, type Az, type AzFailure } from "./azure.ts";
 
 export type Run = {
   id: number;
@@ -83,8 +82,10 @@ export type PipelineSource = {
   error?: string;
 };
 
-/** `az pipelines show -o json`, as far as this file reads it. */
+/** `az pipelines show -o json`, as far as this file reads it. The id is required: an answer without
+ * it is not a pipeline definition, and must not be kept as one with no repository. */
 const ShowSchema = Schema.Struct({
+  id: Schema.Number,
   repository: Schema.optional(
     Schema.Struct({
       name: Schema.optional(Schema.NullOr(Schema.String)),
@@ -99,7 +100,8 @@ const ShowSchema = Schema.Struct({
  * Neither is on a run — `runs list` reports `repository.type` and a `repository.name` of null — so
  * the definition itself is the join, which is why the change card's pipeline lookup asks by
  * repository and this asks the other way round. Cached with the definitions: a pipeline changes
- * repository about never, and this is one process to ask.
+ * repository about never, and this is one process to ask. A failed call is not cached: it answers
+ * `error`, and the next ask tries again.
  */
 export const pipelineSource = (
   az: Az,
@@ -109,31 +111,20 @@ export const pipelineSource = (
     `az:${az.key}:definition:${pipelineId}`,
     DEFINITIONS_TTL,
     Effect.gen(function* () {
-      const r = yield* shSoft([
-        "az",
-        "pipelines",
-        "show",
-        "--id",
-        String(pipelineId),
-        ...az.args,
-        "-o",
-        "json",
-      ]);
-      if (r.code !== 0) {
-        return { error: r.stderr.split("\n")[0]?.trim() || r.stdout.split("\n")[0]?.trim() };
-      }
-      const show = yield* cliJson(
+      const show = yield* azJson(
+        ["az", "pipelines", "show", "--id", String(pipelineId), ...az.args, "-o", "json"],
         ShowSchema,
-        {} as { repository?: { name?: string | null; defaultBranch?: string | null } },
-      )(r.stdout);
+        { id: pipelineId },
+      );
       const repository = show.repository?.name ?? undefined;
       const defaultBranch = show.repository?.defaultBranch?.replace(/^refs\/heads\//, "");
-      return {
+      const source: PipelineSource = {
         ...(repository === undefined ? {} : { repository }),
         ...(defaultBranch === undefined || defaultBranch === "" ? {} : { defaultBranch }),
       };
+      return source;
     }),
-  );
+  ).pipe(Effect.catch((failed) => Effect.succeed({ error: failed.message })));
 
 /** `az devops invoke --area build --resource definitions` output, as far as this file reads it. */
 const DefinitionListSchema = Schema.Struct({ value: DefinitionsSchema });
@@ -143,11 +134,13 @@ const DefinitionListSchema = Schema.Struct({ value: DefinitionsSchema });
  * back with `repository.name` null, so the definition is the join; and pipeline folders do not
  * reliably follow repository names (a library's pipeline in its sibling's folder), so neither is
  * the folder. A repository without a GitHub remote, or a workspace without a project, has none.
+ * A failed `az` call is a failure, so the card says Azure DevOps could not be read rather than
+ * that this repository has no pipelines.
  */
 const listDefinitions = (
   az: Az,
   repo: string,
-): Effect.Effect<Definition[], never, Shell | Workspace | Cache> =>
+): Effect.Effect<readonly Definition[], AzFailure, Shell | Workspace | Cache> =>
   Effect.gen(function* () {
     const repository = yield* nameWithOwner(repo).pipe(Effect.catch(() => Effect.void));
     const { project, organization } = az;
@@ -156,29 +149,31 @@ const listDefinitions = (
       `az:${az.key}:definitions:${repository}`,
       DEFINITIONS_TTL,
       Effect.gen(function* () {
-        const r = yield* shSoft([
-          "az",
-          "devops",
-          "invoke",
-          "--area",
-          "build",
-          "--resource",
-          "definitions",
-          "--api-version",
-          "7.0",
-          "--route-parameters",
-          `project=${project}`,
-          "--query-parameters",
-          `repositoryId=${repository}`,
-          "repositoryType=GitHub",
-          // `invoke` has no --project: the project travels in the route above.
-          ...(organization ? ["--organization", organization] : []),
-          "-o",
-          "json",
-        ]);
-        return r.code === 0
-          ? (yield* cliJson(DefinitionListSchema, { value: [] as Definition[] })(r.stdout)).value
-          : [];
+        const listed = yield* azJson(
+          [
+            "az",
+            "devops",
+            "invoke",
+            "--area",
+            "build",
+            "--resource",
+            "definitions",
+            "--api-version",
+            "7.0",
+            "--route-parameters",
+            `project=${project}`,
+            "--query-parameters",
+            `repositoryId=${repository}`,
+            "repositoryType=GitHub",
+            // `invoke` has no --project: the project travels in the route above.
+            ...(organization ? ["--organization", organization] : []),
+            "-o",
+            "json",
+          ],
+          DefinitionListSchema,
+          { value: [] as Definition[] },
+        );
+        return listed.value;
       }),
     );
   });
@@ -186,64 +181,56 @@ const listDefinitions = (
 const runsFor = (
   az: Az,
   refs: string[],
-): Effect.Effect<{ runs: Run[]; error?: string }, never, Shell | Workspace | Cache> =>
+): Effect.Effect<readonly Run[], AzFailure, Shell | Workspace | Cache> =>
   Effect.gen(function* () {
     // One query per ref; grouping per pipeline happens here rather than in a query per pipeline.
     // The branch ref is the same for every repository of a change, so this is asked six times at
     // once and answered once.
+    // A failed read is not cached, so the next poll asks again rather than repeating the failure.
+    // Each read settles before a failure is raised: failing fast would interrupt a sibling read
+    // that is filling the shared cache for everyone else.
     const results = yield* Effect.all(
       refs.map((ref) =>
         swr(
-          `az:${az.key}:runs:${ref}`,
+          `az:${az.key}:branch-runs:${ref}`,
           RUNS_TTL,
-          shSoft([
-            "az",
-            "pipelines",
-            "runs",
-            "list",
-            "--branch",
-            ref,
-            "--top",
-            "50",
-            ...az.args,
-            "-o",
-            "json",
-          ]),
-        ),
+          azJson(
+            ["az", "pipelines", "runs", "list", "--branch", ref, "--top", "50", ...az.args, "-o", "json"],
+            RunsSchema,
+            [] as Run[],
+          ),
+        ).pipe(Effect.result),
       ),
       // Unbounded: the shared CLI semaphore caps how many of these run at once.
       { concurrency: "unbounded" },
     );
-    const failed = results.find((r) => r.code !== 0);
-    if (failed) return { runs: [], error: (failed.stderr || failed.stdout).split("\n")[0] };
     const byId = new Map<number, Run>();
-    for (const r of results) {
-      for (const run of yield* cliJson(RunsSchema, [] as Run[])(r.stdout)) {
-        byId.set(run.id, run);
-      }
+    for (const result of results) {
+      if (Result.isFailure(result)) return yield* Effect.fail(result.failure);
+      for (const run of result.success) byId.set(run.id, run);
     }
     // Newest first, so slicing per pipeline keeps the most recent runs.
-    return { runs: [...byId.values()].sort((a, b) => b.id - a.id) };
+    return [...byId.values()].sort((a, b) => b.id - a.id);
   });
 
 /**
  * How many runs of this repository's pipelines are in flight for this change — the one number
  * the overview needs. Both queries behind it are the cached ones the dashboard uses, so asking
  * for it costs nothing extra while a change is open, and it skips durations, logs and versions.
+ * Azure DevOps that cannot be read is a failure, not zero: "pipelines idle" would be a guess.
  */
 export const activeRuns = (
   change: { branch: string; workspace?: string },
   repo: string,
   pr?: number,
-): Effect.Effect<number, never, Shell | Workspace | Cache | Settings> =>
+): Effect.Effect<number, AzFailure, Shell | Workspace | Cache | Settings> =>
   Effect.gen(function* () {
     const workspace = yield* Workspace;
     const az = yield* azFor(workspace);
-    const [definitions, { runs, error }] = yield* Effect.all([
+    const [definitions, runs] = yield* Effect.all([
       listDefinitions(az, repo),
       runsFor(az, refsFor(change.branch, pr)),
     ]);
-    if (error) return 0;
     const mine = new Set(definitions.map((d) => d.id));
     return runs.filter((r) => {
       const id = r.definition?.id;
@@ -256,7 +243,7 @@ export const activeRuns = (
  * slow run — a cold agent, a re-run — speak for all of them, while the median moves once the slow
  * ones reach half the window. */
 // Pure and synchronous: nothing for an Effect to wrap.
-export function typicalDuration(runs: Run[]): number | undefined {
+export function typicalDuration(runs: readonly Run[]): number | undefined {
   const durations = runs
     .filter((r) => r.status === "completed" && r.result === "succeeded")
     .map((r) =>
@@ -275,6 +262,8 @@ export function typicalDuration(runs: Run[]): number | undefined {
   return Math.round(middles.reduce((a, b) => a + b, 0) / middles.length);
 }
 
+/** How long a run of this pipeline usually takes ({@link typicalDuration}); unknown when `az` could
+ * not say, which is not cached, so the next run in flight asks again. */
 export const expectedDuration = (
   az: Az,
   definitionId: number,
@@ -283,24 +272,28 @@ export const expectedDuration = (
     `az:${az.key}:duration:${definitionId}`,
     DEFINITIONS_TTL,
     Effect.gen(function* () {
-      const r = yield* shSoft([
-        "az",
-        "pipelines",
-        "runs",
-        "list",
-        "--pipeline-ids",
-        String(definitionId),
-        "--status",
-        "completed",
-        "--top",
-        historySize(),
-        ...az.args,
-        "-o",
-        "json",
-      ]);
-      return r.code === 0 ? typicalDuration(yield* cliJson(RunsSchema, [] as Run[])(r.stdout)) : undefined;
+      const runs = yield* azJson(
+        [
+          "az",
+          "pipelines",
+          "runs",
+          "list",
+          "--pipeline-ids",
+          String(definitionId),
+          "--status",
+          "completed",
+          "--top",
+          historySize(),
+          ...az.args,
+          "-o",
+          "json",
+        ],
+        RunsSchema,
+        [] as Run[],
+      );
+      return typicalDuration(runs);
     }),
-  );
+  ).pipe(Effect.catch(() => Effect.succeed(undefined)));
 
 /** The artifact version a build produced, as printed by the pipelines themselves. */
 const VERSION_PATTERNS = [
@@ -308,11 +301,13 @@ const VERSION_PATTERNS = [
   // Deliberately loose: docker prints the tag after a full image reference
   // ("pushing manifest for registry/app:20260818.4"), which a \b anchor would miss.
   /pushing manifest for \S*?([0-9]{8}\.\d+)\b/,
-  /Built and pushed image as .*:([0-9]{8}\.\d+)\b/,
+  // The image reference has no spaces, so `\S*` and not `.*`: on a log line of repeated prefixes
+  // `.*` backtracks polynomially.
+  /Built and pushed image as \S*:([0-9]{8}\.\d+)\b/,
 ];
 
 // Pure and synchronous: nothing for an Effect to wrap.
-export function versionInLines(lines: string[]): string | undefined {
+export function versionInLines(lines: readonly string[]): string | undefined {
   for (const line of lines) {
     for (const pattern of VERSION_PATTERNS) {
       const match = pattern.exec(line);
@@ -322,111 +317,132 @@ export function versionInLines(lines: string[]): string | undefined {
   return undefined;
 }
 
+/** `devops invoke` has no `--project`, and takes no default organisation from the target: both are
+ * said explicitly, so a workspace's logs are read from its own organisation. */
+const invokeTarget = (az: Az): string[] => (az.organization ? ["--organization", az.organization] : []);
+
 /** Log ids of a run, newest step last. */
 const logIds = (
+  az: Az,
   project: string,
   pipelineId: number,
   runId: number,
-): Effect.Effect<number[], never, Shell | Workspace> =>
+): Effect.Effect<readonly number[], AzFailure, Shell | Workspace> =>
   Effect.gen(function* () {
-    const r = yield* shSoft([
-      "az",
-      "devops",
-      "invoke",
-      "--area",
-      "pipelines",
-      "--resource",
-      "logs",
-      "--api-version",
-      "7.0",
-      "--route-parameters",
-      `project=${project}`,
-      `pipelineId=${pipelineId}`,
-      `runId=${runId}`,
-      "-o",
-      "json",
-    ]);
-    if (r.code !== 0) return [];
-    const parsed = yield* cliJson(
-      Schema.Struct({ logs: Schema.optional(Schema.Array(Schema.Struct({ id: Schema.Number }))) }),
-      {} as { logs?: { id: number }[] },
-    )(r.stdout);
-    return parsed.logs?.map((l) => l.id) ?? [];
+    const parsed = yield* azJson(
+      [
+        "az",
+        "devops",
+        "invoke",
+        "--area",
+        "pipelines",
+        "--resource",
+        "logs",
+        "--api-version",
+        "7.0",
+        "--route-parameters",
+        `project=${project}`,
+        `pipelineId=${pipelineId}`,
+        `runId=${runId}`,
+        ...invokeTarget(az),
+        "-o",
+        "json",
+      ],
+      // The list is required: an answer without it is not "no logs", and must not be kept as a
+      // run that printed no version.
+      Schema.Struct({ logs: Schema.Array(Schema.Struct({ id: Schema.Number })) }),
+      { logs: [] },
+    );
+    return parsed.logs.map((l) => l.id);
   });
 
 const logLines = (
+  az: Az,
   project: string,
   runId: number,
   logId: number,
-): Effect.Effect<string[], never, Shell | Workspace> =>
+): Effect.Effect<readonly string[], AzFailure, Shell | Workspace> =>
   Effect.gen(function* () {
-    const r = yield* shSoft([
-      "az",
-      "devops",
-      "invoke",
-      "--area",
-      "build",
-      "--resource",
-      "logs",
-      "--api-version",
-      "7.0",
-      "--route-parameters",
-      `project=${project}`,
-      `buildId=${runId}`,
-      `logId=${logId}`,
-      "-o",
-      "json",
-    ]);
-    return r.code === 0
-      ? yield* Effect.map(
-          cliJson(
-            Schema.Struct({ value: Schema.optional(Schema.Array(Schema.String)) }),
-            {} as { value?: string[] },
-          )(r.stdout),
-          (v) => v.value ?? [],
-        )
-      : [];
+    const log = yield* azJson(
+      [
+        "az",
+        "devops",
+        "invoke",
+        "--area",
+        "build",
+        "--resource",
+        "logs",
+        "--api-version",
+        "7.0",
+        "--route-parameters",
+        `project=${project}`,
+        `buildId=${runId}`,
+        `logId=${logId}`,
+        ...invokeTarget(az),
+        "-o",
+        "json",
+      ],
+      Schema.Struct({ value: Schema.Array(Schema.String) }),
+      { value: [] },
+    );
+    return log.value;
   });
 
 /** A finished run's logs never change, so a version is looked up once and kept — in the
  * shared cache, under the run id, rather than a module-local memo: the answer is a pure
  * function of the run, and the cache's single-flight refresh already shares it. Tests reset
- * it with `clearCache`, like every other cached answer. */
+ * it with `clearCache`, like every other cached answer. A log `az` could not read is not kept:
+ * "printed no version" is a fact about the run, and a failed call is not. A run id is unique only
+ * within its organisation, so the key and the log reads are the target's. */
 export const versionOf = (
   run: Run,
-  project: string,
+  az: Az,
 ): Effect.Effect<string | undefined, never, Shell | Workspace | Cache> =>
   Effect.suspend(() => {
     // Only successful builds produced an artifact worth naming. The absent answer is `undefined`
     // in a `string | undefined` channel, so `Effect.void` would widen the public type.
     if (run.status !== "completed" || run.result !== "succeeded") return Effect.sync(() => undefined);
     const pipelineId = run.definition?.id;
-    if (pipelineId === undefined) return Effect.sync(() => undefined);
+    const { project } = az;
+    if (pipelineId === undefined || !project) return Effect.sync(() => undefined);
     return Effect.flatMap(Cache, (cache) =>
-      cache.swr(`az:version:${run.id}`, 24 * 60 * 60_000, findVersion(project, pipelineId, run.id)),
-    );
+      cache.swr(
+        `az:${az.key}:run-version:${run.id}`,
+        24 * 60 * 60_000,
+        findVersion(az, project, pipelineId, run.id),
+      ),
+    ).pipe(Effect.catch(() => Effect.succeed(undefined)));
   });
 
 const findVersion = (
+  az: Az,
   project: string,
   pipelineId: number,
   runId: number,
-): Effect.Effect<string | undefined, never, Shell | Workspace> =>
+): Effect.Effect<string | undefined, AzFailure, Shell | Workspace> =>
   Effect.gen(function* () {
     // Publishing happens at the end of a build, so the last steps are searched first: in practice
     // the version turns up in the first batch.
-    const ids = (yield* logIds(project, pipelineId, runId)).sort((a, b) => b - a);
+    // A log that could not be read makes the answer unknown rather than "printed none" — and
+    // rather than an older log's version, which the unread newer one might have superseded.
+    const ids = [...(yield* logIds(az, project, pipelineId, runId))].sort((a, b) => b - a);
+    let unread: AzFailure | undefined;
     for (let i = 0; i < ids.length; i += 5) {
       const batch = yield* Effect.all(
         ids
           .slice(i, i + 5)
-          .map((id) => Effect.map(logLines(project, runId, id), (lines) => versionInLines(lines))),
+          .map((id) =>
+            Effect.result(Effect.map(logLines(az, project, runId, id), (lines) => versionInLines(lines))),
+          ),
         // Unbounded: the shared CLI semaphore caps how many of these run at once.
         { concurrency: "unbounded" },
       );
-      const found = batch.find(Boolean);
-      if (found) return found;
+      for (const read of batch) {
+        if (Result.isFailure(read)) unread ??= read.failure;
+        else if (read.success) return unread ? yield* Effect.fail(unread) : read.success;
+      }
     }
+    if (unread) return yield* Effect.fail(unread);
     return undefined;
   });
 
@@ -475,10 +491,10 @@ export const pipelineFacts = (
     const workspace = yield* Workspace;
     const az = yield* azFor(workspace);
     const refs = refsFor(change.branch, pr);
-    const [definitions, { runs, error }] = yield* Effect.all([listDefinitions(az, repo), runsFor(az, refs)]);
-    if (error) return { kind: "unavailable", message: error };
+    const listed = yield* Effect.result(Effect.all([listDefinitions(az, repo), runsFor(az, refs)]));
+    if (Result.isFailure(listed)) return { kind: "unavailable", message: listed.failure.message };
+    const [definitions, runs] = listed.success;
 
-    const { project } = az;
     // Definitions are the ones building this repository; runs that match none of them are
     // ignored, which is what keeps the project's other repositories out of the card.
     const byDefinition = new Map<number, Run[]>(definitions.map((d) => [d.id, []]));
@@ -511,7 +527,7 @@ export const pipelineFacts = (
             (run) =>
               Effect.map(
                 // The version each successful build produced, read from its logs.
-                project ? versionOf(run, project) : Effect.succeed(undefined),
+                versionOf(run, az),
                 (version): PipelineRunFacts => ({
                   run,
                   url: buildUrl(run.id, az),

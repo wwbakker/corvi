@@ -487,8 +487,108 @@ test.skipIf(!usable)(
         ).toEqual(
           names.flatMap((name) => [`/services/${name}/deployments`, `/services/${name}/main-build`]).sort(),
         );
-        expect(refreshed.slice(1).every((a) => a.live)).toBe(true);
+        // The list too: a Refresh is where an `az` that cannot be reached shows, not the cached list.
+        expect(refreshed.every((a) => a.live)).toBe(true);
+        expect(asked[0]).toEqual({ path: "/services", live: true });
         expect(peak).toBeLessThanOrEqual(4);
+      },
+      VIEWPORT,
+    );
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a service listed again from another project is a new row, not the old one's deployments",
+  async () => {
+    await withPage(
+      browser,
+      async (page) => {
+        let project = "first";
+        let releaseRow: (() => void) | undefined;
+        await page.route("**/api/ext/azure-devops/**", async (route) => {
+          const path = new URL(route.request().url()).pathname;
+          let answer: unknown;
+          if (path.endsWith("/deployments")) {
+            // The second project's row is held, so the test can see what stands in for it meanwhile.
+            if (project === "second") await new Promise<void>((resolve) => (releaseRow = resolve));
+            const version = project === "first" ? "20261109.1" : "20261109.7";
+            answer = { environments: [{ environment: "accept", version, state: "ok", detail: "3h ago" }] };
+          } else if (path.endsWith("/main-build")) {
+            answer = { known: [] };
+          } else {
+            answer = {
+              services: [
+                { name: "svc-a", pipeline: { id: project === "first" ? 1 : 2, name: "deploy-svc-a" } },
+              ],
+              environments: ["accept"],
+              target: { organization: "https://dev.azure.com/example", project },
+            };
+          }
+          await route
+            .fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(answer) })
+            .catch(() => undefined);
+        });
+        await page.goto(`${url}/azure-devops`, { waitUntil: "domcontentloaded" });
+        const row = page.locator("tbody tr", { hasText: "svc-a" });
+        await row.getByText("20261109.1").waitFor();
+
+        project = "second";
+        await page.locator('button[aria-label="Refresh"]').click();
+        await row.locator("td.row-loading").waitFor();
+        expect(await row.getByText("20261109.1").count()).toBe(0);
+        for (let i = 0; i < 50 && !releaseRow; i++) await page.waitForTimeout(100);
+        releaseRow?.();
+        await row.getByText("20261109.7").waitFor();
+      },
+      VIEWPORT,
+    );
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a pipeline list az could not read says why, and a Refresh brings the table once it can",
+  async () => {
+    await withPage(
+      browser,
+      async (page) => {
+        let loggedIn = false;
+        await page.route("**/api/ext/azure-devops/**", async (route) => {
+          const path = new URL(route.request().url()).pathname;
+          const answer = path.endsWith("/deployments")
+            ? {
+                environments: [
+                  { environment: "accept", version: "20261109.1", state: "ok", detail: "3h ago" },
+                ],
+              }
+            : path.endsWith("/main-build")
+              ? { known: [] }
+              : loggedIn
+                ? {
+                    services: [{ name: "svc-a", pipeline: { id: 1, name: "deploy-svc-a" } }],
+                    environments: ["accept"],
+                  }
+                : {
+                    services: [],
+                    environments: ["accept"],
+                    error: "az pipelines list failed: ERROR: please run az login",
+                  };
+          await route
+            .fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(answer) })
+            .catch(() => undefined);
+        });
+        await page.goto(`${url}/azure-devops`, { waitUntil: "domcontentloaded" });
+        await page
+          .locator(".error-banner")
+          .getByText("az pipelines list failed: ERROR: please run az login")
+          .waitFor();
+        expect(await page.locator("tbody tr").count()).toBe(0);
+
+        loggedIn = true;
+        await page.locator('button[aria-label="Refresh"]').click();
+        await page.locator("tbody tr", { hasText: "svc-a" }).waitFor();
+        expect(await page.locator(".error-banner").count()).toBe(0);
       },
       VIEWPORT,
     );
@@ -593,6 +693,7 @@ const settledList = {
     },
   ],
   environments: ["accept"],
+  target: { organization: "https://dev.azure.com/example", project: "proj" },
 };
 const settledRow = {
   environments: [
@@ -653,7 +754,15 @@ async function openDeployDialog(options: { building: boolean }): Promise<{
     const requested = new URL(route.request().url());
     const versions = requested.pathname.endsWith("/versions");
     const branches = requested.pathname.endsWith("/pipeline-branches");
-    if (versions) reads.push(requested.search);
+    if (versions) {
+      // Every versions read names the target the dialog deploys to; what varies is whether it is live.
+      expect(Object.fromEntries(requested.searchParams)).toMatchObject({
+        organization: settledList.target.organization,
+        project: settledList.target.project,
+        pipelineId: String(settledList.services[0]!.pipeline.id),
+      });
+      reads.push(requested.searchParams.has("refresh") ? "?refresh=1" : "");
+    }
     if (held) await held.promise;
     const failed = versions && failing;
     const answer = failed

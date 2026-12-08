@@ -39,7 +39,7 @@ import { storeLayer } from "@corvi/changes/node";
 import { ChangeId } from "@corvi/contracts/changes";
 import { fileDiff, localChanges } from "../src/integrations/review/server.ts";
 import type { LocalStatus } from "@corvi/contracts/integrations/review";
-import { deploy, versionsFor, type Buildable } from "@corvi/azure-devops/server";
+import { deploy } from "@corvi/azure-devops/server";
 
 /** The run token and token-named temp dirs: shared with every workspace's tests, so one run's
  * leftovers are attributable to it wherever they are written. */
@@ -616,10 +616,6 @@ export const runLocalChanges = (...args: Parameters<typeof localChanges>): Promi
 /** One file's diff, Promise-shaped for the tests. */
 export const runFileDiff = (...args: Parameters<typeof fileDiff>): Promise<string> =>
   runEffect(fileDiff(...args));
-
-/** Recent builds of a service, Promise-shaped for the tests. */
-export const runVersionsFor = (...args: Parameters<typeof versionsFor>): Promise<Buildable[]> =>
-  runEffect(versionsFor(...args));
 
 /** Triggering a deploy, Promise-shaped for the tests. */
 export const runDeploy = (...args: Parameters<typeof deploy>): Promise<{ runId: number; url?: string }> =>
