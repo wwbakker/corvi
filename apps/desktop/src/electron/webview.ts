@@ -8,9 +8,8 @@
  * with Corvi's own page, and only on `http:` and `https:`. A guest never opens a window of its own:
  * a link that asks for one goes to the system's browser.
  *
- * The rules are plain functions over the values Electron hands the `will-attach-webview` handler,
- * so they are tested without Electron (test/desktopWebview.test.ts); `installWebviewGuard` wires
- * them to the window.
+ * The rules are webview-guard.ts's, tested without Electron; `installWebviewGuard` wires them to
+ * the window.
  */
 import {
   Menu,
@@ -21,49 +20,15 @@ import {
   type WebContents,
 } from "electron";
 
-/** The one profile every browser tab uses: sign-ins survive a restart, and none of it is Corvi's. */
-export const BROWSER_PARTITION = "persist:corvi-browser";
+import {
+  BROWSER_PARTITION,
+  guardGuest,
+  isBrowserTabUrl,
+  type GuestParams,
+  type GuestPreferences,
+} from "./webview-guard.ts";
 
-/** Whether a guest may show this address: a web page, nothing else. */
-export const isBrowserTabUrl = (url: string): boolean => {
-  try {
-    const { protocol } = new URL(url);
-    return protocol === "http:" || protocol === "https:";
-  } catch {
-    return false;
-  }
-};
-
-/** The parts of `will-attach-webview`'s values the guard reads and writes. */
-export type GuestPreferences = {
-  preload?: string;
-  nodeIntegration?: boolean;
-  nodeIntegrationInSubFrames?: boolean;
-  nodeIntegrationInWorker?: boolean;
-  contextIsolation?: boolean;
-  sandbox?: boolean;
-  webviewTag?: boolean;
-  webSecurity?: boolean;
-  allowRunningInsecureContent?: boolean;
-};
-
-export type GuestParams = Record<string, string>;
-
-/** Make a guest's preferences safe in place, and say whether it may attach at all: only in the
- * browser tabs' profile, and only at a web page's address. The page asks for nothing beyond that,
- * so anything else is refused rather than corrected. */
-export const guardGuest = (preferences: GuestPreferences, params: GuestParams): boolean => {
-  delete preferences.preload;
-  preferences.nodeIntegration = false;
-  preferences.nodeIntegrationInSubFrames = false;
-  preferences.nodeIntegrationInWorker = false;
-  preferences.contextIsolation = true;
-  preferences.sandbox = true;
-  preferences.webviewTag = false;
-  preferences.webSecurity = true;
-  preferences.allowRunningInsecureContent = false;
-  return params.partition === BROWSER_PARTITION && isBrowserTabUrl(params.src ?? "");
-};
+export { BROWSER_PARTITION, isBrowserTabUrl } from "./webview-guard.ts";
 
 /** The right-click menu inside a browser tab: what a browser's own offers for text and links. */
 const guestMenu = (

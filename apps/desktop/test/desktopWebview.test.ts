@@ -1,14 +1,17 @@
-import { expect, mock, test } from "bun:test";
+import { expect, test } from "bun:test";
+
+import {
+  BROWSER_PARTITION,
+  guardGuest,
+  isBrowserTabUrl,
+  type GuestPreferences,
+} from "../src/electron/webview-guard.ts";
 
 /**
  * The browser tabs' guard: what a `<webview>` guest is allowed to be when the page attaches one.
  * Its preferences are forced safe whatever the page asked for, and it attaches only in the tabs'
- * own profile at a web page's address. `electron` is mocked: the rules are plain functions.
+ * own profile at a web page's address. The rules are plain functions, apart from Electron.
  */
-mock.module("electron", () => ({ Menu: {}, session: {}, shell: {} }));
-
-const { BROWSER_PARTITION, guardGuest, isBrowserTabUrl } = await import("../src/electron/webview.ts");
-type GuestPreferences = import("../src/electron/webview.ts").GuestPreferences;
 
 test("a guest's preferences are forced safe: no preload, no node, isolated and sandboxed", () => {
   const preferences: GuestPreferences = {
