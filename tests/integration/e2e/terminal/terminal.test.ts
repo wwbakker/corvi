@@ -253,6 +253,9 @@ const createOnly = "PROJ-CREATE";
 const dropSwitch = "PROJ-DROP-SWITCH";
 /** Its own change, so the kitty test's second window does not shift another's tabs. */
 const kittyReturn = "PROJ-KITTY";
+/** Its own change: closing the active window leaves another one active, which the tests that share
+ * `id` would inherit. */
+const tabClose = "PROJ-TAB-CLOSE";
 
 const startServer = async (port = 0): Promise<void> => {
   ({ server, url } = await startTestServer(tmp, {
@@ -303,6 +306,7 @@ beforeAll(async () => {
     [createOnly, "repo9"],
     [dropSwitch, "repo10"],
     [kittyReturn, "repo11"],
+    [tabClose, "repo12"],
   ] as const) {
     const at = join(tmp, repo);
     await runSh(["git", "init", "-b", "main", at]);
@@ -677,7 +681,7 @@ test.skipIf(!usable)(
 test.skipIf(!usable)(
   "a window can be closed from its tab's menu, and the terminal keeps the keyboard",
   async () => {
-    const { page } = await openTerminal(id);
+    const { page } = await openTerminal(tabClose);
     await page.locator(".window-tab.current").waitFor({ timeout: 20_000 });
     const tabs = page.locator(".window-tab:not(.new)");
     const before = await tabs.count();
@@ -688,7 +692,7 @@ test.skipIf(!usable)(
         body: JSON.stringify({ action: "new" }),
       });
       return ((await answer.json()) as { id: string; active: boolean }[]).find((w) => w.active)?.id;
-    }, id);
+    }, tabClose);
     const tab = page.locator(`.window-tab[data-window-id="${created}"]`);
     await tab.waitFor({ timeout: 20_000 });
 
