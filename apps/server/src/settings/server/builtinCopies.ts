@@ -121,7 +121,8 @@ const retirePrompt = (prompt: string | undefined, briefPath: string): void => {
  * which cannot merge runs no CI; the implement step hands the checks it ran to the review, which
  * tells its reviewer not to run them all again; the plan step looks at what landed since a report,
  * and for the production race behind a flaky test; the review step learned that a long await
- * belongs in a background shell; both review steps list their outcomes. */
+ * belongs in a background shell; both review steps list their outcomes; the commit step learned that
+ * a finished job can stay listed as in progress. */
 const SHIPPED_UPDATES: readonly {
   readonly kind: Kind;
   readonly id: string;
@@ -167,6 +168,7 @@ const SHIPPED_UPDATES: readonly {
     before: [
       "f9c6d79f987cada79880e6fac5b7956cfb20efabd38c372572e0c1b8c8b52cb0",
       "8932b0a33a96a0f0dfedb845ddd9ca52e0b3275fc9fc8afe666dec32535c95b7",
+      "143f73995d9ef15ee4147076094eb84fda88a249576f11b01122e25104b1f1e3",
     ],
   },
 ];

@@ -98,6 +98,11 @@ means a failure answers it with its own `handle` (a `Response` with the error st
 not counted. Keep the server's half of what a page test checks in the server's own tests: the fake
 only answers as the server would.
 
+The test page renders in React's `StrictMode`, which runs every effect twice on mount: a read made
+on mount reaches the fake twice, so do not assert an exact number of them. Playwright treats an
+`aria-disabled` button as disabled and waits for it to be enabled; to check that clicking one does
+nothing, use `click({ force: true })`.
+
 Whether a file runs as a browser file is still decided by what it imports, not where it sits:
 Playwright, a launch helper from `tests/integration/helpers.ts` or `@corvi/test-support/browser`, or the page
 harness. A named group
