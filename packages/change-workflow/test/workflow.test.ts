@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { join } from "node:path";
 import { Effect, Result } from "effect";
 
 import {
@@ -13,7 +14,7 @@ import {
   type ChangeWorkflow,
   type WorkflowDefinition,
 } from "../src/model.ts";
-import { validateChangeWorkflow, validateDefinition } from "../src/validate.ts";
+import { usesCorviSubagents, validateChangeWorkflow, validateDefinition } from "../src/validate.ts";
 import {
   applyWorkflowOperation,
   arrivalOf,
@@ -831,4 +832,77 @@ test("the overview tells the agent to ask through the inbox only when questions 
   expect(overview("questions: corvi\n")).toContain("Ask the user through Corvi's inbox (`inbox ask`");
   expect(overview("questions: corvi\n")).toContain("nobody is watching it");
   expect(overview("")).not.toContain("inbox");
+});
+
+const delegating = (subagents: string, instructions = "Plan it."): string =>
+  `label: Feature\n${subagents}start: plan\nsteps:\n  - id: plan\n    label: Plan\n    instructions: ${JSON.stringify(instructions)}\nedges:\n  - from: plan\n`;
+
+test("a workflow says where its agent delegates, and nothing leaves it both ways", () => {
+  const parsed = (subagents: string): WorkflowDefinition =>
+    Result.getOrThrow(parseWorkflowDefinition(delegating(subagents)));
+  expect(parsed("").subagents).toBeUndefined();
+  expect(serializeWorkflowDefinition(parsed(""))).not.toContain("subagents");
+  // Nothing is not `harness`, so every value is kept: through a template, a change's own workflow,
+  // and a template saved from it.
+  for (const value of ["corvi", "harness", "none"] as const) {
+    const template = serializeWorkflowDefinition(parsed(`subagents: ${value}\n`));
+    expect(template).toContain(`subagents: ${value}\n`);
+    const workflow = startWorkflow(Result.getOrThrow(parseWorkflowDefinition(template)), {
+      by: "user",
+      at: AT,
+    });
+    const copy = Result.getOrThrow(parseChangeWorkflow(serializeChangeWorkflow(workflow)));
+    expect(copy.subagents).toBe(value);
+    expect(definitionOfWorkflow(copy).subagents).toBe(value);
+  }
+  expect(
+    Result.getOrThrow(Result.flip(parseWorkflowDefinition(delegating("subagents: pi\n")))).reasons,
+  ).toEqual(["subagents: corvi, harness or none"]);
+});
+
+test("the agent is told where to delegate, and what a step naming Corvi's subagents means then", () => {
+  const CREATE = "Have a subagent review it: `corvi subagent create <key>`.";
+  const started = (subagents: string, instructions?: string): ChangeWorkflow =>
+    startWorkflow(Result.getOrThrow(parseWorkflowDefinition(delegating(subagents, instructions))), {
+      by: "user",
+      at: AT,
+    });
+  const overview = (subagents: string): string => renderWorkflowOverview(started(subagents), (line) => line);
+  expect(overview("")).not.toContain("subagent");
+  expect(overview("subagents: corvi\n")).toContain("Delegate work to Corvi's subagents");
+  expect(overview("subagents: harness\n")).toContain("your harness's own subagents, not to Corvi's");
+  // A window opened under `corvi` or `none` has none of its own.
+  expect(overview("subagents: harness\n")).toContain("use `corvi subagent` in a shell instead");
+  expect(overview("subagents: none\n")).toContain("Do not delegate work to subagents");
+
+  const step = (subagents: string, instructions?: string): string =>
+    renderWorkflowStep(started(subagents, instructions), (line) => line);
+  const own = step("subagents: harness\n", CREATE);
+  expect(own).toContain("give the same task to one of your harness's own");
+  // Before the instructions it is about.
+  expect(own.indexOf("give the same task")).toBeLessThan(own.indexOf("corvi subagent create"));
+  expect(step("subagents: none\n", CREATE)).toContain("do that part\nyourself");
+  for (const quiet of [step("", CREATE), step("subagents: corvi\n", CREATE), step("subagents: none\n")]) {
+    expect(quiet).not.toContain("This workflow");
+  }
+});
+
+test("a step that delegates to a Corvi subagent is a warning only where there are none", () => {
+  const warnings = (subagents: string, instructions: string): readonly string[] =>
+    validateDefinition(Result.getOrThrow(parseWorkflowDefinition(delegating(subagents, instructions))))
+      .warnings;
+  const CREATE = "Run `corvi subagent create`.";
+  expect(warnings("subagents: none\n", CREATE)).toEqual([
+    '"plan" delegates to a Corvi subagent, but the workflow says subagents: none: the agent does that part itself',
+  ]);
+  expect(warnings("subagents: none\n", "Await it with Corvi's `subagent` tool.")).toHaveLength(1);
+  expect(warnings("subagents: none\n", "Plan it.")).toEqual([]);
+  for (const subagents of ["", "subagents: corvi\n", "subagents: harness\n"]) {
+    expect(warnings(subagents, CREATE)).toEqual([]);
+  }
+});
+
+test("the shipped review step is one that delegates to a Corvi subagent", async () => {
+  const text = await Bun.file(join(builtinWorkflowStepsDir(), "agent-review.md")).text();
+  expect(usesCorviSubagents(Result.getOrThrow(parseWorkflowStepFile(text)))).toBe(true);
 });

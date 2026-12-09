@@ -45,7 +45,7 @@ import type {
   WorkflowTemplateSummaryDto,
 } from "@corvi/contracts/change-workflow";
 import { endingsOf, qualifiedLabelOf } from "@corvi/change-workflow/blocks";
-import { STEP_ID, type WorkflowStepPhase } from "@corvi/change-workflow/model";
+import { STEP_ID, type WorkflowStepPhase, type WorkflowSubagents } from "@corvi/change-workflow/model";
 import { edgesFrom, outcomesOf } from "@corvi/change-workflow/validate";
 import { AgentIcon, HaltIcon, TrashIcon, UserIcon, WorkflowIcon } from "../app-root/ui/icons.tsx";
 import { CommitField } from "./CommitField.tsx";
@@ -89,6 +89,29 @@ const WORKFLOW_DRAG_TYPE = "application/x-corvi-workflow-template";
 /** The empty step Corvi ships (copied into the global folder as `new`): first in the toolbox, as
  * the one to start from. */
 const NEW_STEP = "new";
+
+/** Where the agent may be told to delegate. Saying nothing leaves it both ways. */
+const SUBAGENT_CHOICES: readonly {
+  readonly value: WorkflowSubagents;
+  readonly label: string;
+  readonly hint: string;
+}[] = [
+  {
+    value: "corvi",
+    label: "Corvi's only",
+    hint: "The agent delegates through Corvi's subagent tool. Claude Code starts without its own subagents; pi, opencode and agy keep theirs and are told not to use them. Applies to agents started from now on.",
+  },
+  {
+    value: "harness",
+    label: "The harness's own only",
+    hint: "The agent is not offered Corvi's subagent tool and delegates the way its harness does. Applies to agents started from now on.",
+  },
+  {
+    value: "none",
+    label: "None",
+    hint: "The agent does all the work itself: it is not offered Corvi's subagent tool, and Claude Code starts without its own subagents. pi, opencode and agy keep theirs and are told not to use them. Applies to agents started from now on.",
+  },
+];
 
 const CURRENT_STAYS = "the workflow is at this step: jump elsewhere first";
 
@@ -958,6 +981,30 @@ function CanvasInner({
               {definition.questions === "corvi"
                 ? "The agent posts its questions to the Questions page with a recommendation for each, and keeps working on its recommendations. Applies to agents started from now on."
                 : "The agent asks in its terminal and waits there for your answer."}
+            </p>
+            <label>
+              Subagents
+              <select
+                aria-label="where the agent delegates work"
+                value={definition.subagents ?? ""}
+                disabled={readOnly}
+                onChange={(event) => {
+                  const { subagents: _subagents, ...rest } = definition;
+                  const chosen = SUBAGENT_CHOICES.find((choice) => choice.value === event.target.value);
+                  onChange(chosen === undefined ? rest : { ...rest, subagents: chosen.value });
+                }}
+              >
+                <option value="">Corvi's or the harness's own</option>
+                {SUBAGENT_CHOICES.map((choice) => (
+                  <option key={choice.value} value={choice.value}>
+                    {choice.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="hint">
+              {SUBAGENT_CHOICES.find((choice) => choice.value === definition.subagents)?.hint ??
+                "The agent has both and chooses for itself."}
             </p>
             <p className="hint">
               Select a step or a connection to edit it, and press Delete to remove it. Drag from a step's

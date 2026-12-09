@@ -89,6 +89,25 @@ export type WorkflowBlock = typeof WorkflowBlockSchema.Type;
 export const WorkflowQuestions = Schema.Literals(["corvi", "harness"]);
 export type WorkflowQuestions = typeof WorkflowQuestions.Type;
 
+/** Where the agent of a workflow's change delegates work. `corvi`: to Corvi's subagents, through its
+ * `subagent` tool. `harness`: to its harness's own. `none`: nowhere, it does the work itself. A
+ * workflow that does not say leaves the agent both. */
+export const WorkflowSubagents = Schema.Literals(["corvi", "harness", "none"]);
+export type WorkflowSubagents = typeof WorkflowSubagents.Type;
+
+/** The environment variable a pane carries when its change's workflow says where to delegate. The
+ * server sets it on every pane of the change except a subagent's, when the pane opens. The Claude
+ * plugin's hook, which loads outside Corvi's module graph, spells it out. */
+export const SUBAGENTS_ENV = "CORVI_SUBAGENTS";
+
+/** Where the agent in a pane with this environment delegates; undefined when the pane does not say. */
+export const subagentsOfPane = (
+  env: Readonly<Record<string, string | undefined>>,
+): WorkflowSubagents | undefined => {
+  const value = env[SUBAGENTS_ENV];
+  return Schema.is(WorkflowSubagents)(value) ? value : undefined;
+};
+
 /** The graph itself: what a workflow template holds, and what a change's workflow copies. */
 export const WorkflowDefinitionSchema = Schema.Struct({
   label: Schema.String,
@@ -96,6 +115,8 @@ export const WorkflowDefinitionSchema = Schema.Struct({
   instructions: Schema.String,
   /** Where the agent's questions go. Absent is `harness`. */
   questions: Schema.optionalKey(WorkflowQuestions),
+  /** Where the agent delegates work. Absent is both: Corvi's subagents and the harness's own. */
+  subagents: Schema.optionalKey(WorkflowSubagents),
   /** The step a fresh workflow starts at. */
   start: Schema.String,
   steps: Schema.Array(WorkflowStepSchema),

@@ -10,6 +10,7 @@
 import { Cause, Context, Effect, Exit, Layer, PlatformError, Schedule, Sink, Stdio, Stream } from "effect";
 import { McpProtocol, McpSchema, McpServer } from "effect/ai";
 
+import { subagentsOfPane } from "@corvi/contracts/change-workflow";
 import { questionsThroughCorvi } from "@corvi/contracts/questions";
 
 import { resolveRole } from "../change-context.ts";
@@ -127,7 +128,11 @@ export const runMcpServer = async (options: {
   // are offered is decided by whose pane this is.
   const role = await resolveRole({ env: options.env, cwd: options.cwd });
   const context = { env: options.env, cwd: options.cwd };
-  const setup = { questionsThroughCorvi: questionsThroughCorvi(options.env) };
+  const subagents = subagentsOfPane(options.env);
+  const setup = {
+    questionsThroughCorvi: questionsThroughCorvi(options.env),
+    ...(subagents === undefined ? {} : { subagents }),
+  };
   const registrations = Layer.effectDiscard(
     Effect.forEach(toolDefinitions(role, setup), (definition) => registerTool(definition, context), {
       discard: true,

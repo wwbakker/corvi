@@ -1,0 +1,28 @@
+#!/bin/sh
+# Claude Code's PreToolUse hook for its own tools that start subagents: Agent (Task is its older
+# name) and Workflow (hooks/hooks.json).
+#
+# In a pane whose change's workflow delegates to Corvi's subagents or to none (CORVI_SUBAGENTS=corvi
+# or none, set on every pane of such a change), the tool is denied and the agent is told what to do
+# instead. A harness window Corvi opens also passes them to `--disallowedTools`, so there they are not
+# offered at all; this covers a `claude` typed into a plain shell of the change. Anywhere else, and
+# in a subagent's pane (how it does its task is its own), it says nothing and the tool runs as usual.
+#
+# Plain sh, no runtime: it runs before the tool, and must answer at once.
+set -eu
+
+[ -n "${CORVI_SESSION_ID:-}" ] || exit 0
+[ -z "${CORVI_SUBAGENT_ID:-}" ] || exit 0
+
+case "${CORVI_SUBAGENTS:-}" in
+  corvi)
+    cat <<'JSON'
+{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"This change delegates work to Corvi's subagents, not to Claude Code's own. Use the Corvi subagent tool (`corvi subagent` in a shell): create or send, await the turn you sent, then read its result."}}
+JSON
+    ;;
+  none)
+    cat <<'JSON'
+{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"This change uses no subagents, neither Claude Code's own nor Corvi's. Do the work yourself."}}
+JSON
+    ;;
+esac

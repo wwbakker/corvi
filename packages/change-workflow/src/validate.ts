@@ -79,6 +79,11 @@ const blockErrors = (definition: WorkflowDefinition): readonly string[] => {
   return errors;
 };
 
+/** Whether a step's instructions send the agent to Corvi's subagents (`corvi subagent create`,
+ * "Corvi's `subagent` tool"), as the shipped review step's do. */
+export const usesCorviSubagents = (step: Pick<WorkflowStep, "instructions">): boolean =>
+  /\bcorvi(?:'s)?\s+`?subagents?\b/i.test(step.instructions);
+
 /** A template's `step:` reference parses as an agent step with no instructions until it is resolved
  * against its step file, so the no-instructions warning means something only on a resolved
  * definition or a change's workflow (which holds whole copies); `checkTemplateText` gives the
@@ -136,6 +141,16 @@ export const validateDefinition = (definition: WorkflowDefinition): WorkflowChec
     for (const step of definition.steps) {
       if (step.workflow === undefined && step.kind === "agent" && step.instructions === "") {
         warnings.push(`"${step.id}" is an agent step with no instructions`);
+      }
+    }
+    // Under `harness` the agent is told to use its own in their place (`./guide`): nothing is lost.
+    if (definition.subagents === "none") {
+      for (const step of definition.steps) {
+        if (step.kind === "agent" && usesCorviSubagents(step)) {
+          warnings.push(
+            `"${step.id}" delegates to a Corvi subagent, but the workflow says subagents: none: the agent does that part itself`,
+          );
+        }
       }
     }
   }
