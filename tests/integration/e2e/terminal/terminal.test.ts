@@ -632,7 +632,7 @@ test.skipIf(!usable)(
     await tab.click({ button: "right" });
     const menu = page.locator(".window-menu");
     await menu.waitFor({ timeout: 5_000 });
-    expect(await menu.locator("button").allInnerTexts()).toEqual(["Rename"]);
+    expect(await menu.locator("button").allInnerTexts()).toEqual(["Rename", "Close"]);
     await menu.locator("button", { hasText: "Rename" }).click();
 
     // No name was given yet, so the field is empty and the default is the placeholder.
@@ -667,6 +667,41 @@ test.skipIf(!usable)(
     await until(
       async () => (await page.locator(`.window-tab[data-window-id="${windowId}"] .label`).innerText()).trim(),
       defaultLabel,
+      budget(10_000),
+    );
+    await page.close();
+  },
+  90_000,
+);
+
+test.skipIf(!usable)(
+  "a window can be closed from its tab's menu, and the terminal keeps the keyboard",
+  async () => {
+    const { page } = await openTerminal(id);
+    await page.locator(".window-tab.current").waitFor({ timeout: 20_000 });
+    const tabs = page.locator(".window-tab:not(.new)");
+    const before = await tabs.count();
+    const created = await page.evaluate(async (change) => {
+      const answer = await fetch(`/api/changes/${change}/terminal/windows`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "new" }),
+      });
+      return ((await answer.json()) as { id: string; active: boolean }[]).find((w) => w.active)?.id;
+    }, id);
+    const tab = page.locator(`.window-tab[data-window-id="${created}"]`);
+    await tab.waitFor({ timeout: 20_000 });
+
+    await tab.click({ button: "right" });
+    await page.locator(".window-menu").getByRole("menuitem", { name: "Close" }).click();
+    await until(() => tab.count(), 0, budget(10_000));
+    expect(await page.locator(".window-menu").count()).toBe(0);
+    expect(await tabs.count()).toBe(before);
+    // The window that is left is the one shown, and typing goes to it.
+    await page.locator(".window-tab.current").waitFor({ timeout: 10_000 });
+    await until(
+      () => page.evaluate(() => document.activeElement?.className ?? ""),
+      "xterm-helper-textarea",
       budget(10_000),
     );
     await page.close();

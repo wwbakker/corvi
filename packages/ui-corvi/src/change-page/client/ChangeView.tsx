@@ -59,6 +59,7 @@ export function ChangeView({
   onTerminalShown,
   onMoveWindow,
   onRenameWindow,
+  onCloseWindow,
   onOpenPage,
   onChanged,
   onWindowsCreated,
@@ -100,6 +101,8 @@ export function ChangeView({
   onMoveWindow: (from: number, to: number) => void;
   /** Name a window from its tab's menu, or clear the name (blank) back to the default. */
   onRenameWindow: (windowId: string, title: string) => void;
+  /** Close a window, and what runs in it, from its tab's menu. */
+  onCloseWindow: (windowId: string) => void;
   /** Opening one of the change's views, or `terminals` to hide the open one: they are views of
    * the same change, not separate places. */
   onOpenPage: (page: Page) => void;
@@ -394,6 +397,11 @@ export function ChangeView({
         onNewWindow={openNewTerminal}
         onMoveWindow={onMoveWindow}
         onRenameWindow={onRenameWindow}
+        onCloseWindow={(windowId) => {
+          onCloseWindow(windowId);
+          // The menu's button took the keyboard; the terminal gets it back.
+          refocusTerminal();
+        }}
         onSelectBrowserTab={selectBrowserTab}
         onMoveBrowserTab={moveBrowserTab}
         onRenameBrowserTab={renameBrowserTab}

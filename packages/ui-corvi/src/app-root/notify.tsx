@@ -31,6 +31,8 @@ export type Notice = {
   note?: string;
   /** Why it wants you, when its agent said: its turn is `done`, or it needs your `input`. */
   reason?: AttentionReason;
+  /** The window closed with the run this is about: there is nothing left to look at or open. */
+  closed?: boolean;
   /** Whether the host should play a sound; the settings file decides. */
   sound: boolean;
   /** Which source the change belongs to: the local workspace id for a remote one, absent on a
@@ -51,6 +53,8 @@ export const isViewing = (
   onScreen: { source: string; change: string | null; terminalShown: boolean; windows: TerminalWindow[] },
   notice: Notice,
 ): boolean =>
+  // The page's list may still hold a window that just closed; its end is not on screen.
+  notice.closed !== true &&
   onScreen.change === notice.change &&
   onScreen.source === (notice.source ?? "") &&
   onScreen.terminalShown &&
@@ -94,6 +98,9 @@ export const noticeOf = (
  * frame still means the page around it is the one you are looking at. */
 const pageFocused = (): boolean => document.hasFocus() || document.activeElement?.tagName === "IFRAME";
 
+/** The window a click opens: none, when it closed and only the change is left. */
+const windowToOpen = (notice: Notice): string => (notice.closed === true ? "" : notice.window);
+
 /** The notification key: stable per (source, change, window), so two servers that mint the same
  * change id and window id do not replace each other's banner. The separator is the one
  * `changeKey` uses — a newline, which no id can contain — because hyphens are legal in workspace
@@ -114,7 +121,7 @@ export const hostNotice = (notice: Notice, text: { title: string; body: string }
   sound: notice.sound,
   ...(notice.reason === undefined ? {} : { reason: notice.reason }),
   change: notice.change,
-  window: notice.window,
+  window: windowToOpen(notice),
   source: notice.source ?? "",
 });
 
@@ -164,7 +171,8 @@ export function Notifier({
   terminalShown: boolean;
   /** The on-screen change's windows, for telling the window being looked at from the others. */
   windows: TerminalWindow[];
-  /** Where a click should take you: the change's source, the change, and the window. */
+  /** Where a click should take you: the change's source, the change, and the window (empty when it
+   * closed). */
   onOpen: (source: string, change: string, window: string) => void;
 }): JSX.Element | null {
   const [toast, setToast] = useState<Notice | null>(null);
@@ -190,7 +198,7 @@ export function Notifier({
     ) {
       return;
     }
-    deliver(notice, noticeText(notice), () => now.onOpen(parsed.source, notice.change, notice.window));
+    deliver(notice, noticeText(notice), () => now.onOpen(parsed.source, notice.change, windowToOpen(notice)));
     setToast(notice);
   }, []);
 
@@ -217,12 +225,12 @@ export function Notifier({
       // same reason as the actions menu's button (packages/ui-corvi/src/app-root/ui/ActionsMenu.tsx).
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => {
-        onOpen(toast.source ?? "", toast.change, toast.window);
+        onOpen(toast.source ?? "", toast.change, windowToOpen(toast));
         setToast(null);
       }}
       onKeyDown={(e) => {
         if (e.key !== "Enter") return;
-        onOpen(toast.source ?? "", toast.change, toast.window);
+        onOpen(toast.source ?? "", toast.change, windowToOpen(toast));
         setToast(null);
       }}
     >

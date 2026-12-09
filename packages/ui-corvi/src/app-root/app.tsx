@@ -439,6 +439,8 @@ function App(): JSX.Element {
   // rather than the page guessing at a position.
   const openWindow = (source: string, change: string, windowId: string): void => {
     setView({ name: "change", source, id: change, page: "terminals" });
+    // Empty for a run that closed its window when it ended: the change is all there is to open.
+    if (windowId === "") return;
     pickWindow(source, change, windowId);
   };
   const openWindowRef = useRef(openWindow);
@@ -845,6 +847,7 @@ function App(): JSX.Element {
                 // change page itself gives up a full-page view for it.
                 onSelectWindow={(windowId) => terminals.select(selectedSource, view.id, windowId)}
                 onMoveWindow={(from, to) => terminals.move(selectedSource, view.id, from, to)}
+                onCloseWindow={(windowId) => terminals.close(selectedSource, view.id, windowId)}
                 onRenameWindow={(windowId, title) =>
                   terminals.rename(selectedSource, view.id, windowId, title)
                 }

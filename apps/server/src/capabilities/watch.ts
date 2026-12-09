@@ -4,7 +4,7 @@ import { isFinished, PLAN_FILE } from "@corvi/changes/record";
 import { WORKFLOW_FILE } from "@corvi/change-workflow/model";
 import { textRevision } from "./files.ts";
 import type { AttentionReason } from "@corvi/contracts/terminal";
-import { allWindows } from "../terminals/server/index.ts";
+import { allWindows, endedRuns } from "../terminals/server/index.ts";
 import { runtimeConfig } from "../workspace/server/index.ts";
 
 /**
@@ -73,7 +73,12 @@ const channel = (event: EventName, read: Effect.Effect<string, unknown>): Stream
  * that has just started (or a page that has just connected) does not announce every waiting
  * agent it finds, and nothing that happened while nobody listened is replayed.
  */
-type Attention = { previous: Map<string, WantsYou>; seeded: boolean };
+type Attention = {
+  previous: Map<string, WantsYou>;
+  seeded: boolean;
+  /** The ended runs already seen, by session; undefined until the first successful read. */
+  ended: ReadonlySet<string> | undefined;
+};
 
 /** What a window last said about wanting you: not at all, or why (`waiting` when it did not
  * say). */
@@ -127,6 +132,25 @@ const windowsNews = (state: Attention): Stream.Stream<News> =>
       // notify again.
       for (const key of [...state.previous.keys()]) if (!seen.has(key)) state.previous.delete(key);
       state.seeded = true;
+      // A run whose window closed with it has no window to raise an edge: its end is the news.
+      const ended = yield* Effect.exit(endedRuns());
+      if (Exit.isSuccess(ended)) {
+        for (const run of ended.value) {
+          if (state.ended === undefined || state.ended.has(run.session)) continue;
+          news.push({
+            event: "notify",
+            data: JSON.stringify({
+              change: run.change,
+              window: run.window,
+              label: run.label,
+              note: "finished with exit code 0",
+              closed: true,
+              sound: runtimeConfig().notificationSound,
+            }),
+          });
+        }
+        state.ended = new Set(ended.value.map((run) => run.session));
+      }
       return news;
     }),
     INTERVAL,
@@ -169,6 +193,6 @@ export const watch = (sink: (news: News) => void): Effect.Effect<void> =>
           return JSON.stringify(changes) + "|" + revisions.join(",");
         }),
       ),
-      windowsNews({ previous: new Map(), seeded: false }),
+      windowsNews({ previous: new Map(), seeded: false, ended: undefined }),
     ).pipe(Stream.runForEach((news) => Effect.sync(() => sink(news))));
   });

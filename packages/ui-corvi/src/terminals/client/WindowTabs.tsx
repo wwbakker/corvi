@@ -66,6 +66,7 @@ export function WindowTabs({
   onNewWindow,
   onMoveWindow,
   onRenameWindow,
+  onCloseWindow,
   onSelectBrowserTab,
   onMoveBrowserTab,
   onRenameBrowserTab,
@@ -95,6 +96,8 @@ export function WindowTabs({
   onMoveWindow: (from: number, to: number) => void;
   /** Name a window from its tab's menu, or clear the name (blank) back to the default. */
   onRenameWindow: (windowId: string, title: string) => void;
+  /** Close a window, and what runs in it, from its tab's menu. */
+  onCloseWindow: (windowId: string) => void;
   /** Show a browser tab in the terminal's place. */
   onSelectBrowserTab?: (tabId: string) => void;
   /** A dragged browser tab landed: the tab at `from` takes the place of the one at `to`. */
@@ -295,18 +298,17 @@ export function WindowTabs({
           <button role="menuitem" onClick={() => startRename(menu.target)}>
             Rename
           </button>
-          {menu.target.kind === "browser" && (
-            <button
-              role="menuitem"
-              onClick={() => {
-                const id = menu.target.id;
-                setMenu(null);
-                onCloseBrowserTab?.(id);
-              }}
-            >
-              Close
-            </button>
-          )}
+          <button
+            role="menuitem"
+            onClick={() => {
+              const { kind, id } = menu.target;
+              setMenu(null);
+              if (kind === "browser") onCloseBrowserTab?.(id);
+              else onCloseWindow(id);
+            }}
+          >
+            Close
+          </button>
         </PointerMenu>
       )}
       {/* The name a window is given belongs to the window, not to the shell in it, so the field

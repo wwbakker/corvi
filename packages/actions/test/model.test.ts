@@ -113,6 +113,7 @@ test("a command that keeps its window parses, and unknown keys ride along", () =
   expect(Result.isSuccess(parsed)).toBe(true);
   if (Result.isFailure(parsed)) return;
   expect(parsed.success.notify).toBe(true);
-  expect(parsed.success.keepOpen).toBe(false);
+  // Not written, so it follows `notify`.
+  expect(parsed.success.keepOpen).toBe(true);
   expect(parsed.success.body).toBe("bun test");
 });

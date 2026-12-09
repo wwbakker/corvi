@@ -59,12 +59,25 @@ export type CommandFailure = {
   readonly exitCode: number;
 };
 
+/** Whether a command's window stays when the command ends: always, never, or only when it failed. */
+export type KeepOpen = boolean | "on-failure";
+
+/** How a session ended, as the host reports it. */
+export type SessionEnd = {
+  readonly exitCode?: number;
+  readonly signal?: number;
+};
+
+/** Whether a session ended by itself with exit code 0. One ended by a signal did not, and neither did
+ * one whose exit code is unknown. */
+export const endedWell = (end: SessionEnd): boolean => end.exitCode === 0 && (end.signal ?? 0) === 0;
+
 /** What a window running one command does when it ends. `keepOpen` freezes it over its output
  * instead of closing it with the command; `announce` records what ran and how it ended, with
  * `notify` marking the ending as wanting the user. `cwd` forces the working directory (a subagent
  * runs in its own directory). */
 export type NewWindowOptions = {
-  readonly keepOpen?: boolean;
+  readonly keepOpen?: KeepOpen;
   readonly announce?: {
     readonly label: string;
     readonly notify: boolean;

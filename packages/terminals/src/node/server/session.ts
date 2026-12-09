@@ -27,22 +27,32 @@
  *
  * The socket protocol is `./terminal-socket.ts`'s; persistence is `./screen-persistence.ts`'s.
  */
+import type { SessionEnd } from "../../model.ts";
 import type { HostClient } from "../host-client.ts";
 import { hostClient } from "./host-connection.ts";
 import { makeScreen } from "./screen.ts";
 import { MAX_BATCH_BYTES, SWEEP_TICK_MS, logFailure, terminalUnavailable, trace } from "./session-log.ts";
 import { snapshotOf } from "./snapshots.ts";
-import { counters, hubs, resetCounters, type DataListener, type Hub, type Subscriber } from "./hub.ts";
+import {
+  counters,
+  hubs,
+  resetCounters,
+  type DataListener,
+  type ExitListener,
+  type Hub,
+  type Subscriber,
+} from "./hub.ts";
 import { byteLength, persistScreen, resetSweepTrace, sweepScreens } from "./screen-persistence.ts";
 import type { TerminalSession } from "./terminal-socket.ts";
 
 export { terminalUnavailable };
 
 /** Whether a session's window wants its screen kept after the session ends (a kept-open command
- * window whose frozen output stays for a later look), asked when it exits. The window registry
+ * window whose frozen output stays for a later look), asked when it exits with how it ended
+ * (undefined when the host was lost and nobody knows). The window registry
  * decides; the application passes the question in, bound to the session, when it creates a
  * screen, so this module knows sessions, not windows or who owns them. */
-export type KeptOpen = () => boolean;
+export type KeptOpen = (end: SessionEnd | undefined) => boolean;
 export { flushScreens } from "./screen-persistence.ts";
 
 /** The persistence sweep's timer. It runs exactly while hubs exist — started by the first hub,
@@ -143,7 +153,7 @@ const finish = (hub: Hub): void => {
   const subscribers = [...hub.subscribers];
   hub.subscribers.clear();
   release(hub);
-  if (!hub.keptOpen()) {
+  if (!hub.keptOpen(hub.end)) {
     hub.disposed = true;
     hub.screen.dispose();
     removeHub(hub.key);
@@ -153,30 +163,33 @@ const finish = (hub: Hub): void => {
 
 /** The exit of a session ends the hub whenever it happens, page or no page. An attach that is
  * serializing the last screen is allowed to finish first, so it serves what the session left. */
-const onSessionExit = (hub: Hub) => (): void => {
-  if (hub.exited) return;
-  hub.exited = true;
-  watchExitOff(hub);
-  const kept = hub.keptOpen();
-  // The session's last screen is worth keeping before the hub lets go: a kept-open window's frozen
-  // output survives a restart through it, and an ordinary screen simply gets its last state.
-  persistScreen(hub);
-  // A dead session emits nothing: stop listening now. An attach serializing the last screen is
-  // allowed to finish first, so it serves what the session left.
-  release(hub);
-  if (hub.attachingPage) return;
-  if (hub.subscribers.size > 0) {
-    finish(hub);
-    return;
-  }
-  // No page: the screen may still be wanted, but only a kept-open window froze its output on
-  // purpose. P2 owns the full eviction policy; this is the cheap stopgap for the rest.
-  if (!kept) {
-    hub.disposed = true;
-    hub.screen.dispose();
-    removeHub(hub.key);
-  }
-};
+const onSessionExit =
+  (hub: Hub): ExitListener =>
+  (exitCode, signal) => {
+    if (hub.exited) return;
+    hub.exited = true;
+    hub.end = { exitCode, signal };
+    watchExitOff(hub);
+    const kept = hub.keptOpen(hub.end);
+    // The session's last screen is worth keeping before the hub lets go: a kept-open window's frozen
+    // output survives a restart through it, and an ordinary screen simply gets its last state.
+    persistScreen(hub);
+    // A dead session emits nothing: stop listening now. An attach serializing the last screen is
+    // allowed to finish first, so it serves what the session left.
+    release(hub);
+    if (hub.attachingPage) return;
+    if (hub.subscribers.size > 0) {
+      finish(hub);
+      return;
+    }
+    // No page: the screen may still be wanted, but only a kept-open window froze its output on
+    // purpose. P2 owns the full eviction policy; this is the cheap stopgap for the rest.
+    if (!kept) {
+      hub.disposed = true;
+      hub.screen.dispose();
+      removeHub(hub.key);
+    }
+  };
 
 const watchExit = (hub: Hub, client: HostClient): void => {
   if (hub.exitListener !== undefined) return;

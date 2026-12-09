@@ -63,15 +63,17 @@ const documented = {
   },
   notify: {
     required: false,
-    about: "Command only: keep the finished window and let it call you. Implies keepOpen.",
+    about:
+      "Command only: let the command call you when it ends. Also keeps its window, unless keepOpen is false.",
     input: { kind: "toggle" },
     defaultValue: "false",
   },
   keepOpen: {
     required: false,
-    about: "Command only: freeze the pane over its output instead of closing the window at the end.",
-    input: { kind: "toggle" },
-    defaultValue: "false",
+    about:
+      "Command only: freeze the pane over its output instead of closing the window at the end. Turned off with notify on, the window closes when the command succeeds and stays when it fails.",
+    input: { kind: "toggle", follows: "notify" },
+    defaultValue: "same as notify",
   },
   onCreate: {
     required: false,

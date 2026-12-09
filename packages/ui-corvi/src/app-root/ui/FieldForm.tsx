@@ -121,12 +121,15 @@ function Control({
   spec,
   input,
   value,
+  followed,
   onValue,
   onFocus,
 }: {
   spec: FieldSpec;
   input: Exclude<FieldInput, { kind: "body" }>;
   value: unknown;
+  /** The value of the field a toggle follows while it is absent itself. */
+  followed: unknown;
   onValue: (value: unknown) => void;
   onFocus: () => void;
 }): JSX.Element {
@@ -152,7 +155,7 @@ function Control({
         />
       );
     case "toggle": {
-      const fallback = spec.defaultValue === "true";
+      const fallback = input.follows === undefined ? spec.defaultValue === "true" : followed === true;
       const checked = typeof value === "boolean" ? value : fallback;
       return (
         <input
@@ -339,6 +342,11 @@ export function FieldForm({
               spec={spec}
               input={input}
               value={read.fields[spec.name]}
+              followed={
+                input.kind === "toggle" && input.follows !== undefined
+                  ? read.fields[input.follows]
+                  : undefined
+              }
               onFocus={focus}
               onValue={(value) => set(spec.name, value)}
             />

@@ -13,6 +13,7 @@ import { guard } from "../capabilities/web.ts";
 import {
   allWindows,
   closePane,
+  closeWindow,
   focusPane,
   listWindows,
   moveWindow,
@@ -296,6 +297,11 @@ export const terminalsRoutes = guard({
             if (warning !== undefined && created !== "") {
               yield* Effect.promise(() => writeToPane(created, warning));
             }
+          } else if (body.action === "close") {
+            if (windowId === undefined) {
+              return yield* new BadRequestError({ message: "close needs a window id" });
+            }
+            yield* closeWindow(changeOwner(c.id), windowId);
           } else if (body.action === "close-pane" && windowId !== undefined && body.pane !== undefined) {
             yield* closePane(changeOwner(c.id), windowId, body.pane);
           } else if (body.action === "focus-pane" && windowId !== undefined && body.pane !== undefined) {

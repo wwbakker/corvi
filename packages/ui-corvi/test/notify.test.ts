@@ -80,6 +80,22 @@ test("a change's identity for suppression is its source as well as its id", () =
   expect(isViewing(onScreen, local)).toBe(false);
 });
 
+test("a run that closed its window is told even when it was on screen, and opens only its change", () => {
+  const closed: Notice = { ...NOTICE, source: "", closed: true };
+  const onScreen = {
+    source: "",
+    change: NOTICE.change,
+    terminalShown: true,
+    windows: [{ id: NOTICE.window, active: true } as TerminalWindow],
+  };
+  expect(isViewing(onScreen, { ...closed, closed: false })).toBe(true);
+  expect(isViewing(onScreen, closed)).toBe(false);
+  const text = { title: "Set up", body: "finished with exit code 0" };
+  expect(hostNotice(closed, text).window).toBe("");
+  expect(hostNotice(closed, text).change).toBe(NOTICE.change);
+  expect(hostNotice({ ...closed, closed: false }, text).window).toBe(NOTICE.window);
+});
+
 test("a local notify and a remote source envelope both read as a notice", () => {
   expect(noticeOf("notify", JSON.stringify(NOTICE))).toEqual({ notice: NOTICE, source: "" });
   const envelope = { source: "remote-client", event: "notify", data: JSON.stringify(NOTICE) };

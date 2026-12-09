@@ -112,7 +112,7 @@ composes them). So this half can be tested against a real host without the Corvi
   sessions into the saved records — it adopts a live pane whose metadata names an existing window (a
   split that crashed before its record was saved), and a pane the user closed is tombstoned so a pty
   that outlives the kill cannot resurrect the window. A restart keeps labels, titles and order;
-  `new`/`select`/`move`/`rename` and `split`/`close-pane`/`focus-pane` mutate it, and opening a pane
+  `new`/`select`/`move`/`rename`/`close` and `split`/`close-pane`/`focus-pane` mutate it, and opening a pane
   creates its screen. This is what the tab strip and navigation read; the page still renders one
   pane per window until 5b composes the grid. A window is created only by an explicit open — the
   `+` dialog, a split, a harness window, or the one an action run opens for a change that has none
@@ -141,7 +141,7 @@ composes them). So this half can be tested against a real host without the Corvi
 - `GET /api/changes/:id/terminal/socket?cols&rows&session` — the pane's WebSocket. `session` names
   the pane session to attach; absent means the active window's active pane.
 - `GET /api/changes/:id/terminal` — the socket URL and why a terminal cannot start.
-- `GET /api/changes/:id/terminal/windows`, `POST` actions `new`/`select`/`move`/`split`/`close-pane`/
+- `GET /api/changes/:id/terminal/windows`, `POST` actions `new`/`select`/`move`/`split`/`close`/`close-pane`/
   `focus-pane`/`rename`, `GET /api/terminals`. `select` names its window by id; `move` is the one
   positional action, because a dragged tab is a position.
 - `POST /api/terminals/status` — the agent-status channel.
@@ -213,7 +213,9 @@ so an open page refetches `GET /api/power`.
 
 `packages/actions/src/deliver.ts` gets a host-backed `ActionSessions`: a new run opens a window
 running the action command, the prompt is a bracketed write, submit is Enter, and `keepOpen`/
-`notify` ride on the window record so a finished command freezes over its output.
+`notify` ride on the window record so a finished command freezes over its output. A run with
+`notify: true` and `keepOpen: false` is kept only when it fails (`"on-failure"`); a successful one
+leaves the list, and the watcher announces its end from the dead session the host retains.
 
 ## Invariants
 
