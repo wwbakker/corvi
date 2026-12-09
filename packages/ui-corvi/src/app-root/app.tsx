@@ -436,10 +436,9 @@ function App(): JSX.Element {
   // shares an id with a local one does not open the local one. The window is selected by the id
   // the notice carries: the index it had when the notification was made may belong to another
   // window by the time it is clicked, and it may have gone altogether, which the server answers
-  // rather than the page guessing at a position.
+  // rather than the page guessing at a position. A notice about a window that closed names none.
   const openWindow = (source: string, change: string, windowId: string): void => {
     setView({ name: "change", source, id: change, page: "terminals" });
-    // Empty for a run that closed its window when it ended: the change is all there is to open.
     if (windowId === "") return;
     pickWindow(source, change, windowId);
   };

@@ -53,6 +53,13 @@ test("the integrations' protocol is integration-only: status, inbox next, subage
   expect(integration.toSorted()).toEqual(["inbox.next", "status", "subagent.next", "subagent.turn"]);
 });
 
+test("a number out of range is named, so it does not read as one left out", () => {
+  const awaiting = operationNamed("subagent.await");
+  expect(() => prepare(awaiting, { waitSeconds: 3000 }, CLI_SURFACE)).toThrow(
+    /needs --wait-seconds: .*0 to 1800.*\(got 3000\)$/,
+  );
+});
+
 test("a rule is worded with the surface's parameter names, and is usage", () => {
   const add = operationNamed("change.repository.add");
   const raw = { path: "/repo", branch: "existing" };
