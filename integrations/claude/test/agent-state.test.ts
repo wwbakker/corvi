@@ -234,6 +234,15 @@ test("a numbered state keeps why it waits, and only while it waits", () => {
   );
 });
 
+test("a numbered state keeps the children at a prompt only while it is blocked on one", () => {
+  expect(
+    numbered({ status: "waiting", blocked: true, childrenAtPrompt: [10, 11] }, working, { keepName: true }),
+  ).toMatchObject({ blocked: true, childrenAtPrompt: [10, 11] });
+  expect(
+    numbered({ status: "working", childrenAtPrompt: [10, 11] }, waiting, { keepName: true }),
+  ).not.toHaveProperty("childrenAtPrompt");
+});
+
 test("the last answer is found in a transcript, skipping tool calls and unreadable lines", () => {
   const transcript = [
     JSON.stringify({ type: "user", message: { role: "user", content: "hi" } }),

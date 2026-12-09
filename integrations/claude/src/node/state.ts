@@ -55,10 +55,8 @@ export const readState = (path: string): ReportedState | undefined => {
     return undefined;
   }
   if (typeof parsed !== "object" || parsed === null) return undefined;
-  const { seq, status, reason, message, blocked, sessionName, resumeWatch } = parsed as Record<
-    string,
-    unknown
-  >;
+  const { seq, status, reason, message, blocked, childrenAtPrompt, sessionName, resumeWatch } =
+    parsed as Record<string, unknown>;
   if (typeof seq !== "number" || !isStatus(status)) return undefined;
   const watch = resumeWatchOf(resumeWatch);
   return {
@@ -67,10 +65,14 @@ export const readState = (path: string): ReportedState | undefined => {
     ...(status === "waiting" && (reason === "done" || reason === "input") ? { reason } : {}),
     ...(typeof message === "string" ? { message } : {}),
     ...(blocked === true ? { blocked: true } : {}),
+    ...(blocked === true && isPidList(childrenAtPrompt) ? { childrenAtPrompt } : {}),
     ...(typeof sessionName === "string" ? { sessionName } : {}),
     ...(watch === undefined ? {} : { resumeWatch: watch }),
   };
 };
+
+const isPidList = (value: unknown): value is readonly number[] =>
+  Array.isArray(value) && value.every((pid) => Number.isInteger(pid) && pid > 0);
 
 const resumeWatchOf = (value: unknown): ResumeWatch | undefined => {
   if (typeof value !== "object" || value === null) return undefined;

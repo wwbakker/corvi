@@ -12,7 +12,7 @@
  *
  * The Claude process is the nearest ancestor that is not a shell (`hookOwner`): Claude runs the
  * hook through a shell, and `bin/hook` replaces its own with this runtime. That pid keys the
- * reporter, which lives as long as it does.
+ * reporter, which lives as long as it does. When it cannot be found the event is not reported.
  *
  *   bin/hook <HookEvent>   (hook input JSON on stdin)
  */
@@ -34,7 +34,7 @@ import {
   type StateChange,
 } from "../agent-state.ts";
 import { logLine } from "./log.ts";
-import { hookOwner } from "./processes.ts";
+import { childrenOf, hookOwner } from "./processes.ts";
 import { reporterDir, reporterFiles, reporterHolder, updateState } from "./state.ts";
 import { deliverTurn, outboxDir, relayBudgetMs, stopNonce } from "./turn-outbox.ts";
 
@@ -161,6 +161,42 @@ const startReporter = (sessionId: string, claudePid: number): void => {
   child.unref();
 };
 
+/** Write the state an event implies for the reporter of `claudePid`, and start that reporter when
+ * none is running. Answers how to start it again later (a turn queued for it to deliver). */
+const reportState = (
+  event: HookEvent,
+  input: unknown,
+  sessionId: string,
+  claudePid: number,
+  readTail: () => TranscriptTail | undefined,
+): (() => void) => {
+  const files = reporterFiles(reporterDir(process.env), sessionId, claudePid);
+  updateState(
+    files,
+    (previous) => {
+      const change = stateAfter(event, input, previous);
+      if (change === undefined) return undefined;
+      // Blocked on you: Claude's children now are the baseline the reporter tells the approved
+      // command from, taken here rather than once the reporter has published the prompt.
+      const children = change.blocked === true ? childrenOf(claudePid) : undefined;
+      return fromTranscript(
+        event,
+        input,
+        children === undefined ? change : { ...change, childrenAtPrompt: children },
+        readTail,
+      );
+    },
+    // A session that starts or ends is a new one: the old name is not its name.
+    { keepName: event !== "SessionStart" && event !== "SessionEnd" },
+  );
+  const ensureReporter = (): void => {
+    // Only when the reporter is known to be gone: a lookup that failed is not a dead reporter.
+    if (reporterHolder(files.pid) === "stopped") startReporter(sessionId, claudePid);
+  };
+  ensureReporter();
+  return ensureReporter;
+};
+
 const main = async (): Promise<void> => {
   const event = process.argv[2];
   const sessionId = process.env.CORVI_SESSION_ID;
@@ -177,22 +213,14 @@ const main = async (): Promise<void> => {
     }
     return transcriptTail.value;
   };
-  const files = reporterFiles(reporterDir(process.env), sessionId, claudePid);
-
-  updateState(
-    files,
-    (previous) => {
-      const change = stateAfter(event, input, previous);
-      return change === undefined ? undefined : fromTranscript(event, input, change, readTail);
-    },
-    // A session that starts or ends is a new one: the old name is not its name.
-    { keepName: event !== "SessionStart" && event !== "SessionEnd" },
-  );
-  const ensureReporter = (): void => {
-    // Only when the reporter is known to be gone: a lookup that failed is not a dead reporter.
-    if (reporterHolder(files.pid) === "stopped") startReporter(sessionId, claudePid);
-  };
-  ensureReporter();
+  const ensureReporter =
+    claudePid === undefined ? () => undefined : reportState(event, input, sessionId, claudePid, readTail);
+  if (claudePid === undefined) {
+    // Keyed on a guess (the wrapper shell), the state would go to a reporter of its own, which
+    // clears the pane's status as soon as that shell exits: one event unreported is the lesser
+    // harm. A turn to relay still goes (the next reporter in the pane drains what it leaves).
+    logLine(`claude hook: cannot find the Claude process above ${process.ppid}; ${event} not reported`);
+  }
 
   const subagentId = process.env.CORVI_SUBAGENT_ID?.trim();
   if (subagentId === undefined || subagentId === "") return;
