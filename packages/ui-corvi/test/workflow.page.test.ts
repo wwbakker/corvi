@@ -465,6 +465,8 @@ test.skipIf(!usable)(
     await drop("Plan", 120);
     await page.locator('.workflow-node[data-step="plan"]').waitFor();
     expect(await problem.count()).toBe(0);
+    // What the refused save said went with the edit that fixed it.
+    expect(await page.locator("header .summary").count()).toBe(0);
     await drop("Implement", 320);
     await page.locator('.workflow-node[data-step="implement"]').waitFor();
     await page.locator('.workflow-node[data-step="plan"]').click();
