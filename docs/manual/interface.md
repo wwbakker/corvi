@@ -159,14 +159,17 @@ shows a note that its settings live on the server that hosts it, rather than dra
 Corvi ships five dark themes, chosen in **Settings → Appearance & Behavior → Appearance**:
 
 - **Dusk** (the default): the dusk sky behind frosted panels.
-- **Ultramarine**: a solid ultramarine navigation column, a deep-navy page and translucent blue
-  cards.
+- **Ultramarine**: a solid ultramarine frame, a deep-navy page and translucent blue cards.
 - **Raven Black**: pure black, with colour as solid blocks — the selection ultramarine, what wants
   you orange, and a change's state a filled chip.
 - **Spaces**: every change lights the page with its own colour pair, derived from its id. Ideas and
   the changes overview keep Corvi's own pair — ultramarine and orange.
 - **Classic**: Corvi before the redesign — graphite surfaces, one blue accent, and no sky, glass
   or glow.
+
+In every theme the navigation column, the top bar and a change's strip of views are one frame of the
+same material — glass in Dusk and Spaces, solid in the others — and the page sits in it with rounded
+corners where the frame turns.
 
 The choice is per device rather than part of `config.json`: it is kept in a browser cookie, so it
 applies to this browser on this machine and survives a restart. Picking a theme applies it at once;

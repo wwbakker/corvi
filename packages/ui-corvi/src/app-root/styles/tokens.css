@@ -81,6 +81,11 @@
   --sky-x: 0px;
   --sky-y: 0px;
 
+  /* The radius of the page's corners in the window's frame: the one its inset frames (the plan's
+     editor, the terminal) have. The left corner is off until there is a column beside the page. */
+  --page-corner: 14px;
+  --page-corner-left: 0px;
+
   /* A material's blur. A theme that frosted its surfaces sets this; the terminal's screen is
      never in the list, because it stays opaque in every theme. */
   --surface-blur: none;
@@ -183,7 +188,7 @@
   --nav-current-text: #ffffff;
 }
 
-/* Ultramarine: the solid ultramarine column, a deep-navy page and translucent blue cards;
+/* Ultramarine: the solid ultramarine frame, a deep-navy page and translucent blue cards;
    orange only for what wants you. */
 [data-theme="ultramarine"] {
   --bg: #060a3f;

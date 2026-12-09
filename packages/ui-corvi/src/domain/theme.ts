@@ -26,7 +26,7 @@ export const THEMES: readonly ThemeChoice[] = [
   {
     id: "ultramarine",
     name: "Ultramarine",
-    blurb: "A solid ultramarine column, a deep-navy page and translucent blue cards.",
+    blurb: "A solid ultramarine frame, a deep-navy page and translucent blue cards.",
   },
   {
     id: "raven",
