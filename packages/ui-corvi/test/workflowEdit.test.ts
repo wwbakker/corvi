@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import type { ChangeWorkflow, WorkflowDefinition } from "@corvi/contracts/change-workflow";
 
+import { removeStep } from "../src/workflow/graph.ts";
 import { withDefinition } from "../src/workflow/withDefinition.ts";
 
 /** An edit of a change's workflow graph, applied to the workflow as it runs. */
@@ -38,4 +39,29 @@ test("an edit keeps where the workflow is, and takes the definition's settings a
 test("the pointer follows a renamed step", () => {
   const renamed = { ...definition, start: "design", steps: [{ ...definition.steps[0]!, id: "design" }] };
   expect(withDefinition(workflow, { ...renamed, edges: [{ from: "design" }] }).current).toBe("design");
+});
+
+test("the start moves on from a deleted step", () => {
+  const step = (id: string): WorkflowDefinition["steps"][number] => ({ ...definition.steps[0]!, id });
+  const startAfterDeleting = (edges: WorkflowDefinition["edges"]): string => {
+    const before = {
+      ...workflow,
+      current: "c",
+      steps: [step("a"), step("plan"), step("b"), step("c")],
+      edges,
+    };
+    return withDefinition(before, removeStep(before, "plan")).start;
+  };
+  expect(startAfterDeleting([{ from: "plan", to: "b" }])).toBe("b");
+  // Several ways out: the first that leads to another step, past the end and the step itself.
+  expect(
+    startAfterDeleting([
+      { from: "plan", outcome: "dropped" },
+      { from: "plan", to: "plan", outcome: "again" },
+      { from: "plan", to: "c", outcome: "small" },
+      { from: "plan", to: "b", outcome: "large" },
+    ]),
+  ).toBe("c");
+  // It led to no step: the first one there is.
+  expect(startAfterDeleting([{ from: "plan" }])).toBe("a");
 });

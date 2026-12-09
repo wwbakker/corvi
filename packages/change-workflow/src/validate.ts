@@ -93,7 +93,7 @@ export const validateDefinition = (definition: WorkflowDefinition): WorkflowChec
     ids.add(step.id);
   }
   if (definition.steps.length > 0 && !ids.has(definition.start)) {
-    errors.push(`start: "${definition.start}" is not a step`);
+    errors.push(`start: "${definition.start}" is not a step: name one, or connect Start to it`);
   }
   for (const edge of definition.edges) {
     if (!ids.has(edge.from)) errors.push(`an edge leaves "${edge.from}", which is not a step`);

@@ -666,9 +666,10 @@
   opacity: 1;
 }
 
-/* A workflow template being edited: the canvas takes the window under the page's two rows. */
-.workflow-templates-page.editing .workflow-editor {
-  height: calc(100dvh - 150px);
+/* A workflow template being edited: the canvas takes what the page's rows above it leave of the
+   window, however many lines its problems take (the page's column: files-settings.css). */
+.page.workflow-templates-page.editing > .workflow-editor {
+  min-height: 0;
 }
 
 /* What the server refused from the title row's step menu, beside it until the next move lands. */

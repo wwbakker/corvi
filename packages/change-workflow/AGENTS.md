@@ -29,7 +29,7 @@ the roots), HTTP, locking, or the canvas.
 - `@corvi/change-workflow/model`: parse/serialize, `WORKFLOW_FILE`, `STEP_ID`, defaults.
 - `@corvi/change-workflow/validate`: `validateDefinition`, `validateChangeWorkflow`, `edgesFrom`,
   and the ways a step can finish (`waysOf`, `outcomesOf`, `onlyWay`).
-- `@corvi/change-workflow/transitions`: `startWorkflow`, `applyWorkflowOperation`,
+- `@corvi/change-workflow/transitions`: `startWorkflow`, `startWithout`, `applyWorkflowOperation`,
   `replaceWorkflow`, `freshStepId`.
 - `@corvi/change-workflow/guide`: the overview and current-step text.
 - `@corvi/change-workflow/blocks`: expanding and collapsing blocks, a workflow's endings

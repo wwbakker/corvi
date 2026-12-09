@@ -55,6 +55,29 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
+  "a file's editor ends inside the window, so the page around it does not scroll",
+  async () => {
+    const page = await open("/workflows/steps", { handle: workflowFiles() });
+    await page.locator(".file-row", { hasText: "plan.md" }).locator("button", { hasText: "Edit" }).click();
+    await page.locator(".action-editor").waitFor();
+    const height = page.viewportSize()!.height;
+    for (const width of [1280, 700]) {
+      await page.setViewportSize({ width, height });
+      const editor = (await page.locator(".action-editor").boundingBox())!;
+      expect(editor.y + editor.height).toBeLessThanOrEqual(height);
+      const past = await page
+        .locator(".content")
+        .evaluate((content) => [
+          content.scrollHeight - content.clientHeight,
+          content.scrollWidth - content.clientWidth,
+        ]);
+      expect(past).toEqual([0, 0]);
+    }
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
   "the two pages' old URLs open their tab, and the address bar then names it",
   async () => {
     const steps = await open("/workflow-steps", { handle: workflowFiles() });

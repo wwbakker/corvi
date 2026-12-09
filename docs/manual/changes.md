@@ -238,7 +238,9 @@ finished with it until it is connected. Renaming an outcome renames it on its ar
 deletes the arrow. Right-click a step to jump the workflow
 there, toggle its halt, make it the start, connect it to the end, duplicate it, save it to the
 workflow steps catalogue (**Save to catalogue…**, which every toolbox then offers), or delete it. The
-step **Start** leads to and the step the workflow is at cannot be deleted. A finished step carries a ✓ and, when it
+step the workflow is at cannot be deleted. Deleting the step **Start** leads to moves **Start** to the
+step that one led to, or to the workflow's first step when it led to none. In a workflow template,
+**Start** is left without a step instead, and the template cannot be saved until you give it one. A finished step carries a ✓ and, when it
 was finished more than once, how often. Under the inspector is the history: who
 finished which step, which way, and the note they left. Everything stays editable while the
 workflow runs; an edit made while an agent moved the workflow is refused and the tab re-reads.

@@ -131,7 +131,8 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
   };
 
   /** What went wrong, for as long as it takes to see it: a refused save lands back on this
-   * page, and a note that has already faded explains nothing. The next attempt replaces it. */
+   * page, and a note that has already faded explains nothing. The next attempt replaces it, and an edit
+   * clears it. */
   const complain = (message: string): void => {
     setNotice(message);
   };
@@ -406,7 +407,11 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
           file={editing.file}
           draft={draft}
           notice={notice}
-          onDraft={setDraft}
+          onDraft={(text) => {
+            setDraft(text);
+            // What a refused save said was about the draft before this edit.
+            setNotice(null);
+          }}
           onSave={save}
           onCancel={() => setEditing(null)}
           onDelete={() => remove(editing.file, editing.target)}

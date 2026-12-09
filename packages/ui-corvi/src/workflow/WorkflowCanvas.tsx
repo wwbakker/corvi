@@ -90,7 +90,7 @@ const WORKFLOW_DRAG_TYPE = "application/x-corvi-workflow-template";
  * the one to start from. */
 const NEW_STEP = "new";
 
-const START_STAYS = "the workflow starts here: connect Start to another step first";
+const CURRENT_STAYS = "the workflow is at this step: jump elsewhere first";
 
 /** Typing in a field is not deleting from the graph. */
 const isTextEntry = (target: EventTarget): boolean =>
@@ -379,7 +379,19 @@ function CanvasInner({
       : [start, ...steps];
   }, [definition, current, status, visits, readOnly, selection, references, workflows]);
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(built);
-  useEffect(() => setNodes(built), [built, setNodes]);
+  // A node keeps its measured size: without it React Flow takes every arrow away until it has measured
+  // again, and an arrow just clicked loses the focus its Delete key needs.
+  useEffect(
+    () =>
+      setNodes((before) => {
+        const measured = new Map(before.map((node) => [node.id, node.measured]));
+        return built.map((node) => {
+          const size = measured.get(node.id);
+          return size === undefined ? node : { ...node, measured: size };
+        });
+      }),
+    [built, setNodes],
+  );
   // Drawn from the nodes as they are now, so a frame follows a step while it is dragged.
   const frames = useMemo(() => blockFrames(definition, nodes), [definition, nodes]);
   const drawn = useMemo<CanvasNode[]>(
@@ -463,17 +475,13 @@ function CanvasInner({
     step?.workflow === undefined ? undefined : workflows.find((one) => one.id === step.workflow)?.definition;
   const isReference = (step: WorkflowStep): boolean =>
     references && (step.step !== undefined || step.workflow !== undefined);
-  // The start can't be removed (the workflow would have nowhere to begin), nor the step a
-  // change's workflow is at (the pointer would point at nothing).
-  const removable = (id: string): boolean => id !== definition.start && id !== current;
-
-  const unremovable = (id: string): string =>
-    id === current ? "the workflow is at this step: jump elsewhere first" : START_STAYS;
+  // The step a change's workflow is at can't be removed: the pointer would point at nothing.
+  const removable = (id: string): boolean => id !== current;
 
   /** Every way of deleting asks first: a step carries instructions someone wrote. */
   const deleteStep = (id: string): void => {
     if (!removable(id)) {
-      setRefusal(`"${labelOf(id)}": ${unremovable(id)}`);
+      setRefusal(`"${labelOf(id)}": ${CURRENT_STAYS}`);
       return;
     }
     if (!window.confirm(`Delete the step "${labelOf(id)}"?`)) return;
@@ -758,7 +766,6 @@ function CanvasInner({
                 readOnly={readOnly}
                 reference={references}
                 isStart={menu.id === definition.start}
-                isCurrent={menu.id === current}
                 removable={removable(menu.id)}
                 onClose={() => setMenu(null)}
                 onHalt={() => toggleHalt(menu.id)}
@@ -817,7 +824,7 @@ function CanvasInner({
             onEnd={() => startConnection(selectedStep.id, undefined)}
             onDelete={() => deleteStep(selectedStep.id)}
             onDeleteEdge={(key) => deleteEdge(key, true)}
-            {...(removable(selectedStep.id) ? {} : { unremovable: unremovable(selectedStep.id) })}
+            {...(removable(selectedStep.id) ? {} : { unremovable: CURRENT_STAYS })}
           />
         ) : selectedTool !== undefined ? (
           <ToolPreview tool={selectedTool} readOnly={readOnly} references={references} />
@@ -992,7 +999,6 @@ function StepMenu({
   readOnly,
   reference,
   isStart,
-  isCurrent,
   removable,
   onClose,
   onHalt,
@@ -1008,7 +1014,6 @@ function StepMenu({
   /** A template, where a step with `step` takes its halt from the step file. */
   reference: boolean;
   isStart: boolean;
-  isCurrent: boolean;
   removable: boolean;
   onClose: () => void;
   onHalt: () => void;
@@ -1056,11 +1061,7 @@ function StepMenu({
         item("Delete step", onDelete, {
           separated: true,
           disabled: !removable,
-          ...(removable
-            ? {}
-            : {
-                title: isCurrent ? "the workflow is at this step: jump elsewhere first" : START_STAYS,
-              }),
+          ...(removable ? {} : { title: CURRENT_STAYS }),
         })}
     </>
   );

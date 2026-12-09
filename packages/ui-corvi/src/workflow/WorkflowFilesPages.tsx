@@ -421,9 +421,13 @@ function TemplateEditor({
       </EditorChrome>
       <p className="hint">
         <code>{file.path}</code>
-        {problems.length > 0 && <> — {problems.join("; ")}</>}
         {warnings.length > 0 && <> — {warnings.join("; ")}</>}
       </p>
+      {problems.length > 0 && (
+        <div className="error-banner" role="alert">
+          {problems.join("; ")}
+        </div>
+      )}
       {showingSource ? (
         <div className="action-editor">
           <MarkdownEditor

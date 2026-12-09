@@ -266,6 +266,12 @@
   background: var(--warn);
 }
 
+/* A line that says what went wrong, beside what it is about. */
+p.error,
+.workflow-step-problem {
+  color: var(--error);
+}
+
 .error-banner {
   background: var(--error-wash);
   border: 1px solid var(--error);

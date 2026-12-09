@@ -252,7 +252,7 @@ export const workflowRemove = operation({
   name: "workflow.remove",
   cliPath: ["workflow", "remove"],
   audience: { agent: "workflow" },
-  summary: "take a step out (its ways in reconnect to its one way out)",
+  summary: "take a step out (its ways in reconnect to its one way out; the start moves to the step after it)",
   scope: "change",
   parameters: Schema.Struct({ step: StepParameter }),
   cli: { positionals: ["step"] },
