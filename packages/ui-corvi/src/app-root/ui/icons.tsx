@@ -634,3 +634,49 @@ export function ToggleOffIcon({ title }: { title: string }): JSX.Element {
     </>,
   );
 }
+
+/** A web page (a browser tab of a change): a globe. */
+export function GlobeIcon({ title }: { title: string }): JSX.Element {
+  return strokeIcon(
+    title,
+    <>
+      <circle cx="8" cy="8" r="6" />
+      <path d="M2 8h12" />
+      <path d="M8 2c1.8 1.7 2.6 3.7 2.6 6S9.8 12.3 8 14c-1.8-1.7-2.6-3.7-2.6-6S6.2 3.7 8 2z" />
+    </>,
+  );
+}
+
+/** Back: an arrow pointing left. */
+export function BackIcon({ title }: { title: string }): JSX.Element {
+  return strokeIcon(
+    title,
+    <>
+      <path d="M13 8H3" />
+      <path d="M7 4L3 8l4 4" />
+    </>,
+  );
+}
+
+/** Forward: an arrow pointing right. */
+export function ForwardIcon({ title }: { title: string }): JSX.Element {
+  return strokeIcon(
+    title,
+    <>
+      <path d="M3 8h10" />
+      <path d="M9 4l4 4-4 4" />
+    </>,
+  );
+}
+
+/** Open outside Corvi: an arrow leaving a box. */
+export function ExternalIcon({ title }: { title: string }): JSX.Element {
+  return strokeIcon(
+    title,
+    <>
+      <path d="M12.5 9v4.5h-10v-10H7" />
+      <path d="M9.5 2.5h4v4" />
+      <path d="M13.5 2.5L7.5 8.5" />
+    </>,
+  );
+}

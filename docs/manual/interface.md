@@ -80,7 +80,8 @@ On a change's page the views are one key: `A` numbers them, so `A` then `1` is *
 **Workflow**, `3` **Dashboard** and `4` **Changes**, then any other extension views (and a finished
 change's **Transcripts**) in the strip's order. `S` is **+**, and its dialog opens with the keys it
 answers to showing. `D`, over the window tabs, opens **Select terminal**, the change's windows one
-row each with the icon, the name and where it is. A digit `1`–`9` picks a row (`0` the tenth), the
+row each with the icon, the name and where it is, and its browser tabs after them with their
+addresses. A digit `1`–`9` picks a row (`0` the tenth), the
 arrows walk the list, `Enter` opens the row they are on, and `Esc` closes it without moving.
 
 The title row's menus come after the row: `F` the workflow's current step, `G` the state, `H`
@@ -201,7 +202,8 @@ Every change page begins with a **title row**: the change's name, id and branch 
 its state selector and **Actions** menu on the right — a finished change shows how it ended and,
 when cancelled, **Reopen** instead of that menu. Renaming is the menu's **Rename change**
 entry, which opens a field in place of the name. Under the title row is the change's **tab
-row**: **+** for a new window and the change's terminal windows with their status marks.
+row**: **+** for a new window, the change's terminal windows with their status marks, and after
+them its [browser tabs](#browser-tabs).
 A window you open takes the leading place in that group; background work — an action run, a
 subagent — appears at its end.
 In the desktop app the title row is the window's title bar — the part you drag the window by — and
@@ -260,6 +262,41 @@ starts from a template — blank, or a copy of a built-in with its text previewe
 The overview and navigation show facts such as active pipelines, active terminal processes, and
 review threads waiting on you. Colored indicators summarize status; the change's lifecycle state
 is a separate choice, not inferred from those tools.
+
+## Browser tabs
+
+A change can keep web pages beside its terminals: its dev server, the pull request, a dashboard.
+Each is a **browser tab** in the tab row, after the windows, with a globe in place of the state
+mark. Picking one shows the page where the terminal was, under a toolbar — back, forward, reload,
+the address, and **open in your browser** — and picking a window gives the terminal back, whether
+from the row, the navigation column or a notification. A view
+panel beside it works the same as beside a terminal, and a full-page view hides it the same way.
+
+**+** opens one: choose **Web page** (`3` with the keys showing) and type the address. A bare host is
+completed — `localhost:3000` opens `http://localhost:3000`, `example.com` opens
+`https://example.com` — and only `http` and `https` pages open. An agent opens one with its
+`browser` tool or `corvi browser open <url>` ([agent tools](install.md#agent-tools)); that tab lands
+at the row's end and leaves what you are looking at alone. A tab's right-click menu renames it (empty
+goes back to the page's own title) or closes it, and tabs drag to reorder among themselves.
+
+The tabs belong to the change, kept in its directory (`browser-tabs.json`): every device that opens
+the change sees the same ones, a restart keeps them, and they follow the page as you navigate — the
+address and title it was last at. Which tab is showing is the page's own, remembered while the app
+runs, as the open view is. A tab you have looked at stays loaded while you switch away, so coming
+back finds the page as you left it; one you have not opened loads nothing.
+
+In the desktop app a tab is a browser of its own: any site loads, and sign-ins persist, in a
+profile shared by every change's tabs and kept apart from Corvi itself — and from your own browser,
+whose sign-ins it cannot see: sign in once in a tab and it stays signed in. It introduces itself to
+sites as Chrome, so sign-in pages that turn away embedded browsers let it in. The page gets no permission
+(camera, location, notifications), and a link that opens a new window opens in your system's
+browser. In a browser, a tab is a frame inside Corvi's page: a site that refuses to be framed —
+many do — shows an error there, and **open in your browser** is the way to it; back and forward
+are not offered, and only what you type in the address is kept. Corvi's own pages are not framed.
+
+The keyboard goes to the page while you work in it, so Corvi's leader key and shortcuts wait until
+you click outside it. A tab in a remote workspace's change opens on the machine you are on:
+`localhost` there is yours, not the remote's.
 
 ## Feedback
 
@@ -395,6 +432,16 @@ and the top of the navigation column — the brand row — is dragged the same w
 controls in both stay clickable. On macOS the traffic lights occupy reserved space at the top of
 the column, and the brand row begins to their right. Renaming a change belongs in that change's
 title row, not in the window's general title area.
+
+## Links
+
+A web link — in a terminal, or on Corvi's own pages (the dashboard, an issue, a feedback entry) —
+opens on a click as **Settings → Window** says, one setting for each: **Open in a Corvi tab** (a
+browser tab of the change on screen, which then shows; the default), **Open in your browser**, or
+**Do nothing**. Away from a change, or in a finished one, a link meant for a tab opens in your
+browser instead. Right-click a link for both ways whatever the setting says: **Open in Corvi tab**
+and **Open in external browser** (and, on a page, **Copy link**). In a terminal a drag over a link
+still selects it, and a hyperlink a program prints opens the same way as an address it prints.
 
 The context-menu setting controls the browser/desktop right-click menu, including the terminal's
 own menu and a window tab's menu. See [terminals](terminals.md) for keyboard and clipboard

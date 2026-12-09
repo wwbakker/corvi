@@ -17,6 +17,7 @@ import { isOursUrl, opensExternally } from "./links.ts";
 import { buildMenu, menuFor } from "./menu.ts";
 import { answers, createOwnedServer, logPath, pickFreePort } from "./server-launch.ts";
 import { readThemeBackground, writeThemeBackground } from "./theme-bg.ts";
+import { installWebviewGuard, isBrowserTabUrl } from "./webview.ts";
 
 const DEFAULT_TITLE = PRODUCT;
 /** The sound theme events a notice plays: an agent that needs your input asks for you; one whose
@@ -156,9 +157,12 @@ const createWindow = (background: string): BrowserWindow => {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      // A change's browser tabs are `<webview>` guests; every one is checked as it attaches.
+      webviewTag: true,
     },
   });
   win.once("ready-to-show", () => win.show());
+  installWebviewGuard(win, { contextMenu: () => contextMenu, inspect: !app.isPackaged });
 
   win.webContents.on("will-prevent-unload", (event) => {
     if (process.env[env("WINDOW_DEBUG")]) console.log(`${ID}: the page tried to prevent unload; allowing it`);
@@ -225,6 +229,12 @@ const run = async (): Promise<void> => {
 
   ipcMain.on(`${ID}:context-menu`, (_event, enabled) => {
     contextMenu = enabled === true;
+  });
+
+  // A browser tab's "open in browser": the window's own link rule keeps localhost pages, which is
+  // exactly what a dev server is, so the page names the address it wants the system to open.
+  ipcMain.on(`${ID}:open-external`, (_event, url) => {
+    if (typeof url === "string" && isBrowserTabUrl(url)) void shell.openExternal(url);
   });
 
   ipcMain.on(`${ID}:theme-color`, (_event, hex) => {

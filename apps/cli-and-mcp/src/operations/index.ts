@@ -9,6 +9,7 @@ import { Schema } from "effect";
 import { CliFailure, EXIT } from "../errors.ts";
 import { parameterSpecs } from "./parameters.ts";
 import { ACTION_OPERATIONS } from "./action.ts";
+import { BROWSER_OPERATIONS } from "./browser.ts";
 import { CHANGE_OPERATIONS } from "./change.ts";
 import { FEEDBACK_OPERATIONS } from "./feedback.ts";
 import { INBOX_OPERATIONS } from "./inbox.ts";
@@ -38,6 +39,7 @@ export const OPERATIONS: readonly AnyOperation[] = [
   ...CHANGE_OPERATIONS,
   ...WORKFLOW_OPERATIONS,
   ...ACTION_OPERATIONS,
+  ...BROWSER_OPERATIONS,
   ...SUBAGENT_OPERATIONS,
   ...SETUP_OPERATIONS,
   ...WORKFLOW_FILE_OPERATIONS,

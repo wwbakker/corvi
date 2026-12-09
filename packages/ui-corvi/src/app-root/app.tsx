@@ -6,7 +6,7 @@ import { ChangeCard } from "./ChangeCard.tsx";
 import { moment } from "./moment.ts";
 import { Sidebar } from "./Sidebar.tsx";
 import { RemoteAvailabilityBanner, StaleMarker } from "./sources/RemoteAvailability.tsx";
-import { forgetChange, lastViewOf } from "./remember.ts";
+import { forgetChange, lastViewOf, seeBrowserTab } from "./remember.ts";
 import { useChanges, useTerminal, useWindows } from "./state.ts";
 import {
   changeKey,
@@ -35,6 +35,8 @@ import { hostMismatchTitle, useHostRestart } from "../terminals/client/hostResta
 import { hostOf } from "./host.ts";
 import { MenuIcon } from "./ui/icons.tsx";
 import { useContextMenu } from "./contextMenu.ts";
+import { setLinkClicks } from "../browser/client/links.ts";
+import { PageLinks } from "../browser/client/PageLinks.tsx";
 import { guardFileDrops } from "./dropGuard.ts";
 import type { TerminalSlot } from "../terminalSlot.ts";
 import { TerminalSlotProvider } from "./terminalSlotContext.ts";
@@ -419,6 +421,16 @@ function App(): JSX.Element {
     setView({ name: "home" });
   };
 
+  // A window picked from outside its change's page — a notification, the navigation column — is a
+  // terminal to look at: the change's browser tab, if one was showing, steps aside. The memory is
+  // dropped for a page that mounts with the pick, and the count tells a mounted one.
+  const [windowPick, setWindowPick] = useState(0);
+  const pickWindow = (source: string, change: string, windowId: string): void => {
+    seeBrowserTab(changeKey(source, change), undefined);
+    setWindowPick((n) => n + 1);
+    terminals.select(source, change, windowId);
+  };
+
   // A notification click comes back with the source it was about: activate the window, then open
   // that source's change — resolved by (source, change), so a remote notice for a change that
   // shares an id with a local one does not open the local one. The window is selected by the id
@@ -427,7 +439,7 @@ function App(): JSX.Element {
   // rather than the page guessing at a position.
   const openWindow = (source: string, change: string, windowId: string): void => {
     setView({ name: "change", source, id: change, page: "terminals" });
-    terminals.select(source, change, windowId);
+    pickWindow(source, change, windowId);
   };
   const openWindowRef = useRef(openWindow);
   openWindowRef.current = openWindow;
@@ -496,7 +508,11 @@ function App(): JSX.Element {
   const reloadSettings = useCallback((): void => {
     apiClient.settings
       .read()
-      .then((view) => setContextMenu(view.effective.contextMenu))
+      .then((view) => {
+        setContextMenu(view.effective.contextMenu);
+        // Where a link goes, by the same read (packages/ui-corvi/src/browser/client/links.ts).
+        setLinkClicks({ terminal: view.effective.terminalLinkClick, page: view.effective.pageLinkClick });
+      })
       .catch(() => {
         // A settings file that cannot be read leaves the default: a menu, like any browser.
       });
@@ -670,10 +686,11 @@ function App(): JSX.Element {
           })
         }
         onSelectWindow={(c, windowId) => {
-          terminals.select(c.source ?? "", c.id, windowId);
+          pickWindow(c.source ?? "", c.id, windowId);
           setView({ name: "change", source: c.source ?? "", id: c.id, page: "terminals" });
         }}
       />
+      <PageLinks menuEnabled={contextMenu} />
       {/* The banner and the page share the space beside the column: the banner is a row above the
           content, not a third column of the app's row layout. */}
       <div className="app-body">
@@ -833,6 +850,7 @@ function App(): JSX.Element {
                 }
                 onChanged={reload}
                 onTerminalShown={setTerminalShown}
+                windowPick={windowPick}
               />
             </SourceContext.Provider>
           )}

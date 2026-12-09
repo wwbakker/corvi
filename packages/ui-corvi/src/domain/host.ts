@@ -65,4 +65,11 @@ export type CorviHost = {
   /** Report the active theme's base background colour (`#rrggbb`) so the native window's next
    * cold launch starts in the user's chosen theme without flashing Dusk. */
   setThemeColor?: (hex: string) => void;
+  /** The window can show a change's browser tabs in an Electron `<webview>`, which loads any site
+   * in a profile of its own (apps/desktop/src/electron/webview.ts). Absent — a real browser — the
+   * page frames them in an iframe, which a site may refuse. */
+  webview?: boolean;
+  /** Open a web page in the system's browser: a browser tab's "open in browser". The window keeps
+   * localhost links as its own, so a dev server's page cannot be opened through a plain link. */
+  openExternal?: (url: string) => void;
 };

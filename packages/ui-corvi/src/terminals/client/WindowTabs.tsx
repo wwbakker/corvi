@@ -6,14 +6,50 @@ import {
   type MouseEvent as ReactMouseEvent,
   type RefObject,
 } from "react";
-import { AgentIcon, PlusIcon, TerminalIcon } from "../../app-root/ui/icons.tsx";
+import { PointerMenu } from "../../app-root/ui/PointerMenu.tsx";
+import { browserTabLabel, BROWSER_TITLE_MAX, type BrowserTabDto } from "@corvi/contracts/browser";
+import { AgentIcon, GlobeIcon, PlusIcon, TerminalIcon } from "../../app-root/ui/icons.tsx";
 import { WINDOW_TITLE_MAX, type TerminalWindow } from "../../domain/terminal.ts";
 import type { NewTerminalOpener } from "./NewTerminalDialog.tsx";
+
+/** What a tab's menu and the rename dialog act on: a terminal window, or a browser tab. Each keeps
+ * its own name; the dialog starts from it (empty when there is none) and offers the label. */
+type Named =
+  | { readonly kind: "window"; readonly id: string; readonly title: string; readonly label: string }
+  | { readonly kind: "browser"; readonly id: string; readonly title: string; readonly label: string };
+
+const namedWindow = (w: TerminalWindow): Named => ({
+  kind: "window",
+  id: w.id,
+  title: w.title ?? "",
+  label: w.label,
+});
+const namedBrowserTab = (tab: BrowserTabDto): Named => ({
+  kind: "browser",
+  id: tab.id,
+  title: tab.title ?? "",
+  label: browserTabLabel(tab),
+});
 
 /** The icon's colour class: green while working, the warning colour while the agent is blocked
  * on your input, quiet otherwise (done, or at a prompt). */
 const windowStateClass = (w: Pick<TerminalWindow, "state" | "attention" | "attentionReason">): string =>
   w.state === "ok" ? "state-ok" : w.attention && w.attentionReason === "input" ? "state-warn" : "state-idle";
+
+/** Which group of the row a drag moves within. */
+type DragGroup = "window" | "browser";
+
+/** A tab's marks while a drag is on: faded when it is the one carried, outlined when the carried
+ * one would land on it. Only within the drag's own group. */
+const dragClasses = (
+  drag: { readonly group: DragGroup; readonly from: number; readonly over: number | null } | null,
+  group: DragGroup,
+  index: number,
+): string[] => {
+  if (drag === null || drag.group !== group) return [];
+  if (drag.from === index) return ["dragging"];
+  return drag.over === index ? ["drop-target"] : [];
+};
 
 /** The change's terminal windows as tabs, under the change's views: the same icon in the same
  * colour as the column's window rows, the same name, and "+" to open another. They share the
@@ -23,11 +59,17 @@ const windowStateClass = (w: Pick<TerminalWindow, "state" | "attention" | "atten
 export function WindowTabs({
   terminals,
   windows,
+  browserTabs = [],
+  shownBrowserTab,
   disabled,
   onSelectWindow,
   onNewWindow,
   onMoveWindow,
   onRenameWindow,
+  onSelectBrowserTab,
+  onMoveBrowserTab,
+  onRenameBrowserTab,
+  onCloseBrowserTab,
   onRenameClosed,
   leaderNewRef,
 }: {
@@ -36,6 +78,10 @@ export function WindowTabs({
   terminals: boolean;
   /** This change's terminal windows: what the terminal page's tabs are. */
   windows: TerminalWindow[];
+  /** This change's browser tabs: a group after the windows, shown in the terminal's place. */
+  browserTabs?: readonly BrowserTabDto[];
+  /** The browser tab on screen, by id; undefined while the terminal (or a full-page view) is. */
+  shownBrowserTab?: string;
   /** The change's workspace is unavailable: the cached tabs stay readable and named, but selecting
    * or creating one would reach the remote, so they are disabled (the gate would refuse anyway). */
   disabled?: boolean;
@@ -49,20 +95,27 @@ export function WindowTabs({
   onMoveWindow: (from: number, to: number) => void;
   /** Name a window from its tab's menu, or clear the name (blank) back to the default. */
   onRenameWindow: (windowId: string, title: string) => void;
+  /** Show a browser tab in the terminal's place. */
+  onSelectBrowserTab?: (tabId: string) => void;
+  /** A dragged browser tab landed: the tab at `from` takes the place of the one at `to`. */
+  onMoveBrowserTab?: (from: number, to: number) => void;
+  /** Name a browser tab, or clear the name (blank) back to its page's title. */
+  onRenameBrowserTab?: (tabId: string, title: string) => void;
+  onCloseBrowserTab?: (tabId: string) => void;
   /** The rename dialog has closed (committed or not): the keyboard belongs to the page again. */
   onRenameClosed: () => void;
   /** The new-terminal tab, where the leader's keycap for it sits (app-root/keyboard/leader.tsx). */
   leaderNewRef?: RefObject<HTMLButtonElement | null>;
 }): JSX.Element {
-  // Which window tab a drag is carrying, and which one it is over: "new" is not a window and takes
-  // no part in either, whichever end of the row it sits at.
-  const [dragIndex, setDragIndex] = useState<number | null>(null);
-  const [dropIndex, setDropIndex] = useState<number | null>(null);
-  // The tab's own menu: where it was opened, and for which window. The "new" tab is not a
-  // window, so it never gets one.
-  const [menu, setMenu] = useState<{ x: number; y: number; window: TerminalWindow } | null>(null);
-  // The window whose name is being edited, and the name as it is typed. Null closes the dialog.
-  const [renaming, setRenaming] = useState<TerminalWindow | null>(null);
+  // Which tab a drag is carrying, and which one it is over, within its own group: "new" is not a
+  // window and takes no part in either, whichever end of the row it sits at, and a window never
+  // lands among the browser tabs (or one of those among the windows).
+  const [drag, setDrag] = useState<{ group: DragGroup; from: number; over: number | null } | null>(null);
+  // The tab's own menu: where it was opened, and for which window or browser tab. The "new" tab is
+  // neither, so it never gets one.
+  const [menu, setMenu] = useState<{ x: number; y: number; target: Named } | null>(null);
+  // What is being renamed, and the name as it is typed. Null closes the dialog.
+  const [renaming, setRenaming] = useState<Named | null>(null);
   const [draft, setDraft] = useState("");
   const renameDialog = useRef<HTMLDialogElement>(null);
 
@@ -96,14 +149,14 @@ export function WindowTabs({
     };
   }, [menu]);
 
-  const openMenu = (e: ReactMouseEvent, target: TerminalWindow): void => {
+  const openMenu = (e: ReactMouseEvent, target: Named): void => {
     e.preventDefault();
-    setMenu({ x: e.clientX, y: e.clientY, window: target });
+    setMenu({ x: e.clientX, y: e.clientY, target });
   };
 
-  const startRename = (target: TerminalWindow): void => {
+  const startRename = (target: Named): void => {
     setMenu(null);
-    setDraft(target.title ?? "");
+    setDraft(target.title);
     setRenaming(target);
   };
 
@@ -119,11 +172,14 @@ export function WindowTabs({
     const commit = commitOnClose.current;
     commitOnClose.current = false;
     setRenaming(null);
-    if (commit && target !== null) onRenameWindow(target.id, draft);
+    if (commit && target !== null) {
+      if (target.kind === "window") onRenameWindow(target.id, draft);
+      else onRenameBrowserTab?.(target.id, draft);
+    }
     onRenameClosed();
   };
 
-  const startDrag = (e: ReactMouseEvent<HTMLButtonElement>, from: number): void => {
+  const startDrag = (e: ReactMouseEvent<HTMLButtonElement>, group: DragGroup, from: number): void => {
     // The drag needs the mousedown that keeps the keyboard in the terminal after a plain click,
     // so it is tracked by hand: mousedown, the window's mouse moves, mouseup. HTML5 drag events
     // would not start at all once the default is prevented.
@@ -132,10 +188,11 @@ export function WindowTabs({
     const strip = e.currentTarget.closest(".window-tabs");
     if (!strip) return;
     const under = (x: number, y: number): number | null => {
-      for (const tab of strip.querySelectorAll<HTMLElement>("[data-window-index]")) {
+      const attribute = group === "window" ? "data-window-index" : "data-browser-index";
+      for (const tab of strip.querySelectorAll<HTMLElement>(`[${attribute}]`)) {
         const box = tab.getBoundingClientRect();
         if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) {
-          return Number(tab.dataset.windowIndex);
+          return Number(tab.getAttribute(attribute));
         }
       }
       return null;
@@ -148,16 +205,16 @@ export function WindowTabs({
       // near-vertical drag down to a wrapped second row is a drag, not a wobble.
       if (!dragging && Math.abs(ev.clientX - startedAt) < 4 && Math.abs(ev.clientY - startedAtY) < 4) return;
       dragging = true;
-      setDragIndex(from);
-      setDropIndex(under(ev.clientX, ev.clientY));
+      setDrag({ group, from, over: under(ev.clientX, ev.clientY) });
     };
     const up = (ev: MouseEvent): void => {
       window.removeEventListener("mousemove", move);
       window.removeEventListener("mouseup", up);
-      setDragIndex(null);
-      setDropIndex(null);
+      setDrag(null);
       const to = dragging ? under(ev.clientX, ev.clientY) : null;
-      if (to !== null && to !== from) onMoveWindow(from, to);
+      if (to === null || to === from) return;
+      if (group === "window") onMoveWindow(from, to);
+      else onMoveBrowserTab?.(from, to);
     };
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up);
@@ -182,10 +239,7 @@ export function WindowTabs({
       {windows.map((w) => {
         const classes = ["window-tab"];
         if (w.active && terminals) classes.push("current");
-        if (dragIndex === w.index) classes.push("dragging");
-        if (dropIndex === w.index && dragIndex !== null && dragIndex !== w.index) {
-          classes.push("drop-target");
-        }
+        classes.push(...dragClasses(drag, "window", w.index));
         return (
           <button
             key={w.index}
@@ -196,9 +250,9 @@ export function WindowTabs({
             title={w.detail}
             // Focus is what a mousedown moves, and a terminal you cannot type in after clicking
             // a tab is useless; the drag rides the same mousedown (see startDrag).
-            onMouseDown={(e) => startDrag(e, w.index)}
+            onMouseDown={(e) => startDrag(e, "window", w.index)}
             onClick={() => onSelectWindow(w.id)}
-            onContextMenu={(e) => openMenu(e, w)}
+            onContextMenu={(e) => openMenu(e, namedWindow(w))}
           >
             <span className={windowStateClass(w)}>
               {w.icon === "agent" ? <AgentIcon title={w.label} /> : <TerminalIcon title={w.label} />}
@@ -209,34 +263,71 @@ export function WindowTabs({
           </button>
         );
       })}
+      {/* The browser tabs: web pages kept with the change, after its windows. They show in the
+          terminal's place, so picking one is the same gesture as picking a window. */}
+      {browserTabs.map((tab, index) => {
+        const label = browserTabLabel(tab);
+        const classes = ["window-tab", "browser-tab"];
+        if (shownBrowserTab === tab.id) classes.push("current");
+        classes.push(...dragClasses(drag, "browser", index));
+        return (
+          <button
+            key={tab.id}
+            data-browser-index={index}
+            data-browser-id={tab.id}
+            disabled={disabled}
+            className={classes.join(" ")}
+            // The whole title: the row cuts a long one short.
+            title={label === tab.url ? tab.url : `${label}\n${tab.url}`}
+            onMouseDown={(e) => startDrag(e, "browser", index)}
+            onClick={() => onSelectBrowserTab?.(tab.id)}
+            onContextMenu={(e) => openMenu(e, namedBrowserTab(tab))}
+          >
+            <span className="state-idle">
+              <GlobeIcon title="web page" />
+            </span>
+            <span className="label">{label}</span>
+          </button>
+        );
+      })}
       {menu && (
-        <div
-          className="window-menu"
-          role="menu"
-          style={{ left: menu.x, top: menu.y }}
-          onContextMenu={(e) => e.preventDefault()}
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          <button role="menuitem" onClick={() => startRename(menu.window)}>
+        <PointerMenu x={menu.x} y={menu.y}>
+          <button role="menuitem" onClick={() => startRename(menu.target)}>
             Rename
           </button>
-        </div>
+          {menu.target.kind === "browser" && (
+            <button
+              role="menuitem"
+              onClick={() => {
+                const id = menu.target.id;
+                setMenu(null);
+                onCloseBrowserTab?.(id);
+              }}
+            >
+              Close
+            </button>
+          )}
+        </PointerMenu>
       )}
       {/* The name a window is given belongs to the window, not to the shell in it, so the field
           starts from the user's name (empty when there is none) rather than the composed label. */}
       <dialog ref={renameDialog} className="window-rename" onClose={closeRename}>
         <form method="dialog" onSubmit={commitRename}>
-          <h3>Rename window</h3>
+          <h3>{renaming?.kind === "browser" ? "Rename tab" : "Rename window"}</h3>
           <label>
             Name
             <input
               value={draft}
-              maxLength={WINDOW_TITLE_MAX}
+              maxLength={renaming?.kind === "browser" ? BROWSER_TITLE_MAX : WINDOW_TITLE_MAX}
               placeholder={renaming?.label ?? ""}
               onChange={(e) => setDraft(e.target.value)}
             />
           </label>
-          <p className="hint">Leave empty to use the default name.</p>
+          <p className="hint">
+            {renaming?.kind === "browser"
+              ? "Leave empty to use the page's own title."
+              : "Leave empty to use the default name."}
+          </p>
           <div className="dialog-actions">
             <button type="button" onClick={() => setRenaming(null)}>
               Cancel

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { settingsFor } from "@corvi/configuration/settings";
+import { linkClickOf } from "@corvi/contracts/config";
 import { extensionEnabled, extensionsFor } from "@corvi/configuration/workspaces";
 import type { Config, SettingsOverrides, Workspace } from "@corvi/configuration/config";
 import { ENV_OVERRIDES } from "../src/settings/server/legacySettings.ts";
@@ -23,6 +24,8 @@ const globalConfig: Config = {
   repositoriesDirectory: "/global/repos",
   notificationSound: true,
   contextMenu: true,
+  terminalLinkClick: "tab",
+  pageLinkClick: "external",
   planTemplate: "global template",
   defaultWorkflow: "",
   harnessProfileDefaults: { user: "global:review", subagents: "global:worker" },
@@ -56,6 +59,8 @@ const leafCases: {
   { key: "repositoriesDirectory", global: "/global/repos", own: "/ws/repos" },
   { key: "notificationSound", global: true, own: false },
   { key: "contextMenu", global: true, own: false },
+  { key: "terminalLinkClick", global: "tab", own: "none" },
+  { key: "pageLinkClick", global: "external", own: "tab" },
   { key: "planTemplate", global: "global template", own: "ws template" },
   { key: "worktreeCopy", global: [".global"], own: [".ws"] },
   { key: "orchestratorMaxActive", global: 3, own: 1 },
@@ -190,4 +195,17 @@ test("an empty or blank orchestrator harness profile is silence, and the global 
     settingsFor(named, workspaceOf({ orchestratorHarnessProfile: " global:opus " }), ENV_OVERRIDES)
       .orchestratorHarnessProfile,
   ).toBe("global:opus");
+});
+
+test("a link click Corvi does not know reads as not set in a workspace, and as the default globally", () => {
+  const settings = settingsFor(
+    globalConfig,
+    workspaceOf({ terminalLinkClick: "sideways", pageLinkClick: "none" }),
+    ENV_OVERRIDES,
+  );
+  expect(settings.terminalLinkClick).toBe("tab");
+  expect(settings.pageLinkClick).toBe("none");
+  expect(linkClickOf("sideways")).toBe("tab");
+  expect(linkClickOf(undefined)).toBe("tab");
+  expect(linkClickOf("external")).toBe("external");
 });

@@ -28,6 +28,7 @@ export type ServerEvent =
   | "power"
   | "feedback"
   | "questions"
+  | "browser"
   | "source"
   | "availability";
 
@@ -51,6 +52,7 @@ function connect(): EventSource {
     "power",
     "feedback",
     "questions",
+    "browser",
     "source",
     "availability",
   ] as const) {

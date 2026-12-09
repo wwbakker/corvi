@@ -55,6 +55,12 @@ const host: CorviHost = {
   setThemeColor: (hex) => {
     ipcRenderer.send(`${ID}:theme-color`, hex);
   },
+  // The main process turns on `webviewTag` for this window and guards every guest it attaches.
+  webview: true,
+  openExternal: (url) => {
+    // Fire and forget: the main process opens only http and https addresses.
+    ipcRenderer.send(`${ID}:open-external`, url);
+  },
 };
 
 contextBridge.exposeInMainWorld("corviHost", host);

@@ -57,6 +57,14 @@ up in 'action list' unless its frontmatter says enabled: false, which turns it o
 text comes from --from <file>, or stdin.`,
   },
   {
+    name: "browser",
+    title: "web pages shown as tabs of this change, beside its terminal windows",
+    notes: `A tab opened here lands at the end of the change's tab row and does not take the screen. Only
+http and https pages open; a bare host is completed (localhost:3000 opens http://localhost:3000).
+In the app a tab shows any site; in a browser, a site that refuses to be framed shows an error,
+and the tab's "open in your browser" is the way to it.`,
+  },
+  {
     name: "subagent",
     title: "persistent subagents for this change",
     notes: `A subagent can be named by --subagent <id> wherever it is a positional. await waits up to

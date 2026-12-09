@@ -34,6 +34,7 @@ export const CHANGE_TOOL_GROUPS: readonly ToolGroup[] = [
   "workflow",
   "subagent",
   "action",
+  "browser",
   "setup",
   "feedback",
 ];
@@ -174,6 +175,13 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role) => string>> = {
       "not here.",
     ].join(" "),
   action: () => "The actions this change may run: list them, then run one by its key.",
+  browser: () =>
+    [
+      "Web pages shown to the user as tabs of this change, beside its terminal windows. Open one to put",
+      "a page in front of the user (the dev server you started, a pull request); it lands at the end of",
+      "the change's tab row without taking their screen. You cannot read or drive the page: say in your",
+      "reply what to look at. list gives each tab's id; close one you opened when it is no longer useful.",
+    ].join(" "),
   setup: () =>
     [
       "Occasional configuration: the action, subagent and harness profile files (list, write, delete),",

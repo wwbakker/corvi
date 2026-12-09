@@ -45,6 +45,11 @@ export type SettingsOverrides = {
    * app window because Electron has none of its own. A page that handles its own right-click (the
    * terminal, whose menu is the page's own) is untouched either way. See docs/manual/interface.md. */
   contextMenu?: boolean;
+  /** What a left click on a link in a terminal does: `tab`, `external` or `none` (any other value
+   * reads as the default, `tab`). */
+  terminalLinkClick?: string;
+  /** What a left click on a web link in Corvi's own pages does, the same way. */
+  pageLinkClick?: string;
   /** Retired: the text that used to replace the `brief` action's body. The server moves it into
    * `brief.md` at the same scope on its next start and drops the key. */
   ideationPrompt?: string;

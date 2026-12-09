@@ -15,7 +15,11 @@ import { WindowTabs } from "../../terminals/client/WindowTabs.tsx";
 import type { Page } from "../../app-root/Sidebar.tsx";
 import { NO_VIEW, changeNav, panelLayout, resolveChangePage, toggledPage } from "./changeTabs.ts";
 import { PanelHeader, PanelResizeHandle, ToolStrip, usePanelWidth } from "./ChangePanel.tsx";
-import { seeView } from "../../app-root/remember.ts";
+import { seeBrowserTab, seeView, shownBrowserTabOf } from "../../app-root/remember.ts";
+import { BrowserPane, type BrowserNavigation } from "../../browser/client/BrowserPane.tsx";
+import { useBrowserTabs } from "../../browser/client/useBrowserTabs.ts";
+import { useLinkTabs } from "../../browser/client/links.ts";
+import { shownBrowserTab as resolveShownBrowserTab } from "../../browser/model.ts";
 import { changeActions } from "./changeActions.ts";
 import { ChangeControls } from "./ChangeControls.tsx";
 import { NewTerminalDialog, type NewTerminalOpener } from "../../terminals/client/NewTerminalDialog.tsx";
@@ -32,7 +36,8 @@ import { useLeaderGroup } from "../../app-root/keyboard/leader.tsx";
 import { useChangeRecord } from "./useChangeRecord.ts";
 
 /**
- * One change's page: the change's controls and its terminal windows' row above its terminal, with
+ * One change's page: the change's controls and its terminal windows' row above its terminal (or the
+ * browser tab picked from the same row, in the terminal's place), with
  * one of its views — the plan, the workflow, the dashboard, an extension's tab — in a panel beside
  * it, opened and hidden from the strip down the page's right edge. A view that needs the width
  * takes the whole page instead, the terminal hidden while it shows. This is the composer: what the
@@ -57,6 +62,7 @@ export function ChangeView({
   onOpenPage,
   onChanged,
   onWindowsCreated,
+  windowPick,
 }: {
   id: string;
   /** Which server owns this change: `""` for the local one, the local workspace id for a remote
@@ -104,6 +110,9 @@ export function ChangeView({
   onWindowsCreated: (windows: readonly TerminalWindow[]) => Promise<void>;
   /** The server's platform: what the terminal's key hints and shortcut assume. */
   platform: Platform;
+  /** Counts the windows of this change picked from outside the page (a notification, the
+   * navigation column): each new count puts the terminal back in place of a browser tab. */
+  windowPick?: number;
 }): JSX.Element {
   const client = useChangeClient();
   const {
@@ -194,6 +203,31 @@ export function ChangeView({
     if (!blocked) refreshTerminalActions();
   }, [refreshTerminalActions, blocked]);
 
+  // The change's browser tabs, and which one shows in the terminal's place: none is the terminal.
+  // Which one is this page's choice (the window on screen is the server's), remembered for the
+  // session like the open view. A tab that is gone — closed here, elsewhere or by an agent —
+  // leaves the terminal showing; until the list is read the memory is trusted.
+  const browser = useBrowserTabs({ changeId: id, source, client, blocked });
+  const [chosenBrowserTab, setChosenBrowserTab] = useState<string | undefined>(() => shownBrowserTabOf(key));
+  const shownBrowserTab = resolveShownBrowserTab(chosenBrowserTab, browser.tabs, browser.known);
+  useEffect(() => {
+    if (browser.known || shownBrowserTab !== undefined) seeBrowserTab(key, shownBrowserTab);
+  }, [key, shownBrowserTab, browser.known]);
+  // The tabs shown at least once stay mounted, out of sight, so going back to one finds its page as
+  // it was. One never shown loads nothing.
+  const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<string>>(() =>
+    chosenBrowserTab === undefined ? new Set() : new Set([chosenBrowserTab]),
+  );
+  // A window picked from outside the page — a notification, the navigation column — is a terminal
+  // to look at: the browser tab steps aside. The app counts those picks (and forgets the remembered
+  // tab itself, for a page that mounts with the pick); a pick of the window already active counts too.
+  const lastWindowPick = useRef(windowPick);
+  useEffect(() => {
+    if (lastWindowPick.current === windowPick) return;
+    lastWindowPick.current = windowPick;
+    setChosenBrowserTab(undefined);
+  }, [windowPick]);
+
   // The views the strip shows, and which one is open. A URL naming an id nobody offers — a tab
   // that has gone, a typo — resolves to the plan, so the page still renders.
   const hasWindows = windows.length > 0;
@@ -205,16 +239,63 @@ export function ChangeView({
   const panel = usePanelWidth(bodyRef);
   // A body too narrow for a panel beside the terminal opens every view on the whole page.
   const layout = panelLayout(active, nav, { narrow: panel.narrow });
-  // The terminal shows unless a view has the whole page: it is the page's own content.
-  const terminalShows = layout !== "full";
+  // The terminal's place shows unless a view has the whole page: it is the page's own content. In
+  // it is the terminal, or the browser tab picked instead.
+  const mainShows = layout !== "full";
+  const terminalShows = mainShows && shownBrowserTab === undefined;
   useEffect(() => {
     onTerminalShown(terminalShows && hasWindows);
   }, [terminalShows, hasWindows, onTerminalShown]);
   /** A window chosen from the row is a terminal to look at: a full-page view gives the page back. */
   const selectWindow = (windowId: string): void => {
+    setChosenBrowserTab(undefined);
     onSelectWindow(windowId);
-    if (!terminalShows) onOpenPage(NO_VIEW);
+    if (!mainShows) onOpenPage(NO_VIEW);
   };
+  /** A browser tab chosen from the row shows in the terminal's place, the same way. */
+  const selectBrowserTab = (tabId: string): void => {
+    setChosenBrowserTab(tabId);
+    setVisitedTabs((visited) => (visited.has(tabId) ? visited : new Set([...visited, tabId])));
+    if (!mainShows) onOpenPage(NO_VIEW);
+  };
+  const browserFailed = (e: unknown): void => setNotice(e instanceof Error ? e.message : String(e));
+  const changeId = ChangeId.make(id);
+  const followBrowserTab = (tabId: string, navigation: BrowserNavigation): void => {
+    if (blocked || (navigation.url === undefined && navigation.pageTitle === undefined)) return;
+    client.browser.update(changeId, tabId, navigation).then(browser.replace, () => {
+      // A page that moved on while the change could not be told is not worth a banner: the next
+      // navigation says where it is again.
+    });
+  };
+  const renameBrowserTab = (tabId: string, title: string): void => {
+    client.browser.update(changeId, tabId, { title }).then(browser.replace, browserFailed);
+  };
+  const moveBrowserTab = (from: number, to: number): void => {
+    client.browser.move(changeId, from, to).then((view) => browser.apply(view.tabs), browserFailed);
+  };
+  const closeBrowserTab = (tabId: string): void => {
+    client.browser.close(changeId, tabId).then((view) => {
+      browser.apply(view.tabs);
+      setVisitedTabs((visited) => new Set([...visited].filter((one) => one !== tabId)));
+      if (chosenBrowserTab === tabId) {
+        setChosenBrowserTab(undefined);
+        refocusTerminal();
+      }
+    }, browserFailed);
+  };
+
+  // A link opened "in a Corvi tab" — from the terminal or from the page — opens here, and is the
+  // one to look at. A finished change's tabs are a record, so its links go to the system's browser.
+  useLinkTabs(
+    blocked || finished
+      ? undefined
+      : (url) => {
+          client.browser.open(changeId, url).then((opened) => {
+            browser.apply(opened.tabs);
+            selectBrowserTab(opened.tab.id);
+          }, browserFailed);
+        },
+  );
 
   // The page's controls, in the order the leader reads them: the views in the strip (one key, then
   // a number), then the terminals' "+" and their list, then the title row's three menus — which sit above the
@@ -256,7 +337,9 @@ export function ChangeView({
    * from the render that registered the group: the group's factory runs when the keys come up, and
    * the windows are whatever is there then. */
   const windowListTarget = (): HTMLElement | null => {
-    const tabs = tabRowRef.current?.querySelectorAll<HTMLElement>("nav.window-tabs [data-window-index]");
+    const tabs = tabRowRef.current?.querySelectorAll<HTMLElement>(
+      "nav.window-tabs [data-window-index], nav.window-tabs [data-browser-index]",
+    );
     return tabs === null || tabs === undefined || tabs.length === 0 ? null : (tabs[tabs.length - 1] ?? null);
   };
   // The page's keys, in the order the leader reads them: the views, "+", the window list, then
@@ -304,11 +387,17 @@ export function ChangeView({
         leaderNewRef={newWindowRef}
         terminals={terminalShows}
         windows={windows}
+        browserTabs={browser.tabs}
+        shownBrowserTab={mainShows ? shownBrowserTab : undefined}
         disabled={blocked}
         onSelectWindow={selectWindow}
         onNewWindow={openNewTerminal}
         onMoveWindow={onMoveWindow}
         onRenameWindow={onRenameWindow}
+        onSelectBrowserTab={selectBrowserTab}
+        onMoveBrowserTab={moveBrowserTab}
+        onRenameBrowserTab={renameBrowserTab}
+        onCloseBrowserTab={closeBrowserTab}
         onRenameClosed={() => {
           // The dialog held the keyboard; once it has closed the terminal takes it back. The pane's
           // refocus only runs while it is visible, so a full-page view is unaffected.
@@ -412,13 +501,13 @@ export function ChangeView({
         ref={bodyRef}
         style={{ "--panel-width": `${panel.width}px` } as CSSProperties}
       >
-        <div className="change-main" hidden={!terminalShows}>
+        <div className="change-main" hidden={!mainShows}>
           {/* The terminal: the only place a pty is attached, mounted while the change has a window
               to attach to, and kept mounted (only hidden) under a full-page view, so its shells
               keep their screens. A change with none shows the empty view below instead, and no
               socket is asked for. */}
           {hasWindows && (
-            <div className="terminal-host">
+            <div className="terminal-host" hidden={shownBrowserTab !== undefined}>
               <TerminalPane
                 owner={{
                   role: "change",
@@ -440,9 +529,26 @@ export function ChangeView({
           {/* Nothing to attach to, and the list that says so has been read: the terminal's place
               says how to open one, with the "+" the way in. Left blank while the list is unread,
               which is not the same claim as "none". */}
-          {windowsKnown && !hasWindows && (
+          {windowsKnown && !hasWindows && shownBrowserTab === undefined && (
             <div className="terminal-empty">
               <p className="hint">No terminal in this change yet — open one with +.</p>
+            </div>
+          )}
+          {/* The browser tabs shown so far, the one picked on top and the rest out of sight but
+              loaded, so switching back does not load a page again. */}
+          {browser.tabs.some((tab) => visitedTabs.has(tab.id)) && (
+            <div className={shownBrowserTab === undefined ? "browser-host offstage" : "browser-host"}>
+              {browser.tabs
+                .filter((tab) => visitedTabs.has(tab.id))
+                .map((tab) => (
+                  <BrowserPane
+                    key={tab.id}
+                    tab={tab}
+                    visible={mainShows && shownBrowserTab === tab.id}
+                    disabled={blocked}
+                    onNavigated={(navigation) => followBrowserTab(tab.id, navigation)}
+                  />
+                ))}
             </div>
           )}
         </div>
@@ -554,8 +660,14 @@ export function ChangeView({
             // view would say the change has none.
             await onWindowsCreated(windows);
             // A new window is a terminal to look at: a full-page view gives the page back.
-            if (!terminalShows) onOpenPage(NO_VIEW);
+            setChosenBrowserTab(undefined);
+            if (!mainShows) onOpenPage(NO_VIEW);
             refocusTerminal();
+          }}
+          onBrowserOpened={(tab, tabs) => {
+            // The page opened here is the one to look at.
+            browser.apply(tabs);
+            selectBrowserTab(tab.id);
           }}
         />
       )}
@@ -563,7 +675,10 @@ export function ChangeView({
         <SelectTerminalDialog
           open={selectTerminalOpen}
           windows={windows}
+          browserTabs={browser.tabs}
+          shownBrowserTab={shownBrowserTab}
           onPick={selectWindow}
+          onPickBrowserTab={selectBrowserTab}
           onClose={() => setSelectTerminalOpen(false)}
         />
       )}

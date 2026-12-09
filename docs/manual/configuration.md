@@ -80,6 +80,10 @@ workspace's `settings`, where it overrides the global one key by key. The settin
 - `notificationSound`: whether a notification plays the system sound. Absent means yes.
 - `contextMenu`: whether right-clicking shows the browser's own menu. Absent means yes. The
   terminal's own menu and a window tab's menu follow this setting too.
+- `terminalLinkClick`, `pageLinkClick`: what a left click on a web link does in a terminal, and in
+  Corvi's own pages: `tab` (a browser tab of the change on screen; the default), `external` (the
+  system's browser) or `none`. Where no change is on screen, `tab` opens the system's browser. A
+  value Corvi does not know reads as the default. See [Links](interface.md#links).
 - `extensions`: which of the included integrations exist in this scope. Absent means all of
   them; an empty list means none. See [integrations](integrations.md).
 - `extensionSettings`: the settings the extensions declare, under their own name.

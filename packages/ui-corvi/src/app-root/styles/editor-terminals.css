@@ -215,13 +215,16 @@
    right edge — one row, under the chrome. */
 .change-body {
   --tool-strip-width: 40px;
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
 }
 
-/* The terminal's side: what the panel leaves. Hidden (not unmounted) under a full-page view. */
+/* The terminal's side: what the panel leaves. Hidden (not unmounted) under a full-page view. The
+   browser tabs' frame is placed over it, so it is their containing block. */
 .change-main {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -230,6 +233,21 @@
 }
 
 .change-main[hidden] {
+  display: none;
+}
+
+/* Under a full-page view the terminal's side still holds the browser tabs' pages, which must not
+   go through `display: none` (a webview drops its surface): the side is laid out, out of sight and
+   out of the way, and only the terminal in it is set aside as before. */
+.change-main[hidden]:has(> .browser-host) {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.change-main[hidden]:has(> .browser-host) > :not(.browser-host) {
   display: none;
 }
 
@@ -511,6 +529,115 @@
   margin: 14px;
   border: 1px solid var(--line);
   border-radius: 14px;
+}
+
+/* A browser tab shows in the terminal's place: the terminal's frame is set aside meanwhile. */
+.change-main .terminal-host[hidden] {
+  display: none;
+}
+
+/* The browser tabs' frame: the terminal's, over the terminal's place, holding every tab shown so
+   far. Only the picked one is in sight; the rest stay laid out underneath (not `display: none`,
+   which would make a webview drop its surface and the page's scroll), so switching back finds each
+   where it was. While the terminal shows, the frame itself stays laid out but out of sight. */
+.change-main .browser-host {
+  position: absolute;
+  inset: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.change-main .browser-host.offstage {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.browser-pane {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.browser-pane.offstage {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.browser-toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.browser-toolbar > button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+}
+
+.browser-toolbar > button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--selection);
+}
+
+.browser-toolbar > button:disabled {
+  opacity: 0.4;
+}
+
+.browser-address {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+
+.browser-problem {
+  flex: none;
+  padding: 6px 12px;
+  color: var(--warn);
+  font-size: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.browser-pane .browser-hint {
+  flex: none;
+  margin: 0;
+  padding: 4px 12px;
+  font-size: 11.5px;
+}
+
+.browser-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  /* A page paints its own background; until it has, the frame is white like a browser's. */
+  background: #fff;
+}
+
+.browser-page .browser-frame {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.browser-page .browser-own {
+  margin: auto;
+  padding: 24px;
+  background: var(--bg);
 }
 
 /* The terminal view of a change that has no window: the same frame the pane sits in, so the row's

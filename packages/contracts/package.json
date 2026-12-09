@@ -13,6 +13,7 @@
     "./availability": "./src/availability.ts",
     "./tailscale": "./src/tailscale.ts",
     "./terminal": "./src/terminal.ts",
+    "./browser": "./src/browser.ts",
     "./power": "./src/power.ts",
     "./actions": "./src/actions.ts",
     "./change-workflow": "./src/changeWorkflow.ts",

@@ -1,6 +1,6 @@
-/** The new-terminal dialog: shell or harness, in a chosen directory, opened by the "+" tab or the
- * leader's positional key. 1/Enter starts a shell; 2 starts a harness; the dialog owns its keys
- * while it is open. A harness can also resume one of the sessions an agent ran in the change,
+/** The new-terminal dialog: shell or harness, in a chosen directory, or a web page as a browser tab,
+ * opened by the "+" tab or the leader's positional key. 1/Enter starts a shell; 2 starts a harness;
+ * 3 picks a web page and its address; the dialog owns its keys while it is open. A harness can also resume one of the sessions an agent ran in the change,
  * picked from the list below the form: it opens where the session ran, with a profile of its own
  * program. */
 import { type JSX, useEffect, useRef, useState } from "react";
@@ -15,16 +15,24 @@ import type { Change } from "../../app-root/api.ts";
 import type { TerminalWindow } from "../../domain/terminal.ts";
 import type { CorviClient } from "@corvi/client";
 import type { HarnessSessionDto } from "@corvi/contracts/transcripts";
+import { completeBrowserUrl, type BrowserTabDto } from "@corvi/contracts/browser";
 import { ago } from "../../domain/time.ts";
 import { profileForSession, sessionTitle } from "./resumeSession.ts";
 import { getPref, setPref } from "../../app-root/prefs.ts";
 import { offMark, offeredHarnessProfiles } from "../../harnesses/offered.ts";
 
-type Kind = "shell" | "harness";
+type Kind = "shell" | "harness" | "web";
+
+/** The choices in the order the arrows walk them and the digits number them. */
+const KINDS: readonly Kind[] = ["shell", "harness", "web"];
+
+const kindOf = (stored: string | null | undefined): Kind =>
+  stored === "harness" || stored === "web" ? stored : "shell";
 
 const LAST_KIND = "corvi:new-terminal-kind";
 const LAST_DIR = "corvi:new-terminal-dir";
 const LAST_HARNESS = "corvi:new-terminal-harness";
+const LAST_URL = "corvi:new-terminal-url";
 
 export function NewTerminalDialog({
   open,
@@ -34,6 +42,7 @@ export function NewTerminalDialog({
   currentDirectory,
   onClose,
   onCreated,
+  onBrowserOpened,
 }: {
   open: boolean;
   /** How it was opened: with the keys showing, or with the pointer. */
@@ -47,12 +56,16 @@ export function NewTerminalDialog({
    * Both paths answer with the list: a window action's answer is the list, and a harness window's
    * carries it beside the new pane's id. */
   onCreated: (windows: readonly TerminalWindow[]) => void | Promise<void>;
+  /** A web page was opened as a browser tab: the tab, and the change's tabs with it. */
+  onBrowserOpened: (tab: BrowserTabDto, tabs: readonly BrowserTabDto[]) => void | Promise<void>;
 }): JSX.Element {
   // The chips are the leader's promise kept: they are in the dialog because a modal one lives in
   // the browser's top layer, where the leader's own overlay cannot be drawn.
   const keysShown = opener === "keyboard";
   const dialog = useRef<HTMLDialogElement>(null);
-  const [kind, setKind] = useState<Kind>(() => (getPref(LAST_KIND) === "harness" ? "harness" : "shell"));
+  const [kind, setKind] = useState<Kind>(() => kindOf(getPref(LAST_KIND)));
+  const [address, setAddress] = useState(() => getPref(LAST_URL) ?? "");
+  const addressRef = useRef<HTMLInputElement>(null);
   const [directory, setDirectory] = useState(() => getPref(LAST_DIR) ?? "current");
   const [harness, setHarness] = useState(() => getPref(LAST_HARNESS) ?? "");
   const [directories, setDirectories] = useState<readonly { path: string; label: string }[]>([]);
@@ -72,6 +85,9 @@ export function NewTerminalDialog({
     if (!element) return;
     if (open && !element.open) element.showModal();
     if (!open && element.open) element.close();
+    // Opened on a web page (the last choice), the address is what to type next.
+    if (open && kind === "web") addressRef.current?.focus();
+    // Only an opening moves the focus; a choice made inside the dialog does its own.
   }, [open]);
 
   // Sessions are looked for on their own: reading the harnesses' stores can take a while, and the
@@ -143,9 +159,9 @@ export function NewTerminalDialog({
   /** Whether the chosen profile can resume the picked session (always, when none is picked). */
   const resumable = resume === null || harnessOf(harness) === resume.harness;
 
-  // A shell resumes nothing: switching to it lets go of the picked session.
+  // A shell or a page resumes nothing: switching to one lets go of the picked session.
   useEffect(() => {
-    if (kind !== "shell" || resume === null) return;
+    if (kind === "harness" || resume === null) return;
     setResume(null);
     // A session's own error (no profile runs it) goes with it.
     setError(null);
@@ -200,6 +216,10 @@ export function NewTerminalDialog({
     picked?: { readonly resume: HarnessSessionDto | null; readonly harness: string },
   ): Promise<void> => {
     if (busy) return;
+    if (wanted === "web") {
+      await openPage();
+      return;
+    }
     const resuming = wanted === "harness" ? (picked === undefined ? resume : picked.resume) : null;
     const chosen = picked?.harness ?? harness;
     if (resuming !== null && harnessOf(chosen) !== resuming.harness) {
@@ -249,6 +269,35 @@ export function NewTerminalDialog({
     }
   };
 
+  /** Open the typed address as a browser tab of the change. */
+  const openPage = async (): Promise<void> => {
+    const completed = completeBrowserUrl(address);
+    if (!completed.ok) {
+      setError(completed.reason);
+      addressRef.current?.focus();
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setPref(LAST_KIND, "web");
+    setPref(LAST_URL, completed.url);
+    try {
+      const opened = await client.browser.open(ChangeId.make(change.id), completed.url);
+      await onBrowserOpened(opened.tab, opened.tabs);
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Pick a choice; the web page's address takes the keyboard, since typing it is what comes next. */
+  const choose = (next: Kind): void => {
+    setKind(next);
+    if (next === "web") requestAnimationFrame(() => addressRef.current?.focus());
+  };
+
   return (
     <dialog
       ref={dialog}
@@ -267,6 +316,14 @@ export function NewTerminalDialog({
           return;
         }
         if (event.target instanceof HTMLSelectElement) return;
+        // The address field takes its own keys; Enter in it opens the page.
+        if (event.target instanceof HTMLInputElement) {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            void start(kind);
+          }
+          return;
+        }
         const row =
           event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("[data-row]") : null;
         if (row !== null) {
@@ -293,9 +350,15 @@ export function NewTerminalDialog({
         } else if (event.key === "2") {
           event.preventDefault();
           void start("harness");
+        } else if (event.key === "3") {
+          // A page needs its address first: the digit picks it and hands the field the keyboard.
+          event.preventDefault();
+          choose("web");
         } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
-          setKind((current) => (current === "shell" ? "harness" : "shell"));
+          const step = event.key === "ArrowDown" ? 1 : KINDS.length - 1;
+          const next = KINDS[(KINDS.indexOf(kind) + step) % KINDS.length] ?? "shell";
+          choose(next);
         } else if (event.key === "Enter") {
           event.preventDefault();
           void start(kind);
@@ -315,7 +378,7 @@ export function NewTerminalDialog({
           role="radio"
           aria-checked={kind === "shell"}
           className={kind === "shell" ? "choice current" : "choice"}
-          onClick={() => setKind("shell")}
+          onClick={() => choose("shell")}
           onDoubleClick={() => void start("shell")}
         >
           {keysShown && <kbd>1</kbd>}
@@ -327,7 +390,7 @@ export function NewTerminalDialog({
           role="radio"
           aria-checked={kind === "harness"}
           className={kind === "harness" ? "choice current" : "choice"}
-          onClick={() => setKind("harness")}
+          onClick={() => choose("harness")}
           onDoubleClick={() => void start("harness")}
         >
           {keysShown && <kbd>2</kbd>}
@@ -336,107 +399,137 @@ export function NewTerminalDialog({
             start the program with a harness profile, in a new window named after it
           </span>
         </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={kind === "web"}
+          className={kind === "web" ? "choice current" : "choice"}
+          onClick={() => choose("web")}
+        >
+          {keysShown && <kbd>3</kbd>}
+          <strong>Web page</strong>
+          <span className="hint">a page shown as a tab of the change, such as its dev server</span>
+        </button>
       </div>
-      <div className="form">
-        <label>
-          <span>Directory</span>
-          <select
-            aria-label="terminal directory"
-            value={kind === "harness" && resume !== null ? "resume" : directory}
-            disabled={kind === "harness" && resume !== null}
-            onChange={(event) => setDirectory(event.target.value)}
-          >
-            {kind === "harness" && resume !== null && (
-              <option value="resume">Where the session ran ({resume.cwd})</option>
-            )}
-            <option value="current">
-              Current pane{currentDirectory === undefined ? "" : ` (${currentDirectory})`}
-            </option>
-            <option value="change">Change root</option>
-            {directories.map((entry) => (
-              <option key={entry.path} value={entry.path}>
-                {entry.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>Harness profile</span>
-          <select
-            aria-label="terminal harness profile"
-            value={harness}
-            disabled={kind !== "harness"}
-            onChange={(event) => setHarness(event.target.value)}
-          >
-            <option value="" disabled={resume !== null && harnessOf("") !== resume.harness}>
-              Change default ({userDefault})
-            </option>
-            {harnesses.map((entry) => (
-              <option
-                key={entry.key}
-                value={entry.key}
-                disabled={
-                  entry.problem !== undefined || (resume !== null && entry.harness !== resume.harness)
-                }
+      {kind === "web" ? (
+        <div className="form">
+          <label>
+            <span>Address</span>
+            <input
+              ref={addressRef}
+              aria-label="web page address"
+              placeholder="localhost:3000"
+              spellCheck={false}
+              value={address}
+              onChange={(event) => setAddress(event.target.value)}
+            />
+          </label>
+        </div>
+      ) : (
+        <>
+          <div className="form">
+            <label>
+              <span>Directory</span>
+              <select
+                aria-label="terminal directory"
+                value={kind === "harness" && resume !== null ? "resume" : directory}
+                disabled={kind === "harness" && resume !== null}
+                onChange={(event) => setDirectory(event.target.value)}
               >
-                {entry.label}
-                {entry.problem === undefined ? "" : ` — ${entry.problem}`}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <div className="session-section">
-        <span className="session-heading">Resume a session</span>
-        <div className="session-list" role="listbox" aria-label="sessions to resume">
-          <button
-            type="button"
-            role="option"
-            aria-selected={resume === null}
-            data-row={0}
-            tabIndex={resume === null ? 0 : -1}
-            className={resume === null ? "session current" : "session"}
-            onClick={() => pick(null)}
-            onDoubleClick={() => startRow(null)}
-          >
-            <strong>New session</strong>
-          </button>
-          {(sessions ?? []).map((session, index) => {
-            const picked = resume?.sessionId === session.sessionId && resume.harness === session.harness;
-            return (
+                {kind === "harness" && resume !== null && (
+                  <option value="resume">Where the session ran ({resume.cwd})</option>
+                )}
+                <option value="current">
+                  Current pane{currentDirectory === undefined ? "" : ` (${currentDirectory})`}
+                </option>
+                <option value="change">Change root</option>
+                {directories.map((entry) => (
+                  <option key={entry.path} value={entry.path}>
+                    {entry.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>Harness profile</span>
+              <select
+                aria-label="terminal harness profile"
+                value={harness}
+                disabled={kind !== "harness"}
+                onChange={(event) => setHarness(event.target.value)}
+              >
+                <option value="" disabled={resume !== null && harnessOf("") !== resume.harness}>
+                  Change default ({userDefault})
+                </option>
+                {harnesses.map((entry) => (
+                  <option
+                    key={entry.key}
+                    value={entry.key}
+                    disabled={
+                      entry.problem !== undefined || (resume !== null && entry.harness !== resume.harness)
+                    }
+                  >
+                    {entry.label}
+                    {entry.problem === undefined ? "" : ` — ${entry.problem}`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="session-section">
+            <span className="session-heading">Resume a session</span>
+            <div className="session-list" role="listbox" aria-label="sessions to resume">
               <button
-                key={`${session.harness}:${session.sessionId}`}
                 type="button"
                 role="option"
-                aria-selected={picked}
-                data-row={index + 1}
-                tabIndex={picked ? 0 : -1}
-                className={picked ? "session current" : "session"}
-                title={`${session.cwd}\nlast changed ${new Date(session.updatedAt).toLocaleString()}`}
-                onClick={() => pick(session)}
-                onDoubleClick={() => startRow(session)}
+                aria-selected={resume === null}
+                data-row={0}
+                tabIndex={resume === null ? 0 : -1}
+                className={resume === null ? "session current" : "session"}
+                onClick={() => pick(null)}
+                onDoubleClick={() => startRow(null)}
               >
-                <strong>{sessionTitle(session)}</strong>
-                <span className="hint">
-                  {session.harness}
-                  {session.where === "" ? "" : ` · ${session.where}`}
-                </span>
-                <span className="when">{ago(session.updatedAt)}</span>
+                <strong>New session</strong>
               </button>
-            );
-          })}
-          {sessions === undefined && <span className="hint session-note">Looking for sessions…</span>}
-          {sessions === null && <span className="hint session-note">Sessions could not be read.</span>}
-          {sessions !== undefined && sessions !== null && sessions.length === 0 && (
-            <span className="hint session-note">No sessions in this change yet.</span>
-          )}
-        </div>
-      </div>
+              {(sessions ?? []).map((session, index) => {
+                const picked = resume?.sessionId === session.sessionId && resume.harness === session.harness;
+                return (
+                  <button
+                    key={`${session.harness}:${session.sessionId}`}
+                    type="button"
+                    role="option"
+                    aria-selected={picked}
+                    data-row={index + 1}
+                    tabIndex={picked ? 0 : -1}
+                    className={picked ? "session current" : "session"}
+                    title={`${session.cwd}\nlast changed ${new Date(session.updatedAt).toLocaleString()}`}
+                    onClick={() => pick(session)}
+                    onDoubleClick={() => startRow(session)}
+                  >
+                    <strong>{sessionTitle(session)}</strong>
+                    <span className="hint">
+                      {session.harness}
+                      {session.where === "" ? "" : ` · ${session.where}`}
+                    </span>
+                    <span className="when">{ago(session.updatedAt)}</span>
+                  </button>
+                );
+              })}
+              {sessions === undefined && <span className="hint session-note">Looking for sessions…</span>}
+              {sessions === null && <span className="hint session-note">Sessions could not be read.</span>}
+              {sessions !== undefined && sessions !== null && sessions.length === 0 && (
+                <span className="hint session-note">No sessions in this change yet.</span>
+              )}
+            </div>
+          </div>
+        </>
+      )}
       {error !== null && <div className="error-banner">{error}</div>}
       <footer>
         {keysShown && (
           <span className="hint">
-            <kbd>1</kbd> shell · <kbd>2</kbd> harness · <kbd>Enter</kbd> open · <kbd>Esc</kbd> close
+            <kbd>1</kbd> shell · <kbd>2</kbd> harness · <kbd>3</kbd> web page · <kbd>Enter</kbd> open ·{" "}
+            <kbd>Esc</kbd> close
           </span>
         )}
         <span className="spacer" />
@@ -448,11 +541,13 @@ export function NewTerminalDialog({
         >
           {busy
             ? "Opening…"
-            : kind === "shell"
-              ? "Open shell"
-              : resume !== null
-                ? "Resume session"
-                : "Start harness"}
+            : kind === "web"
+              ? "Open page"
+              : kind === "shell"
+                ? "Open shell"
+                : resume !== null
+                  ? "Resume session"
+                  : "Start harness"}
         </button>
       </footer>
     </dialog>

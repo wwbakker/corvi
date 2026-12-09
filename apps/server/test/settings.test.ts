@@ -125,6 +125,8 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
     repositoriesDirectory: join(tmp, "repositories"),
     notificationSound: false,
     contextMenu: false,
+    terminalLinkClick: "external",
+    pageLinkClick: "none",
     ideationPrompt: "legacy",
     planTemplate: "# Plan",
     defaultWorkflow: "feature",
@@ -178,6 +180,8 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
   expect(runtimeConfig().harnessProfileDefaults).toEqual({});
   expect(runtimeConfig().remoteAccess.enabled).toBe(false);
   expect(runtimeConfig().contextMenu).toBe(true);
+  expect(runtimeConfig().terminalLinkClick).toBe("tab");
+  expect(runtimeConfig().pageLinkClick).toBe("tab");
   expect(runtimeConfig().planTemplate).toBe("# ");
   expect(runtimeConfig().defaultWorkflow).toBe("");
   expect(runtimeConfig().worktreeCopy).toEqual(TOOLING);
@@ -199,6 +203,8 @@ test("saving the page's draft unchanged loses nothing: no setting, no secret, no
     repositoriesDirectory: join(tmp, "repositories"),
     notificationSound: false,
     contextMenu: false,
+    terminalLinkClick: "external",
+    pageLinkClick: "none",
     ideationPrompt: "legacy",
     planTemplate: "# Plan",
     defaultWorkflow: "feature",

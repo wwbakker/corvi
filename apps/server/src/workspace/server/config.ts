@@ -19,6 +19,7 @@ import {
 import { ConfigFile, devicesFrom, remoteAccessFrom, workspacesFrom } from "./schema.ts";
 import { ENV_OVERRIDES } from "../../settings/server/legacySettings.ts";
 import { resolveSetting } from "@corvi/configuration/settings";
+import { linkClickOf } from "@corvi/contracts/config";
 import { TOOLING } from "../../capabilities/os.ts";
 import { configDir, defaultArchiveRoot, defaultChangesRoot, env } from "@corvi/configuration/node";
 
@@ -252,6 +253,8 @@ export function readConfig(): Config {
     ),
     notificationSound: resolveSetting({ global: file.notificationSound, fallback: true }),
     contextMenu: resolveSetting({ global: file.contextMenu, fallback: true }),
+    terminalLinkClick: linkClickOf(file.terminalLinkClick),
+    pageLinkClick: linkClickOf(file.pageLinkClick),
     // The plan template is literal Markdown. The shipped default is a lone `# `: a new idea opens
     // on a heading line, so the first thing typed is the change's name. An empty value is a value
     // — clearing the setting leaves new plans empty.

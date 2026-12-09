@@ -13,6 +13,20 @@ import type { Platform } from "@corvi/terminals/model";
 
 /** What the pane reads from the page around it: the monospace stack, the icon font and this
  * device's preferences. The Corvi UI owns all three, so it builds this value (`terminalPage.ts`). */
+/** Where the pane sends a web link; the page decides. */
+export type TerminalPaneLinks = {
+  /** A left click on a link. */
+  readonly click: (url: string) => void;
+  /** What a left click does, in the tooltip's words; undefined when it does nothing. */
+  readonly clickHint: () => string | undefined;
+  /** Open in a browser tab beside the terminal, while the page can (the menu offers it then). */
+  readonly openInTab?: (url: string) => void;
+  /** Whether a tab can be opened now. */
+  readonly canOpenInTab: () => boolean;
+  /** Open in the system's browser. */
+  readonly openExternal: (url: string) => void;
+};
+
 export type TerminalPaneHost = {
   /** The page's monospace stack as one CSS font-family string. */
   readonly fontFamily: () => string;
@@ -21,6 +35,8 @@ export type TerminalPaneHost = {
   /** This device's preference under `key`, or null when none was set. */
   readonly getPref: (key: string) => string | null;
   readonly setPref: (key: string, value: string) => void;
+  /** Where links go. */
+  readonly links?: TerminalPaneLinks;
 };
 
 /** A file dropped or pasted into the pane, on its way to the change's server. */

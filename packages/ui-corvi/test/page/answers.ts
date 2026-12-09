@@ -43,6 +43,7 @@ import type {
 } from "@corvi/contracts/harness-profiles";
 import type { SubagentFilesResponseDto, SubagentListResponseDto } from "@corvi/contracts/subagents";
 import type { ChangeQuestionsDto, QuestionsOverviewDto } from "@corvi/contracts/questions";
+import type { ChangeBrowserTabsDto } from "@corvi/contracts/browser";
 import type { RemoteAvailabilitySnapshotDto } from "@corvi/contracts/availability";
 import type { DeviceSessionResponseDto } from "@corvi/contracts/devices";
 import type { PowerStateDto } from "@corvi/contracts/power";
@@ -99,6 +100,8 @@ export const settings: SettingsView = {
     repositoriesDirectory: "/home/me",
     notificationSound: true,
     contextMenu: true,
+    terminalLinkClick: "tab",
+    pageLinkClick: "tab",
     planTemplate: "# ",
     defaultWorkflow: "",
     harnessProfileDefaults: {},
@@ -303,6 +306,8 @@ export const changePage = (id: string, title: string): Record<string, unknown> =
   [`/api/changes/${id}/repos`]: [] satisfies RepoStateDto[],
   [`/api/changes/${id}/subagents`]: { instances: [] } satisfies SubagentListResponseDto,
   [`/api/changes/${id}/questions`]: { questions: [], unread: 0 } satisfies ChangeQuestionsDto,
+  // No web page has been opened in the change.
+  [`/api/changes/${id}/browser`]: { tabs: [] } satisfies ChangeBrowserTabsDto,
   [`/api/changes/${id}/workflow`]: {
     workflow: null,
     text: "",

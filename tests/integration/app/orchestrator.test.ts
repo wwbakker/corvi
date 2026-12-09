@@ -361,7 +361,7 @@ test("the orchestrator's pane is offered its own tools, and a change's pane is n
   for (const role of [{ role: "change", changeId: "PROJ-1" }, { role: "none" }] as const) {
     const names = toolDefinitions(role).map((tool) => tool.name);
     expect(names).not.toContain("orchestrator");
-    expect(names).toEqual(["change", "workflow", "subagent", "action", "setup", "feedback"]);
+    expect(names).toEqual(["change", "workflow", "subagent", "action", "browser", "setup", "feedback"]);
   }
 });
 
