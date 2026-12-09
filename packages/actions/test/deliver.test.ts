@@ -57,7 +57,7 @@ const command: Action = {
   target: "new",
   submit: false,
   notify: true,
-  keepOpen: false,
+  keepOpen: true,
   onCreate: false,
   enabled: true,
   body: "bun test",
@@ -154,12 +154,13 @@ test("a prompt into a new window uses its start, never a bare shell", () => {
   expect(calls).toEqual(["new:pi", "paste:w-1:Look at it"]);
 });
 
-test("a command window runs the body; notify freezes it and announces the ending", () => {
+test("a command window runs the body; a kept one freezes and announces the ending", () => {
   const plain = recording();
   Effect.runSync(
-    deliverAction(plain.sessions, request({ action: { ...command, notify: false }, text: "bun test" })).pipe(
-      Effect.orElseSucceed(() => ({ submitted: false, started: false })),
-    ),
+    deliverAction(
+      plain.sessions,
+      request({ action: { ...command, notify: false, keepOpen: false }, text: "bun test" }),
+    ).pipe(Effect.orElseSucceed(() => ({ submitted: false, started: false }))),
   );
   expect(plain.started).toEqual([{ command: "bun test", options: { keepOpen: false } }]);
 
@@ -170,9 +171,21 @@ test("a command window runs the body; notify freezes it and announces the ending
     ),
   );
   expect(delivery).toEqual({ submitted: true, started: true, window: { id: "w-1" } });
-  // notify implies keeping the window: a notification you cannot look behind is half a feature.
   expect(notified.started[0]?.options).toEqual({
     keepOpen: true,
+    announce: { label: "Run the tests", notify: true },
+  });
+
+  // Notified but not kept: the window stays only for a failure, and the ending is still announced.
+  const closing = recording();
+  Effect.runSync(
+    deliverAction(
+      closing.sessions,
+      request({ action: { ...command, keepOpen: false }, text: "bun test" }),
+    ).pipe(Effect.orElseSucceed(() => ({ submitted: false, started: false }))),
+  );
+  expect(closing.started[0]?.options).toEqual({
+    keepOpen: "on-failure",
     announce: { label: "Run the tests", notify: true },
   });
 });

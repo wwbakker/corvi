@@ -16,6 +16,7 @@
 export {
   listWindows,
   allWindows,
+  endedRuns,
   newWindow,
   newWindowHere,
   activeHostPane,
@@ -25,6 +26,7 @@ export {
   renameWindow,
   splitPane,
   closePane,
+  closeWindow,
   focusPane,
   stopHostTerminals,
   newSubagentWindow,

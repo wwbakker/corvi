@@ -40,6 +40,9 @@ import {
   isKeptOpen,
   liveFor,
   listWindowsAsync,
+  endedRunsAsync,
+  ENDED_RUN_METADATA,
+  type EndedRun,
   type RecordExtra,
 } from "./window-reads.ts";
 
@@ -187,7 +190,7 @@ const openPane = async (
   // with no page (a subagent, a command) is fed from the start, so a page attaching later gets a
   // serialize-and-send rather than a rebuild from the ring tail.
   const key = ownerKey(owner);
-  await ensureScreen(paneId, incarnation, size, () => isKeptOpen(key, paneId)).catch(() => undefined);
+  await ensureScreen(paneId, incarnation, size, (end) => isKeptOpen(key, paneId, end)).catch(() => undefined);
 };
 
 const listRecords = async (owner: TerminalOwner): Promise<WindowRecord[]> => {
@@ -284,7 +287,7 @@ export const newWindowRunningAsync = (
       {
         command,
         ...(options.announce?.label ? { label: options.announce.label } : {}),
-        ...(options.keepOpen || options.announce?.notify ? { keepOpen: true } : {}),
+        ...(options.keepOpen ? { keepOpen: options.keepOpen } : {}),
         ...(options.announce ? { notify: options.announce.notify } : {}),
         ...(options.harness === undefined ? {} : { harness: options.harness }),
       },
@@ -294,6 +297,11 @@ export const newWindowRunningAsync = (
         ...(options.env === undefined ? {} : { env: options.env }),
         ...(options.harness === undefined ? {} : { harness: options.harness }),
         ...(options.agent === undefined ? {} : { agent: options.agent }),
+        // A window that always stays says how it ended itself; one that may go leaves its name with
+        // the session, which is what is left to announce.
+        ...(options.announce?.notify && options.keepOpen !== true
+          ? { metadata: { [ENDED_RUN_METADATA]: options.announce.label } }
+          : {}),
       },
     ),
   );
@@ -624,6 +632,14 @@ export const closePaneAsync = (
   paneSessionId: string,
 ): Promise<void> => withRegistryLock(() => closePaneUnlocked(owner, windowId, paneSessionId));
 
+/** Close a window with every pane in it. One that is already gone (its shell exited first) is what
+ * was asked for, not a failure. */
+export const closeWindowAsync = (owner: TerminalOwner, windowId: string): Promise<void> =>
+  withRegistryLock(async () => {
+    const record = (await listRecords(owner)).find((entry) => entry.id === windowId);
+    for (const pane of record?.panes ?? []) await closePaneUnlocked(owner, windowId, pane);
+  });
+
 /** Focus one pane of a window, and bring its window to the front. */
 export const focusPaneAsync = (
   owner: TerminalOwner,
@@ -732,6 +748,10 @@ export const stopHostTerminals = (owner: TerminalOwner): Promise<void> =>
 export const listWindows = (owner: TerminalOwner): Effect.Effect<PresentedWindow[], CommandFailure> =>
   Effect.tryPromise({ try: () => listWindowsAsync(owner), catch: asFailure });
 
+/** The runs that ended well and closed their window, for the watcher to announce. */
+export const endedRuns = (): Effect.Effect<EndedRun[], CommandFailure> =>
+  Effect.tryPromise({ try: () => endedRunsAsync(), catch: asFailure });
+
 export const allWindows = (): Effect.Effect<Record<string, PresentedWindow[]>, CommandFailure> =>
   Effect.tryPromise({ try: () => allWindowsAsync(), catch: asFailure });
 
@@ -794,6 +814,9 @@ export const splitPane = (
     try: () => splitPaneAsync(owner, windowId, direction, pane),
     catch: asFailure,
   });
+
+export const closeWindow = (owner: TerminalOwner, windowId: string): Effect.Effect<void, CommandFailure> =>
+  Effect.tryPromise({ try: () => closeWindowAsync(owner, windowId), catch: asFailure });
 
 export const closePane = (
   owner: TerminalOwner,

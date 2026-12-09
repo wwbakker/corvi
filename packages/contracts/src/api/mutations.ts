@@ -47,11 +47,11 @@ export type ReposBodyDto = typeof ReposBodySchema.Type;
 export const ForceBodySchema = Schema.Struct({ force: Schema.optional(Schema.Boolean) });
 export type ForceBodyDto = typeof ForceBodySchema.Type;
 
-/** The window actions the terminal bar offers. `select`/`split`/`close-pane`/`focus-pane`/`rename`
+/** The window actions the terminal bar offers. `select`/`split`/`close`/`close-pane`/`focus-pane`/`rename`
  * name the window by its id and, where it matters, the pane session; `move` is the one positional
  * action, because a dragged tab is a position. */
 export const WindowActionBodySchema = Schema.Struct({
-  action: Schema.Literals(["new", "select", "move", "split", "close-pane", "focus-pane", "rename"]),
+  action: Schema.Literals(["new", "select", "move", "split", "close", "close-pane", "focus-pane", "rename"]),
   from: Schema.optional(Schema.Number),
   to: Schema.optional(Schema.Number),
   direction: Schema.optional(Schema.Literals(["right", "down"])),

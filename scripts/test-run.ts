@@ -923,6 +923,9 @@ const main = async (): Promise<number> => {
   // A Corvi pane exports its own identity, role, question channel and log path; the suite must be
   // hermetic whether it is launched from a pane or a plain shell. Each test sets what it needs.
   for (const name of PANE_VARIABLES) delete process.env[name];
+  // The terminal tests run the shell `SHELL` names. One shell everywhere, CI's: a test that leans on
+  // another's prompt or directory reports fails here rather than there.
+  process.env.SHELL = process.env.CORVI_TEST_SHELL || "/bin/bash";
 
   const token = process.env.CORVI_TEST_RUN || `${Math.floor(Date.now() / 1000)}.${process.pid}`;
   process.env.CORVI_TEST_RUN = token;

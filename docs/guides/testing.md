@@ -251,6 +251,9 @@ are recorded too, by `closePages()`. CI uploads that directory when a job fails.
 before changing a test: it says which box overflowed, which element had focus, and what the page
 logged.
 
+`bun run test` runs the terminals under test in `/bin/bash`, as CI does, whatever your own shell is.
+`CORVI_TEST_SHELL=/bin/zsh bun run test:e2e:terminal` tries another one.
+
 Every `bun test` run is isolated from the real config and change directories either way:
 `scripts/test-isolation.ts` (wired in `bunfig.toml`) points the changes root, archive,
 configuration and state directory — and the agents' session stores archiving reads

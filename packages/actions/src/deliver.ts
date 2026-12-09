@@ -179,12 +179,14 @@ export const deliverAction = (
 
     // A command: in a window of its own, or pasted into the shell you are on and submitted.
     if (action.target === "new") {
-      // notify implies keeping the window: a notification you cannot look behind is half a
-      // feature.
-      const keepOpen = action.keepOpen || action.notify;
+      // A notified run that is not kept still keeps a failure: a notification that something went
+      // wrong needs the output behind it.
+      const keepOpen = action.keepOpen || (action.notify && "on-failure");
       const options: NewWindowOptions = {
         keepOpen,
-        ...(keepOpen ? { announce: { label: action.label, notify: action.notify } } : {}),
+        ...(action.keepOpen || action.notify
+          ? { announce: { label: action.label, notify: action.notify } }
+          : {}),
         ...(request.env === undefined ? {} : { env: request.env }),
         ...(request.harness === undefined ? {} : { harness: request.harness }),
       };

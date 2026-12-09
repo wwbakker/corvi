@@ -519,3 +519,46 @@ test.skipIf(!usable)(
   },
   120_000,
 );
+
+test.skipIf(!usable)(
+  "a notified action with keepOpen: false closes its window and tells you, and the notice opens the change",
+  async () => {
+    const id = "ACC-CLOSES";
+    await createChange(id);
+    const written = await fetch(`${url}/api/actions/files`, {
+      method: "PUT",
+      body: JSON.stringify({
+        scope: "global",
+        id: "close-me",
+        text: "---\nlabel: Close Me\nkind: command\ntarget: new\nkeepOpen: false\nnotify: true\n---\nsleep 3\n",
+      }),
+    });
+    expect(written.status).toBe(200);
+
+    const page = await openTerminal(id);
+    await page.locator(".change-bar .menu > button.actions").click();
+    await page.locator(".menu-items button", { hasText: "Close Me" }).click();
+    const tab = page.locator(".window-tab:not(.new)", { hasText: "Close Me" });
+    await tab.waitFor({ timeout: 20_000 });
+    // Looking straight at it: the window goes, so its end is told all the same.
+    await tab.click();
+
+    const toast = page.locator(".toast", { hasText: "Close Me" });
+    await toast.waitFor({ timeout: 20_000 });
+    expect(await toast.textContent()).toContain("finished with exit code 0");
+
+    // The click opens the change and asks for no window, whether or not the tabs have caught up.
+    const actions: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().includes("/terminal/windows"))
+        actions.push(request.postData() ?? "");
+    });
+    await toast.click();
+    await Bun.sleep(1_000);
+    expect(actions).toEqual([]);
+    await until(() => tab.count(), 0, budget(10_000));
+    expect(await page.locator(".error-banner").count()).toBe(0);
+    await page.close();
+  },
+  120_000,
+);

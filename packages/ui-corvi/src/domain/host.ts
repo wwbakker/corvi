@@ -31,7 +31,8 @@ export type HostNotice = {
   reason?: AttentionReason;
   /** The change the window belongs to. */
   change: string;
-  /** The window's backing session id — stable across reordering, unlike the index. */
+  /** The window's backing session id — stable across reordering, unlike the index. Empty when the
+   * window closed and a click has only the change to open. */
   window: string;
   /** Which source the change belongs to: the local workspace id for a remote one, absent (or
    * empty) for the local server. The click-back hands it to the page so a remote notice opens

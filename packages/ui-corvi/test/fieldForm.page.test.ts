@@ -203,3 +203,25 @@ test.skipIf(!usable)(
   },
   60_000,
 );
+
+test.skipIf(!usable)(
+  "keepOpen follows notify in the form, and turning it off is written",
+  async () => {
+    const { page } = await openList();
+    await checkRow(page).getByRole("button", { name: "Edit" }).click();
+    await page.waitForSelector(".actions-page.editing");
+    await page.getByRole("button", { name: "Form", exact: true }).click();
+    const form = page.locator(".field-form");
+    const keepOpen = form.locator("#field-keepOpen");
+    expect(await keepOpen.isChecked()).toBe(false);
+    await form.locator("#field-notify").check();
+    expect(await keepOpen.isChecked()).toBe(true);
+    await keepOpen.uncheck();
+
+    await page.getByRole("button", { name: "Text", exact: true }).click();
+    expect(await editorText(page.locator(".action-editor > .md-editor"))).toContain(
+      "notify: true\nkeepOpen: false\n",
+    );
+  },
+  60_000,
+);
