@@ -3,8 +3,9 @@
  */
 import { type JSX, type RefObject, useEffect, useRef, useState } from "react";
 import type { CorviClient } from "@corvi/client";
-import type { Selection } from "../app-root/api.ts";
+import type { Entry, Selection } from "../app-root/api.ts";
 import { SourceContext } from "../app-root/sources/sources.ts";
+import { RecentRepositories } from "../workspace/client/RecentRepositories.tsx";
 import { RepoBrowser } from "../workspace/client/RepoBrowser.tsx";
 import { StepHost, type StepContext, type StepInfo, type StepPick } from "../integrations/client.tsx";
 import { useConfirmShortcut } from "../app-root/keyboard/confirmShortcut.ts";
@@ -95,6 +96,9 @@ export function StepField({
   );
 }
 
+/** How many recent repositories the field itself offers: one line of them. The browser has the rest. */
+const INLINE_RECENT_LIMIT = 5;
+
 /** The repositories, as the small list of what is picked and the browser behind "Edit…". Each
  * one answers two questions: where its checkout lives — a new worktree in the change directory,
  * or the repository's own checkout in place — and which branch it uses. */
@@ -103,6 +107,7 @@ export function ReposField({
   client,
   branchLabel,
   repos,
+  recent = [],
   onAdd,
   onRemove,
   onChange,
@@ -114,6 +119,9 @@ export function ReposField({
   /** What a checkout on the change's own branch is called here: the branch the change named. */
   branchLabel: string;
   repos: Selection[];
+  /** The context's recent repositories, most recent first: the first few are offered under the
+   * field, one click each. Without them they are only behind "Edit…". */
+  recent?: readonly Entry[];
   onAdd: (path: string) => void;
   onRemove: (path: string) => void;
   onChange: (path: string, patch: Partial<Selection>) => void;
@@ -157,6 +165,11 @@ export function ReposField({
           </button>
         </div>
       )}
+      <RecentRepositories
+        entries={recent.slice(0, INLINE_RECENT_LIMIT)}
+        isAdded={(path) => repos.some((r) => r.path === path)}
+        onAdd={onAdd}
+      />
       <dialog ref={ref} className="wide" onClose={() => setOpen(false)}>
         <h3>Repositories</h3>
         <p className="hint">

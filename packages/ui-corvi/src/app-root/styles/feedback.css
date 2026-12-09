@@ -457,6 +457,11 @@
   font-size: 0.85rem;
 }
 
+/* The recent repositories stand apart from the field's own "Edit…". */
+.feedback-repos .field > .recent-repositories {
+  margin-top: 0.35rem;
+}
+
 .feedback-save-row {
   display: flex;
   justify-content: flex-end;

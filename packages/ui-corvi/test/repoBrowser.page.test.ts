@@ -307,7 +307,7 @@ test.skipIf(!usable)(
         () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
       );
       // The listing is there and usable; the strip is simply absent, and nothing is reported.
-      expect(await page.locator("dialog[open] .browser .recent").count()).toBe(0);
+      expect(await page.locator("dialog[open] .browser .recent-repositories").count()).toBe(0);
       expect(await page.locator("dialog[open] .error-banner").count()).toBe(0);
       expect(await focusedName(page)).toBe("Filter directories");
       // And no chord for chips that are not there.

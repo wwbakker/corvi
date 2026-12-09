@@ -527,23 +527,27 @@ dialog textarea.message {
   background: var(--selection);
 }
 
-/* The repositories recent changes used: one wrapping row of chips above the listing, each adding
-   its repository. A long name is cut rather than widening the pane. */
-.browser .recent {
+/* The repositories recent changes used: one wrapping row of chips, each adding its repository,
+   above the browser's listing and under the feedback forms' field. A long name is cut rather than
+   widening the pane. */
+.recent-repositories {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+.browser .recent-repositories {
   margin-bottom: 10px;
 }
 
-.browser .recent .caption {
+.recent-repositories .caption {
   color: var(--muted);
   font-size: 13px;
   margin-right: 2px;
 }
 
-.browser .recent button.chip {
+.recent-repositories button.chip {
   max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -553,8 +557,16 @@ dialog textarea.message {
   font-size: 13px;
 }
 
+/* Added already. `aria-disabled` rather than `disabled`, so the focus and the tooltip stay. */
+.recent-repositories button.chip[aria-disabled="true"],
+.recent-repositories button.chip[aria-disabled="true"]:hover {
+  background: var(--raise);
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* The chip's number, for the Alt+number that adds it: a small key, quieter than the name. */
-.browser .recent button.chip kbd {
+.recent-repositories button.chip kbd {
   margin-right: 5px;
   color: var(--muted);
   font-size: 11px;
