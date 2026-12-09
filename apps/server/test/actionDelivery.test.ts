@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect, Result } from "effect";
@@ -460,6 +461,120 @@ test("converting feedback into a change runs its new worktree's onCreate action 
     async () => (await fileText(stamp)).trim() === "converted",
     20_000,
   );
+}, 60_000);
+
+/** A repository whose own kept `onCreate` action adds a line to `stamp` each time it runs: what
+ * the tests of a worktree made after creation count. */
+const repositoryWithSetUp = async (name: string, stamp: string): Promise<string> => {
+  const repo = await gitRepo(own, name);
+  await mkdir(join(repo, ".corvi", "actions"), { recursive: true });
+  await writeFile(
+    join(repo, ".corvi", "actions", "set-up.md"),
+    `---\nlabel: Set up\nkind: command\ntarget: new\nkeepOpen: true\nonCreate: true\n---\necho ran >> ${stamp}\n`,
+  );
+  await runSh(["git", "add", "."], repo);
+  await commitIn(repo, "set-up action");
+  return repo;
+};
+const runsIn = async (stamp: string): Promise<number> =>
+  (await fileText(stamp)).split("\n").filter((line) => line === "ran").length;
+const newSpec = (path: string) => ({ path, location: "new", branch: { kind: "change" } }) as const;
+const createThrough = async (
+  id: string,
+  checkouts: readonly ReturnType<typeof newSpec>[],
+): Promise<Change> => {
+  const { changeRoutes } = await import("../src/change/routes.ts");
+  const response = await callGuarded(changeRoutes, "POST", "/api/changes", {
+    body: { id, state: "Ideation", checkouts },
+  });
+  expect(response.status).toBe(201);
+  const body = (await response.json()) as { change: Change; provision: readonly { ok: boolean }[] };
+  expect(body.provision.filter((result) => !result.ok)).toEqual([]);
+  return body.change;
+};
+
+test("a repository added to a change later has its new worktree set up, and the others are not set up again", async () => {
+  const { changeRoutes } = await import("../src/change/routes.ts");
+  const firstStamp = join(own, "added-later-first.txt");
+  const addedStamp = join(own, "added-later-added.txt");
+  const first = await repositoryWithSetUp("first-repo", firstStamp);
+  const added = await repositoryWithSetUp("added-repo", addedStamp);
+  const created = await createThrough("PROJ-action-on-create-added", [newSpec(first)]);
+  await waitFor("the first worktree's set-up", async () => (await runsIn(firstStamp)) === 1, 20_000);
+
+  const response = await callGuarded(changeRoutes, "POST", "/api/changes/:id/repos", {
+    params: { id: created.id },
+    body: { checkouts: [newSpec(first), newSpec(added)] },
+  });
+  expect(response.status).toBe(200);
+  const body = (await response.json()) as { provision: readonly { ok: boolean }[] };
+  expect(body.provision.filter((result) => !result.ok)).toEqual([]);
+  await waitFor("the added worktree's set-up", async () => (await runsIn(addedStamp)) === 1, 20_000);
+  // The edit answers after its actions started: two kept windows, the creation's and the added
+  // repository's, and no second run in the worktree that was already there.
+  expect(await listWindowsAsync(changeOwner(created.id))).toHaveLength(2);
+  expect(await runsIn(firstStamp)).toBe(1);
+}, 60_000);
+
+test("a repository added later in place runs no set-up: its checkout is the user's own", async () => {
+  const { changeRoutes } = await import("../src/change/routes.ts");
+  const firstStamp = join(own, "in-place-later-first.txt");
+  const keptStamp = join(own, "in-place-later-kept.txt");
+  const first = await repositoryWithSetUp("in-place-first-repo", firstStamp);
+  const kept = await repositoryWithSetUp("in-place-kept-repo", keptStamp);
+  const created = await createThrough("PROJ-action-on-create-in-place-later", [newSpec(first)]);
+  await waitFor("the first worktree's set-up", async () => (await runsIn(firstStamp)) === 1, 20_000);
+
+  const response = await callGuarded(changeRoutes, "POST", "/api/changes/:id/repos", {
+    params: { id: created.id },
+    body: { checkouts: [newSpec(first), { path: kept, location: "original", branch: { kind: "current" } }] },
+  });
+  expect(response.status).toBe(200);
+  const body = (await response.json()) as { provision: readonly { ok: boolean }[] };
+  expect(body.provision.filter((result) => !result.ok)).toEqual([]);
+  // The edit answers after any action it starts has its window: only the creation's is there.
+  expect(await listWindowsAsync(changeOwner(created.id))).toHaveLength(1);
+  expect(await Bun.file(keptStamp).exists()).toBe(false);
+  expect(await runsIn(firstStamp)).toBe(1);
+}, 60_000);
+
+test("a worktree the card's retry makes is set up, as one made at creation is", async () => {
+  const { default: git } = await import("../src/integrations/git/index.ts");
+  const stamp = join(own, "retried.txt");
+  const repo = await repositoryWithSetUp("retried-repo", stamp);
+  const created = await createThrough("PROJ-action-on-create-retried", [newSpec(repo)]);
+  await waitFor("the creation's set-up", async () => (await runsIn(stamp)) === 1, 20_000);
+  // The worktree goes, so the card offers "Create worktree" for it.
+  const worktree = join(process.env.CORVI_ROOT ?? "", created.id, "retried-repo");
+  await runSh(["git", "worktree", "remove", "--force", worktree], repo);
+
+  const card = git.cards[0];
+  if (card?.run === undefined) throw new Error("the git card has no actions");
+  await Effect.runPromise(card.run(created, "add", repo));
+  await waitFor("the retried worktree's set-up", async () => (await runsIn(stamp)) === 2, 20_000);
+  expect(existsSync(join(worktree, ".git"))).toBe(true);
+}, 60_000);
+
+test("reopening a cancelled change sets its worktrees up again", async () => {
+  const { changeRoutes } = await import("../src/change/routes.ts");
+  const stamp = join(own, "reopened.txt");
+  const repo = await repositoryWithSetUp("reopened-repo", stamp);
+  const created = await createThrough("PROJ-action-on-create-reopened", [newSpec(repo)]);
+  await waitFor("the creation's set-up", async () => (await runsIn(stamp)) === 1, 20_000);
+
+  const cancelled = await callGuarded(changeRoutes, "POST", "/api/changes/:id/cancel", {
+    params: { id: created.id },
+    body: { force: true },
+  });
+  expect(cancelled.status).toBe(200);
+  const reopened = await callGuarded(changeRoutes, "POST", "/api/changes/:id/reopen", {
+    params: { id: created.id },
+    body: {},
+  });
+  expect(reopened.status).toBe(200);
+  const body = (await reopened.json()) as { provision: readonly { ok: boolean }[] };
+  expect(body.provision.filter((result) => !result.ok)).toEqual([]);
+  await waitFor("the reopened worktree's set-up", async () => (await runsIn(stamp)) === 2, 20_000);
 }, 60_000);
 
 test("the repository's own setup action parses, and runs when a change is created", async () => {

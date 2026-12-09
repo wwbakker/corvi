@@ -61,9 +61,11 @@ bun run test
 dependency graph ([testing](docs/guides/testing.md)). Use `bun run test`, not bare `bun test`: the
 script isolates data and cleans up owned test resources. Report failures and skips honestly.
 A fresh checkout or worktree needs `bun run setup` first (dependencies, Playwright's Chromium and
-the Electron binary; quick and safe to repeat). Corvi runs it in a new change's new worktree, in a
-window of its own (`.corvi/actions/setup.md`); a reopened change, a repository added later, or a
-checkout used in place needs it by hand. The runner refuses a checkout that is not set up and
+the Electron binary; quick and safe to repeat). Corvi runs it in the new worktrees it makes for a change
+(creation, a repository added later, a retried checkout, a reopen), in a window of its own
+(`.corvi/actions/setup.md`); a checkout used in place, or a worktree made beside a checkout that
+failed, needs it by hand. A server started before
+the code it runs was pulled does not know newer actions yet: restart the app after an update. The runner refuses a checkout that is not set up and
 names it ([testing](docs/guides/testing.md)).
 For documentation changes, also check local links and remove references to deleted guidance.
 Do not claim target boundary checks exist before they are implemented.

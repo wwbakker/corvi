@@ -7,6 +7,7 @@ import { existingBranch } from "../../change/repositories-layer.ts";
 import { envNumber, shSoft } from "../../capabilities/effect/support.ts";
 import { repoItem } from "./card.ts";
 import { gitRun } from "../../change/provisioning.ts";
+import { runCreateActionsFor } from "../../actions/server/run.ts";
 import type { IncludedIntegration } from "../types.ts";
 
 /** How stale a card read's knowledge of the remotes may be. The card polls every 15 seconds and a
@@ -76,6 +77,19 @@ const refreshInBackground = (change: Change, repo: string): Effect.Effect<void, 
     );
   });
 
+/** The card's actions. A checkout the row's retry made is as fresh as one made at creation —
+ * where a failed checkout ran no `onCreate` action at all — so it is set up the same way. The
+ * checkout is the click's answer; an action that cannot start after it is logged, as for a
+ * change converted from feedback. */
+const runCardAction = (change: Change, action: string, repo?: string): ReturnType<typeof gitRun> =>
+  Effect.gen(function* () {
+    yield* gitRun(change, action, repo);
+    if (action !== "add" || repo === undefined) return;
+    for (const failure of yield* runCreateActionsFor(change, [], [repo])) {
+      yield* Effect.sync(() => console.error(`${change.id}: ${failure.error}`));
+    }
+  });
+
 /**
  * Local changes: the worktree card, and the change provisioning hooks.
  *
@@ -104,7 +118,7 @@ export default {
           yield* refreshInBackground(change, repo);
           return yield* Effect.map(repoItem(change, repo), (item) => [item]);
         }),
-      run: (change, action, repo) => gitRun(change, action, repo),
+      run: runCardAction,
     },
   ],
 } satisfies IncludedIntegration;
