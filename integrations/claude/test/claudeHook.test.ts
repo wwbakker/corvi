@@ -3,7 +3,7 @@ import { appendFile, chmod, mkdir, readFile, readdir, rm, writeFile } from "node
 import { join } from "node:path";
 
 import { testTempDir } from "@corvi/test-support/temp";
-import { until, waitFor } from "@corvi/test-support/wait";
+import { poll, until, waitFor } from "@corvi/test-support/wait";
 
 /**
  * The Claude Code plugin's hooks and reporter, run for real under a stand-in for the Claude
@@ -51,7 +51,8 @@ await go("exit");
  * exists it refuses `subagent` calls as an unreachable server does (recorded in `refused.log`):
  * `always`, or as many times as the file says. While `status-down` exists it refuses every
  * `status` call likewise. While `old-cli` exists it refuses `--reason`, as a `corvi` older than the
- * plugin does. */
+ * plugin does. While `slow-blocked` exists a blocked status takes a second to land after it is
+ * recorded, as a busy server's does. */
 const fakeCorvi = (dir: string, published: string): string => `#!/bin/sh
 if [ "$1" = status ] && [ -e '${dir}/old-cli' ]; then
   case " $* " in *" --reason "*)
@@ -75,6 +76,24 @@ if [ "$1" = subagent ] && [ -e '${dir}/down' ]; then
   exit 3
 fi
 printf '%s\\n' "$*" >> '${published}'
+if [ -e '${dir}/slow-blocked' ]; then
+  case " $* " in *" --blocked "*) sleep 1 ;; esac
+fi
+`;
+
+const realPs = Bun.which("ps") ?? "/bin/ps";
+
+/** A `ps` in front of the real one: while the session's `ps-down` file exists, a lookup of one
+ * process (`-p`) fails as many times as the file says, as `ps` can on a busy machine. */
+const fakePs = (dir: string): string => `#!/bin/sh
+case " $* " in *" -p "*)
+  if [ -e '${dir}/ps-down' ]; then
+    left=$(cat '${dir}/ps-down')
+    if [ "$left" -le 1 ]; then rm -f '${dir}/ps-down'; else echo $((left - 1)) > '${dir}/ps-down'; fi
+    exit 1
+  fi
+;; esac
+exec '${realPs}' "$@"
 `;
 
 const lines = async (path: string): Promise<readonly string[]> =>
@@ -101,6 +120,8 @@ const session = async (
   const published = join(dir, "published.log");
   await writeFile(join(bin, "corvi"), fakeCorvi(dir, published));
   await chmod(join(bin, "corvi"), 0o755);
+  await writeFile(join(bin, "ps"), fakePs(dir));
+  await chmod(join(bin, "ps"), 0o755);
   await writeFile(join(dir, "steps.json"), JSON.stringify(steps));
   for (const [index, step] of steps.entries()) {
     if ("hook" in step) await writeFile(join(dir, `input-${index}.json`), JSON.stringify(step.input));
@@ -140,11 +161,12 @@ const session = async (
 };
 
 /** The pids of the reporters running for one stand-in session, read from `ps` by their command
- * line: the reporter, the session id and the stand-in's pid it was started for, so only this
- * run's reporters for this test are counted. */
+ * line: the reporter, the session id and (when given) the stand-in's pid it was started for, so
+ * only this run's reporters for this test are counted. */
 const reportersOf = async (run: {
   readonly name: string;
-  readonly pid: number;
+  /** Only the reporters started for this pid; all of the session's when left out. */
+  readonly pid?: number;
 }): Promise<readonly number[]> => {
   const ps = Bun.spawn(["ps", "-Aww", "-o", "pid=,command="], { stdout: "pipe" });
   const text = await new Response(ps.stdout).text();
@@ -153,17 +175,21 @@ const reportersOf = async (run: {
     const match = /^\s*(\d+)\s+(.*)$/.exec(line);
     return match !== null &&
       match[2]?.includes("reporter.ts") &&
-      match[2].endsWith(` w-${run.name} ${run.pid}`)
+      (run.pid === undefined
+        ? match[2].includes(` w-${run.name} `)
+        : match[2].endsWith(` w-${run.name} ${run.pid}`))
       ? [Number(match[1])]
       : [];
   });
 };
 
-/** Wait until `count` statuses have been published, and answer them. */
-const publishedAfter = async (path: string, count: number): Promise<readonly string[]> => {
-  await until(async () => (await lines(path)).length, count);
-  return lines(path);
-};
+/** Wait until at least `count` statuses have been published, and answer them all: one too many
+ * (a stray `clear`) then fails on the check that follows, naming it, not on a timeout. */
+const publishedAfter = async (path: string, count: number): Promise<readonly string[]> =>
+  poll(
+    () => lines(path),
+    (published) => published.length >= count,
+  );
 
 test("a session's states are published in order, with its answer and title, then cleared when Claude is gone", async () => {
   const transcript = join(root, "transcript.jsonl");
@@ -236,6 +262,72 @@ test("a turn blocked on a permission prompt is waiting, and working again once t
     "status working --name claude",
     "status clear",
   ]);
+});
+
+test("an approval that lands while the prompt is still being published still turns the pane working", async () => {
+  const run = await session("prompt-slow", [
+    { hook: "UserPromptSubmit", input: { prompt: "run the tests" } },
+    {
+      hook: "Notification",
+      input: { notification_type: "permission_prompt", message: "Claude needs your permission to use Bash" },
+    },
+    { child: true },
+    { endChild: true },
+  ]);
+  await run.step(0);
+  await publishedAfter(run.published, 1);
+  // The blocked status lands a second after Corvi records it: the command is approved, and starts,
+  // in that second. The prompt's baseline is the hook's, from before, so the command is new to it.
+  await writeFile(join(run.dir, "slow-blocked"), "");
+  await run.step(1);
+  await publishedAfter(run.published, 2);
+  await run.step(2);
+  expect((await publishedAfter(run.published, 3)).at(-1)).toBe("status working --name claude");
+  await run.step(3);
+  await run.exit();
+  await waitFor("the reporter's clear", async () => (await lines(run.published)).at(-1) === "status clear");
+  expect(await lines(run.published)).toEqual([
+    "status working --name claude",
+    "status waiting --reason input --name claude --message Claude needs your permission to use Bash --blocked",
+    "status working --name claude",
+    "status clear",
+  ]);
+});
+
+test("a process lookup that fails does not key a hook on its wrapper shell", async () => {
+  // Named for this test process: its reporters are counted by name, machine-wide.
+  const run = await session(`owner-lookup-${process.pid}`, [
+    { hook: "UserPromptSubmit", input: { prompt: "run the tests" } },
+    {
+      hook: "Notification",
+      input: { notification_type: "permission_prompt", message: "Claude needs your permission to use Bash" },
+    },
+    { child: true },
+    { endChild: true },
+  ]);
+  await run.step(0);
+  await publishedAfter(run.published, 1);
+  // The next lookup of one process fails. Taken for the hook's owner, the wrapper shell got a
+  // reporter of its own, which said the prompt and then cleared the pane when the shell exited.
+  await writeFile(join(run.dir, "ps-down"), "1");
+  await run.step(1);
+  await publishedAfter(run.published, 2);
+  await run.step(2);
+  expect((await publishedAfter(run.published, 3)).at(-1)).toBe("status working --name claude");
+  await run.step(3);
+  // One reporter for this session, whatever pid it was started for. (A stray keyed on the wrapper
+  // shell exits with that shell, before this count: the published sequence is what catches it.)
+  expect(await reportersOf({ name: run.name })).toHaveLength(1);
+  await run.exit();
+  await waitFor("the reporter's clear", async () => (await lines(run.published)).at(-1) === "status clear");
+  expect(await lines(run.published)).toEqual([
+    "status working --name claude",
+    "status waiting --reason input --name claude --message Claude needs your permission to use Bash --blocked",
+    "status working --name claude",
+    "status clear",
+  ]);
+  const files = join(run.state, "corvi", "claude-reporter");
+  await waitFor("the reporter's files to go", async () => (await readdir(files)).length === 0);
 });
 
 test("a stop that left background work running stays working until the turn it wakes stops", async () => {
