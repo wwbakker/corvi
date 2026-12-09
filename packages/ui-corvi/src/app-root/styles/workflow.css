@@ -255,6 +255,15 @@
   padding: 0 6px;
 }
 
+.workflow-ways input {
+  flex: 1;
+  min-width: 0;
+}
+
+.workflow-ways .unconnected {
+  color: var(--warn);
+}
+
 .workflow-history ol {
   list-style: none;
   margin: 0;
@@ -287,12 +296,14 @@
   min-height: 0;
 }
 
-/* A connection the canvas refused, over its top edge until the next click on the pane. */
+/* What the canvas refused, over its bottom edge until the next click on the pane. The pointer goes
+   through it: what it says to do next may be under it. */
 .workflow-refusal {
   position: absolute;
-  top: 8px;
+  bottom: 8px;
   left: 50%;
   z-index: 5;
+  pointer-events: none;
   margin: 0;
   padding: 4px 10px;
   border-radius: 6px;
@@ -393,6 +404,23 @@
   color: var(--muted);
 }
 
+/* The outcomes without an arrow, in a row of their own that wraps: it takes the step's width and never
+   widens it. */
+.workflow-node .meta.open {
+  flex-wrap: wrap;
+  width: 0;
+  min-width: 100%;
+}
+
+.workflow-node .tag.unconnected {
+  max-width: 100%;
+  overflow: hidden;
+  border-color: var(--warn);
+  color: var(--warn);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 /* A template's own copy of a step, beside the steps that point to a file. */
 .workflow-node .tag.copy {
   background: transparent;
@@ -431,7 +459,48 @@
   color: var(--well);
 }
 
-.workflow-end {
+/* A whole workflow as one step of a template: a second edge behind it says there is more inside. */
+.workflow-node.block {
+  border-color: var(--accent);
+  box-shadow:
+    4px 4px 0 -1px var(--well),
+    4px 4px 0 0 var(--accent);
+}
+
+/* The steps that came in as one block. The frame lets the pointer through to the canvas; its name is
+   what selects it. */
+.workflow-frame {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border: 1px dashed var(--muted);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--raise) 45%, transparent);
+}
+
+.workflow-frame.selected {
+  border-color: var(--accent);
+}
+
+.workflow-frame button {
+  pointer-events: all;
+  margin: 4px 8px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.workflow-contents ol,
+.workflow-contents ul {
+  margin: 4px 0 10px;
+  padding-left: 20px;
+}
+
+/* Start and End: where the workflow begins and ends, not steps of it. */
+.workflow-terminal {
   padding: 6px 16px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -567,24 +636,24 @@
   height: 9px;
 }
 
-/* A step's handles are where connections start: big enough to grab, with a wider invisible ring
+/* The handles are where connections start: big enough to grab, with a wider invisible ring
    around each so a near miss still catches. */
-.workflow-node .react-flow__handle {
+:is(.workflow-node, .workflow-terminal) .react-flow__handle {
   width: 14px;
   height: 14px;
   border-width: 2px;
   border-radius: 50%;
 }
 
-.workflow-node .react-flow__handle::after {
+:is(.workflow-node, .workflow-terminal) .react-flow__handle::after {
   content: "";
   position: absolute;
   inset: -8px;
   border-radius: 50%;
 }
 
-.workflow-node .react-flow__handle.source:hover,
-.workflow-node .react-flow__handle.connectingto {
+:is(.workflow-node, .workflow-terminal) .react-flow__handle.source:hover,
+:is(.workflow-node, .workflow-terminal) .react-flow__handle.connectingto {
   background: var(--accent);
 }
 

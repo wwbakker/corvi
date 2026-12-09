@@ -11,6 +11,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 
 import type {
   ChangeWorkflow,
+  WorkflowBlock,
   WorkflowDefinition,
   WorkflowEdge,
   WorkflowEventKind,
@@ -26,6 +27,7 @@ import { splitFrontmatter } from "@corvi/markdown/frontmatter";
 
 export type {
   ChangeWorkflow,
+  WorkflowBlock,
   WorkflowDefinition,
   WorkflowEdge,
   WorkflowHistoryEntry,
@@ -48,6 +50,8 @@ export type WorkflowStepTemplate = {
   readonly kind: WorkflowStepKind;
   readonly halt: boolean;
   readonly phase?: WorkflowStepPhase;
+  /** The results the step can finish with; absent when it lists none. */
+  readonly outcomes?: readonly string[];
   /** Present, and `false`, only for a step turned off: the library leaves it out. Absent is on. */
   readonly enabled?: false;
   readonly instructions: string;
@@ -82,6 +86,24 @@ const phaseField = (
     return { phase: raw as WorkflowStepPhase };
   reasons.push(`${where}phase: ${PHASES.join(", ")} or none`);
   return {};
+};
+
+/** The outcomes a step lists: names, each once. An empty list is none. */
+const outcomesField = (
+  fields: Record<string, unknown>,
+  where: string,
+  reasons: string[],
+): { outcomes?: readonly string[] } => {
+  const raw = fields["outcomes"];
+  if (raw === undefined || raw === null) return {};
+  if (!Array.isArray(raw) || !raw.every((one) => typeof one === "string" && one.trim() !== "")) {
+    reasons.push(`${where}outcomes: a list of names`);
+    return {};
+  }
+  const outcomes = raw.map((one: string) => one.trim());
+  const twice = outcomes.find((one, index) => outcomes.indexOf(one) !== index);
+  if (twice !== undefined) reasons.push(`${where}outcomes: "${twice}" is listed twice`);
+  return outcomes.length === 0 ? {} : { outcomes };
 };
 
 /** Where questions go: absent is the harness's own way, which is left out of the value too. */
@@ -150,8 +172,8 @@ const parsePosition = (raw: unknown, index: number, where: string, reasons: stri
  * where the copy came from. */
 type FileRole = "template" | "workflow";
 
-/** The fields a referenced template step takes from its step file, and so may not set itself. */
-const REFERENCED_FIELDS = ["label", "kind", "halt", "phase", "instructions"] as const;
+/** The fields a template step takes from the file it points to, and so may not set itself. */
+const REFERENCED_FIELDS = ["label", "kind", "halt", "phase", "outcomes", "instructions"] as const;
 
 /** A name a file can be found by: a step id or a workflow step id. */
 const nameField = (
@@ -180,18 +202,32 @@ const parseStep = (
   const id = nameField(raw, "id", where, reasons);
   if (id === "") reasons.push(`${where}id: required`);
   const reference = nameField(raw, "step", where, reasons);
-  if (reference !== "" && role === "template") {
-    // A reference is the step file's: its content is filled in when the template is resolved.
+  const workflow = nameField(raw, "workflow", where, reasons);
+  const blockName = nameField(raw, "block", where, reasons);
+  const block = blockName === "" ? {} : { block: blockName };
+  if (workflow !== "" && role === "workflow")
+    reasons.push(
+      `${where}workflow: only a workflow template points to another one; a change's workflow holds its steps`,
+    );
+  if (workflow !== "" && reference !== "")
+    reasons.push(
+      `steps[${index}]: step or workflow, not both (a workflow step, or a whole workflow template)`,
+    );
+  if ((reference !== "" || workflow !== "") && role === "template") {
+    // A reference is the file's it points to: its content is filled in when the template is resolved.
+    const [field, source] =
+      workflow === ""
+        ? ["step", `workflow step "${reference}"`]
+        : ["workflow", `workflow template "${workflow}"`];
     for (const key of REFERENCED_FIELDS) {
       if (raw[key] !== undefined && raw[key] !== null)
-        reasons.push(
-          `${where}${key}: not allowed with step (it comes from the workflow step "${reference}")`,
-        );
+        reasons.push(`${where}${key}: not allowed with ${field} (it comes from the ${source})`);
     }
     return {
       id,
-      step: reference,
-      label: reference,
+      ...(workflow === "" ? { step: reference } : { workflow }),
+      ...block,
+      label: workflow === "" ? reference : workflow,
       kind: "agent",
       halt: false,
       instructions: "",
@@ -216,10 +252,12 @@ const parseStep = (
   return {
     id,
     ...(reference === "" ? {} : { step: reference }),
+    ...block,
     label,
     kind: kind ?? "agent",
     halt: booleanField(raw, "halt", where, reasons),
     ...phaseField(raw, where, reasons),
+    ...outcomesField(raw, where, reasons),
     instructions: textField(raw, "instructions", where, reasons).trim(),
     position: parsePosition(raw["position"], index, where, reasons),
   };
@@ -237,6 +275,26 @@ const parseEdge = (raw: unknown, index: number, reasons: string[]): WorkflowEdge
   // No `to` is an edge that ends the workflow.
   const outcome = textField(raw, "outcome", where, reasons).trim();
   return { from, ...(to === "" ? {} : { to }), ...(outcome === "" ? {} : { outcome }) };
+};
+
+const parseBlock = (raw: unknown, index: number, reasons: string[]): WorkflowBlock | undefined => {
+  const where = `blocks[${index}].`;
+  if (!isRecord(raw)) {
+    reasons.push(`blocks[${index}]: a block (id, workflow, label, instructions)`);
+    return undefined;
+  }
+  const id = nameField(raw, "id", where, reasons);
+  const workflow = nameField(raw, "workflow", where, reasons);
+  const block = nameField(raw, "block", where, reasons);
+  if (id === "") reasons.push(`${where}id: required`);
+  if (workflow === "") reasons.push(`${where}workflow: required`);
+  return {
+    id,
+    workflow,
+    label: textField(raw, "label", where, reasons, id).trim() || id,
+    instructions: textField(raw, "instructions", where, reasons).trim(),
+    ...(block === "" ? {} : { block }),
+  };
 };
 
 const listField = (fields: Record<string, unknown>, key: string, reasons: string[]): readonly unknown[] => {
@@ -260,6 +318,9 @@ const definitionOf = (
   const edges = listField(fields, "edges", reasons)
     .map((raw, index) => parseEdge(raw, index, reasons))
     .filter((edge): edge is WorkflowEdge => edge !== undefined);
+  const blocks = listField(fields, "blocks", reasons)
+    .map((raw, index) => parseBlock(raw, index, reasons))
+    .filter((block): block is WorkflowBlock => block !== undefined);
   const start = textField(fields, "start", "", reasons).trim() || (steps[0]?.id ?? "");
   return {
     label: textField(fields, "label", "", reasons, fallbackLabel).trim() || fallbackLabel,
@@ -268,6 +329,7 @@ const definitionOf = (
     start,
     steps,
     edges,
+    ...(blocks.length === 0 ? {} : { blocks }),
   };
 };
 
@@ -286,8 +348,9 @@ const yamlMapping = (text: string): Result.Result<Record<string, unknown>, Inval
 };
 
 /** Parse a workflow template. `id` is its filename, the label when the file names none. A step
- * that references a workflow step (`step: plan`) comes back with only its id, reference and
- * position real: `resolveTemplate` (`./discovery`) fills in the rest from the step file. */
+ * that references a workflow step (`step: plan`) or a whole template (`workflow: feature`) comes
+ * back with only its id, reference and position real: `resolveTemplate` (`./discovery`) fills in the
+ * rest from that file. */
 export const parseWorkflowDefinition = (
   text: string,
   id = "workflow",
@@ -371,13 +434,51 @@ const positionDocument = (position: WorkflowPosition): WorkflowPosition => ({
 const stepDocument = (step: WorkflowStep): Record<string, unknown> => ({
   id: step.id,
   ...(step.step === undefined ? {} : { step: step.step }),
+  ...(step.block === undefined ? {} : { block: step.block }),
   label: step.label,
   kind: step.kind,
   ...(step.halt ? { halt: true } : {}),
   ...(step.phase === undefined ? {} : { phase: step.phase }),
+  ...(step.outcomes === undefined ? {} : { outcomes: step.outcomes }),
   position: positionDocument(step.position),
   ...(step.instructions === "" ? {} : { instructions: step.instructions }),
 });
+
+/** A template's step that points to a file: what the template itself says of it. */
+const referenceDocument = (step: WorkflowStep): Record<string, unknown> => ({
+  id: step.id,
+  ...(step.workflow === undefined ? { step: step.step } : { workflow: step.workflow }),
+  ...(step.block === undefined ? {} : { block: step.block }),
+  position: positionDocument(step.position),
+});
+
+/** The blocks that still hold a step, directly or through a block inside them. */
+const blocksInUse = (definition: WorkflowDefinition): readonly WorkflowBlock[] => {
+  const blocks = definition.blocks ?? [];
+  const used = new Set<string>();
+  const queue = definition.steps.map((step) => step.block);
+  while (queue.length > 0) {
+    const id = queue.shift();
+    if (id === undefined || used.has(id)) continue;
+    used.add(id);
+    queue.push(blocks.find((block) => block.id === id)?.block);
+  }
+  return blocks.filter((block) => used.has(block.id));
+};
+
+const blocksDocument = (definition: WorkflowDefinition): Record<string, unknown> => {
+  const blocks = blocksInUse(definition);
+  if (blocks.length === 0) return {};
+  return {
+    blocks: blocks.map(({ id, workflow, block, label, instructions }) => ({
+      id,
+      workflow,
+      ...(block === undefined ? {} : { block }),
+      label,
+      ...(instructions === "" ? {} : { instructions }),
+    })),
+  };
+};
 
 /** The fields in the order a person reads them: what it is, the graph, then where it stands. In a
  * template a referenced step is only its id, reference and position; in a change's workflow it is
@@ -388,8 +489,8 @@ const definitionDocument = (definition: WorkflowDefinition, role: FileRole): Rec
   ...(questionsOf(definition) === "corvi" ? { questions: "corvi" } : {}),
   start: definition.start,
   steps: definition.steps.map((step) =>
-    role === "template" && step.step !== undefined
-      ? { id: step.id, step: step.step, position: positionDocument(step.position) }
+    role === "template" && (step.step !== undefined || step.workflow !== undefined)
+      ? referenceDocument(step)
       : stepDocument(step),
   ),
   edges: definition.edges.map((edge) => ({
@@ -397,6 +498,7 @@ const definitionDocument = (definition: WorkflowDefinition, role: FileRole): Rec
     ...(edge.to === undefined ? {} : { to: edge.to }),
     ...(edge.outcome === undefined ? {} : { outcome: edge.outcome }),
   })),
+  ...blocksDocument(definition),
 });
 
 const toYaml = (document: Record<string, unknown>): string =>
@@ -425,6 +527,7 @@ export const definitionOfWorkflow = (workflow: ChangeWorkflow): WorkflowDefiniti
   start: workflow.start,
   steps: workflow.steps,
   edges: workflow.edges,
+  ...(workflow.blocks === undefined ? {} : { blocks: workflow.blocks }),
 });
 
 /** A workflow step file's text: what "save to catalogue" writes for one step of a workflow. */
@@ -435,13 +538,14 @@ export const serializeWorkflowStepFile = (step: WorkflowStepTemplate): string =>
     kind: step.kind,
     ...(step.halt ? { halt: true } : {}),
     ...(step.phase === undefined ? {} : { phase: step.phase }),
+    ...(step.outcomes === undefined ? {} : { outcomes: step.outcomes }),
     ...(step.enabled === false ? { enabled: false } : {}),
   };
   return `---\n${toYaml(fields)}---\n${body === "" ? "" : `${body}\n`}`;
 };
 
-/** Parse a workflow step file: Markdown with `label`, `kind`, `halt`, `phase` and `enabled` in the frontmatter and
- * the instructions as the body. Unknown keys are tolerated, like action files. */
+/** Parse a workflow step file: Markdown with `label`, `kind`, `halt`, `phase`, `outcomes` and `enabled`
+ * in the frontmatter and the instructions as the body. Unknown keys are tolerated, like action files. */
 export const parseWorkflowStepFile = (
   text: string,
 ): Result.Result<WorkflowStepTemplate, InvalidWorkflowFile> => {
@@ -458,6 +562,7 @@ export const parseWorkflowStepFile = (
   if (kind === undefined) reasons.push("kind: agent or user");
   const halt = booleanField(fields, "halt", "", reasons);
   const phase = phaseField(fields, "", reasons);
+  const outcomes = outcomesField(fields, "", reasons);
   const rawEnabled = fields["enabled"];
   if (rawEnabled !== undefined && typeof rawEnabled !== "boolean") reasons.push("enabled: a boolean");
   if (reasons.length > 0) return Result.fail({ reasons });
@@ -466,6 +571,7 @@ export const parseWorkflowStepFile = (
     kind: kind ?? "agent",
     halt,
     ...phase,
+    ...outcomes,
     ...(rawEnabled === false ? { enabled: false as const } : {}),
     instructions: split.body,
   });

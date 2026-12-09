@@ -8,7 +8,8 @@ that package is a separate change.
 A change's own workflow (`<change>/workflow.yaml`: the step graph copied from a template, the
 current step, the status and the append-only history), workflow templates
 (`workflow-templates/<id>.yaml`) and workflow steps (`workflow-steps/<id>.md`): parsing and
-serializing them, resolving a template's step references (`resolveTemplate`), the one structural
+serializing them, resolving a template's step references (`resolveTemplate`), writing out the
+templates inside a template (`expandBlocks`) and folding them back (`collapseBlocks`), the one structural
 validator, the moves and edits (`applyWorkflowOperation`),
 the text an agent reads (`renderWorkflowOverview`, `renderWorkflowStep`), and discovering the files
 across scopes (repository › workspace › global). The shipped templates and steps live under
@@ -26,12 +27,16 @@ the roots), HTTP, locking, or the canvas.
 ## Public entrypoints
 
 - `@corvi/change-workflow/model`: parse/serialize, `WORKFLOW_FILE`, `STEP_ID`, defaults.
-- `@corvi/change-workflow/validate`: `validateDefinition`, `validateChangeWorkflow`, `edgesFrom`.
+- `@corvi/change-workflow/validate`: `validateDefinition`, `validateChangeWorkflow`, `edgesFrom`,
+  and the ways a step can finish (`waysOf`, `outcomesOf`, `onlyWay`).
 - `@corvi/change-workflow/transitions`: `startWorkflow`, `applyWorkflowOperation`,
   `replaceWorkflow`, `freshStepId`.
 - `@corvi/change-workflow/guide`: the overview and current-step text.
+- `@corvi/change-workflow/blocks`: expanding and collapsing blocks, a workflow's endings
+  (`endingsOf`), and the blocks around a step (`blocksAround`, `qualifiedLabelOf`).
 - `@corvi/change-workflow/discovery`: merging scoped files by key or id, resolving a template's
-  step references (`resolveTemplate`, `checkTemplateText` with a lookup) and telling whether a
+  references (`resolveTemplate`, `checkTemplateText` with lookups; `makeTemplateResolver` for
+  templates inside templates, which also finds one that contains itself) and telling whether a
   workflow's step still matches its step file (`matchesStepFile`).
 - `@corvi/change-workflow/fields`: the workflow step file's field specs (`workflowStepFields`).
 - `@corvi/change-workflow/node`: the built-in directories and file discovery (`node:*` only here).
@@ -51,12 +56,18 @@ the roots), HTTP, locking, or the canvas.
   leaves it out, and the current step cannot be removed.
 - A user step is finished only `by: "user"`; a halt makes arriving set `waiting`, and only
   `proceed` (or turning that halt off, or a jump) releases it. Jumps ignore halts.
-- An edge without `to` ends the workflow; with several edges out of a step each has a distinct
-  outcome.
+- A step lists its `outcomes`; an edge says where one leads (`waysOf`). Without `to` it ends the
+  workflow; with several edges out of a step each has a distinct outcome, and one unnamed edge takes
+  them all. An outcome without an edge is a warning and cannot be finished with: never an ending. A
+  step that lists none has what its edges name, and ends the workflow when it has no edge.
 - A step's `step` names a workflow step file. In a template it is a reference: the file holds only
   `id`, `step` and `position`, and discovery fills the rest from the step file (a template whose
   reference does not resolve is skipped). In a change's workflow it only records where the copy
   came from: the change's file is always the whole copy, so editing it changes that change alone.
+- A step's `workflow` (a block) exists only in a template. A change's workflow holds that template's
+  steps, flat, with ids under the block's and `block` naming their entry in `blocks`: the pointer,
+  the history and the moves know nothing of blocks.
+- A block is folded back into a reference only when expanding the folded graph gives the same one.
 
 ## Verification
 

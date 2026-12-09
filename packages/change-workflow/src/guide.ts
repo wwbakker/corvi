@@ -3,9 +3,10 @@
  * surfaces spell them (`workflow done` is `corvi workflow done` and the `workflow` tool's `done`).
  *
  * `fill` fills the change's placeholders (`{id}`, `{plan}`, …); the caller owns the facts. */
-import type { ChangeWorkflow, WorkflowStep } from "./model.ts";
+import { blocksAround } from "./blocks.ts";
+import type { ChangeWorkflow, WorkflowBlock, WorkflowStep } from "./model.ts";
 import { arrivalOf, stepOf, visitsOf } from "./transitions.ts";
-import { edgesFrom } from "./validate.ts";
+import { waysOf } from "./validate.ts";
 
 export type Fill = (text: string) => string;
 
@@ -19,12 +20,17 @@ const labelOf = (workflow: ChangeWorkflow, id: string): string => stepOf(workflo
 
 /** The ways out of a step, one per line: `approved → Commit, PR, checks (commit)`. */
 const waysOut = (workflow: ChangeWorkflow, step: WorkflowStep): readonly string[] => {
-  const out = edgesFrom(workflow, step.id);
-  if (out.length === 0) return ["(end: finishing it finishes the workflow)"];
-  return out.map(
-    (edge) =>
-      `${edge.outcome === undefined ? "" : `${edge.outcome} `}→ ${edge.to === undefined ? "(end of the workflow)" : `${labelOf(workflow, edge.to)} (${edge.to})`}`,
-  );
+  const ways = waysOf(workflow, step);
+  if (ways.length === 0) return ["(end: finishing it finishes the workflow)"];
+  return ways.map(({ outcome, edge }) => {
+    const target =
+      edge === undefined
+        ? "(not connected: the step cannot be finished this way)"
+        : edge.to === undefined
+          ? "(end of the workflow)"
+          : `${labelOf(workflow, edge.to)} (${edge.to})`;
+    return `${outcome === undefined ? "" : `${outcome} `}→ ${target}`;
+  });
 };
 
 /** What an agent is told first about a workflow that is off. */
@@ -46,6 +52,12 @@ const statusLine = (workflow: ChangeWorkflow): string => {
   }
 };
 
+/** A block in the overview: what it is, and the instructions that apply to its steps. */
+const blockLines = (block: WorkflowBlock, fill: Fill): readonly string[] => [
+  `  ${block.id}: "${block.label}" (from template ${block.workflow}${block.block === undefined ? "" : `, in block ${block.block}`})`,
+  ...(block.instructions === "" ? [] : [indent(fill(block.instructions), "      ")]),
+];
+
 /** The whole workflow, read once: its own instructions, every step and its ways out, and where
  * it stands. The steps' instructions are left to `workflow step`, which reads them on arrival. */
 export const renderWorkflowOverview = (workflow: ChangeWorkflow, fill: Fill): string => {
@@ -57,10 +69,19 @@ export const renderWorkflowOverview = (workflow: ChangeWorkflow, fill: Fill): st
   if (workflow.instructions !== "") {
     lines.push("Workflow instructions (they apply to every step):", indent(fill(workflow.instructions)), "");
   }
+  const blocks = workflow.blocks ?? [];
+  if (blocks.length > 0) {
+    lines.push(
+      "Blocks (workflows inside this one; what a block says applies to each of its steps):",
+      ...blocks.flatMap((block) => blockLines(block, fill)),
+      "",
+    );
+  }
   lines.push("Steps:");
   for (const step of workflow.steps) {
     const marks = [
       step.kind === "user" ? "user step" : "agent step",
+      ...(step.block === undefined ? [] : [`in block ${step.block}`]),
       ...(step.id === workflow.start ? ["start"] : []),
       ...(step.halt ? ["halts before entering"] : []),
       ...(step.phase === undefined ? [] : [`puts the change in ${step.phase}`]),
@@ -118,13 +139,17 @@ export const renderWorkflowStep = (workflow: ChangeWorkflow, fill: Fill): string
     );
     return lines.join("\n");
   }
+  for (const block of blocksAround(workflow, step.id)) {
+    if (block.instructions === "") continue;
+    lines.push("", `Instructions for every step of "${block.label}":`, indent(fill(block.instructions)));
+  }
   lines.push("", "Instructions:", step.instructions === "" ? "  (none)" : indent(fill(step.instructions)));
   lines.push("", "Ways out:", ...waysOut(workflow, step).map((line) => `  ${line}`));
   lines.push(
     "",
     step.kind === "user"
       ? "This is a user step: only the user can finish it. Stop and wait for them."
-      : `When it is done: \`workflow done\`${edgesFrom(workflow, step.id).length > 1 ? " with one of the outcomes above" : ""}, optionally with a note.`,
+      : `When it is done: \`workflow done\`${waysOf(workflow, step).length > 1 ? " with one of the outcomes above" : ""}, optionally with a note.`,
     "Workflow instructions (for every step): `workflow show`.",
   );
   return lines.join("\n");

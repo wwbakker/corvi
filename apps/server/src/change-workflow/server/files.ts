@@ -8,7 +8,7 @@ import { Effect, Result } from "effect";
 import type { WorkflowSaveAsRequestDto } from "@corvi/contracts/change-workflow";
 import { BadRequestError } from "@corvi/contracts/errors";
 import type { Change } from "@corvi/changes/record";
-import { checkTemplateText, type StepLookup } from "@corvi/change-workflow/discovery";
+import { checkTemplateText, makeTemplateResolver } from "@corvi/change-workflow/discovery";
 import { parseWorkflowStepFile } from "@corvi/change-workflow/model";
 import {
   builtinWorkflowStepsDir,
@@ -58,39 +58,51 @@ const templateFiles: MarkdownFileStore = makeMarkdownFiles({
     Effect.map(fileRootsFor(change, WORKFLOW_TEMPLATES_DIR), (roots) => roots.repositories),
 });
 
-/** The step file a template's reference names, as the template's own scope sees it: its own
- * scope's file (the same workspace or checkout), else the global one. A change may see a more
- * specific file when it attaches the template; this is what the template says on its own, and the
- * rule the Templates tab resolves by. */
-const lookupIn =
-  (steps: readonly MarkdownFileEntry[], template: MarkdownFileEntry): StepLookup =>
-  (id) => {
-    const same = steps.filter((one) => one.id === id);
-    const found =
-      same.find(
-        (one) =>
-          one.scope === template.scope &&
-          one.workspace === template.workspace &&
-          one.repository === template.repository,
-      ) ?? same.find((one) => one.scope === "global");
-    if (found === undefined) return undefined;
-    const parsed = parseWorkflowStepFile(found.text);
-    return Result.isSuccess(parsed) ? parsed.success : undefined;
-  };
+/** The file a template's reference names — a step file, or another template — as the template's own
+ * scope sees it: its own scope's file (the same workspace or checkout), else the global one. A change
+ * may see a more specific file when it attaches the template; this is what the template says on its
+ * own, and the rule the Templates tab resolves by. */
+const fileFor = (
+  files: readonly MarkdownFileEntry[],
+  template: MarkdownFileEntry,
+  id: string,
+): MarkdownFileEntry | undefined => {
+  const same = files.filter((one) => one.id === id);
+  return (
+    same.find(
+      (one) =>
+        one.scope === template.scope &&
+        one.workspace === template.workspace &&
+        one.repository === template.repository,
+    ) ?? same.find((one) => one.scope === "global")
+  );
+};
 
 /** Each template that reads, with its warnings once its references are resolved. One whose
- * reference names no step file gets none: that is the page's and discovery's to report. */
+ * reference names no file gets none: that is the page's and discovery's to report. `others` are the
+ * templates besides these that a block may point to. */
 const withWarnings = (
   templates: readonly MarkdownFileEntry[],
   steps: readonly MarkdownFileEntry[],
-): readonly MarkdownFileEntry[] =>
-  templates.map((template) => {
+  others: readonly MarkdownFileEntry[] = [],
+): readonly MarkdownFileEntry[] => {
+  const resolver = makeTemplateResolver<MarkdownFileEntry>({
+    stepFor: (template, id) => {
+      const found = fileFor(steps, template, id);
+      if (found === undefined) return undefined;
+      const parsed = parseWorkflowStepFile(found.text);
+      return Result.isSuccess(parsed) ? parsed.success : undefined;
+    },
+    templateFor: (template, id) => fileFor([...templates, ...others], template, id),
+  });
+  return templates.map((template) => {
     if (template.problems !== undefined) return template;
-    const checked = checkTemplateText(template.text, template.id, lookupIn(steps, template));
+    const checked = resolver.check(template);
     return "value" in checked && checked.warnings.length > 0
       ? { ...template, warnings: checked.warnings }
       : template;
   });
+};
 
 /** A page of the scopes' templates, warned against the scopes' step files. */
 const warnedPage = <E>(page: Effect.Effect<MarkdownFilesPage, E>): Effect.Effect<MarkdownFilesPage, E> =>
@@ -100,8 +112,7 @@ const warnedPage = <E>(page: Effect.Effect<MarkdownFilesPage, E>): Effect.Effect
     return { ...templates, files: withWarnings(templates.files, steps.files) };
   });
 
-/** A change's checkouts' templates, warned against each checkout's own step files and the global
- * ones. */
+/** A change's checkouts' templates, warned against each checkout's own files and the global ones. */
 const warnedRepositories = <E>(
   change: Change,
   page: Effect.Effect<MarkdownRepositoriesPage, E>,
@@ -110,13 +121,15 @@ const warnedRepositories = <E>(
     const templates = yield* page;
     const global = (yield* workflowStepFiles.list()).files.filter((one) => one.scope === "global");
     const own = (yield* workflowStepFiles.listRepositories(change)).repositories;
+    const others = (yield* templateFiles.list()).files.filter((one) => one.scope === "global");
     return {
       repositories: templates.repositories.map((block) => ({
         ...block,
-        files: withWarnings(block.files, [
-          ...(own.find((one) => one.repository === block.repository)?.files ?? []),
-          ...global,
-        ]),
+        files: withWarnings(
+          block.files,
+          [...(own.find((one) => one.repository === block.repository)?.files ?? []), ...global],
+          others,
+        ),
       })),
     };
   });

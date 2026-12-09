@@ -31,6 +31,7 @@ import {
   matchesStepFile,
   type WorkflowDiscovery,
 } from "@corvi/change-workflow/discovery";
+import { collapseBlocks, type TemplateLookup } from "@corvi/change-workflow/blocks";
 import { renderWorkflowOverview, renderWorkflowStep } from "@corvi/change-workflow/guide";
 import {
   definitionOfWorkflow,
@@ -116,6 +117,7 @@ export const libraryFor = (change: Change): Effect.Effect<WorkflowLibraryDto> =>
         kind: found.step.kind,
         halt: found.step.halt,
         ...(found.step.phase === undefined ? {} : { phase: found.step.phase }),
+        ...(found.step.outcomes === undefined ? {} : { outcomes: found.step.outcomes }),
         instructions: found.step.instructions,
         source: found.source,
         ...(found.sourceLabel === undefined ? {} : { sourceLabel: found.sourceLabel }),
@@ -369,15 +371,16 @@ export const attachOnCreate = (
     return attached._tag === "Failure" ? attached.failure.message : undefined;
   });
 
-/** The step file of this id a template saved in the request's scope would read, as far as this
- * change's discovery kept it: a global template sees global files, a workspace's that workspace's
- * and global, a checkout's its own, its change's workspace's and global. None is no reference. */
-const visibleStepFile = (
-  discovery: WorkflowDiscovery,
+/** The file of this id a template saved in the request's scope would read — a step file, or another
+ * template — as far as this change's discovery kept it: a global template sees global files, a
+ * workspace's that workspace's and global, a checkout's its own, its change's workspace's and global.
+ * None is no reference. */
+const visibleFile = <T extends { readonly key: string }>(
+  files: readonly T[],
   change: Change,
   request: WorkflowSaveAsRequestDto,
   id: string,
-): WorkflowStepTemplate | undefined => {
+): T | undefined => {
   const keys =
     request.scope === "global"
       ? [keyOf("global", undefined, id)]
@@ -392,11 +395,23 @@ const visibleStepFile = (
             keyOf("global", undefined, id),
           ];
   for (const key of keys) {
-    const found = discovery.steps.find((one) => one.key === key);
-    if (found !== undefined) return found.step;
+    const found = files.find((one) => one.key === key);
+    if (found !== undefined) return found;
   }
   return undefined;
 };
+
+/** The templates a block of a template saved as `request.id` can point to: the ones its scope sees,
+ * except that id itself and any template containing it — the saved one would contain itself. */
+const blockSources =
+  (discovery: WorkflowDiscovery, change: Change, request: WorkflowSaveAsRequestDto): TemplateLookup =>
+  (id) => {
+    const found = visibleFile(discovery.templates, change, request, id);
+    if (found === undefined || id === request.id) return undefined;
+    return found.definition.blocks?.some((block) => block.workflow === request.id) === true
+      ? undefined
+      : { definition: found.definition };
+  };
 
 /** Whether the scope a step is being saved to already has a step file of that id. */
 const stepFileExists = (change: Change, request: WorkflowSaveAsRequestDto): Effect.Effect<boolean> =>
@@ -447,13 +462,16 @@ export const saveAsTemplate = (
     if (request.step === undefined) {
       // A step still saying what its step file says is saved as a reference to it; one edited
       // since, made in the workflow, or whose file the template's scope does not see (a checkout's
-      // step in a global template) is saved as its own copy.
+      // step in a global template) is saved as its own copy. A whole block goes the same way.
       const discovery = yield* discoverFor(change);
-      const definition = definitionOfWorkflow(workflow);
+      const definition = collapseBlocks(
+        definitionOfWorkflow(workflow),
+        blockSources(discovery, change, request),
+      );
       const steps = definition.steps.map((step): WorkflowStep => {
         if (step.step === undefined) return step;
-        const file = visibleStepFile(discovery, change, request, step.step);
-        if (file !== undefined && matchesStepFile(step, file)) return step;
+        const file = visibleFile(discovery.steps, change, request, step.step)?.step;
+        if (file !== undefined && matchesStepFile(definition, step, file)) return step;
         const { step: _from, ...copy } = step;
         return copy;
       });
@@ -471,12 +489,13 @@ export const saveAsTemplate = (
           message: `a workflow step "${request.id}" already exists there: every template that points to it would change — overwrite it, or pick another id`,
         });
       }
-      const { label, kind, halt, phase, instructions } = step;
+      const { label, kind, halt, phase, outcomes, instructions } = step;
       const text = serializeWorkflowStepFile({
         label,
         kind,
         halt,
         ...(phase === undefined ? {} : { phase }),
+        ...(outcomes === undefined ? {} : { outcomes }),
         instructions,
       });
       yield* writeWorkflowFile(workflowStepFiles, change, request, text);

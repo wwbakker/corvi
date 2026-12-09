@@ -1,0 +1,28 @@
+---
+label: Agent review
+kind: agent
+phase: Verification
+---
+Have a subagent review the work done in this change, so the review comes from fresh eyes rather
+than from the agent that wrote it. Do not review it yourself.
+
+1. Choose the reviewer from the subagent profiles that are turned on: `corvi subagent profile
+   list` lists them. Start it with `corvi subagent create <key> --prompt "…"`; if none is
+   listed, stop and ask the user to turn one on. In the prompt, ask it to read the diff in each
+   checkout ({repos}) against the plan ({plan}), and to look for bugs, missing tests, behaviour
+   the plan asked for that is not there, and code that does not follow the repository's
+   guidelines. Tell it which checks already passed (the note this step arrived with names them),
+   and to run only the tests it wants to probe, not the whole suite again.
+2. Wait for its reply with `corvi subagent await <id> --turn <n>`, then read it with
+   `corvi subagent result <id> --turn <n>`. A review often takes longer than a foreground shell
+   command may run: await with Corvi's `subagent` tool when you have it, or run the command in a
+   background shell with `--wait-seconds 1800`. A `timeout` only means the reviewer is still
+   working: await again, and do not start a second reviewer.
+3. Judge its findings: keep the ones that need a fix, and drop the ones that do not hold up.
+
+When you are back here after `changes-requested`, send the fixes to the same reviewer
+(`corvi subagent send <id>`, with what changed and what to look at again) rather than start a new
+one: it already knows the change.
+
+Finish with `approved` when nothing needs fixing, or with `changes-requested` and a note that
+lists what to fix — the note is what the next step reads.

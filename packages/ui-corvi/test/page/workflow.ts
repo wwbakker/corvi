@@ -21,6 +21,7 @@ import type {
   WorkflowSavedDto,
   WorkflowWriteRequestDto,
 } from "@corvi/contracts/change-workflow";
+import { collapseBlocks } from "@corvi/change-workflow/blocks";
 import {
   checkTemplateText,
   findByKeyOrId,
@@ -39,7 +40,6 @@ import {
   serializeWorkflowStepFile,
   type ChangeWorkflow,
   type WorkflowStep,
-  type WorkflowStepTemplate,
 } from "@corvi/change-workflow/model";
 import {
   applyWorkflowOperation,
@@ -102,13 +102,18 @@ const now = (): string => new Date().toISOString();
 const conflict = (message: string): Response => Response.json({ error: message }, { status: 409 });
 const badRequest = (message: string): Response => Response.json({ error: message }, { status: 400 });
 
-/** Change `change`'s workflow, started from the shipped `template`, beside a fresh install's
- * workflow templates and steps. */
-export const fakeWorkflow = (fake: () => FakeCorvi, change: string, template = "feature"): FakeWorkflow => {
+/** Change `change`'s workflow, started from `template`, beside a fresh install's workflow templates
+ * and steps and the templates in `written`. */
+export const fakeWorkflow = (
+  fake: () => FakeCorvi,
+  change: string,
+  template = "feature",
+  written: readonly FakeFile[] = [],
+): FakeWorkflow => {
   const templates = fakeFileStore(
     TEMPLATES_PATH,
     "workflow-templates",
-    freshInstall(shippedFiles(builtinWorkflowTemplatesDir(), ".yaml")),
+    [...freshInstall(shippedFiles(builtinWorkflowTemplatesDir(), ".yaml")), ...written],
     { parse: parseTemplate, extension: ".yaml" },
   );
   const steps = fakeFileStore(
@@ -150,6 +155,7 @@ export const fakeWorkflow = (fake: () => FakeCorvi, change: string, template = "
           kind: found.step.kind,
           halt: found.step.halt,
           ...(found.step.phase === undefined ? {} : { phase: found.step.phase }),
+          ...(found.step.outcomes === undefined ? {} : { outcomes: found.step.outcomes }),
           instructions: found.step.instructions,
           source: found.source,
           ...(found.sourceLabel === undefined ? {} : { sourceLabel: found.sourceLabel }),
@@ -229,18 +235,21 @@ export const fakeWorkflow = (fake: () => FakeCorvi, change: string, template = "
     if (request.step === undefined) {
       // A step still saying what its step file says is kept as a reference to it.
       const discovery = discover();
-      const visible = (id: string): WorkflowStepTemplate | undefined =>
+      const visible = <T extends { readonly key: string }>(files: readonly T[], id: string): T | undefined =>
         (request.scope === "global"
           ? [keyOf("global", undefined, id)]
           : [keyOf("workspace", request.workspace ?? WORKSPACE, id), keyOf("global", undefined, id)]
         )
-          .map((key) => discovery.steps.find((one) => one.key === key)?.step)
-          .find((step) => step !== undefined);
-      const definition = definitionOfWorkflow(current);
+          .map((key) => files.find((one) => one.key === key))
+          .find((file) => file !== undefined);
+      const definition = collapseBlocks(definitionOfWorkflow(current), (id) => {
+        const found = id === request.id ? undefined : visible(discovery.templates, id);
+        return found === undefined ? undefined : { definition: found.definition };
+      });
       const kept = definition.steps.map((step): WorkflowStep => {
         if (step.step === undefined) return step;
-        const file = visible(step.step);
-        if (file !== undefined && matchesStepFile(step, file)) return step;
+        const file = visible(discovery.steps, step.step)?.step;
+        if (file !== undefined && matchesStepFile(definition, step, file)) return step;
         const { step: _from, ...copy } = step;
         return copy;
       });
@@ -266,7 +275,7 @@ export const fakeWorkflow = (fake: () => FakeCorvi, change: string, template = "
         return conflict(
           `a workflow step "${request.id}" already exists there: every template that points to it would change — overwrite it, or pick another id`,
         );
-      const { label, kind, halt, phase, instructions } = step;
+      const { label, kind, halt, phase, outcomes, instructions } = step;
       const refused = writeTo(
         steps,
         STEPS_PATH,
@@ -276,6 +285,7 @@ export const fakeWorkflow = (fake: () => FakeCorvi, change: string, template = "
           kind,
           halt,
           ...(phase === undefined ? {} : { phase }),
+          ...(outcomes === undefined ? {} : { outcomes }),
           instructions,
         }),
       );

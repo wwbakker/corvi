@@ -272,7 +272,8 @@ const EdgeTarget = {
     description: "the step the edge goes to; without it the edge ends the workflow",
   }),
   outcome: Schema.optionalKey(Schema.String).annotate({
-    description: "the edge's outcome name (needed when a step has several ways out)",
+    description:
+      "which of the step's outcomes the edge takes (needed when it has several ways out; several may lead to the same step, or to the end). connect adds a name the step does not list yet",
   }),
 };
 
@@ -565,7 +566,7 @@ export const [workflowTemplatesWrite, workflowTemplatesDelete] = profileFileOper
   prefix: "workflow-templates",
   path: ["setup", "workflow-templates"],
   contentDescription:
-    "the whole workflow template, as YAML: label, start, steps, edges; a step is either { id, step: <workflow step id>, position } (a reference to that step file) or written out in full (id, label, kind, halt, phase, instructions, position)",
+    "the whole workflow template, as YAML: label, start, steps, edges; a step is { id, step: <workflow step id>, position } (a reference to that step file), { id, workflow: <workflow template id>, position } (that whole workflow as one block, whose outcomes are the ones it ends with) or written out in full (id, label, kind, halt, phase, outcomes, instructions, position); an edge is { from, to, outcome }: without to it ends the workflow, and one edge without outcome takes every outcome of its step",
   extension: ".yaml",
   api: ({ client }) => client.workflow.templates,
 });

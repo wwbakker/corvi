@@ -8,9 +8,10 @@
 import { type JSX, type RefObject, useState } from "react";
 
 import type { ChangeWorkflow } from "@corvi/contracts/change-workflow";
+import { qualifiedLabelOf } from "@corvi/change-workflow/blocks";
 import { edgesFrom } from "@corvi/change-workflow/validate";
 import { ActionsMenu, type Action } from "../app-root/ui/ActionsMenu.tsx";
-import { DoneDialog, outcomesOf } from "./WorkflowDialogs.tsx";
+import { DoneDialog, waysToFinish } from "./WorkflowDialogs.tsx";
 import { useChangeWorkflow } from "./useChangeWorkflow.ts";
 
 /** The one step the current step leads to, when there is exactly one: what "halt before the next
@@ -80,7 +81,7 @@ export function WorkflowStepButton({
 
   const next = nextStepOf(workflow);
   const nextStep = next === undefined ? undefined : workflow.steps.find((one) => one.id === next);
-  const ways = outcomesOf(workflow).filter((way) => way.outcome !== undefined);
+  const ways = waysToFinish(workflow).filter((way) => way.outcome !== undefined);
 
   const actions: Action[] = [];
   if (follow !== undefined && workflow.status !== "finished") {
@@ -107,8 +108,8 @@ export function WorkflowStepButton({
     } else {
       for (const way of ways) {
         actions.push({
-          label: `Finish: ${way.outcome} → ${way.to}`,
-          disabled: held,
+          label: `Finish: ${way.outcome} → ${way.to ?? "not connected yet"}`,
+          disabled: held || way.to === undefined,
           onSelect: () => setFinishing({ ...(way.outcome === undefined ? {} : { outcome: way.outcome }) }),
         });
       }
@@ -126,7 +127,7 @@ export function WorkflowStepButton({
       .filter((one) => one.id !== workflow.current)
       .forEach((one, index) =>
         actions.push({
-          label: `Jump to ${one.label}`,
+          label: `Jump to ${qualifiedLabelOf(workflow, one.id)}`,
           title: "move the workflow to this step, ignoring halts",
           separated: index === 0,
           disabled: held,

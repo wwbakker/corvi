@@ -4,7 +4,7 @@
 import { type JSX, useEffect, useRef, useState } from "react";
 
 import type { ChangeWorkflow, WorkflowFileDto } from "@corvi/contracts/change-workflow";
-import { edgesFrom } from "@corvi/change-workflow/validate";
+import { waysOf } from "@corvi/change-workflow/validate";
 
 const useModal = (): React.RefObject<HTMLDialogElement | null> => {
   const ref = useRef<HTMLDialogElement>(null);
@@ -14,15 +14,18 @@ const useModal = (): React.RefObject<HTMLDialogElement | null> => {
   return ref;
 };
 
-/** The ways out of the step a workflow is at, as the done dialog offers them. */
-export const outcomesOf = (
+/** The ways to finish the step a workflow is at, as the done dialog and the step button offer them. `to`
+ * is undefined for an outcome that is not connected: the step cannot be finished with it yet. */
+export const waysToFinish = (
   workflow: ChangeWorkflow,
-): readonly { outcome: string | undefined; to: string }[] =>
-  edgesFrom(workflow, workflow.current).map((edge) => ({
-    outcome: edge.outcome,
-    to:
-      edge.to === undefined ? "End" : (workflow.steps.find((step) => step.id === edge.to)?.label ?? edge.to),
+): readonly { readonly outcome: string | undefined; readonly to: string | undefined }[] => {
+  const labelOf = (id: string): string => workflow.steps.find((step) => step.id === id)?.label ?? id;
+  const step = workflow.steps.find((one) => one.id === workflow.current);
+  return (step === undefined ? [] : waysOf(workflow, step)).map(({ outcome, edge }) => ({
+    outcome,
+    to: edge === undefined ? undefined : edge.to === undefined ? "End" : labelOf(edge.to),
   }));
+};
 
 /** Finish the current step as the user: pick the way out when there are several, and leave a note
  * the next step shows. */
@@ -38,9 +41,11 @@ export function DoneDialog({
   onConfirm: (outcome: string | undefined, note: string) => void;
 }): JSX.Element {
   const ref = useModal();
-  const ways = outcomesOf(workflow);
+  const ways = waysToFinish(workflow);
   const named = ways.filter((way) => way.outcome !== undefined);
-  const [outcome, setOutcome] = useState<string | undefined>(initialOutcome ?? named[0]?.outcome);
+  const [outcome, setOutcome] = useState<string | undefined>(
+    initialOutcome ?? named.find((way) => way.to !== undefined)?.outcome,
+  );
   const [note, setNote] = useState("");
   const step = workflow.steps.find((one) => one.id === workflow.current);
   return (
@@ -61,9 +66,10 @@ export function DoneDialog({
                   type="radio"
                   name="outcome"
                   checked={outcome === way.outcome}
+                  disabled={way.to === undefined}
                   onChange={() => setOutcome(way.outcome)}
                 />
-                <code>{way.outcome}</code> → {way.to}
+                <code>{way.outcome}</code> → {way.to ?? "not connected yet"}
               </label>
             ))}
           </fieldset>
@@ -85,7 +91,7 @@ export function DoneDialog({
           <button type="button" onClick={onCancel}>
             Cancel
           </button>
-          <button type="submit" className="primary">
+          <button type="submit" className="primary" disabled={named.length > 0 && outcome === undefined}>
             Finish step
           </button>
         </div>
@@ -195,7 +201,7 @@ export function SaveAsDialog({
       <p className="hint">
         {what === "template"
           ? "The steps and connections are saved; where this change is in them is not."
-          : "Its name, who finishes it, its halt, its phase and its instructions are saved as a workflow step, which every workflow's toolbox then offers."}
+          : "Its name, who finishes it, its halt, its phase, its outcomes and its instructions are saved as a workflow step, which every workflow's toolbox then offers."}
       </p>
       <form
         onSubmit={(e) => {
