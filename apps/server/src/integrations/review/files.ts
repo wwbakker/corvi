@@ -13,16 +13,44 @@
  * Every path arrives from the page relative to its root and is confined to it: an absolute path,
  * a `..` that climbs out, `.git`, and a symlink that resolves outside the root are all refused
  * before anything is read or written, and the tree does not list such a symlink. Every check is
- * made on where a path really is, symlinks resolved. The store's own records at the top of the
+ * made on where a path really is, symlinks resolved. The checks are made just before the work,
+ * not under a lock: someone else on the machine who swaps a folder for a link in between can still
+ * win that race — the page itself cannot make links. The store's own records at the top of the
  * change folder (`change.json` and the other `*.json` there) are read-only here: the store writes
  * them under its own lock and revision.
  */
-import { readdir, realpath, readFile, stat } from "node:fs/promises";
-import { extname, isAbsolute, join, normalize, relative as relativeTo, sep } from "node:path";
+import {
+  link,
+  lstat,
+  mkdir,
+  open,
+  readdir,
+  realpath,
+  readFile,
+  rename,
+  stat,
+  unlink,
+} from "node:fs/promises";
+import {
+  basename,
+  dirname,
+  extname,
+  isAbsolute,
+  join,
+  normalize,
+  relative as relativeTo,
+  sep,
+} from "node:path";
 import { Effect } from "effect";
 import { BadRequestError, ConflictError, InternalError, NotFoundError } from "@corvi/contracts/errors";
 import { AbsolutePath } from "@corvi/contracts/paths";
-import type { FileContent, TreeEntry, TreeListing } from "@corvi/contracts/integrations/review";
+import type {
+  FileContent,
+  FileList,
+  FilePlaced,
+  TreeEntry,
+  TreeListing,
+} from "@corvi/contracts/integrations/review";
 import { Repositories } from "@corvi/repositories";
 import { isFinished, type Change } from "@corvi/changes/record";
 import { Bus, Changes } from "../api/capabilities.ts";
@@ -235,19 +263,100 @@ const changeFolderTreeOf = (change: Change, dir: string): Effect.Effect<TreeList
     const root = yield* resolveRoot(change, { kind: "change" });
     const relative = yield* relativeInside(dir);
     const { target } = yield* resolveInside(root, relative);
+    return { entries: (yield* folderLevel(root, target, relative)).map(({ entry }) => entry) };
+  });
+
+/** The entries of one folder of a resolved root, each with where it really is: what the change
+ * folder's tree shows of it, and where a walk goes on from. */
+const folderLevel = (
+  root: ResolvedRoot,
+  target: string,
+  relative: string,
+): Effect.Effect<readonly { readonly entry: TreeEntry; readonly where: string }[], FileError> =>
+  Effect.gen(function* () {
     const names = yield* io(relative || "the change folder", () => readdir(target));
     const prefix = relative === "" ? "" : `${relative}/`;
-    const directories: TreeEntry[] = [];
-    const files: TreeEntry[] = [];
+    const directories: { entry: TreeEntry; where: string }[] = [];
+    const files: { entry: TreeEntry; where: string }[] = [];
     for (const name of [...names].sort((a, b) => a.localeCompare(b))) {
       const path = `${prefix}${name}`;
       const where = yield* Effect.promise(() => realpath(join(target, name)).catch(() => undefined));
       if (where === undefined || typeof placeIn(root, where) !== "string") continue;
       const info = yield* Effect.promise(() => stat(where).catch(() => undefined));
-      if (info?.isDirectory()) directories.push({ name, path, kind: "directory" });
-      else if (info?.isFile()) files.push({ name, path, kind: "file" });
+      if (info?.isDirectory()) directories.push({ entry: { name, path, kind: "directory" }, where });
+      else if (info?.isFile()) files.push({ entry: { name, path, kind: "file" }, where });
     }
-    return { entries: [...directories, ...files] };
+    return [...directories, ...files];
+  });
+
+/** The most paths quick open is sent for one root: past it a root is a dataset rather than a
+ * project, and the page could not filter it as you type. */
+export const QUICK_OPEN_LIMIT = 50_000;
+
+/** Every browsable file of a root, for quick open: what the tree shows, every folder opened. */
+export const filesOf = (
+  change: Change,
+  root: Root,
+  limit: number = QUICK_OPEN_LIMIT,
+): Effect.Effect<FileList, FileError, Changes> =>
+  Effect.gen(function* () {
+    const all =
+      root.kind === "repository"
+        ? yield* checkoutFilesOf(change, root.repo)
+        : yield* changeFolderFilesOf(change, limit);
+    const files = [...all].sort((a, b) => a.localeCompare(b));
+    return files.length > limit
+      ? { files: files.slice(0, limit), truncated: true }
+      : { files, truncated: false };
+  });
+
+/** Every file of the change's checkout of `repo`, as git lists it. */
+const checkoutFilesOf = (
+  change: Change,
+  repo: string,
+): Effect.Effect<readonly string[], BadRequestError, Changes> =>
+  Effect.gen(function* () {
+    const worktree = yield* checkoutOf(change, repo);
+    return yield* (yield* Repositories)
+      .listFiles({ directory: AbsolutePath.make(worktree), under: "" })
+      .pipe(
+        Effect.mapError((error) =>
+          badRequest(
+            error._tag === "NotARepository" ? `${error.directory} is not a repository` : error.message,
+          ),
+        ),
+      );
+  }).pipe(Effect.provide(repositoriesOverShell));
+
+/** Every file of the change folder, by the tree's rules, folder by folder. A folder reached twice
+ * through links is walked once, and the walk stops a little past the limit — far enough for
+ * `filesOf` to say the list was cut. */
+const changeFolderFilesOf = (
+  change: Change,
+  limit: number,
+): Effect.Effect<readonly string[], FileError, Changes> =>
+  Effect.gen(function* () {
+    const root = yield* resolveRoot(change, { kind: "change" });
+    const files: string[] = [];
+    const seen = new Set<string>([root.directory]);
+    const pending: { readonly target: string; readonly relative: string }[] = [
+      { target: root.directory, relative: "" },
+    ];
+    while (pending.length > 0 && files.length <= limit) {
+      const { target, relative } = pending.shift()!;
+      // A folder that went away while it was walked is not an error: it is just not there.
+      const level = yield* folderLevel(root, target, relative).pipe(
+        Effect.catchTag("NotFoundError", () => Effect.succeed([])),
+      );
+      for (const { entry, where } of level) {
+        if (entry.kind === "file") files.push(entry.path);
+        else if (!seen.has(where)) {
+          seen.add(where);
+          pending.push({ target: where, relative: entry.path });
+        }
+      }
+    }
+    return files;
   });
 
 /** Whether bytes read as text: valid UTF-8 with no NUL in it, which is what git itself takes a
@@ -328,4 +437,223 @@ export const saveFile = (
     yield* io(relative, () => writeAtomic(target, body.text, { mode: info.mode & 0o7777 }));
     yield* (yield* Bus).announce("changes");
     return { revision: textRevision(body.text) };
+  });
+
+/** Where a path that is not there yet would be, really: its nearest existing folder resolved,
+ * symlinks and all, with the rest appended — refused like `resolveInside` refuses an existing path
+ * when that is anywhere the root may not show, and a conflict when something is there already. */
+const resolveNew = (
+  root: ResolvedRoot,
+  relative: string,
+): Effect.Effect<{ readonly target: string; readonly inside: string }, FileError | ConflictError> =>
+  Effect.gen(function* () {
+    if (relative === "") return yield* badRequest("a file needs a name");
+    const there = yield* Effect.promise(() =>
+      lstat(join(root.directory, relative)).then(
+        () => true,
+        () => false,
+      ),
+    );
+    if (there) return yield* new ConflictError({ message: `${relative} is there already` });
+    const parts = relative.split("/");
+    let existing = parts.length - 1;
+    let folder: string | undefined;
+    while (folder === undefined) {
+      const candidate = join(root.directory, ...parts.slice(0, existing));
+      folder = yield* Effect.promise(() => realpath(candidate).catch(() => undefined));
+      if (folder === undefined) existing -= 1;
+      if (existing < 0) return yield* badRequest(`${relative}: its folder is not there`);
+    }
+    const isFolder = yield* Effect.promise(() =>
+      stat(folder).then(
+        (info) => info.isDirectory(),
+        () => false,
+      ),
+    );
+    if (!isFolder)
+      return yield* badRequest(`${relative}: ${parts.slice(0, existing).join("/")} is not a folder`);
+    const target = join(folder, ...parts.slice(existing));
+    const inside = placeIn(root, target);
+    if (typeof inside !== "string") return yield* badRequest(`${relative}: ${inside.message}`);
+    return { target, inside };
+  });
+
+/** A file-system call that makes something where nothing may be: what was there already is a
+ * conflict, never written over; any other failure is said as `io` says it. */
+const exclusive = <A>(what: string, work: () => Promise<A>): Effect.Effect<A, FileError | ConflictError> =>
+  Effect.tryPromise({ try: work, catch: (cause) => cause }).pipe(
+    Effect.catch((cause): Effect.Effect<A, FileError | ConflictError> =>
+      (cause as NodeJS.ErrnoException | undefined)?.code === "EEXIST"
+        ? Effect.fail(new ConflictError({ message: `${what} is there already` }))
+        : io<A>(what, () => Promise.reject(cause as Error)),
+    ),
+  );
+
+/** Whether an errno says the file system cannot hard-link here, so a rename has to go without
+ * the link's no-clobber guarantee. */
+const cannotLink = (cause: unknown): boolean =>
+  ["EPERM", "ENOTSUP", "EOPNOTSUPP", "EXDEV", "EMLINK"].includes(
+    (cause as NodeJS.ErrnoException | undefined)?.code ?? "",
+  );
+
+/** Whether git ignores a path of a checkout: something made there is not in the tree, which
+ * lists what git shows. The change folder is not a repository: nothing in it is ignored. Only a
+ * note for the page, asked after the work is done: a probe that fails says "not ignored" rather
+ * than turning a create or rename that happened into a refusal. */
+const ignoredIn = (change: Change, root: Root, inside: string): Effect.Effect<boolean, never, Changes> =>
+  root.kind === "change"
+    ? Effect.succeed(false)
+    : Effect.gen(function* () {
+        const worktree = yield* checkoutOf(change, root.repo);
+        const ignored = yield* (yield* Repositories).ignoredPaths({
+          directory: AbsolutePath.make(worktree),
+          paths: [inside],
+        });
+        return ignored.length > 0;
+      }).pipe(
+        Effect.provide(repositoriesOverShell),
+        Effect.catch(() => Effect.succeed(false)),
+      );
+
+/** Where something made or moved now is, and — in a checkout — whether git ignores it there. */
+const placed = (
+  change: Change,
+  root: Root,
+  file: string,
+  inside: string,
+): Effect.Effect<FilePlaced, never, Changes> =>
+  Effect.map(ignoredIn(change, root, inside), (ignored) => (ignored ? { file, ignored } : { file }));
+
+/** Make the folders a new path is in, where they are missing. */
+const makeParents = (relative: string, target: string): Effect.Effect<void, FileError> =>
+  io(dirname(relative) === "." ? "the folder" : dirname(relative), () =>
+    mkdir(dirname(target), { recursive: true }),
+  ).pipe(Effect.asVoid);
+
+/**
+ * Make a new, empty file — or, with `kind: "folder"`, an empty folder — in a root: the browser's
+ * New file and New folder. The folders on the way are made when they are missing; the path is
+ * confined exactly as a save's is: not out of the root, not in `.git`, not in a checkout from the
+ * change folder, and not among the change's own records. Something already at the path is a
+ * conflict, never written over: a file is opened with `wx`, a folder made without `recursive`.
+ * Announced like a save, so open pages read the trees again. In a checkout the answer says when git
+ * ignores the new path, since the tree will not list it.
+ */
+export const createPath = (
+  change: Change,
+  root: Root,
+  body: { readonly file: string; readonly kind?: "file" | "folder" | undefined },
+): Effect.Effect<FilePlaced, FileError | ConflictError, Changes | Bus> =>
+  Effect.gen(function* () {
+    if (isFinished(change)) return yield* badRequest("this change is finished: its files are read-only");
+    const resolved = yield* resolveRoot(change, root);
+    const relative = yield* relativeInside(body.file);
+    const { target, inside } = yield* resolveNew(resolved, relative);
+    if (storeOwned(root, inside))
+      return yield* badRequest(`${relative} is a name the change's own records take`);
+    yield* makeParents(relative, target);
+    if (body.kind === "folder") yield* exclusive(relative, () => mkdir(target));
+    else yield* exclusive(relative, () => open(target, "wx").then((handle) => handle.close()));
+    yield* (yield* Bus).announce("changes");
+    return yield* placed(change, root, relative, inside);
+  });
+
+/**
+ * Rename (or move) one file or folder within its root: the browser's Rename. The entry is renamed
+ * as it is — a symlink stays a link, pointing where it did. The change's own records are not
+ * renamed, nor is a folder that holds a checkout the change folder fences off, nor a folder moved
+ * into itself. The new path is confined as a new file's is, and nothing already there is ever
+ * written over: a file is hard-linked to its new name, which fails when the name is taken, and then
+ * unlinked from the old one; a folder (and a file where the file system cannot hard-link) is
+ * renamed after the new name is seen to be free — a narrow race, taken knowingly.
+ *
+ * In a checkout this is the file system's rename unless `git` is asked for: then it is `git mv`,
+ * the rename staged, which git refuses for a path it does not track.
+ */
+export const renamePath = (
+  change: Change,
+  root: Root,
+  body: { readonly from: string; readonly to: string; readonly git?: boolean | undefined },
+): Effect.Effect<FilePlaced, FileError | ConflictError, Changes | Bus> =>
+  Effect.gen(function* () {
+    if (isFinished(change)) return yield* badRequest("this change is finished: its files are read-only");
+    if (body.git && root.kind !== "repository") return yield* badRequest("git mv is for a checkout's files");
+    const resolved = yield* resolveRoot(change, root);
+    const from = yield* relativeInside(body.from);
+    const to = yield* relativeInside(body.to);
+    if (from === "") return yield* badRequest("the folder itself is not renamed");
+    // The entry itself: its folder resolved, its own name not followed.
+    const folder = yield* resolveInside(
+      resolved,
+      from.includes("/") ? from.slice(0, from.lastIndexOf("/")) : "",
+    );
+    const source = join(folder.target, basename(from));
+    const sourceInside = placeIn(resolved, source);
+    if (typeof sourceInside !== "string") return yield* badRequest(`${from}: ${sourceInside.message}`);
+    const info = yield* io(from, () => lstat(source));
+    if (storeOwned(root, sourceInside)) {
+      return yield* badRequest(`${from} is the change's own record: it is read-only here`);
+    }
+    if (info.isSymbolicLink()) {
+      // A link to the record is as read-only as the record, as a save treats it.
+      const pointsAt = yield* Effect.promise(() => realpath(source).catch(() => undefined));
+      const at = pointsAt === undefined ? undefined : placeIn(resolved, pointsAt);
+      if (typeof at === "string" && storeOwned(root, at)) {
+        return yield* badRequest(`${from} is the change's own record: it is read-only here`);
+      }
+    }
+    const isFolder = info.isDirectory();
+    if (isFolder) {
+      for (const checkout of resolved.fenced) {
+        if (checkout.startsWith(`${sourceInside}/`)) {
+          return yield* badRequest(`${from} holds the checkout ${checkout}: it is not moved from here`);
+        }
+      }
+    }
+    if (from === to) return yield* placed(change, root, to, sourceInside);
+    if (isFolder && to.startsWith(`${from}/`)) return yield* badRequest(`${from} cannot move into itself`);
+    const { target, inside } = yield* resolveNew(resolved, to);
+    if (storeOwned(root, inside)) return yield* badRequest(`${to} is a name the change's own records take`);
+    if (isFolder && inside.startsWith(`${sourceInside}/`)) {
+      return yield* badRequest(`${from} cannot move into itself`);
+    }
+    yield* makeParents(to, target);
+    if (body.git && root.kind === "repository") {
+      const worktree = yield* checkoutOf(change, root.repo);
+      yield* Effect.gen(function* () {
+        yield* (yield* Repositories).movePath({
+          directory: AbsolutePath.make(worktree),
+          from: sourceInside,
+          to: inside,
+        });
+      }).pipe(
+        Effect.mapError((error) => badRequest(error.message)),
+        Effect.provide(repositoriesOverShell),
+      );
+    } else {
+      const linked = isFolder
+        ? false
+        : yield* exclusive(to, () =>
+            link(source, target).then(
+              () => true,
+              (cause: unknown) => {
+                if (cannotLink(cause)) return false;
+                throw cause;
+              },
+            ),
+          );
+      if (linked) yield* io(from, () => unlink(source));
+      else {
+        const taken = yield* Effect.promise(() =>
+          lstat(target).then(
+            () => true,
+            () => false,
+          ),
+        );
+        if (taken) return yield* new ConflictError({ message: `${to} is there already` });
+        yield* io(from, () => rename(source, target));
+      }
+    }
+    yield* (yield* Bus).announce("changes");
+    return yield* placed(change, root, to, inside);
   });

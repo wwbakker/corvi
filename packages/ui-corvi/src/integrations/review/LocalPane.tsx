@@ -9,11 +9,13 @@ import { ApplyShelfResultSchema, ShelfListSchema, type ShelfDto } from "@corvi/c
 import {
   CommitResultSchema,
   LocalStatusSchema,
+  type FilePlaced,
   type LocalStatus,
 } from "@corvi/contracts/integrations/review";
 import { FileRow, applied } from "./LocalRows.tsx";
-import { FileTree } from "./FileTree.tsx";
+import { FileTree, movedPath } from "./FileTree.tsx";
 import { FocusPane, fingerprintOf, type Focus } from "./FocusPane.tsx";
+import { QuickOpenDialog } from "./QuickOpenDialog.tsx";
 import { reviewUrl } from "./reviewUrl.ts";
 import { ShelvesList } from "./ShelvesList.tsx";
 
@@ -75,6 +77,10 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
   // Each poll's count: the change folder's tree reads its open folders again on it, since no git
   // status says when a file there came or went.
   const [polls, setPolls] = useState(0);
+  // Moves when a file was renamed from here: the trees read their open folders again at once
+  // rather than at the next poll, so the old name does not linger.
+  const [renames, setRenames] = useState(0);
+  const [quickOpen, setQuickOpen] = useState(false);
   // The work put aside, and what is being done with it: which repository the shelve dialog is
   // for, and which shelf is being applied or deleted.
   const [shelves, setShelves] = useState<readonly ShelfDto[]>([]);
@@ -121,6 +127,23 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
   }, [thisChange]);
 
   const fingerprint = (repo: string): string => fingerprintOf(statuses[repo]);
+
+  /** Something was made or moved in a root: a file is shown, the trees and statuses read again,
+   * and what the tree will not show — git lists neither ignored paths nor empty folders — said. */
+  const placedIn = (
+    repo: string | undefined,
+    placed: FilePlaced,
+    kind: "file" | "folder" | "moved",
+  ): void => {
+    if (kind === "file") setFocus({ kind: "file", repo, file: placed.file });
+    setRenames((n) => n + 1);
+    setReload((n) => n + 1);
+    setError(null);
+    if (placed.ignored) setNotice(`${placed.file}: git ignores it there, so the tree does not list it`);
+    else if (kind === "folder" && repo !== undefined) {
+      setNotice(`${placed.file}/ is made: git lists a folder once there is a file in it`);
+    } else setNotice(null);
+  };
 
   const applyShelf = (shelf: ShelfDto): void => {
     setBusyShelf(shelf.id);
@@ -209,6 +232,13 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
           >
             Commit…
           </button>
+          <button
+            type="button"
+            title="find a file of the change by part of its name"
+            onClick={() => setQuickOpen(true)}
+          >
+            Go to file…
+          </button>
           {/* Only when there is something to push: a button that does nothing is a question you
               have to answer every time you look at it. */}
           {unpushed > 0 && (
@@ -221,6 +251,15 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
             </button>
           )}
         </div>
+        {quickOpen && (
+          <QuickOpenDialog
+            changeId={changeId}
+            workspace={workspace}
+            repos={repos}
+            onPick={(repo, file) => setFocus({ kind: "file", repo, file })}
+            onClose={() => setQuickOpen(false)}
+          />
+        )}
         <CommitDialog
           changeId={changeId}
           workspace={workspace}
@@ -263,9 +302,19 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
             workspace={workspace}
             repo={undefined}
             changed={new Map()}
-            generation={String(polls)}
+            generation={`${polls}#${renames}`}
             selected={focus?.kind === "file" && focus.repo === undefined ? focus.file : null}
+            canCreate={!finished}
             onOpen={(file) => setFocus({ kind: "file", repo: undefined, file })}
+            onCreated={(placed, kind) => placedIn(undefined, placed, kind)}
+            onFolderRenamed={(from, to, placed) => {
+              setFocus((now) =>
+                now?.kind === "file" && now.repo === undefined
+                  ? { ...now, file: movedPath(now.file, from, to) }
+                  : now,
+              );
+              placedIn(undefined, placed, "moved");
+            }}
           />
         </div>
         {repos.map((repo) => {
@@ -331,9 +380,19 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
                 workspace={workspace}
                 repo={repo}
                 changed={new Map((status?.files ?? []).map((f) => [f.path, letterOf(f)]))}
-                generation={fingerprint(repo)}
+                generation={`${fingerprint(repo)}#${renames}`}
                 selected={focus?.kind === "file" && focus.repo === repo ? focus.file : null}
+                canCreate={!finished}
                 onOpen={(file) => setFocus({ kind: "file", repo, file })}
+                onCreated={(placed, kind) => placedIn(repo, placed, kind)}
+                onFolderRenamed={(from, to, placed) => {
+                  setFocus((now) =>
+                    now?.kind === "file" && now.repo === repo
+                      ? { ...now, file: movedPath(now.file, from, to) }
+                      : now,
+                  );
+                  placedIn(repo, placed, "moved");
+                }}
               />
             </div>
           );
@@ -356,6 +415,7 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
         changeKey={thisChange}
         finished={finished}
         onError={setError}
+        onRenamed={(repo, placed) => placedIn(repo, placed, "file")}
       />
     </div>
   );

@@ -23,6 +23,8 @@ export const workOperations = (
   | "inspectLocalChanges"
   | "countCommitsSince"
   | "listFiles"
+  | "ignoredPaths"
+  | "movePath"
   | "diffFile"
   | "commitPaths"
   | "pushBranch"
@@ -57,6 +59,23 @@ export const workOperations = (
   }) {
     const repository = yield* discover(input.directory, "inspect");
     return yield* inspect(git.status.listedFiles(repository, input.under), input.directory);
+  });
+
+  const ignoredPaths = Effect.fn("Repositories.ignoredPaths")(function* (input: {
+    readonly directory: AbsolutePath;
+    readonly paths: readonly string[];
+  }) {
+    const repository = yield* discover(input.directory, "inspect");
+    return yield* inspect(git.status.ignoredPaths(repository, input.paths), input.directory);
+  });
+
+  const movePath = Effect.fn("Repositories.movePath")(function* (input: {
+    readonly directory: AbsolutePath;
+    readonly from: string;
+    readonly to: string;
+  }) {
+    const repository = yield* discover(input.directory, "move");
+    yield* said(git.move.path(repository, { from: input.from, to: input.to }), input.directory, "move");
   });
 
   const diffFile = Effect.fn("Repositories.diffFile")(function* (input: {
@@ -194,6 +213,8 @@ export const workOperations = (
     inspectLocalChanges,
     countCommitsSince,
     listFiles,
+    ignoredPaths,
+    movePath,
     diffFile,
     commitPaths,
     pushBranch,

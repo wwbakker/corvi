@@ -2,13 +2,20 @@
  * One repository's files in the local-changes pane — or, without a repository, the change's own
  * folder: the checkout (or the folder) as a tree, folded until it is
  * opened, each folder read the first time it opens. What git ignores is not in it — the server
- * lists what git would show someone browsing the checkout.
+ * lists what git would show someone browsing the checkout. A new file is made from its Files row.
  */
 import { type JSX, useEffect, useRef, useState } from "react";
-import { TreeListingSchema, type TreeEntry } from "@corvi/contracts/integrations/review";
+import {
+  FilePlacedSchema,
+  TreeListingSchema,
+  type FilePlaced,
+  type TreeEntry,
+} from "@corvi/contracts/integrations/review";
 import { changeKey, useChangeWireClient, useSource } from "../../app-root/sources/sources.ts";
 import { documentKey, openFoldersOf, seeOpenFolders } from "../../app-root/remember.ts";
 import { ChevronDownIcon } from "../../app-root/ui/icons.tsx";
+import { NameField } from "./NameField.tsx";
+import { reviewUrl } from "./reviewUrl.ts";
 
 /** A folder's fold mark: the menus' chevron, turned to point right while the folder is shut.
  * Hidden from assistive technology: the row's `aria-expanded` already says it. */
@@ -30,6 +37,20 @@ export const holdsChange = (folder: string, changed: ReadonlyMap<string, string>
   return false;
 };
 
+/** The folders a file is in, outermost first, the root ("") included. */
+export const foldersOf = (file: string): string[] => {
+  const parts = file.split("/").slice(0, -1);
+  return ["", ...parts.map((_, i) => parts.slice(0, i + 1).join("/"))];
+};
+
+/** Where a path is after the folder `from` moved to `to`: itself when it was not in it. */
+export const movedPath = (path: string, from: string, to: string): string =>
+  path === from ? to : path.startsWith(`${from}/`) ? `${to}${path.slice(from.length)}` : path;
+
+/** Where a new file's name starts out: the folder of the file being looked at, ready to type into. */
+export const newFileStart = (selected: string | null): string =>
+  selected !== null && selected.includes("/") ? `${selected.slice(0, selected.lastIndexOf("/"))}/` : "";
+
 export function FileTree({
   changeId,
   workspace,
@@ -37,7 +58,10 @@ export function FileTree({
   changed,
   generation,
   selected,
+  canCreate,
   onOpen,
+  onCreated,
+  onFolderRenamed,
 }: {
   changeId: string;
   workspace?: string;
@@ -48,9 +72,16 @@ export function FileTree({
   /** Changes whenever the repository's status does: a new file may have appeared, so the open
    * folders are read again. */
   generation: string;
-  /** The file the pane is showing, when it is one of this repository's. */
+  /** The file the pane is showing, when it is one of this repository's: the tree opens the
+   * folders it is in, so a file opened from elsewhere is found where it is. */
   selected: string | null;
+  /** Whether New file, New folder and a folder's Rename are offered: not in a finished change. */
+  canCreate: boolean;
   onOpen: (file: string) => void;
+  /** A file or folder was made: the pane opens a file, and says what git ignores. */
+  onCreated: (placed: FilePlaced, kind: "file" | "folder") => void;
+  /** A folder moved: the pane follows a file it was showing from inside it. */
+  onFolderRenamed: (from: string, to: string, placed: FilePlaced) => void;
 }): JSX.Element {
   const wire = useChangeWireClient();
   // Remembered under the change's source as well as its id, the key `forgetChange` drops.
@@ -58,6 +89,8 @@ export function FileTree({
   const [open, setOpen] = useState<ReadonlySet<string>>(() => openFoldersOf(memory));
   const [levels, setLevels] = useState<Readonly<Record<string, readonly TreeEntry[]>>>({});
   const [error, setError] = useState<string | null>(null);
+  // Moves when this tree itself changed a folder, which no generation will say until the next poll.
+  const [rereads, setRereads] = useState(0);
 
   const query = (dir: string): string =>
     `/ext/review/changes/${changeId}/tree?dir=${encodeURIComponent(dir)}` +
@@ -105,7 +138,80 @@ export function FileTree({
           if (mounted.current && asked.current === round) setError(e.message);
         });
     }
-  }, [openKey, generation, wire]);
+  }, [openKey, generation, wire, rereads]);
+
+  // A file opened from quick open, made, or renamed is shown where it is: its folders open.
+  useEffect(() => {
+    if (selected === null) return;
+    const missing = foldersOf(selected).filter((dir) => !open.has(dir));
+    if (missing.length === 0) return;
+    const next = new Set([...open, ...missing]);
+    setOpen(next);
+    seeOpenFolders(memory, next);
+  }, [selected]);
+
+  // What is being named: a new file or folder (with where it starts), a folder being renamed, or
+  // nothing. One at a time, so one field is open.
+  type Naming =
+    | { readonly kind: "file" | "folder"; readonly start: string }
+    | { readonly kind: "rename"; readonly folder: string };
+  const [naming, setNaming] = useState<Naming | null>(null);
+
+  /** A folder this tree changed is read again, with every folder above it. */
+  const reread = (paths: readonly string[]): void => {
+    for (const path of paths) for (const dir of [...foldersOf(path), path]) asked.current.folders.delete(dir);
+    setRereads((n) => n + 1);
+  };
+
+  const create = (kind: "file" | "folder", file: string): Promise<void> =>
+    wire
+      .request("POST", reviewUrl(`/ext/review/changes/${changeId}/file`, workspace), FilePlacedSchema, {
+        body: { ...(repo === undefined ? {} : { path: repo }), file, ...(kind === "folder" ? { kind } : {}) },
+      })
+      .then((placed) => {
+        if (!mounted.current) return;
+        // An empty folder is not in git's list, so in a checkout the next thing is a file in it.
+        setNaming(
+          kind === "folder" && repo !== undefined ? { kind: "file", start: `${placed.file}/` } : null,
+        );
+        reread([placed.file]);
+        if (kind === "folder") {
+          const next = new Set([...open, ...foldersOf(placed.file), placed.file]);
+          setOpen(next);
+          seeOpenFolders(memory, next);
+        }
+        onCreated(placed, kind);
+      });
+
+  const renameFolder = (from: string, to: string, git: boolean): Promise<void> =>
+    wire
+      .request(
+        "POST",
+        reviewUrl(`/ext/review/changes/${changeId}/file/rename`, workspace),
+        FilePlacedSchema,
+        {
+          body: { ...(repo === undefined ? {} : { path: repo }), from, to, ...(git ? { git } : {}) },
+        },
+      )
+      .then((placed) => {
+        if (!mounted.current) return;
+        setNaming(null);
+        // The open folders inside it are open where they are now, and the folder itself is shown.
+        const next = new Set([
+          ...[...open].map((dir) => movedPath(dir, from, placed.file)),
+          ...foldersOf(placed.file),
+        ]);
+        setOpen(next);
+        seeOpenFolders(memory, next);
+        setLevels((all) => {
+          const rest: Record<string, readonly TreeEntry[]> = {};
+          for (const [dir, entries] of Object.entries(all))
+            if (movedPath(dir, from, "") === dir) rest[dir] = entries;
+          return rest;
+        });
+        reread([from, placed.file]);
+        onFolderRenamed(from, placed.file, placed);
+      });
 
   const toggle = (dir: string): void => {
     const next = new Set(open);
@@ -127,21 +233,51 @@ export function FileTree({
       const indent = { paddingLeft: `${6 + depth * 14}px` };
       if (entry.kind === "directory") {
         const isOpen = open.has(entry.path);
+        const renaming = naming?.kind === "rename" && naming.folder === entry.path;
         return [
-          <button
-            key={entry.path}
-            type="button"
-            className="file tree-row folder"
-            style={indent}
-            title={entry.path}
-            aria-expanded={isOpen}
-            onClick={() => toggle(entry.path)}
-          >
-            <Chevron open={isOpen} />
-            <span className="name">{entry.name}</span>
-            {holdsChange(entry.path, changed) && <span className="mark mod">•</span>}
-          </button>,
-          ...(isOpen ? rows(entry.path, depth + 1) : []),
+          renaming ? (
+            <div key={entry.path} className="tree-line" style={indent}>
+              <NameField
+                label={`New path for ${entry.path}`}
+                initial={entry.path}
+                action="Rename"
+                selectName
+                offerGit={repo !== undefined}
+                onSubmit={async (to, git) => {
+                  if (to === entry.path) setNaming(null);
+                  else await renameFolder(entry.path, to, git);
+                }}
+                onCancel={() => setNaming(null)}
+              />
+            </div>
+          ) : (
+            <div key={entry.path} className="tree-line">
+              <button
+                type="button"
+                className="file tree-row folder"
+                style={indent}
+                title={entry.path}
+                aria-expanded={isOpen}
+                onClick={() => toggle(entry.path)}
+              >
+                <Chevron open={isOpen} />
+                <span className="name">{entry.name}</span>
+                {holdsChange(entry.path, changed) && <span className="mark mod">•</span>}
+              </button>
+              {canCreate && (
+                <button
+                  type="button"
+                  className="tree-action"
+                  aria-label={`Rename ${entry.path}`}
+                  title="rename or move this folder"
+                  onClick={() => setNaming({ kind: "rename", folder: entry.path })}
+                >
+                  Rename…
+                </button>
+              )}
+            </div>
+          ),
+          ...(isOpen ? childRows(entry.path, depth + 1) : []),
         ];
       }
       const letter = changed.get(entry.path);
@@ -161,26 +297,71 @@ export function FileTree({
       ];
     });
 
+  /** An open folder's rows, or what stands in for them: its listing may still be on the way, and
+   * a folder git lists has something in it, but the change folder's may be empty. */
+  const childRows = (dir: string, depth: number): JSX.Element[] => {
+    const level = levels[dir];
+    if (level !== undefined && level.length > 0) return rows(dir, depth);
+    return [
+      <p key={`${dir}/…`} className="hint" style={{ paddingLeft: `${6 + depth * 14 + 13}px` }}>
+        {level === undefined ? "loading…" : "empty"}
+      </p>,
+    ];
+  };
+
+  const where = repo === undefined ? "the change folder" : "the checkout";
   const treeOpen = open.has("");
   return (
     <div className="tree">
-      <button
-        type="button"
-        className="tree-toggle"
-        aria-expanded={treeOpen}
-        title={
-          repo === undefined
-            ? treeOpen
-              ? "fold the change folder"
-              : "browse the change folder: its plan, its workflow, its record"
-            : treeOpen
-              ? "fold the checkout's files"
-              : "browse the checkout's files"
-        }
-        onClick={() => toggle("")}
-      >
-        <Chevron open={treeOpen} /> Files
-      </button>
+      <div className="tree-head">
+        <button
+          type="button"
+          className="tree-toggle"
+          aria-expanded={treeOpen}
+          title={
+            repo === undefined
+              ? treeOpen
+                ? "fold the change folder"
+                : "browse the change folder: its plan, its workflow, its record"
+              : treeOpen
+                ? "fold the checkout's files"
+                : "browse the checkout's files"
+          }
+          onClick={() => toggle("")}
+        >
+          <Chevron open={treeOpen} /> Files
+        </button>
+        {canCreate && (
+          <>
+            <button
+              type="button"
+              className="tree-new"
+              title={`make a new file in ${where}`}
+              onClick={() => setNaming({ kind: "file", start: newFileStart(selected) })}
+            >
+              New file…
+            </button>
+            <button
+              type="button"
+              className="tree-new"
+              title={`make a new folder in ${where}`}
+              onClick={() => setNaming({ kind: "folder", start: newFileStart(selected) })}
+            >
+              New folder…
+            </button>
+          </>
+        )}
+      </div>
+      {naming !== null && naming.kind !== "rename" && (
+        <NameField
+          key={naming.kind}
+          label={naming.kind === "file" ? "New file's path" : "New folder's path"}
+          initial={naming.start}
+          action="Create"
+          onSubmit={(path) => create(naming.kind, path)}
+          onCancel={() => setNaming(null)}
+        />
+      )}
       {error && <p className="state">{error}</p>}
       {treeOpen &&
         (levels[""] === undefined ? (

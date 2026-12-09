@@ -785,6 +785,88 @@ dialog .hint.error {
   font-size: 12px;
 }
 
+/* New file: a quiet link beside Files, and the path field it opens under it. */
+.local .tree-new {
+  background: transparent;
+  border: 0;
+  padding: 2px 6px;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.local .tree-new:hover {
+  color: var(--text);
+}
+
+.local .tree-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+/* The browser's path field, for New file, New folder and Rename. */
+.local .name-field {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 2px 6px 4px;
+  min-width: 0;
+}
+
+.local .name-field input:not([type="checkbox"]) {
+  flex: 1 1 160px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.local .name-field-git {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.local .name-field .hint.error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* A folder's row, with its Rename… at the right, shown while the row is pointed at or focused. */
+.local .tree-line {
+  display: flex;
+  align-items: center;
+}
+
+.local .tree-line > .tree-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.local .tree-action {
+  visibility: hidden;
+  flex: none;
+  background: transparent;
+  border: 0;
+  padding: 0 6px;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.local .tree-line:hover .tree-action,
+.local .tree-line:focus-within .tree-action {
+  visibility: visible;
+}
+
+.local .tree-action:hover {
+  color: var(--text);
+}
+
 /* A file of the checkout fills the right pane: its path, then the editor or the image. */
 .local .diff-pane.showing-file {
   display: flex;
@@ -868,4 +950,70 @@ dialog .hint.error {
 .local .image-view figcaption {
   color: var(--muted);
   font-size: 11px;
+}
+
+/* Rename: the path turns into a field in place, with its buttons beside it. */
+.local .viewer-heading.renaming {
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.local .viewer-rename-button {
+  font-size: 12px;
+  padding: 1px 8px;
+}
+
+/* Go to file: one field, and the matches under it, each with the root it is in. */
+dialog.quick-open input[type="search"] {
+  width: 100%;
+  font-family: var(--font-mono);
+}
+
+.quick-open-list {
+  list-style: none;
+  margin: 0.75rem 0;
+  padding: 0;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.quick-open-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding: 0.3rem 0.5rem;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.quick-open-list li.active {
+  background: var(--selection);
+}
+
+.quick-open-path {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.quick-open-path mark {
+  background: transparent;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.quick-open-root {
+  margin-left: auto;
+  flex: none;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+dialog.quick-open .dialog-actions {
+  align-items: center;
+}
+
+dialog.quick-open .dialog-actions .hint {
+  margin-right: auto;
 }
