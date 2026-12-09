@@ -166,3 +166,40 @@ test.skipIf(!usable)(
     expect(await display(".terminal-host")).toBe("none");
   },
 );
+
+test.skipIf(!usable)(
+  "a tab's menu opens at the pointer, also under a theme whose surfaces blur",
+  async () => {
+    const tab: BrowserTabDto = { id: "b2", url: siteUrl, pageTitle: "Hello page" };
+    const page = await open(
+      `/changes/${CHANGE.id}`,
+      { answers: { [tabsPath]: { tabs: [tab] } } },
+      { viewport: { width: 1280, height: 800 } },
+    );
+    // Dusk blurs the page's chrome, which then places a fixed child from its own corner: a
+    // navigation column away from the pointer.
+    await page.evaluate(() => (document.documentElement.dataset.theme = "dusk"));
+    for (const selector of [`[data-window-id="${WINDOW.id}"]`, '[data-browser-id="b2"]']) {
+      const box = (await page.locator(`.window-tab${selector}`).boundingBox())!;
+      const at = { x: Math.round(box.x + 12), y: Math.round(box.y + 12) };
+      // Beside the column: where the two corners differ.
+      expect(at.x).toBeGreaterThan(150);
+      await page.mouse.click(at.x, at.y, { button: "right" });
+      const menu = page.locator(".window-menu");
+      await menu.waitFor();
+      const shown = (await menu.boundingBox())!;
+      expect({ x: Math.round(shown.x), y: Math.round(shown.y) }).toEqual(at);
+      await page.keyboard.press("Escape");
+      await until(() => menu.count(), 0);
+    }
+  },
+);
+
+test.skipIf(!usable)("a tab is called by its page's title, whole in the tooltip", async () => {
+  const pageTitle = "A pull request with a title much longer than a tab in the row has room for";
+  const tab: BrowserTabDto = { id: "b2", url: siteUrl, pageTitle };
+  const page = await open(`/changes/${CHANGE.id}`, { answers: { [tabsPath]: { tabs: [tab] } } });
+  const shown = page.locator('.window-tab[data-browser-id="b2"]');
+  expect(await shown.locator(".label").textContent()).toBe(pageTitle);
+  expect(await shown.getAttribute("title")).toBe(`${pageTitle}\n${siteUrl}`);
+});

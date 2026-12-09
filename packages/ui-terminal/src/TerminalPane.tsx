@@ -17,7 +17,7 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { csiuFor, type Platform } from "@corvi/terminals/model";
 import type { RemoteAvailabilityReasonDto } from "@corvi/contracts/availability";
 import { shouldKeepSocket } from "./socketTarget.ts";
-import type { TerminalPage } from "./page.ts";
+import type { TerminalLinks, TerminalPage } from "./page.ts";
 import type { TerminalUpload } from "./payload.ts";
 import { KittyImageShelf, KittyImageShelfContext } from "./kittyImages.ts";
 import {
@@ -37,6 +37,17 @@ import {
 } from "./xtermHelpers.ts";
 import { useTerminalUploads } from "./useTerminalUploads.ts";
 import { TerminalPostScreenOverlays, TerminalPreScreenOverlays } from "./TerminalOverlays.tsx";
+
+/** A URL a click may open: a web page. */
+const isWebUrl = (url: string): boolean => /^https?:\/\/\S+$/i.test(url);
+
+/** Links without a page to say where: a new browser window. */
+const WINDOW_LINKS: TerminalLinks = {
+  click: (url) => void window.open(url, "_blank", "noopener"),
+  clickHint: () => "Click to open",
+  canOpenInTab: () => false,
+  openExternal: (url) => void window.open(url, "_blank", "noopener"),
+};
 
 /** Whose terminal a pane shows, by role: a change's owner names its change, the orchestrator's
  * its workspace. */
@@ -114,6 +125,8 @@ export function TerminalPane({
    * font-size change writes through the page that is mounted now. */
   const pageRef = useRef(page);
   pageRef.current = page;
+  /** Where links go, read when a link is clicked: the terminal is created once. */
+  const links = (): TerminalLinks => pageRef.current.links ?? WINDOW_LINKS;
   /** The session whose screen the xterm shows, as `url#session#incarnation` — the same id on
    * another workspace, or reused by a new incarnation, is another screen. Its kitty uploads are
    * kept under it when the xterm is reset. */
@@ -163,10 +176,14 @@ export function TerminalPane({
   const [fontSize, setFontSize] = useState<number>(() => readFontSize(page));
   const [findOpen, setFindOpen] = useState(false);
   const [findText, setFindText] = useState("");
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  /** The page's menu, where it was opened, and the link it was opened on (or the selected URL). */
+  const [menu, setMenu] = useState<{ x: number; y: number; link: string | null } | null>(null);
   /** The link under the pointer: the URL and the point its tooltip is anchored at. */
   const [linkTooltip, setLinkTooltip] = useState<{ url: string; x: number; y: number } | null>(null);
   const linkTooltipRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  /** The link under the pointer, for the right click that follows a hover. */
+  const hoveredLink = useRef<string | null>(null);
   /** Ask the program in the pane to redraw everything: a one-column resize and back, which a
    * full-screen program answers with a full repaint. pi's fullscreen mode then places its kitty
    * images again, by the ids the page kept for it. The way back is sent as long as the socket is
@@ -255,19 +272,24 @@ export function TerminalPane({
     const images = new ImageAddon({ showPlaceholder: false });
     term.loadAddon(images);
     imageAddon.current = images;
-    // Cmd/Ctrl+click opens a detected URL; a plain click is left for selection. A hover shows a
-    // tooltip — the URL and the chord — so the link's click affordance is discoverable.
-    term.loadAddon(
-      new WebLinksAddon(
-        (event, uri) => {
-          if (event.ctrlKey || event.metaKey) window.open(uri, "_blank", "noopener");
-        },
-        {
-          hover: (event, text) => setLinkTooltip({ url: text, x: event.clientX, y: event.clientY }),
-          leave: () => setLinkTooltip(null),
-        },
-      ),
-    );
+    // A click on a link does what the page's setting says (a drag still selects); a hover shows a
+    // tooltip — the URL and what a click does — and a right click offers both ways to open it.
+    // A detected URL and a hyperlink a program printed (OSC 8) go the same way: xterm's own
+    // handler for the latter asks a "dangerous link" question and then opens an empty window,
+    // which the app refuses, so nothing ever opened.
+    const hover = (event: MouseEvent, text: string): void => {
+      hoveredLink.current = text;
+      setLinkTooltip({ url: text, x: event.clientX, y: event.clientY });
+    };
+    const leave = (): void => {
+      hoveredLink.current = null;
+      setLinkTooltip(null);
+    };
+    const activate = (event: MouseEvent, uri: string): void => {
+      if (event.button === 0 && isWebUrl(uri)) links().click(uri);
+    };
+    term.options.linkHandler = { activate, hover, leave, allowNonHttpProtocols: false };
+    term.loadAddon(new WebLinksAddon(activate, { hover, leave }));
     term.open(element);
     // The attribute is the switch, and this reader resolves it itself: a theme change while the
     // terminal is open re-reads the tokens instead of leaving the old ones on the canvas.
@@ -689,6 +711,19 @@ export function TerminalPane({
     setLinkTooltip(null);
   }, [url, sessionId, visible]);
 
+  // Keep the menu inside the viewport: opened near the bottom or the right edge, it opens up or
+  // to the left instead. Before paint, so it never shows cut off.
+  useLayoutEffect(() => {
+    const element = menuRef.current;
+    if (!element || !menu) return;
+    const margin = 8;
+    const rect = element.getBoundingClientRect();
+    const left = Math.max(margin, Math.min(menu.x, window.innerWidth - margin - rect.width));
+    const top = menu.y + rect.height > window.innerHeight - margin ? menu.y - rect.height : menu.y;
+    element.style.left = `${left}px`;
+    element.style.top = `${Math.max(margin, top)}px`;
+  }, [menu]);
+
   // Keep the tooltip inside the viewport. It anchors where the link was entered — xterm fires
   // `hover` once per link, not per mousemove — so the point is fixed while the link is hovered.
   // Before paint, so it never flashes off-screen.
@@ -718,7 +753,10 @@ export function TerminalPane({
     e.preventDefault();
     // The menu is the surface now: a tooltip under it would read as menu chrome.
     setLinkTooltip(null);
-    setMenu({ x: e.clientX, y: e.clientY });
+    // Opened on a link, the menu offers that link; elsewhere, a selected URL.
+    const selected = terminal.current?.getSelection().trim() ?? "";
+    const link = hoveredLink.current ?? (isWebUrl(selected) ? selected : null);
+    setMenu({ x: e.clientX, y: e.clientY, link });
   }, []);
 
   // Anywhere else dismisses the menu. The menu stops propagation on its own pointerdown, so a
@@ -747,8 +785,7 @@ export function TerminalPane({
     terminal.current?.focus();
   }, []);
 
-  const selection = terminal.current?.getSelection().trim() ?? "";
-  const selectionIsUrl = /^https?:\/\/\S+$/i.test(selection);
+  const menuLink = menu?.link ?? null;
 
   return (
     <div className="terminal" onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
@@ -792,11 +829,13 @@ export function TerminalPane({
         onContextMenu={onContextMenu}
       />
       <TerminalPostScreenOverlays
-        platform={platform}
+        linkHint={linkTooltip === null ? undefined : links().clickHint()}
         linkTooltip={linkTooltip}
         linkTooltipRef={linkTooltipRef}
+        menuRef={menuRef}
         menu={menu}
-        selectionIsUrl={selectionIsUrl}
+        menuLink={menuLink}
+        canOpenInTab={links().openInTab !== undefined && links().canOpenInTab()}
         onCopy={() => runFromMenu(() => void copySelection(terminal.current!))}
         onPaste={() => runFromMenu(() => void pasteClipboard())}
         onSelectAll={() => runFromMenu(() => terminal.current?.selectAll())}
@@ -807,7 +846,8 @@ export function TerminalPane({
             setFindText("");
           })
         }
-        onOpenLink={() => runFromMenu(() => void window.open(selection, "_blank", "noopener"))}
+        onOpenInTab={() => runFromMenu(() => menuLink !== null && links().openInTab?.(menuLink))}
+        onOpenExternal={() => runFromMenu(() => menuLink !== null && links().openExternal(menuLink))}
       />
     </div>
   );

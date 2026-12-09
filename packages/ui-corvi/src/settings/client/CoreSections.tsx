@@ -1,5 +1,6 @@
 import { type JSX, useEffect, useState } from "react";
 import type { Harness } from "@corvi/contracts/harness-profiles";
+import { DEFAULT_LINK_CLICK, LINK_CLICKS, linkClickOf, type LinkClick } from "@corvi/contracts/config";
 import { apiClient } from "../../app-root/api.ts";
 import {
   CheckField,
@@ -234,7 +235,64 @@ export function WindowSection({ scope }: { scope: SettingsScope }): JSX.Element 
         }
         onChange={(on) => scope.set("contextMenu", on)}
       />
+      <LinkClickField
+        scope={scope}
+        settingKey="terminalLinkClick"
+        label="Clicking a link in a terminal"
+        hint="A Corvi tab opens beside the change's terminals; outside a change it opens in your browser. Right-click a link for both."
+      />
+      <LinkClickField
+        scope={scope}
+        settingKey="pageLinkClick"
+        label="Clicking a link in Corvi's pages"
+        hint="Links on the dashboard, in issues and in feedback. A Corvi tab needs a change on screen; elsewhere the link opens in your browser. Right-click a link for both."
+      />
     </div>
+  );
+}
+
+const LINK_CLICK_LABELS: Record<LinkClick, string> = {
+  tab: "Open in a Corvi tab",
+  external: "Open in your browser",
+  none: "Do nothing",
+};
+
+/** What a left click on a link does, here: one of `LINK_CLICKS`, or the inherited answer. */
+function LinkClickField({
+  scope,
+  settingKey,
+  label,
+  hint,
+}: {
+  scope: SettingsScope;
+  settingKey: "terminalLinkClick" | "pageLinkClick";
+  label: string;
+  hint: string;
+}): JSX.Element {
+  const own = scope.value(settingKey);
+  // At the global level, not set is the built-in default; in a workspace, it is the global answer.
+  const inherited = scope.at === "global" ? DEFAULT_LINK_CLICK : linkClickOf(scope.inherited(settingKey));
+  return (
+    <label>
+      <span>{label}</span>
+      <select
+        aria-label={label}
+        value={own === undefined ? "" : linkClickOf(own)}
+        onChange={(event) =>
+          event.target.value === "" ? scope.drop(settingKey) : scope.set(settingKey, event.target.value)
+        }
+      >
+        <option value="">
+          {scope.at === "global" ? "Default" : "Global's"} ({LINK_CLICK_LABELS[inherited].toLowerCase()})
+        </option>
+        {LINK_CLICKS.map((click) => (
+          <option key={click} value={click}>
+            {LINK_CLICK_LABELS[click]}
+          </option>
+        ))}
+      </select>
+      <small>{hint}</small>
+    </label>
   );
 }
 

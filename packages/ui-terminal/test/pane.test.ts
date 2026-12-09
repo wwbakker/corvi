@@ -382,6 +382,18 @@ const hoverLink = async (
   return lastPoint!;
 };
 
+/** Record what the page opens in place of opening it. */
+const recordOpens = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    (window as unknown as { __opened: string[] }).__opened = [];
+    (window as unknown as { open: (u: string) => null }).open = (u: string) => {
+      (window as unknown as { __opened: string[] }).__opened.push(u);
+      return null;
+    };
+  });
+const openedUrls = (page: Page): Promise<string[]> =>
+  page.evaluate(() => (window as unknown as { __opened: string[] }).__opened);
+
 /** Drop onto the terminal what a drag from a file manager (files) or another app (text) carries,
  * through the same events a person's drop fires. */
 const dropOnTerminal = (
@@ -921,7 +933,8 @@ test.skipIf(!usable)(
     const menu = page.locator(".terminal-menu");
     await menu.waitFor({ timeout: 10_000 });
     const items = await menu.locator("button").allInnerTexts();
-    expect(items).toEqual(["Copy", "Paste", "Select all", "Clear", "Find", "Open link"]);
+    // A page that opens no tabs (this one) offers only the system's browser for a link.
+    expect(items).toEqual(["Copy", "Paste", "Select all", "Clear", "Find", "Open in external browser"]);
 
     await menu.locator("button", { hasText: "Find" }).click();
     const find = page.locator(".terminal-find input");
@@ -937,7 +950,7 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "the menu's Open link opens the selected URL",
+  "the menu opens the selected URL in the external browser",
   async () => {
     const { page } = await openTerminal(MAIN);
     await typeUntilText(page, "echo https://example.com/open-me", "open-me");
@@ -973,7 +986,7 @@ test.skipIf(!usable)(
         );
     });
     await page.locator(".terminal-menu").waitFor({ timeout: 10_000 });
-    await page.locator(".terminal-menu button", { hasText: "Open link" }).click();
+    await page.locator(".terminal-menu button", { hasText: "Open in external browser" }).click();
     await until(
       async () => (await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened))[0],
       "https://example.com/open-me",
@@ -985,12 +998,12 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "a hovered link shows its URL and the platform's open hint",
+  "a hovered link shows its URL and what a click does",
   async () => {
     const { page } = await openTerminal(MAIN);
     const url = await printUrl(page, "hover-me");
-    const isMac = await page.evaluate(() => /mac/i.test(navigator.platform));
-    const hint = isMac ? "Cmd-click to open" : "Ctrl-click to open";
+    // A page that says nothing about links: a click opens a window.
+    const hint = "Click to open";
     // The linkifier registers the URL while the line is processed, and a tooltip that arrives
     // just before a repaint can go again; move onto the link until it shows with its whole text,
     // and read it in that same moment (a later `innerText` can auto-wait on a tooltip that has
@@ -1033,30 +1046,60 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "a ctrl/cmd-click on a link opens it",
+  "a click on a link opens it",
   async () => {
     const { page } = await openTerminal(MAIN);
-    const url = await printUrl(page, "ctrl-open");
-    await page.evaluate(() => {
-      (window as unknown as { __opened: string[] }).__opened = [];
-      (window as unknown as { open: (u: string) => null }).open = (u: string) => {
-        (window as unknown as { __opened: string[] }).__opened.push(u);
-        return null;
-      };
-    });
-    // Cmd on macOS (Ctrl+click is a secondary click there), Ctrl elsewhere. This guards the
-    // constructor that now also carries the tooltip callbacks.
-    const chord = (await page.evaluate(() => /mac/i.test(navigator.platform))) ? "Meta" : "Control";
+    const url = await printUrl(page, "click-open");
+    await recordOpens(page);
     // Wait until the linkifier has registered the URL at this cell before clicking it.
     const point = await hoverLink(page, url);
-    await page.keyboard.down(chord);
     await page.mouse.click(point.x, point.y);
-    await page.keyboard.up(chord);
-    await until(
-      async () => (await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened))[0],
-      url,
-      budget(10_000),
+    await until(async () => (await openedUrls(page))[0], url, budget(10_000));
+    await page.close();
+  },
+  90_000,
+);
+
+test.skipIf(!usable)(
+  "a hyperlink a program prints opens on a click, with no question first",
+  async () => {
+    const { page } = await openTerminal(MAIN);
+    const url = "https://example.com/osc-target";
+    // OSC 8: the text on screen is not the address. xterm's own handler asked whether the link
+    // was dangerous, then opened an empty window the app refused.
+    // The text is printed in two halves, so the typed command line never holds it whole.
+    await typeUntilText(
+      page,
+      `printf '\\e]8;;${url}\\e\\\\%s%s\\e]8;;\\e\\\\\\n' 'OSC-LINK' '-TEXT'`,
+      "OSC-LINK-TEXT",
     );
+    await awaitBracketedPaste(page);
+    const asked: string[] = [];
+    page.on("dialog", (dialog) => {
+      asked.push(dialog.message());
+      void dialog.dismiss();
+    });
+    await recordOpens(page);
+    const point = await hoverLink(page, "OSC-LINK-TEXT");
+    await page.mouse.click(point.x, point.y);
+    await until(async () => (await openedUrls(page))[0], url, budget(10_000));
+    expect(asked).toEqual([]);
+    await page.close();
+  },
+  90_000,
+);
+
+test.skipIf(!usable)(
+  "a right click on a hovered link offers that link",
+  async () => {
+    const { page } = await openTerminal(MAIN);
+    const url = await printUrl(page, "menu-on-link");
+    await recordOpens(page);
+    const point = await hoverLink(page, url);
+    await page.mouse.click(point.x, point.y, { button: "right" });
+    await page.locator(".terminal-menu").waitFor({ timeout: 10_000 });
+    await page.locator(".terminal-menu button", { hasText: "Open in external browser" }).click();
+    await until(async () => (await openedUrls(page))[0], url, budget(10_000));
     await page.close();
   },
   90_000,

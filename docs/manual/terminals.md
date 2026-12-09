@@ -94,7 +94,9 @@ notification, or a subagent entry — selects it. Keyboard focus stays with the 
 switching windows.
 
 The terminal owns the screen: drag to select, the wheel or the scrollbar scrolls back, and the
-right-click menu holds Copy, Paste, Select all, Clear, Find and Open link. Files and images can
+right-click menu holds Copy, Paste, Select all, Clear and Find, and — on a link or a selected
+address — **Open in Corvi tab** and **Open in external browser**. A click on a link opens it as
+Settings → Window says (see [Links](interface.md#links)). Files and images can
 be dropped or pasted in (see [Keyboard and clipboard](#keyboard-and-clipboard)). A dot indicates
 output that arrived while you were looking elsewhere.
 
@@ -265,7 +267,7 @@ extensions fall back to stderr. The agent's own output is never touched.
   applications that support them. Shift-Tab also passes through.
 - The terminal owns the screen: drag to select (double-click a word, triple-click a line), and the
   wheel or the scrollbar scrolls back. The right-click menu offers Copy, Paste, Select all, Clear,
-  Find and Open link; middle-click pastes. When a mouse-aware program (pi) is running, hold
+  Find, and the two ways to open a link; middle-click pastes. When a mouse-aware program (pi) is running, hold
   **Shift** (Linux) or **Option** (macOS) while dragging to select.
 - Copy with Ctrl-Shift-C or the platform's command key (Cmd-C on macOS, Super-C on Linux), or the
   terminal convention Ctrl-Insert; paste with Ctrl-Shift-V or Cmd-V / Super-V, or Shift-Insert.
@@ -299,8 +301,8 @@ extensions fall back to stderr. The agent's own output is never touched.
   that drew them is resized by one column and back, and pi answers by placing them again — the
   brief wiggle you may see. A reload or taking a terminal over starts without them, as do other
   image kinds, until the program draws them again.
-- Cmd/Ctrl-F finds in the terminal, Cmd/Ctrl +/-/0 changes the font size, and Cmd/Ctrl-click opens
-  a link. The font itself, and the Nerd Fonts icons programs print, are described under
+- Cmd/Ctrl-F finds in the terminal, Cmd/Ctrl +/-/0 changes the font size, and a click on a link
+  opens it as Settings → Window says ([Links](interface.md#links)). The font itself, and the Nerd Fonts icons programs print, are described under
   [Monospace font](interface.md#monospace-font).
 
 ## Attention notifications

@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
+import { BROWSER_URL_MAX } from "@corvi/contracts/browser";
 
 import { forgetChange, seeBrowserTab, shownBrowserTabOf } from "../src/app-root/remember.ts";
-import { shownBrowserTab } from "../src/browser/model.ts";
+import { navigationOf, shownBrowserTab } from "../src/browser/model.ts";
 
 /**
  * Which browser tab shows in a change's terminal place, and what the page remembers of it: a tab
@@ -39,4 +40,21 @@ test("the remembered tab is the change's own, and goes with it", () => {
   forgetChange(change);
   expect(shownBrowserTabOf(change)).toBeUndefined();
   expect(shownBrowserTabOf(other)).toBe("b1");
+});
+
+test("a page's navigation carries its title, and one without a title clears the last page's", () => {
+  const url = "http://localhost:3000/docs";
+  expect(navigationOf(url, "Docs")).toEqual({ url, pageTitle: "Docs" });
+  // With no title of its own a page is called by its address: not a title.
+  expect(navigationOf(url, "localhost:3000/docs")).toEqual({ url, pageTitle: "" });
+  expect(navigationOf("http://localhost:3000/", "localhost:3000")).toEqual({
+    url: "http://localhost:3000/",
+    pageTitle: "",
+  });
+});
+
+test("an address a tab cannot keep does not take the title down with it", () => {
+  const long = `https://login.example.com/?state=${"a".repeat(BROWSER_URL_MAX)}`;
+  expect(navigationOf(long, "Sign in")).toEqual({ pageTitle: "Sign in" });
+  expect(navigationOf("about:blank", "about:blank")).toEqual({ pageTitle: "" });
 });

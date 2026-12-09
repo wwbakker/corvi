@@ -12,6 +12,7 @@
 import { type JSX, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { completeBrowserUrl, type BrowserTabDto } from "@corvi/contracts/browser";
 
+import { navigationOf, ownPageTitle } from "../model.ts";
 import { hostOf } from "../../app-root/host.ts";
 import { BackIcon, ExternalIcon, ForwardIcon, RefreshIcon } from "../../app-root/ui/icons.tsx";
 
@@ -37,6 +38,7 @@ type WebviewElement = HTMLElement & {
   reload: () => void;
   loadURL: (url: string) => Promise<void>;
   getURL: () => string;
+  getTitle: () => string;
 };
 
 /** Whether a frame's page is at Corvi's own origin. Another origin's location cannot be read from
@@ -136,10 +138,10 @@ export function BrowserPane({
       setCurrent(url);
       setProblem(null);
       follow();
-      report({ url });
+      report(navigationOf(url, element.getTitle()));
     };
     const titled = (event: Event): void => {
-      report({ pageTitle: (event as Event & { title: string }).title });
+      report({ pageTitle: ownPageTitle((event as Event & { title: string }).title, element.getURL()) });
     };
     const failed = (event: Event): void => {
       const { errorCode, errorDescription, validatedURL, isMainFrame } = event as Event & {

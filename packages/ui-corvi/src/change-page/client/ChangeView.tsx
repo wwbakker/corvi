@@ -18,6 +18,7 @@ import { PanelHeader, PanelResizeHandle, ToolStrip, usePanelWidth } from "./Chan
 import { seeBrowserTab, seeView, shownBrowserTabOf } from "../../app-root/remember.ts";
 import { BrowserPane, type BrowserNavigation } from "../../browser/client/BrowserPane.tsx";
 import { useBrowserTabs } from "../../browser/client/useBrowserTabs.ts";
+import { useLinkTabs } from "../../browser/client/links.ts";
 import { shownBrowserTab as resolveShownBrowserTab } from "../../browser/model.ts";
 import { changeActions } from "./changeActions.ts";
 import { ChangeControls } from "./ChangeControls.tsx";
@@ -282,6 +283,19 @@ export function ChangeView({
       }
     }, browserFailed);
   };
+
+  // A link opened "in a Corvi tab" — from the terminal or from the page — opens here, and is the
+  // one to look at. A finished change's tabs are a record, so its links go to the system's browser.
+  useLinkTabs(
+    blocked || finished
+      ? undefined
+      : (url) => {
+          client.browser.open(changeId, url).then((opened) => {
+            browser.apply(opened.tabs);
+            selectBrowserTab(opened.tab.id);
+          }, browserFailed);
+        },
+  );
 
   // The page's controls, in the order the leader reads them: the views in the strip (one key, then
   // a number), then the terminals' "+" and their list, then the title row's three menus — which sit above the

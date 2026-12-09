@@ -6,6 +6,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type RefObject,
 } from "react";
+import { PointerMenu } from "../../app-root/ui/PointerMenu.tsx";
 import { browserTabLabel, BROWSER_TITLE_MAX, type BrowserTabDto } from "@corvi/contracts/browser";
 import { AgentIcon, GlobeIcon, PlusIcon, TerminalIcon } from "../../app-root/ui/icons.tsx";
 import { WINDOW_TITLE_MAX, type TerminalWindow } from "../../domain/terminal.ts";
@@ -276,7 +277,8 @@ export function WindowTabs({
             data-browser-id={tab.id}
             disabled={disabled}
             className={classes.join(" ")}
-            title={tab.url}
+            // The whole title: the row cuts a long one short.
+            title={label === tab.url ? tab.url : `${label}\n${tab.url}`}
             onMouseDown={(e) => startDrag(e, "browser", index)}
             onClick={() => onSelectBrowserTab?.(tab.id)}
             onContextMenu={(e) => openMenu(e, namedBrowserTab(tab))}
@@ -289,13 +291,7 @@ export function WindowTabs({
         );
       })}
       {menu && (
-        <div
-          className="window-menu"
-          role="menu"
-          style={{ left: menu.x, top: menu.y }}
-          onContextMenu={(e) => e.preventDefault()}
-          onPointerDown={(e) => e.stopPropagation()}
-        >
+        <PointerMenu x={menu.x} y={menu.y}>
           <button role="menuitem" onClick={() => startRename(menu.target)}>
             Rename
           </button>
@@ -311,7 +307,7 @@ export function WindowTabs({
               Close
             </button>
           )}
-        </div>
+        </PointerMenu>
       )}
       {/* The name a window is given belongs to the window, not to the shell in it, so the field
           starts from the user's name (empty when there is none) rather than the composed label. */}

@@ -35,6 +35,8 @@ import { hostMismatchTitle, useHostRestart } from "../terminals/client/hostResta
 import { hostOf } from "./host.ts";
 import { MenuIcon } from "./ui/icons.tsx";
 import { useContextMenu } from "./contextMenu.ts";
+import { setLinkClicks } from "../browser/client/links.ts";
+import { PageLinks } from "../browser/client/PageLinks.tsx";
 import { guardFileDrops } from "./dropGuard.ts";
 import type { TerminalSlot } from "../terminalSlot.ts";
 import { TerminalSlotProvider } from "./terminalSlotContext.ts";
@@ -506,7 +508,11 @@ function App(): JSX.Element {
   const reloadSettings = useCallback((): void => {
     apiClient.settings
       .read()
-      .then((view) => setContextMenu(view.effective.contextMenu))
+      .then((view) => {
+        setContextMenu(view.effective.contextMenu);
+        // Where a link goes, by the same read (packages/ui-corvi/src/browser/client/links.ts).
+        setLinkClicks({ terminal: view.effective.terminalLinkClick, page: view.effective.pageLinkClick });
+      })
       .catch(() => {
         // A settings file that cannot be read leaves the default: a menu, like any browser.
       });
@@ -684,6 +690,7 @@ function App(): JSX.Element {
           setView({ name: "change", source: c.source ?? "", id: c.id, page: "terminals" });
         }}
       />
+      <PageLinks menuEnabled={contextMenu} />
       {/* The banner and the page share the space beside the column: the banner is a row above the
           content, not a third column of the app's row layout. */}
       <div className="app-body">

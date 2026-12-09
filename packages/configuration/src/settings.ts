@@ -17,7 +17,12 @@
  * an override, so a stored secret beats it (`apps/server/src/settings/server/secrets.ts`).
  */
 
+import { LINK_CLICKS, type LinkClick } from "@corvi/contracts/config";
 import type { Config, EffectiveSettings, Workspace } from "./config.ts";
+
+/** A written link click Corvi knows, or undefined (not set) for anything else. */
+const knownLinkClick = (value: string | undefined): LinkClick | undefined =>
+  LINK_CLICKS.find((click) => click === value);
 
 /** One extension's settings bag, as the config holds it: a value is one string or a list. */
 export type SettingBag = Record<string, string | string[]>;
@@ -176,6 +181,9 @@ export function settingsFor(
       global: config.contextMenu,
       fallback: config.contextMenu,
     }),
+    // A workspace's value Corvi does not know is not set: the global answer stands.
+    terminalLinkClick: knownLinkClick(own?.terminalLinkClick) ?? config.terminalLinkClick,
+    pageLinkClick: knownLinkClick(own?.pageLinkClick) ?? config.pageLinkClick,
     planTemplate: resolveSetting({
       workspace: own?.planTemplate,
       global: config.planTemplate,

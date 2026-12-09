@@ -3,7 +3,6 @@
  * dialog, connection/ended/detached banners, find bar, link tooltip, and context menu.
  */
 import type { JSX, RefObject } from "react";
-import type { Platform } from "@corvi/terminals/model";
 import type { RemoteAvailabilityReasonDto } from "@corvi/contracts/availability";
 import { LargeUploadDialog } from "./LargeUploadDialog.tsx";
 import type { PendingUpload, UploadNotice } from "./useTerminalUploads.ts";
@@ -139,29 +138,38 @@ export function TerminalPreScreenOverlays({
 }
 
 export function TerminalPostScreenOverlays({
-  platform,
+  linkHint,
   linkTooltip,
   linkTooltipRef,
+  menuRef,
   menu,
-  selectionIsUrl,
+  menuLink,
+  canOpenInTab,
   onCopy,
   onPaste,
   onSelectAll,
   onClear,
   onFind,
-  onOpenLink,
+  onOpenInTab,
+  onOpenExternal,
 }: {
-  readonly platform: Platform;
+  /** What a click on the hovered link does; undefined when it does nothing. */
+  readonly linkHint: string | undefined;
   readonly linkTooltip: { readonly url: string; readonly x: number; readonly y: number } | null;
   readonly linkTooltipRef: RefObject<HTMLDivElement | null>;
+  readonly menuRef: RefObject<HTMLDivElement | null>;
   readonly menu: { readonly x: number; readonly y: number } | null;
-  readonly selectionIsUrl: boolean;
+  /** The link the menu was opened on, or the selected URL; null for neither. */
+  readonly menuLink: string | null;
+  /** Whether the page can open a link in a browser tab now. */
+  readonly canOpenInTab: boolean;
   readonly onCopy: () => void;
   readonly onPaste: () => void;
   readonly onSelectAll: () => void;
   readonly onClear: () => void;
   readonly onFind: () => void;
-  readonly onOpenLink: () => void;
+  readonly onOpenInTab: () => void;
+  readonly onOpenExternal: () => void;
 }): JSX.Element {
   return (
     <>
@@ -173,13 +181,12 @@ export function TerminalPostScreenOverlays({
           style={{ left: linkTooltip.x, top: linkTooltip.y }}
         >
           <span className="terminal-link-tooltip-url">{linkTooltip.url}</span>
-          <span className="terminal-link-tooltip-hint">
-            {platform === "mac" ? "Cmd-click to open" : "Ctrl-click to open"}
-          </span>
+          <span className="terminal-link-tooltip-hint">{linkHint ?? "Right-click to open"}</span>
         </div>
       )}
       {menu && (
         <div
+          ref={menuRef}
           className="terminal-menu"
           role="menu"
           style={{ left: menu.x, top: menu.y }}
@@ -201,8 +208,13 @@ export function TerminalPostScreenOverlays({
           <button role="menuitem" onClick={onFind}>
             Find
           </button>
-          <button role="menuitem" disabled={!selectionIsUrl} onClick={onOpenLink}>
-            Open link
+          {canOpenInTab && (
+            <button role="menuitem" disabled={menuLink === null} onClick={onOpenInTab}>
+              Open in Corvi tab
+            </button>
+          )}
+          <button role="menuitem" disabled={menuLink === null} onClick={onOpenExternal}>
+            Open in external browser
           </button>
         </div>
       )}

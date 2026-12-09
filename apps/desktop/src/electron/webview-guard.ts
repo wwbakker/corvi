@@ -47,3 +47,17 @@ export const guardGuest = (preferences: GuestPreferences, params: GuestParams): 
   preferences.allowRunningInsecureContent = false;
   return params.partition === BROWSER_PARTITION && isBrowserTabUrl(params.src ?? "");
 };
+
+/** How the browser tabs introduce themselves: as the Chrome they are built on, the way Chrome
+ * itself does (major version only). Electron's own string names Electron and the app, which sign-in
+ * pages (Google's, Microsoft's) refuse as an embedded browser. */
+export const chromeUserAgent = (platform: string, chromeVersion: string): string => {
+  const major = chromeVersion.split(".")[0] || "0";
+  const system =
+    platform === "darwin"
+      ? "Macintosh; Intel Mac OS X 10_15_7"
+      : platform === "win32"
+        ? "Windows NT 10.0; Win64; x64"
+        : "X11; Linux x86_64";
+  return `Mozilla/5.0 (${system}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
+};

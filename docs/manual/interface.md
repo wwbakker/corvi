@@ -286,7 +286,9 @@ runs, as the open view is. A tab you have looked at stays loaded while you switc
 back finds the page as you left it; one you have not opened loads nothing.
 
 In the desktop app a tab is a browser of its own: any site loads, and sign-ins persist, in a
-profile shared by every change's tabs and kept apart from Corvi itself. The page gets no permission
+profile shared by every change's tabs and kept apart from Corvi itself — and from your own browser,
+whose sign-ins it cannot see: sign in once in a tab and it stays signed in. It introduces itself to
+sites as Chrome, so sign-in pages that turn away embedded browsers let it in. The page gets no permission
 (camera, location, notifications), and a link that opens a new window opens in your system's
 browser. In a browser, a tab is a frame inside Corvi's page: a site that refuses to be framed —
 many do — shows an error there, and **open in your browser** is the way to it; back and forward
@@ -430,6 +432,16 @@ and the top of the navigation column — the brand row — is dragged the same w
 controls in both stay clickable. On macOS the traffic lights occupy reserved space at the top of
 the column, and the brand row begins to their right. Renaming a change belongs in that change's
 title row, not in the window's general title area.
+
+## Links
+
+A web link — in a terminal, or on Corvi's own pages (the dashboard, an issue, a feedback entry) —
+opens on a click as **Settings → Window** says, one setting for each: **Open in a Corvi tab** (a
+browser tab of the change on screen, which then shows; the default), **Open in your browser**, or
+**Do nothing**. Away from a change, or in a finished one, a link meant for a tab opens in your
+browser instead. Right-click a link for both ways whatever the setting says: **Open in Corvi tab**
+and **Open in external browser** (and, on a page, **Copy link**). In a terminal a drag over a link
+still selects it, and a hyperlink a program prints opens the same way as an address it prints.
 
 The context-menu setting controls the browser/desktop right-click menu, including the terminal's
 own menu and a window tab's menu. See [terminals](terminals.md) for keyboard and clipboard

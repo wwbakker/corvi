@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import {
   BROWSER_PARTITION,
+  chromeUserAgent,
   guardGuest,
   isBrowserTabUrl,
   type GuestPreferences,
@@ -55,4 +56,13 @@ test("only http and https are a browser tab's addresses", () => {
   expect(isBrowserTabUrl("https://github.com/")).toBe(true);
   expect(isBrowserTabUrl("mailto:someone@example.com")).toBe(false);
   expect(isBrowserTabUrl("not a url")).toBe(false);
+});
+
+test("a tab introduces itself as Chrome on this system, not as Electron", () => {
+  expect(chromeUserAgent("linux", "142.0.7444.59")).toBe(
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
+  );
+  expect(chromeUserAgent("darwin", "142.0.7444.59")).toContain("(Macintosh; Intel Mac OS X 10_15_7)");
+  expect(chromeUserAgent("win32", "142.0.7444.59")).toContain("(Windows NT 10.0; Win64; x64)");
+  expect(chromeUserAgent("linux", "142.0.7444.59")).not.toMatch(/Electron|corvi/i);
 });

@@ -9,6 +9,18 @@ import { Schema } from "effect";
 
 import { DeviceSchema } from "./devices.ts";
 
+/** What a left click on a web link does: open it in a browser tab of the change, in the system's
+ * browser, or nothing (the right-click menu still offers both). */
+export const LINK_CLICKS = ["tab", "external", "none"] as const;
+export const LinkClickSchema = Schema.Literals(LINK_CLICKS);
+export type LinkClick = typeof LinkClickSchema.Type;
+/** The default for both places a link is clicked. */
+export const DEFAULT_LINK_CLICK: LinkClick = "tab";
+/** A written value as a link click: anything Corvi does not know (a hand edit, a later version's
+ * choice) is the default rather than an unreadable config. */
+export const linkClickOf = (value: unknown): LinkClick =>
+  LINK_CLICKS.find((click) => click === value) ?? DEFAULT_LINK_CLICK;
+
 /** One extension's settings bag: `extensionSettings[name][key]`, where a value is one string or a
  * list of strings. Shared by both levels; the core carries it without looking inside. */
 const ExtensionBag = Schema.Record(
@@ -64,6 +76,11 @@ const settingsFields = {
   notificationSound: Schema.optional(Schema.Boolean),
   /** Whether right-clicking shows the browser's own menu. Absent means yes. */
   contextMenu: Schema.optional(Schema.Boolean),
+  /** What a left click on a link in a terminal does (`LINK_CLICKS`). Written as a string: a value
+   * Corvi does not know reads as the default (`linkClickOf`). Absent means `tab`. */
+  terminalLinkClick: Schema.optional(Schema.String),
+  /** What a left click on a web link in Corvi's own pages does, the same way. */
+  pageLinkClick: Schema.optional(Schema.String),
   /** Retired: the text that used to replace the `brief` action's body. The server moves it into
    * `brief.md` at the same scope on its next start (`builtinCopies.ts`) and drops the key. */
   ideationPrompt: Schema.optional(Schema.String),
@@ -217,6 +234,8 @@ export const Resolved = Schema.Struct({
   repositoriesDirectory: Schema.String,
   notificationSound: Schema.Boolean,
   contextMenu: Schema.Boolean,
+  terminalLinkClick: LinkClickSchema,
+  pageLinkClick: LinkClickSchema,
   /** The plan template in effect: literal Markdown, or the empty string for none. */
   planTemplate: Schema.String,
   /** The workflow template new changes start with, or the empty string for none. */

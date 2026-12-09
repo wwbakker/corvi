@@ -100,6 +100,8 @@ export const settings: SettingsView = {
     repositoriesDirectory: "/home/me",
     notificationSound: true,
     contextMenu: true,
+    terminalLinkClick: "tab",
+    pageLinkClick: "tab",
     planTemplate: "# ",
     defaultWorkflow: "",
     harnessProfileDefaults: {},

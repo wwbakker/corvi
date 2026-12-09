@@ -22,6 +22,7 @@ import {
 
 import {
   BROWSER_PARTITION,
+  chromeUserAgent,
   guardGuest,
   isBrowserTabUrl,
   type GuestParams,
@@ -63,10 +64,11 @@ export const installWebviewGuard = (
   win: BrowserWindow,
   options: { readonly contextMenu: () => boolean; readonly inspect: boolean },
 ): void => {
+  const profile = session.fromPartition(BROWSER_PARTITION);
   // Nothing in a browser tab is granted a permission: no camera, no location, no notifications.
-  session
-    .fromPartition(BROWSER_PARTITION)
-    .setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  profile.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  // A tab says it is Chrome, as a browser would, not an embedded Electron app.
+  profile.setUserAgent(chromeUserAgent(process.platform, process.versions.chrome ?? ""));
 
   win.webContents.on("will-attach-webview", (event, preferences, params) => {
     if (!guardGuest(preferences as GuestPreferences, params as GuestParams)) event.preventDefault();
