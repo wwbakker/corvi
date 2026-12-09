@@ -101,8 +101,27 @@ contain one carry a dot. Selecting a file opens it on the right:
   **Keep mine**.
 - A binary file, a text file over 1 MB, or an image over 10 MB is described but not opened.
 
-A finished change's files are read-only. Paths are confined to the checkout: nothing outside it,
-or inside `.git`, is read or written, even through a symlink.
+**Go to file…**, in the toolbar, finds a file anywhere in the change — the change folder and every
+checkout, as their trees list them — by a few characters of its name, typed in order: `rvfl`
+finds `review/files.ts`. Matches in the file's own name and at the starts of words rank first.
+Arrow keys move, Enter opens the file, and its tree opens to it.
+
+**New file…** and **New folder…**, beside a tree's **Files**, make an empty file or folder. The
+path starts as the folder of the file being looked at; folders that do not exist yet are made.
+Something already there is never overwritten: the field says so and stays open. Git lists neither
+an empty folder nor what it ignores, so in a checkout a new folder is followed by the field for a
+file in it, and a new path git ignores is made with a note that the tree will not show it.
+
+**Rename…** renames or moves a file (beside an open file's path) or a folder (on the folder's row,
+when it is pointed at) within the same checkout or folder, never over something already there and
+never into itself. In a checkout it is a plain rename by default: git shows the old path deleted
+and the new one untracked until you commit both. Tick **git mv** to rename the way `git mv` does,
+with the rename staged; git refuses a path it does not track, in its own words. The change's
+`.json` records are neither renamed nor made, and from the change folder a folder holding a
+checkout stays where it is.
+
+A finished change's files are read-only: nothing is saved, made or renamed. Paths are confined to
+the checkout: nothing outside it, or inside `.git`, is read or written, even through a symlink.
 
 The **Shelves** list shows every shelf of the change; selecting one shows its patch. **Apply**
 puts the work back on a clean checkout, with a three-way merge when the branch has moved since; a

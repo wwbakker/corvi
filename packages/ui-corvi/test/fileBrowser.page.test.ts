@@ -50,6 +50,21 @@ const files: Readonly<Record<string, FileContent>> = {
 
 const status: LocalStatus = { repo: REPO, name: "api", files: [], unpushed: 0, tracked: true };
 
+/** A tree listing the fake holds back until the test lets it go, to see what is shown meanwhile. */
+let held: { readonly dir: string; readonly response: Response; readonly release: () => void } | null = null;
+const hold = (dir: string, listing: TreeListing): void => {
+  let release = (): void => {};
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      release = () => {
+        controller.enqueue(new TextEncoder().encode(JSON.stringify(listing)));
+        controller.close();
+      };
+    },
+  });
+  held = { dir, response: new Response(body, { headers: { "content-type": "application/json" } }), release };
+};
+
 /** The review extension's routes, as the fake server answers them. */
 const review = (request: FakeRequest): unknown => {
   const prefix = `/api/ext/review/changes/${CHANGE.id}/`;
@@ -58,9 +73,34 @@ const review = (request: FakeRequest): unknown => {
   const root = request.search.get("path") ?? "change";
   if (route === "shelves") return [];
   if (route === "local") return status;
+  if (route === "tree" && held !== null && request.search.get("dir") === held.dir) return held.response;
   if (route === "tree") return trees[`${root}:${request.search.get("dir") ?? ""}`] ?? { entries: [] };
-  if (route === "file" && request.method === "GET") return files[`${root}:${request.search.get("file")}`];
+  if (route === "file" && request.method === "GET") {
+    // A file the test made or renamed is there, empty.
+    return (
+      files[`${root}:${request.search.get("file")}`] ?? {
+        _tag: "Text",
+        text: "",
+        revision: "new-1",
+        bytes: 0,
+      }
+    );
+  }
   if (route === "file" && request.method === "PUT") return { revision: "saved-1" };
+  if (route === "file" && request.method === "POST") {
+    const file = (request.body as { file: string }).file;
+    // What is there already is a conflict, in the server's words.
+    if (file === "src/main.ts")
+      return Response.json({ error: "src/main.ts is there already" }, { status: 409 });
+    // Where git ignores it, the server says so.
+    return file.startsWith("build/") ? { file, ignored: true } : { file };
+  }
+  if (route === "file/rename") return { file: (request.body as { to: string }).to };
+  if (route === "files") {
+    return root === "change"
+      ? { files: ["PLAN.md", "change.json"], truncated: false }
+      : { files: ["logo.png", "src/main.ts"], truncated: false };
+  }
   return undefined;
 };
 
@@ -125,6 +165,154 @@ test.skipIf(!usable)(
     await checkout.locator(".tree-row", { hasText: "logo.png" }).click();
     await page.locator(".local .image-view figcaption").waitFor();
     expect((await page.locator(".local .image-view figcaption").innerText()).trim()).toBe("1 × 1");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "an opened folder says it is loading until its listing comes",
+  async () => {
+    hold("src", trees[`${REPO}:src`]!);
+    try {
+      const page = await openTab();
+      const checkout = page.locator(".local .group:not(.change-folder)");
+      await checkout.locator(".tree-toggle").click();
+      await checkout.locator(".tree-row.folder", { hasText: "src" }).click();
+      await checkout.locator(".tree .hint", { hasText: "loading…" }).waitFor();
+      held!.release();
+      await checkout.locator(".tree-row", { hasText: "main.ts" }).waitFor();
+      expect(await checkout.locator(".tree .hint", { hasText: "loading…" }).count()).toBe(0);
+    } finally {
+      held = null;
+    }
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "Go to file finds a file across the change by part of its name and opens it in its tree",
+  async () => {
+    const page = await openTab();
+    await page.locator(".local .toolbar button", { hasText: "Go to file…" }).click();
+    const dialog = page.locator("dialog.quick-open");
+    await dialog.locator(".quick-open-list li", { hasText: "src/main.ts" }).waitFor();
+    await page.keyboard.type("mn");
+    expect((await dialog.locator(".quick-open-list li").first().innerText()).replace(/\s+/g, " ")).toBe(
+      "src/main.ts api",
+    );
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() =>
+      (document.querySelector(".local .viewer.text .cm-content")?.textContent ?? "").includes(
+        "export const a",
+      ),
+    );
+    expect(await dialog.isVisible()).toBe(false);
+    // Its tree opened to it, the folder included.
+    const checkout = page.locator(".local .group:not(.change-folder)");
+    await checkout.locator(".tree-row.selected", { hasText: "main.ts" }).waitFor();
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "New file makes a file in the folder being looked at, and Rename moves the one shown",
+  async () => {
+    const page = await openTab();
+    const checkout = page.locator(".local .group:not(.change-folder)");
+    await checkout.locator(".tree-toggle").click();
+    await checkout.locator(".tree-row.folder", { hasText: "src" }).click();
+    await checkout.locator(".tree-row", { hasText: "main.ts" }).click();
+    await page.locator(".local .viewer.text .cm-content").waitFor();
+
+    await checkout.locator(".tree-new", { hasText: "New file…" }).click();
+    const field = checkout.locator('.name-field input[aria-label="New file\'s path"]');
+    expect(await field.inputValue()).toBe("src/");
+    // A path that is taken is said under the field, which stays open to try again.
+    await field.pressSequentially("main.ts");
+    await field.press("Enter");
+    await checkout.locator(".name-field .hint.error", { hasText: "there already" }).waitFor();
+    expect(await page.locator(".local .files > .error-banner").count()).toBe(0);
+    await field.fill("src/");
+    await field.pressSequentially("util.ts");
+    await field.press("Enter");
+    const posts = (): FakeRequest[] =>
+      fake().requests.filter((r) => r.method === "POST" && r.path.endsWith("/file"));
+    await until(async () => posts().length > 0, true, budget(10_000));
+    expect(posts().at(-1)!.body).toEqual({ path: REPO, file: "src/util.ts" });
+    await until(
+      async () => (await page.locator(".local .viewer-path").innerText()).trim(),
+      "src/util.ts",
+      budget(10_000),
+    );
+
+    await page.locator(".local .viewer-rename-button").click();
+    const rename = page.locator('.local .viewer-heading .name-field input[aria-label="New path"]');
+    // The name is selected, without its extension: typing replaces just that.
+    await page.keyboard.type("helpers");
+    expect(await rename.inputValue()).toBe("src/helpers.ts");
+    await rename.press("Enter");
+    const renames = (): FakeRequest[] => fake().requests.filter((r) => r.path.endsWith("/file/rename"));
+    await until(async () => renames().length > 0, true, budget(10_000));
+    expect(renames()[0]!.body).toEqual({ path: REPO, from: "src/util.ts", to: "src/helpers.ts" });
+    await until(
+      async () => (await page.locator(".local .viewer-path").innerText()).trim(),
+      "src/helpers.ts",
+      budget(10_000),
+    );
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a folder is made and renamed from the tree, and a checkout's rename can be git mv",
+  async () => {
+    const page = await openTab();
+    const checkout = page.locator(".local .group:not(.change-folder)");
+    await checkout.locator(".tree-toggle").click();
+    await checkout.locator(".tree-row.folder", { hasText: "src" }).waitFor();
+
+    // New folder: in a checkout the field for a file in it follows, since git lists no empty folder.
+    await checkout.locator(".tree-new", { hasText: "New folder…" }).click();
+    await checkout.locator('.name-field input[aria-label="New folder\'s path"]').pressSequentially("assets");
+    await checkout.locator('.name-field input[aria-label="New folder\'s path"]').press("Enter");
+    const next = checkout.locator('.name-field input[aria-label="New file\'s path"]');
+    await next.waitFor();
+    expect(await next.inputValue()).toBe("assets/");
+    const creates = (): FakeRequest[] =>
+      fake().requests.filter((r) => r.method === "POST" && r.path.endsWith("/file"));
+    expect(creates().at(-1)!.body).toEqual({ path: REPO, file: "assets", kind: "folder" });
+    await next.press("Escape");
+
+    // A folder's Rename…, as git mv.
+    await checkout.locator(".tree-line", { hasText: "src" }).hover();
+    await checkout.locator('.tree-action[aria-label="Rename src"]').click();
+    const field = checkout.locator('.name-field input[aria-label="New path for src"]');
+    expect(await field.inputValue()).toBe("src");
+    await field.fill("lib");
+    await checkout.locator(".name-field-git input").check();
+    await field.press("Enter");
+    const renames = (): FakeRequest[] => fake().requests.filter((r) => r.path.endsWith("/file/rename"));
+    await until(async () => renames().length > 0, true, budget(10_000));
+    expect(renames()[0]!.body).toEqual({ path: REPO, from: "src", to: "lib", git: true });
+    await until(async () => await field.count(), 0, budget(10_000));
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a new file where git ignores it is made, and the pane says the tree will not list it",
+  async () => {
+    const page = await openTab();
+    const checkout = page.locator(".local .group:not(.change-folder)");
+    await checkout.locator(".tree-new", { hasText: "New file…" }).click();
+    const field = checkout.locator('.name-field input[aria-label="New file\'s path"]');
+    await field.pressSequentially("build/out.js");
+    await field.press("Enter");
+    await page.locator(".local .notice", { hasText: "git ignores it there" }).waitFor();
+    expect((await page.locator(".local .notice").innerText()).trim()).toBe(
+      "build/out.js: git ignores it there, so the tree does not list it",
+    );
+    expect(await field.count()).toBe(0);
   },
   60_000,
 );

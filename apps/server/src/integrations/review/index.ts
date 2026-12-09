@@ -7,8 +7,12 @@ import { bodyAs } from "@corvi/contracts/body";
 import { commitChange, fileDiff, localChanges, pushChange } from "./server.ts";
 import { ShelveBodySchema } from "@corvi/contracts/shelves";
 import { applyShelf, deleteShelf, listShelves, shelfPatch, shelveRepository } from "./shelves.ts";
-import { fileOf, saveFile, treeOf, type Root } from "./files.ts";
-import { FileWriteBodySchema } from "@corvi/contracts/integrations/review";
+import { createPath, fileOf, filesOf, renamePath, saveFile, treeOf, type Root } from "./files.ts";
+import {
+  FileCreateBodySchema,
+  FileRenameBodySchema,
+  FileWriteBodySchema,
+} from "@corvi/contracts/integrations/review";
 
 /**
  * The review extension: the change's local-changes tab — what is uncommitted across the change,
@@ -139,6 +143,41 @@ export default {
           Effect.gen(function* () {
             const body = yield* bodyAs(req, FileWriteBodySchema);
             return Response.json(yield* saveFile(change, rootOf(body.path), body));
+          }),
+        ),
+    },
+    {
+      // Making a new, empty file or folder; something already there is a conflict, never written over.
+      method: "POST",
+      path: "/changes/:id/file",
+      handler: (req, params) =>
+        withChange(params.id!, (change) =>
+          Effect.gen(function* () {
+            const body = yield* bodyAs(req, FileCreateBodySchema);
+            return Response.json(yield* createPath(change, rootOf(body.path), body));
+          }),
+        ),
+    },
+    {
+      // Renaming one file or folder within its root, never over something else; as `git mv` on asking.
+      method: "POST",
+      path: "/changes/:id/file/rename",
+      handler: (req, params) =>
+        withChange(params.id!, (change) =>
+          Effect.gen(function* () {
+            const body = yield* bodyAs(req, FileRenameBodySchema);
+            return Response.json(yield* renamePath(change, rootOf(body.path), body));
+          }),
+        ),
+    },
+    {
+      // Every browsable file of a checkout (`path`) or the change folder, for quick open.
+      method: "GET",
+      path: "/changes/:id/files",
+      handler: (req, params) =>
+        withChange(params.id!, (change) =>
+          Effect.gen(function* () {
+            return Response.json(yield* filesOf(change, rootOf(new URL(req.url).searchParams.get("path"))));
           }),
         ),
     },

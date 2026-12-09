@@ -98,3 +98,45 @@ export type FileWriteBody = typeof FileWriteBodySchema.Type;
  * was read is not written; that is a conflict at the transport, as it is for the plan. */
 export const FileSavedSchema = Schema.Struct({ revision: Schema.String });
 export type FileSaved = typeof FileSavedSchema.Type;
+
+/** Every browsable file of one root, for quick open: what the tree would show, flattened. Past
+ * the limit the list stops and says so, rather than sending a page more than it can filter. */
+export const FileListSchema = Schema.Struct({
+  /** Root-relative paths, `/`-separated, sorted. */
+  files: Schema.Array(Schema.String),
+  truncated: Schema.Boolean,
+});
+export type FileList = typeof FileListSchema.Type;
+
+/** Making a new, empty text file — or an empty folder — in a checkout or the change folder.
+ * Something already there is never written over: that is a conflict. Missing folders on the way
+ * are made. */
+export const FileCreateBodySchema = Schema.Struct({
+  /** The repository, as the change names it; absent for the change's own folder. */
+  path: Schema.optional(Schema.String),
+  /** The new path, relative to the root. */
+  file: Schema.String,
+  /** What to make there; a file when absent. */
+  kind: Schema.optional(Schema.Literals(["file", "folder"])),
+});
+export type FileCreateBody = typeof FileCreateBodySchema.Type;
+
+/** Renaming (or moving) one file or folder within its root. Something already at `to` is never
+ * written over. */
+export const FileRenameBodySchema = Schema.Struct({
+  /** The repository, as the change names it; absent for the change's own folder. */
+  path: Schema.optional(Schema.String),
+  from: Schema.String,
+  to: Schema.String,
+  /** In a checkout, as `git mv`: the rename staged. A plain file-system rename when absent. */
+  git: Schema.optional(Schema.Boolean),
+});
+export type FileRenameBody = typeof FileRenameBodySchema.Type;
+
+/** Where a created or renamed path now is, relative to its root: the page opens it there. In a
+ * checkout, `ignored` says git ignores it there, so the tree — git's list — will not show it. */
+export const FilePlacedSchema = Schema.Struct({
+  file: Schema.String,
+  ignored: Schema.optional(Schema.Boolean),
+});
+export type FilePlaced = typeof FilePlacedSchema.Type;

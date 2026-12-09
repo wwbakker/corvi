@@ -1,5 +1,5 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
-import { chmod, mkdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, readlink, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { createChange } from "../src/change/server/index.ts";
@@ -8,10 +8,24 @@ import { textRevision } from "../src/capabilities/files.ts";
 import { checkoutFor } from "../src/change/checkouts.ts";
 import { dispatchIntegrationRoute } from "../src/integrations/index.ts";
 import { provisionRepositories } from "../src/change/provisioning.ts";
-import { levelOf, relativeInside, saveFile, TEXT_LIMIT } from "../src/integrations/review/files.ts";
+import {
+  createPath,
+  filesOf,
+  levelOf,
+  relativeInside,
+  renamePath,
+  saveFile,
+  TEXT_LIMIT,
+} from "../src/integrations/review/files.ts";
 import type { Change } from "@corvi/changes/record";
-import type { FileContent, FileSaved, TreeListing } from "@corvi/contracts/integrations/review";
-import { checkoutsOf, runEffect, runSh, useOwnChangeRoot, gitRepo } from "./helpers.ts";
+import type {
+  FileContent,
+  FileList,
+  FilePlaced,
+  FileSaved,
+  TreeListing,
+} from "@corvi/contracts/integrations/review";
+import { checkoutsOf, commitIn, runEffect, runSh, useOwnChangeRoot, gitRepo } from "./helpers.ts";
 
 /**
  * The review tab's file browser over the extension's routes: a checkout's tree as git sees it,
@@ -288,4 +302,231 @@ test("odd requests are refused for what they are, never answered with something 
   expect(await (await file("latin1.txt")).json()).toEqual({ _tag: "Binary", bytes: 5 });
   expect((await save("latin1.txt", "café\n")).status).toBe(400);
   expect((await save("pixel.png", "not a picture")).status).toBe(400);
+});
+
+/** In the checkout, or — with `null` — in the change folder. */
+const create = (name: string, root: string | null = repo): Promise<Response> =>
+  ext(`changes/${change.id}/file`, "POST", { ...(root === null ? {} : { path: root }), file: name });
+const move = (from: string, to: string, root: string | null = repo): Promise<Response> =>
+  ext(`changes/${change.id}/file/rename`, "POST", { ...(root === null ? {} : { path: root }), from, to });
+const exists = (path: string): Promise<boolean> =>
+  lstat(path).then(
+    () => true,
+    () => false,
+  );
+
+test("quick open lists every file of a root: git's list in a checkout, the disk's in the change folder", async () => {
+  const checkout = (await (
+    await ext(`changes/${change.id}/files?path=${encodeURIComponent(repo)}`)
+  ).json()) as FileList;
+  expect(checkout.truncated).toBe(false);
+  expect(checkout.files).toContain("src/deep/notes.md");
+  expect(checkout.files).toContain("pixel.png");
+  expect(checkout.files.some((path) => path.startsWith("build/"))).toBe(false);
+  expect(checkout.files.some((path) => path.startsWith(".git/"))).toBe(false);
+
+  const folder = join(worktree, "..");
+  await mkdir(join(folder, "notes", "deeper"), { recursive: true });
+  await writeFile(join(folder, "notes", "deeper", "idea.md"), "idea\n");
+  // A link back up does not walk forever.
+  await symlink(folder, join(folder, "notes", "loop")).catch(() => undefined);
+  const own = (await (await ext(`changes/${change.id}/files`)).json()) as FileList;
+  expect(own.files).toContain("change.json");
+  expect(own.files).toContain("notes/deeper/idea.md");
+  // The checkout is fenced off from the change folder, its files included.
+  expect(own.files.some((path) => path.startsWith("browse/"))).toBe(false);
+});
+
+test("a new file is made empty, with its folders, and never over one that is there", async () => {
+  const made = await create("src/fresh/new.ts");
+  expect(made.status).toBe(200);
+  expect(((await made.json()) as FilePlaced).file).toBe("src/fresh/new.ts");
+  expect(await Bun.file(join(worktree, "src", "fresh", "new.ts")).text()).toBe("");
+  // It is a file git would show, so the tree lists it.
+  const level = (await (await tree("src/fresh")).json()) as TreeListing;
+  expect(level.entries.map((entry) => entry.name)).toEqual(["new.ts"]);
+
+  // Something already there, file or link, is a conflict and is left alone.
+  expect((await create("src/main.ts")).status).toBe(409);
+  expect(await Bun.file(join(worktree, "src", "main.ts")).text()).toBe("export const answer = 42;\n");
+  expect((await create("escape.txt")).status).toBe(409);
+
+  // Confined like a save: climbing out, absolute, .git, through a link that leaves, into a file.
+  expect((await create("../outside.txt")).status).toBe(400);
+  expect((await create("/tmp/outside.txt")).status).toBe(400);
+  expect((await create(".git/hooks/pre-commit")).status).toBe(400);
+  await symlink(tmp, join(worktree, "away")).catch(() => undefined);
+  expect((await create("away/planted.txt")).status).toBe(400);
+  expect(await exists(join(tmp, "planted.txt"))).toBe(false);
+  expect((await create("run.sh/inside")).status).toBe(400);
+  expect((await create("")).status).toBe(400);
+
+  // The change folder: not among its records, and not inside a checkout.
+  expect((await create("record.json", null)).status).toBe(400);
+  expect((await create("browse/planted.txt", null)).status).toBe(400);
+  expect(await exists(join(worktree, "planted.txt"))).toBe(false);
+  expect((await create("notes/todo.md", null)).status).toBe(200);
+  expect(await exists(join(worktree, "..", "notes", "todo.md"))).toBe(true);
+});
+
+test("a file is renamed within its root, never over another, and only a file", async () => {
+  await writeFile(join(worktree, "src", "old-name.ts"), "export {};\n");
+  await chmod(join(worktree, "src", "old-name.ts"), 0o755);
+  const moved = await move("src/old-name.ts", "lib/new-name.ts");
+  expect(moved.status).toBe(200);
+  expect(((await moved.json()) as FilePlaced).file).toBe("lib/new-name.ts");
+  expect(await exists(join(worktree, "src", "old-name.ts"))).toBe(false);
+  expect(await Bun.file(join(worktree, "lib", "new-name.ts")).text()).toBe("export {};\n");
+  expect((await stat(join(worktree, "lib", "new-name.ts"))).mode & 0o777).toBe(0o755);
+
+  // Never over a file that is there: both stay as they were.
+  expect((await move("lib/new-name.ts", "src/main.ts")).status).toBe(409);
+  expect(await Bun.file(join(worktree, "src", "main.ts")).text()).toBe("export const answer = 42;\n");
+  expect(await exists(join(worktree, "lib", "new-name.ts"))).toBe(true);
+
+  // A link is renamed as the link, still pointing where it did.
+  await symlink("main.ts", join(worktree, "src", "alias.ts"));
+  expect((await move("src/alias.ts", "src/alias2.ts")).status).toBe(200);
+  expect(await readlink(join(worktree, "src", "alias2.ts"))).toBe("main.ts");
+
+  // Not out of the root, not a missing file.
+  expect((await move("lib/new-name.ts", "../stolen.ts")).status).toBe(400);
+  expect((await move("lib/new-name.ts", "away/stolen.ts")).status).toBe(400);
+  expect((await move("nothing.ts", "something.ts")).status).toBe(404);
+
+  // The change's records are not renamed, nor is anything renamed onto their names.
+  expect((await move("change.json", "renamed.json", null)).status).toBe(400);
+  // Not even onto itself: a record is refused before anything else is considered.
+  expect((await move("change.json", "change.json", null)).status).toBe(400);
+  expect((await move("nothing.ts", "nothing.ts")).status).toBe(404);
+  expect((await move("notes/todo.md", "plan.json", null)).status).toBe(400);
+  expect((await move("notes/todo.md", "notes/done.md", null)).status).toBe(200);
+});
+
+test("a finished change makes and renames nothing", async () => {
+  const finished = { ...change, completedAt: "2026-01-02T00:00:00Z" };
+  const outcome = (effect: ReturnType<typeof createPath>): Promise<string> =>
+    runEffect(
+      effect.pipe(
+        Effect.map(() => "done"),
+        Effect.catch((error) => Effect.succeed(error.message)),
+      ),
+    );
+  expect(await outcome(createPath(finished, { kind: "repository", repo }, { file: "late.ts" }))).toMatch(
+    /finished/,
+  );
+  expect(
+    await outcome(
+      renamePath(finished, { kind: "repository", repo }, { from: "src/main.ts", to: "src/late.ts" }),
+    ),
+  ).toMatch(/finished/);
+  expect(await exists(join(worktree, "late.ts"))).toBe(false);
+  expect(await exists(join(worktree, "src", "main.ts"))).toBe(true);
+});
+
+test("quick open's list stops at its limit and says it was cut, in both roots", async () => {
+  const checkout = await runEffect(filesOf(change, { kind: "repository", repo }, 2));
+  expect(checkout.files.length).toBe(2);
+  expect(checkout.truncated).toBe(true);
+  const own = await runEffect(filesOf(change, { kind: "change" }, 1));
+  expect(own.files.length).toBe(1);
+  expect(own.truncated).toBe(true);
+  const whole = await runEffect(filesOf(change, { kind: "change" }, 10_000));
+  expect(whole.truncated).toBe(false);
+});
+
+test("a folder is made empty, renamed with what is in it, never into itself or over something", async () => {
+  expect(
+    (await ext(`changes/${change.id}/file`, "POST", { path: repo, file: "assets/icons", kind: "folder" }))
+      .status,
+  ).toBe(200);
+  expect((await stat(join(worktree, "assets", "icons"))).isDirectory()).toBe(true);
+  expect(
+    (await ext(`changes/${change.id}/file`, "POST", { path: repo, file: "assets/icons", kind: "folder" }))
+      .status,
+  ).toBe(409);
+  expect(
+    (await ext(`changes/${change.id}/file`, "POST", { path: repo, file: "../outside", kind: "folder" }))
+      .status,
+  ).toBe(400);
+
+  await mkdir(join(worktree, "pkg", "inner"), { recursive: true });
+  await writeFile(join(worktree, "pkg", "inner", "a.ts"), "a\n");
+  expect((await move("pkg", "pkg/inner/pkg")).status).toBe(400);
+  expect((await move("pkg", "src")).status).toBe(409);
+  const moved = await move("pkg", "modules/pkg");
+  expect(moved.status).toBe(200);
+  expect(await Bun.file(join(worktree, "modules", "pkg", "inner", "a.ts")).text()).toBe("a\n");
+  expect(await exists(join(worktree, "pkg"))).toBe(false);
+
+  // From the change folder, a folder that holds a checkout stays where it is: here the checkout is
+  // at the top, so the change folder itself would be the one — and that is never renamed.
+  expect((await move("", "elsewhere", null)).status).toBe(400);
+  expect((await move("browse", "renamed-checkout", null)).status).toBe(400);
+});
+
+test("in a checkout a rename can be git mv, staged, and the answer says when git ignores the new path", async () => {
+  await writeFile(join(worktree, "tracked.ts"), "tracked\n");
+  await runSh(["git", "add", "tracked.ts"], worktree);
+  expect((await commitIn(worktree, "tracked")).code).toBe(0);
+  const moved = await ext(`changes/${change.id}/file/rename`, "POST", {
+    path: repo,
+    from: "tracked.ts",
+    to: "lib/tracked.ts",
+    git: true,
+  });
+  expect(moved.status).toBe(200);
+  const staged = (
+    await runSh(
+      ["git", "diff", "--cached", "--name-status", "-M", "--", "tracked.ts", "lib/tracked.ts"],
+      worktree,
+    )
+  ).stdout;
+  expect(staged).toMatch(/^R\d*\ttracked\.ts\tlib\/tracked\.ts$/m);
+
+  // git refuses a file it does not track, in its own words; nothing moves.
+  await writeFile(join(worktree, "loose.ts"), "loose\n");
+  const refused = await ext(`changes/${change.id}/file/rename`, "POST", {
+    path: repo,
+    from: "loose.ts",
+    to: "loose2.ts",
+    git: true,
+  });
+  expect(refused.status).toBe(400);
+  expect(((await refused.json()) as { error: string }).error).toMatch(/not under version control/);
+  expect(await exists(join(worktree, "loose.ts"))).toBe(true);
+  // Not in the change folder, which is no repository.
+  expect(
+    (
+      await ext(`changes/${change.id}/file/rename`, "POST", {
+        from: "notes/done.md",
+        to: "notes/x.md",
+        git: true,
+      })
+    ).status,
+  ).toBe(400);
+
+  // A new file where git ignores it is made, and said to be ignored; elsewhere it is not.
+  const ignored = (await (await create("build/fresh.js")).json()) as FilePlaced;
+  expect(ignored).toEqual({ file: "build/fresh.js", ignored: true });
+  expect((await (await create("visible.ts")).json()) as FilePlaced).toEqual({ file: "visible.ts" });
+});
+
+test("from the change folder, a folder holding one of the change's checkouts is not moved", async () => {
+  const nestedRepo = await gitRepo(tmp, "nested");
+  const nested = await runEffect(
+    createChange({ id: "PROJ-NESTED", branch: "PROJ-NESTED-work", checkouts: checkoutsOf([nestedRepo]) }),
+  );
+  await runEffect(provisionRepositories(nested));
+  // The checkout really lives at `deep/inner` of the change folder; its usual place links there.
+  const where = (await runEffect(checkoutFor(nested, nestedRepo)))!;
+  const folder = join(where, "..");
+  await mkdir(join(folder, "deep"), { recursive: true });
+  await rename(where, join(folder, "deep", "inner"));
+  await symlink(join(folder, "deep", "inner"), where);
+
+  const refused = await ext(`changes/${nested.id}/file/rename`, "POST", { from: "deep", to: "shallow" });
+  expect(refused.status).toBe(400);
+  expect(((await refused.json()) as { error: string }).error).toMatch(/holds the checkout deep\/inner/);
+  expect(await exists(join(folder, "deep", "inner"))).toBe(true);
 });

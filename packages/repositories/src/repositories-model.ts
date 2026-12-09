@@ -123,6 +123,7 @@ export class CheckoutError extends Schema.TaggedError<CheckoutError>()("Checkout
     "diff",
     "commit",
     "push",
+    "move",
   ]),
   directory: Schema.String,
   message: Schema.String,
@@ -259,6 +260,20 @@ export interface Interface {
     readonly directory: AbsolutePath;
     readonly under: string;
   }) => Effect.Effect<readonly string[], NotARepository | CheckoutError>;
+  /** Which of `paths` (worktree-relative) git ignores: a file made there is not one `listFiles`
+   * will list. */
+  readonly ignoredPaths: (input: {
+    readonly directory: AbsolutePath;
+    readonly paths: readonly string[];
+  }) => Effect.Effect<readonly string[], NotARepository | CheckoutError>;
+  /** Rename a tracked file or folder of the checkout the way `git mv` does, the rename staged.
+   * `to`'s folder exists and nothing is at `to`; nothing is forced, so git's refusal — an untracked
+   * path, something in the way — is a `CheckoutError` in git's words. */
+  readonly movePath: (input: {
+    readonly directory: AbsolutePath;
+    readonly from: string;
+    readonly to: string;
+  }) => Effect.Effect<void, NotARepository | CheckoutError>;
   /** One file's diff: the staged half against HEAD, or the working tree against the index; an
    * untracked file — the caller read the status and knows — against nothing. */
   readonly diffFile: (input: {
