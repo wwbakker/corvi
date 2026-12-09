@@ -169,6 +169,13 @@ export const FeedbackMergeResultSchema = Schema.Struct({
 });
 export type FeedbackMergeResultDto = typeof FeedbackMergeResultSchema.Type;
 
+/** What turning an entry into a change asks for: whether to start an agent in the new change on
+ * its workflow. An empty body is a plain convert. */
+export const FeedbackConvertBodySchema = Schema.Struct({
+  startAgent: Schema.optional(Schema.Boolean),
+});
+export type FeedbackConvertBodyDto = typeof FeedbackConvertBodySchema.Type;
+
 /** What turning an entry into a change answers: the entry as it is now (done, pointing at the
  * change) and the new change's id. */
 export const FeedbackConvertResultSchema = Schema.Struct({
@@ -177,6 +184,10 @@ export const FeedbackConvertResultSchema = Schema.Struct({
   /** Why the change has no workflow, when the one it was to start on (the entry's pickup
    * workflow, else the workspace's default) could not be attached. The change exists all the same. */
   workflowProblem: Schema.optional(Schema.String),
+  /** Whether an agent was started in the change, when one was asked for. */
+  agentStarted: Schema.optional(Schema.Boolean),
+  /** Why the agent asked for did not start. The change exists all the same. */
+  agentProblem: Schema.optional(Schema.String),
 });
 export type FeedbackConvertResultDto = typeof FeedbackConvertResultSchema.Type;
 

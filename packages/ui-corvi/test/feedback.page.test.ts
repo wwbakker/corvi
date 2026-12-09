@@ -26,12 +26,15 @@ const feedbackApi = (): {
   readonly edits: unknown[];
   readonly settingsWrites: unknown[];
   readonly prompts: () => number;
+  /** The bodies the page posted to convert the entry. */
+  readonly converts: unknown[];
   /** Put changes the orchestrator started into the status the fake answers. */
   readonly setChanges: (changes: readonly unknown[]) => void;
 } => {
   let started: readonly unknown[] = [];
   const edits: unknown[] = [];
   const settingsWrites: unknown[] = [];
+  const converts: unknown[] = [];
   let prompts = 0;
   let own: Record<string, unknown> = {};
   const settings = (): unknown => ({
@@ -75,6 +78,18 @@ const feedbackApi = (): {
       const pickup = "pickup" in edit ? edit["pickup"] : entry["pickup"];
       entry = pickup === null || pickup === undefined ? rest : { ...rest, pickup };
       return entry;
+    }
+    if (route === `POST /api/feedback/${FEEDBACK.id}/convert`) {
+      const body = request.body as Record<string, unknown>;
+      converts.push(body);
+      entry = { ...entry, status: "done", convertedTo: "demo-change" };
+      return {
+        entry,
+        changeId: "demo-change",
+        ...(body["startAgent"] === true
+          ? { agentStarted: false, agentProblem: "the change has no workflow for an agent to follow" }
+          : {}),
+      };
     }
     if (route === "GET /api/orchestrator/status") {
       const queue = entry["pickup"] === undefined ? [] : [entry];
@@ -134,6 +149,7 @@ const feedbackApi = (): {
     handle,
     edits,
     settingsWrites,
+    converts,
     prompts: () => prompts,
     setChanges: (changes) => {
       started = changes;
@@ -172,6 +188,49 @@ test.skipIf(!usable)(
     await detail.getByRole("button", { name: "Save changes" }).click();
     await marked.waitFor({ state: "detached", timeout: budget(5_000) });
     expect(api.edits[2]).toMatchObject({ pickup: null });
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a convert can start an agent on the workflow, and an agent that did not start is said with the change kept",
+  async () => {
+    const api = feedbackApi();
+    const page = await open("/feedback", { handle: api.handle });
+    await page.locator(".feedback-row", { hasText: FEEDBACK.description }).click();
+    const detail = page.getByRole("region", { name: "Feedback details" });
+    // Off at first: a plain convert.
+    expect(await detail.getByLabel("Start agent").isChecked()).toBe(false);
+    await detail.getByRole("button", { name: "Convert to change" }).waitFor({ timeout: budget(5_000) });
+
+    await detail.getByLabel("Start agent").check();
+    await detail.getByRole("button", { name: "Convert and start agent" }).click();
+    // The fake's agent cannot start: the page stays on the entry, says why, and opens the change.
+    await detail.getByText("its agent did not start").waitFor({ timeout: budget(5_000) });
+    expect(api.converts).toEqual([{ startAgent: true }]);
+    await detail.getByRole("button", { name: "Open change demo-change" }).waitFor({ timeout: budget(5_000) });
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the convert's agent box starts on the choice last made in the workspace",
+  async () => {
+    const page = await open(
+      "/feedback",
+      { handle: feedbackApi().handle },
+      {
+        init: () => {
+          // The page's workspace, named or not ("All work").
+          document.cookie = "corvi:start-agent:convert:default=1; path=/";
+          document.cookie = "corvi:start-agent:convert:=1; path=/";
+        },
+      },
+    );
+    await page.locator(".feedback-row", { hasText: FEEDBACK.description }).click();
+    const detail = page.getByRole("region", { name: "Feedback details" });
+    await detail.getByRole("button", { name: "Convert and start agent" }).waitFor({ timeout: budget(5_000) });
+    expect(await detail.getByLabel("Start agent").isChecked()).toBe(true);
   },
   60_000,
 );

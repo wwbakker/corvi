@@ -92,7 +92,7 @@ export const workspaceParam = (req: Request): string | undefined =>
 
 // The body readers live in ./effect/body.ts so integration modules can use them without
 // importing this module back into their graph.
-export { bodyAs, bodyOf, bodyOrEmpty } from "@corvi/contracts/body";
+export { bodyAs, bodyOf, bodyOrEmpty, optionalBodyAs } from "@corvi/contracts/body";
 
 /** A query string decoded as the route's schema. The one rule for the file routes' `?scope=…&id=…`
  * refs: a missing or malformed field is the caller's 400 with the named sentence, never a cast. */

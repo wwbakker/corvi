@@ -18,6 +18,7 @@ import type { Change, Selection } from "../app-root/api.ts";
 import { useServerEvent } from "../app-root/events.ts";
 import { moment } from "../app-root/moment.ts";
 import { sourceOf, useWorkspaceClient, useWorkspaceSource } from "../app-root/sources/sources.ts";
+import { rememberedStartAgent, rememberStartAgent } from "../app-root/startAgentPref.ts";
 import { ReposField } from "../wizard/fields.tsx";
 import {
   addRepository,
@@ -457,6 +458,7 @@ function FeedbackDetail({
   const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [merging, setMerging] = useState(false);
+  const [startAgent, setStartAgent] = useState(() => rememberedStartAgent("convert", workspace));
   const [comment, setComment] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -571,8 +573,17 @@ function FeedbackDetail({
     setBusy("convert");
     setError(null);
     try {
-      const result = await client.feedback.convert(entry.id, target);
+      rememberStartAgent("convert", workspace, startAgent);
+      const result = await client.feedback.convert(entry.id, startAgent ? { startAgent: true } : {}, target);
       onUpdated(result.entry);
+      if (result.agentProblem !== undefined) {
+        // The change is made all the same: stay, so the reason is read; its button opens it.
+        setError(
+          `The change ${result.changeId} was made, but its agent did not start: ${result.agentProblem}`,
+        );
+        setBusy(null);
+        return;
+      }
       onOpenChange(result.changeId);
     } catch (e) {
       setError((e as Error).message);
@@ -693,13 +704,31 @@ function FeedbackDetail({
             Open change {entry.convertedTo}
           </button>
         ) : (
-          <button
-            type="button"
-            disabled={busy !== null || entry.mergedInto !== undefined}
-            onClick={() => void convert()}
-          >
-            {busy === "convert" ? "Converting…" : "Convert to change"}
-          </button>
+          <span className="feedback-convert">
+            <label
+              className="feedback-start-agent"
+              title="Start an agent in the new change on its workflow: the entry's pickup workflow, else the workspace's default"
+            >
+              <input
+                type="checkbox"
+                checked={startAgent}
+                disabled={busy !== null || entry.mergedInto !== undefined}
+                onChange={(e) => setStartAgent(e.target.checked)}
+              />
+              <span>Start agent</span>
+            </label>
+            <button
+              type="button"
+              disabled={busy !== null || entry.mergedInto !== undefined}
+              onClick={() => void convert()}
+            >
+              {busy === "convert"
+                ? "Converting…"
+                : startAgent
+                  ? "Convert and start agent"
+                  : "Convert to change"}
+            </button>
+          </span>
         )}
         <button type="button" className="danger" disabled={busy !== null} onClick={() => void remove()}>
           {busy === "delete" ? "Deleting…" : "Delete"}

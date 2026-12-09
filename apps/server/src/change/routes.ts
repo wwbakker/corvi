@@ -44,6 +44,7 @@ import { textRevision } from "../capabilities/files.ts";
 import { isFinished } from "@corvi/changes/record";
 import type { Change } from "@corvi/changes/record";
 import type { Changes } from "../integrations/api/capabilities.ts";
+import { startRequestedAgent } from "../change-workflow/server/agent.ts";
 import { attachOnCreate } from "../change-workflow/server/workflow.ts";
 import { runCreateActionsFor } from "../actions/server/run.ts";
 import { announce } from "../capabilities/bus.ts";
@@ -127,6 +128,17 @@ export const changeRoutes = guard({
           // What a new worktree needs before it is used (`onCreate` actions), once the checkouts
           // all exist.
           const actions = yield* runCreateActionsFor(change, run.provision);
+          // The agent the user asked for, once the change is set up and its workflow attached.
+          // One that cannot start is reported with the rest, and leaves the change as it is.
+          const agentProblem = body.startAgent === true ? yield* startRequestedAgent(change) : undefined;
+          const agent =
+            body.startAgent !== true
+              ? []
+              : [
+                  agentProblem === undefined
+                    ? { integration: "agent", ok: true }
+                    : { integration: "agent", ok: false, error: agentProblem },
+                ];
           // Your own action lands on the stream at once, not within a tick.
           yield* Effect.sync(() => announce("changes"));
           // `changeDir` is the creation location: where a brand-new record is written. A change
@@ -136,7 +148,7 @@ export const changeRoutes = guard({
           return json(
             {
               change,
-              provision: [...run.provision, ...jira, ...workflow, ...actions],
+              provision: [...run.provision, ...jira, ...workflow, ...actions, ...agent],
               refresh: run.refresh,
               changeDir: changeDir(change),
             },

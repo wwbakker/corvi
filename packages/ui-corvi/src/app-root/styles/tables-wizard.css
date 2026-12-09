@@ -124,6 +124,19 @@ button.primary:not(:disabled) {
   color: var(--muted);
 }
 
+/* A checkbox and its words on one line, its hint underneath. */
+.form .wizard-start-agent {
+  display: grid;
+  gap: 4px;
+}
+
+.form label.wizard-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+
 .form .row {
   display: flex;
   gap: 8px;

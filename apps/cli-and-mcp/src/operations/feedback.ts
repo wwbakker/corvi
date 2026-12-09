@@ -311,17 +311,26 @@ export const feedbackConvert = operation({
   scope: "change",
   parameters: Schema.Struct({
     id: Schema.NonEmptyString.annotate({ description: "the feedback entry's id" }),
+    startAgent: Schema.optionalKey(Schema.Boolean).annotate({
+      description: "true to start an agent in the new change on its workflow",
+    }),
   }),
   cli: { positionals: ["id"] },
   run: async (context, params) => {
     const target = feedbackTarget(context);
-    const result = await context.client.feedback.convert(params.id, target);
-    const converted = `converted ${params.id} to change ${result.changeId}`;
+    const result = await context.client.feedback.convert(
+      params.id,
+      params.startAgent === true ? { startAgent: true } : {},
+      target,
+    );
     return done(
       result,
-      result.workflowProblem === undefined
-        ? converted
-        : `${converted}\nit has no workflow: ${result.workflowProblem}`,
+      [
+        `converted ${params.id} to change ${result.changeId}`,
+        ...(result.workflowProblem === undefined ? [] : [`it has no workflow: ${result.workflowProblem}`]),
+        ...(result.agentStarted === true ? ["agent started on the workflow"] : []),
+        ...(result.agentProblem === undefined ? [] : [`agent not started: ${result.agentProblem}`]),
+      ].join("\n"),
     );
   },
 });

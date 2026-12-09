@@ -51,6 +51,9 @@ export const changeCreate = operation({
       description:
         'the workflow template it starts with, by id or key; "" for none (default: the defaultWorkflow setting)',
     }),
+    startAgent: Schema.optionalKey(Schema.Boolean).annotate({
+      description: "true to start an agent in the new change on its workflow, once it is set up",
+    }),
   }),
   cli: { positionals: ["id"] },
   run: async ({ client, surface }, params) => {
@@ -61,6 +64,7 @@ export const changeCreate = operation({
       ...(params.branch === undefined || params.branch === "" ? {} : { branch: params.branch }),
       ...(params.workspace === undefined || params.workspace === "" ? {} : { workspace: params.workspace }),
       ...(params.workflow === undefined ? {} : { workflow: params.workflow }),
+      ...(params.startAgent === true ? { startAgent: true } : {}),
     });
     const dir = created.changeDir ?? "the change's directory";
     const id = created.change.id;
@@ -77,6 +81,13 @@ export const changeCreate = operation({
         ...created.provision
           .filter((entry) => entry.integration === "workflow" && !entry.ok)
           .map((entry) => `workflow not attached: ${entry.error ?? "unknown problem"}`),
+        ...created.provision
+          .filter((entry) => entry.integration === "agent")
+          .map((entry) =>
+            entry.ok
+              ? "agent started on the workflow"
+              : `agent not started: ${entry.error ?? "unknown problem"}`,
+          ),
         "next:",
         ...next.map((line) => `  ${line}`),
       ].join("\n"),

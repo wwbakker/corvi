@@ -33,6 +33,9 @@ export type Draft = {
   /** The workflow template the change starts on: absent is the setting's default
    * (`defaultWorkflow`), the empty string is none. */
   workflow?: string;
+  /** Whether to start an agent on the workflow once the change is made: absent is the choice
+   * last made in this workspace. */
+  startAgent?: boolean;
   /** Whether the id and branch are still following the plan's heading, or were set by hand (or
    * by a picked issue). Restored with the rest, so returning and typing a heading leaves an
    * edited id alone. */
@@ -153,7 +156,7 @@ export function stepContext(
 export function toChangeDraft(
   draft: Draft,
   workspace?: string,
-): ChangeDraft & { plan: string; workflow?: string } {
+): ChangeDraft & { plan: string; workflow?: string; startAgent?: boolean } {
   return {
     id: draft.id,
     branch: draft.branch,
@@ -173,6 +176,7 @@ export function toChangeDraft(
       : { subagentHarnessProfile: draft.subagentHarnessProfile }),
     // Absent leaves the choice to the server's default for the workspace.
     ...(draft.workflow === undefined ? {} : { workflow: draft.workflow }),
+    ...(draft.startAgent === true ? { startAgent: true } : {}),
     checkouts: draft.repos.map((r) => ({
       path: r.path,
       location: r.location,

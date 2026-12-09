@@ -210,6 +210,13 @@ A new change starts on the `defaultWorkflow` setting's template (none unless set
 (`--workflow ""` for none). A change without one picks a template on its **Workflow** tab and
 opens it with the open (folder) button.
 
+**Start an agent on the workflow** (under the wizard's **Workflow** field; `corvi change create
+--start-agent`) opens an agent in the new change once it is set up, on its harness, told to follow
+the workflow: its first step starts at once. The wizard remembers the choice per workspace, and
+offers it only with a workflow chosen. An agent that cannot start (no workflow attached, a harness
+that does not resolve) is reported with the change's other setup results; the change is made all
+the same. The agent is yours, not the orchestrator's: it takes none of its slots.
+
 Some work on a change is done by hand. **Disable** (the switch on the **Workflow** tab, or the
 step button's menu; `corvi workflow off`) sets the workflow aside without losing it: it keeps the
 step it is at, whether it was halted, and its history. While it is disabled, agents are told not

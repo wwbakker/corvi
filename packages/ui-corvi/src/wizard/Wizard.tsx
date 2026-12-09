@@ -15,6 +15,7 @@ import {
 } from "../app-root/keyboard/leader.tsx";
 import { isConfirmChord, modalOpen } from "../app-root/keyboard/confirmShortcut.ts";
 import { StepField, ReposField } from "./fields.tsx";
+import { rememberedStartAgent, rememberStartAgent } from "../app-root/startAgentPref.ts";
 import { offeredHarnessProfiles } from "../harnesses/offered.ts";
 
 /**
@@ -244,6 +245,11 @@ export function Wizard({
     onChange,
   ]);
 
+  // The workflow the change will start on, as the select shows it ("" is none), and whether an
+  // agent starts on it: never without one to follow.
+  const workflowChoice = draft.workflow ?? workflows.list.find((entry) => isFallback(entry))?.key ?? "";
+  const startAgent = workflowChoice !== "" && (draft.startAgent ?? rememberedStartAgent("create", chosen));
+
   const create = (): void => {
     // The choices may have changed under the form (a repository became a worktree); re-verify
     // before writing a change whose harness would not resolve. A failed fetch cannot verify
@@ -263,8 +269,11 @@ export function Wizard({
     }
     setBusy(true);
     setError(null);
+    // What was chosen, as it is sent: a box left unoffered (no workflow) chose nothing.
+    if (workflowChoice !== "" && draft.startAgent !== undefined)
+      rememberStartAgent("create", chosen, startAgent);
     client.changes
-      .create(toChangeDraft(draft, wireWorkspace))
+      .create(toChangeDraft({ ...draft, startAgent }, wireWorkspace))
       .then((created) => onCreated(created.change, created.provision, source))
       .catch((e: Error) => setError(e.message))
       .finally(() => setBusy(false));
@@ -434,7 +443,7 @@ export function Wizard({
               Workflow
               <select
                 aria-label="new change workflow"
-                value={draft.workflow ?? workflows.list.find((entry) => isFallback(entry))?.key ?? ""}
+                value={workflowChoice}
                 onChange={(e) => onChange({ workflow: e.target.value })}
               >
                 <option value="">None</option>
@@ -450,6 +459,23 @@ export function Wizard({
                 Workflow tab.
               </small>
             </label>
+            <div className="wizard-start-agent">
+              <label className="wizard-check">
+                <input
+                  type="checkbox"
+                  aria-label="start an agent on the workflow"
+                  checked={startAgent}
+                  disabled={workflowChoice === ""}
+                  onChange={(e) => onChange({ startAgent: e.target.checked })}
+                />
+                <span>Start an agent on the workflow</span>
+              </label>
+              <small>
+                {workflowChoice === ""
+                  ? "Choose a workflow for an agent to follow."
+                  : "Once the change is made, an agent opens in its terminal on the workflow's first step."}
+              </small>
+            </div>
           </div>
 
           <ReposField

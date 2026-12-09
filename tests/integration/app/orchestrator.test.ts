@@ -7,7 +7,7 @@ import type { OrchestratorStatusDto } from "@corvi/contracts/orchestrator";
 
 import { serverInstructions, toolDefinitions } from "../../../apps/cli-and-mcp/src/mcp/tools.ts";
 import { readChange } from "../../../apps/server/src/change/server/index.ts";
-import { workflowOf } from "../../../apps/server/src/change-workflow/server/workflow.ts";
+import { detachWorkflow, workflowOf } from "../../../apps/server/src/change-workflow/server/workflow.ts";
 import { convertFeedback } from "../../../apps/server/src/feedback/server/convert.ts";
 import {
   createFeedback,
@@ -28,6 +28,7 @@ import { copyBuiltins } from "../../../apps/server/src/settings/server/builtinCo
 import { problems } from "../../../apps/server/src/settings/server/settings.ts";
 import { submitOrchestratorPrompt } from "../../../apps/server/src/orchestrator/server/pane.ts";
 import { startEntry } from "../../../apps/server/src/orchestrator/server/start.ts";
+import { startRequestedAgent } from "../../../apps/server/src/change-workflow/server/agent.ts";
 import {
   forgetChange,
   noteWorking,
@@ -548,6 +549,43 @@ test("an entry its user converts starts on its pickup workflow, else the default
       const picked = await runEffect(convertFeedback("convert", marked.id));
       expect(picked.workflowProblem).toBeUndefined();
       expect(await workflowOfChange(picked.changeId)).toBe("feature");
+    },
+  );
+});
+
+test("an agent its user asks for opens in front on the workflow, takes no slot, and needs a workflow", async () => {
+  await withRuntimeConfig(
+    { workspaces: [{ id: "asked", name: "Asked" }], defaultWorkflow: "feature" },
+    async () => {
+      const intents: (string | undefined)[] = [];
+      const commands: string[] = [];
+      const open: OpenHarnessWindow = async (_owner, _directory, command, options) => {
+        commands.push(command);
+        intents.push(options.intent);
+        return "w-test";
+      };
+      const converted = await runEffect(
+        convertFeedback("asked", (await newEntry("asked", "Start it for me")).id),
+      );
+      const change = (await runEffect(readChange(converted.changeId)))!;
+      expect(await runEffect(startRequestedAgent(change, open))).toBeUndefined();
+      // On the "Follow the workflow" prompt, taking the change's active tab: the user asked.
+      expect(commands).toHaveLength(1);
+      expect(commands[0]).toContain("workflow");
+      expect(intents).toEqual(["activate"]);
+      // The user's own: the orchestrator does not count it.
+      expect((await runEffect(orchestratorStatus(workspaceById("asked")))).changes).toEqual([]);
+
+      // Without a workflow there is nothing to follow: no window, and the reason.
+      const bare = await runEffect(
+        convertFeedback("asked", (await newEntry("asked", "No workflow", { bare: true })).id),
+      );
+      const bareChange = (await runEffect(readChange(bare.changeId)))!;
+      await runEffect(detachWorkflow(bareChange));
+      expect(await runEffect(startRequestedAgent(bareChange, open))).toStartWith(
+        "the change has no workflow for an agent to follow",
+      );
+      expect(commands).toHaveLength(1);
     },
   );
 });

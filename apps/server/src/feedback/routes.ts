@@ -10,6 +10,7 @@ import { Effect } from "effect";
 import { BadRequestError, NotFoundError, type CorviError } from "@corvi/contracts/errors";
 import {
   FeedbackCommentCreateSchema,
+  FeedbackConvertBodySchema,
   FeedbackCreateSchema,
   FeedbackKind,
   FeedbackMergeSchema,
@@ -22,8 +23,9 @@ import { Schema } from "effect";
 import { announce } from "../capabilities/bus.ts";
 import { fileResponse } from "../capabilities/files.ts";
 import { runRoute } from "../capabilities/effect/run.ts";
-import { bodyAs, guard, json, workspaceParam } from "../capabilities/web.ts";
+import { bodyAs, guard, json, optionalBodyAs, workspaceParam } from "../capabilities/web.ts";
 import { readChange } from "../change/server/index.ts";
+import { startRequestedAgent } from "../change-workflow/server/agent.ts";
 import { workspaceById, workspaceOf } from "../workspace/server/index.ts";
 import { convertFeedback } from "./server/convert.ts";
 import { resolveMetadata } from "./server/metadata.ts";
@@ -230,7 +232,22 @@ export const feedbackRoutes = guard({
       runRoute(
         Effect.gen(function* () {
           const workspace = yield* resolveWorkspace(req);
-          return json(yield* convertFeedback(workspace, req.params.id), 201);
+          // No body is a plain convert, as it was before an agent could be asked for.
+          const body = yield* optionalBodyAs(req, FeedbackConvertBodySchema);
+          const converted = yield* convertFeedback(workspace, req.params.id);
+          if (body.startAgent !== true) return json(converted, 201);
+          // The user asked for the agent: theirs, not the orchestrator's, so it takes no slot.
+          const change = yield* readChange(converted.changeId).pipe(Effect.orElseSucceed(() => null));
+          const agentProblem =
+            change === null ? `the change ${converted.changeId} is gone` : yield* startRequestedAgent(change);
+          return json(
+            {
+              ...converted,
+              agentStarted: agentProblem === undefined,
+              ...(agentProblem === undefined ? {} : { agentProblem }),
+            },
+            201,
+          );
         }),
       ),
   },
