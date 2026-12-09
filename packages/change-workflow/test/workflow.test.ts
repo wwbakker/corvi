@@ -266,6 +266,20 @@ test("removing a step reconnects its ways in to its one way out, never the curre
   expect(workflow.edges).toContainEqual({ from: "human", to: "review", outcome: "changes-requested" });
 });
 
+test("removing the start moves it to the step it led to, or to the first one left", () => {
+  const workflow = apply(started(), { op: "jump", step: "review" }, user);
+  const removed = apply(workflow, { op: "remove", step: "plan" });
+  expect(removed.start).toBe("implement");
+  expect(removed.current).toBe("review");
+  // The step it led to, also when that is not the first one left; which it is when it led nowhere.
+  const loose = apply(workflow, { op: "disconnect", from: "plan", to: "implement" });
+  const skipping = apply(loose, { op: "connect", from: "plan", to: "human" });
+  expect(apply(skipping, { op: "remove", step: "plan" }).start).toBe("human");
+  expect(apply(loose, { op: "remove", step: "plan" }).start).toBe("implement");
+  // Another step's removal leaves it.
+  expect(apply(workflow, { op: "remove", step: "implement" }).start).toBe("plan");
+});
+
 test("connecting refuses an edge the validator would refuse", () => {
   const workflow = started();
   expect(refusal(workflow, { op: "connect", from: "plan", to: "review" })).toBe(

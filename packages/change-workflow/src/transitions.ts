@@ -268,15 +268,19 @@ const add = (workflow: ChangeWorkflow, after: string | undefined, context: Opera
   return checked({ ...workflow, steps: [...steps, placed], edges });
 };
 
+/** The start of a workflow once step `id`, its start, is taken out: the first other step that one
+ * leads to, or the first other step when it leads to none. */
+export const startWithout = (definition: WorkflowDefinition, id: string): string | undefined =>
+  edgesFrom(definition, id).find((edge) => edge.to !== undefined && edge.to !== id)?.to ??
+  definition.steps.find((step) => step.id !== id)?.id;
+
 /** Take a step out. Its ways in are reconnected to its one way out when it has exactly one, so
- * removing a step from a chain leaves the chain; the current step and the start stay. */
+ * removing a step from a chain leaves the chain; the start moves on, and the current step stays. */
 const remove = (workflow: ChangeWorkflow, id: string): Outcome => {
   const step = stepOf(workflow, id);
   if (step === undefined) return refuse("unknown-step", `no step "${id}"`);
   if (workflow.current === id)
     return refuse("invalid", `"${step.label}" is the current step: jump elsewhere first`);
-  if (workflow.start === id)
-    return refuse("invalid", `"${step.label}" is the start: make another step the start first`);
   const out = edgesFrom(workflow, id);
   // The one way out the ways in are reconnected to: a step, or the end (`null`). A step that only
   // leads to itself has none.
@@ -298,7 +302,8 @@ const remove = (workflow: ChangeWorkflow, id: string): Outcome => {
     // Its source may lead there already, by another outcome: both ways stay, told apart by name.
     edges.push({ ...edge, to: bridge });
   }
-  return checked({ ...workflow, steps: workflow.steps.filter((one) => one.id !== id), edges });
+  const start = workflow.start === id ? (startWithout(workflow, id) ?? id) : workflow.start;
+  return checked({ ...workflow, start, steps: workflow.steps.filter((one) => one.id !== id), edges });
 };
 
 /** Add an edge; without `to` it ends the workflow. An outcome new to a step that lists its outcomes is
