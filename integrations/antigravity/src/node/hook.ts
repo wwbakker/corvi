@@ -153,27 +153,37 @@ const main = async (): Promise<void> => {
   // One of agy's own subagents: its events are not the session's (its stop is not the turn's).
   if (!isSessionConversation(input)) return;
   const agyPid = hookOwner(process.ppid);
-  const files = reporterFiles(reporterDir(process.env), sessionId, agyPid);
   const transcript = transcriptPathOf(input);
   const settled = event === "Stop" && stoppedIdle(input);
   const tail =
     settled && transcript !== undefined ? slice(transcript, TRANSCRIPT_TAIL_BYTES, "end") : undefined;
   const answer = tail === undefined ? "" : lastAnswerText(tail);
 
-  updateState(
-    files,
-    () => {
-      const change = stateAfter(event, input);
-      return change === undefined ? undefined : fromTranscript(event, transcript, change, answer);
-    },
-    // A new conversation is a new session: the old name is not its name.
-    { keepName: event !== "SessionStart" },
-  );
-  const ensureReporter = (): void => {
-    // Only when the reporter is known to be gone: a lookup that failed is not a dead reporter.
-    if (reporterHolder(files.pid) === "stopped") startReporter(sessionId, agyPid);
+  const report = (pid: number): (() => void) => {
+    const files = reporterFiles(reporterDir(process.env), sessionId, pid);
+    updateState(
+      files,
+      () => {
+        const change = stateAfter(event, input);
+        return change === undefined ? undefined : fromTranscript(event, transcript, change, answer);
+      },
+      // A new conversation is a new session: the old name is not its name.
+      { keepName: event !== "SessionStart" },
+    );
+    const ensure = (): void => {
+      // Only when the reporter is known to be gone: a lookup that failed is not a dead reporter.
+      if (reporterHolder(files.pid) === "stopped") startReporter(sessionId, pid);
+    };
+    ensure();
+    return ensure;
   };
-  ensureReporter();
+  const ensureReporter = agyPid === undefined ? () => undefined : report(agyPid);
+  if (agyPid === undefined) {
+    // Keyed on a guess (the wrapper shell), the state would go to a reporter of its own, which
+    // clears the pane's status as soon as that shell exits: one event unreported is the lesser
+    // harm. A turn to relay still goes (the next reporter in the pane drains what it leaves).
+    logLine(`antigravity hook: cannot find the agy process above ${process.ppid}; ${event} not reported`);
+  }
 
   const subagentId = process.env.CORVI_SUBAGENT_ID?.trim();
   const conversationId = conversationIdOf(input);

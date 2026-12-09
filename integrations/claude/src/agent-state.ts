@@ -52,6 +52,10 @@ export type StateChange = {
   /** Waiting because the turn is blocked on you (a permission prompt, a question), not because it
    * ended: the reporter watches for the turn going on without a hook saying so. */
   readonly blocked?: boolean;
+  /** Only with `blocked`: Claude's children when the hook wrote the state, the baseline a new
+   * child (the approved command) is told from. Taken by the hook, not the reporter: an approval
+   * that lands while the reporter is still publishing must not slip into the baseline. */
+  readonly childrenAtPrompt?: readonly number[];
   /** The session's title, when the hook could read one. */
   readonly sessionName?: string;
   /** Waiting because the turn ended: the transcript, and the byte offset after which a new turn
@@ -208,6 +212,9 @@ export const numbered = (
     ...(change.status === "waiting" && change.reason !== undefined ? { reason: change.reason } : {}),
     ...(change.message === undefined ? {} : { message: change.message }),
     ...(change.blocked === true ? { blocked: true } : {}),
+    ...(change.blocked === true && change.childrenAtPrompt !== undefined
+      ? { childrenAtPrompt: change.childrenAtPrompt }
+      : {}),
     ...(sessionName === undefined ? {} : { sessionName }),
     ...(change.resumeWatch === undefined ? {} : { resumeWatch: change.resumeWatch }),
   };

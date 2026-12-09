@@ -143,16 +143,19 @@ of its checkouts) and `{checkout}`: for a repository's own action the directory 
 came from, and the change's directory for any other. A command gets them shell-quoted.
 
 A command into a new window (`kind: command`, `target: new`) can also say `onCreate: true`: Corvi
-then runs it by itself, once, when a change is created — in the wizard or from feedback — to set a
-fresh worktree up. It runs only when every checkout was made and at least one is a new worktree,
-and a repository's own `onCreate` action only when that repository's checkout is new: a checkout
-used in place is yours, already set up. It runs from the change's directory, like any action, in
+then runs it by itself, once, whenever a change gets a fresh worktree — when it is created (in the
+wizard or from feedback), when a repository is added to it, when a checkout's **Create worktree**
+retry makes one, and when it is reopened — to set that worktree up. It runs only when every checkout that was asked for was made and at least one is a new worktree,
+and a repository's own `onCreate` action only when that repository's checkout is one of them: a
+checkout used in place is yours, already set up, and a worktree that was already there is not set
+up again. It runs from the change's directory, like any action, in
 a window of its own, so creating the change does not wait for it; a repository's own action reaches
 its checkout with `{checkout}` (`cd {checkout} && …`), whatever the clone is called; `notify: true` tells you when it
 ends. One that is turned off, or not offered in the new change's phase, does not run, and one that
 cannot start is reported with the change's other provisioning problems without undoing the
-change. It does not run when a repository is added later, when a checkout is retried, or when a
-change is reopened: run it from the **Actions** menu then.
+change. A checkout used in place never runs it, and neither does a worktree made beside a checkout
+that failed — retrying that checkout sets up only the one it makes: run it from the **Actions**
+menu there.
 
 Creating is one template picker: **Blank**, or a copy of a built-in — its text previewed, the
 id defaulting to the template's own.

@@ -211,16 +211,22 @@ export const changeRoutes = guard({
           const body = yield* bodyAs(req, ReposBodySchema);
           const result = yield* setRepos(c, body.checkouts, body.force).pipe(Effect.mapError(changeError));
           // 409: nothing was changed, the browser should ask about the work left behind first.
-          // Otherwise the answer is the same shape a create or a repository edit gives: the
-          // change, and what its checkouts reported.
-          return result._tag === "NeedsForce"
-            ? json({ needsForce: result.needsForce, reasons: result.reasons }, 409)
-            : json({
-                change: result.change,
-                provision: result.provision,
-                refresh: result.refresh,
-                notes: result.notes,
-              });
+          if (result._tag === "NeedsForce")
+            return json({ needsForce: result.needsForce, reasons: result.reasons }, 409);
+          // A worktree this edit made is as fresh as one made at creation, and is set up the
+          // same way; the change's other worktrees already were.
+          const actions = yield* runCreateActionsFor(
+            result.change,
+            result.setUp.provision,
+            result.setUp.paths,
+          );
+          // The same shape a create gives: the change, and what its checkouts reported.
+          return json({
+            change: result.change,
+            provision: [...result.provision, ...actions],
+            refresh: result.refresh,
+            notes: result.notes,
+          });
         }),
       ),
   },
@@ -260,8 +266,11 @@ export const changeRoutes = guard({
       withChange(req.params.id, (c) =>
         Effect.gen(function* () {
           const reopened = yield* reopenChange(c);
+          // Cancelling removed the worktrees, so the ones reopening made are new: set up as at
+          // creation, once the shelved work is back on them.
+          const actions = yield* runCreateActionsFor(reopened.change, reopened.provision);
           yield* Effect.sync(() => announce("changes"));
-          return json(reopened);
+          return json({ ...reopened, provision: [...reopened.provision, ...actions] });
         }),
       ),
   },

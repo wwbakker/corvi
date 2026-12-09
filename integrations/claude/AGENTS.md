@@ -34,7 +34,11 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
   backoff. In a subagent's pane it also delivers what waits in the outbox, oldest first, until
   Corvi takes it. While a turn is blocked on a prompt it watches
   Claude's children: a new one is the approved command, and turns the state back to working (no
-  hook fires on approval). After a turn stops it watches the transcript from just after the
+  hook fires on approval). The baseline is the children the blocking hook listed when it wrote the
+  state (`childrenAtPrompt`), not a listing the reporter takes once it has published the prompt:
+  a command approved and started during that publish was in such a baseline, and the pane read
+  `waiting` for its whole run. A command approved before the hook has listed the children is still
+  missed until its `PostToolUse`: a known false `waiting`, a process start long. After a turn stops it watches the transcript from just after the
   turn's last answer: a `user` entry that opens a turn (`turnPosition`) is a session woken without
   a hook (a finished background task, a scheduled wake-up), and turns the state back to working.
   It lives as long as its Claude process, then publishes `clear`
@@ -56,8 +60,12 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
   taken over, leftovers swept): a failed lookup taken for a dead reporter is how reporters
   multiplied under load (215 for three panes).
 - `src/node/processes.ts`: process lookups — the hook's owner (its nearest ancestor that is not a
-  shell or wrapper) and Claude's children through `ps`; a pid's command line from `/proc` where it
-  exists (no process started, so it holds up under load), else `ps`.
+  shell or wrapper), Claude's children, and a pid's command line — read from `/proc` where it
+  exists (no process started, so it holds up under load), else from `ps`. A lookup that fails
+  answers nothing rather than a guess: an owner guessed after a failed `ps` was the wrapper shell,
+  whose own reporter cleared the pane when the shell exited, and the hook then reports nothing for
+  that event (a turn to relay still goes). An empty listing of children taken for a real one made
+  every child already there look new.
 - `firstSentence` is deliberately duplicated in `integrations/pi` and `integrations/opencode` and
   pinned equal by `tests/integration/app/reporterProtocol.test.ts`.
 - `./node/log`: the extension log sink, duplicated likewise and pinned by
