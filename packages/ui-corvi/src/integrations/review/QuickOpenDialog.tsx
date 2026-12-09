@@ -6,7 +6,7 @@
 import { type JSX, useEffect, useMemo, useRef, useState } from "react";
 import { FileListSchema } from "@corvi/contracts/integrations/review";
 import { useChangeWireClient } from "../../app-root/sources/sources.ts";
-import { useDialog } from "../../wizard/fields.tsx";
+import { useDialog } from "../../app-root/ui/useDialog.ts";
 import { rankPaths } from "./quickOpen.ts";
 import { reviewUrl } from "./reviewUrl.ts";
 

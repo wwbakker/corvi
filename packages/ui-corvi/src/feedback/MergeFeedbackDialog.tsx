@@ -8,7 +8,7 @@ import { type JSX, useEffect, useMemo, useRef, useState } from "react";
 import type { FeedbackEntryDto, FeedbackMergeResultDto } from "@corvi/contracts/feedback";
 import { useConfirmShortcut } from "../app-root/keyboard/confirmShortcut.ts";
 import { useWorkspaceClient } from "../app-root/sources/sources.ts";
-import { useDialog } from "../wizard/fields.tsx";
+import { useDialog } from "../app-root/ui/useDialog.ts";
 import { canMerge, matchesSearch } from "./model.ts";
 
 export type MergeFeedbackDialogProps = {

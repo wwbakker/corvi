@@ -19,20 +19,18 @@ import { useServerEvent } from "../app-root/events.ts";
 import { moment } from "../app-root/moment.ts";
 import { sourceOf, useWorkspaceClient, useWorkspaceSource } from "../app-root/sources/sources.ts";
 import { rememberedStartAgent, rememberStartAgent } from "../app-root/startAgentPref.ts";
-import { ReposField } from "../wizard/fields.tsx";
 import { useRecentRepositories } from "../workspace/client/RecentRepositories.tsx";
+import { ReposField } from "../workspace/client/ReposField.tsx";
+import { addRepository, patchRepository, removeRepository } from "../workspace/client/selections.ts";
 import {
-  addRepository,
   imageFilesFrom,
   KINDS,
   matchesSearch,
   NEW_CHANGE_BRANCH,
   parseTags,
   pastedImagesFrom,
-  patchRepository,
   rememberedPickupWorkflow,
   rememberPickupWorkflow,
-  removeRepository,
   selectionOf,
   STATUSES,
 } from "./model.ts";

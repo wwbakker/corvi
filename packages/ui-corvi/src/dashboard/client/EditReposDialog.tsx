@@ -3,6 +3,7 @@ import { ChangeId } from "@corvi/contracts/changes";
 import { type CardSaved, type RepoState, type Selection } from "../../app-root/api.ts";
 import { useChangeClient } from "../../app-root/sources/sources.ts";
 import { RepoBrowser } from "../../workspace/client/RepoBrowser.tsx";
+import { addRepository, patchRepository, removeRepository } from "../../workspace/client/selections.ts";
 import { forceQuestion } from "../../change-page/client/refusals.ts";
 import { useConfirmShortcut } from "../../app-root/keyboard/confirmShortcut.ts";
 
@@ -123,11 +124,9 @@ export function EditReposDialog({
           workspace={workspace}
           client={client}
           selected={draft}
-          onAdd={(path) =>
-            edit(has(path) ? draft : [...draft, { path, location: "new", branch: { kind: "change" } }])
-          }
-          onRemove={(path) => edit(draft.filter((d) => d.path !== path))}
-          onChange={(path, patch) => edit(draft.map((d) => (d.path === path ? { ...d, ...patch } : d)))}
+          onAdd={(path) => edit(addRepository(draft, path))}
+          onRemove={(path) => edit(removeRepository(draft, path))}
+          onChange={(path, patch) => edit(patchRepository(draft, path, patch))}
         />
       )}
       <p className="hint">

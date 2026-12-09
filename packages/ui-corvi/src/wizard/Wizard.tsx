@@ -3,6 +3,8 @@ import type { Change, Created, Selection } from "../app-root/api.ts";
 import { useSourceAvailability, useSourceClient } from "../app-root/sources/sources.ts";
 import { gateFailureOf } from "../app-root/sources/sourceOwner.ts";
 import { type StepInfo } from "../integrations/client.tsx";
+import { ReposField } from "../workspace/client/ReposField.tsx";
+import { addRepository, patchRepository, removeRepository } from "../workspace/client/selections.ts";
 import type { Workspace } from "../workspace/client/workspaces.ts";
 import { planPatch, seedPatch, stepContext, toChangeDraft, type Draft, type DraftPatch } from "./draft.ts";
 import { firstHeading, firstHeadingRange } from "./plan.ts";
@@ -14,7 +16,7 @@ import {
   type LeaderEntry,
 } from "../app-root/keyboard/leader.tsx";
 import { isConfirmChord, modalOpen } from "../app-root/keyboard/confirmShortcut.ts";
-import { StepField, ReposField } from "./fields.tsx";
+import { StepField } from "./fields.tsx";
 import { rememberedStartAgent, rememberStartAgent } from "../app-root/startAgentPref.ts";
 import { offeredHarnessProfiles } from "../harnesses/offered.ts";
 
@@ -177,15 +179,10 @@ export function Wizard({
   const creatable = id.trim() !== "" && !busy && !createBlocked;
   // Added as a worktree off the remote default with the change's branch; both are changed per
   // repository afterwards.
-  const addRepo = (path: string): void =>
-    onChange({
-      repos: repos.some((r) => r.path === path)
-        ? repos
-        : [...repos, { path, location: "new", branch: { kind: "change" } }],
-    });
-  const removeRepo = (path: string): void => onChange({ repos: repos.filter((r) => r.path !== path) });
+  const addRepo = (path: string): void => onChange({ repos: addRepository(repos, path) });
+  const removeRepo = (path: string): void => onChange({ repos: removeRepository(repos, path) });
   const changeRepo = (path: string, patch: Partial<Selection>): void =>
-    onChange({ repos: repos.map((r) => (r.path === path ? { ...r, ...patch } : r)) });
+    onChange({ repos: patchRepository(repos, path, patch) });
 
   // The plan's heading is the title's one-way source: typing it moves the title, and with it the
   // id and the branch — until you edit either by hand, after which they are yours. A picked

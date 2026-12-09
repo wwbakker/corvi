@@ -7,18 +7,17 @@ import type { FeedbackEntryDto, FeedbackKind } from "@corvi/contracts/feedback";
 import type { Change, Selection } from "../app-root/api.ts";
 import { useConfirmShortcut } from "../app-root/keyboard/confirmShortcut.ts";
 import { useWorkspaceClient } from "../app-root/sources/sources.ts";
-import { ReposField, useDialog } from "../wizard/fields.tsx";
+import { useDialog } from "../app-root/ui/useDialog.ts";
 import { useRecentRepositories } from "../workspace/client/RecentRepositories.tsx";
+import { ReposField } from "../workspace/client/ReposField.tsx";
+import { addRepository, patchRepository, removeRepository } from "../workspace/client/selections.ts";
 import {
-  addRepository,
   type ImageFile,
   imageFilesFrom,
   KINDS,
   NEW_CHANGE_BRANCH,
   parseTags,
   pastedImagesFrom,
-  patchRepository,
-  removeRepository,
   repositoryFrom,
 } from "./model.ts";
 
