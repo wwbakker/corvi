@@ -667,18 +667,7 @@
 }
 
 /* A workflow template being edited: the canvas takes what the page's rows above it leave of the
-   window, however many lines its problems take. 48px is the page's padding below it. */
-.page.workflow-templates-page.editing {
-  display: flex;
-  flex-direction: column;
-  height: calc(100dvh - 48px);
-}
-
-.page.workflow-templates-page.editing > :is(.hint, .error-banner) {
-  flex: none;
-  overflow-wrap: anywhere;
-}
-
+   window, however many lines its problems take (the page's column: files-settings.css). */
 .page.workflow-templates-page.editing > .workflow-editor {
   min-height: 0;
 }

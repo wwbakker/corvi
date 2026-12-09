@@ -22,19 +22,19 @@
 .page.actions-page.editing,
 .page.subagents-page.editing,
 .page.harnesses-page.editing,
-.page.workflow-steps-page.editing {
+.page.workflow-steps-page.editing,
+.page.workflow-templates-page.editing {
   display: flex;
   flex-direction: column;
   height: calc(100dvh - 48px);
-  /* The frame clips what is past it, so the path line under the header has to wrap: a deep one
-     would otherwise disappear off the edge instead of reading. */
-  overflow: hidden;
 }
 
+/* The rows above the editor keep their height, and a deep path wraps rather than widening the page. */
 .page.actions-page.editing > .hint,
 .page.subagents-page.editing > .hint,
 .page.harnesses-page.editing > .hint,
-.page.workflow-steps-page.editing > .hint {
+.page.workflow-steps-page.editing > .hint,
+.page.workflow-templates-page.editing > :is(.hint, .error-banner) {
   flex: none;
   overflow-wrap: anywhere;
 }
