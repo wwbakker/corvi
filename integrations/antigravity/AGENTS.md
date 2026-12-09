@@ -39,7 +39,9 @@ as `integrations/claude`'s:
   (`tests/integration/app/relayParity.test.ts`).
 - `src/node/state.ts`, `src/node/processes.ts`: the shared files
   (`$XDG_STATE_HOME/corvi/antigravity-reporter/<session>-<pid>.{json,lock,pid}`) and the process
-  lookups, adapted from `integrations/claude`, with its rule for a pid file's holder.
+  lookups, adapted from `integrations/claude`, with its rule for a pid file's holder and for an
+  owner that cannot be looked up (read from `/proc` where it exists; a failed lookup is not
+  guessed, and the hook then reports nothing for that event).
 - `firstSentence` and `./node/log` are deliberately duplicated from the other integrations and
   pinned equal by `tests/integration/app/reporterProtocol.test.ts` and `tests/integration/app/integrationLog.test.ts`.
 

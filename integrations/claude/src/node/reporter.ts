@@ -201,14 +201,29 @@ const main = async (): Promise<void> => {
   let failures = 0;
   let retryAt = 0;
   let last: ReportedState["status"] | undefined;
-  /** The blocked state being watched, with Claude's children when it was published. */
-  let prompt: { readonly seq: number; readonly children: ReadonlySet<number>; checkedAt: number } | undefined;
+  /** The blocked state being watched, with Claude's children when the prompt opened: none when
+   * they could not be listed, and then the state is not watched. */
+  let prompt:
+    | { readonly seq: number; readonly children: ReadonlySet<number> | undefined; checkedAt: number }
+    | undefined;
   /** The stopped state being watched for a new turn, and how far its transcript has been read. */
   let resume: { readonly seq: number; offset: number; checkedAt: number } | undefined;
   try {
     for (;;) {
       if (displacedNow()) break;
       const state = readState(files.state);
+      // A new blocked state is watched from before it is published: from the hook's baseline, or,
+      // from a hook that could not list Claude's children, from this one's own listing, taken once.
+      // A baseline listed later could already hold the approved command, so when that listing
+      // fails too, this state is not watched: its `PostToolUse` says the turn went on.
+      if (state?.blocked === true && prompt?.seq !== state.seq) {
+        const children = state.childrenAtPrompt ?? childrenOf(claudePid);
+        prompt = {
+          seq: state.seq,
+          children: children === undefined ? undefined : new Set(children),
+          checkedAt: Date.now(),
+        };
+      }
       if (state !== undefined && Date.now() >= retryAt && shouldPublish(state, memory, Date.now(), beat)) {
         if (await send(state)) {
           memory = { publishedSeq: state.seq, publishedAt: Date.now() };
@@ -220,14 +235,13 @@ const main = async (): Promise<void> => {
           retryAt = Date.now() + Math.min(retryDelayMs(failures), beat > 0 ? beat : Number.POSITIVE_INFINITY);
           failures += 1;
         }
-        if (state.blocked === true && prompt?.seq !== state.seq) {
-          prompt = { seq: state.seq, children: new Set(childrenOf(claudePid)), checkedAt: Date.now() };
-        }
       }
       if (state?.blocked !== true || state.seq !== prompt?.seq) prompt = undefined;
-      if (prompt !== undefined && Date.now() - prompt.checkedAt >= PROMPT_CHECK_MS) {
+      if (prompt?.children !== undefined && Date.now() - prompt.checkedAt >= PROMPT_CHECK_MS) {
         prompt.checkedAt = Date.now();
-        if (resumedAfterPrompt(prompt.children, childrenOf(claudePid))) {
+        // A listing that failed shows nothing new: the next check looks again.
+        const children = childrenOf(claudePid) ?? [];
+        if (resumedAfterPrompt(prompt.children, children)) {
           const blockedSeq = prompt.seq;
           // Only while nothing newer was written: a hook that spoke since knows better.
           updateState(files, (previous) =>

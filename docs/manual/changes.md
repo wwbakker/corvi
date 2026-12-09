@@ -162,7 +162,8 @@ copy failure does not make worktree creation fail.
 
 Anything a new worktree has to build or download first — dependencies, a browser, a binary — is a
 command action with `onCreate: true` ([actions](configuration.md#actions)): Corvi runs it once,
-in a window of its own, when a change is created with a new worktree. A repository carries its
+in a window of its own, when a change gets new worktrees: at creation, when a repository is added,
+when a checkout is retried, and on reopen — as long as every checkout asked for was made. A repository carries its
 own in `.corvi/actions/`; Corvi's runs `bun run setup`.
 
 ## Dashboard and review
