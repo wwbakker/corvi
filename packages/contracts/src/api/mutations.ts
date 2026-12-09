@@ -30,6 +30,9 @@ export const CreateChangeBodySchema = Schema.Struct({
   /** The workflow template the change starts with, by id or key; the empty string is none.
    * Absent means the workspace's `defaultWorkflow`. */
   workflow: Schema.optional(Schema.String),
+  /** Start an agent in the new change on its workflow, once the change is set up. One that cannot
+   * start (no workflow attached, no harness) is a failed `agent` provision entry, not a refusal. */
+  startAgent: Schema.optional(Schema.Boolean),
 });
 export type CreateChangeBodyDto = typeof CreateChangeBodySchema.Type;
 

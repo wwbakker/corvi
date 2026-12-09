@@ -12,8 +12,6 @@
  */
 import { Effect, Semaphore } from "effect";
 
-import { discoverActions } from "@corvi/actions/node";
-import { renderActionBody } from "@corvi/actions/render";
 import type { Change } from "@corvi/changes/record";
 import {
   BadRequestError,
@@ -24,36 +22,21 @@ import {
 } from "@corvi/contracts/errors";
 import type { OrchestratorStartResultDto } from "@corvi/contracts/orchestrator";
 
-import { actionRootsFor } from "../../actions/server/run.ts";
 import { announce } from "../../capabilities/bus.ts";
 import { messageOf } from "../../capabilities/effect/support.ts";
 import { runtimeAgentExtensions } from "../../capabilities/runtime.ts";
-import { factsFor, readChange } from "../../change/server/index.ts";
-import { attachTemplate, WORKFLOW_ACTION_ID } from "../../change-workflow/server/workflow.ts";
+import { readChange } from "../../change/server/index.ts";
+import { startWorkflowAgent } from "../../change-workflow/server/agent.ts";
+import { attachTemplate } from "../../change-workflow/server/workflow.ts";
 import { convertFeedback } from "../../feedback/server/convert.ts";
 import { listFeedback } from "../../feedback/server/store.ts";
-import { openHarnessWindow, type OpenHarnessWindow } from "../../harnesses/server/env.ts";
-import { selectedHarnessProfileKey } from "../../harnesses/server/selection.ts";
+import type { OpenHarnessWindow } from "../../harnesses/server/env.ts";
 import type { Workspace } from "../../workspace/server/index.ts";
 import { startRefusal } from "./model.ts";
 import { rememberStart } from "./started.ts";
 import { statusOfEntries } from "./status.ts";
 
 const oneStartAtATime = Semaphore.makeUnsafe(1);
-
-/** The prompt the change's agent starts on: the `workflow` action's text, as this change would
- * run it (a workspace's or a repository's own file wins, as it does in the Actions menu). */
-const workflowPrompt = (change: Change): Effect.Effect<string, BadRequestError> =>
-  Effect.gen(function* () {
-    const discovery = yield* actionRootsFor(change).pipe(Effect.flatMap(discoverActions));
-    const found = discovery.actions.find((action) => action.id === WORKFLOW_ACTION_ID);
-    if (found === undefined) {
-      return yield* new BadRequestError({
-        message: `there is no "${WORKFLOW_ACTION_ID}" action to start the agent on: restore it on the Actions page`,
-      });
-    }
-    return renderActionBody(found.action.body, factsFor(change), "text");
-  });
 
 /** A step of the start, its failure saying which step it was. */
 const during = <A>(step: string, effect: Effect.Effect<A, CorviError>): Effect.Effect<A, BadRequestError> =>
@@ -67,24 +50,15 @@ const startAgent = (
 ): Effect.Effect<void, CorviError> =>
   Effect.gen(function* () {
     yield* during("attaching the workflow", attachTemplate(change, workflow, "agent"));
-    const prompt = yield* during("reading the agent's prompt", workflowPrompt(change));
     const reporterDirs = runtimeAgentExtensions()?.dirs;
-    yield* during(
-      "opening the agent's window",
-      openHarnessWindow(
-        change,
-        { harnessProfile: selectedHarnessProfileKey(change, "user"), directory: "change" },
-        open,
-        // Started for the user, not by them: it must not take the tab they are looking at. Its
-        // slot is read from its agent's reports, so a harness that cannot report is refused:
-        // read as waiting after the start grace, it would free a slot it is still working in.
-        {
-          intent: "background",
-          prompt,
-          ...(reporterDirs === undefined ? {} : { reporterDirs }),
-        },
-      ),
-    );
+    // Started for the user, not by them: it must not take the tab they are looking at. Its slot is
+    // read from its agent's reports, so a harness that cannot report is refused: read as waiting
+    // after the start grace, it would free a slot it is still working in.
+    yield* startWorkflowAgent(change, {
+      intent: "background",
+      ...(open === undefined ? {} : { open }),
+      ...(reporterDirs === undefined ? {} : { reporterDirs }),
+    });
   });
 
 /** Start the queued entry `entryId` of `workspace`. Refused when the entry is not startable or no

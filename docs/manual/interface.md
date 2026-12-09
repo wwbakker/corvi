@@ -308,7 +308,11 @@ directory and the entry's repositories carried over as its checkouts, exactly as
 entry is marked `done`, links to the new change, and the new change opens. The change starts on a
 workflow as one made in the wizard does: the template the entry was marked for pickup with, else
 the workspace's default workflow, else none; a template that cannot be attached does not stop the
-convert (`corvi feedback convert` says why the change has no workflow). **Delete** removes the entry and its images permanently (use `dismissed`
+convert (`corvi feedback convert` says why the change has no workflow). With **Start agent**
+ticked beside it (the button then reads **Convert and start agent**; `corvi feedback convert
+--start-agent`), an agent is also opened in the new change on that workflow, as the wizard's
+[option](changes.md#workflows) does; the choice is remembered per workspace. When the agent cannot start, the
+entry stays open on the page with the reason, and its button opens the change. **Delete** removes the entry and its images permanently (use `dismissed`
 to keep an entry out of the default view).
 
 ### Automated pickup and the orchestrator

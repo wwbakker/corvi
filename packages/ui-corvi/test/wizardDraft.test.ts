@@ -68,6 +68,12 @@ test("an empty draft posts no title and no workspace, and the core fills the gap
   expect(created.extensions).toEqual({});
 });
 
+test("an agent is asked for only when the draft says so", () => {
+  expect(toChangeDraft(draft({ id: "PROJ-4", startAgent: true })).startAgent).toBe(true);
+  expect(toChangeDraft(draft({ id: "PROJ-4", startAgent: false }))).not.toHaveProperty("startAgent");
+  expect(toChangeDraft(draft({ id: "PROJ-4" }))).not.toHaveProperty("startAgent");
+});
+
 test("a plan without a heading leaves the naming to the ticket's summary", () => {
   expect(toChangeDraft(draft({ id: "PROJ-3", plan: "just words\n#\n" })).title).toBeUndefined();
 });

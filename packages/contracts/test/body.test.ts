@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Effect, Schema } from "effect";
-import { bodyAs, decodePreserving, formatIssues } from "../src/body.ts";
+import { bodyAs, decodePreserving, formatIssues, optionalBodyAs } from "../src/body.ts";
 import { ChangeWireSchema } from "../src/api.ts";
 
 /**
@@ -77,4 +77,20 @@ test("formatIssues renders one `path: message` line per issue, joined with `; `"
     Effect.flip(Schema.decodeUnknownEffect(schema)({ n: "no" }, { errors: "all" })),
   );
   expect(formatIssues(error)).toBe("id: Missing key; n: Expected number");
+});
+
+test("an optional body left out decodes as {}, and one that is there must still parse and fit", async () => {
+  const schema = Schema.Struct({ startAgent: Schema.optional(Schema.Boolean) });
+  // An empty stream, as the server builds every POST, not a null body.
+  const post = (body: BodyInit): Request =>
+    new Request("http://x/", { method: "POST", body, duplex: "half" } as RequestInit);
+  const empty = new ReadableStream<Uint8Array>({ start: (controller) => controller.close() });
+  expect(await Effect.runPromise(optionalBodyAs(post(empty), schema))).toEqual({});
+  expect(await Effect.runPromise(optionalBodyAs(post('{"startAgent":true}'), schema))).toEqual({
+    startAgent: true,
+  });
+  await expect(Effect.runPromise(optionalBodyAs(post("{"), schema))).rejects.toThrow();
+  await expect(Effect.runPromise(optionalBodyAs(post('{"startAgent":"yes"}'), schema))).rejects.toThrow(
+    "startAgent",
+  );
 });
