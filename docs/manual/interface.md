@@ -520,7 +520,8 @@ API the page tests use (a fresh install with one change, `demo`), opens the rout
 the viewport, or `--element <selector>`. `--answers <file>` adds what the surface needs on top of
 the fake's defaults: a `.json` map of GET path to body, or a `.ts` module whose default export is
 the fake's overrides (`FakeOverrides` in `packages/ui-corvi/test/page/server.ts`). A request the
-fake had no answer for is named on stderr. `--viewport <W>x<H>` and `--out <file>` (default
+fake had no answer for is named on stderr. `--theme <id>` (`dusk`, `ultramarine`, `raven`, `spaces`,
+`classic`) captures it in another theme than the default. `--viewport <W>x<H>` and `--out <file>` (default
 `shots/fake/`) round it out. It is stub data with the page tests' stub terminal and fallback fonts:
 a picture of a component, not of the app.
 

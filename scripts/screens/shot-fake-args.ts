@@ -2,6 +2,7 @@
  * The command line of `bun run shot:fake` (`scripts/screens/shot-fake.ts`), read without a browser
  * or a page: what to open, what to click, what to capture and where to write it.
  */
+import { THEMES, type ThemeId } from "../../packages/ui-corvi/src/domain/theme.ts";
 
 /** One run of `shot:fake`, as its arguments say. */
 export type ShotFakeArgs = {
@@ -14,6 +15,8 @@ export type ShotFakeArgs = {
   /** A `.json` path→body map, or a `.ts`/`.js` module whose default export is the fake's
    * overrides. */
   readonly answers?: string;
+  /** The theme the device has chosen; when left out, the default one. */
+  readonly theme?: ThemeId;
   readonly viewport?: { readonly width: number; readonly height: number };
   /** The image to write; when left out, `shots/fake/<slug>.png`. */
   readonly out?: string;
@@ -21,9 +24,10 @@ export type ShotFakeArgs = {
 
 export const SHOT_FAKE_USAGE =
   "usage: bun run shot:fake <route> [--click <selector>]... [--element <selector>]\n" +
-  "                         [--answers <file.json|file.ts>] [--viewport <W>x<H>] [--out <file.png>]";
+  "                         [--answers <file.json|file.ts>] [--theme <id>] [--viewport <W>x<H>]\n" +
+  "                         [--out <file.png>]";
 
-const VALUED_FLAGS = new Set(["--click", "--element", "--answers", "--viewport", "--out"]);
+const VALUED_FLAGS = new Set(["--click", "--element", "--answers", "--theme", "--viewport", "--out"]);
 
 /** Read `argv` (the arguments after the script). A refusal is the reason, for the command to print
  * beside its usage: an unknown flag is refused rather than ignored, so a typo never becomes a
@@ -33,6 +37,7 @@ export const parseShotFakeArgs = (argv: readonly string[]): ShotFakeArgs | { rea
   const clicks: string[] = [];
   let element: string | undefined;
   let answers: string | undefined;
+  let theme: ThemeId | undefined;
   let viewport: ShotFakeArgs["viewport"];
   let out: string | undefined;
   for (let index = 0; index < argv.length; index++) {
@@ -50,7 +55,11 @@ export const parseShotFakeArgs = (argv: readonly string[]): ShotFakeArgs | { rea
       else if (flag === "--element") element = value;
       else if (flag === "--answers") answers = value;
       else if (flag === "--out") out = value;
-      else {
+      else if (flag === "--theme") {
+        theme = THEMES.find((known) => known.id === value)?.id;
+        if (theme === undefined)
+          return { error: `--theme takes ${THEMES.map((known) => known.id).join(", ")}, not ${value}` };
+      } else {
         const size = /^(\d+)x(\d+)$/.exec(value);
         if (size === null || Number(size[1]) === 0 || Number(size[2]) === 0)
           return { error: `--viewport takes <width>x<height>, such as 1280x900, not ${value}` };
@@ -69,14 +78,15 @@ export const parseShotFakeArgs = (argv: readonly string[]): ShotFakeArgs | { rea
     clicks,
     ...(element === undefined ? {} : { element }),
     ...(answers === undefined ? {} : { answers }),
+    ...(theme === undefined ? {} : { theme }),
     ...(viewport === undefined ? {} : { viewport }),
     ...(out === undefined ? {} : { out }),
   };
 };
 
-/** The default image name: the route and the last click, as a file name. */
-export const shotFakeSlug = (args: Pick<ShotFakeArgs, "route" | "clicks">): string => {
-  const parts = [args.route, ...args.clicks.slice(-1)];
+/** The default image name: the route, the last click and the theme asked for, as a file name. */
+export const shotFakeSlug = (args: Pick<ShotFakeArgs, "route" | "clicks" | "theme">): string => {
+  const parts = [args.route, ...args.clicks.slice(-1), ...(args.theme === undefined ? [] : [args.theme])];
   const slug = parts
     .join("-")
     .toLowerCase()
