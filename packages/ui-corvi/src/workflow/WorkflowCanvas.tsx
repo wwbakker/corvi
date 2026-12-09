@@ -174,15 +174,6 @@ function StepNodeView({ data, selected }: NodeProps<StepNode>): JSX.Element {
             copy
           </span>
         )}
-        {unconnected.map((outcome) => (
-          <span
-            key={outcome}
-            className="tag unconnected"
-            title={`the outcome "${outcome}" is not connected: draw an arrow for it, or the step cannot be finished with it`}
-          >
-            {outcome} → ?
-          </span>
-        ))}
         {visits > 0 && (
           <span className="tag done" title={`finished ${visits}×`}>
             ✓{visits > 1 ? ` ×${visits}` : ""}
@@ -194,6 +185,19 @@ function StepNodeView({ data, selected }: NodeProps<StepNode>): JSX.Element {
           </span>
         )}
       </div>
+      {unconnected.length > 0 && (
+        <div className="meta open">
+          {unconnected.map((outcome) => (
+            <span
+              key={outcome}
+              className="tag unconnected"
+              title={`the outcome "${outcome}" is not connected: draw an arrow for it, or the step cannot be finished with it`}
+            >
+              {outcome} → ?
+            </span>
+          ))}
+        </div>
+      )}
       <Handle type="source" position={Position.Bottom} id="out" />
     </div>
   );

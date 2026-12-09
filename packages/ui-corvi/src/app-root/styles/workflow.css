@@ -404,12 +404,24 @@
   color: var(--muted);
 }
 
-/* A template's own copy of a step, beside the steps that point to a file. */
-.workflow-node .tag.unconnected {
-  border-color: var(--warn);
-  color: var(--warn);
+/* The outcomes without an arrow, in a row of their own that wraps: it takes the step's width and never
+   widens it. */
+.workflow-node .meta.open {
+  flex-wrap: wrap;
+  width: 0;
+  min-width: 100%;
 }
 
+.workflow-node .tag.unconnected {
+  max-width: 100%;
+  overflow: hidden;
+  border-color: var(--warn);
+  color: var(--warn);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* A template's own copy of a step, beside the steps that point to a file. */
 .workflow-node .tag.copy {
   background: transparent;
   outline: 1px dashed var(--muted);

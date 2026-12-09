@@ -614,7 +614,11 @@ blocks: [{ id: g, workflow: elsewhere, label: Group }]
       });
     };
     await drop("Human review", 0.35);
-    await page.locator('.workflow-node[data-step="human-review"]').waitFor();
+    const review = page.locator('.workflow-node[data-step="human-review"]');
+    await review.locator(".tag.unconnected", { hasText: "changes-requested" }).waitFor();
+    // Its outcomes without an arrow take a row of their own rather than stretch it and the frame.
+    expect((await review.boundingBox())!.width).toBeLessThan(260);
+    await shot(page, "dropped-in-frame");
     await drop("Triage", 0.65);
     await page.locator('.workflow-node.block[data-step="triage"]').waitFor();
     await page.locator("header button", { hasText: "YAML" }).click();
