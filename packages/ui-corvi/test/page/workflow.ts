@@ -155,6 +155,7 @@ export const fakeWorkflow = (
           kind: found.step.kind,
           halt: found.step.halt,
           ...(found.step.phase === undefined ? {} : { phase: found.step.phase }),
+          ...(found.step.outcomes === undefined ? {} : { outcomes: found.step.outcomes }),
           instructions: found.step.instructions,
           source: found.source,
           ...(found.sourceLabel === undefined ? {} : { sourceLabel: found.sourceLabel }),
@@ -248,7 +249,7 @@ export const fakeWorkflow = (
       const kept = definition.steps.map((step): WorkflowStep => {
         if (step.step === undefined) return step;
         const file = visible(discovery.steps, step.step)?.step;
-        if (file !== undefined && matchesStepFile(step, file)) return step;
+        if (file !== undefined && matchesStepFile(definition, step, file)) return step;
         const { step: _from, ...copy } = step;
         return copy;
       });
@@ -274,7 +275,7 @@ export const fakeWorkflow = (
         return conflict(
           `a workflow step "${request.id}" already exists there: every template that points to it would change — overwrite it, or pick another id`,
         );
-      const { label, kind, halt, phase, instructions } = step;
+      const { label, kind, halt, phase, outcomes, instructions } = step;
       const refused = writeTo(
         steps,
         STEPS_PATH,
@@ -284,6 +285,7 @@ export const fakeWorkflow = (
           kind,
           halt,
           ...(phase === undefined ? {} : { phase }),
+          ...(outcomes === undefined ? {} : { outcomes }),
           instructions,
         }),
       );

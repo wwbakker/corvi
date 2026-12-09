@@ -65,7 +65,7 @@ function StepEditor(props: EditorProps): JSX.Element {
     <FileEditor
       {...props}
       documentName="workflow-step"
-      placeholder="YAML frontmatter (label, kind, halt, phase), then the step's instructions."
+      placeholder="YAML frontmatter (label, kind, halt, phase, outcomes), then the step's instructions."
       docsKey="corvi:workflow-steps-docs"
       Docs={StepDocs}
       fields={workflowStepFields}

@@ -255,6 +255,15 @@
   padding: 0 6px;
 }
 
+.workflow-ways input {
+  flex: 1;
+  min-width: 0;
+}
+
+.workflow-ways .unconnected {
+  color: var(--warn);
+}
+
 .workflow-history ol {
   list-style: none;
   margin: 0;
@@ -396,6 +405,11 @@
 }
 
 /* A template's own copy of a step, beside the steps that point to a file. */
+.workflow-node .tag.unconnected {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
 .workflow-node .tag.copy {
   background: transparent;
   outline: 1px dashed var(--muted);

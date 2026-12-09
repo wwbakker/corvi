@@ -212,18 +212,28 @@ dropping the draft.
 
 A change's [workflow](changes.md#workflows) is copied from a **workflow template**, a YAML file of
 steps and the edges between them, and its toolbox offers **workflow steps**, Markdown files with
-YAML frontmatter (`label`, `kind: agent|user`, `halt`, `phase`, `enabled`) and the step's instructions as the
+YAML frontmatter (`label`, `kind: agent|user`, `halt`, `phase`, `outcomes`, `enabled`) and the step's instructions as the
 body. `phase` (Ideation, Implementation, Verification or Blocked; optional) is the phase the
-change moves to when the workflow arrives at the step.
+change moves to when the workflow arrives at the step. `outcomes` (`[approved, changes-requested]`;
+optional) are the results the step can finish with: the instructions say when to pick which, and
+each workflow says where they lead.
 Placeholders such as `{plan}` and `{id}` in instructions are filled when the agent reads them.
 
 A template's step usually points to a workflow step file rather than copying it:
 `{ id: review, step: agent-review, position: { x: 0, y: 320 } }` is the step file `agent-review`,
 under the template's own id `review`. Such a step takes nothing else from the template — its
-label, kind, halt, phase and instructions are the file's, as the most specific scope has it — so
+label, kind, halt, phase, outcomes and instructions are the file's, as the most specific scope has it — so
 editing the step file changes every template that points to it. A step written out in full
 (`label`, `kind`, `instructions`, … with no `step`) is the template's own. A template whose step
 file is missing is not offered to changes; attaching it by name, and its editor, say which file.
+
+An edge says where one of its step's outcomes leads: `{ from: review, to: implement, outcome:
+changes-requested }`. Without `to` it ends the workflow. Several outcomes can lead to the same step or
+to the end, and a single edge without an `outcome` takes all of them. An outcome no edge takes is a
+warning, and the step cannot be finished with it. An edge that names an outcome its step does not list
+makes the template unusable until one of the two is changed, so renaming an outcome in a step file
+means renaming it in the templates that connect it. A step that lists no `outcomes` has the ones its
+edges name; without any edge, finishing it finishes the workflow.
 
 A template can also contain another template, as one **block**, so workflows that share steps share
 them in one place:
@@ -238,9 +248,9 @@ edges:
   - { from: feature, to: complete }
 ```
 
-An edge to a block goes to the inner workflow's start. The ways out of a block follow how the inner
-workflow ends: one edge without an `outcome` takes every ending; edges with one each take the ending
-of that name, and then every ending needs its edge; without an edge, the whole workflow ends there.
+An edge to a block goes to the inner workflow's start. A block's outcomes are the ones the inner
+workflow ends with, and its edges take them as a step's do; without any edge, the whole workflow ends
+there. An inner workflow that can end without an outcome leaves the block by one edge without one.
 A block takes only its `id` and `position` from the template. The inner template's `instructions`
 apply to the block's steps, and its `questions` is ignored: the template a change attaches says
 where questions go. Blocks can contain blocks, but a template cannot contain itself. The inner
@@ -253,7 +263,7 @@ written out in full is tagged **copy**; **Save to catalogue…** on it writes th
 the template point to it (a checkout's template saves its steps from the Workflows page's Steps tab).
 The toolbox's **Workflows** are the other templates: drag one onto the canvas to add it as a block,
 drawn as one step with its number of steps. The inspector lists the steps in it and the outcomes it
-ends with, and a second way out of a block picks from those outcomes.
+ends with.
 
 Attaching a template copies every step into the change's workflow, so editing the change's
 workflow, or a step file later, never changes the other. The copy remembers its step file, and

@@ -220,18 +220,22 @@ step button reads **○ Workflow disabled**. You can still edit it and jump it t
 The **Workflow** tab draws the steps as a graph, the current one outlined: green while it is
 worked on, yellow when the workflow is halted before it, waiting for you. The toolbox on the left
 offers the workflow steps — click one to read it in the inspector, drag it onto the canvas to add a
-copy; **New** is an empty one to fill in — and the inspector on the right edits what is selected: a step's name, id, who finishes it, its halt, the phase it puts the change in and its instructions, or a
-connection's outcome. Dragging from a step's bottom handle to another step (or to **End**)
+copy; **New** is an empty one to fill in — and the inspector on the right edits what is selected: a step's name, id, who finishes it, its halt, the phase it puts the change in, its instructions and its outcomes, or which outcome a
+connection takes. Dragging from a step's bottom handle to another step (or to **End**)
 connects them, and dragging from **Start** to a step makes the workflow begin there; **Delete** (the key, the bin at the top of the inspector, or the right-click menu)
-removes the selected step or connection, after asking. A step with more than one way out names each one (`approved`,
-`changes-requested`), and whoever finishes it picks one. Right-click a step to jump the workflow
+removes the selected step or connection, after asking. A step's **outcomes** are the results it can finish with (`approved`,
+`changes-requested`), and whoever finishes it picks one. An arrow takes one of them: drawing it asks
+which, unless only one is left. Several can lead to the same step, or to **End**, and one arrow can
+take **any outcome**. An outcome without an arrow is marked on the step, and the step cannot be
+finished with it until it is connected. Renaming an outcome renames it on its arrow, and deleting it
+deletes the arrow. Right-click a step to jump the workflow
 there, toggle its halt, make it the start, connect it to the end, duplicate it, save it to the
 workflow steps catalogue (**Save to catalogue…**, which every toolbox then offers), or delete it. The
 step **Start** leads to and the step the workflow is at cannot be deleted. A finished step carries a ✓ and, when it
 was finished more than once, how often. Under the inspector is the history: who
 finished which step, which way, and the note they left. Everything stays editable while the
 workflow runs; an edit made while an agent moved the workflow is refused and the tab re-reads.
-The tab warns about a step nothing leads to and about an agent step with no instructions for its
+The tab warns about a step nothing leads to, an outcome that is not connected and an agent step with no instructions for its
 agent to follow; so do the CLI's and the agent tools' edits. A workflow template says the same on
 the **Workflows** page (in its row and in its editor) and in `setup workflow-templates list` and
 `write`, once the step files it points to are read, so an empty step shows before a change copies it.

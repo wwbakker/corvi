@@ -597,9 +597,9 @@ test("a workflow copied from a template remembers each step file, and save-as ca
   expect(Result.isSuccess(reread) && reread.success.steps[0]?.step).toBe("plan");
   const file = discovery.steps[0]!.step;
   const first = workflow.steps[0]!;
-  expect(matchesStepFile(first, file)).toBe(true);
-  expect(matchesStepFile({ ...first, instructions: "Plan it differently." }, file)).toBe(false);
-  expect(matchesStepFile({ ...first, phase: "Verification" }, file)).toBe(false);
+  expect(matchesStepFile(workflow, first, file)).toBe(true);
+  expect(matchesStepFile(workflow, { ...first, instructions: "Plan it differently." }, file)).toBe(false);
+  expect(matchesStepFile(workflow, { ...first, phase: "Verification" }, file)).toBe(false);
   // A step added from the toolbox remembers its step file too.
   const added = applyWorkflowOperation(
     workflow,

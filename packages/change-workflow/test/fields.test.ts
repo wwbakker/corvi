@@ -26,6 +26,7 @@ test("the specs document the step's fields, its instructions as the body", () =>
     "kind",
     "halt",
     "phase",
+    "outcomes",
     "enabled",
     "body",
   ]);

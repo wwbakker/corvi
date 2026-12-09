@@ -380,6 +380,94 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
+  "a step has outcomes, and arrows take them: several to the end, several to one step",
+  async () => {
+    const { page, workflow } = await openWorkflow(`/changes/${CHANGE}/workflow`);
+    page.on("dialog", (question) => void question.accept());
+    const inspector = page.locator(".workflow-inspector");
+    const review = page.locator('.workflow-node[data-step="review"]');
+    const implement = page.locator('.workflow-node[data-step="implement"]');
+    const waysOut = (from: string): readonly string[] =>
+      (workflow.workflow()?.edges ?? [])
+        .filter((edge) => edge.from === from)
+        .map((edge) => `${edge.outcome ?? "any"} → ${edge.to ?? "End"}`)
+        .sort();
+    const addOutcome = async (name: string): Promise<void> => {
+      await inspector.getByLabel("new outcome").fill(name);
+      await inspector.getByLabel("new outcome").press("Enter");
+      await inspector.getByLabel(`outcome ${name}`, { exact: true }).waitFor();
+    };
+
+    // The shipped review lists its outcomes, and both are connected: there is nothing left to draw.
+    await review.click();
+    await inspector.getByLabel("outcome approved", { exact: true }).waitFor();
+    await review.click({ button: "right" });
+    await page.locator(".workflow-menu button", { hasText: "Connect to End" }).click();
+    await page.locator(".workflow-refusal", { hasText: "give it another outcome first" }).waitFor();
+
+    // A new outcome says it leads nowhere, and the next arrow is that one: a second ending.
+    await addOutcome("rejected");
+    await review.locator(".tag.unconnected", { hasText: "rejected" }).waitFor();
+    await page.locator(".workflow-refusal").waitFor({ state: "detached" });
+    await page
+      .locator(".notice", { hasText: 'the outcome "rejected" of "review" is not connected' })
+      .waitFor();
+    await shot(page, "outcome-unconnected");
+    await inspector.locator("button", { hasText: "Add a way out that ends the workflow" }).click();
+    await waitFor("the second ending", async () => waysOut("review").includes("rejected → End"));
+    expect(waysOut("review")).toEqual(["approved → End", "changes-requested → implement", "rejected → End"]);
+
+    // Two outcomes to the same step, picked from the ones without an arrow.
+    await addOutcome("unclear");
+    await addOutcome("too-big");
+    await review.locator(".react-flow__handle-bottom").dragTo(implement.locator(".react-flow__handle-top"));
+    const dialog = page.locator("dialog[open]");
+    expect(await dialog.locator("select option").allTextContents()).toEqual(["unclear", "too-big"]);
+    await shot(page, "outcome-dialog");
+    await dialog.locator("select").selectOption("too-big");
+    await dialog.locator("button", { hasText: "Connect" }).click();
+    await waitFor("the same step twice", async () => waysOut("review").includes("too-big → implement"));
+    expect(waysOut("review")).toContain("changes-requested → implement");
+    await shot(page, "outcomes");
+
+    // A rename takes the arrow along, and deleting an outcome deletes its arrow.
+    await review.click();
+    const renamed = inspector.getByLabel("outcome rejected", { exact: true });
+    await renamed.fill("abandoned");
+    await renamed.press("Enter");
+    await waitFor("the arrow to follow", async () => waysOut("review").includes("abandoned → End"));
+    await inspector.getByLabel("delete the outcome too-big").click();
+    await waitFor("the arrow to go", async () => !waysOut("review").includes("too-big → implement"));
+    expect(workflow.workflow()?.steps.find((step) => step.id === "review")?.outcomes).toEqual([
+      "approved",
+      "changes-requested",
+      "abandoned",
+      "unclear",
+    ]);
+
+    // A step that lists none is asked for names, also for a second arrow to the same step.
+    const plan = page.locator('.workflow-node[data-step="plan"]');
+    await plan.locator(".react-flow__handle-bottom").dragTo(implement.locator(".react-flow__handle-top"));
+    await dialog.locator("input").first().fill("small");
+    await dialog.locator("input").nth(1).fill("large");
+    await dialog.locator("button", { hasText: "Connect" }).click();
+    await waitFor("both arrows", async () => waysOut("plan").length === 2);
+    expect(waysOut("plan")).toEqual(["large → implement", "small → implement"]);
+
+    // Finishing offers every outcome, and not the one that leads nowhere.
+    await review.click({ button: "right" });
+    await page.locator(".workflow-menu button", { hasText: "Jump here" }).click();
+    await waitFor("the jump", async () => workflow.workflow()?.current === "review");
+    await page.locator(".workflow-step button, button.workflow-step").first().click();
+    await page.getByText("Finish: abandoned → End").waitFor();
+    expect(
+      await page.locator("button", { hasText: "Finish: unclear → not connected yet" }).isDisabled(),
+    ).toBe(true);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
   "a template takes another workflow as one block, whose ways out are that workflow's outcomes",
   async () => {
     const { page } = await openWorkflow("/workflows/templates", (workflow) => {
@@ -406,19 +494,19 @@ test.skipIf(!usable)(
     const triage = page.locator('.workflow-node.block[data-step="triage"]');
     await triage.waitFor();
 
-    // A second way out names both, from the outcomes the workflow ends with.
+    // An arrow asks which of the outcomes the workflow ends with it is; the last one left needs no
+    // question.
     await triage.locator(".react-flow__handle-bottom").dragTo(feature.locator(".react-flow__handle-top"));
-    await triage.click({ button: "right" });
-    await page.locator(".workflow-menu button", { hasText: "Connect to End" }).click();
     const dialog = page.locator("dialog[open]");
-    expect(await dialog.locator("select").first().locator("option").allTextContents()).toEqual([
-      "pick an outcome",
+    expect(await dialog.locator("select option").allTextContents()).toEqual([
       "bug",
       "question",
+      "however it ends",
     ]);
-    await dialog.locator("select").first().selectOption("question");
-    await dialog.locator("select").nth(1).selectOption("bug");
     await dialog.locator("button", { hasText: "Connect" }).click();
+    await triage.locator(".tag.unconnected", { hasText: "question" }).waitFor();
+    await triage.click({ button: "right" });
+    await page.locator(".workflow-menu button", { hasText: "Connect to End" }).click();
     await inspector.locator(".workflow-ways li", { hasText: "question → End" }).waitFor();
     await shot(page, "template-block-ways");
     // Selected, a way out offers what no other one takes, not a free name.

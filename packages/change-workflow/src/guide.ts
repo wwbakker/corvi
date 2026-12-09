@@ -6,7 +6,7 @@
 import { blocksAround } from "./blocks.ts";
 import type { ChangeWorkflow, WorkflowBlock, WorkflowStep } from "./model.ts";
 import { arrivalOf, stepOf, visitsOf } from "./transitions.ts";
-import { edgesFrom } from "./validate.ts";
+import { waysOf } from "./validate.ts";
 
 export type Fill = (text: string) => string;
 
@@ -20,12 +20,17 @@ const labelOf = (workflow: ChangeWorkflow, id: string): string => stepOf(workflo
 
 /** The ways out of a step, one per line: `approved → Commit, PR, checks (commit)`. */
 const waysOut = (workflow: ChangeWorkflow, step: WorkflowStep): readonly string[] => {
-  const out = edgesFrom(workflow, step.id);
-  if (out.length === 0) return ["(end: finishing it finishes the workflow)"];
-  return out.map(
-    (edge) =>
-      `${edge.outcome === undefined ? "" : `${edge.outcome} `}→ ${edge.to === undefined ? "(end of the workflow)" : `${labelOf(workflow, edge.to)} (${edge.to})`}`,
-  );
+  const ways = waysOf(workflow, step);
+  if (ways.length === 0) return ["(end: finishing it finishes the workflow)"];
+  return ways.map(({ outcome, edge }) => {
+    const target =
+      edge === undefined
+        ? "(not connected: the step cannot be finished this way)"
+        : edge.to === undefined
+          ? "(end of the workflow)"
+          : `${labelOf(workflow, edge.to)} (${edge.to})`;
+    return `${outcome === undefined ? "" : `${outcome} `}→ ${target}`;
+  });
 };
 
 /** What an agent is told first about a workflow that is off. */
@@ -144,7 +149,7 @@ export const renderWorkflowStep = (workflow: ChangeWorkflow, fill: Fill): string
     "",
     step.kind === "user"
       ? "This is a user step: only the user can finish it. Stop and wait for them."
-      : `When it is done: \`workflow done\`${edgesFrom(workflow, step.id).length > 1 ? " with one of the outcomes above" : ""}, optionally with a note.`,
+      : `When it is done: \`workflow done\`${waysOf(workflow, step).length > 1 ? " with one of the outcomes above" : ""}, optionally with a note.`,
     "Workflow instructions (for every step): `workflow show`.",
   );
   return lines.join("\n");

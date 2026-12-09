@@ -50,6 +50,8 @@ export type WorkflowStepTemplate = {
   readonly kind: WorkflowStepKind;
   readonly halt: boolean;
   readonly phase?: WorkflowStepPhase;
+  /** The results the step can finish with; absent when it lists none. */
+  readonly outcomes?: readonly string[];
   /** Present, and `false`, only for a step turned off: the library leaves it out. Absent is on. */
   readonly enabled?: false;
   readonly instructions: string;
@@ -84,6 +86,24 @@ const phaseField = (
     return { phase: raw as WorkflowStepPhase };
   reasons.push(`${where}phase: ${PHASES.join(", ")} or none`);
   return {};
+};
+
+/** The outcomes a step lists: names, each once. An empty list is none. */
+const outcomesField = (
+  fields: Record<string, unknown>,
+  where: string,
+  reasons: string[],
+): { outcomes?: readonly string[] } => {
+  const raw = fields["outcomes"];
+  if (raw === undefined || raw === null) return {};
+  if (!Array.isArray(raw) || !raw.every((one) => typeof one === "string" && one.trim() !== "")) {
+    reasons.push(`${where}outcomes: a list of names`);
+    return {};
+  }
+  const outcomes = raw.map((one: string) => one.trim());
+  const twice = outcomes.find((one, index) => outcomes.indexOf(one) !== index);
+  if (twice !== undefined) reasons.push(`${where}outcomes: "${twice}" is listed twice`);
+  return outcomes.length === 0 ? {} : { outcomes };
 };
 
 /** Where questions go: absent is the harness's own way, which is left out of the value too. */
@@ -153,7 +173,7 @@ const parsePosition = (raw: unknown, index: number, where: string, reasons: stri
 type FileRole = "template" | "workflow";
 
 /** The fields a template step takes from the file it points to, and so may not set itself. */
-const REFERENCED_FIELDS = ["label", "kind", "halt", "phase", "instructions"] as const;
+const REFERENCED_FIELDS = ["label", "kind", "halt", "phase", "outcomes", "instructions"] as const;
 
 /** A name a file can be found by: a step id or a workflow step id. */
 const nameField = (
@@ -237,6 +257,7 @@ const parseStep = (
     kind: kind ?? "agent",
     halt: booleanField(raw, "halt", where, reasons),
     ...phaseField(raw, where, reasons),
+    ...outcomesField(raw, where, reasons),
     instructions: textField(raw, "instructions", where, reasons).trim(),
     position: parsePosition(raw["position"], index, where, reasons),
   };
@@ -418,6 +439,7 @@ const stepDocument = (step: WorkflowStep): Record<string, unknown> => ({
   kind: step.kind,
   ...(step.halt ? { halt: true } : {}),
   ...(step.phase === undefined ? {} : { phase: step.phase }),
+  ...(step.outcomes === undefined ? {} : { outcomes: step.outcomes }),
   position: positionDocument(step.position),
   ...(step.instructions === "" ? {} : { instructions: step.instructions }),
 });
@@ -516,13 +538,14 @@ export const serializeWorkflowStepFile = (step: WorkflowStepTemplate): string =>
     kind: step.kind,
     ...(step.halt ? { halt: true } : {}),
     ...(step.phase === undefined ? {} : { phase: step.phase }),
+    ...(step.outcomes === undefined ? {} : { outcomes: step.outcomes }),
     ...(step.enabled === false ? { enabled: false } : {}),
   };
   return `---\n${toYaml(fields)}---\n${body === "" ? "" : `${body}\n`}`;
 };
 
-/** Parse a workflow step file: Markdown with `label`, `kind`, `halt`, `phase` and `enabled` in the frontmatter and
- * the instructions as the body. Unknown keys are tolerated, like action files. */
+/** Parse a workflow step file: Markdown with `label`, `kind`, `halt`, `phase`, `outcomes` and `enabled`
+ * in the frontmatter and the instructions as the body. Unknown keys are tolerated, like action files. */
 export const parseWorkflowStepFile = (
   text: string,
 ): Result.Result<WorkflowStepTemplate, InvalidWorkflowFile> => {
@@ -539,6 +562,7 @@ export const parseWorkflowStepFile = (
   if (kind === undefined) reasons.push("kind: agent or user");
   const halt = booleanField(fields, "halt", "", reasons);
   const phase = phaseField(fields, "", reasons);
+  const outcomes = outcomesField(fields, "", reasons);
   const rawEnabled = fields["enabled"];
   if (rawEnabled !== undefined && typeof rawEnabled !== "boolean") reasons.push("enabled: a boolean");
   if (reasons.length > 0) return Result.fail({ reasons });
@@ -547,6 +571,7 @@ export const parseWorkflowStepFile = (
     kind: kind ?? "agent",
     halt,
     ...phase,
+    ...outcomes,
     ...(rawEnabled === false ? { enabled: false as const } : {}),
     instructions: split.body,
   });

@@ -46,24 +46,37 @@ import type {
 } from "@corvi/contracts/change-workflow";
 import { endingsOf, qualifiedLabelOf } from "@corvi/change-workflow/blocks";
 import { STEP_ID, type WorkflowStepPhase } from "@corvi/change-workflow/model";
-import { edgesFrom } from "@corvi/change-workflow/validate";
+import { edgesFrom, outcomesOf } from "@corvi/change-workflow/validate";
 import { AgentIcon, HaltIcon, TrashIcon, UserIcon, WorkflowIcon } from "../app-root/ui/icons.tsx";
+import { CommitField } from "./CommitField.tsx";
+import {
+  OutcomeDialog,
+  OutcomeSelect,
+  StepOutcomes,
+  anyOutcome,
+  type PendingConnection,
+} from "./WorkflowOutcomes.tsx";
 import { blockFrames, frameAt, type BlockFrame } from "./blockFrames.ts";
 import {
   END_NODE,
   START_NODE,
+  addOutcome,
   addStep,
   connect,
-  connectionNeeds,
   duplicateStep,
   edgeKey,
   endPosition,
+  outcomeChoices,
+  planConnection,
   removeEdge,
+  removeOutcome,
   removeStep,
   renameOutcome,
   renameStepId,
+  renameStepOutcome,
   startPosition,
   stepsAboveStart,
+  unconnectedOutcomes,
   withBlock,
   withStep,
 } from "./graph.ts";
@@ -92,6 +105,8 @@ type StepData = {
   readonly copy: boolean;
   /** The workflow a block stands for, when it is known here. */
   readonly inner: WorkflowDefinition | undefined;
+  /** Its outcomes that lead nowhere yet. */
+  readonly unconnected: readonly string[];
   readonly current: boolean;
   readonly status: WorkflowStatus | undefined;
   readonly visits: number;
@@ -106,7 +121,7 @@ const stepCount = (definition: WorkflowDefinition): string =>
   `${definition.steps.length} step${definition.steps.length === 1 ? "" : "s"}`;
 
 function StepNodeView({ data, selected }: NodeProps<StepNode>): JSX.Element {
-  const { step, reference, copy, inner, current, status, visits } = data;
+  const { step, reference, copy, inner, unconnected, current, status, visits } = data;
   const classes = [
     "workflow-node",
     step.workflow === undefined ? step.kind : "block",
@@ -159,6 +174,15 @@ function StepNodeView({ data, selected }: NodeProps<StepNode>): JSX.Element {
             copy
           </span>
         )}
+        {unconnected.map((outcome) => (
+          <span
+            key={outcome}
+            className="tag unconnected"
+            title={`the outcome "${outcome}" is not connected: draw an arrow for it, or the step cannot be finished with it`}
+          >
+            {outcome} → ?
+          </span>
+        ))}
         {visits > 0 && (
           <span className="tag done" title={`finished ${visits}×`}>
             ✓{visits > 1 ? ` ×${visits}` : ""}
@@ -229,54 +253,6 @@ const frameNode = (frame: BlockFrame, chosen: boolean): FrameNode => ({
   style: { pointerEvents: "none" },
 });
 
-/** A text field that commits when it loses focus or on Enter, and follows its value when the graph
- * changes underneath. */
-function CommitField({
-  value,
-  onCommit,
-  multiline = false,
-  disabled = false,
-  placeholder,
-  label,
-}: {
-  value: string;
-  onCommit: (next: string) => void;
-  multiline?: boolean;
-  disabled?: boolean;
-  placeholder?: string;
-  label: string;
-}): JSX.Element {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  const commit = (): void => {
-    if (draft !== value) onCommit(draft);
-  };
-  return multiline ? (
-    <textarea
-      aria-label={label}
-      value={draft}
-      disabled={disabled}
-      placeholder={placeholder}
-      rows={20}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-    />
-  ) : (
-    <input
-      aria-label={label}
-      value={draft}
-      disabled={disabled}
-      placeholder={placeholder}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") commit();
-        if (e.key === "Escape") setDraft(value);
-      }}
-    />
-  );
-}
-
 /** What the inspector shows: a step, a connection or a block's frame of the graph, or a toolbox entry
  * — the last only to read: a workflow step, or a whole workflow, is added by dragging it onto the
  * canvas. */
@@ -289,15 +265,6 @@ type Selection =
   | null;
 type Menu =
   { x: number; y: number; kind: "step"; id: string } | { x: number; y: number; kind: "edge"; key: string };
-/** A connection waiting for the outcome names it needs. */
-type PendingConnection = {
-  from: string;
-  to: string | undefined;
-  existing: boolean;
-  /** From a block: the outcomes its workflow ends with, which are the only names that fit. */
-  outcomes?: readonly string[];
-};
-
 /** A workflow a template can have as a block, its own references and blocks filled in. */
 export type WorkflowTool = WorkflowTemplateSummaryDto & { readonly definition: WorkflowDefinition };
 
@@ -370,21 +337,25 @@ function CanvasInner({
   const menuRef = useRef<HTMLDivElement>(null);
 
   const built = useMemo<CanvasNode[]>(() => {
-    const steps: CanvasNode[] = definition.steps.map((step) => ({
-      id: step.id,
-      type: "step",
-      position: step.position,
-      selected: selection?.kind === "step" && selection.id === step.id,
-      data: {
-        step,
-        reference: references ? step.step : undefined,
-        copy: references && step.step === undefined && step.workflow === undefined,
-        inner: workflows.find((one) => one.id === step.workflow)?.definition,
-        current: step.id === current,
-        status,
-        visits: visits?.get(step.id) ?? 0,
-      },
-    }));
+    const steps: CanvasNode[] = definition.steps.map((step) => {
+      const inner = workflows.find((one) => one.id === step.workflow)?.definition;
+      return {
+        id: step.id,
+        type: "step",
+        position: step.position,
+        selected: selection?.kind === "step" && selection.id === step.id,
+        data: {
+          step,
+          reference: references ? step.step : undefined,
+          copy: references && step.step === undefined && step.workflow === undefined,
+          inner,
+          unconnected: unconnectedOutcomes(definition, step, inner),
+          current: step.id === current,
+          status,
+          visits: visits?.get(step.id) ?? 0,
+        },
+      };
+    });
     const ends = definition.edges.some((edge) => edge.to === undefined);
     const start: CanvasNode = {
       id: START_NODE,
@@ -531,39 +502,32 @@ function CanvasInner({
   };
 
   const [refusal, setRefusal] = useState<string | null>(null);
+  // A changed graph may be what the refusal asked for.
+  useEffect(() => setRefusal(null), [definition]);
   const startConnection = (from: string, to: string | undefined): void => {
-    const inner = innerOf(stepById(from));
-    // Two edges between the same steps would be two names for one way: refused before asking for
-    // a name. A block's names are its workflow's endings, and two of those may go the same way.
-    if (edgesFrom(definition, from).some((edge) => edge.to === to && (!inner || !edge.outcome))) {
-      setRefusal(`"${labelOf(from)}" already leads to ${to === undefined ? "the end" : `"${labelOf(to)}"`}`);
-      return;
-    }
-    const needs = connectionNeeds(definition, from);
-    if (!needs.outcome) {
-      setRefusal(null);
-      onChange(connect(definition, from, to));
-      return;
-    }
-    const existing = needs.existing !== undefined;
-    if (inner === undefined) {
-      setRefusal(null);
-      setPending({ from, to, existing });
-      return;
-    }
-    const endings = endingsOf(inner);
-    const taken = edgesFrom(definition, from).map((edge) => edge.outcome);
-    const outcomes = [...new Set(endings.flatMap((ending) => ending.outcome ?? []))].filter(
-      (outcome) => !taken.includes(outcome),
-    );
-    if (endings.some((ending) => ending.outcome === undefined) || outcomes.length < (existing ? 2 : 1)) {
+    const step = stepById(from);
+    if (step === undefined) return;
+    const plan = planConnection(definition, step, innerOf(step));
+    if (plan.kind === "full") {
       setRefusal(
-        `"${labelOf(from)}" has no other way out: a block has one for each outcome its workflow ends with`,
+        step.workflow !== undefined
+          ? `"${step.label}" has no other way out: a block has one for each outcome its workflow ends with`
+          : `"${step.label}" has a way out for each of its outcomes: give it another outcome first`,
       );
       return;
     }
     setRefusal(null);
-    setPending({ from, to, existing, outcomes });
+    if (plan.kind === "connect") {
+      onChange(connect(definition, from, to, plan));
+      return;
+    }
+    setPending({
+      from,
+      to,
+      existing: plan.existing,
+      ...(plan.outcomes === undefined ? {} : { outcomes: plan.outcomes }),
+      ...(plan.any ? { any: anyOutcome(step.workflow !== undefined) } : {}),
+    });
   };
 
   /** The workflow has one start, so a new one takes the old one's place. */
@@ -639,7 +603,9 @@ function CanvasInner({
   const tools = [...library].sort((a, b) => Number(b.id === NEW_STEP) - Number(a.id === NEW_STEP));
   const selectedEdge =
     selection?.kind === "edge" ? definition.edges.find((edge) => edgeKey(edge) === selection.key) : undefined;
-  const selectedEdgeInner = selectedEdge === undefined ? undefined : innerOf(stepById(selectedEdge.from));
+  const selectedEdgeStep = selectedEdge === undefined ? undefined : stepById(selectedEdge.from);
+  const selectedEdgeChoices =
+    selectedEdgeStep === undefined ? undefined : outcomeChoices(selectedEdgeStep, innerOf(selectedEdgeStep));
   const nameWayOut = (edge: WorkflowEdge, name: string): void => {
     const next = renameOutcome(definition, edgeKey(edge), name);
     if (onChange(next) === false) return;
@@ -917,7 +883,7 @@ function CanvasInner({
             </div>
             <label>
               Outcome
-              {selectedEdgeInner === undefined ? (
+              {selectedEdgeChoices === undefined ? (
                 <CommitField
                   label="outcome"
                   value={selectedEdge.outcome ?? ""}
@@ -926,10 +892,13 @@ function CanvasInner({
                   onCommit={(name) => nameWayOut(selectedEdge, name)}
                 />
               ) : (
-                <BlockOutcomeSelect
-                  edge={selectedEdge}
-                  siblings={edgesFrom(definition, selectedEdge.from).filter((edge) => edge !== selectedEdge)}
-                  inner={selectedEdgeInner}
+                <OutcomeSelect
+                  value={selectedEdge.outcome}
+                  taken={edgesFrom(definition, selectedEdge.from)
+                    .filter((edge) => edge !== selectedEdge)
+                    .map((edge) => edge.outcome)}
+                  outcomes={selectedEdgeChoices}
+                  any={anyOutcome(selectedEdgeStep?.workflow !== undefined)}
                   disabled={readOnly}
                   onChange={(name) => nameWayOut(selectedEdge, name)}
                 />
@@ -997,7 +966,15 @@ function CanvasInner({
           labelOf={labelOf}
           onCancel={() => setPending(null)}
           onConfirm={(outcome, existing) => {
-            onChange(connect(definition, pending.from, pending.to, outcome, existing));
+            const step = stepById(pending.from);
+            onChange(
+              connect(definition, pending.from, pending.to, {
+                outcome,
+                ...(existing === undefined ? {} : { existing }),
+                // A template's reference has the outcomes its file lists; any other step lists its own.
+                list: step !== undefined && !isReference(step),
+              }),
+            );
             setPending(null);
           }}
         />
@@ -1131,6 +1108,17 @@ function StepInspector({
   const edit = (change: (step: WorkflowStep) => WorkflowStep): void =>
     onChange(withStep(definition, step.id, change));
   const ways = edgesFrom(definition, step.id);
+  const unconnected = unconnectedOutcomes(definition, step, inner);
+  const outcomes = outcomesOf(definition, step);
+  const deleteOutcome = (outcome: string): void => {
+    const way = ways.find((edge) => edge.outcome === outcome);
+    if (
+      way !== undefined &&
+      !window.confirm(`Delete the outcome "${outcome}" and its connection to ${labelOf(way.to)}?`)
+    )
+      return;
+    onChange(removeOutcome(definition, step.id, outcome));
+  };
   // A referenced step's fields are its step file's; only its id and its ways out are the template's.
   const fixed = readOnly || reference !== undefined;
   return (
@@ -1255,6 +1243,22 @@ function StepInspector({
               edit(({ phase: _old, ...one }) => (phase === undefined ? one : { ...one, phase }))
             }
           />
+          {(!fixed || outcomes.length > 0) && (
+            <StepOutcomes
+              outcomes={outcomes}
+              disabled={fixed}
+              hint={
+                reference === undefined
+                  ? "The results this step can finish with. Each arrow out of it takes one; the instructions say when to pick which."
+                  : step.outcomes === undefined
+                    ? "Named on this template's arrows: the step file lists none."
+                    : "Listed in the step file. Each arrow out of this step takes one."
+              }
+              onAdd={(outcome) => onChange(addOutcome(definition, step.id, outcome))}
+              onRename={(from, to) => onChange(renameStepOutcome(definition, step.id, from, to))}
+              onRemove={deleteOutcome}
+            />
+          )}
           <label>
             Instructions
             <CommitField
@@ -1269,7 +1273,7 @@ function StepInspector({
         </>
       )}
       <h5>Ways out</h5>
-      {ways.length === 0 && (
+      {ways.length === 0 && unconnected.length === 0 && (
         <p className="hint">
           None: finishing this {step.workflow === undefined ? "step" : "block"} finishes the workflow.
         </p>
@@ -1280,10 +1284,10 @@ function StepInspector({
             <span>
               {edge.outcome ? (
                 <code>{edge.outcome}</code>
-              ) : step.workflow === undefined ? (
+              ) : step.workflow === undefined && outcomes.length === 0 ? (
                 "done"
               ) : (
-                "however it ends"
+                anyOutcome(step.workflow !== undefined)
               )}{" "}
               → {labelOf(edge.to)}
             </span>
@@ -1298,8 +1302,15 @@ function StepInspector({
             )}
           </li>
         ))}
+        {unconnected.map((outcome) => (
+          <li key={`unconnected ${outcome}`} className="unconnected">
+            <span>
+              <code>{outcome}</code> → not connected yet
+            </span>
+          </li>
+        ))}
       </ul>
-      {!readOnly && !ways.some((edge) => edge.to === undefined) && (
+      {!readOnly && (unconnected.length > 0 || !ways.some((edge) => edge.to === undefined)) && (
         <button type="button" onClick={onEnd}>
           Add a way out that ends the workflow
         </button>
@@ -1395,6 +1406,11 @@ function ToolPreview({
         Halt before this step: wait for the user to say continue
       </label>
       <PhaseSelect value={tool.phase} disabled />
+      {tool.outcomes !== undefined && (
+        <p className="hint">
+          Outcomes: <code>{tool.outcomes.join(", ")}</code>
+        </p>
+      )}
       <label>
         Instructions
         <textarea
@@ -1406,157 +1422,5 @@ function ToolPreview({
         />
       </label>
     </section>
-  );
-}
-
-/** Which of its workflow's outcomes a block's way out takes: one no other way out has, or all of them
- * when it is the only way. A name the workflow no longer ends with stays listed while it is set. */
-function BlockOutcomeSelect({
-  edge,
-  siblings,
-  inner,
-  disabled,
-  onChange,
-}: {
-  edge: WorkflowEdge;
-  siblings: readonly WorkflowEdge[];
-  inner: WorkflowDefinition;
-  disabled: boolean;
-  onChange: (outcome: string) => void;
-}): JSX.Element {
-  const taken = siblings.map((one) => one.outcome);
-  const outcomes = new Set(
-    [edge.outcome, ...endingsOf(inner).map((ending) => ending.outcome)].flatMap((one) => one ?? []),
-  );
-  return (
-    <select
-      aria-label="outcome"
-      value={edge.outcome ?? ""}
-      disabled={disabled}
-      onChange={(event) => onChange(event.target.value)}
-    >
-      {(siblings.length === 0 || edge.outcome === undefined) && <option value="">however it ends</option>}
-      {[...outcomes]
-        .filter((outcome) => !taken.includes(outcome))
-        .map((outcome) => (
-          <option key={outcome} value={outcome}>
-            {outcome}
-          </option>
-        ))}
-    </select>
-  );
-}
-
-/** An outcome's name: typed for a step, picked from its workflow's endings for a block. */
-function OutcomeInput({
-  value,
-  placeholder,
-  outcomes,
-  autoFocus = false,
-  onChange,
-}: {
-  value: string;
-  placeholder: string;
-  outcomes: readonly string[] | undefined;
-  autoFocus?: boolean;
-  onChange: (next: string) => void;
-}): JSX.Element {
-  return outcomes === undefined ? (
-    <input
-      autoFocus={autoFocus}
-      value={value}
-      placeholder={placeholder}
-      onChange={(e) => onChange(e.target.value)}
-    />
-  ) : (
-    <select autoFocus={autoFocus} value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">pick an outcome</option>
-      {outcomes.map((outcome) => (
-        <option key={outcome} value={outcome}>
-          {outcome}
-        </option>
-      ))}
-    </select>
-  );
-}
-
-/** A second way out of a step needs names for the ways out: the agent picks one when it is done. */
-function OutcomeDialog({
-  pending,
-  taken,
-  labelOf,
-  onCancel,
-  onConfirm,
-}: {
-  pending: PendingConnection;
-  /** The outcome names the step's ways out already have. */
-  taken: readonly string[];
-  labelOf: (id: string | undefined) => string;
-  onCancel: () => void;
-  onConfirm: (outcome: string, existing: string | undefined) => void;
-}): JSX.Element {
-  const ref = useRef<HTMLDialogElement>(null);
-  const [outcome, setOutcome] = useState("");
-  const [existing, setExisting] = useState("");
-  useEffect(() => {
-    if (ref.current && !ref.current.open) ref.current.showModal();
-  }, []);
-  const name = outcome.trim();
-  const other = existing.trim();
-  const problem =
-    name !== "" && taken.includes(name)
-      ? `"${name}" is already a way out of this step`
-      : pending.existing && name !== "" && name === other
-        ? "the two ways out need different names"
-        : null;
-  const ready = name !== "" && (!pending.existing || other !== "") && problem === null;
-  return (
-    <dialog ref={ref} onCancel={onCancel} onClose={onCancel}>
-      <h3>
-        {labelOf(pending.from)} → {labelOf(pending.to)}
-      </h3>
-      <p className="hint">
-        {pending.outcomes === undefined
-          ? `"${labelOf(pending.from)}" now has more than one way out, so each needs a name: whoever finishes the step picks one.`
-          : `"${labelOf(pending.from)}" now has more than one way out, so each takes one of the outcomes its workflow ends with.`}
-      </p>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (ready) onConfirm(outcome, pending.existing ? existing : undefined);
-        }}
-      >
-        <label>
-          This way out
-          <OutcomeInput
-            autoFocus
-            value={outcome}
-            placeholder="e.g. approved"
-            outcomes={pending.outcomes}
-            onChange={setOutcome}
-          />
-        </label>
-        {problem && <p className="error">{problem}</p>}
-        {pending.existing && (
-          <label>
-            The way out it already has
-            <OutcomeInput
-              value={existing}
-              placeholder="e.g. changes-requested"
-              outcomes={pending.outcomes}
-              onChange={setExisting}
-            />
-          </label>
-        )}
-        <div className="dialog-actions">
-          <button type="button" onClick={onCancel}>
-            Cancel
-          </button>
-          <button type="submit" className="primary" disabled={!ready}>
-            Connect
-          </button>
-        </div>
-      </form>
-    </dialog>
   );
 }

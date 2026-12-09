@@ -27,7 +27,8 @@ the roots), HTTP, locking, or the canvas.
 ## Public entrypoints
 
 - `@corvi/change-workflow/model`: parse/serialize, `WORKFLOW_FILE`, `STEP_ID`, defaults.
-- `@corvi/change-workflow/validate`: `validateDefinition`, `validateChangeWorkflow`, `edgesFrom`.
+- `@corvi/change-workflow/validate`: `validateDefinition`, `validateChangeWorkflow`, `edgesFrom`,
+  and the ways a step can finish (`waysOf`, `outcomesOf`, `onlyWay`).
 - `@corvi/change-workflow/transitions`: `startWorkflow`, `applyWorkflowOperation`,
   `replaceWorkflow`, `freshStepId`.
 - `@corvi/change-workflow/guide`: the overview and current-step text.
@@ -55,8 +56,10 @@ the roots), HTTP, locking, or the canvas.
   leaves it out, and the current step cannot be removed.
 - A user step is finished only `by: "user"`; a halt makes arriving set `waiting`, and only
   `proceed` (or turning that halt off, or a jump) releases it. Jumps ignore halts.
-- An edge without `to` ends the workflow; with several edges out of a step each has a distinct
-  outcome.
+- A step lists its `outcomes`; an edge says where one leads (`waysOf`). Without `to` it ends the
+  workflow; with several edges out of a step each has a distinct outcome, and one unnamed edge takes
+  them all. An outcome without an edge is a warning and cannot be finished with: never an ending. A
+  step that lists none has what its edges name, and ends the workflow when it has no edge.
 - A step's `step` names a workflow step file. In a template it is a reference: the file holds only
   `id`, `step` and `position`, and discovery fills the rest from the step file (a template whose
   reference does not resolve is skipped). In a change's workflow it only records where the copy

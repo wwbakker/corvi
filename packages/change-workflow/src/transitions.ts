@@ -20,7 +20,7 @@ import {
   type WorkflowStep,
   type WorkflowStepTemplate,
 } from "./model.ts";
-import { edgesFrom, validateChangeWorkflow } from "./validate.ts";
+import { edgesFrom, onlyWay, validateChangeWorkflow, waysOf } from "./validate.ts";
 
 /** Why an operation was not applied: the reason a surface can act on, and the words for whoever
  * asked. */
@@ -105,63 +105,60 @@ const finish = (
   if (step.kind === "user" && context.by !== "user") {
     return refuse("user-step", `"${step.label}" is a user step: only the user can finish it`);
   }
-  const out = edgesFrom(workflow, step.id);
   const note = operation.note?.trim() ?? "";
-  const entry = (to: string | undefined, outcome: string | undefined): WorkflowHistoryEntry => ({
-    event: "done",
-    step: step.id,
-    ...(to === undefined ? {} : { to }),
-    ...(outcome === undefined ? {} : { outcome }),
-    ...(note === "" ? {} : { note }),
-    by: context.by,
-    at: context.at,
-  });
-  if (out.length === 0) {
-    if (operation.outcome !== undefined && operation.outcome !== "") {
-      return refuse(
-        "unknown-outcome",
-        `"${step.label}" is the last step: it has no outcome "${operation.outcome}"`,
-      );
-    }
+  const leaveBy = (edge: WorkflowEdge | undefined, outcome: string | undefined): Outcome => {
+    const next = edge?.to === undefined ? undefined : stepOf(workflow, edge.to);
+    if (edge?.to !== undefined && next === undefined)
+      return refuse("invalid", `the edge from "${step.id}" goes to "${edge.to}", which is not a step`);
+    const entry: WorkflowHistoryEntry = {
+      event: "done",
+      step: step.id,
+      ...(next === undefined ? {} : { to: next.id }),
+      ...(outcome === undefined ? {} : { outcome }),
+      ...(note === "" ? {} : { note }),
+      by: context.by,
+      at: context.at,
+    };
     return Result.succeed({
       ...workflow,
-      status: "finished",
-      history: [...workflow.history, entry(undefined, undefined)],
+      ...(next === undefined ? {} : { current: next.id }),
+      status: next === undefined ? "finished" : next.halt ? "waiting" : "running",
+      history: [...workflow.history, entry],
     });
+  };
+
+  const ways = waysOf(workflow, step);
+  const named = ways.flatMap((way) => way.outcome ?? []);
+  const asked = operation.outcome ?? "";
+  if (asked === "") {
+    if (ways.length === 0) return leaveBy(undefined, undefined);
+    if (ways.length > 1) {
+      // Every outcome leads the same way: nothing depends on the answer.
+      const only = onlyWay(edgesFrom(workflow, step.id));
+      return only === undefined
+        ? refuse("needs-outcome", `"${step.label}" needs an outcome: ${named.join(", ")}`)
+        : leaveBy(only, undefined);
+    }
   }
-  const named = out.filter((edge) => edge.outcome !== undefined).map((edge) => edge.outcome!);
-  let edge: WorkflowEdge | undefined;
-  if (operation.outcome === undefined || operation.outcome === "") {
-    if (out.length > 1)
-      return refuse("needs-outcome", `"${step.label}" needs an outcome: ${named.join(", ")}`);
-    edge = out[0];
-  } else {
-    edge = out.find((one) => one.outcome === operation.outcome);
-    if (edge === undefined) {
-      return refuse(
-        "unknown-outcome",
-        named.length > 0
-          ? `"${step.label}" has no outcome "${operation.outcome}": ${named.join(", ")}`
+  const way = asked === "" ? ways[0] : ways.find((one) => one.outcome === asked);
+  if (way === undefined) {
+    return refuse(
+      "unknown-outcome",
+      ways.length === 0
+        ? `"${step.label}" is the last step: it has no outcome "${asked}"`
+        : named.length > 0
+          ? `"${step.label}" has no outcome "${asked}": ${named.join(", ")}`
           : `"${step.label}" has no named outcomes: finish it without one`,
-      );
-    }
+    );
   }
-  if (edge!.to === undefined) {
-    return Result.succeed({
-      ...workflow,
-      status: "finished",
-      history: [...workflow.history, entry(undefined, edge!.outcome)],
-    });
+  // Not an ending: a forgotten connection would finish the workflow unseen.
+  if (way.edge === undefined) {
+    return refuse(
+      "invalid",
+      `the outcome "${way.outcome}" of "${step.label}" is not connected: connect it to a step or to the end first`,
+    );
   }
-  const next = stepOf(workflow, edge!.to);
-  if (next === undefined)
-    return refuse("invalid", `the edge from "${step.id}" goes to "${edge!.to}", which is not a step`);
-  return Result.succeed({
-    ...workflow,
-    current: next.id,
-    status: next.halt ? "waiting" : "running",
-    history: [...workflow.history, entry(next.id, edge!.outcome)],
-  });
+  return leaveBy(way.edge, way.outcome);
 };
 
 const proceed = (workflow: ChangeWorkflow, context: OperationContext): Outcome => {
@@ -304,14 +301,16 @@ const remove = (workflow: ChangeWorkflow, id: string): Outcome => {
   return checked({ ...workflow, steps: workflow.steps.filter((one) => one.id !== id), edges });
 };
 
-/** Add an edge; without `to` it ends the workflow. */
+/** Add an edge; without `to` it ends the workflow. An outcome new to a step that lists its outcomes is
+ * added to them. */
 const connect = (
   workflow: ChangeWorkflow,
   from: string,
   to: string | undefined,
   outcome: string | undefined,
 ): Outcome => {
-  if (stepOf(workflow, from) === undefined) return refuse("unknown-step", `no step "${from}"`);
+  const source = stepOf(workflow, from);
+  if (source === undefined) return refuse("unknown-step", `no step "${from}"`);
   if (to !== undefined && stepOf(workflow, to) === undefined)
     return refuse("unknown-step", `no step "${to}"`);
   const name = outcome?.trim() ?? "";
@@ -320,7 +319,12 @@ const connect = (
     ...(to === undefined ? {} : { to }),
     ...(name === "" ? {} : { outcome: name }),
   };
-  return checked({ ...workflow, edges: [...workflow.edges, edge] });
+  const listed = source.outcomes;
+  const steps =
+    listed === undefined || name === "" || listed.includes(name)
+      ? workflow.steps
+      : workflow.steps.map((one) => (one === source ? { ...one, outcomes: [...listed, name] } : one));
+  return checked({ ...workflow, steps, edges: [...workflow.edges, edge] });
 };
 
 /** Remove the edge from `from` to `to`, or the one with `outcome`; naming neither removes the

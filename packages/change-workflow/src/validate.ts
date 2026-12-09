@@ -2,9 +2,9 @@
  * edited by hand — so a workflow that cannot be followed is never saved.
  *
  * Errors make a workflow unusable: no start, an edge to nowhere, two ways out of a step that
- * cannot be told apart. Warnings are worth a look but harmless: a step nothing reaches, an agent
- * step with no instructions for its agent to follow. */
-import type { ChangeWorkflow, WorkflowDefinition, WorkflowEdge } from "./model.ts";
+ * cannot be told apart. Warnings are worth a look but harmless: a step nothing reaches, an outcome
+ * that leads nowhere yet, an agent step with no instructions for its agent to follow. */
+import type { ChangeWorkflow, WorkflowDefinition, WorkflowEdge, WorkflowStep } from "./model.ts";
 
 export type WorkflowCheck = {
   readonly errors: readonly string[];
@@ -14,6 +14,31 @@ export type WorkflowCheck = {
 /** The edges out of one step, in file order. */
 export const edgesFrom = (definition: WorkflowDefinition, step: string): readonly WorkflowEdge[] =>
   definition.edges.filter((edge) => edge.from === step);
+
+/** The one unnamed edge among a step's ways out, which every outcome takes, when it has that. */
+export const onlyWay = (ways: readonly WorkflowEdge[]): WorkflowEdge | undefined =>
+  ways.length === 1 && ways[0]?.outcome === undefined ? ways[0] : undefined;
+
+/** One way a step can finish: its outcome, when it has a name, and the edge that takes it. Without an
+ * edge the outcome leads nowhere yet, and the step cannot be finished with it. */
+export type StepWay = { readonly outcome?: string; readonly edge?: WorkflowEdge };
+
+/** The ways a step can finish: the outcomes it lists, or what its edges name when it lists none. A
+ * step with no way at all ends the workflow. */
+export const waysOf = (definition: WorkflowDefinition, step: WorkflowStep): readonly StepWay[] => {
+  const edges = edgesFrom(definition, step.id);
+  if (step.outcomes === undefined)
+    return edges.map((edge) => ({ ...(edge.outcome === undefined ? {} : { outcome: edge.outcome }), edge }));
+  const only = onlyWay(edges);
+  return step.outcomes.map((outcome) => {
+    const edge = only ?? edges.find((one) => one.outcome === outcome);
+    return { outcome, ...(edge === undefined ? {} : { edge }) };
+  });
+};
+
+/** The names a step's ways out can have now: listed, or given to its edges. */
+export const outcomesOf = (definition: WorkflowDefinition, step: WorkflowStep): readonly string[] =>
+  waysOf(definition, step).flatMap((way) => way.outcome ?? []);
 
 /** Every step the start reaches by following edges. */
 export const reachableSteps = (definition: WorkflowDefinition): ReadonlySet<string> => {
@@ -78,8 +103,11 @@ export const validateDefinition = (definition: WorkflowDefinition): WorkflowChec
   }
   for (const step of definition.steps) {
     const out = edgesFrom(definition, step.id);
-    // Two outcomes may lead to the same step (a block whose endings all go one way), told apart by
-    // their names.
+    for (const { outcome } of out) {
+      if (outcome !== undefined && step.outcomes !== undefined && !step.outcomes.includes(outcome))
+        errors.push(`"${step.id}" has no outcome "${outcome}" (it has ${step.outcomes.join(", ")})`);
+    }
+    // Two outcomes may lead to the same step, told apart by their names.
     if (out.length < 2) continue;
     const outcomes = new Set<string>();
     for (const edge of out) {
@@ -98,6 +126,12 @@ export const validateDefinition = (definition: WorkflowDefinition): WorkflowChec
     const reached = reachableSteps(definition);
     for (const step of definition.steps) {
       if (!reached.has(step.id)) warnings.push(`nothing leads to "${step.id}" from the start`);
+    }
+    for (const step of definition.steps) {
+      for (const way of waysOf(definition, step)) {
+        if (way.edge === undefined)
+          warnings.push(`the outcome "${way.outcome}" of "${step.id}" is not connected`);
+      }
     }
     for (const step of definition.steps) {
       if (step.workflow === undefined && step.kind === "agent" && step.instructions === "") {

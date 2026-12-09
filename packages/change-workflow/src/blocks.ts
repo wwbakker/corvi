@@ -5,9 +5,10 @@
  *
  * An edge to a block goes to the inner workflow's start. The inner workflow's endings — an edge that
  * ends it, or a step with no way out — follow the block's ways out: all of them its one unnamed way,
- * or each the way named after its outcome. A block with no way out ends the whole workflow. */
+ * or each the way named after its outcome; an ending whose outcome no way takes becomes an outcome that
+ * is not connected. A block with no way out ends the whole workflow. */
 import type { WorkflowBlock, WorkflowDefinition, WorkflowEdge, WorkflowStep } from "./model.ts";
-import { edgesFrom, validateDefinition } from "./validate.ts";
+import { edgesFrom, onlyWay, outcomesOf, validateDefinition } from "./validate.ts";
 
 /** The workflow template a block names, its own references and blocks filled in, or why it cannot
  * be used. */
@@ -24,7 +25,8 @@ export type WorkflowEnding = { readonly step: string; readonly outcome?: string 
 export const endingsOf = (definition: WorkflowDefinition): readonly WorkflowEnding[] =>
   definition.steps.flatMap((step): readonly WorkflowEnding[] => {
     const out = edgesFrom(definition, step.id);
-    if (out.length === 0) return [{ step: step.id }];
+    // A step that lists outcomes ends only by the ones connected to the end.
+    if (out.length === 0) return step.outcomes === undefined ? [{ step: step.id }] : [];
     return out
       .filter((edge) => edge.to === undefined)
       .map((edge) => ({ step: step.id, ...(edge.outcome === undefined ? {} : { outcome: edge.outcome }) }));
@@ -67,12 +69,8 @@ const sourceOf = (lookup: TemplateLookup, id: string): WorkflowDefinition | unde
   return source !== undefined && "definition" in source ? source.definition : undefined;
 };
 
-/** The one unnamed way out every ending follows, when the block has that. */
-const onlyWay = (ways: readonly WorkflowEdge[]): WorkflowEdge | undefined =>
-  ways.length === 1 && ways[0]?.outcome === undefined ? ways[0] : undefined;
-
-/** Why a block's ways out do not fit how its workflow ends: a name it never ends with, or an ending
- * no way out takes. A block with no way out, or one unnamed, fits any. */
+/** Why a block's ways out do not fit how its workflow ends: a name it never ends with, or an
+ * ending without one, which no named way can take. A block with no way out, or one unnamed, fits any. */
 const wayProblems = (
   block: WorkflowStep,
   ways: readonly WorkflowEdge[],
@@ -88,11 +86,6 @@ const wayProblems = (
     ...[...named]
       .filter((name) => !outcomes.has(name))
       .map((name) => `"${block.id}": the workflow "${block.workflow}" never ends with "${name}"${known}`),
-    ...[...outcomes]
-      .filter((outcome) => !named.has(outcome))
-      .map(
-        (outcome) => `"${block.id}" has no way out for "${outcome}", which "${block.workflow}" can end with`,
-      ),
     ...endings
       .filter((ending) => ending.outcome === undefined)
       .map(
@@ -163,9 +156,16 @@ export const expandBlocks = (
     );
     const { top } = heightOf(inner);
     const startX = inner.steps.find((one) => one.id === inner.start)?.position.x ?? 0;
+    /** Whether a way out takes this ending; without any, the whole workflow ends. */
+    const taken = (edge: WorkflowEdge): boolean =>
+      ways.length === 0 || only !== undefined || ways.some((way) => way.outcome === edge.outcome);
     for (const one of inner.steps) {
+      const out = edgesFrom(inner, one.id);
+      const open = out.some((edge) => edge.to === undefined && !taken(edge));
       steps.push({
         ...one,
+        // An edge that goes nowhere is left out, so the step itself has to say it has that outcome.
+        ...(open ? { outcomes: outcomesOf(inner, one) } : {}),
         id: innerId(step.id, one.id),
         block: one.block === undefined ? step.id : innerId(step.id, one.block),
         position: {
@@ -173,18 +173,19 @@ export const expandBlocks = (
           y: y + FRAME_TOP + one.position.y - top,
         },
       });
-      const out = edgesFrom(inner, one.id);
       const from = innerId(step.id, one.id);
       for (const edge of out) {
         if (edge.to !== undefined) {
           edges.push({ ...edge, from, to: innerId(step.id, edge.to) });
           continue;
         }
+        if (!taken(edge)) continue;
         const way = only ?? ways.find((each) => each.outcome === edge.outcome);
         edges.push({ ...edge, from, ...leadingTo(way?.to) });
       }
       // A step that ended the inner workflow by having no way out now leads where the block does.
-      if (out.length === 0 && only?.to !== undefined) edges.push({ from, to: entryOf(only.to) });
+      if (out.length === 0 && one.outcomes === undefined && only?.to !== undefined)
+        edges.push({ from, to: entryOf(only.to) });
     }
   }
   return {
@@ -228,18 +229,19 @@ const foldBlock = (
   const outside = (id: string | undefined): string | undefined =>
     id !== undefined && members.has(id) ? block.id : id;
 
-  const taken = endingsOf(inner).map((ending) => ({
-    outcome: ending.outcome,
-    to: outside(
-      definition.edges.find(
-        (edge) => edge.from === innerId(block.id, ending.step) && edge.outcome === ending.outcome,
-      )?.to,
-    ),
-  }));
+  const endings = endingsOf(inner);
+  const taken = endings.flatMap((ending) => {
+    const edge = definition.edges.find(
+      (one) => one.from === innerId(block.id, ending.step) && one.outcome === ending.outcome,
+    );
+    // A named ending without its edge is one no way out takes.
+    if (edge === undefined && ending.outcome !== undefined) return [];
+    return [{ outcome: ending.outcome, to: outside(edge?.to) }];
+  });
   const targets = new Set(taken.map((ending) => ending.to));
   const [target] = targets;
   const ways: readonly WorkflowEdge[] =
-    targets.size <= 1
+    targets.size <= 1 && taken.length === endings.length
       ? target === undefined
         ? []
         : [{ from: block.id, to: target }]
@@ -307,6 +309,7 @@ const contentOf = (definition: WorkflowDefinition): string => {
         one.kind,
         one.halt,
         one.phase,
+        [...(one.outcomes ?? [])].sort(),
         one.instructions.trim(),
       ]),
     ),

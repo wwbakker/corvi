@@ -139,12 +139,12 @@ test("an agent follows the attached workflow through the CLI; the user finishes 
   expect(await phase()).toBe("Blocked");
   const vague = await cli("workflow", "done");
   expect(vague.code).not.toBe(0);
-  expect(vague.err).toContain("needs an outcome: changes-requested, approved");
+  expect(vague.err).toContain("needs an outcome: approved, changes-requested");
   // The refusal's body names its reason beside the words.
   const refusal = await client.workflow.operate(changeId, { op: "done" }, "agent").catch((error) => error);
   expect((refusal as ClientError).status).toBe(400);
   expect((refusal as ClientError).body).toEqual({
-    error: '"Agent review" needs an outcome: changes-requested, approved',
+    error: '"Agent review" needs an outcome: approved, changes-requested',
     reason: "needs-outcome",
   });
   // The outcome as a flag, as the MCP tool names it, as well as positionally.

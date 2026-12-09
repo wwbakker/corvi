@@ -46,6 +46,9 @@ export const WorkflowStepSchema = Schema.Struct({
   /** The change's phase while the workflow is at this step: arriving here (a finished step's
    * move, a jump, an attach) moves the change to it. Absent leaves the phase alone. */
   phase: Schema.optionalKey(WorkflowStepPhase),
+  /** The results the step can finish with (`approved`, `changes-requested`); its edges say where each
+   * leads. Absent is a step whose results are only what its edges name. */
+  outcomes: Schema.optionalKey(Schema.Array(Schema.String)),
   /** What to do in this step and when it is done; placeholders (`{id}`, `{plan}`, …) are filled
    * when the step is read. */
   instructions: Schema.String,
@@ -53,8 +56,9 @@ export const WorkflowStepSchema = Schema.Struct({
 });
 export type WorkflowStep = typeof WorkflowStepSchema.Type;
 
-/** A transition. With several edges out of one step each is a named outcome, and finishing the
- * step means picking one; a single edge needs no name. An edge without `to` ends the workflow:
+/** Where an outcome of a step leads. With several edges out of one step each names its outcome, and
+ * finishing the step means picking one; a single edge without a name is taken by every outcome. Two
+ * outcomes may lead to the same step, or both to the end. An edge without `to` ends the workflow:
  * a review that loops back on `changes-requested` and ends on `approved`. */
 export const WorkflowEdgeSchema = Schema.Struct({
   from: Schema.String,
@@ -170,7 +174,7 @@ export const WorkflowOperationSchema = Schema.Union([
     after: Schema.optionalKey(Schema.String),
   }),
   Schema.Struct({ op: Schema.Literal("remove"), step: Schema.String }),
-  /** Without `to`, the edge ends the workflow. */
+  /** Without `to`, the edge ends the workflow. A step that lists its outcomes gets a new name added. */
   Schema.Struct({
     op: Schema.Literal("connect"),
     from: Schema.String,
@@ -286,6 +290,7 @@ export const WorkflowStepTemplateSchema = Schema.Struct({
   kind: WorkflowStepKind,
   halt: Schema.Boolean,
   phase: Schema.optionalKey(WorkflowStepPhase),
+  outcomes: Schema.optionalKey(Schema.Array(Schema.String)),
   instructions: Schema.String,
   source: WorkflowFileSource,
   sourceLabel: Schema.optionalKey(Schema.String),

@@ -13,7 +13,7 @@ import {
   type WorkflowStepTemplate,
 } from "./model.ts";
 import { expandBlocks, type TemplateLookup } from "./blocks.ts";
-import { validateDefinition } from "./validate.ts";
+import { edgesFrom, validateDefinition } from "./validate.ts";
 
 export { keyOf };
 
@@ -56,7 +56,7 @@ export type WorkflowDiscovery = {
 export type StepLookup = (id: string) => WorkflowStepTemplate | undefined;
 
 /** A template with every referenced step filled in from its workflow step file: the label, kind,
- * halt, phase and instructions are the file's, the id and position the template's, and `step`
+ * halt, phase, outcomes and instructions are the file's, the id and position the template's, and `step`
  * stays so the template can be written back as references. A reference to a step file the lookup
  * does not know is a reason, and that step keeps its placeholder: the rest still resolves, so an
  * editor can draw it — discovery skips a template with any reason. A step turned off still
@@ -95,6 +95,7 @@ export const resolveTemplate = (
       kind: found.kind,
       halt: found.halt,
       ...(found.phase === undefined ? {} : { phase: found.phase }),
+      ...(found.outcomes === undefined ? {} : { outcomes: found.outcomes }),
       instructions: found.instructions.trim(),
       position: step.position,
     };
@@ -102,13 +103,26 @@ export const resolveTemplate = (
   return { value: { ...definition, steps }, reasons };
 };
 
+const sameOutcomes = (one: readonly string[] | undefined, other: readonly string[]): boolean =>
+  one !== undefined && one.length === other.length && one.every((outcome) => other.includes(outcome));
+
 /** Whether a workflow's step still says what its workflow step file says: what decides if saving
- * the workflow as a template keeps it as a reference. */
-export const matchesStepFile = (step: WorkflowStep, file: WorkflowStepTemplate): boolean =>
+ * the workflow as a template keeps it as a reference. Outcomes a file does not list are no difference
+ * while the workflow's own edges name them all: the reference reads them back from those. */
+export const matchesStepFile = (
+  definition: WorkflowDefinition,
+  step: WorkflowStep,
+  file: WorkflowStepTemplate,
+): boolean =>
   step.label === file.label &&
   step.kind === file.kind &&
   step.halt === file.halt &&
   step.phase === file.phase &&
+  (file.outcomes === undefined
+    ? (step.outcomes ?? []).every((outcome) =>
+        edgesFrom(definition, step.id).some((edge) => edge.outcome === outcome),
+      )
+    : sameOutcomes(step.outcomes, file.outcomes)) &&
   step.instructions.trim() === file.instructions.trim();
 
 export type CheckedTemplate =

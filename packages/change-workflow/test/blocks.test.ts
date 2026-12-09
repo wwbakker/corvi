@@ -198,6 +198,23 @@ test("a step that only leads to itself is removed with its ways in", () => {
   expect(removed.edges).toEqual([]);
 });
 
+test("a block's outcome no way out takes is one that is not connected", () => {
+  const discovery = discover(
+    template("triage", TRIAGE),
+    template("partly", routed("[{ from: triage, to: fix, outcome: bug }]")),
+  );
+  const definition = expanded(discovery, "partly");
+  expect(definition.edges).toEqual([{ from: "triage.look", to: "fix", outcome: "bug" }]);
+  expect(definition.steps[0]?.outcomes).toEqual(["bug", "question"]);
+  expect(validateDefinition(definition).warnings).toContain(
+    'the outcome "question" of "triage.look" is not connected',
+  );
+  // It still is the template's block, so it folds back with the one way out it has.
+  const collapsed = collapseBlocks(definition, lookupIn(discovery));
+  expect(collapsed.steps[0]?.workflow).toBe("triage");
+  expect(collapsed.edges).toEqual([{ from: "triage", to: "fix", outcome: "bug" }]);
+});
+
 test("ways out that do not fit how the inner workflow ends are named", () => {
   const discovery = discover(
     template("triage", TRIAGE),
@@ -207,7 +224,6 @@ test("ways out that do not fit how the inner workflow ends are named", () => {
   );
   expect(reasonsFor(discovery, "wrong")).toEqual([
     '"triage": the workflow "triage" never ends with "typo" (it ends with "bug", "question")',
-    '"triage" has no way out for "question", which "triage" can end with',
   ]);
   expect(reasonsFor(discovery, "unnamed")).toEqual([
     '"a": the workflow "open" never ends with "done"',

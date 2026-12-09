@@ -39,6 +39,12 @@ const documented = {
       "The change's phase while the workflow is at this step: arriving here — a finished step's move, a jump, an attach — moves the change to it. Without it the phase is left alone.",
     input: { kind: "choice", choices: WorkflowStepPhase.literals },
   },
+  outcomes: {
+    required: false,
+    about:
+      "The results the step can finish with. Each workflow connects them: an arrow says where one leads, and several may lead to the same step or to the end. The instructions say when to pick which. Without any, the step is just done, unless a workflow names its arrows itself.",
+    input: { kind: "list", note: "a name, such as approved" },
+  },
   enabled: {
     required: false,
     about:
