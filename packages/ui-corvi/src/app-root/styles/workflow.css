@@ -287,12 +287,14 @@
   min-height: 0;
 }
 
-/* A connection the canvas refused, over its top edge until the next click on the pane. */
+/* What the canvas refused, over its bottom edge until the next click on the pane. The pointer goes
+   through it: what it says to do next may be under it. */
 .workflow-refusal {
   position: absolute;
-  top: 8px;
+  bottom: 8px;
   left: 50%;
   z-index: 5;
+  pointer-events: none;
   margin: 0;
   padding: 4px 10px;
   border-radius: 6px;
@@ -471,7 +473,8 @@
   padding-left: 20px;
 }
 
-.workflow-end {
+/* Start and End: where the workflow begins and ends, not steps of it. */
+.workflow-terminal {
   padding: 6px 16px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -607,24 +610,24 @@
   height: 9px;
 }
 
-/* A step's handles are where connections start: big enough to grab, with a wider invisible ring
+/* The handles are where connections start: big enough to grab, with a wider invisible ring
    around each so a near miss still catches. */
-.workflow-node .react-flow__handle {
+:is(.workflow-node, .workflow-terminal) .react-flow__handle {
   width: 14px;
   height: 14px;
   border-width: 2px;
   border-radius: 50%;
 }
 
-.workflow-node .react-flow__handle::after {
+:is(.workflow-node, .workflow-terminal) .react-flow__handle::after {
   content: "";
   position: absolute;
   inset: -8px;
   border-radius: 50%;
 }
 
-.workflow-node .react-flow__handle.source:hover,
-.workflow-node .react-flow__handle.connectingto {
+:is(.workflow-node, .workflow-terminal) .react-flow__handle.source:hover,
+:is(.workflow-node, .workflow-terminal) .react-flow__handle.connectingto {
   background: var(--accent);
 }
 

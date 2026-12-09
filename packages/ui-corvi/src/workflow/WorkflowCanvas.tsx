@@ -51,6 +51,7 @@ import { AgentIcon, HaltIcon, TrashIcon, UserIcon, WorkflowIcon } from "../app-r
 import { blockFrames, frameAt, type BlockFrame } from "./blockFrames.ts";
 import {
   END_NODE,
+  START_NODE,
   addStep,
   connect,
   connectionNeeds,
@@ -61,6 +62,8 @@ import {
   removeStep,
   renameOutcome,
   renameStepId,
+  startPosition,
+  stepsAboveStart,
   withBlock,
   withStep,
 } from "./graph.ts";
@@ -73,6 +76,8 @@ const WORKFLOW_DRAG_TYPE = "application/x-corvi-workflow-template";
 /** The empty step Corvi ships (copied into the global folder as `new`): first in the toolbox, as
  * the one to start from. */
 const NEW_STEP = "new";
+
+const START_STAYS = "the workflow starts here: connect Start to another step first";
 
 /** Typing in a field is not deleting from the graph. */
 const isTextEntry = (target: EventTarget): boolean =>
@@ -87,21 +92,21 @@ type StepData = {
   readonly copy: boolean;
   /** The workflow a block stands for, when it is known here. */
   readonly inner: WorkflowDefinition | undefined;
-  readonly start: boolean;
   readonly current: boolean;
   readonly status: WorkflowStatus | undefined;
   readonly visits: number;
 };
 type StepNode = Node<StepData, "step">;
+type StartNode = Node<Record<string, never>, "start">;
 type EndNode = Node<Record<string, never>, "end">;
 type FrameNode = Node<{ readonly block: WorkflowBlock; readonly chosen: boolean }, "frame">;
-type CanvasNode = StepNode | EndNode | FrameNode;
+type CanvasNode = StepNode | StartNode | EndNode | FrameNode;
 
 const stepCount = (definition: WorkflowDefinition): string =>
   `${definition.steps.length} step${definition.steps.length === 1 ? "" : "s"}`;
 
 function StepNodeView({ data, selected }: NodeProps<StepNode>): JSX.Element {
-  const { step, reference, copy, inner, start, current, status, visits } = data;
+  const { step, reference, copy, inner, current, status, visits } = data;
   const classes = [
     "workflow-node",
     step.workflow === undefined ? step.kind : "block",
@@ -132,7 +137,6 @@ function StepNodeView({ data, selected }: NodeProps<StepNode>): JSX.Element {
       </div>
       <div className="meta">
         <span className="id">{step.id}</span>
-        {start && <span className="tag">start</span>}
         {reference !== undefined && (
           <span className="tag" title={`the workflow step "${reference}": its file says what this step does`}>
             ↗ {reference}
@@ -171,9 +175,18 @@ function StepNodeView({ data, selected }: NodeProps<StepNode>): JSX.Element {
   );
 }
 
+function StartNodeView(): JSX.Element {
+  return (
+    <div className="workflow-terminal" data-terminal="start">
+      Start
+      <Handle type="source" position={Position.Bottom} id="out" />
+    </div>
+  );
+}
+
 function EndNodeView(): JSX.Element {
   return (
-    <div className="workflow-end">
+    <div className="workflow-terminal" data-terminal="end">
       <Handle type="target" position={Position.Top} id="in" />
       End
     </div>
@@ -192,7 +205,10 @@ function FrameNodeView({ data }: NodeProps<FrameNode>): JSX.Element {
   );
 }
 
-const NODE_TYPES = { step: StepNodeView, end: EndNodeView, frame: FrameNodeView };
+const NODE_TYPES = { step: StepNodeView, start: StartNodeView, end: EndNodeView, frame: FrameNodeView };
+
+/** An edge drawn beside the steps instead of over them. */
+const BRACKET = { type: "smoothstep", pathOptions: { offset: 36, borderRadius: 10 } };
 
 /** The frame's node id: a block and a step may have the same id. */
 const frameNodeId = (block: string): string => `__block__${block}`;
@@ -364,21 +380,28 @@ function CanvasInner({
         reference: references ? step.step : undefined,
         copy: references && step.step === undefined && step.workflow === undefined,
         inner: workflows.find((one) => one.id === step.workflow)?.definition,
-        start: step.id === definition.start,
         current: step.id === current,
         status,
         visits: visits?.get(step.id) ?? 0,
       },
     }));
     const ends = definition.edges.some((edge) => edge.to === undefined);
+    const start: CanvasNode = {
+      id: START_NODE,
+      type: "start",
+      position: startPosition(definition),
+      data: {},
+      draggable: false,
+    };
     // The end node is always offered while editing, so a step can be connected to it; a read-only
     // graph shows it only when something ends there.
     return ends || !readOnly
       ? [
+          start,
           ...steps,
           { id: END_NODE, type: "end", position: endPosition(definition), data: {}, draggable: false },
         ]
-      : steps;
+      : [start, ...steps];
   }, [definition, current, status, visits, readOnly, selection, references, workflows]);
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(built);
   useEffect(() => setNodes(built), [built, setNodes]);
@@ -394,9 +417,31 @@ function CanvasInner({
     [frames, nodes, selection],
   );
 
-  const edges = useMemo<Edge[]>(
-    () =>
-      definition.edges.map((edge) => {
+  const edges = useMemo<Edge[]>(() => {
+    const start = definition.steps.find((step) => step.id === definition.start);
+    // With steps between Start and its step, the line goes around them: straight down it would seem to lead to
+    // the first one it meets.
+    const around = stepsAboveStart(definition).length > 0;
+    const begin: Edge[] =
+      start === undefined
+        ? []
+        : [
+            {
+              id: START_NODE,
+              source: START_NODE,
+              target: start.id,
+              sourceHandle: "out",
+              targetHandle: around ? "back-in" : "in",
+              ...(around ? BRACKET : {}),
+              markerEnd: { type: MarkerType.ArrowClosed },
+              // Moved by connecting Start to another step, never deleted.
+              selectable: false,
+              focusable: false,
+            },
+          ];
+    return [
+      ...begin,
+      ...definition.edges.map((edge) => {
         const key = edgeKey(edge);
         const from = definition.steps.find((step) => step.id === edge.from);
         const to = edge.to === undefined ? undefined : definition.steps.find((step) => step.id === edge.to);
@@ -412,7 +457,7 @@ function CanvasInner({
           target: edge.to ?? END_NODE,
           sourceHandle: back ? "back-out" : "out",
           targetHandle: back ? "back-in" : "in",
-          ...(back ? { type: "smoothstep", pathOptions: { offset: 36, borderRadius: 10 } } : {}),
+          ...(back ? BRACKET : {}),
           ...(edge.outcome === undefined ? {} : { label: edge.outcome }),
           ...(row > 0 ? { labelStyle: labelRow, labelBgStyle: labelRow } : {}),
           markerEnd: { type: MarkerType.ArrowClosed },
@@ -420,8 +465,8 @@ function CanvasInner({
           className: edge.from === current ? "from-current" : undefined,
         };
       }),
-    [definition.edges, definition.steps, selection, current],
-  );
+    ];
+  }, [definition, selection, current]);
 
   useEffect(() => {
     if (menu === null) return;
@@ -448,7 +493,7 @@ function CanvasInner({
   const removable = (id: string): boolean => id !== definition.start && id !== current;
 
   const unremovable = (id: string): string =>
-    id === current ? "the workflow is at this step: jump elsewhere first" : "the start can't be removed";
+    id === current ? "the workflow is at this step: jump elsewhere first" : START_STAYS;
 
   /** Every way of deleting asks first: a step carries instructions someone wrote. */
   const deleteStep = (id: string): void => {
@@ -521,8 +566,19 @@ function CanvasInner({
     setPending({ from, to, existing, outcomes });
   };
 
+  /** The workflow has one start, so a new one takes the old one's place. */
+  const makeStart = (id: string): void => {
+    setRefusal(null);
+    if (id !== definition.start) onChange({ ...definition, start: id });
+  };
+
   const onConnect = (connection: Connection): void => {
     if (readOnly || connection.source === END_NODE) return;
+    if (connection.source === START_NODE) {
+      if (connection.target === END_NODE) setRefusal("Start leads to a step: a workflow has at least one");
+      else makeStart(connection.target);
+      return;
+    }
     startConnection(connection.source, connection.target === END_NODE ? undefined : connection.target);
   };
 
@@ -682,7 +738,9 @@ function CanvasInner({
                   : null,
             )
           }
-          onEdgeClick={(_event, edge) => setSelection({ kind: "edge", key: edge.id })}
+          onEdgeClick={(_event, edge) =>
+            setSelection(edge.id === START_NODE ? null : { kind: "edge", key: edge.id })
+          }
           onPaneClick={() => {
             setSelection(null);
             setMenu(null);
@@ -697,7 +755,7 @@ function CanvasInner({
           }}
           onEdgeContextMenu={(event, edge) => {
             event.preventDefault();
-            if (readOnly) return;
+            if (readOnly || edge.id === START_NODE) return;
             setSelection({ kind: "edge", key: edge.id });
             setMenu({ x: event.clientX, y: event.clientY, kind: "edge", key: edge.id });
           }}
@@ -705,7 +763,7 @@ function CanvasInner({
           nodesConnectable={!readOnly}
           deleteKeyCode={null}
           fitView
-          fitViewOptions={{ padding: 0.25, maxZoom: 1 }}
+          fitViewOptions={{ padding: "8%", maxZoom: 1 }}
           minZoom={0.3}
           proOptions={{ hideAttribution: true }}
         >
@@ -735,7 +793,7 @@ function CanvasInner({
                 onClose={() => setMenu(null)}
                 onHalt={() => toggleHalt(menu.id)}
                 onJump={onJump && menu.id !== current ? () => onJump(menu.id) : undefined}
-                onStart={() => onChange({ ...definition, start: menu.id })}
+                onStart={() => makeStart(menu.id)}
                 onDuplicate={() => onChange(duplicateStep(definition, menu.id))}
                 onSave={
                   onSaveStep &&
@@ -923,7 +981,8 @@ function CanvasInner({
             </p>
             <p className="hint">
               Select a step or a connection to edit it, and press Delete to remove it. Drag from a step's
-              bottom handle to another step, or to End, to connect them; right-click a step for more.
+              bottom handle to another step, or to End, to connect them, and from Start to the step the
+              workflow begins with; right-click a step for more.
             </p>
           </section>
         )}
@@ -1019,9 +1078,7 @@ function StepMenu({
           ...(removable
             ? {}
             : {
-                title: isCurrent
-                  ? "the workflow is at this step: jump elsewhere first"
-                  : "the start can't be removed",
+                title: isCurrent ? "the workflow is at this step: jump elsewhere first" : START_STAYS,
               }),
         })}
     </>

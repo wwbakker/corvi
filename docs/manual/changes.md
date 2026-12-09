@@ -222,12 +222,12 @@ worked on, yellow when the workflow is halted before it, waiting for you. The to
 offers the workflow steps — click one to read it in the inspector, drag it onto the canvas to add a
 copy; **New** is an empty one to fill in — and the inspector on the right edits what is selected: a step's name, id, who finishes it, its halt, the phase it puts the change in and its instructions, or a
 connection's outcome. Dragging from a step's bottom handle to another step (or to **End**)
-connects them; **Delete** (the key, the bin at the top of the inspector, or the right-click menu)
+connects them, and dragging from **Start** to a step makes the workflow begin there; **Delete** (the key, the bin at the top of the inspector, or the right-click menu)
 removes the selected step or connection, after asking. A step with more than one way out names each one (`approved`,
 `changes-requested`), and whoever finishes it picks one. Right-click a step to jump the workflow
 there, toggle its halt, make it the start, connect it to the end, duplicate it, save it to the
 workflow steps catalogue (**Save to catalogue…**, which every toolbox then offers), or delete it. The
-start and the step the workflow is at cannot be deleted. A finished step carries a ✓ and, when it
+step **Start** leads to and the step the workflow is at cannot be deleted. A finished step carries a ✓ and, when it
 was finished more than once, how often. Under the inspector is the history: who
 finished which step, which way, and the note they left. Everything stays editable while the
 workflow runs; an edit made while an agent moved the workflow is refused and the tab re-reads.

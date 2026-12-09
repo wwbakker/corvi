@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
 import { waitFor } from "@corvi/test-support/wait";
 import { fakeChanges } from "./page/changes.ts";
 import { usePageHarness } from "./page/harness.ts";
@@ -341,6 +341,43 @@ const editTemplate = async (page: Page, label: string): Promise<void> => {
     .filter({ has: page.locator("h3", { hasText: /^Global/ }) });
   await global.locator(".file-row", { hasText: label }).locator("button", { hasText: "Edit" }).click();
 };
+
+test.skipIf(!usable)(
+  "Start leads to the first step, and connecting it to another step moves the start",
+  async () => {
+    const { page, workflow } = await openWorkflow(`/changes/${CHANGE}/workflow`);
+    const start = page.locator('.workflow-terminal[data-terminal="start"]');
+    const line = (to: string): Locator =>
+      page.locator(`.react-flow__edge[aria-label="Edge from __start__ to ${to}"]`);
+    await start.waitFor();
+    await line("plan").waitFor({ state: "attached" });
+    await shot(page, "start");
+
+    const implement = page.locator('.workflow-node[data-step="implement"]');
+    await start.locator(".react-flow__handle").dragTo(implement.locator(".react-flow__handle-top"));
+    await waitFor("the start to move", async () => workflow.workflow()?.start === "implement");
+    await line("implement").waitFor({ state: "attached" });
+    expect(await line("plan").count()).toBe(0);
+    await shot(page, "start-moved");
+
+    // There is always one start: its step stays, and Start cannot lead to End.
+    await implement.click();
+    await page.keyboard.press("Delete");
+    await page.locator(".workflow-refusal", { hasText: "connect Start to another step first" }).waitFor();
+    await shot(page, "start-refused");
+    await start
+      .locator(".react-flow__handle")
+      .dragTo(page.locator('.workflow-terminal[data-terminal="end"] .react-flow__handle'));
+    await page.locator(".workflow-refusal", { hasText: "Start leads to a step" }).waitFor();
+    expect(workflow.workflow()?.start).toBe("implement");
+
+    // The step's menu does the same.
+    await page.locator('.workflow-node[data-step="plan"]').click({ button: "right" });
+    await page.locator(".workflow-menu button", { hasText: "Make this the start" }).click();
+    await waitFor("the start to move back", async () => workflow.workflow()?.start === "plan");
+  },
+  60_000,
+);
 
 test.skipIf(!usable)(
   "a template takes another workflow as one block, whose ways out are that workflow's outcomes",

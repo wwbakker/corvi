@@ -11,8 +11,34 @@ import type {
 import { freshStepId } from "@corvi/change-workflow/transitions";
 import { edgesFrom } from "@corvi/change-workflow/validate";
 
-/** The one node that is not a step: where ending edges go. */
+/** The two nodes that are not steps: where the workflow begins, and where ending edges go. The
+ * connection from the start node is the definition's `start`, not one of its edges. */
+export const START_NODE = "__start__";
 export const END_NODE = "__end__";
+
+/** Steps whose columns are closer than this are above each other: about a step's width. */
+const COLUMN = 200;
+
+/** The steps above the start in its own column: the start node sits above them too, and its line goes
+ * around them. */
+export const stepsAboveStart = (definition: WorkflowDefinition): readonly WorkflowStep[] => {
+  const start = definition.steps.find((step) => step.id === definition.start);
+  return start === undefined
+    ? []
+    : definition.steps.filter(
+        ({ position }) => position.y < start.position.y && Math.abs(position.x - start.position.x) < COLUMN,
+      );
+};
+
+/** Where the start node sits: above the start, and above what is over it in its column. */
+export const startPosition = (definition: WorkflowDefinition): { x: number; y: number } => {
+  const start = definition.steps.find((step) => step.id === definition.start) ?? definition.steps[0];
+  const highest = stepsAboveStart(definition).reduce(
+    (min, step) => Math.min(min, step.position.y),
+    start?.position.y ?? 0,
+  );
+  return { x: (start?.position.x ?? 0) + 30, y: highest - 130 };
+};
 
 /** Where the end node sits: under the lowest step, in the start's column. */
 export const endPosition = (definition: WorkflowDefinition): { x: number; y: number } => {
