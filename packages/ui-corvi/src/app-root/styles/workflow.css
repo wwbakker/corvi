@@ -431,6 +431,46 @@
   color: var(--well);
 }
 
+/* A whole workflow as one step of a template: a second edge behind it says there is more inside. */
+.workflow-node.block {
+  border-color: var(--accent);
+  box-shadow:
+    4px 4px 0 -1px var(--well),
+    4px 4px 0 0 var(--accent);
+}
+
+/* The steps that came in as one block. The frame lets the pointer through to the canvas; its name is
+   what selects it. */
+.workflow-frame {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border: 1px dashed var(--muted);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--raise) 45%, transparent);
+}
+
+.workflow-frame.selected {
+  border-color: var(--accent);
+}
+
+.workflow-frame button {
+  pointer-events: all;
+  margin: 4px 8px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.workflow-contents ol,
+.workflow-contents ul {
+  margin: 4px 0 10px;
+  padding-left: 20px;
+}
+
 .workflow-end {
   padding: 6px 16px;
   border: 1px solid var(--line);

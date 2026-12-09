@@ -17,9 +17,16 @@ import {
   parseWorkflowStepFile,
   serializeWorkflowDefinition,
   serializeWorkflowStepFile,
+  STEP_ID,
   type WorkflowStepTemplate,
 } from "@corvi/change-workflow/model";
-import { hidesSavedStep, keyOf, resolveTemplate } from "@corvi/change-workflow/discovery";
+import { expandBlocks, type TemplateLookup } from "@corvi/change-workflow/blocks";
+import {
+  hidesSavedStep,
+  keyOf,
+  makeTemplateResolver,
+  resolveTemplate,
+} from "@corvi/change-workflow/discovery";
 import { validateDefinition } from "@corvi/change-workflow/validate";
 import { apiClient } from "../app-root/api.ts";
 import { FileEditor, type EditorFile } from "../app-root/ui/FileEditor.tsx";
@@ -28,7 +35,7 @@ import { FieldDocs } from "../app-root/ui/FieldDocs.tsx";
 import type { LeaveGuard, WorkflowsTab } from "../app-root/navigation.ts";
 import { MarkdownEditor } from "../editor/client/CodeEditor.tsx";
 import { documentKey } from "../app-root/remember.ts";
-import { WorkflowCanvas, type UnresolvedReference } from "./WorkflowCanvas.tsx";
+import { WorkflowCanvas, type UnresolvedReference, type WorkflowTool } from "./WorkflowCanvas.tsx";
 import { SaveAsDialog, StepFileDialog, useExistingWorkflowFiles } from "./WorkflowDialogs.tsx";
 import { EditorChrome } from "../app-root/ui/EditorChrome.tsx";
 
@@ -72,26 +79,97 @@ type StepFile = {
   readonly step: WorkflowStepTemplate;
 };
 
-/** The step file a template's reference names, as the template's own scope sees it: its own
- * workspace's file (a shipped template: the shipped one), else the global one. A checkout's step
- * files are not listed here, so a checkout's template is not judged (see `unresolvedOf`). A change
- * may see a more specific file when it attaches the template; this is what the template says on
- * its own. */
-const lookupFor =
-  (stepFiles: readonly StepFile[], template: WorkflowFileDto) =>
-  (id: string): StepFile | undefined => {
-    const same = stepFiles.filter((one) => one.file.id === id);
-    const own = same.find(
-      (one) =>
-        one.file.scope === template.scope &&
-        one.file.workspace === template.workspace &&
-        one.file.repository === template.repository,
-    );
-    return own ?? same.find((one) => one.file.scope === "global");
-  };
+/** Whether a file is in the same place: the same scope, and workspace or checkout. */
+const besides = (file: WorkflowFileDto, other: WorkflowFileDto): boolean =>
+  file.scope === other.scope && file.workspace === other.workspace && file.repository === other.repository;
 
-/** Whether the step files are read: until they are, no reference is called missing. */
-type StepFilesStatus = "loading" | "ready" | "failed";
+/** The file a template's reference names — a step file, or another template — as the template's own
+ * scope sees it: its own workspace's file (a shipped template: the shipped one), else the global one.
+ * A checkout's files are not listed here, so a checkout's template is not judged (see
+ * `unresolvedOf`). A change may see a more specific file when it attaches the template; this is what
+ * the template says on its own. */
+const fileFor = (
+  files: readonly WorkflowFileDto[],
+  template: WorkflowFileDto,
+  id: string,
+): WorkflowFileDto | undefined => {
+  const same = files.filter((one) => one.id === id);
+  return same.find((one) => besides(one, template)) ?? same.find((one) => one.scope === "global");
+};
+
+const stepFileFor = (
+  stepFiles: readonly StepFile[],
+  template: WorkflowFileDto,
+  id: string,
+): StepFile | undefined => {
+  const file = fileFor(
+    stepFiles.map((one) => one.file),
+    template,
+    id,
+  );
+  return stepFiles.find((one) => one.file === file);
+};
+
+/** Whether the files a template can point to are read: until they are, no reference is called
+ * missing. */
+type FilesStatus = "loading" | "ready" | "failed";
+
+/** Every workflow template the files list, for the blocks of the one being edited. */
+const useTemplateFiles = (): { readonly files: readonly WorkflowFileDto[]; readonly status: FilesStatus } => {
+  const [files, setFiles] = useState<readonly WorkflowFileDto[]>([]);
+  const [status, setStatus] = useState<FilesStatus>("loading");
+  useEffect(() => {
+    let alive = true;
+    apiClient.workflow.templates
+      .files()
+      .then((listing) => {
+        if (!alive) return;
+        setFiles(listing.files);
+        setStatus("ready");
+      })
+      .catch(() => alive && setStatus("failed"));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return { files, status };
+};
+
+/** What the blocks of the template being edited read: each inner template with its own references
+ * and blocks filled in, and the ones the toolbox can offer. The draft stands in for its own file, so
+ * a template that would contain this one is not offered, and is said to when it is pointed to. */
+const useBlockTemplates = (
+  template: WorkflowFileDto,
+  draft: string,
+  files: readonly WorkflowFileDto[],
+  stepFiles: readonly StepFile[],
+): { readonly lookup: TemplateLookup; readonly workflows: readonly WorkflowTool[] } =>
+  useMemo(() => {
+    const edited = { ...template, text: draft };
+    const all = [...files.filter((one) => one.id !== edited.id || !besides(one, edited)), edited];
+    const lookup = makeTemplateResolver<WorkflowFileDto>({
+      stepFor: (one, id) => stepFileFor(stepFiles, one, id)?.step,
+      templateFor: (one, id) => fileFor(all, one, id),
+    }).lookupFor(edited);
+    const ids = [...new Set(all.filter((one) => STEP_ID.test(one.id)).map((one) => one.id))];
+    const workflows = ids.flatMap((id): WorkflowTool[] => {
+      const file = fileFor(all, edited, id);
+      const source = lookup(id);
+      if (file === undefined || source === undefined || !("definition" in source)) return [];
+      const sourceLabel = file.workspaceLabel ?? file.workspace;
+      return [
+        {
+          key: keyOfFile(file),
+          id,
+          label: source.definition.label,
+          source: file.scope,
+          ...(sourceLabel === undefined ? {} : { sourceLabel }),
+          definition: source.definition,
+        },
+      ];
+    });
+    return { lookup, workflows };
+  }, [template, draft, files, stepFiles]);
 
 /** Every workflow step the files list, as the canvas's toolbox offers them, every step file that
  * parsed (for a template's references, turned-off ones included), whether they are read yet, and
@@ -100,11 +178,11 @@ type StepFilesStatus = "loading" | "ready" | "failed";
 const useStepLibrary = (): {
   readonly library: readonly WorkflowStepTemplateDto[];
   readonly stepFiles: readonly StepFile[];
-  readonly status: StepFilesStatus;
+  readonly status: FilesStatus;
   readonly reload: () => void;
 } => {
   const [files, setFiles] = useState<readonly WorkflowFileDto[]>([]);
-  const [status, setStatus] = useState<StepFilesStatus>("loading");
+  const [status, setStatus] = useState<FilesStatus>("loading");
   const [generation, setGeneration] = useState(0);
   useEffect(() => {
     let alive = true;
@@ -162,17 +240,48 @@ const useStepLibrary = (): {
   };
 };
 
+/** Why a template's block has no content here: as for a step file, or the template it points to
+ * cannot be used itself. Undefined when it has. */
+const unresolvedBlock = (
+  workflow: string,
+  template: WorkflowFileDto,
+  status: FilesStatus,
+  lookup: TemplateLookup,
+): UnresolvedReference | undefined => {
+  const source = lookup(workflow);
+  if (source !== undefined && "definition" in source) return undefined;
+  if (status === "loading") return { message: "Reading the workflow files…", missing: false };
+  if (status === "failed") return { message: "The workflow files could not be read.", missing: false };
+  if (template.scope === "repository")
+    return {
+      message: `Read from the checkout's workflow template "${workflow}" (or the workspace's, or global) when a change attaches this template.`,
+      missing: false,
+    };
+  return {
+    message:
+      source === undefined
+        ? `The workflow template "${workflow}" is missing: create it on the Workflows page's Templates tab, or delete this block. Until then no change can use this template.`
+        : `The workflow template "${workflow}" cannot be used here: ${source.reasons.join("; ")}. Until that is fixed no change can use this template.`,
+    missing: true,
+  };
+};
+
 /** Why a template's referenced steps have no content here, by step id: the step files are not
  * read yet (or could not be), a checkout's template reads its checkout's files (not listed on this
  * page), or the file is missing. Such a step is neither copied nor saved: it would be empty. */
 const unresolvedOf = (
   definition: WorkflowDefinition | undefined,
   template: WorkflowFileDto,
-  status: StepFilesStatus,
+  status: FilesStatus,
   lookup: (id: string) => StepFile | undefined,
+  templates: TemplateLookup,
 ): ReadonlyMap<string, UnresolvedReference> =>
   new Map(
     (definition?.steps ?? []).flatMap((step): [string, UnresolvedReference][] => {
+      if (step.workflow !== undefined) {
+        const unresolved = unresolvedBlock(step.workflow, template, status, templates);
+        return unresolved === undefined ? [] : [[step.id, unresolved]];
+      }
       if (step.step === undefined || lookup(step.step) !== undefined) return [];
       if (status === "loading")
         return [[step.id, { message: "Reading the workflow step files…", missing: false }]];
@@ -213,7 +322,11 @@ function TemplateEditor({
   onCancel,
   onDelete,
 }: EditorProps): JSX.Element {
-  const { library: allSteps, stepFiles, status, reload: reloadLibrary } = useStepLibrary();
+  const { library: allSteps, stepFiles, status: stepStatus, reload: reloadLibrary } = useStepLibrary();
+  const { files: templateFiles, status: templateStatus } = useTemplateFiles();
+  const status: FilesStatus =
+    stepStatus === "ready" ? templateStatus : stepStatus === "failed" ? "failed" : "loading";
+  const { lookup: templates, workflows } = useBlockTemplates(file, draft, templateFiles, stepFiles);
   const [source, setSource] = useState(false);
   const [savingStep, setSavingStep] = useState<string | null>(null);
   const [savedStep, setSavedStep] = useState<string | null>(null);
@@ -223,7 +336,7 @@ function TemplateEditor({
     file.scope === "workspace" ? file.workspace : undefined,
   );
   const [editingStepFile, setEditingStepFile] = useState<StepFile | null>(null);
-  const lookup = useMemo(() => lookupFor(stepFiles, file), [stepFiles, file]);
+  const lookup = useMemo(() => (id: string) => stepFileFor(stepFiles, file, id), [stepFiles, file]);
   // The toolbox offers what this template can point to: a step another workspace has (or one a
   // more specific file shadows) would be a reference to a file the template does not read.
   const library = useMemo(
@@ -238,35 +351,45 @@ function TemplateEditor({
   // References are filled in from their step files; one that names no file keeps its placeholder,
   // so the graph still draws while the reason says what is missing.
   const resolved = useMemo(
-    () => (Result.isSuccess(parsed) ? resolveTemplate(parsed.success, (id) => lookup(id)?.step) : undefined),
-    [parsed, lookup],
+    () =>
+      Result.isSuccess(parsed)
+        ? resolveTemplate(parsed.success, (id) => lookup(id)?.step, templates)
+        : undefined,
+    [parsed, lookup, templates],
   );
   const definition = resolved?.value;
   const unresolved = useMemo(
-    () => unresolvedOf(definition, file, status, lookup),
-    [definition, file, status, lookup],
+    () => unresolvedOf(definition, file, status, lookup, templates),
+    [definition, file, status, lookup, templates],
+  );
+  // What a change would copy: the blocks' steps written out.
+  const expanded = useMemo(
+    () => (definition === undefined ? undefined : expandBlocks(definition, templates)),
+    [definition, templates],
   );
   // Only a missing file is a problem; a reference this page cannot read is not.
-  const missingReasons = (definition?.steps ?? []).flatMap((step, index) =>
-    unresolved.get(step.id)?.missing === true
+  const missingReasons = (definition?.steps ?? []).flatMap((step, index) => {
+    if (unresolved.get(step.id)?.missing !== true) return [];
+    return step.workflow === undefined
       ? [`steps[${index}].step: no workflow step "${step.step}"`]
-      : [],
-  );
+      : [`steps[${index}].workflow: the workflow template "${step.workflow}" is missing or cannot be used`];
+  });
   const problems = Result.isFailure(parsed)
     ? parsed.failure.reasons
     : definition === undefined
       ? []
       : [
           ...missingReasons,
-          ...(status === "failed" ? ["the workflow step files could not be read"] : []),
+          ...(status === "failed" ? ["the workflow files could not be read"] : []),
           ...validateDefinition(definition).errors,
+          ...(expanded?.reasons ?? []),
         ];
   // Worth a look, not a reason to refuse the save: said only of a template whose references all
   // resolved, since an unresolved one reads as an agent step with no instructions.
   const warnings =
-    definition === undefined || problems.length > 0 || unresolved.size > 0
+    expanded === undefined || problems.length > 0 || unresolved.size > 0
       ? []
-      : validateDefinition(definition).warnings;
+      : validateDefinition(expanded.value).warnings;
   // A checkout's template would need its step file in the checkout too, which this tab does not
   // write: its steps are saved to the catalogue from the Steps tab instead.
   const savesSteps = file.scope === "global" || file.scope === "workspace";
@@ -318,6 +441,7 @@ function TemplateEditor({
           onChange={(next) => onDraft(serializeWorkflowDefinition(next))}
           {...(savesSteps ? { onSaveStep: setSavingStep } : {})}
           references
+          workflows={workflows}
           unresolvedReferences={unresolved}
           onOpenStepFile={(id) => {
             const found = lookup(id);
@@ -425,7 +549,7 @@ function WorkflowTemplatesTab({ tabs, onGuard }: TabProps): JSX.Element {
       view={{ name: "workflows", tab: "templates" }}
       pageClass="workflow-templates-page"
       title="Workflow templates"
-      hint="A workflow template is a graph of workflow steps a change can start from: attaching one copies it into the change, where it can be changed without touching the template. Each template is one YAML file."
+      hint="A workflow template is a graph of workflow steps, and of other templates as blocks, that a change can start from: attaching one copies it into the change, where it can be changed without touching the template. Each template is one YAML file."
       empty="no workflow templates yet"
       repositoryHint={
         <>

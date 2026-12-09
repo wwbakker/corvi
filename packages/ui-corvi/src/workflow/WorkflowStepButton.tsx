@@ -8,6 +8,7 @@
 import { type JSX, type RefObject, useState } from "react";
 
 import type { ChangeWorkflow } from "@corvi/contracts/change-workflow";
+import { qualifiedLabelOf } from "@corvi/change-workflow/blocks";
 import { edgesFrom } from "@corvi/change-workflow/validate";
 import { ActionsMenu, type Action } from "../app-root/ui/ActionsMenu.tsx";
 import { DoneDialog, outcomesOf } from "./WorkflowDialogs.tsx";
@@ -126,7 +127,7 @@ export function WorkflowStepButton({
       .filter((one) => one.id !== workflow.current)
       .forEach((one, index) =>
         actions.push({
-          label: `Jump to ${one.label}`,
+          label: `Jump to ${qualifiedLabelOf(workflow, one.id)}`,
           title: "move the workflow to this step, ignoring halts",
           separated: index === 0,
           disabled: held,

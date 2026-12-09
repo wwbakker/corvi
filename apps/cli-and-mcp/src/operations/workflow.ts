@@ -565,7 +565,7 @@ export const [workflowTemplatesWrite, workflowTemplatesDelete] = profileFileOper
   prefix: "workflow-templates",
   path: ["setup", "workflow-templates"],
   contentDescription:
-    "the whole workflow template, as YAML: label, start, steps, edges; a step is either { id, step: <workflow step id>, position } (a reference to that step file) or written out in full (id, label, kind, halt, phase, instructions, position)",
+    "the whole workflow template, as YAML: label, start, steps, edges; a step is { id, step: <workflow step id>, position } (a reference to that step file), { id, workflow: <workflow template id>, position } (that whole workflow as one block; one unnamed edge out of it takes all its endings, named edges each take the ending with that outcome) or written out in full (id, label, kind, halt, phase, instructions, position)",
   extension: ".yaml",
   api: ({ client }) => client.workflow.templates,
 });

@@ -236,6 +236,13 @@ agent to follow; so do the CLI's and the agent tools' edits. A workflow template
 the **Workflows** page (in its row and in its editor) and in `setup workflow-templates list` and
 `write`, once the step files it points to are read, so an empty step shows before a change copies it.
 
+Steps that came from a template inside the template
+([blocks](configuration.md#workflow-templates-and-workflow-steps)) are drawn in a frame with that
+workflow's name. They are ordinary steps of this change: jump to them, halt before them and edit them
+like the others. Click the frame's name to edit the instructions that apply to all of its steps. A
+step dropped inside a frame joins that block. The tab's status, the history and the step button's
+jumps name such a step with its block (**Feature › Plan**).
+
 The step button in the title row, left of the phase, names the current step. Its first entry,
 **Follow the workflow**, pastes a prompt into the window you are on — offered only when that window
 is an agent's — telling it to read the workflow (`workflow show`) and its current step (`workflow step`), and to

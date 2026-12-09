@@ -16,6 +16,7 @@ import type {
   WorkflowDefinition,
   WorkflowHistoryEntry,
 } from "@corvi/contracts/change-workflow";
+import { qualifiedLabelOf } from "@corvi/change-workflow/blocks";
 import { visitsOf } from "@corvi/change-workflow/transitions";
 import { validateDefinition } from "@corvi/change-workflow/validate";
 import { ChangeId } from "@corvi/contracts/changes";
@@ -159,8 +160,8 @@ export function WorkflowPage({
   }
 
   const finished = workflow.status === "finished";
-  const step = workflow.steps.find((one) => one.id === workflow.current);
-  const labelOf = (id: string): string => workflow.steps.find((one) => one.id === id)?.label ?? id;
+  const labelOf = (id: string): string => qualifiedLabelOf(workflow, id);
+  const current = labelOf(workflow.current);
 
   const save = (next: WorkflowDefinition): boolean => {
     const errors = validateDefinition(next).errors;
@@ -188,8 +189,8 @@ export function WorkflowPage({
           {finished
             ? "finished"
             : workflow.active
-              ? `${step?.label ?? workflow.current} · ${STATUS_TEXT[workflow.status]}`
-              : `disabled · at ${step?.label ?? workflow.current}`}
+              ? `${current} · ${STATUS_TEXT[workflow.status]}`
+              : `disabled · at ${current}`}
         </span>
         <span className="spacer" />
         {!readOnly && workflow.active && workflow.status === "waiting" && (

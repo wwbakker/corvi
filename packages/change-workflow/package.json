@@ -8,6 +8,7 @@
     "./validate": "./src/validate.ts",
     "./transitions": "./src/transitions.ts",
     "./guide": "./src/guide.ts",
+    "./blocks": "./src/blocks.ts",
     "./discovery": "./src/discovery.ts",
     "./node": "./src/node/index.ts",
     "./fields": "./src/fields.ts"

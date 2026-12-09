@@ -28,6 +28,32 @@ export const reachableSteps = (definition: WorkflowDefinition): ReadonlySet<stri
   return seen;
 };
 
+/** Blocks that cannot be told apart, are named but not there, or contain themselves. */
+const blockErrors = (definition: WorkflowDefinition): readonly string[] => {
+  const errors: string[] = [];
+  const parents = new Map<string, string | undefined>();
+  for (const block of definition.blocks ?? []) {
+    if (parents.has(block.id)) errors.push(`block "${block.id}" appears twice`);
+    parents.set(block.id, block.block);
+  }
+  for (const step of definition.steps) {
+    if (step.block !== undefined && !parents.has(step.block))
+      errors.push(`"${step.id}" is in the block "${step.block}", which is not in blocks`);
+  }
+  for (const [id, parent] of parents) {
+    if (parent !== undefined && !parents.has(parent))
+      errors.push(`block "${id}" is in the block "${parent}", which is not in blocks`);
+    const seen = new Set<string>();
+    let above = parent;
+    while (above !== undefined && above !== id && !seen.has(above)) {
+      seen.add(above);
+      above = parents.get(above);
+    }
+    if (above === id) errors.push(`block "${id}" contains itself`);
+  }
+  return errors;
+};
+
 /** A template's `step:` reference parses as an agent step with no instructions until it is resolved
  * against its step file, so the no-instructions warning means something only on a resolved
  * definition or a change's workflow (which holds whole copies); `checkTemplateText` gives the
@@ -52,12 +78,8 @@ export const validateDefinition = (definition: WorkflowDefinition): WorkflowChec
   }
   for (const step of definition.steps) {
     const out = edgesFrom(definition, step.id);
-    const targets = new Set<string>();
-    for (const edge of out) {
-      if (edge.to === undefined) continue;
-      if (targets.has(edge.to)) errors.push(`"${step.id}" has two edges to "${edge.to}"`);
-      targets.add(edge.to);
-    }
+    // Two outcomes may lead to the same step (a block whose endings all go one way), told apart by
+    // their names.
     if (out.length < 2) continue;
     const outcomes = new Set<string>();
     for (const edge of out) {
@@ -71,13 +93,14 @@ export const validateDefinition = (definition: WorkflowDefinition): WorkflowChec
       outcomes.add(edge.outcome);
     }
   }
+  errors.push(...blockErrors(definition));
   if (errors.length === 0) {
     const reached = reachableSteps(definition);
     for (const step of definition.steps) {
       if (!reached.has(step.id)) warnings.push(`nothing leads to "${step.id}" from the start`);
     }
     for (const step of definition.steps) {
-      if (step.kind === "agent" && step.instructions === "") {
+      if (step.workflow === undefined && step.kind === "agent" && step.instructions === "") {
         warnings.push(`"${step.id}" is an agent step with no instructions`);
       }
     }

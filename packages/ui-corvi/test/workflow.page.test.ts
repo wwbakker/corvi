@@ -314,3 +314,188 @@ test.skipIf(!usable)(
   },
   60_000,
 );
+
+/** The shipped Feature as a block, and a step after it. */
+const COMPOSED = `label: Feature and complete
+start: feature
+steps:
+  - { id: feature, workflow: feature, position: { x: 0, y: 0 } }
+  - { id: complete, label: Complete, instructions: Complete it., position: { x: 0, y: 160 } }
+edges:
+  - { from: feature, to: complete }
+`;
+
+const TRIAGE = `label: Triage
+steps: [{ id: look, label: Look, instructions: Look. }]
+edges: [{ from: look, outcome: bug }, { from: look, outcome: question }]
+`;
+
+const shot = async (page: Page, name: string): Promise<void> => {
+  if (process.env.CORVI_WORKFLOW_SHOTS)
+    await page.screenshot({ path: join(process.env.CORVI_WORKFLOW_SHOTS, `${name}.png`) });
+};
+
+const editTemplate = async (page: Page, label: string): Promise<void> => {
+  const global = page
+    .locator(".workflow-templates-page .widget")
+    .filter({ has: page.locator("h3", { hasText: /^Global/ }) });
+  await global.locator(".file-row", { hasText: label }).locator("button", { hasText: "Edit" }).click();
+};
+
+test.skipIf(!usable)(
+  "a template takes another workflow as one block, whose ways out are that workflow's outcomes",
+  async () => {
+    const { page } = await openWorkflow("/workflows/templates", (workflow) => {
+      workflow.templates.write({ scope: "global", id: "composed", text: COMPOSED });
+      workflow.templates.write({ scope: "global", id: "triage", text: TRIAGE });
+    });
+    await editTemplate(page, "Feature and complete");
+    const inspector = page.locator(".workflow-inspector");
+    const feature = page.locator('.workflow-node.block[data-step="feature"]');
+    await feature.locator(".tag", { hasText: "3 steps" }).waitFor();
+
+    // The block says what is in it; its steps are edited in their own template.
+    await feature.click();
+    await inspector.locator(".workflow-contents li", { hasText: "Agent review" }).waitFor();
+    expect(await inspector.getByLabel("step instructions").count()).toBe(0);
+    await shot(page, "template-block");
+
+    // The toolbox offers the other workflows, never the one being edited.
+    const tools = page.locator('.workflow-tool:has(svg[aria-label="workflow"]) .label');
+    expect((await tools.allTextContents()).sort()).toEqual(["Feature", "Triage"]);
+    await page
+      .locator(".workflow-tool", { hasText: "Triage" })
+      .dragTo(page.locator(".react-flow__pane"), { targetPosition: { x: 480, y: 80 } });
+    const triage = page.locator('.workflow-node.block[data-step="triage"]');
+    await triage.waitFor();
+
+    // A second way out names both, from the outcomes the workflow ends with.
+    await triage.locator(".react-flow__handle-bottom").dragTo(feature.locator(".react-flow__handle-top"));
+    await triage.click({ button: "right" });
+    await page.locator(".workflow-menu button", { hasText: "Connect to End" }).click();
+    const dialog = page.locator("dialog[open]");
+    expect(await dialog.locator("select").first().locator("option").allTextContents()).toEqual([
+      "pick an outcome",
+      "bug",
+      "question",
+    ]);
+    await dialog.locator("select").first().selectOption("question");
+    await dialog.locator("select").nth(1).selectOption("bug");
+    await dialog.locator("button", { hasText: "Connect" }).click();
+    await inspector.locator(".workflow-ways li", { hasText: "question → End" }).waitFor();
+    await shot(page, "template-block-ways");
+    // Selected, a way out offers what no other one takes, not a free name.
+    await page.locator(".react-flow__edge", { hasText: "question" }).locator("rect").click();
+    const outcome = inspector.getByLabel("outcome");
+    expect(await outcome.locator("option").allTextContents()).toEqual(["question"]);
+    await page.locator("header button", { hasText: "YAML" }).click();
+    const yaml = (await page.locator(".action-editor").textContent()) ?? "";
+    expect(yaml).toContain("workflow: triage");
+    expect(yaml).toContain("outcome: bug");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a template whose block points to a missing workflow, or to itself, says so",
+  async () => {
+    const { page } = await openWorkflow("/workflows/templates", (workflow) =>
+      workflow.templates.write({
+        scope: "global",
+        id: "odd",
+        text: "label: Odd\nsteps: [{ id: a, workflow: gone }, { id: b, workflow: odd }]\nedges: [{ from: a, to: b }]\n",
+      }),
+    );
+    await editTemplate(page, "Odd");
+    const error = page.locator(".workflow-inspector .workflow-reference .error");
+    await page.locator('.workflow-node[data-step="a"]').click();
+    await error.filter({ hasText: 'The workflow template "gone" is missing' }).waitFor();
+    await page.locator('.workflow-node[data-step="b"]').click();
+    await error.filter({ hasText: "it contains itself (odd → odd)" }).waitFor();
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a change shows a block's steps in a frame, named wherever a step's name alone would not tell",
+  async () => {
+    const workflow = fakeWorkflow(fake, CHANGE, "composed", [
+      { scope: "global", id: "composed", text: COMPOSED },
+    ]);
+    const changes = fakeChanges([{ id: CHANGE, title: "Workflow page", state: "Implementation" }]);
+    const page = await open(`/changes/${CHANGE}/workflow`, {
+      handle: (request) => workflow.handle(request) ?? changes.handle(request),
+    });
+    const frame = page.locator('.workflow-frame[data-block="feature"]');
+    await frame.waitFor();
+    expect(await page.locator(".workflow-node").count()).toBe(4);
+    expect(await page.locator(".workflow-status").textContent()).toContain("Feature › Plan");
+    await shot(page, "change-frame");
+
+    // The frame is around the block's steps and no others.
+    const box = (await frame.boundingBox())!;
+    const middle = async (step: string): Promise<number> => {
+      const node = (await page.locator(`.workflow-node[data-step="${step}"]`).boundingBox())!;
+      return node.y + node.height / 2;
+    };
+    for (const step of ["feature.plan", "feature.implement", "feature.review"]) {
+      expect(await middle(step)).toBeGreaterThan(box.y);
+      expect(await middle(step)).toBeLessThan(box.y + box.height);
+    }
+    expect(await middle("complete")).toBeGreaterThan(box.y + box.height);
+
+    // Its name selects it: what it says of all its steps is edited there.
+    await frame.locator("button").click();
+    const instructions = page.locator(".workflow-inspector").getByLabel("block instructions");
+    await instructions.fill("Commit between steps.");
+    await instructions.blur();
+    await waitFor(
+      "the block's instructions to be saved",
+      async () => workflow.workflow()?.blocks?.[0]?.instructions === "Commit between steps.",
+    );
+    await shot(page, "change-frame-selected");
+    // Selected, it is still behind them: a step inside it is what a click there reaches.
+    await page.locator('.workflow-node[data-step="feature.plan"]').click();
+    await page.locator('.workflow-node[data-step="feature.plan"].selected').waitFor();
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a step or a workflow dropped inside a block's frame joins that block",
+  async () => {
+    const { page } = await openWorkflow("/workflows/templates", (workflow) => {
+      workflow.templates.write({ scope: "global", id: "triage", text: TRIAGE });
+      workflow.templates.write({
+        scope: "global",
+        id: "framed",
+        text: `label: Framed
+steps:
+  - { id: g.a, block: g, label: First, instructions: x, position: { x: 0, y: 0 } }
+  - { id: g.b, block: g, label: Last, instructions: x, position: { x: 0, y: 400 } }
+edges: [{ from: g.a, to: g.b }]
+blocks: [{ id: g, workflow: elsewhere, label: Group }]
+`,
+      });
+    });
+    await editTemplate(page, "Framed");
+    const frame = page.locator('.workflow-frame[data-block="g"]');
+    await frame.waitFor();
+    const drop = async (tool: string, down: number): Promise<void> => {
+      const box = (await frame.boundingBox())!;
+      const pane = (await page.locator(".react-flow__pane").boundingBox())!;
+      await page.locator(".workflow-tool", { hasText: tool }).dragTo(page.locator(".react-flow__pane"), {
+        targetPosition: { x: box.x - pane.x + box.width * 0.8, y: box.y - pane.y + box.height * down },
+      });
+    };
+    await drop("Human review", 0.35);
+    await page.locator('.workflow-node[data-step="human-review"]').waitFor();
+    await drop("Triage", 0.65);
+    await page.locator('.workflow-node.block[data-step="triage"]').waitFor();
+    await page.locator("header button", { hasText: "YAML" }).click();
+    const yaml = (await page.locator(".action-editor").textContent()) ?? "";
+    expect(yaml).toMatch(/step: human-review\s*block: g/);
+    expect(yaml).toMatch(/workflow: triage\s*block: g/);
+  },
+  60_000,
+);

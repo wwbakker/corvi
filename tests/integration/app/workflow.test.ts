@@ -541,3 +541,64 @@ test("a step's phase follows the work: not before a halt is continued, and not w
   expect(finished.workflow?.status).toBe("finished");
   expect(await phase("WF-PHASE")).toBe("Blocked");
 });
+
+test("a template with another one inside gives a change its steps, and is saved with the block again", async () => {
+  const write = (id: string, text: string): Promise<unknown> =>
+    client.workflow.templates.writeFile({ scope: "global", id, text });
+  const inner = (said: string): string =>
+    `label: Build\ninstructions: Commit between steps.\nsteps: [{ id: make, instructions: "${said}" }, { id: check, instructions: Check it. }]\nedges: [{ from: make, to: check }, { from: check, to: make, outcome: again }, { from: check, outcome: good }]\n`;
+  await write("build", inner("Make it."));
+  await write(
+    "build-and-ship",
+    "label: Build and ship\nsteps: [{ id: build, workflow: build }, { id: ship, instructions: Ship it., position: { x: 0, y: 160 } }]\nedges: [{ from: build, to: ship }]\n",
+  );
+  const on = async (id: string, ...argv: string[]): Promise<string> => {
+    const answer = await cli("--change", id, ...argv);
+    expect(answer.err).toBe("");
+    return answer.out;
+  };
+  const create = (id: string): Promise<string> =>
+    on(CHANGE_ID, "change", "create", id, "--title", id, "--workflow", "build-and-ship");
+
+  await create("WF-BLOCK");
+  expect(await on("WF-BLOCK", "workflow", "show")).toContain("> build.make:");
+  expect(await on("WF-BLOCK", "workflow", "step")).toContain(
+    'Instructions for every step of "Build":\n  Commit between steps.',
+  );
+  await on("WF-BLOCK", "workflow", "done");
+  expect(await on("WF-BLOCK", "workflow", "done", "good")).toContain('now at "ship"');
+
+  // Editing the inner template reaches the changes made afterwards, through the outer one.
+  await write("build", inner("Make it well."));
+  await create("WF-BLOCK-2");
+  expect(await on("WF-BLOCK-2", "workflow", "step")).toContain("Make it well.");
+  expect((await client.workflow.read(ChangeId.make("WF-BLOCK"))).text).not.toContain("Make it well.");
+
+  const saved = async (change: string, id: string): Promise<string> => {
+    await client.workflow.saveAs(ChangeId.make(change), { id, scope: "global" });
+    const files = (await client.workflow.templates.files()).files;
+    const file = files.find((one) => one.scope === "global" && one.id === id);
+    expect(file?.problems).toBeUndefined();
+    return file?.text ?? "";
+  };
+  // Still what its template says: a pointer to it. No longer, or it would contain itself: its steps.
+  expect(await saved("WF-BLOCK-2", "again")).toContain("  - id: build\n    workflow: build\n");
+  expect(await saved("WF-BLOCK", "older")).toContain("  - id: build.make\n    block: build\n");
+  expect(await saved("WF-BLOCK-2", "build")).toContain("  - id: build.make\n    block: build\n");
+  // The same through a template in between: "wrapped" contains "build-and-ship".
+  await write("build", inner("Make it."));
+  await write("wrapped", "label: Wrapped\nsteps: [{ id: all, workflow: build-and-ship }]\n");
+  await write("outermost", "label: Outermost\nsteps: [{ id: w, workflow: wrapped }]\n");
+  await on(CHANGE_ID, "change", "create", "WF-BLOCK-3", "--title", "Three", "--workflow", "outermost");
+  expect(await saved("WF-BLOCK-3", "unrelated")).toContain("  - id: w\n    workflow: wrapped\n");
+  const within = await saved("WF-BLOCK-3", "build-and-ship");
+  // Only the innermost block, which does not lead back to it, is still a pointer.
+  expect(within).toContain("steps:\n  - id: w.all.build\n    workflow: build\n");
+  expect(within).toContain("  - id: w.all.ship\n    block: w.all\n    label: ship\n");
+  // Still usable, and so is the template around it.
+  expect((await client.workflow.library(changeId)).templates.map((one) => one.id)).toEqual(
+    expect.arrayContaining(["build-and-ship", "wrapped", "outermost"]),
+  );
+  for (const id of ["build", "build-and-ship", "again", "older", "wrapped", "outermost", "unrelated"])
+    await client.workflow.templates.deleteFile({ scope: "global", id });
+});

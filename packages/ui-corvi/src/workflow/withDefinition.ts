@@ -11,6 +11,6 @@ export const withDefinition = (workflow: ChangeWorkflow, next: WorkflowDefinitio
     const fresh = next.steps.filter((step) => !workflow.steps.some((old) => old.id === step.id));
     if (fresh.length === 1 && fresh[0] !== undefined) current = fresh[0].id;
   }
-  const { questions: _questions, ...kept } = workflow;
+  const { questions: _questions, blocks: _blocks, ...kept } = workflow;
   return { ...kept, ...next, current };
 };

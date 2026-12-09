@@ -2,7 +2,12 @@
  * rename or a delete on the canvas makes of the graph. The page keeps none of its own structure —
  * every edit is a new definition, checked by the same validator the server uses before it is
  * saved. */
-import type { WorkflowDefinition, WorkflowEdge, WorkflowStep } from "@corvi/contracts/change-workflow";
+import type {
+  WorkflowBlock,
+  WorkflowDefinition,
+  WorkflowEdge,
+  WorkflowStep,
+} from "@corvi/contracts/change-workflow";
 import { freshStepId } from "@corvi/change-workflow/transitions";
 import { edgesFrom } from "@corvi/change-workflow/validate";
 
@@ -30,12 +35,15 @@ export const withStep = (
 
 /** A copy of a workflow step dropped at a position; the first step of an empty graph is its start.
  * `step` is the workflow step file it is: a reference in a template, where it came from in a
- * change's workflow. */
+ * change's workflow. `workflow` makes it a block of a template, and `block` puts it in one whose
+ * steps are written out. */
 export const addStep = (
   definition: WorkflowDefinition,
   template: {
     readonly id: string;
     readonly step?: string;
+    readonly workflow?: string;
+    readonly block?: string;
     readonly label: string;
     readonly kind: WorkflowStep["kind"];
     readonly halt: boolean;
@@ -48,6 +56,8 @@ export const addStep = (
   const step: WorkflowStep = {
     id,
     ...(template.step === undefined ? {} : { step: template.step }),
+    ...(template.workflow === undefined ? {} : { workflow: template.workflow }),
+    ...(template.block === undefined ? {} : { block: template.block }),
     label: template.label,
     kind: template.kind,
     halt: template.halt,
@@ -70,6 +80,16 @@ export const duplicateStep = (definition: WorkflowDefinition, id: string): Workf
   if (step === undefined) return definition;
   return addStep(definition, step, { x: step.position.x + 40, y: step.position.y + 40 }).definition;
 };
+
+/** Change what a block says of its steps: its name, its instructions. */
+export const withBlock = (
+  definition: WorkflowDefinition,
+  id: string,
+  change: (block: WorkflowBlock) => WorkflowBlock,
+): WorkflowDefinition => ({
+  ...definition,
+  blocks: (definition.blocks ?? []).map((block) => (block.id === id ? change(block) : block)),
+});
 
 /** Delete a step and its edges. The start moves to the first remaining step when it goes. */
 export const removeStep = (definition: WorkflowDefinition, id: string): WorkflowDefinition => {

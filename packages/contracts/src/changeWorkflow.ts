@@ -33,6 +33,12 @@ export const WorkflowStepSchema = Schema.Struct({
    * file holds only `id`, `step` and `position`, and the rest is read from the step file. In a
    * change's workflow it records where the copy came from; the fields beside it are the copy. */
   step: Schema.optionalKey(Schema.String),
+  /** A block: the workflow template (by id) this step stands for. Only in a workflow template, whose
+   * file then holds only `id`, `workflow` and `position`; attaching it copies that template's steps
+   * in, so a change's workflow never has one. */
+  workflow: Schema.optionalKey(Schema.String),
+  /** The entry of the definition's `blocks` this step was copied in with. */
+  block: Schema.optionalKey(Schema.String),
   label: Schema.String,
   kind: WorkflowStepKind,
   /** Halt before entering: arriving here waits for the user to say continue. */
@@ -57,6 +63,20 @@ export const WorkflowEdgeSchema = Schema.Struct({
 });
 export type WorkflowEdge = typeof WorkflowEdgeSchema.Type;
 
+/** Steps that were copied in together from another workflow template, and what it said of them all.
+ * The steps name it (`block`); a block copied in with another one names that one the same way. */
+export const WorkflowBlockSchema = Schema.Struct({
+  /** Unique among the definition's blocks, and the prefix of its steps' ids (`build.plan`). */
+  id: Schema.String,
+  /** The workflow template it was copied from, by id. */
+  workflow: Schema.String,
+  label: Schema.String,
+  /** That template's own instructions: they apply to this block's steps. */
+  instructions: Schema.String,
+  block: Schema.optionalKey(Schema.String),
+});
+export type WorkflowBlock = typeof WorkflowBlockSchema.Type;
+
 /** Where the agent of a workflow's change asks its questions. `corvi`: through its `inbox` tool,
  * answered on the Questions page while it works on its own recommendations. `harness`: in its own
  * terminal, as a harness does unasked. */
@@ -74,6 +94,8 @@ export const WorkflowDefinitionSchema = Schema.Struct({
   start: Schema.String,
   steps: Schema.Array(WorkflowStepSchema),
   edges: Schema.Array(WorkflowEdgeSchema),
+  /** The blocks whose steps are written out among `steps`. Absent is none. */
+  blocks: Schema.optionalKey(Schema.Array(WorkflowBlockSchema)),
 });
 export type WorkflowDefinition = typeof WorkflowDefinitionSchema.Type;
 

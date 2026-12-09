@@ -213,6 +213,16 @@ export const freshStepId = (definition: WorkflowDefinition, base: string): strin
   }
 };
 
+/** The block a step spliced between two others is in: theirs, when both are in the same one. */
+const blockBetween = (
+  workflow: ChangeWorkflow,
+  from: WorkflowStep,
+  to: string | undefined,
+): { readonly block?: string } =>
+  from.block !== undefined && to !== undefined && stepOf(workflow, to)?.block === from.block
+    ? { block: from.block }
+    : {};
+
 /** Copy a workflow step in. After a step with one way out it is spliced into that edge (`A → B`
  * becomes `A → new → B`, the outcome staying on the first half); after a step with no way out it
  * becomes that step's way out; with no `after` it stands alone until it is connected. */
@@ -257,7 +267,8 @@ const add = (workflow: ChangeWorkflow, after: string | undefined, context: Opera
       ? { ...one, position: { x: one.position.x, y: one.position.y + 140 } }
       : one,
   );
-  return checked({ ...workflow, steps: [...steps, step], edges });
+  const placed = { ...step, ...blockBetween(workflow, anchor, spliced?.to) };
+  return checked({ ...workflow, steps: [...steps, placed], edges });
 };
 
 /** Take a step out. Its ways in are reconnected to its one way out when it has exactly one, so
@@ -270,8 +281,10 @@ const remove = (workflow: ChangeWorkflow, id: string): Outcome => {
   if (workflow.start === id)
     return refuse("invalid", `"${step.label}" is the start: make another step the start first`);
   const out = edgesFrom(workflow, id);
-  // The one way out the ways in are reconnected to: a step, or the end (`null`).
-  const bridge: string | null | undefined = out.length === 1 ? (out[0]!.to ?? null) : undefined;
+  // The one way out the ways in are reconnected to: a step, or the end (`null`). A step that only
+  // leads to itself has none.
+  const bridge: string | null | undefined =
+    out.length === 1 && out[0]!.to !== id ? (out[0]!.to ?? null) : undefined;
   const edges: WorkflowEdge[] = [];
   for (const edge of workflow.edges) {
     if (edge.from === id) continue;
@@ -285,7 +298,7 @@ const remove = (workflow: ChangeWorkflow, id: string): Outcome => {
       edges.push(ending);
       continue;
     }
-    if (workflow.edges.some((other) => other.from === edge.from && other.to === bridge)) continue;
+    // Its source may lead there already, by another outcome: both ways stay, told apart by name.
     edges.push({ ...edge, to: bridge });
   }
   return checked({ ...workflow, steps: workflow.steps.filter((one) => one.id !== id), edges });
@@ -311,7 +324,8 @@ const connect = (
 };
 
 /** Remove the edge from `from` to `to`, or the one with `outcome`; naming neither removes the
- * step's unnamed ending edge (what `connect <from>` alone made). */
+ * step's unnamed ending edge (what `connect <from>` alone made). It removes one edge: when several
+ * outcomes lead to `to`, it asks which. */
 const disconnect = (
   workflow: ChangeWorkflow,
   from: string,
@@ -323,8 +337,13 @@ const disconnect = (
     (to === undefined && outcome === undefined
       ? edge.to === undefined && edge.outcome === undefined
       : (to === undefined || edge.to === to) && (outcome === undefined || edge.outcome === outcome));
+  const matching = workflow.edges.filter(matches);
+  if (matching.length > 1) {
+    const outcomes = matching.flatMap((edge) => edge.outcome ?? []).join(", ");
+    return refuse("needs-outcome", `"${from}" leads to "${to}" by several outcomes, name one: ${outcomes}`);
+  }
   const edges = workflow.edges.filter((edge) => !matches(edge));
-  if (edges.length === workflow.edges.length) {
+  if (matching.length === 0) {
     return refuse(
       "invalid",
       `no edge from "${from}" ${

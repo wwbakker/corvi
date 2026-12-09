@@ -225,16 +225,46 @@ editing the step file changes every template that points to it. A step written o
 (`label`, `kind`, `instructions`, … with no `step`) is the template's own. A template whose step
 file is missing is not offered to changes; attaching it by name, and its editor, say which file.
 
+A template can also contain another template, as one **block**, so workflows that share steps share
+them in one place:
+
+```yaml
+label: Feature and complete
+start: feature
+steps:
+  - { id: feature, workflow: feature, position: { x: 0, y: 0 } }
+  - { id: complete, step: complete-change, position: { x: 0, y: 160 } }
+edges:
+  - { from: feature, to: complete }
+```
+
+An edge to a block goes to the inner workflow's start. The ways out of a block follow how the inner
+workflow ends: one edge without an `outcome` takes every ending; edges with one each take the ending
+of that name, and then every ending needs its edge; without an edge, the whole workflow ends there.
+A block takes only its `id` and `position` from the template. The inner template's `instructions`
+apply to the block's steps, and its `questions` is ignored: the template a change attaches says
+where questions go. Blocks can contain blocks, but a template cannot contain itself. The inner
+template is found as a step file is, the most specific scope first, and a template whose inner one is
+missing or cannot be used is not offered either.
+
 On the graph editor a step that points to a file is tagged with that file and read-only, with
 **Edit step file** and **Make a copy** (which writes it out in full in this template). A step
 written out in full is tagged **copy**; **Save to catalogue…** on it writes the step file and makes
 the template point to it (a checkout's template saves its steps from the Workflows page's Steps tab).
+The toolbox's **Workflows** are the other templates: drag one onto the canvas to add it as a block,
+drawn as one step with its number of steps. The inspector lists the steps in it and the outcomes it
+ends with, and a second way out of a block picks from those outcomes.
 
 Attaching a template copies every step into the change's workflow, so editing the change's
 workflow, or a step file later, never changes the other. The copy remembers its step file, and
 saving the workflow as a template points to that file again while the step still matches it and
 the template's scope can see it; otherwise the step is written out in full. Saving one of a
 change's steps to the catalogue makes that file the one it remembers.
+
+A block is copied as its steps, their ids starting with the block's (`feature.plan`), and the copy
+remembers the block (`block` on the steps, and an entry under `blocks` with its name, template and
+instructions). Saving the workflow as a template writes the block again while its steps and
+connections are still that template's; otherwise its steps are written out.
 
 Both live in the same scopes as actions, and the more specific wins on a collision:
 

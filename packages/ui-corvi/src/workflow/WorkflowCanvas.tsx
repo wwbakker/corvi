@@ -36,14 +36,19 @@ import {
 } from "react";
 
 import type {
+  WorkflowBlock,
   WorkflowDefinition,
+  WorkflowEdge,
   WorkflowStatus,
   WorkflowStep,
   WorkflowStepTemplateDto,
+  WorkflowTemplateSummaryDto,
 } from "@corvi/contracts/change-workflow";
+import { endingsOf, qualifiedLabelOf } from "@corvi/change-workflow/blocks";
 import { STEP_ID, type WorkflowStepPhase } from "@corvi/change-workflow/model";
 import { edgesFrom } from "@corvi/change-workflow/validate";
-import { AgentIcon, HaltIcon, TrashIcon, UserIcon } from "../app-root/ui/icons.tsx";
+import { AgentIcon, HaltIcon, TrashIcon, UserIcon, WorkflowIcon } from "../app-root/ui/icons.tsx";
+import { blockFrames, frameAt, type BlockFrame } from "./blockFrames.ts";
 import {
   END_NODE,
   addStep,
@@ -56,11 +61,14 @@ import {
   removeStep,
   renameOutcome,
   renameStepId,
+  withBlock,
   withStep,
 } from "./graph.ts";
 
 /** The drag payload a toolbox entry carries: the workflow step's key. */
 const DRAG_TYPE = "application/x-corvi-workflow-step";
+/** The same for a whole workflow, dropped as a block: its template's key. */
+const WORKFLOW_DRAG_TYPE = "application/x-corvi-workflow-template";
 
 /** The empty step Corvi ships (copied into the global folder as `new`): first in the toolbox, as
  * the one to start from. */
@@ -77,6 +85,8 @@ type StepData = {
   readonly reference: string | undefined;
   /** A template step written out in full: the template's own copy. */
   readonly copy: boolean;
+  /** The workflow a block stands for, when it is known here. */
+  readonly inner: WorkflowDefinition | undefined;
   readonly start: boolean;
   readonly current: boolean;
   readonly status: WorkflowStatus | undefined;
@@ -84,13 +94,17 @@ type StepData = {
 };
 type StepNode = Node<StepData, "step">;
 type EndNode = Node<Record<string, never>, "end">;
-type CanvasNode = StepNode | EndNode;
+type FrameNode = Node<{ readonly block: WorkflowBlock; readonly chosen: boolean }, "frame">;
+type CanvasNode = StepNode | EndNode | FrameNode;
+
+const stepCount = (definition: WorkflowDefinition): string =>
+  `${definition.steps.length} step${definition.steps.length === 1 ? "" : "s"}`;
 
 function StepNodeView({ data, selected }: NodeProps<StepNode>): JSX.Element {
-  const { step, reference, copy, start, current, status, visits } = data;
+  const { step, reference, copy, inner, start, current, status, visits } = data;
   const classes = [
     "workflow-node",
-    step.kind,
+    step.workflow === undefined ? step.kind : "block",
     current ? `current ${status ?? ""}` : "",
     selected ? "selected" : "",
   ].filter((name) => name !== "");
@@ -107,7 +121,13 @@ function StepNodeView({ data, selected }: NodeProps<StepNode>): JSX.Element {
         </span>
       )}
       <div className="title">
-        {step.kind === "user" ? <UserIcon title="user step" /> : <AgentIcon title="agent step" />}
+        {step.workflow !== undefined ? (
+          <WorkflowIcon title="workflow" />
+        ) : step.kind === "user" ? (
+          <UserIcon title="user step" />
+        ) : (
+          <AgentIcon title="agent step" />
+        )}
         <span className="label">{step.label}</span>
       </div>
       <div className="meta">
@@ -118,6 +138,15 @@ function StepNodeView({ data, selected }: NodeProps<StepNode>): JSX.Element {
             ↗ {reference}
           </span>
         )}
+        {step.workflow !== undefined && (
+          <span
+            className="tag"
+            title={`the workflow template "${step.workflow}": its file says which steps this block has`}
+          >
+            ↗ {step.workflow}
+          </span>
+        )}
+        {inner !== undefined && <span className="tag">{stepCount(inner)}</span>}
         {copy && (
           <span
             className="tag copy"
@@ -151,7 +180,38 @@ function EndNodeView(): JSX.Element {
   );
 }
 
-const NODE_TYPES = { step: StepNodeView, end: EndNodeView };
+/** The frame around the steps that came in as one block. Only its name takes the pointer: the canvas
+ * and the steps under the rest stay within reach. */
+function FrameNodeView({ data }: NodeProps<FrameNode>): JSX.Element {
+  return (
+    <div className={`workflow-frame${data.chosen ? " selected" : ""}`} data-block={data.block.id}>
+      <button type="button" title={`the steps of the workflow "${data.block.workflow}"`}>
+        {data.block.label}
+      </button>
+    </div>
+  );
+}
+
+const NODE_TYPES = { step: StepNodeView, end: EndNodeView, frame: FrameNodeView };
+
+/** The frame's node id: a block and a step may have the same id. */
+const frameNodeId = (block: string): string => `__block__${block}`;
+
+const frameNode = (frame: BlockFrame, chosen: boolean): FrameNode => ({
+  id: frameNodeId(frame.block.id),
+  type: "frame",
+  position: { x: frame.x, y: frame.y },
+  width: frame.width,
+  height: frame.height,
+  // Not React Flow's own selection: that raises a node, and the frame would cover its steps.
+  data: { block: frame.block, chosen },
+  selectable: false,
+  draggable: false,
+  connectable: false,
+  // Behind the steps, and an inner block's frame in front of the one around it.
+  zIndex: frame.depth - 100,
+  style: { pointerEvents: "none" },
+});
 
 /** A text field that commits when it loses focus or on Enter, and follows its value when the graph
  * changes underneath. */
@@ -201,14 +261,29 @@ function CommitField({
   );
 }
 
-/** What the inspector shows: a step or a connection of the graph, or a toolbox entry — the last
- * only to read: a workflow step is added by dragging it onto the canvas. */
+/** What the inspector shows: a step, a connection or a block's frame of the graph, or a toolbox entry
+ * — the last only to read: a workflow step, or a whole workflow, is added by dragging it onto the
+ * canvas. */
 type Selection =
-  { kind: "step"; id: string } | { kind: "edge"; key: string } | { kind: "tool"; key: string } | null;
+  | { kind: "step"; id: string }
+  | { kind: "edge"; key: string }
+  | { kind: "block"; id: string }
+  | { kind: "tool"; key: string }
+  | { kind: "workflow"; key: string }
+  | null;
 type Menu =
   { x: number; y: number; kind: "step"; id: string } | { x: number; y: number; kind: "edge"; key: string };
 /** A connection waiting for the outcome names it needs. */
-type PendingConnection = { from: string; to: string | undefined; existing: boolean };
+type PendingConnection = {
+  from: string;
+  to: string | undefined;
+  existing: boolean;
+  /** From a block: the outcomes its workflow ends with, which are the only names that fit. */
+  outcomes?: readonly string[];
+};
+
+/** A workflow a template can have as a block, its own references and blocks filled in. */
+export type WorkflowTool = WorkflowTemplateSummaryDto & { readonly definition: WorkflowDefinition };
 
 /** A template step's reference this page cannot fill in, and why; `missing` when the file is
  * not there at all (a problem), not merely unread. */
@@ -239,6 +314,8 @@ export type WorkflowCanvasProps = {
    * missing, or not read (yet, or on this page). They are neither copied nor saved to the
    * catalogue, which would make an empty step of a placeholder. */
   readonly unresolvedReferences?: ReadonlyMap<string, UnresolvedReference>;
+  /** A workflow template: the workflows its toolbox offers as a block. */
+  readonly workflows?: readonly WorkflowTool[];
   /** Under the inspector: a change's history. */
   readonly aside?: ReactNode;
 };
@@ -250,6 +327,8 @@ export function WorkflowCanvas(props: WorkflowCanvasProps): JSX.Element {
     </ReactFlowProvider>
   );
 }
+
+const NO_WORKFLOWS: readonly WorkflowTool[] = [];
 
 function CanvasInner({
   definition,
@@ -265,6 +344,7 @@ function CanvasInner({
   references = false,
   onOpenStepFile,
   unresolvedReferences,
+  workflows = NO_WORKFLOWS,
   aside,
 }: WorkflowCanvasProps): JSX.Element {
   const flow = useReactFlow<CanvasNode, Edge>();
@@ -282,7 +362,8 @@ function CanvasInner({
       data: {
         step,
         reference: references ? step.step : undefined,
-        copy: references && step.step === undefined,
+        copy: references && step.step === undefined && step.workflow === undefined,
+        inner: workflows.find((one) => one.id === step.workflow)?.definition,
         start: step.id === definition.start,
         current: step.id === current,
         status,
@@ -298,9 +379,20 @@ function CanvasInner({
           { id: END_NODE, type: "end", position: endPosition(definition), data: {}, draggable: false },
         ]
       : steps;
-  }, [definition, current, status, visits, readOnly, selection, references]);
+  }, [definition, current, status, visits, readOnly, selection, references, workflows]);
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(built);
   useEffect(() => setNodes(built), [built, setNodes]);
+  // Drawn from the nodes as they are now, so a frame follows a step while it is dragged.
+  const frames = useMemo(() => blockFrames(definition, nodes), [definition, nodes]);
+  const drawn = useMemo<CanvasNode[]>(
+    () => [
+      ...frames.map((frame) =>
+        frameNode(frame, selection?.kind === "block" && selection.id === frame.block.id),
+      ),
+      ...nodes,
+    ],
+    [frames, nodes, selection],
+  );
 
   const edges = useMemo<Edge[]>(
     () =>
@@ -309,6 +401,11 @@ function CanvasInner({
         const from = definition.steps.find((step) => step.id === edge.from);
         const to = edge.to === undefined ? undefined : definition.steps.find((step) => step.id === edge.to);
         const back = from !== undefined && to !== undefined && to.position.y <= from.position.y;
+        // Two outcomes to the same step are one line: their names go under each other.
+        const row = definition.edges
+          .filter((one) => one.from === edge.from && one.to === edge.to)
+          .findIndex((one) => edgeKey(one) === key);
+        const labelRow = { transform: `translateY(${row * 18}px)` };
         return {
           id: key,
           source: edge.from,
@@ -317,6 +414,7 @@ function CanvasInner({
           targetHandle: back ? "back-in" : "in",
           ...(back ? { type: "smoothstep", pathOptions: { offset: 36, borderRadius: 10 } } : {}),
           ...(edge.outcome === undefined ? {} : { label: edge.outcome }),
+          ...(row > 0 ? { labelStyle: labelRow, labelBgStyle: labelRow } : {}),
           markerEnd: { type: MarkerType.ArrowClosed },
           selected: selection?.kind === "edge" && selection.key === key,
           className: edge.from === current ? "from-current" : undefined,
@@ -341,7 +439,10 @@ function CanvasInner({
   }, [menu]);
 
   const stepById = (id: string): WorkflowStep | undefined => definition.steps.find((step) => step.id === id);
-  const isReference = (step: WorkflowStep): boolean => references && step.step !== undefined;
+  const innerOf = (step: WorkflowStep | undefined): WorkflowDefinition | undefined =>
+    step?.workflow === undefined ? undefined : workflows.find((one) => one.id === step.workflow)?.definition;
+  const isReference = (step: WorkflowStep): boolean =>
+    references && (step.step !== undefined || step.workflow !== undefined);
   // The start can't be removed (the workflow would have nowhere to begin), nor the step a
   // change's workflow is at (the pointer would point at nothing).
   const removable = (id: string): boolean => id !== definition.start && id !== current;
@@ -386,16 +487,38 @@ function CanvasInner({
 
   const [refusal, setRefusal] = useState<string | null>(null);
   const startConnection = (from: string, to: string | undefined): void => {
+    const inner = innerOf(stepById(from));
     // Two edges between the same steps would be two names for one way: refused before asking for
-    // a name.
-    if (edgesFrom(definition, from).some((edge) => edge.to === to)) {
+    // a name. A block's names are its workflow's endings, and two of those may go the same way.
+    if (edgesFrom(definition, from).some((edge) => edge.to === to && (!inner || !edge.outcome))) {
       setRefusal(`"${labelOf(from)}" already leads to ${to === undefined ? "the end" : `"${labelOf(to)}"`}`);
       return;
     }
-    setRefusal(null);
     const needs = connectionNeeds(definition, from);
-    if (!needs.outcome) onChange(connect(definition, from, to));
-    else setPending({ from, to, existing: needs.existing !== undefined });
+    if (!needs.outcome) {
+      setRefusal(null);
+      onChange(connect(definition, from, to));
+      return;
+    }
+    const existing = needs.existing !== undefined;
+    if (inner === undefined) {
+      setRefusal(null);
+      setPending({ from, to, existing });
+      return;
+    }
+    const endings = endingsOf(inner);
+    const taken = edgesFrom(definition, from).map((edge) => edge.outcome);
+    const outcomes = [...new Set(endings.flatMap((ending) => ending.outcome ?? []))].filter(
+      (outcome) => !taken.includes(outcome),
+    );
+    if (endings.some((ending) => ending.outcome === undefined) || outcomes.length < (existing ? 2 : 1)) {
+      setRefusal(
+        `"${labelOf(from)}" has no other way out: a block has one for each outcome its workflow ends with`,
+      );
+      return;
+    }
+    setRefusal(null);
+    setPending({ from, to, existing, outcomes });
   };
 
   const onConnect = (connection: Connection): void => {
@@ -406,9 +529,34 @@ function CanvasInner({
   const add = (template: WorkflowStepTemplateDto, position: { x: number; y: number }): void => {
     // A template points to the step file; a change's workflow copies it and remembers where from.
     // A step file whose name is not a step id cannot be pointed to: that drop is a plain copy.
+    // Dropped inside a block's frame, it is one of that block's steps.
+    const block = frameAt(frames, position)?.block.id;
     const added = addStep(
       definition,
-      STEP_ID.test(template.id) ? { ...template, step: template.id } : template,
+      {
+        ...template,
+        ...(STEP_ID.test(template.id) ? { step: template.id } : {}),
+        ...(block === undefined ? {} : { block }),
+      },
+      position,
+    );
+    onChange(added.definition);
+    setSelection({ kind: "step", id: added.id });
+  };
+
+  const addWorkflow = (tool: WorkflowTool, position: { x: number; y: number }): void => {
+    const block = frameAt(frames, position)?.block.id;
+    const added = addStep(
+      definition,
+      {
+        id: tool.id,
+        workflow: tool.id,
+        ...(block === undefined ? {} : { block }),
+        label: tool.label,
+        kind: "agent",
+        halt: false,
+        instructions: "",
+      },
       position,
     );
     onChange(added.definition);
@@ -417,18 +565,33 @@ function CanvasInner({
 
   const onDrop = (event: DragEvent<HTMLDivElement>): void => {
     event.preventDefault();
-    const key = event.dataTransfer.getData(DRAG_TYPE);
-    const template = library.find((one) => one.key === key);
-    if (template === undefined || readOnly) return;
-    add(template, flow.screenToFlowPosition({ x: event.clientX - 80, y: event.clientY - 20 }));
+    if (readOnly) return;
+    const position = flow.screenToFlowPosition({ x: event.clientX - 80, y: event.clientY - 20 });
+    const template = library.find((one) => one.key === event.dataTransfer.getData(DRAG_TYPE));
+    if (template !== undefined) return add(template, position);
+    const workflow = workflows.find((one) => one.key === event.dataTransfer.getData(WORKFLOW_DRAG_TYPE));
+    if (workflow !== undefined) addWorkflow(workflow, position);
   };
 
   const selectedStep = selection?.kind === "step" ? stepById(selection.id) : undefined;
   const selectedTool =
     selection?.kind === "tool" ? library.find((one) => one.key === selection.key) : undefined;
+  const selectedWorkflow =
+    selection?.kind === "workflow" ? workflows.find((one) => one.key === selection.key) : undefined;
+  const selectedBlock =
+    selection?.kind === "block" ? definition.blocks?.find((one) => one.id === selection.id) : undefined;
   const tools = [...library].sort((a, b) => Number(b.id === NEW_STEP) - Number(a.id === NEW_STEP));
   const selectedEdge =
     selection?.kind === "edge" ? definition.edges.find((edge) => edgeKey(edge) === selection.key) : undefined;
+  const selectedEdgeInner = selectedEdge === undefined ? undefined : innerOf(stepById(selectedEdge.from));
+  const nameWayOut = (edge: WorkflowEdge, name: string): void => {
+    const next = renameOutcome(definition, edgeKey(edge), name);
+    if (onChange(next) === false) return;
+    const moved = next.edges.find(
+      (one) => one.from === edge.from && one.to === edge.to && (one.outcome ?? "") === name.trim(),
+    );
+    if (moved) setSelection({ kind: "edge", key: edgeKey(moved) });
+  };
   const labelOf = (id: string | undefined): string =>
     id === undefined ? "End" : (stepById(id)?.label ?? id);
 
@@ -456,6 +619,30 @@ function CanvasInner({
               <span className="source">{template.source}</span>
             </button>
           ))}
+          {workflows.length > 0 && (
+            <>
+              <h4>Workflows</h4>
+              <p className="hint">Drag one onto the canvas to have all its steps here as one block.</p>
+              {workflows.map((tool) => (
+                <button
+                  type="button"
+                  key={tool.key}
+                  className={`workflow-tool${selectedWorkflow?.key === tool.key ? " selected" : ""}`}
+                  draggable
+                  title={`${tool.key}${tool.sourceLabel ? ` (${tool.sourceLabel})` : ""}`}
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData(WORKFLOW_DRAG_TYPE, tool.key);
+                    e.dataTransfer.effectAllowed = "copy";
+                  }}
+                  onClick={() => setSelection({ kind: "workflow", key: tool.key })}
+                >
+                  <WorkflowIcon title="workflow" />
+                  <span className="label">{tool.label}</span>
+                  <span className="source">{tool.source}</span>
+                </button>
+              ))}
+            </>
+          )}
         </aside>
       )}
       <div
@@ -469,7 +656,7 @@ function CanvasInner({
         onDrop={onDrop}
       >
         <ReactFlow<CanvasNode, Edge>
-          nodes={nodes}
+          nodes={drawn}
           edges={edges}
           nodeTypes={NODE_TYPES}
           onNodesChange={onNodesChange}
@@ -487,7 +674,13 @@ function CanvasInner({
           }}
           onConnect={onConnect}
           onNodeClick={(_event, node) =>
-            setSelection(node.type === "step" ? { kind: "step", id: node.id } : null)
+            setSelection(
+              node.type === "step"
+                ? { kind: "step", id: node.id }
+                : node.type === "frame"
+                  ? { kind: "block", id: node.data.block.id }
+                  : null,
+            )
           }
           onEdgeClick={(_event, edge) => setSelection({ kind: "edge", key: edge.id })}
           onPaneClick={() => {
@@ -545,7 +738,9 @@ function CanvasInner({
                 onStart={() => onChange({ ...definition, start: menu.id })}
                 onDuplicate={() => onChange(duplicateStep(definition, menu.id))}
                 onSave={
-                  onSaveStep && unresolvedReferences?.has(menu.id) !== true
+                  onSaveStep &&
+                  unresolvedReferences?.has(menu.id) !== true &&
+                  stepById(menu.id)?.workflow === undefined
                     ? () => onSaveStep(menu.id)
                     : undefined
                 }
@@ -579,7 +774,8 @@ function CanvasInner({
             definition={definition}
             readOnly={readOnly}
             reference={isReference(selectedStep) ? selectedStep.step : undefined}
-            copy={references && selectedStep.step === undefined}
+            copy={references && selectedStep.step === undefined && selectedStep.workflow === undefined}
+            inner={innerOf(selectedStep)}
             unresolved={unresolvedReferences?.get(selectedStep.id)}
             canSave={onSaveStep !== undefined}
             onOpenStepFile={onOpenStepFile}
@@ -597,6 +793,52 @@ function CanvasInner({
           />
         ) : selectedTool !== undefined ? (
           <ToolPreview tool={selectedTool} readOnly={readOnly} references={references} />
+        ) : selectedWorkflow !== undefined ? (
+          <section className="workflow-tool-preview">
+            <h4>{selectedWorkflow.label}</h4>
+            <p className="hint">
+              {selectedWorkflow.key}
+              {selectedWorkflow.sourceLabel ? ` (${selectedWorkflow.sourceLabel})` : ""} — drag it onto the
+              canvas to add it as a block: this template points to that one.
+            </p>
+            <WorkflowContents definition={selectedWorkflow.definition} />
+          </section>
+        ) : selectedBlock !== undefined ? (
+          <section>
+            <h4>{selectedBlock.label}</h4>
+            <p className="hint">
+              Steps copied in together from the workflow template <code>{selectedBlock.workflow}</code>.
+              Changing them here does not change that template.
+            </p>
+            <label>
+              Name
+              <CommitField
+                label="block name"
+                value={selectedBlock.label}
+                disabled={readOnly}
+                onCommit={(label) =>
+                  onChange(
+                    withBlock(definition, selectedBlock.id, (one) => ({
+                      ...one,
+                      label: label.trim() || one.id,
+                    })),
+                  )
+                }
+              />
+            </label>
+            <label>
+              Instructions for every step of this block
+              <CommitField
+                label="block instructions"
+                multiline
+                value={selectedBlock.instructions}
+                disabled={readOnly}
+                onCommit={(instructions) =>
+                  onChange(withBlock(definition, selectedBlock.id, (one) => ({ ...one, instructions })))
+                }
+              />
+            </label>
+          </section>
         ) : selectedEdge !== undefined ? (
           <section>
             <div className="workflow-inspector-title">
@@ -617,23 +859,23 @@ function CanvasInner({
             </div>
             <label>
               Outcome
-              <CommitField
-                label="outcome"
-                value={selectedEdge.outcome ?? ""}
-                disabled={readOnly}
-                placeholder="needed when the step has several ways out"
-                onCommit={(name) => {
-                  const next = renameOutcome(definition, edgeKey(selectedEdge), name);
-                  if (onChange(next) === false) return;
-                  const moved = next.edges.find(
-                    (edge) =>
-                      edge.from === selectedEdge.from &&
-                      edge.to === selectedEdge.to &&
-                      (edge.outcome ?? "") === name.trim(),
-                  );
-                  if (moved) setSelection({ kind: "edge", key: edgeKey(moved) });
-                }}
-              />
+              {selectedEdgeInner === undefined ? (
+                <CommitField
+                  label="outcome"
+                  value={selectedEdge.outcome ?? ""}
+                  disabled={readOnly}
+                  placeholder="needed when the step has several ways out"
+                  onCommit={(name) => nameWayOut(selectedEdge, name)}
+                />
+              ) : (
+                <BlockOutcomeSelect
+                  edge={selectedEdge}
+                  siblings={edgesFrom(definition, selectedEdge.from).filter((edge) => edge !== selectedEdge)}
+                  inner={selectedEdgeInner}
+                  disabled={readOnly}
+                  onChange={(name) => nameWayOut(selectedEdge, name)}
+                />
+              )}
             </label>
           </section>
         ) : (
@@ -761,7 +1003,7 @@ function StepMenu({
     <>
       {onJump && item("Jump here", onJump, { title: "move the workflow to this step, ignoring halts" })}
       {!readOnly &&
-        !(reference && step.step !== undefined) &&
+        !(reference && (step.step !== undefined || step.workflow !== undefined)) &&
         item(step.halt ? "Don't halt before this step" : "Halt before this step", onHalt)}
       {!readOnly && !isStart && item("Make this the start", onStart)}
       {!readOnly && item("Connect to End", onEnd)}
@@ -792,6 +1034,7 @@ function StepInspector({
   readOnly,
   reference,
   copy,
+  inner,
   unresolved,
   canSave,
   onOpenStepFile,
@@ -810,6 +1053,8 @@ function StepInspector({
   reference: string | undefined;
   /** A template step written out in full: the template's own copy. */
   copy: boolean;
+  /** The workflow a block stands for, when it is known here. */
+  inner: WorkflowDefinition | undefined;
   /** Why a reference has no content here, when it has none. */
   unresolved: UnresolvedReference | undefined;
   /** Whether "Save to catalogue…" is offered here. */
@@ -878,6 +1123,18 @@ function StepInspector({
           )}
         </div>
       )}
+      {step.workflow !== undefined && (
+        <div className="workflow-reference">
+          {unresolved !== undefined ? (
+            <p className={unresolved.missing ? "error" : "hint"}>{unresolved.message}</p>
+          ) : (
+            <p className="hint">
+              The whole workflow template <code>{step.workflow}</code>, as one block: editing that template
+              changes every template that contains it.
+            </p>
+          )}
+        </div>
+      )}
       {copy && (
         <p className="hint workflow-copy">
           A copy kept in this template.
@@ -885,15 +1142,17 @@ function StepInspector({
             " Save to catalogue… (right-click the step) makes it a workflow step this template points to."}
         </p>
       )}
-      <label>
-        Name
-        <CommitField
-          label="step name"
-          value={step.label}
-          disabled={fixed}
-          onCommit={(label) => edit((one) => ({ ...one, label }))}
-        />
-      </label>
+      {step.workflow === undefined && (
+        <label>
+          Name
+          <CommitField
+            label="step name"
+            value={step.label}
+            disabled={fixed}
+            onCommit={(label) => edit((one) => ({ ...one, label }))}
+          />
+        </label>
+      )}
       <label>
         Id
         <CommitField
@@ -911,46 +1170,65 @@ function StepInspector({
         />
       </label>
       {idProblem && <p className="error">{idProblem}</p>}
-      <label>
-        Who finishes it
-        <select
-          value={step.kind}
-          disabled={fixed}
-          onChange={(e) => edit((one) => ({ ...one, kind: e.target.value === "user" ? "user" : "agent" }))}
-        >
-          <option value="agent">the agent or the user</option>
-          <option value="user">only the user</option>
-        </select>
-      </label>
-      <label className="check">
-        <input type="checkbox" checked={step.halt} disabled={fixed} onChange={onHalt} />
-        Halt before this step: wait for the user to say continue
-      </label>
-      <PhaseSelect
-        value={step.phase}
-        disabled={fixed}
-        onChange={(phase) =>
-          edit(({ phase: _old, ...one }) => (phase === undefined ? one : { ...one, phase }))
-        }
-      />
-      <label>
-        Instructions
-        <CommitField
-          label="step instructions"
-          multiline
-          value={step.instructions}
-          disabled={fixed}
-          placeholder="What to do in this step, and when it is done. Placeholders like {plan} and {id} are filled in."
-          onCommit={(instructions) => edit((one) => ({ ...one, instructions }))}
-        />
-      </label>
+      {step.workflow !== undefined ? (
+        inner !== undefined && <WorkflowContents definition={inner} />
+      ) : (
+        <>
+          <label>
+            Who finishes it
+            <select
+              value={step.kind}
+              disabled={fixed}
+              onChange={(e) =>
+                edit((one) => ({ ...one, kind: e.target.value === "user" ? "user" : "agent" }))
+              }
+            >
+              <option value="agent">the agent or the user</option>
+              <option value="user">only the user</option>
+            </select>
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={step.halt} disabled={fixed} onChange={onHalt} />
+            Halt before this step: wait for the user to say continue
+          </label>
+          <PhaseSelect
+            value={step.phase}
+            disabled={fixed}
+            onChange={(phase) =>
+              edit(({ phase: _old, ...one }) => (phase === undefined ? one : { ...one, phase }))
+            }
+          />
+          <label>
+            Instructions
+            <CommitField
+              label="step instructions"
+              multiline
+              value={step.instructions}
+              disabled={fixed}
+              placeholder="What to do in this step, and when it is done. Placeholders like {plan} and {id} are filled in."
+              onCommit={(instructions) => edit((one) => ({ ...one, instructions }))}
+            />
+          </label>
+        </>
+      )}
       <h5>Ways out</h5>
-      {ways.length === 0 && <p className="hint">None: finishing this step finishes the workflow.</p>}
+      {ways.length === 0 && (
+        <p className="hint">
+          None: finishing this {step.workflow === undefined ? "step" : "block"} finishes the workflow.
+        </p>
+      )}
       <ul className="workflow-ways">
         {ways.map((edge) => (
           <li key={edgeKey(edge)}>
             <span>
-              {edge.outcome ? <code>{edge.outcome}</code> : "done"} → {labelOf(edge.to)}
+              {edge.outcome ? (
+                <code>{edge.outcome}</code>
+              ) : step.workflow === undefined ? (
+                "done"
+              ) : (
+                "however it ends"
+              )}{" "}
+              → {labelOf(edge.to)}
             </span>
             {!readOnly && (
               <button
@@ -970,6 +1248,27 @@ function StepInspector({
         </button>
       )}
     </section>
+  );
+}
+
+/** What a block brings in: its workflow's steps in order, and the ways it ends. */
+function WorkflowContents({ definition }: { definition: WorkflowDefinition }): JSX.Element {
+  const outcomes = [...new Set(endingsOf(definition).map((ending) => ending.outcome))];
+  return (
+    <div className="workflow-contents">
+      <h5>Steps</h5>
+      <ol>
+        {definition.steps.map((step) => (
+          <li key={step.id}>{qualifiedLabelOf(definition, step.id)}</li>
+        ))}
+      </ol>
+      <h5>Ends with</h5>
+      <ul>
+        {outcomes.map((outcome) => (
+          <li key={outcome ?? ""}>{outcome === undefined ? "no named outcome" : <code>{outcome}</code>}</li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -1053,6 +1352,77 @@ function ToolPreview({
   );
 }
 
+/** Which of its workflow's outcomes a block's way out takes: one no other way out has, or all of them
+ * when it is the only way. A name the workflow no longer ends with stays listed while it is set. */
+function BlockOutcomeSelect({
+  edge,
+  siblings,
+  inner,
+  disabled,
+  onChange,
+}: {
+  edge: WorkflowEdge;
+  siblings: readonly WorkflowEdge[];
+  inner: WorkflowDefinition;
+  disabled: boolean;
+  onChange: (outcome: string) => void;
+}): JSX.Element {
+  const taken = siblings.map((one) => one.outcome);
+  const outcomes = new Set(
+    [edge.outcome, ...endingsOf(inner).map((ending) => ending.outcome)].flatMap((one) => one ?? []),
+  );
+  return (
+    <select
+      aria-label="outcome"
+      value={edge.outcome ?? ""}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      {(siblings.length === 0 || edge.outcome === undefined) && <option value="">however it ends</option>}
+      {[...outcomes]
+        .filter((outcome) => !taken.includes(outcome))
+        .map((outcome) => (
+          <option key={outcome} value={outcome}>
+            {outcome}
+          </option>
+        ))}
+    </select>
+  );
+}
+
+/** An outcome's name: typed for a step, picked from its workflow's endings for a block. */
+function OutcomeInput({
+  value,
+  placeholder,
+  outcomes,
+  autoFocus = false,
+  onChange,
+}: {
+  value: string;
+  placeholder: string;
+  outcomes: readonly string[] | undefined;
+  autoFocus?: boolean;
+  onChange: (next: string) => void;
+}): JSX.Element {
+  return outcomes === undefined ? (
+    <input
+      autoFocus={autoFocus}
+      value={value}
+      placeholder={placeholder}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  ) : (
+    <select autoFocus={autoFocus} value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">pick an outcome</option>
+      {outcomes.map((outcome) => (
+        <option key={outcome} value={outcome}>
+          {outcome}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 /** A second way out of a step needs names for the ways out: the agent picks one when it is done. */
 function OutcomeDialog({
   pending,
@@ -1089,8 +1459,9 @@ function OutcomeDialog({
         {labelOf(pending.from)} → {labelOf(pending.to)}
       </h3>
       <p className="hint">
-        "{labelOf(pending.from)}" now has more than one way out, so each needs a name: whoever finishes the
-        step picks one.
+        {pending.outcomes === undefined
+          ? `"${labelOf(pending.from)}" now has more than one way out, so each needs a name: whoever finishes the step picks one.`
+          : `"${labelOf(pending.from)}" now has more than one way out, so each takes one of the outcomes its workflow ends with.`}
       </p>
       <form
         onSubmit={(e) => {
@@ -1100,21 +1471,23 @@ function OutcomeDialog({
       >
         <label>
           This way out
-          <input
+          <OutcomeInput
             autoFocus
             value={outcome}
             placeholder="e.g. approved"
-            onChange={(e) => setOutcome(e.target.value)}
+            outcomes={pending.outcomes}
+            onChange={setOutcome}
           />
         </label>
         {problem && <p className="error">{problem}</p>}
         {pending.existing && (
           <label>
             The way out it already has
-            <input
+            <OutcomeInput
               value={existing}
               placeholder="e.g. changes-requested"
-              onChange={(e) => setExisting(e.target.value)}
+              outcomes={pending.outcomes}
+              onChange={setExisting}
             />
           </label>
         )}
