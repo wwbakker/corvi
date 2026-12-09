@@ -7,17 +7,17 @@ import type { FeedbackEntryDto, FeedbackKind } from "@corvi/contracts/feedback";
 import type { Change, Selection } from "../app-root/api.ts";
 import { useConfirmShortcut } from "../app-root/keyboard/confirmShortcut.ts";
 import { useWorkspaceClient } from "../app-root/sources/sources.ts";
-import { ReposField, useDialog } from "../wizard/fields.tsx";
+import { useDialog } from "../app-root/ui/useDialog.ts";
+import { useRecentRepositories } from "../workspace/client/RecentRepositories.tsx";
+import { ReposField } from "../workspace/client/ReposField.tsx";
+import { addRepository, patchRepository, removeRepository } from "../workspace/client/selections.ts";
 import {
-  addRepository,
   type ImageFile,
   imageFilesFrom,
   KINDS,
   NEW_CHANGE_BRANCH,
   parseTags,
   pastedImagesFrom,
-  patchRepository,
-  removeRepository,
   repositoryFrom,
 } from "./model.ts";
 
@@ -47,6 +47,7 @@ export function NewFeedbackDialog({
   onClose,
 }: NewFeedbackDialogProps): JSX.Element {
   const client = useWorkspaceClient();
+  const recent = useRecentRepositories(workspace, client);
   const descriptionRef = useRef<HTMLInputElement>(null);
   // The dialog unmounts rather than closes, so the keyboard goes back to what opened it here:
   // the sidebar's button, the page's "New", or the terminal that had it. Read at the first render,
@@ -279,6 +280,7 @@ export function NewFeedbackDialog({
             client={client}
             branchLabel={NEW_CHANGE_BRANCH}
             repos={repos}
+            recent={recent}
             onAdd={(path) => editRepos(addRepository(repos, path))}
             onRemove={(path) => editRepos(removeRepository(repos, path))}
             onChange={(path, patch) => editRepos(patchRepository(repos, path, patch))}

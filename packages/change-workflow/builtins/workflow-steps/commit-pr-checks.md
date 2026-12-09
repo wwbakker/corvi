@@ -19,7 +19,11 @@ through.
    head commit. A pull request that conflicts with the default branch starts no CI, and its checks
    then list only what runs without a merge, such as a code scanner: that passing is not the
    checks passing. Merge the default branch, resolve, push, and look again.
-4. Watch the pull requests' checks until they finish. When one fails, read its log:
+4. Watch the pull requests' checks until they finish, with a limit on each wait. When one stays
+   pending long after the others, look at its run itself (on GitHub,
+   `gh run view <id> --json status,conclusion`): the list can show a finished job as in progress, and
+   `gh pr checks --watch` then never ends. The run's conclusion counts. When a check fails, read its
+   log:
    - caused by the change: fix it, push, and watch again;
    - clearly unrelated (the runner, the network, a test known to be flaky): re-run it once, and
      record it as a flake in its pull request. If it fails again, treat it as caused by the

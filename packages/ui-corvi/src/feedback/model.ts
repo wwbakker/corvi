@@ -84,22 +84,6 @@ export const repositoryFrom = (checkout: CheckoutSpecDto): Selection => ({
   ...(checkout.target !== undefined ? { target: checkout.target } : {}),
 });
 
-/** The repository editor's three edits on a list of specs, for a caller that holds the list in
- * state: add a path as a new worktree on the change's branch, drop one, patch one. */
-export const addRepository = (repos: readonly Selection[], path: string): Selection[] =>
-  repos.some((r) => r.path === path)
-    ? [...repos]
-    : [...repos, { path, location: "new", branch: { kind: "change" } }];
-
-export const removeRepository = (repos: readonly Selection[], path: string): Selection[] =>
-  repos.filter((r) => r.path !== path);
-
-export const patchRepository = (
-  repos: readonly Selection[],
-  path: string,
-  patch: Partial<Selection>,
-): Selection[] => repos.map((r) => (r.path === path ? { ...r, ...patch } : r));
-
 /** Whether the entry says `query` anywhere a person would look for it: its id, statement,
  * details, tags or comments, case ignored. The server's `q` filter reads the same fields. */
 export const matchesSearch = (entry: FeedbackEntryDto, query: string): boolean => {

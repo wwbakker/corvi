@@ -1,8 +1,9 @@
 import { type JSX, type KeyboardEvent, type RefObject, useCallback, useEffect, useState } from "react";
 import type { CorviClient } from "@corvi/client";
-import { apiClient, type Branches, type Entry, type Listing, type Selection } from "../../app-root/api.ts";
+import { apiClient, type Branches, type Listing, type Selection } from "../../app-root/api.ts";
 import { digitOf } from "../../app-root/keyboard/leader.tsx";
 import { DirectoryListing, type KeyLine } from "./DirectoryListing.tsx";
+import { RecentRepositories, useRecentRepositories } from "./RecentRepositories.tsx";
 import { fetchListing } from "./repoListing.ts";
 
 /** Directory browser, unbounded: it opens where the context's repositories directory says and
@@ -44,9 +45,7 @@ export function RepoBrowser({
   const [showHidden, setShowHidden] = useState(false);
   // Branches per repository, fetched once each: the base selector needs somewhere to choose from.
   const [branches, setBranches] = useState<Record<string, Branches>>({});
-  // The repositories recent changes used. A convenience: when the server cannot say, the strip is
-  // simply absent and browsing works as before.
-  const [recent, setRecent] = useState<readonly Entry[]>([]);
+  const recent = useRecentRepositories(workspace, client);
 
   // No argument opens the configured starting directory; an explicit path is an absolute
   // directory to browse, which is how "up" and a click on a name both work.
@@ -61,23 +60,6 @@ export function RepoBrowser({
   // Opens the start directory once and whenever the context changes; the hidden flag is read at
   // that moment, so a later tick refetches the directory on screen rather than resetting here.
   useEffect(() => open(undefined, showHidden), [open]);
-
-  // Each context asks its own server, and one context's recents never stand in for another's:
-  // the strip empties first, stays empty when the answer fails, and a superseded request is
-  // cancelled rather than left to land late.
-  useEffect(() => {
-    const request = new AbortController();
-    setRecent([]);
-    client.repositories
-      .recent(workspace, { signal: request.signal })
-      .then(({ entries }) => {
-        if (!request.signal.aborted) setRecent(entries);
-      })
-      .catch(() => {
-        if (!request.signal.aborted) setRecent([]);
-      });
-    return () => request.abort();
-  }, [workspace, client]);
 
   const show = (next: boolean): void => {
     setShowHidden(next);
@@ -124,26 +106,7 @@ export function RepoBrowser({
       {error && <div className="error-banner">{error}</div>}
       <div className="panes">
         <div className="pane">
-          {recent.length > 0 && (
-            <div className="recent" role="group" aria-label="Recent repositories">
-              <span className="caption">Recent</span>
-              {recent.map(({ path, name }, index) => (
-                <button
-                  key={path}
-                  type="button"
-                  className="chip"
-                  title={added(path) ? `${path} (added)` : `${path} · Alt+${index + 1}`}
-                  aria-keyshortcuts={added(path) ? undefined : `Alt+${index + 1}`}
-                  disabled={added(path)}
-                  onClick={() => onAdd(path)}
-                >
-                  <kbd aria-hidden="true">{index + 1}</kbd>
-                  {added(path) && <span aria-hidden="true">✓ </span>}
-                  {name}
-                </button>
-              ))}
-            </div>
-          )}
+          <RecentRepositories entries={recent} isAdded={added} onAdd={onAdd} numbered />
           <DirectoryListing
             listing={listing}
             filterRef={filterRef}

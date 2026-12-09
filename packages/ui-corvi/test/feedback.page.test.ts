@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
+import type { ChangeWireDto } from "@corvi/contracts/api";
 import { budget, until } from "@corvi/test-support/wait";
+import { change, changePage } from "./page/answers.ts";
 import { usePageHarness } from "./page/harness.ts";
 import type { FakeHandler } from "./page/server.ts";
 
@@ -493,6 +495,191 @@ test.skipIf(!usable)(
     const merged = page.getByRole("region", { name: "Feedback details" });
     await merged.getByText("Merged into").waitFor({ timeout: budget(5_000) });
     expect(await merged.getByLabel("Automated pickup").isDisabled()).toBe(true);
+  },
+  60_000,
+);
+
+/** Six recent repositories, one more than the forms offer; the second is the entries' own. */
+const RECENT = ["alpha", "demo", "gamma", "delta", "epsilon", "zeta"].map((name) => ({
+  path: `/repos/${name}`,
+  name,
+  isRepo: true,
+}));
+
+/** `twoEntriesApi` with recent repositories, recording the reads, the entries made and the saves. */
+const recentApi = (
+  answer: () => unknown = () => ({ entries: RECENT }),
+): {
+  readonly handle: FakeHandler;
+  readonly reads: () => number;
+  readonly created: Record<string, unknown>[];
+  readonly saved: Record<string, unknown>[];
+} => {
+  const entries = twoEntriesApi();
+  const created: Record<string, unknown>[] = [];
+  const saved: Record<string, unknown>[] = [];
+  let reads = 0;
+  const handle: FakeHandler = (request) => {
+    if (request.path === "/api/repos/recent") {
+      reads += 1;
+      return answer();
+    }
+    if (request.method === "POST" && request.path === "/api/feedback") {
+      const body = request.body as Record<string, unknown>;
+      created.push(body);
+      return {
+        id: "20261201-120000-dddd",
+        kind: body["kind"],
+        status: "open",
+        source: "user",
+        description: body["description"],
+        tags: [],
+        images: [],
+        metadata: { workspace: "default", repositories: body["repositories"] },
+        createdAt: "2026-12-01T12:00:00.000Z",
+        updatedAt: "2026-12-01T12:00:00.000Z",
+      };
+    }
+    if (request.method === "PATCH") saved.push(request.body as Record<string, unknown>);
+    return entries.handle(request);
+  };
+  return { handle, reads: () => reads, created, saved };
+};
+
+const asAdded = (name: string): unknown => ({
+  path: `/repos/${name}`,
+  location: "new",
+  branch: { kind: "change" },
+});
+
+test.skipIf(!usable)(
+  "the new-feedback dialog offers five recent repositories, and a clicked one is in the entry",
+  async () => {
+    const api = recentApi();
+    const page = await open("/feedback", { handle: api.handle });
+    await page.locator(".feedback-page").getByRole("button", { name: "New", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "New feedback" });
+    const strip = dialog.getByRole("group", { name: "Recent repositories" });
+    await strip.waitFor({ timeout: budget(5_000) });
+    expect(await strip.getByRole("button").allInnerTexts()).toEqual([
+      "alpha",
+      "demo",
+      "gamma",
+      "delta",
+      "epsilon",
+    ]);
+
+    await dialog.getByLabel("Description").fill("One click");
+    const gamma = strip.getByRole("button", { name: "gamma" });
+    await gamma.click();
+    await dialog.locator(".picked-repos li", { hasText: "gamma" }).waitFor({ timeout: budget(5_000) });
+    expect(await gamma.getAttribute("aria-disabled")).toBe("true");
+    expect(await gamma.innerText()).toContain("✓");
+
+    // The chip keeps the keyboard, so pressing it again does nothing and Ctrl+Enter still adds.
+    await page.keyboard.press("Enter");
+    expect(await dialog.locator(".picked-repos li").count()).toBe(1);
+    await page.keyboard.press("Control+Enter");
+    await dialog.waitFor({ state: "detached", timeout: budget(5_000) });
+    expect(api.created).toHaveLength(1);
+    expect(api.created[0]).toMatchObject({ description: "One click", repositories: [asAdded("gamma")] });
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a click on an added chip is no edit: the repositories keep following the picked change",
+  async () => {
+    const using = (id: string, repository: string): ChangeWireDto => ({
+      ...change,
+      id,
+      title: id,
+      checkouts: [{ path: `/repos/${repository}`, location: "new", branch: { kind: "change" } }],
+    });
+    const page = await open("/feedback", {
+      handle: recentApi().handle,
+      answers: {
+        "/api/changes": [using("first", "alpha"), using("second", "gamma")],
+        ...changePage("first", "first"),
+        ...changePage("second", "second"),
+      },
+    });
+    await page.locator(".feedback-page").getByRole("button", { name: "New", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "New feedback" });
+    const strip = dialog.getByRole("group", { name: "Recent repositories" });
+    const picked = async (): Promise<string> =>
+      (await dialog.locator(".picked-repos .name").allInnerTexts()).join();
+
+    await dialog.getByLabel("Change", { exact: true }).selectOption("first");
+    await until(picked, "alpha", budget(5_000), 50);
+    // Forced: Playwright waits for an `aria-disabled` button to be enabled, a person does not.
+    await strip.getByRole("button", { name: "alpha" }).click({ force: true });
+    await dialog.getByLabel("Change", { exact: true }).selectOption("second");
+    await until(picked, "gamma", budget(5_000), 50);
+
+    // A chip that adds one is an edit: from then on the repositories are yours.
+    await strip.getByRole("button", { name: "delta" }).click();
+    await until(picked, "gamma,delta", budget(5_000), 50);
+    await dialog.getByLabel("Change", { exact: true }).selectOption("first");
+    expect(await picked()).toBe("gamma,delta");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the detail panel offers the recent repositories, read once for every entry, and saves a clicked one",
+  async () => {
+    const api = recentApi();
+    const page = await open("/feedback", { handle: api.handle });
+    const rows = page.locator(".feedback-row");
+    await rows.filter({ hasText: "Search is slow" }).click();
+    const detail = page.getByRole("region", { name: "Feedback details" });
+    const strip = detail.getByRole("group", { name: "Recent repositories" });
+    await strip.waitFor({ timeout: budget(5_000) });
+    // The entry's own repository is marked from the start.
+    expect(await strip.getByRole("button", { name: "demo" }).getAttribute("aria-disabled")).toBe("true");
+    const reads = api.reads();
+
+    await rows.filter({ hasText: "Dark mode for dialogs" }).click();
+    await detail.locator("h3", { hasText: "20261201-090000-cccc" }).waitFor({ timeout: budget(5_000) });
+    await strip.getByRole("button", { name: "alpha" }).click();
+    await detail.getByRole("button", { name: "Save changes" }).click();
+    await until(async () => api.saved.length, 1, budget(5_000), 50);
+    expect(api.saved[0]).toMatchObject({
+      metadata: { repositories: [asAdded("demo"), asAdded("alpha")] },
+    });
+    expect(api.reads()).toBe(reads);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the new-feedback dialog has no recent strip, and no error, when there is nothing to offer",
+  async () => {
+    for (const answer of [
+      (): unknown => ({ entries: [] }),
+      (): unknown => Response.json({ error: "unavailable" }, { status: 500 }),
+    ]) {
+      const api = recentApi(answer);
+      // From the sidebar, away from the Feedback page: the dialog is then the only one that reads them.
+      const page = await open("/", { handle: api.handle });
+      await page.getByRole("button", { name: "New feedback", exact: true }).click();
+      // An absence means something once every read was answered and the page has drawn the answer.
+      const answered = (): Promise<number> =>
+        page.evaluate(
+          () =>
+            performance
+              .getEntriesByType("resource")
+              .filter((one) => new URL(one.name).pathname === "/api/repos/recent").length,
+        );
+      await until(async () => api.reads() > 0 && (await answered()) === api.reads(), true, budget(5_000), 50);
+      await page.evaluate(
+        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+      );
+      const dialog = page.getByRole("dialog", { name: "New feedback" });
+      expect(await dialog.getByRole("group", { name: "Recent repositories" }).count()).toBe(0);
+      expect(await dialog.locator(".error-banner").count()).toBe(0);
+    }
   },
   60_000,
 );

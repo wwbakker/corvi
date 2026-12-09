@@ -14,24 +14,23 @@ import type {
   FeedbackStatus,
 } from "@corvi/contracts/feedback";
 import type { Platform } from "@corvi/terminals/model";
-import type { Change, Selection } from "../app-root/api.ts";
+import type { Change, Entry, Selection } from "../app-root/api.ts";
 import { useServerEvent } from "../app-root/events.ts";
 import { moment } from "../app-root/moment.ts";
 import { sourceOf, useWorkspaceClient, useWorkspaceSource } from "../app-root/sources/sources.ts";
 import { rememberedStartAgent, rememberStartAgent } from "../app-root/startAgentPref.ts";
-import { ReposField } from "../wizard/fields.tsx";
+import { useRecentRepositories } from "../workspace/client/RecentRepositories.tsx";
+import { ReposField } from "../workspace/client/ReposField.tsx";
+import { addRepository, patchRepository, removeRepository } from "../workspace/client/selections.ts";
 import {
-  addRepository,
   imageFilesFrom,
   KINDS,
   matchesSearch,
   NEW_CHANGE_BRANCH,
   parseTags,
   pastedImagesFrom,
-  patchRepository,
   rememberedPickupWorkflow,
   rememberPickupWorkflow,
-  removeRepository,
   selectionOf,
   STATUSES,
 } from "./model.ts";
@@ -90,6 +89,8 @@ const imageUrlFor = (source: string, workspace: string | undefined, id: string, 
 export function FeedbackPage({ workspace, changes, platform, onOpenChange }: FeedbackPageProps): JSX.Element {
   const client = useWorkspaceClient();
   const source = useWorkspaceSource();
+  // Read here rather than in the detail, which starts over for every entry opened.
+  const recent = useRecentRepositories(workspace, client);
   const target = useMemo(() => (workspace ? { workspace } : undefined), [workspace]);
 
   const [entries, setEntries] = useState<readonly FeedbackEntryDto[] | null>(null);
@@ -382,6 +383,7 @@ export function FeedbackPage({ workspace, changes, platform, onOpenChange }: Fee
             source={source}
             workspace={workspace}
             workflows={workflows}
+            recent={recent}
             onUpdated={replaceEntry}
             onMerged={mergedEntries}
             onSelect={setSelectedId}
@@ -414,6 +416,8 @@ type FeedbackDetailProps = {
   readonly workspace?: string;
   /** The workflow templates a picked-up entry's change can follow. */
   readonly workflows: readonly WorkflowChoice[];
+  /** The repositories recent changes used, offered under the repositories field. */
+  readonly recent: readonly Entry[];
   readonly onUpdated: (entry: FeedbackEntryDto) => void;
   readonly onMerged: (result: FeedbackMergeResultDto) => void;
   /** Show another entry in the panel: the one this was merged into. */
@@ -429,6 +433,7 @@ function FeedbackDetail({
   source,
   workspace,
   workflows,
+  recent,
   onUpdated,
   onMerged,
   onSelect,
@@ -940,6 +945,7 @@ function FeedbackDetail({
             client={client}
             branchLabel={NEW_CHANGE_BRANCH}
             repos={repositories}
+            recent={recent}
             onAdd={(path) => setRepositories((prev) => addRepository(prev, path))}
             onRemove={(path) => setRepositories((prev) => removeRepository(prev, path))}
             onChange={(path, patch) => setRepositories((prev) => patchRepository(prev, path, patch))}

@@ -315,11 +315,14 @@ repositories and screenshots (via paste, drag-and-drop or file picker) are optio
 sidebar while a change is on screen, the dialog starts with that change picked. **Add** (or
 `Ctrl+Enter`) saves the entry; **Cancel** (or `Escape`) discards it.
 
-Repositories are edited with the same repository editor as the new-change wizard, behind
-**Edit…**, with its strip of the repositories recent changes used (`Alt+1`–`8` adds one): each one says where a change made from the entry checks it out (a new worktree or the
-checkout in place) and which branch it uses, starts from and merges into. Picking a change fills
-them in from its repositories — each as a new worktree on the new change's own branch, keeping
-what it starts from and merges into — until you edit them yourself.
+Under the repositories, in the dialog and in an entry's detail panel, **Recent** offers the five
+this workspace's changes used last: a click adds one, as a new worktree on the new change's own
+branch, and one already added shows a ✓. **Edit…** opens the same repository editor as the
+new-change wizard, with up to eight recent ones (`Alt+1`–`8` adds one) and every other directory.
+There each repository says where a change made from the entry checks it out (a new worktree or the
+checkout in place) and which branch it uses, starts from and merges into, and can be removed.
+Picking a change fills them in from its repositories — each as a new worktree on the new change's
+own branch, keeping what it starts from and merges into — until you edit them yourself.
 
 The page's list shows the selected workspace's entries newest first, filtered to `open` by default,
 with a search box (text anywhere in the id, description, details, tags or comments, case ignored),
