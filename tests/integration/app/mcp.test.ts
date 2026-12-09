@@ -206,7 +206,7 @@ afterAll(async () => {
   await rm(tmp, { recursive: true, force: true });
 });
 
-test("initialize and tools/list answer with no server running: six tools, the change named", async () => {
+test("initialize and tools/list answer with no server running: seven tools, the change named", async () => {
   // A state root no server has written to: nothing to find, whatever the other tests started.
   const client = connect(paneEnv({ XDG_STATE_HOME: join(tmp, "no-server-state") }));
   try {
@@ -226,6 +226,7 @@ test("initialize and tools/list answer with no server running: six tools, the ch
       "workflow",
       "subagent",
       "action",
+      "browser",
       "setup",
       "feedback",
     ]);

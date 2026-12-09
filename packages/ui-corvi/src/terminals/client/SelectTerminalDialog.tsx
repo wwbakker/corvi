@@ -1,17 +1,36 @@
-/** The change's terminal windows, as one list to pick from: the window list's leader key opens it,
- * a digit or the arrows pick a window, and the page switches to the terminal on that window.
+/** The change's terminal windows, and after them its browser tabs, as one list to pick from: the
+ * window list's leader key opens it, a digit or the arrows pick a row, and the page switches to the
+ * terminal on that window, or to that web page.
  *
  * The tab row above it stays a row of tabs you can click; this is the same choice without having
  * to find the tab, and it is the only place a window's place is said in full. */
 import { type JSX, useEffect, useRef, useState } from "react";
 import { digitOf } from "../../app-root/keyboard/leader.tsx";
-import { AgentIcon, TerminalIcon } from "../../app-root/ui/icons.tsx";
+import { browserTabLabel, type BrowserTabDto } from "@corvi/contracts/browser";
+import { AgentIcon, GlobeIcon, TerminalIcon } from "../../app-root/ui/icons.tsx";
 import type { TerminalWindow } from "../../domain/terminal.ts";
+
+/** One row of the list: a window, or a browser tab, in the shape the list draws and picks. */
+type Row = {
+  /** Unique across both kinds: a browser tab's is prefixed, so it can never be a window's. */
+  readonly id: string;
+  /** Whether it is the one on screen. */
+  readonly active: boolean;
+  readonly label: string;
+  readonly where: string;
+  readonly icon: "agent" | "terminal" | "browser";
+  readonly pick: () => void;
+  /** The tab row's own attributes for it, which the page's tests find rows by. */
+  readonly data: Readonly<Record<string, string | number>>;
+};
 
 /** The row the cursor is on: the window the arrows moved to while it is still in the list, and the
  * window on screen until they move at all. `-1` when the window it moved to has gone — nothing is
  * highlighted and Enter picks nothing, rather than the row that slid into its place. */
-export const cursorRow = (windows: readonly TerminalWindow[], movedTo: string | null): number => {
+export const cursorRow = (
+  windows: readonly { readonly id: string; readonly active: boolean }[],
+  movedTo: string | null,
+): number => {
   if (movedTo !== null) return windows.findIndex((window) => window.id === movedTo);
   const active = windows.findIndex((window) => window.active);
   return active < 0 ? 0 : active;
@@ -19,18 +38,46 @@ export const cursorRow = (windows: readonly TerminalWindow[], movedTo: string | 
 
 export function SelectTerminalDialog({
   open,
-  windows,
+  windows: terminalWindows,
+  browserTabs = [],
+  shownBrowserTab,
   onPick,
+  onPickBrowserTab,
   onClose,
 }: {
   open: boolean;
   /** The change's windows, in the row's order: the number beside a row is its position here. */
   windows: readonly TerminalWindow[];
+  /** The change's browser tabs, listed after the windows. */
+  browserTabs?: readonly BrowserTabDto[];
+  /** The browser tab on screen, if one is: then no window is. */
+  shownBrowserTab?: string;
   /** Make this window the one on screen, and switch to the terminal view. Named by id: the list
    * arrives again on every poll and shrinks when a window exits, so a position is not an identity. */
   onPick: (windowId: string) => void;
+  onPickBrowserTab?: (tabId: string) => void;
   onClose: () => void;
 }): JSX.Element {
+  const windows: readonly Row[] = [
+    ...terminalWindows.map((window): Row => ({
+      id: window.id,
+      active: window.active && shownBrowserTab === undefined,
+      label: window.title ?? window.label,
+      where: window.where ?? "",
+      icon: window.icon === "agent" ? "agent" : "terminal",
+      pick: () => onPick(window.id),
+      data: { "data-window-index": window.index, "data-window-id": window.id },
+    })),
+    ...browserTabs.map((tab): Row => ({
+      id: `browser:${tab.id}`,
+      active: shownBrowserTab === tab.id,
+      label: browserTabLabel(tab),
+      where: tab.url,
+      icon: "browser",
+      pick: () => onPickBrowserTab?.(tab.id),
+      data: { "data-browser-id": tab.id },
+    })),
+  ];
   const dialog = useRef<HTMLDialogElement>(null);
   // The window the arrows have moved to, or null while they have not moved at all. Null is what
   // makes the dialog open on the window you are looking at without an effect that would also run
@@ -61,7 +108,7 @@ export function SelectTerminalDialog({
   const pick = (index: number): void => {
     const chosen = windows[index];
     if (chosen === undefined) return;
-    onPick(chosen.id);
+    chosen.pick();
     close();
   };
 
@@ -117,8 +164,7 @@ export function SelectTerminalDialog({
             <button
               type="button"
               className={index === cursor ? "terminal-row current" : "terminal-row"}
-              data-window-index={window.index}
-              data-window-id={window.id}
+              {...window.data}
               aria-current={window.active ? "true" : undefined}
               onMouseEnter={() => setMovedTo(window.id)}
               onClick={() => pick(index)}
@@ -129,17 +175,19 @@ export function SelectTerminalDialog({
               <span className="ic" aria-hidden="true">
                 {window.icon === "agent" ? (
                   <AgentIcon title={window.label} />
+                ) : window.icon === "browser" ? (
+                  <GlobeIcon title={window.label} />
                 ) : (
                   <TerminalIcon title={window.label} />
                 )}
               </span>
-              <span className="label">{window.title ?? window.label}</span>
+              <span className="label">{window.label}</span>
               {window.active && <span className="on-screen">current</span>}
               {/* The box truncates from the head, which is why it is right-to-left; the path
                   inside is isolated back to its own direction, or the box's would resolve the
                   leading slash and a leading number to the wrong end. */}
               <span className="where">
-                <bdi>{window.where ?? ""}</bdi>
+                <bdi>{window.where}</bdi>
               </span>
             </button>
           </li>

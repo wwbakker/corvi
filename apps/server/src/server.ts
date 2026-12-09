@@ -45,6 +45,7 @@ import { harnessProfileRoutes } from "./harnesses/routes.ts";
 import { subagentsRoutes } from "./subagents/routes.ts";
 import { feedbackRoutes } from "./feedback/routes.ts";
 import { questionsRoutes } from "./questions/routes.ts";
+import { browserRoutes } from "./browser/routes.ts";
 import { watchWaitingAskers } from "./questions/server/push.ts";
 import { orchestratorRoutes } from "./orchestrator/routes.ts";
 import { watchWaitingSubagents } from "./subagents/server/typed.ts";
@@ -144,6 +145,7 @@ const routes: Record<string, unknown> = {
   ...subagentsRoutes,
   ...feedbackRoutes,
   ...questionsRoutes,
+  ...browserRoutes,
   ...orchestratorRoutes,
   ...tailscaleRoutes,
   ...terminalsRoutes,

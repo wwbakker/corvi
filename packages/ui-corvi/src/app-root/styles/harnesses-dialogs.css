@@ -101,9 +101,11 @@
 .new-terminal-dialog {
   width: min(560px, calc(100vw - 32px));
 }
+/* Shell, harness profile and web page side by side: one row of three, in the order their keys
+   number them. */
 .new-terminal-dialog .terminal-choices {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 10px;
   margin: 8px 0 12px;
 }

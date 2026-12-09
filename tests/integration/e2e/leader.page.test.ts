@@ -344,7 +344,7 @@ test("the chord works from inside the terminal, keeps keys out of it, and gives 
     await page.waitForSelector(".leader-layer");
     await page.keyboard.press("s");
     await page.waitForSelector(".new-terminal-dialog[open]");
-    expect(await page.locator(".new-terminal-dialog .choice kbd").count()).toBe(2);
+    expect(await page.locator(".new-terminal-dialog .choice kbd").count()).toBe(3);
     await page.keyboard.press("1");
     await page.waitForSelector(".new-terminal-dialog[open]", { state: "detached" });
     await page.waitForSelector('[data-window-index="1"]');
@@ -632,8 +632,8 @@ test("the new-terminal dialog shows its keys only when the keyboard opened it", 
     await page.waitForSelector(".leader-layer");
     await page.keyboard.press("s");
     await page.waitForSelector(".new-terminal-dialog[open]");
-    expect(await page.locator(".new-terminal-dialog .choice kbd").count()).toBe(2);
-    expect(await page.locator(".new-terminal-dialog footer kbd").count()).toBe(4);
+    expect(await page.locator(".new-terminal-dialog .choice kbd").count()).toBe(3);
+    expect(await page.locator(".new-terminal-dialog footer kbd").count()).toBe(5);
     await page.keyboard.press("Escape");
     await page.waitForSelector(".new-terminal-dialog[open]", { state: "detached" });
   });

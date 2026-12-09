@@ -34,6 +34,19 @@ export const seeView = (changeId: string, page: string): void => {
   views.set(changeId, page);
 };
 
+/** Change id → the browser tab showing in the terminal's place, by its id. Unset is the terminal:
+ * the window on screen is the server's, but which tab a page looks at is this page's own. */
+const browserTabs = new Map<string, string>();
+
+/** The browser tab this change was showing, or undefined when it was showing its terminal. */
+export const shownBrowserTabOf = (changeId: string): string | undefined => browserTabs.get(changeId);
+
+/** Note which browser tab the change shows now; undefined is back to its terminal. */
+export const seeBrowserTab = (changeId: string, tab: string | undefined): void => {
+  if (tab === undefined) browserTabs.delete(changeId);
+  else browserTabs.set(changeId, tab);
+};
+
 /** Document key → how far down its document the reader was. */
 const scrolls = new Map<DocumentKey, number>();
 
@@ -77,6 +90,7 @@ export const seeOpenQuestionsCard = (context: string, changeId: string | null): 
  * cancelled — leaves nothing running after itself. */
 export const forgetChange = (changeId: string): void => {
   views.delete(changeId);
+  browserTabs.delete(changeId);
   forgetDrafts(changeId);
   for (const key of [...scrolls.keys()]) {
     if (key.startsWith(`${changeId}\u0000`)) scrolls.delete(key);

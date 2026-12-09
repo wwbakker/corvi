@@ -6,7 +6,7 @@ import { ChangeCard } from "./ChangeCard.tsx";
 import { moment } from "./moment.ts";
 import { Sidebar } from "./Sidebar.tsx";
 import { RemoteAvailabilityBanner, StaleMarker } from "./sources/RemoteAvailability.tsx";
-import { forgetChange, lastViewOf } from "./remember.ts";
+import { forgetChange, lastViewOf, seeBrowserTab } from "./remember.ts";
 import { useChanges, useTerminal, useWindows } from "./state.ts";
 import {
   changeKey,
@@ -419,6 +419,16 @@ function App(): JSX.Element {
     setView({ name: "home" });
   };
 
+  // A window picked from outside its change's page — a notification, the navigation column — is a
+  // terminal to look at: the change's browser tab, if one was showing, steps aside. The memory is
+  // dropped for a page that mounts with the pick, and the count tells a mounted one.
+  const [windowPick, setWindowPick] = useState(0);
+  const pickWindow = (source: string, change: string, windowId: string): void => {
+    seeBrowserTab(changeKey(source, change), undefined);
+    setWindowPick((n) => n + 1);
+    terminals.select(source, change, windowId);
+  };
+
   // A notification click comes back with the source it was about: activate the window, then open
   // that source's change — resolved by (source, change), so a remote notice for a change that
   // shares an id with a local one does not open the local one. The window is selected by the id
@@ -427,7 +437,7 @@ function App(): JSX.Element {
   // rather than the page guessing at a position.
   const openWindow = (source: string, change: string, windowId: string): void => {
     setView({ name: "change", source, id: change, page: "terminals" });
-    terminals.select(source, change, windowId);
+    pickWindow(source, change, windowId);
   };
   const openWindowRef = useRef(openWindow);
   openWindowRef.current = openWindow;
@@ -670,7 +680,7 @@ function App(): JSX.Element {
           })
         }
         onSelectWindow={(c, windowId) => {
-          terminals.select(c.source ?? "", c.id, windowId);
+          pickWindow(c.source ?? "", c.id, windowId);
           setView({ name: "change", source: c.source ?? "", id: c.id, page: "terminals" });
         }}
       />
@@ -833,6 +843,7 @@ function App(): JSX.Element {
                 }
                 onChanged={reload}
                 onTerminalShown={setTerminalShown}
+                windowPick={windowPick}
               />
             </SourceContext.Provider>
           )}

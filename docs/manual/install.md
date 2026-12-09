@@ -201,7 +201,7 @@ it where it was started.
 
 An agent running in a Corvi terminal — pi, opencode, Claude Code or agy — has the change's operations
 as tools, served by `corvi mcp`: an MCP server over stdio that the harness starts as a child
-process and that ends with it. Six tools, each with an `operation` field, and a seventh in a pane
+process and that ends with it. Seven tools, each with an `operation` field, and an eighth in a pane
 whose questions go through Corvi:
 
 - `change`: the change's record, phase and repositories.
@@ -212,6 +212,10 @@ whose questions go through Corvi:
 - `subagent`: create, send, await, read the result, open and close; its description carries the
   delegation recipe — await the turn you sent rather than polling.
 - `action`: list the change's actions and run one.
+- `browser`: the change's [browser tabs](interface.md#browser-tabs) — `open` a web page as a tab for
+  the user to see (its dev server, a pull request), `list` them with their ids, and `close` one. A
+  tab an agent opens lands at the end of the tab row without taking the screen; the agent cannot
+  read or drive the page. Also `corvi browser <open|list|close>` on the command line.
 - `setup`: the action, subagent and harness profile files, the workflow template and workflow step
   files, the harnesses and the workspaces.
 - `feedback`: create, list, inspect, update, set status, delete and convert workspace feedback

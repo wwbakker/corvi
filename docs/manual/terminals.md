@@ -78,9 +78,11 @@ terminal cheat sheet — are entries of the change's **Actions** menu in the tit
 
 The **+** at the start of the window group creates another host session in the current window's
 directory — the first one, in a change that has none — and the window it opens takes the leading
-place in the row. The window tabs' leader key opens **Select terminal**: the change's windows, one
+place in the row. Its **Web page** choice opens a [browser tab](interface.md#browser-tabs) instead,
+which sits after the windows and shows in the terminal's place while it is picked; it is not a host
+session. The window tabs' leader key opens **Select terminal**: the change's windows, one
 row each, with the window's icon, its name and where it is — relative to the change, or the
-absolute path for a pane outside it. A digit picks a row (`0` is the tenth), the arrows walk the
+absolute path for a pane outside it — and the change's browser tabs after them. A digit picks a row (`0` is the tenth), the arrows walk the
 list, `Enter` takes the row they are on, and a click takes the one under the pointer; `Esc` closes
 the list without moving. Work that opens a window in the background — an action run, a subagent —
 does not: it lands at the row's end and leaves the terminal you are looking at selected, so an idle

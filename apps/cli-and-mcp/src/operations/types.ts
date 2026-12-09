@@ -16,7 +16,7 @@ import type { Role } from "../change-context.ts";
  * model sees a few grouped tools and picks the operation inside one; `setup` gathers the
  * occasional configuration (profile files, harness and workspace listings). */
 export type ToolGroup =
-  "change" | "workflow" | "subagent" | "action" | "setup" | "feedback" | "inbox" | "orchestrator";
+  "change" | "workflow" | "subagent" | "action" | "browser" | "setup" | "feedback" | "inbox" | "orchestrator";
 
 /** Who calls an operation. `integration` operations (agent status, the subagent relay) are the
  * harness integrations' own protocol: on the CLI, never offered to a model as a tool. */
