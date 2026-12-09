@@ -164,13 +164,13 @@ export function WorkflowPage({
   const current = labelOf(workflow.current);
 
   const save = (next: WorkflowDefinition): boolean => {
-    const errors = validateDefinition(next).errors;
+    const merged = withDefinition(workflow, next);
+    const errors = validateDefinition(merged).errors;
     if (errors.length > 0) {
       setLocalProblem(errors.join("; "));
       return false;
     }
     setLocalProblem(null);
-    const merged = withDefinition(workflow, next);
     setOptimistic(merged);
     inFlight.current += 1;
     void state.replace(merged).finally(() => {

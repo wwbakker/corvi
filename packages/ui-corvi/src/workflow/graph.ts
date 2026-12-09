@@ -120,16 +120,13 @@ export const withBlock = (
   blocks: (definition.blocks ?? []).map((block) => (block.id === id ? change(block) : block)),
 });
 
-/** Delete a step and its edges. The start moves to the first remaining step when it goes. */
-export const removeStep = (definition: WorkflowDefinition, id: string): WorkflowDefinition => {
-  const steps = definition.steps.filter((step) => step.id !== id);
-  return {
-    ...definition,
-    start: definition.start === id ? (steps[0]?.id ?? "") : definition.start,
-    steps,
-    edges: definition.edges.filter((edge) => edge.from !== id && edge.to !== id),
-  };
-};
+/** Delete a step and its edges. A deleted start stays named, for the validator to report: a template's
+ * draft waits for another one, and a change's workflow moves it (`withDefinition`). */
+export const removeStep = (definition: WorkflowDefinition, id: string): WorkflowDefinition => ({
+  ...definition,
+  steps: definition.steps.filter((step) => step.id !== id),
+  edges: definition.edges.filter((edge) => edge.from !== id && edge.to !== id),
+});
 
 /** The outcomes a step's ways out choose from: the ones it lists or, for a block, the ones its workflow
  * (`inner`) ends with — none when that can end without a name, which only an unnamed way out takes.

@@ -126,7 +126,7 @@ edges:
   - { from: b, to: ghost }
 `);
   expect(validateDefinition(broken).errors).toEqual([
-    'start: "nowhere" is not a step',
+    'start: "nowhere" is not a step: name one, or connect Start to it',
     'an edge from "b" goes to "ghost", which is not a step',
     '"a" has several ways out: the edge to "b" needs an outcome name',
     '"a" has several ways out: the edge to "c" needs an outcome name',
@@ -379,7 +379,12 @@ test("discovery lets a more specific scope shadow a template and skips broken fi
   expect(discovery.templates.map((one) => [one.key, one.definition.label])).toEqual([
     ["global:feature", "Mine"],
   ]);
-  expect(discovery.skipped).toEqual([{ key: "global:broken", reasons: ['start: "b" is not a step'] }]);
+  expect(discovery.skipped).toEqual([
+    {
+      key: "global:broken",
+      reasons: ['start: "b" is not a step: name one, or connect Start to it'],
+    },
+  ]);
   expect(findByKeyOrId(discovery.steps, "review")?.key).toBe("builtin:review");
   expect(findByKeyOrId(discovery.steps, "builtin:review")?.id).toBe("review");
   // A `builtin:` key written before the copy names the global copy.

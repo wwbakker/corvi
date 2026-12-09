@@ -666,9 +666,21 @@
   opacity: 1;
 }
 
-/* A workflow template being edited: the canvas takes the window under the page's two rows. */
-.workflow-templates-page.editing .workflow-editor {
-  height: calc(100dvh - 150px);
+/* A workflow template being edited: the canvas takes what the page's rows above it leave of the
+   window, however many lines its problems take. 48px is the page's padding below it. */
+.page.workflow-templates-page.editing {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 48px);
+}
+
+.page.workflow-templates-page.editing > :is(.hint, .error-banner) {
+  flex: none;
+  overflow-wrap: anywhere;
+}
+
+.page.workflow-templates-page.editing > .workflow-editor {
+  min-height: 0;
 }
 
 /* What the server refused from the title row's step menu, beside it until the next move lands. */

@@ -310,7 +310,7 @@ test.skipIf(!usable)(
     expect(await inspector.locator("button", { hasText: "Edit step file" }).count()).toBe(0);
     await page.locator('.workflow-node[data-step="a"]').click({ button: "right" });
     expect(await page.locator(".workflow-menu button", { hasText: "Save to catalogue…" }).count()).toBe(0);
-    expect(await page.locator(".hint", { hasText: 'no workflow step "gone"' }).count()).toBe(1);
+    expect(await page.locator(".error-banner", { hasText: 'no workflow step "gone"' }).count()).toBe(1);
   },
   60_000,
 );
@@ -360,11 +360,7 @@ test.skipIf(!usable)(
     expect(await line("plan").count()).toBe(0);
     await shot(page, "start-moved");
 
-    // There is always one start: its step stays, and Start cannot lead to End.
-    await implement.click();
-    await page.keyboard.press("Delete");
-    await page.locator(".workflow-refusal", { hasText: "connect Start to another step first" }).waitFor();
-    await shot(page, "start-refused");
+    // There is always one start: Start cannot lead to End.
     await start
       .locator(".react-flow__handle")
       .dragTo(page.locator('.workflow-terminal[data-terminal="end"] .react-flow__handle'));
@@ -375,6 +371,121 @@ test.skipIf(!usable)(
     await page.locator('.workflow-node[data-step="plan"]').click({ button: "right" });
     await page.locator(".workflow-menu button", { hasText: "Make this the start" }).click();
     await waitFor("the start to move back", async () => workflow.workflow()?.start === "plan");
+
+    // Deleting the step it leads to moves it to the step after that one.
+    page.on("dialog", (dialog) => void dialog.accept());
+    await page.locator('.workflow-node[data-step="review"]').click({ button: "right" });
+    await page.locator(".workflow-menu button", { hasText: "Jump here" }).click();
+    await waitFor("the workflow to be at review", async () => workflow.workflow()?.current === "review");
+    await page.locator('.workflow-node[data-step="plan"]').click();
+    await page.keyboard.press("Delete");
+    await waitFor("the first step to be gone", async () => !stepIds(workflow).includes("plan"));
+    expect(workflow.workflow()?.start).toBe("implement");
+    await line("implement").waitFor({ state: "attached" });
+    await shot(page, "start-deleted");
+  },
+  60_000,
+);
+
+/** Click an arrow on its line, halfway. */
+const clickArrow = async (page: Page, from: string, to: string): Promise<void> => {
+  const middle = await page
+    .locator(`.react-flow__edge[aria-label="Edge from ${from} to ${to}"] .react-flow__edge-path`)
+    .evaluate((element) => {
+      const path = element as unknown as SVGPathElement;
+      const point = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM()!);
+      return { x: point.x, y: point.y };
+    });
+  await page.mouse.click(middle.x, middle.y);
+};
+
+test.skipIf(!usable)(
+  "Delete and Backspace remove the arrow that was clicked, after asking",
+  async () => {
+    const { page, workflow } = await openWorkflow(`/changes/${CHANGE}/workflow`);
+    const asked: string[] = [];
+    page.on("dialog", (dialog) => {
+      asked.push(dialog.message());
+      void (asked.length === 1 ? dialog.dismiss() : dialog.accept());
+    });
+    const leads = (from: string, to: string): boolean =>
+      workflow.workflow()?.edges.some((edge) => edge.from === from && edge.to === to) === true;
+    const title = page.locator(".workflow-inspector h4").first();
+    await page.locator('.react-flow__edge[aria-label="Edge from plan to implement"]').waitFor({
+      state: "attached",
+    });
+
+    await clickArrow(page, "plan", "implement");
+    await waitFor("the arrow to be selected", async () => (await title.textContent()) === "Plan → Implement");
+    await page.keyboard.press("Delete");
+    await waitFor("the question", async () => asked.length === 1);
+    expect(asked[0]).toBe("Delete the connection Plan → Implement?");
+    expect(leads("plan", "implement")).toBe(true);
+    // Declined, it is still selected, and the key still reaches it.
+    await page.keyboard.press("Delete");
+    await waitFor("the arrow to be gone", async () => !leads("plan", "implement"));
+
+    await clickArrow(page, "implement", "review");
+    await waitFor(
+      "the second arrow to be selected",
+      async () => (await title.textContent()) === "Implement → Agent review",
+    );
+    await page.keyboard.press("Backspace");
+    await waitFor("the second arrow to be gone", async () => !leads("implement", "review"));
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a template's only step can be deleted: the editor says what is missing, and saves once it is there",
+  async () => {
+    const { page, workflow } = await openWorkflow("/workflows/templates", (files) =>
+      files.templates.write({ scope: "global", id: "triage", text: TRIAGE }),
+    );
+    page.on("dialog", (dialog) => void dialog.accept());
+    const saved = (): string | undefined => workflow.templates.file("global", "triage")?.text;
+    const problem = page.locator(".error-banner");
+    const save = page.locator("header button", { hasText: "Save" });
+    await editTemplate(page, "Triage");
+    await page.locator('.workflow-node[data-step="look"]').click();
+    await page.keyboard.press("Delete");
+    await problem.filter({ hasText: "a workflow needs at least one step" }).waitFor();
+    expect(await page.locator(".workflow-node").count()).toBe(0);
+    await shot(page, "template-empty");
+    await save.click();
+    await page.locator("header .summary", { hasText: "a workflow needs at least one step" }).waitFor();
+    expect(saved()).toBe(TRIAGE);
+
+    // The first step dropped is the start; deleted with another one there, Start waits for a step.
+    const drop = (tool: string, y: number): Promise<void> =>
+      page
+        .locator(".workflow-tool", { hasText: tool })
+        .first()
+        .dragTo(page.locator(".react-flow__pane"), { targetPosition: { x: 420, y } });
+    await drop("Plan", 120);
+    await page.locator('.workflow-node[data-step="plan"]').waitFor();
+    expect(await problem.count()).toBe(0);
+    await drop("Implement", 320);
+    await page.locator('.workflow-node[data-step="implement"]').waitFor();
+    await page.locator('.workflow-node[data-step="plan"]').click();
+    await page.keyboard.press("Delete");
+    await problem.filter({ hasText: 'start: "plan" is not a step' }).waitFor();
+    await shot(page, "template-no-start");
+    // However many lines the problem takes, the editor ends inside the window.
+    const size = page.viewportSize()!;
+    const banner = async (): Promise<number> => (await problem.boundingBox())!.height;
+    const oneLine = await banner();
+    await page.setViewportSize({ width: 360, height: size.height });
+    expect(await banner()).toBeGreaterThan(oneLine);
+    const editor = (await page.locator(".workflow-editor").boundingBox())!;
+    expect(editor.y + editor.height).toBeLessThanOrEqual(size.height);
+    await shot(page, "template-no-start-narrow");
+    await page.setViewportSize(size);
+    await page.locator('.workflow-node[data-step="implement"]').click({ button: "right" });
+    await page.locator(".workflow-menu button", { hasText: "Make this the start" }).click();
+    await problem.waitFor({ state: "detached" });
+    await save.click();
+    await waitFor("the template to be saved", async () => saved()?.includes("start: implement") === true);
   },
   60_000,
 );
