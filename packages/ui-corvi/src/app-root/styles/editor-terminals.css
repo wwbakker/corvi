@@ -102,7 +102,8 @@
   min-height: var(--tab-row-height);
   margin: 0;
   padding-inline: 14px;
-  border-bottom: 1px solid var(--line);
+  /* Keeps the line's place; the line itself is the block's, with its corners (layout.css). */
+  border-bottom: 1px solid transparent;
 }
 
 /* The window list is laid out by the row above, not by a box of its own. */
@@ -205,16 +206,26 @@
 }
 
 .page.change-page {
+  --tool-strip-width: 40px;
+  /* The page's corner between the bar and the strip of views, and how far in from the right. */
+  --strip-corner: var(--page-corner);
+  --strip-edge: var(--tool-strip-width);
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
+/* A message between the bar and the body separates the strip from the bar: no corner to turn, and
+   the bar's line runs to the window's edge. */
+.page.change-page:has(> :is(.error-banner, .notice)) {
+  --strip-corner: 0px;
+  --strip-edge: 0px;
+}
+
 /* The page's body: the terminal, the open view's panel beside it, and the strip of views down the
    right edge — one row, under the chrome. */
 .change-body {
-  --tool-strip-width: 40px;
   position: relative;
   flex: 1;
   min-height: 0;
@@ -352,7 +363,9 @@
 }
 
 /* The change's views down the page's right edge, each its icon over its name written downwards:
-   a column of buttons, the open one marked on the side the panel opens from. */
+   a column of buttons, the open one marked on the side the panel opens from. It is the window's
+   frame, as the bar above it is: the same material, no line between them, and its own line starting
+   where the corner they share ends. */
 .tool-strip {
   flex: none;
   width: var(--tool-strip-width);
@@ -360,8 +373,13 @@
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  padding-block: 10px;
-  border-left: 1px solid var(--line);
+  padding: 10px 0 10px 1px;
+  background:
+    linear-gradient(var(--nav-line), var(--nav-line)) left bottom / 1px
+      calc(100% - max(0px, var(--strip-corner) - 1px)) no-repeat,
+    var(--nav) fixed;
+  -webkit-backdrop-filter: var(--nav-blur);
+  backdrop-filter: var(--nav-blur);
   overflow-y: auto;
 }
 
@@ -411,6 +429,14 @@
 .page.change-page .change-chrome {
   flex: none;
   z-index: 12;
+}
+
+/* The bar's menus hang over the terminal, so they are opaque like its own floating chrome: no blur
+   over a canvas that repaints. */
+.change-chrome .menu-items {
+  background: var(--terminal-chrome);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* A session's windows as tabs in the same row as the change's views: the same dress as a view's

@@ -2422,13 +2422,14 @@ test.skipIf(!usable)(
 
         // The column's line runs the edge under the change's bar: the bar — the title row and the
         // tab row — runs across the window, so the line leaves it alone and starts where the bar's
-        // own line is. It is a layer of the column's background, not a border (the resize handle
-        // shares that edge) and not a positioned pseudo-element (the column scrolls under it).
+        // own line is. It is a layer of the page's background, where the bar's rounded corner meets
+        // it, and the column draws no second one beside it.
         const column = page.locator(".sidebar");
         expect(await column.evaluate((el) => getComputedStyle(el).borderRightWidth)).toBe("0px");
-        expect(await column.evaluate((el) => getComputedStyle(el).backgroundImage)).toContain(
-          "linear-gradient",
-        );
+        expect(await column.evaluate((el) => getComputedStyle(el).backgroundImage)).toBe("none");
+        expect(
+          await page.locator(".app-body > .content").evaluate((el) => getComputedStyle(el).backgroundImage),
+        ).toContain("linear-gradient");
         const chromeBottom = await page
           .locator(".change-chrome")
           .evaluate((el) => Math.round(el.getBoundingClientRect().bottom));

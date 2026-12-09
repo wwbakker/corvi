@@ -93,10 +93,15 @@ export const prepare = <P>(
   } catch (error) {
     const key = failingKey(error);
     const spec = key === undefined ? undefined : parameterSpecs(op).find((one) => one.key === key);
+    // A number that was given is named: without it, one out of range reads as one left out.
+    const given =
+      spec !== undefined && (spec.type === "integer" || spec.type === "number")
+        ? (raw as Readonly<Record<string, unknown>>)[spec.key]
+        : undefined;
     throw new CliFailure(
       spec === undefined
         ? `${command}: ${error instanceof Error ? error.message : String(error)}`
-        : `${command} needs ${name(spec.key)}: ${spec.description}`,
+        : `${command} needs ${name(spec.key)}: ${spec.description}${given === undefined ? "" : ` (got ${String(given)})`}`,
       EXIT.usage,
     );
   }

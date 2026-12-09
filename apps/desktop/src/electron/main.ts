@@ -135,7 +135,8 @@ const notify = (win: BrowserWindow, body: HostNotice): void => {
   });
   notice.on("click", () => {
     present(win);
-    if (change && window) openFromNotice(win, change, window, source);
+    // Without a window (it closed with its run) the click opens the change.
+    if (change) openFromNotice(win, change, window, source);
   });
   notice.show();
 };

@@ -40,11 +40,10 @@ body::after {
 }
 
 /* The materials: a surface takes its translucency from `--surface` and its blur from
-   `--surface-blur`. The navigation column is its own material (`--nav`), because a theme may
-   make it a solid block. The terminal's screen is deliberately absent: its well is opaque in
-   every theme, and a full-window blur does not belong behind it. */
-.page-chrome,
-.wizard > header,
+   `--surface-blur`. The window's frame — the navigation column, the top bar and a change's strip of
+   views — is its own material (`--nav`), because a theme may make it a solid block. The terminal's
+   screen is deliberately absent: its well is opaque in every theme, and a full-window blur does not
+   belong behind it. */
 .widget,
 .change-card,
 .table,
@@ -145,6 +144,32 @@ a {
      instead of the region that should. The sidebar and the content scroll inside this box. */
   height: 100dvh;
   overflow: hidden;
+  /* The page is a sheet in the window's frame, rounded where the frame turns a corner: at the left
+     between the column and the top bar, at the right between the bar and a change's strip. */
+  --page-corner-left: var(--page-corner);
+  /* How far down the bar reaches, which is where the column's line starts. */
+  --column-edge-top: var(--titlebar-height);
+}
+
+/* A bar of two rows: the title row and the tab row under it. A change's page publishes its bar's
+   height (`ChangeView`), so a tab row that wraps moves the line's start with it; everywhere else,
+   and until it has, the one-row height (40px and its line) stands in. */
+.app:has(.page-chrome > :is(.tabs, .change-tabs)) {
+  --column-edge-top: var(--change-chrome-height, calc(var(--titlebar-height) + 41px));
+}
+
+/* A message right under a change's bar runs the page's full width, so the page's top is square while
+   it shows: a corner would be drawn across it (the strip's side: `.change-page`). */
+.app:has(.change-page > :is(.error-banner, .notice)) {
+  --page-corner-left: 0px;
+}
+
+/* The column's line, down the page's first pixel from where the bar's corner ends. It is a
+   background, so it stays while the page scrolls; and the page's rather than the column's, because
+   the page clips at its edge and the corner has to meet it. */
+.app-body > .content {
+  background: linear-gradient(var(--nav-line), var(--nav-line)) left bottom / 1px
+    calc(100% - var(--column-edge-top) - max(0px, var(--page-corner-left) - 1px)) no-repeat;
 }
 
 .content {
@@ -209,19 +234,10 @@ a {
   gap: 1px;
   padding: 12px 10px 10px;
   font-size: 13.5px;
-  /* The column's own material: a theme may make it solid (Ultramarine), pure black (Raven), glass
-     over the sky (Dusk) or tinted by the change's colour (Spaces). Over it, the column's line: one
-     edge from under the window's top bar to the bottom of the window — the column and the page
-     beside it are two surfaces, and the line is what says where one ends. The bar runs across the
-     window (the brand beside the change's title), so the line leaves it alone. It is a layer of the
-     column's background rather than a border, because the resize handle shares the edge and the
-     line starts below the top; and rather than a positioned pseudo-element, because the column
-     scrolls, and a background stays where the column is while its entries move. */
-  --column-edge-top: var(--titlebar-height);
-  background:
-    linear-gradient(var(--nav-line), var(--nav-line)) right bottom / 1px calc(100% - var(--column-edge-top))
-      no-repeat,
-    var(--nav);
+  /* The frame's material: a theme may make it solid (Ultramarine), pure black (Raven), glass over
+     the sky (Dusk) or tinted by the change's colour (Spaces). The line beside it is the page's
+     (`.app-body > .content`). */
+  background: var(--nav);
   -webkit-backdrop-filter: var(--nav-blur);
   backdrop-filter: var(--nav-blur);
   /* Stays put while the page scrolls: it is where you are, not part of what you are reading. */
@@ -233,14 +249,6 @@ a {
      sideways and hang a scrollbar along the bottom. */
   overflow-x: hidden;
   overflow-y: auto;
-}
-
-/* A change's bar is two rows — the title row and the tab row under it — and the column's line
-   leaves both alone, starting where the bar's own line runs. The change's page publishes the bar's
-   height (`ChangeView`), so a tab row that wraps moves the line's start with it; until it has, the
-   one-row height (`.change-tabs`: 40px and its line) stands in. */
-.sidebar:has(~ .app-body .change-chrome) {
-  --column-edge-top: var(--change-chrome-height, calc(var(--titlebar-height) + 41px));
 }
 
 .sidebar .entry {
@@ -649,6 +657,12 @@ body.drawer-open {
     /* Where the chrome's first control starts to clear the toggle (and, on macOS, the traffic
        lights the toggle sits beside). */
     --chrome-left: calc(var(--traffic-inset) + var(--titlebar-height) + 6px);
+    /* No column beside the page, so no corner with it and no line. */
+    --page-corner-left: 0px;
+  }
+
+  .app-body > .content {
+    background: none;
   }
 
   .sidebar {
@@ -670,12 +684,6 @@ body.drawer-open {
   .sidebar.open {
     transform: none;
     visibility: visible;
-  }
-
-  /* The border is the drawer's one edge line; the wide column's line would double it below the
-     title bar. */
-  .sidebar {
-    background: var(--nav);
   }
 
   /* A temporary surface, not a column to drag. */
@@ -745,8 +753,9 @@ body.drawer-open {
    is itself.
    The page's first row is also the window's title bar in the app (packages/ui-corvi/src/domain/chrome.ts): one height
    everywhere, so it lines up with the column beside it and no row of tabs can make it taller than
-   its neighbours. The panel colour is what says chrome rather than content, and it stays put while
-   the page scrolls under it — as the change's own row does, just below. */
+   its neighbours. The frame's material is what says chrome rather than content, and it stays put
+   while the page scrolls under it — as the change's own row does, just below. The rows' lower
+   borders only keep their place: the line is drawn with the corners, below. */
 .page-chrome > header,
 .wizard header {
   display: flex;
@@ -754,8 +763,7 @@ body.drawer-open {
   gap: 12px;
   height: var(--titlebar-height);
   margin-bottom: 16px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid transparent;
 }
 
 /* A page header's own switch ("Show built-ins"): the box beside its words, in the row's height. */
@@ -824,16 +832,55 @@ body.drawer-open {
   z-index: 2;
 }
 
-/* The page's two rows are one surface, as the change's are: the material is the block's, and the
-   one line under it is the last row's — the title row's alone, or the tab row's when there is one. */
+/* The page's two rows are one surface, as the change's are: the material and the one line under it
+   are the block's. */
 .page-chrome {
   margin-bottom: 16px;
-  background: var(--surface);
 }
 
 .page-chrome > header {
   margin-bottom: 0;
-  background: transparent;
+}
+
+/* The bar's material, reaching below the bar to fill the outside of the page's rounded corners. One
+   layer for both, because two backdrop filters that meet show a seam. The mask is the bar's
+   rectangle and a concave piece per corner; a corner that is not there has no width. */
+.page-chrome::before,
+.wizard > header::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 calc(1px - var(--page-corner));
+  pointer-events: none;
+  /* Placed against the window, so a theme's gradient runs on from the column into the bar. */
+  background: var(--nav) fixed;
+  -webkit-backdrop-filter: var(--nav-blur);
+  backdrop-filter: var(--nav-blur);
+  --corner-cut: transparent calc(var(--page-corner) - 1px), black calc(var(--page-corner) - 0.5px);
+  mask:
+    linear-gradient(black, black) top / 100% calc(100% - var(--page-corner) + 1px) no-repeat,
+    radial-gradient(circle at 100% 100%, var(--corner-cut)) left bottom / var(--page-corner-left)
+      var(--page-corner) no-repeat,
+    radial-gradient(circle at 0 100%, var(--corner-cut)) right var(--page-edge-right, 0px) bottom 0 /
+      max(0px, var(--page-corner-right, 0px) - 1px) var(--page-corner) no-repeat;
+}
+
+/* The line along the page's top edge and around its corners, to where the column's line and the
+   strip's take over. */
+.page-chrome::after,
+.wizard > header::after {
+  content: "";
+  position: absolute;
+  top: calc(100% - 1px);
+  left: 0;
+  right: max(0px, var(--page-edge-right, 0px) - 1px);
+  height: var(--page-corner);
+  pointer-events: none;
+  border: 0 solid var(--nav-line);
+  border-top-width: 1px;
+  border-left-width: min(1px, var(--page-corner-left));
+  border-right-width: min(1px, var(--page-corner-right, 0px));
+  border-radius: var(--page-corner-left) var(--page-corner-right, 0px) 0 0;
 }
 
 .page-chrome > header:has(+ .tabs) {
@@ -842,6 +889,7 @@ body.drawer-open {
 
 .page-chrome > .tabs {
   margin-bottom: 0;
+  border-bottom-color: transparent;
 }
 
 /* Edge to edge, because it is the window's chrome: the content's own padding comes back on the
@@ -867,6 +915,8 @@ body.drawer-open {
    and wants no space under the block: the terminal and the panel start at its line. */
 .change-chrome {
   margin-bottom: 0;
+  --page-corner-right: var(--strip-corner);
+  --page-edge-right: var(--strip-edge);
 }
 
 /* The change's title row: the name, id and branch on the left; the state and the actions on the
@@ -879,8 +929,7 @@ body.drawer-open {
   /* No line of its own: the one line is under the tab row, which is not the page's `.tabs`. */
   border-bottom: 0;
   /* The row's own layer, above the tab row under it: the actions menu opens from here and hangs
-     over that row, and both rows are materials (a backdrop filter makes a stacking context), so
-     the order has to be stated rather than left to the DOM. */
+     over that row, which is positioned and later in the DOM, so the order has to be stated. */
   position: relative;
   z-index: 3;
 }

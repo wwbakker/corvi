@@ -18,7 +18,11 @@ export type FieldInput =
   /** A string; `note` says what to type. `multiline` asks for a text area. */
   | { readonly kind: "text"; readonly note: string; readonly multiline?: boolean }
   /** `true` or `false`. */
-  | { readonly kind: "toggle" }
+  | {
+      readonly kind: "toggle";
+      /** The toggle whose value an absent one takes, in place of a fixed default. */
+      readonly follows?: string;
+    }
   /** One of a closed set of literals. */
   | { readonly kind: "choice"; readonly choices: readonly string[] }
   /** A list drawn from a closed set of literals. */

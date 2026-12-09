@@ -75,7 +75,7 @@ When the change affects the UI, look at it before calling it done: start an isol
 capture against it with `CORVI_URL=<url> bun run shot [surface…] [--click <selector>]` — words pick catalog surfaces,
 clicks drive the one picked into a state such as a tab or a settings section; `CORVI_HEADED=1`
 when shots come out stale. For one dialog or surface, `bun run shot:fake <route> --click <selector>`
-captures it against the page tests' fake, with no instance to run
+captures it against the page tests' fake, with no instance to run, and `--theme <id>` in another theme
 ([interface](docs/manual/interface.md)). Use these rather than a Playwright script of your own:
 bun resolves `playwright` from a script's directory, so one outside the repository cannot import it.
 Judge what you see as a user would — every control named, nothing truncated into a scrollbar —

@@ -3,6 +3,7 @@
  * observability counters. The lifecycle (create, attach, serve, finish) is `./session.ts`'s;
  * persistence is `./screen-persistence.ts`'s and the stats `./hub-stats.ts`'s.
  */
+import type { SessionEnd } from "../../model.ts";
 import type { HostClient } from "../host-client.ts";
 import type { Screen } from "./screen.ts";
 
@@ -32,7 +33,7 @@ export type Hub = {
   incarnation: number;
   /** Whether the window asked for the screen to stay after its session ends; see `KeptOpen` in
    * `session.ts`. */
-  readonly keptOpen: () => boolean;
+  readonly keptOpen: (end: SessionEnd | undefined) => boolean;
   readonly screen: Screen;
   /** The grid the page wants. `repaintHub` grows back to the latest desired grid, so a resize
    * that lands during the jiggle is not clobbered by the captured size. */
@@ -42,6 +43,8 @@ export type Hub = {
   /** The host offset of the last byte received (fed to the screen, or held for an attach). */
   received: number;
   exited: boolean;
+  /** How the session ended, once the host said so. */
+  end?: SessionEnd;
   /** Registered at open and kept while the screen exists, so the screen stays fed with no page. */
   dataListener?: DataListener;
   /** Registered at open and kept until the session exits. */

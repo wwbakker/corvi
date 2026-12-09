@@ -3,6 +3,7 @@
  *
  *   bun run shot:fake /changes/demo/dashboard
  *   bun run shot:fake /changes/demo/dashboard --click '.card .edit' --answers repos.ts
+ *   bun run shot:fake /changes/demo/plan --theme spaces
  *   CORVI_HEADED=1 bun run shot:fake / --viewport 900x700 --out /tmp/home.png
  *
  * What this file is: the cheap visual check of a UI change while iterating. It builds the
@@ -39,6 +40,7 @@ import {
   type FakeOverrides,
 } from "../../packages/ui-corvi/test/page/server.ts";
 import { cleanupOnce, installSignalCleanup } from "../run-lifecycle.ts";
+import { THEME_COOKIE } from "./screen-catalog.ts";
 import { appeared, clickThrough, NotFound } from "./click-through.ts";
 import { parseShotFakeArgs, SHOT_FAKE_USAGE, shotFakeSlug, type ShotFakeArgs } from "./shot-fake-args.ts";
 
@@ -115,6 +117,8 @@ const main = async (): Promise<void> => {
     // The trap above owns Ctrl+C: Playwright's own handler would exit before it has cleaned up.
     browser = await launchBrowser({ ownsSigint: true });
     const page = watchPage(await browser.newPage({ viewport: parsed.viewport ?? VIEWPORT }));
+    if (parsed.theme !== undefined)
+      await page.context().addCookies([{ name: THEME_COOKIE, value: parsed.theme, url: fake.url }]);
     await page.goto(`${fake.url}${parsed.route}`, { waitUntil: "domcontentloaded" });
     await settle(page);
     try {

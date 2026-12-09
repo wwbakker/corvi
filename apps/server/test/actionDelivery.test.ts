@@ -153,13 +153,13 @@ test("a prompt for the window you are on pastes into the agent there, unsubmitte
   expect(await listWindowsAsync(changeOwner(agented.id))).toHaveLength(1);
 }, 40_000);
 
-test("a kept command window freezes with its label and fires the notify edge", async () => {
+test("notify without keepOpen keeps the window, frozen with its label, and fires the notify edge", async () => {
   const stamp = join(own, "frozen-output.txt");
   await Effect.runPromise(
     writeActionFile({
       scope: "global",
       id: "freeze",
-      text: `---\nlabel: Freeze me\nkind: command\ntarget: new\nnotify: true\nkeepOpen: true\n---\necho FROZEN-OUTPUT > ${stamp}\n`,
+      text: `---\nlabel: Freeze me\nkind: command\ntarget: new\nnotify: true\n---\necho FROZEN-OUTPUT > ${stamp}\n`,
     }),
   );
   const result = await Effect.runPromise(runActionFor(change, "global:freeze"));
@@ -192,6 +192,39 @@ test("a kept command window freezes with its label and fires the notify edge", a
   expect(frozen?.label).toBe("Freeze me");
   expect(frozen?.note).toContain("exit code 0");
 }, 40_000);
+
+test("a notified run with keepOpen: false closes its window on success and keeps a failed one", async () => {
+  const run = async (id: string, body: string): Promise<string> => {
+    await Effect.runPromise(
+      writeActionFile({
+        scope: "global",
+        id,
+        text: `---\nlabel: ${id}\nkind: command\ntarget: new\nnotify: true\nkeepOpen: false\n---\n${body}\n`,
+      }),
+    );
+    const window = (await Effect.runPromise(runActionFor(change, `global:${id}`))).window?.id;
+    if (window === undefined) throw new Error(`${id} started no window`);
+    return window;
+  };
+  const listed = async (
+    id: string,
+  ): Promise<Awaited<ReturnType<typeof listWindowsAsync>>[number] | undefined> =>
+    (await listWindowsAsync(changeOwner(change.id))).find((window) => window.id === id);
+
+  const good = await run("close-good", "sleep 1");
+  expect((await listed(good))?.busy).toBe(true);
+  await waitFor(
+    "the successful run's window to close",
+    async () => (await listed(good)) === undefined,
+    20_000,
+  );
+
+  const bad = await run("close-bad", "sleep 1; exit 3");
+  await waitFor("the failed run to finish", async () => (await listed(bad))?.busy === false, 20_000);
+  const failed = await listed(bad);
+  expect(failed?.attention).toBe(true);
+  expect(failed?.note).toContain("exit code 3");
+}, 60_000);
 
 test("two runs arriving together on a windowless change open one window", async () => {
   const racing: Change = { ...change, id: "PROJ-action-race" };

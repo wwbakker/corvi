@@ -105,7 +105,10 @@ replaces the default label everywhere the label is shown — the tab row and not
 how many panes it holds, after the name. The tab's tooltip still says where the window is and what
 runs in it. An empty field restores the default. The name belongs to the window rather than to the
 shell in it, so a reload, a server restart and a Corvi restart keep it, while closing the window's
-last pane takes it with the window. The tab's menu follows the `contextMenu` setting: with
+last pane takes it with the window.
+
+To close a window, right-click its tab and pick **Close**. It closes at once, every pane of a split
+window included, and ends whatever still runs in it. The tab's menu follows the `contextMenu` setting: with
 right-click menus turned off it does not open, and neither does the terminal's own menu.
 
 ## Agent status and the reporter protocol

@@ -7,6 +7,7 @@ import {
   FeedbackListSchema,
   FeedbackMergeResultSchema,
   type FeedbackCommentCreateDto,
+  type FeedbackConvertBodyDto,
   type FeedbackConvertResultDto,
   type FeedbackCreateDto,
   type FeedbackDeletedDto,
@@ -73,8 +74,10 @@ export interface FeedbackApi {
     target?: FeedbackTarget,
     options?: RequestOptions,
   ) => Promise<FeedbackDeletedDto>;
+  /** Turn the entry into a change; `body.startAgent` also starts an agent in it on its workflow. */
   readonly convert: (
     id: string,
+    body?: FeedbackConvertBodyDto,
     target?: FeedbackTarget,
     options?: RequestOptions,
   ) => Promise<FeedbackConvertResultDto>;
@@ -138,14 +141,11 @@ export const makeFeedbackApi = (send: Send): FeedbackApi => ({
     }),
   delete: (id, target, options) =>
     request(send, "DELETE", `${entryPath(id)}${feedbackQuery(target)}`, FeedbackDeletedSchema, options),
-  convert: (id, target, options) =>
-    request(
-      send,
-      "POST",
-      `${entryPath(id)}/convert${feedbackQuery(target)}`,
-      FeedbackConvertResultSchema,
-      options,
-    ),
+  convert: (id, body, target, options) =>
+    request(send, "POST", `${entryPath(id)}/convert${feedbackQuery(target)}`, FeedbackConvertResultSchema, {
+      ...options,
+      body,
+    }),
   merge: (id, sources, target, options) =>
     request(send, "POST", `${entryPath(id)}/merge${feedbackQuery(target)}`, FeedbackMergeResultSchema, {
       ...options,

@@ -97,3 +97,28 @@ export const bodyAs = <S extends Schema.Constraint>(
       ),
     ),
   );
+
+/** As `bodyAs`, for a route whose body may be left out: an empty body (an older client's POST
+ * with none) decodes as `{}`. A body that is there must still parse and fit. */
+export const optionalBodyAs = <S extends Schema.Constraint>(
+  req: Request,
+  schema: S,
+): Effect.Effect<Schema.Schema.Type<S>, CorviError, S["DecodingServices"]> =>
+  Effect.tryPromise({
+    try: () => req.text(),
+    catch: (e) => new BadRequestError({ message: e instanceof Error ? e.message : String(e) }),
+  }).pipe(
+    Effect.flatMap((text) =>
+      text.trim() === ""
+        ? Effect.succeed<unknown>({})
+        : Effect.try({
+            try: (): unknown => JSON.parse(text),
+            catch: (e) => new BadRequestError({ message: e instanceof Error ? e.message : String(e) }),
+          }),
+    ),
+    Effect.flatMap((body) =>
+      decodePreserving(schema, body).pipe(
+        Effect.mapError((error) => new DecodeError({ source: "request-body", message: formatIssues(error) })),
+      ),
+    ),
+  );

@@ -1,7 +1,12 @@
 import { expect, test } from "bun:test";
 
 import type { RawWindow } from "@corvi/contracts/terminal";
-import { COMMAND_ACTION_OPTION, COMMAND_EXIT_OPTION, COMMAND_NOTIFY_OPTION } from "@corvi/terminals/model";
+import {
+  COMMAND_ACTION_OPTION,
+  COMMAND_EXIT_OPTION,
+  COMMAND_NOTIFY_OPTION,
+  endedWell,
+} from "@corvi/terminals/model";
 import { commandWindowPresenter } from "@corvi/terminals/presenter";
 
 /** A window's raw facts, with the wrapper's option names the presenter reads. */
@@ -61,4 +66,12 @@ test("a half-written exit code reads as still running", () => {
   );
   expect(said?.busy).toBe(true);
   expect(said?.attention).toBe(false);
+});
+
+test("only an exit code of 0 without a signal ended well; an unknown one did not", () => {
+  expect(endedWell({ exitCode: 0 })).toBe(true);
+  expect(endedWell({ exitCode: 0, signal: 0 })).toBe(true);
+  expect(endedWell({ exitCode: 3, signal: 0 })).toBe(false);
+  expect(endedWell({ exitCode: 0, signal: 1 })).toBe(false);
+  expect(endedWell({})).toBe(false);
 });

@@ -7,7 +7,7 @@
 import { basename } from "node:path";
 import { Effect } from "effect";
 
-import type { CommandFailure } from "@corvi/terminals/model";
+import { endedWell, type CommandFailure, type KeepOpen, type SessionEnd } from "@corvi/terminals/model";
 import type { RawWindow } from "../../integrations/types.ts";
 import { listChanges } from "../../change/server/index.ts";
 import { hostClient, hostRunning, type SessionInfo } from "@corvi/terminals/node/host-connection";
@@ -47,13 +47,18 @@ export const asFailure = (error: unknown): CommandFailure => ({
   exitCode: 1,
 });
 
+/** Whether a window that asked for `keepOpen` keeps a session that ended like this. An end nobody
+ * knows is not a success, so a window kept on failure stays. */
+const keepsEnded = (keepOpen: KeepOpen | undefined, end: SessionEnd | undefined): boolean =>
+  keepOpen === "on-failure" ? end === undefined || !endedWell(end) : keepOpen === true;
+
 /** The host sessions for an owner, grouped into windows. A live session is a pane; a dead one is
- * only included when its window asked to keep it (`keep`) *and* the persisted record still lists
- * it (`known`), so a pane the user closed does not reappear as a frozen one. A host that is not
- * running has no sessions; it is not started just to be asked. */
+ * only included when its window asked to keep one that ended like it (`keep`) *and* the persisted
+ * record still lists it (`known`), so a pane the user closed does not reappear as a frozen one. A
+ * host that is not running has no sessions; it is not started just to be asked. */
 export const hostLive = async (
   owner: OwnerKey,
-  keep: ReadonlySet<string>,
+  keep: ReadonlyMap<string, KeepOpen | undefined>,
   known: ReadonlySet<string>,
 ): Promise<{ live: LiveWindow[]; sessions: Map<string, SessionInfo> }> => {
   loadClosed();
@@ -70,7 +75,7 @@ export const hostLive = async (
     if (!session.alive) clearStatus(session.id, session.incarnation);
     // An explicitly closed pane is never re-adopted, even while its pty lingers.
     if (isClosedSession(session.id)) continue;
-    if (!session.alive && !(keep.has(window) && known.has(session.id))) continue;
+    if (!session.alive && !(keepsEnded(keep.get(window), session) && known.has(session.id))) continue;
     const panes = grouped.get(window) ?? [];
     panes.push(session.id);
     grouped.set(window, panes);
@@ -87,7 +92,7 @@ export const liveFor = async (
   owner: OwnerKey,
 ): Promise<{ live: LiveWindow[]; host: Map<string, SessionInfo> }> => {
   const previous = registryRecords(owner);
-  const keep = new Set(previous.filter((record) => record.keepOpen).map((record) => record.id));
+  const keep = new Map(previous.map((record) => [record.id, record.keepOpen]));
   const known = new Set(previous.flatMap((record) => [...record.panes]));
   const host = await hostLive(owner, keep, known);
   return { live: host.live, host: host.sessions };
@@ -214,8 +219,10 @@ export const keptOpenPanes = (recordsByChange: readonly (readonly WindowRecord[]
 /** Whether a pane's window asked to be kept open. The session hub holds a pane's screen after its
  * session exits only while the record still lists that pane, so a pane the user closed is released
  * — even the window's first, whose session id equals the window id. */
-export const isKeptOpen = (owner: OwnerKey, paneSessionId: string): boolean =>
-  registryRecords(owner).some((record) => record.keepOpen === true && record.panes.includes(paneSessionId));
+export const isKeptOpen = (owner: OwnerKey, paneSessionId: string, end?: SessionEnd): boolean =>
+  registryRecords(owner).some(
+    (record) => keepsEnded(record.keepOpen, end) && record.panes.includes(paneSessionId),
+  );
 
 /** The `(id, incarnation)` snapshot keys to keep: live sessions, plus the panes of a kept-open
  * window (their frozen output must still be replayable). A closed pane is no longer in its record,
@@ -229,3 +236,36 @@ export const liveSnapshotKeys = (
       .filter((session) => session.alive || keptOpen.has(session.id))
       .map((session) => snapshotKey(session.id, session.incarnation)),
   );
+
+/** A command run that ended well and took its window with it, though its end was to be announced. */
+export type EndedRun = {
+  readonly session: string;
+  readonly change: string;
+  readonly window: string;
+  readonly label: string;
+};
+
+/** The session metadata that names the action whose successful end is announced without a window. */
+export const ENDED_RUN_METADATA = "announceEnd";
+
+/** The runs that ended well with no window left to say so, from the dead sessions the host retains
+ * (a bounded number, none across its own restart). A failed run keeps its window, which speaks for
+ * itself; a session ended by a signal was closed, not finished. */
+export const endedRunsAsync = async (): Promise<EndedRun[]> => {
+  if (!hostRunning()) return [];
+  const runs: EndedRun[] = [];
+  for (const session of await (await hostClient()).list()) {
+    const label = session.metadata?.[ENDED_RUN_METADATA];
+    const key = sessionOwnerKey(session);
+    if (session.alive || label === undefined || key === undefined || !endedWell(session)) continue;
+    const owner = ownerOfKey(key);
+    if (owner.role !== "change") continue;
+    runs.push({
+      session: `${session.id}#${session.incarnation}`,
+      change: owner.changeId,
+      window: session.metadata?.window ?? session.id,
+      label,
+    });
+  }
+  return runs;
+};

@@ -31,9 +31,10 @@ export type Action = {
   readonly submit: boolean;
   /** When the action is offered; absent means every phase. */
   readonly phases?: readonly ChangePhase[];
-  /** Command only: keep the finished window and let it call you. Implies keeping the window. */
+  /** Command only: let the finished command call you. Keeps the window unless `keepOpen` is false. */
   readonly notify: boolean;
-  /** Command only: freeze the pane over its output instead of closing the window at the end. */
+  /** Command only: freeze the pane over its output instead of closing the window at the end. Absent,
+   * it follows `notify`. */
   readonly keepOpen: boolean;
   /** Command into a new window only: also run once by itself when a change is created, after its
    * checkouts are made — a fresh worktree's setup, say. */
@@ -108,7 +109,7 @@ export const parseActionFile = (text: string): Result.Result<Action, InvalidActi
 
   const rawKeepOpen = fields["keepOpen"];
   const keepOpen =
-    rawKeepOpen === undefined ? false : typeof rawKeepOpen === "boolean" ? rawKeepOpen : undefined;
+    rawKeepOpen === undefined ? notify === true : typeof rawKeepOpen === "boolean" ? rawKeepOpen : undefined;
   if (keepOpen === undefined) reasons.push("keepOpen: a boolean");
 
   const rawOnCreate = fields["onCreate"];

@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { budget } from "@corvi/test-support/wait";
 import type { TerminalsResponseDto } from "@corvi/contracts/api";
+import { THEMES } from "../src/domain/theme.ts";
+import { change } from "./page/answers.ts";
 import { fakeFileStore } from "./page/files.ts";
 import { usePageHarness, type OpenOptions } from "./page/harness.ts";
 import { CHANGE, WINDOWS, type FakeHandler } from "./page/server.ts";
@@ -195,11 +197,13 @@ test.skipIf(!usable)(
     expect(at.gap).toBe(16);
     expect(at.chrome).toEqual({ top: 0, left: 0, right: at.width });
     expect([at.title, at.hint, at.form]).toEqual([24, 24, 24]);
+    // No column beside it, so no corner to turn.
+    expect(await pageOutline(page, ".page.pairing > .page-chrome")).toEqual(SQUARE);
   },
   60_000,
 );
 
-/** Where the column's line starts, from the top of the window: its custom property, resolved by
+/** Where the column's line starts, from the top of the page: its custom property, resolved by
  * laying out a probe as tall as it. */
 const columnEdgeTop = (page: Page): Promise<number> =>
   page.locator(".sidebar").evaluate((el) => {
@@ -239,6 +243,131 @@ test.skipIf(!usable)(
     await page.locator(".sidebar .entry", { hasText: "Actions" }).click();
     await page.locator(".page.actions-page").waitFor();
     expect(await columnEdgeTop(page)).toBe(titleBar);
+  },
+  60_000,
+);
+
+/** What a part of the window's frame is painted with: the colour or gradient, and the blur. */
+type Material = { readonly colour: string; readonly image: string; readonly blur: string };
+
+/** The frame's three parts as the page resolved them. The strip paints its line above its material,
+ * so its material's image is its last layer. */
+const frameMaterials = (page: Page): Promise<readonly Material[]> =>
+  page.evaluate(() => {
+    const material = (selector: string, pseudo?: string): Material => {
+      const style = getComputedStyle(document.querySelector(selector)!, pseudo);
+      const layers = style.backgroundImage.split(/, (?=linear-gradient|none)/);
+      return {
+        colour: style.backgroundColor,
+        image: layers.at(-1)!,
+        blur: style.backdropFilter,
+      };
+    };
+    return [material(".sidebar"), material(".change-chrome", "::before"), material(".tool-strip")];
+  });
+
+/** A page with no corner: a straight line along its top. */
+const SQUARE = { left: "0px", right: "0px", leftLine: "0px", rightLine: "0px" };
+
+/** The line around the page's top edge: its two corners, and the sides drawn under them. */
+const pageOutline = (
+  page: Page,
+  chrome: string,
+): Promise<{ left: string; right: string; leftLine: string; rightLine: string }> =>
+  page.locator(chrome).evaluate((el) => {
+    const style = getComputedStyle(el, "::after");
+    return {
+      left: style.borderTopLeftRadius,
+      right: style.borderTopRightRadius,
+      leftLine: style.borderLeftWidth,
+      rightLine: style.borderRightWidth,
+    };
+  });
+
+test.skipIf(!usable)(
+  "the top bar and the strip of views are the column's material in every theme",
+  async () => {
+    const page = await open(`/changes/${CHANGE.id}/plan`);
+    await page
+      .locator(".tool-strip .tool-tab")
+      .first()
+      .waitFor({ timeout: budget(10_000) });
+    for (const theme of THEMES) {
+      await page.evaluate((id) => {
+        document.documentElement.dataset.theme = id;
+      }, theme.id);
+      const [column, bar, strip] = await frameMaterials(page);
+      expect(bar).toEqual(column!);
+      expect(strip).toEqual(column!);
+    }
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the page is rounded where the frame turns a corner, and only there",
+  async () => {
+    const leftOnly = { ...SQUARE, left: "14px", leftLine: "1px" };
+    const changePage = await open(`/changes/${CHANGE.id}/plan`);
+    await changePage
+      .locator(".tool-strip .tool-tab")
+      .first()
+      .waitFor({ timeout: budget(10_000) });
+    expect(await pageOutline(changePage, ".change-chrome")).toEqual({
+      left: "14px",
+      right: "14px",
+      leftLine: "1px",
+      rightLine: "1px",
+    });
+    // A narrow window has no column beside the page; the strip is still there.
+    await changePage.setViewportSize({ width: 600, height: 800 });
+    expect(await pageOutline(changePage, ".change-chrome")).toEqual({
+      ...SQUARE,
+      right: "14px",
+      rightLine: "1px",
+    });
+
+    // Elsewhere there is no strip: the wizard's header is a bar of its own.
+    const home = await openRoute({ path: "/" });
+    expect(await pageOutline(home, `${PAGE} > .page-chrome`)).toEqual(leftOnly);
+    const wizard = await open("/new");
+    await wizard.locator(".wizard > header").waitFor({ timeout: budget(10_000) });
+    expect(await pageOutline(wizard, ".wizard > header")).toEqual(leftOnly);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the column's line starts under a page's tab row",
+  async () => {
+    const page = await openRoute({ path: "/workflows/templates" });
+    const chrome = (await page.locator(`${PAGE} > .page-chrome`).boundingBox())!;
+    expect(await columnEdgeTop(page)).toBe(Math.round(chrome.height));
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the change bar's menus never blur the terminal they hang over",
+  async () => {
+    const page = await open(`/changes/${CHANGE.id}`);
+    await page.locator(".change-bar button.actions").click({ timeout: budget(10_000) });
+    const menu = page.locator(".change-bar .menu-items");
+    await menu.waitFor();
+    expect(await menu.evaluate((el) => getComputedStyle(el).backdropFilter)).toBe("none");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a message under the change's bar squares the page's top, so no corner crosses it",
+  async () => {
+    // A record from a newer Corvi: the page says so in a notice between the bar and the body.
+    const page = await open(`/changes/${CHANGE.id}/plan`, {
+      answers: { [`/api/changes/${CHANGE.id}`]: { ...change, formatVersion: 9999 } },
+    });
+    await page.locator(".change-page > .notice").waitFor({ timeout: budget(10_000) });
+    expect(await pageOutline(page, ".change-chrome")).toEqual(SQUARE);
   },
   60_000,
 );

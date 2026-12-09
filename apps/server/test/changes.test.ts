@@ -123,6 +123,28 @@ test("the create response names the new change's directory", async () => {
     ),
   );
 });
+test("an agent asked for at create needs a workflow: without one it is reported, and the change stays", async () => {
+  const { changeRoutes } = await import("../src/change/routes.ts");
+  const response = await callGuarded(changeRoutes, "POST", "/api/changes", {
+    body: { id: "PROJ-AGENT-NONE", state: "Ideation", workflow: "", startAgent: true },
+  });
+  expect(response.status).toBe(201);
+  const created = Schema.decodeUnknownSync(ProvisionedChangeSchema)(await response.json());
+  expect(created.change.id).toBe("PROJ-AGENT-NONE");
+  expect(created.provision.filter((entry) => entry.integration === "agent")).toEqual([
+    {
+      integration: "agent",
+      ok: false,
+      error: "the change has no workflow for an agent to follow: attach one on its Workflow tab",
+    },
+  ]);
+  // Not asked for: no agent entry at all.
+  const plain = await callGuarded(changeRoutes, "POST", "/api/changes", {
+    body: { id: "PROJ-AGENT-OFF", state: "Ideation", workflow: "" },
+  });
+  const plainCreated = Schema.decodeUnknownSync(ProvisionedChangeSchema)(await plain.json());
+  expect(plainCreated.provision.some((entry) => entry.integration === "agent")).toBe(false);
+});
 test("rejects duplicate ids, unsafe ids and changes without repositories", async () => {
   await runEffect(createChange({ id: "PROJ-2", checkouts: checkoutsOf([repo]) }));
   expect(runEffect(createChange({ id: "PROJ-2", checkouts: checkoutsOf([repo]) }))).rejects.toThrow(

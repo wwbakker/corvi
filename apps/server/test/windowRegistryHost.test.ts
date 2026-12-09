@@ -8,6 +8,7 @@ import { closeHostClient, hostClient } from "@corvi/terminals/node/host-connecti
 import * as registry from "../src/terminals/server/registry.ts";
 import {
   closePaneAsync,
+  closeWindowAsync,
   focusPaneAsync,
   currentPaneDirectory,
   moveWindowAsync,
@@ -463,6 +464,26 @@ test("a window holds panes: split adds and focuses one, focus-pane moves, close-
   expect(registry.records(keyOf(changeId)).some((entry) => entry.id === window.id)).toBe(false);
 }, 60_000);
 
+test("closing a window ends every pane in it and leaves the others; closing it again is nothing", async () => {
+  const other = await newWindowAsync(changeOwner(changeId), dir);
+  const window = await newWindowAsync(changeOwner(changeId), dir);
+  const pane = await splitPaneAsync(changeOwner(changeId), window.id, "right");
+  await closeWindowAsync(changeOwner(changeId), window.id);
+  expect(ids()).not.toContain(window.id);
+  expect(ids()).toContain(other.id);
+  await waitFor(
+    "both panes to end",
+    async () =>
+      !(await (await hostClient()).list()).some(
+        (session) => session.alive && (session.id === window.id || session.id === pane),
+      ),
+    15_000,
+  );
+  await closeWindowAsync(changeOwner(changeId), window.id);
+  expect((await listWindowsAsync(changeOwner(changeId))).map((entry) => entry.id)).toContain(other.id);
+  await closeWindowAsync(changeOwner(changeId), other.id);
+}, 60_000);
+
 test("closing the last pane does not resurrect the window while its pty lingers", async () => {
   // A command that ignores SIGHUP: `pty.kill()` cannot end it promptly, so its host session stays
   // alive after the close. It exits on its own after ~2 s.
@@ -631,6 +652,46 @@ test("a window created and gone between two looks is still announced", async () 
     for (const [key, records] of saved.owners) registry.save(key, records);
   }
 }, 60_000);
+
+test("a run whose window closes with it is announced once, and only when it ended by itself", async () => {
+  const closing = changeOwner("REG-CLOSING");
+  const saved = registry.read();
+  const run = (label: string, command: string): Promise<string> =>
+    newWindowRunningAsync(closing, dir, command, {
+      keepOpen: "on-failure",
+      announce: { label, notify: true },
+    });
+  const dead = async (id: string): Promise<boolean> =>
+    (await (await hostClient()).list()).some((session) => session.id === id && !session.alive);
+  const early = await run("Early", "true");
+  await waitFor("the early run to end", () => dead(early), budget(15_000));
+
+  const news: { event: string; data?: string }[] = [];
+  const labels = (): string[] =>
+    news
+      .filter((entry) => entry.event === "notify")
+      .map((entry) => (JSON.parse(entry.data ?? "{}") as { label: string }).label);
+  const looks = (): number => news.filter((entry) => entry.event === "windows").length;
+  const watcher = Effect.runFork(watch((entry) => news.push(entry)));
+  try {
+    await waitFor("the watcher's first look", async () => looks() > 0, budget(15_000));
+    // The first look has also seeded the runs that had already ended once a second look follows it.
+    await Bun.sleep(2_000);
+    const closed = await run("Closed", "sleep 60");
+    await closePaneAsync(closing, closed, closed);
+    await waitFor("the closed run to end", () => dead(closed), budget(15_000));
+    await run("First", "true");
+    await waitFor("the first run's notice", async () => labels().includes("First"), budget(15_000));
+    // A later run's notice shows the watcher looked again: the first one is not said twice.
+    await run("Second", "true");
+    await waitFor("the second run's notice", async () => labels().includes("Second"), budget(15_000));
+    expect(labels()).toEqual(["First", "Second"]);
+  } finally {
+    await Effect.runPromise(Fiber.interrupt(watcher));
+    await stopHostTerminals(closing);
+    for (const [key, records] of saved.owners) registry.save(key, records);
+  }
+}, 90_000);
 
 test("completing/cancelling a change stops its host sessions through the lifecycle service", async () => {
   expect(ids().length).toBeGreaterThan(0);

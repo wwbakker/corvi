@@ -142,6 +142,11 @@ The body is filled with the change's facts when the action runs: `{id}`, `{title
 of its checkouts) and `{checkout}`: for a repository's own action the directory of the checkout it
 came from, and the change's directory for any other. A command gets them shell-quoted.
 
+A command into a new window closes its window when it ends. `keepOpen: true` keeps the window with
+its output, and `notify: true` tells you when the command ends and keeps the window too. With
+`notify: true` and `keepOpen: false` the window closes when the command succeeds, and you are still
+told; when it fails, the window stays so you can read what went wrong.
+
 A command into a new window (`kind: command`, `target: new`) can also say `onCreate: true`: Corvi
 then runs it by itself, once, whenever a change gets a fresh worktree — when it is created (in the
 wizard or from feedback), when a repository is added to it, when a checkout's **Create worktree**

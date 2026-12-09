@@ -277,7 +277,7 @@ test("agent submission auto-fills change, repositories, harness, agent and sessi
     expect(entry.metadata.sessionName).toBe("Fix build scripts");
 
     // Convert to an Ideation change.
-    const converted = await client.feedback.convert(entry.id, { change: sourceChange.id });
+    const converted = await client.feedback.convert(entry.id, {}, { change: sourceChange.id });
     expect(converted.entry.status).toBe("done");
     expect(converted.entry.convertedTo).toBe(converted.changeId);
 
@@ -297,7 +297,7 @@ test("agent submission auto-fills change, repositories, harness, agent and sessi
     expect(existsSync(join(newDir!, CHANGE_IMAGES_DIR, "shot.png"))).toBe(true);
 
     // Converting a second time is refused with 409.
-    await expect(client.feedback.convert(entry.id, { change: sourceChange.id })).rejects.toMatchObject({
+    await expect(client.feedback.convert(entry.id, {}, { change: sourceChange.id })).rejects.toMatchObject({
       status: 409,
     });
   });
@@ -443,11 +443,11 @@ test("repositories are checkout specs: given at create, validated on update, rea
     // the change's branch.
     const untouchedId = "20250101-120001-efgh";
     await writeLegacy(untouchedId, "Old entry never edited");
-    const fromLegacy = await client.feedback.convert(untouchedId, target);
+    const fromLegacy = await client.feedback.convert(untouchedId, {}, target);
     expect((await runEffect(readChange(fromLegacy.changeId)))!.checkouts).toEqual(checkoutsOf([repo]));
 
     // Convert gives the change the entry's specs exactly.
-    const converted = await client.feedback.convert(entry.id, target);
+    const converted = await client.feedback.convert(entry.id, {}, target);
     const change = await runEffect(readChange(converted.changeId));
     expect(change!.checkouts).toEqual([{ path: repo, location: "original", branch: { kind: "current" } }]);
   });
@@ -493,13 +493,38 @@ test("comments: a person's and an agent's (named by its pane), listed oldest fir
       status: 404,
     });
 
-    const converted = await client.feedback.convert(entry.id, target);
+    const converted = await client.feedback.convert(entry.id, {}, target);
     const plan = await readFile(
       join((await runEffect(currentDirOf(converted.changeId)))!, PLAN_FILE),
       "utf8",
     );
     expect(plan).toContain("## Comments");
     expect(plan).toContain("Held back: waits on another change");
+  });
+});
+
+test("a convert may ask for an agent: without a workflow it says why, and no body is a plain convert", async () => {
+  await withRuntimeConfig({ workspaces: [{ id: "agents", name: "Agents" }] }, async () => {
+    const target = { workspace: "agents" };
+    const asked = await client.feedback.create({ description: "Start an agent on me" }, target);
+    // No pickup workflow and no default: the change has no workflow to follow.
+    const result = await client.feedback.convert(asked.id, { startAgent: true }, target);
+    expect(result.entry.convertedTo).toBe(result.changeId);
+    expect(result.agentStarted).toBe(false);
+    expect(result.agentProblem).toStartWith("the change has no workflow for an agent to follow");
+
+    // An older client posts no body at all. The server still hands the route a body stream, an
+    // empty one (`toRequest` in apps/server/src/capabilities/serve.ts): built here the same way.
+    const plain = await client.feedback.create({ description: "Just convert me" }, target);
+    const response = await routeFetch(`/api/feedback/${plain.id}/convert?workspace=agents`, {
+      method: "POST",
+      body: new ReadableStream<Uint8Array>({ start: (controller) => controller.close() }),
+      duplex: "half",
+    } as RequestInit);
+    expect(response.status).toBe(201);
+    const body = (await response.json()) as { changeId: string; agentStarted?: boolean };
+    expect(body.changeId).toBeString();
+    expect(body.agentStarted).toBeUndefined();
   });
 });
 
@@ -594,13 +619,13 @@ test("merge: the target takes in the others' content and pickup, they become don
     await expect(client.feedback.merge(keep.id, [dup.id], target)).rejects.toMatchObject({ status: 400 });
     const another = await client.feedback.create({ description: "Another" }, target);
     await expect(client.feedback.merge(dup.id, [another.id], target)).rejects.toMatchObject({ status: 400 });
-    await expect(client.feedback.convert(dup.id, target)).rejects.toMatchObject({ status: 409 });
+    await expect(client.feedback.convert(dup.id, {}, target)).rejects.toMatchObject({ status: 409 });
     await expect(
       client.feedback.update(dup.id, { pickup: { workflow: "feature" } }, target),
     ).rejects.toMatchObject({ status: 400 });
 
     // A converted entry is refused as a target or a source.
-    const converted = await client.feedback.convert(another.id, target);
+    const converted = await client.feedback.convert(another.id, {}, target);
     expect(converted.entry.convertedTo).toBeDefined();
     await expect(client.feedback.merge(keep.id, [another.id], target)).rejects.toMatchObject({ status: 400 });
   });

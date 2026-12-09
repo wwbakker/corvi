@@ -159,14 +159,17 @@ shows a note that its settings live on the server that hosts it, rather than dra
 Corvi ships five dark themes, chosen in **Settings → Appearance & Behavior → Appearance**:
 
 - **Dusk** (the default): the dusk sky behind frosted panels.
-- **Ultramarine**: a solid ultramarine navigation column, a deep-navy page and translucent blue
-  cards.
+- **Ultramarine**: a solid ultramarine frame, a deep-navy page and translucent blue cards.
 - **Raven Black**: pure black, with colour as solid blocks — the selection ultramarine, what wants
   you orange, and a change's state a filled chip.
 - **Spaces**: every change lights the page with its own colour pair, derived from its id. Ideas and
   the changes overview keep Corvi's own pair — ultramarine and orange.
 - **Classic**: Corvi before the redesign — graphite surfaces, one blue accent, and no sky, glass
   or glow.
+
+In every theme the navigation column, the top bar and a change's strip of views are one frame of the
+same material — glass in Dusk and Spaces, solid in the others — and the page sits in it with rounded
+corners where the frame turns.
 
 The choice is per device rather than part of `config.json`: it is kept in a browser cookie, so it
 applies to this browser on this machine and survives a restart. Picking a theme applies it at once;
@@ -345,7 +348,11 @@ directory and the entry's repositories carried over as its checkouts, exactly as
 entry is marked `done`, links to the new change, and the new change opens. The change starts on a
 workflow as one made in the wizard does: the template the entry was marked for pickup with, else
 the workspace's default workflow, else none; a template that cannot be attached does not stop the
-convert (`corvi feedback convert` says why the change has no workflow). **Delete** removes the entry and its images permanently (use `dismissed`
+convert (`corvi feedback convert` says why the change has no workflow). With **Start agent**
+ticked beside it (the button then reads **Convert and start agent**; `corvi feedback convert
+--start-agent`), an agent is also opened in the new change on that workflow, as the wizard's
+[option](changes.md#workflows) does; the choice is remembered per workspace. When the agent cannot start, the
+entry stays open on the page with the reason, and its button opens the change. **Delete** removes the entry and its images permanently (use `dismissed`
 to keep an entry out of the default view).
 
 ### Automated pickup and the orchestrator
@@ -517,7 +524,8 @@ API the page tests use (a fresh install with one change, `demo`), opens the rout
 the viewport, or `--element <selector>`. `--answers <file>` adds what the surface needs on top of
 the fake's defaults: a `.json` map of GET path to body, or a `.ts` module whose default export is
 the fake's overrides (`FakeOverrides` in `packages/ui-corvi/test/page/server.ts`). A request the
-fake had no answer for is named on stderr. `--viewport <W>x<H>` and `--out <file>` (default
+fake had no answer for is named on stderr. `--theme <id>` (`dusk`, `ultramarine`, `raven`, `spaces`,
+`classic`) captures it in another theme than the default. `--viewport <W>x<H>` and `--out <file>` (default
 `shots/fake/`) round it out. It is stub data with the page tests' stub terminal and fallback fonts:
 a picture of a component, not of the app.
 

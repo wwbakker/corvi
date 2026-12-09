@@ -112,11 +112,18 @@ test("the documented defaults are what an absent field means", () => {
   const intoAgent = parsedRight(promptFile("label: A\nkind: prompt\ntarget: agent"));
   expect(intoAgent.start).toBeUndefined();
   expect(docsOf("start").defaultValue).toBe("none");
-  // An absent `phases` means every phase, and `notify`/`keepOpen` mean off.
+  // An absent `phases` means every phase, and `notify` means off.
   expect(plain.phases).toBeUndefined();
   expect(docsOf("phases").defaultValue).toBe("every phase");
   expect(docsOf("notify").defaultValue).toBe(String(plain.notify));
-  expect(docsOf("keepOpen").defaultValue).toBe(String(plain.keepOpen));
+  // An absent `keepOpen` follows `notify`; a written one stands.
+  expect(docsOf("keepOpen").input).toEqual({ kind: "toggle", follows: "notify" });
+  const command = (lines: string): boolean =>
+    parsedRight(promptFile(`label: A\nkind: command\ntarget: new\n${lines}`)).keepOpen;
+  expect(command("notify: false")).toBe(false);
+  expect(command("notify: true")).toBe(true);
+  expect(command("notify: true\nkeepOpen: false")).toBe(false);
+  expect(command("notify: false\nkeepOpen: true")).toBe(true);
   expect(docsOf("onCreate").defaultValue).toBe(String(plain.onCreate));
   expect(docsOf("enabled").defaultValue).toBe(String(plain.enabled));
 });

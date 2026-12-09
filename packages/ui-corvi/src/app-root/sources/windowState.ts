@@ -80,6 +80,8 @@ export type WindowsStore = {
   readonly move: (sourceId: string, changeId: string, from: number, to: number) => Promise<void>;
   /** Name a window from its tab, or clear the name (blank) back to the default. */
   readonly rename: (sourceId: string, changeId: string, windowId: string, title: string) => Promise<void>;
+  /** Close a window and what runs in it. */
+  readonly close: (sourceId: string, changeId: string, windowId: string) => Promise<void>;
 };
 
 /** Per-source ordering facts. `epoch` changes whenever a mutation of the source starts or settles;
@@ -424,6 +426,8 @@ export const makeWindowsStore = (transport: WindowsTransport): WindowsStore => {
     rename: (sourceId: string, changeId: string, windowId: string, title: string): Promise<void> =>
       // The answer is the fresh list, so the strip and the column update without a re-read.
       enqueue(sourceId, changeId, { kind: "action", action: { action: "rename", window: windowId, title } }),
+    close: (sourceId: string, changeId: string, windowId: string): Promise<void> =>
+      enqueue(sourceId, changeId, { kind: "action", action: { action: "close", window: windowId } }),
   };
 };
 
