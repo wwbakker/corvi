@@ -224,6 +224,9 @@ export type SetReposResult =
       /** What removing the departing checkouts said along the way: a global agent extension
        * repointed away from one, or left to dangle. One sentence each. */
       readonly notes: readonly string[];
+      /** The repositories this edit set up — added, or changed and so made again — and what their
+       * checkout run alone reported: what decides whether their `onCreate` actions run. */
+      readonly setUp: { readonly paths: readonly string[]; readonly provision: readonly ProvisionResult[] };
     }
   | { readonly _tag: "NeedsForce"; readonly needsForce: string[]; readonly reasons: ForceReason[] };
 
@@ -354,6 +357,7 @@ export const setRepos = (
           provision: [...leftBehind, ...run.provision],
           refresh: run.refresh,
           notes,
+          setUp: { paths: setup.map((spec) => spec.path), provision: run.provision },
         } satisfies SetReposResult;
       }),
     );
