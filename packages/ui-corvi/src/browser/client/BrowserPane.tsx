@@ -2,7 +2,8 @@
  * browser — over the page.
  *
  * In the app the page is an Electron `<webview>`: any site loads, in a profile of its own, and the
- * pane follows its navigation and title (apps/desktop/src/electron/webview.ts guards it). In a
+ * pane follows its navigation and title (apps/desktop/src/electron/webview.ts guards it;
+ * tests/integration/e2e/desktopBrowserTabs.page.test.ts drives it in the app's window). In a
  * browser it is a sandboxed iframe: many sites refuse to be framed and nothing the pane can read
  * says so, so the toolbar always offers the system's browser, and a frame's own navigation is
  * invisible to the pane (only what is typed in the address is followed).
@@ -124,6 +125,10 @@ export function BrowserPane({
     const element = document.createElement("webview") as WebviewElement;
     element.setAttribute("partition", BROWSER_PARTITION);
     element.setAttribute("src", tab.url);
+    // Without it Electron drops a guest's `window.open` before the main process hears of it; with
+    // it the main process is asked, denies the window, and hands the address to the system's
+    // browser (apps/desktop/src/electron/webview.ts).
+    element.setAttribute("allowpopups", "");
     element.className = "browser-frame";
     const follow = (): void => {
       try {

@@ -216,6 +216,10 @@ jobs:
         run: bunx playwright install --with-deps chromium
       - if: steps.select.outputs.files != '0' && steps.playwright-cache.outputs.cache-hit == 'true'
         run: bunx playwright install-deps chromium
+      # The app's own window is one of these files (desktopBrowserTabs.page.test.ts, under the Xvfb the
+      # runner image has): its Electron binary, which the runner checks for when the file is selected.
+      - if: steps.select.outputs.files != '0'
+        run: bun run electron:install
       - if: steps.select.outputs.files != '0'
         env:
           RECORD: ${{ github.event_name == 'push' && format('--record-timings={0}/timings.json', runner.temp) || '' }}

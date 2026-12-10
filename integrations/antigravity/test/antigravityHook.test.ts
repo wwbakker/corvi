@@ -3,7 +3,7 @@ import { chmod, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs
 import { join } from "node:path";
 
 import { testTempDir } from "@corvi/test-support/temp";
-import { until, waitFor } from "@corvi/test-support/wait";
+import { poll, until, waitFor } from "@corvi/test-support/wait";
 
 /**
  * The Antigravity plugin's hooks and reporter, run for real under a stand-in for the agy process,
@@ -147,10 +147,16 @@ const reportersOf = async (run: {
   });
 };
 
-/** Wait until `count` lines have been recorded, and answer them. */
+/** Wait until at least `count` lines have been recorded, and answer them all: one too many (a stray
+ * `clear`) then fails on the check that follows, naming it, not on a timeout. */
 const recordedAfter = async (path: string, count: number): Promise<readonly string[]> => {
-  await until(async () => (await lines(path)).length, count);
-  return lines(path);
+  const recorded = await poll(
+    () => lines(path),
+    (read) => read.length >= count,
+  );
+  // Most callers only wait: too few must fail here, as `poll` itself does not.
+  expect(recorded.length).toBeGreaterThanOrEqual(count);
+  return recorded;
 };
 
 /** A transcript as agy writes it: one step per line. */
@@ -397,14 +403,17 @@ test("a run of failed publishes is logged once, and once more when a publish lan
 
   const failed = (await lines(failures)).length;
   await rm(fail);
-  await waitFor("the recovery line", async () => (await lines(log)).length === 2);
+  await waitFor("the recovery line", async () => (await lines(log)).length >= 2);
   const recovered = /antigravity reporter: status published again after (\d+) failed$/.exec(
     (await lines(log))[1] ?? "",
   );
   expect(Number(recovered?.[1])).toBeGreaterThanOrEqual(failed);
   await run.exit();
   await waitFor("the reporter's clear", async () => (await lines(run.published)).at(-1) === "status clear");
-  expect(await lines(log)).toHaveLength(2);
+  expect(await lines(log)).toEqual([
+    expect.stringContaining("antigravity reporter: status working failed"),
+    expect.stringContaining("antigravity reporter: status published again"),
+  ]);
 });
 
 test("a turn the hook cannot deliver waits in the outbox until the reporter delivers it", async () => {
@@ -438,12 +447,12 @@ test("a turn the hook cannot deliver waits in the outbox until the reporter deli
   expect(await queued()).toBe(1);
   expect(await readFile(join(run.dir, "corvi.log"), "utf8")).toContain("queued for the reporter");
   await rm(join(run.dir, "down"));
-  await waitFor("the queued turn relayed", async () => (await relayed()).length === 1);
+  await waitFor("the queued turn relayed", async () => (await relayed()).length >= 1);
+  await waitFor("the outbox emptied", async () => (await queued()) === 0);
+  await run.exit();
   expect(await relayed()).toEqual([
     "subagent turn --subagent reviewer-1 --idempotency-key agy-c-3-3 --json -- Reviewed it.",
   ]);
-  await waitFor("the outbox emptied", async () => (await queued()) === 0);
-  await run.exit();
 });
 
 test("outside a Corvi terminal the hook answers at once and does nothing", async () => {

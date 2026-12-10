@@ -171,6 +171,7 @@ flowchart LR
   github --> shell
   jira --> configuration
   jira --> shell
+  opencode --> test_support
   pi --> test_support
   actions --> markdown
   actions --> terminals
