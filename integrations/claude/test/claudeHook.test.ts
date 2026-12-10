@@ -185,11 +185,15 @@ const reportersOf = async (run: {
 
 /** Wait until at least `count` statuses have been published, and answer them all: one too many
  * (a stray `clear`) then fails on the check that follows, naming it, not on a timeout. */
-const publishedAfter = async (path: string, count: number): Promise<readonly string[]> =>
-  poll(
+const publishedAfter = async (path: string, count: number): Promise<readonly string[]> => {
+  const published = await poll(
     () => lines(path),
-    (published) => published.length >= count,
+    (read) => read.length >= count,
   );
+  // Most callers only wait: too few must fail here, as `poll` itself does not.
+  expect(published.length).toBeGreaterThanOrEqual(count);
+  return published;
+};
 
 test("a session's states are published in order, with its answer and title, then cleared when Claude is gone", async () => {
   const transcript = join(root, "transcript.jsonl");
@@ -395,7 +399,7 @@ test("in a subagent's pane, each settled turn is relayed once, with its answer",
     [3, 2],
   ] as const) {
     await run.step(index);
-    await waitFor(`relay ${count}`, async () => (await relayed()).length === count);
+    await waitFor(`relay ${count}`, async () => (await relayed()).length >= count);
   }
   await run.exit();
   // The stop that left work running relays nothing; the last stop and the failure each relay once.
@@ -497,7 +501,7 @@ test("a turn Corvi refuses at first is retried by the hook until it is recorded"
   await run.step(0);
   await publishedAfter(run.published, 1);
   await run.step(1);
-  await waitFor("the relayed turn", async () => (await run.relayed()).length === 1);
+  await waitFor("the relayed turn", async () => (await run.relayed()).length >= 1);
   await run.exit();
   expect(await lines(join(run.dir, "refused.log"))).toHaveLength(2);
   expect(await run.relayed()).toEqual([
@@ -530,13 +534,13 @@ test("a turn the hook cannot deliver in its budget waits in the outbox, and the 
   expect(await readFile(join(run.dir, "corvi.log"), "utf8")).toContain("queued for the reporter");
 
   await rm(join(run.dir, "down"));
-  await waitFor("both turns relayed", async () => (await run.relayed()).length === 2);
+  await waitFor("both turns relayed", async () => (await run.relayed()).length >= 2);
+  await waitFor("the outbox emptied", async () => (await queuedTurns(run)).length === 0);
+  await run.exit();
   expect(await run.relayed()).toEqual([
     "subagent turn --subagent reviewer-1 --idempotency-key claude-stop-s-relay-queued-a1 --json -- First answer.",
     "subagent turn --subagent reviewer-1 --idempotency-key claude-stop-s-relay-queued-a2 --json -- Second answer.",
   ]);
-  await waitFor("the outbox emptied", async () => (await queuedTurns(run)).length === 0);
-  await run.exit();
 });
 
 test("a reporter whose Claude is gone still delivers a queued turn within its grace period", async () => {
@@ -552,11 +556,11 @@ test("a reporter whose Claude is gone still delivers a queued turn within its gr
   await run.exit();
   await waitFor("the reporter's clear", async () => (await lines(run.published)).includes("status clear"));
   await rm(join(run.dir, "down"));
-  await waitFor("the queued turn relayed", async () => (await run.relayed()).length === 1);
+  await waitFor("the queued turn relayed", async () => (await run.relayed()).length >= 1);
+  await waitFor("the outbox emptied", async () => (await queuedTurns(run)).length === 0);
   expect(await run.relayed()).toEqual([
     "subagent turn --subagent reviewer-1 --idempotency-key claude-stop-s-relay-grace-a1 --json -- Last words.",
   ]);
-  await waitFor("the outbox emptied", async () => (await queuedTurns(run)).length === 0);
 });
 
 test("a stopped session that a finished task wakes is working again before any hook fires", async () => {
@@ -694,14 +698,17 @@ test("a run of failed publishes is logged once, and once more when a publish lan
 
   const failed = (await lines(failures)).length;
   await rm(fail);
-  await waitFor("the recovery line", async () => (await lines(log)).length === 2);
+  await waitFor("the recovery line", async () => (await lines(log)).length >= 2);
   const recovered = /claude reporter: status published again after (\d+) failed$/.exec(
     (await lines(log))[1] ?? "",
   );
   expect(Number(recovered?.[1])).toBeGreaterThanOrEqual(failed);
   await run.exit();
   await waitFor("the reporter's clear", async () => (await lines(run.published)).at(-1) === "status clear");
-  expect(await lines(log)).toHaveLength(2);
+  expect(await lines(log)).toEqual([
+    expect.stringContaining("claude reporter: status working failed"),
+    expect.stringContaining("claude reporter: status published again"),
+  ]);
 });
 
 test("outside a Corvi terminal the hook prints nothing and writes nothing", async () => {

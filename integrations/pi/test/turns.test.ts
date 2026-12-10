@@ -498,11 +498,11 @@ test("a run pi retried is relayed as the retry ended, and a failure does not out
   const answer = { role: "assistant", content: [{ type: "text", text: "Done." }], stopReason: "stop" };
   /** One turn: the runs that end in it, then the settle. */
   const turn = async (number: number, ...runs: readonly unknown[]): Promise<void> => {
-    await until(() => submitted === number);
+    await until(() => submitted >= number);
     await Bun.sleep(0);
     for (const message of runs) await emit("agent_end", { messages: [message] });
     await emit("agent_settled");
-    await until(() => relayed.length === number);
+    await until(() => relayed.length >= number);
   };
   try {
     turns(pi);
@@ -510,6 +510,7 @@ test("a run pi retried is relayed as the retry ended, and a failure does not out
     await turn(1, error, answer);
     await turn(2, error);
     await turn(3, answer);
+    expect(submitted).toBe(3);
     expect(relayed.map((args) => [args.find((arg) => arg.startsWith("--failed=")), args.at(-1)])).toEqual([
       [undefined, "Done."],
       ["--failed=overloaded", "(the turn failed: overloaded)"],
