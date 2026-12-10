@@ -33,7 +33,7 @@ import { PowerDialog } from "../power/PowerDialog.tsx";
 import { usePower } from "../power/state.ts";
 import { useLeaderGroup, type LeaderTarget } from "./keyboard/leader.tsx";
 import { WIDTH_KEY, MAX, minWidth, storedWidth, Icons, Activity, StepBadge } from "./SidebarParts.tsx";
-import { useInterfaceSize } from "./textSize.ts";
+import { interfaceSize, useSteppedSize } from "./textSize.ts";
 import { useWorkflowPointers } from "../workflow/usePointers.ts";
 
 /** Which page of a change is open. The dashboard is what selecting a change opens; terminals is
@@ -175,7 +175,7 @@ export function Sidebar({
   const active = live.filter((c) => !isIdeation(c));
   const [width, setWidth] = useState(storedWidth);
   // The minimum grows as the interface shrinks, so it is applied again when that size changes.
-  useInterfaceSize();
+  useSteppedSize(interfaceSize);
   const shownWidth = Math.max(width, minWidth());
   const dragging = useRef(false);
   const [summaries, setSummaries] = useState<Record<string, ChangeSummary>>({});

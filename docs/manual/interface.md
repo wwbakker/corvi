@@ -206,11 +206,9 @@ and applied at once:
 
 - **Terminal text size**: the text in every terminal, from 8 to 32 pixels (13 by default). In a
   terminal, Cmd/Ctrl `+`, `-` and `0` make it larger, smaller and the default again, and so do
-  **Larger text**, **Smaller text** and **Reset text size** in its right-click menu. Another terminal
-  that is already on the page takes the new size when it is next opened.
+  **Larger text**, **Smaller text** and **Reset text size** in its right-click menu.
 - **Interface size**: the whole app window, terminals and browser tabs included, from 80% to 200%.
-  Outside a terminal the same keys change it, except while a web page in a browser tab has the
-  keyboard. A large size in a small window gives the narrow layout, with the
+  Outside a terminal the same keys change it, in a browser tab too. A large size in a small window gives the narrow layout, with the
   navigation column as a drawer. In a browser the setting is not there: use the browser's own zoom.
 
 ## Change views

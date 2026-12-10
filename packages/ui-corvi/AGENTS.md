@@ -22,6 +22,7 @@ icons and fonts (`apps/web`); xterm's own stylesheet. The server, its routes or 
 - `./terminal-slot`: the slot's types only — `TerminalSlot`, `TerminalPaneProps`, `TerminalPaneUpload`,
   `CheatSheetProps`, `TerminalPaneHost`
 - `./host`, `./chrome`: the host contract (`@corvi/web` re-exports them for the desktop app)
+- `./text-size`: the text-size chords, re-exported by `@corvi/web` for the desktop app
 - `./styles.css`: the page's stylesheet
 
 ## Dependencies

@@ -9,7 +9,7 @@
  */
 import type { ComponentType } from "react";
 import type { RemoteAvailabilityReasonDto } from "@corvi/contracts/availability";
-import type { Platform } from "@corvi/terminals/model";
+import type { Platform, TextSizeChange } from "@corvi/terminals/model";
 
 /** Where the pane sends a web link; the page decides. */
 export type TerminalPaneLinks = {
@@ -25,13 +25,15 @@ export type TerminalPaneLinks = {
   readonly openExternal: (url: string) => void;
 };
 
-/** This device's terminal text size, in CSS pixels, with its limits. */
+/** This device's terminal text size, in CSS pixels: the same in every pane on the page. */
 export type TerminalPaneFontSize = {
-  readonly min: number;
-  readonly max: number;
-  readonly initial: number;
+  /** The size in use. */
   readonly read: () => number;
-  readonly save: (size: number) => void;
+  /** Hear of every change, until the returned function is called. */
+  readonly subscribe: (listener: () => void) => () => void;
+  /** Whether a change would do anything: false at a limit, or for a reset at the default. */
+  readonly can: (change: TextSizeChange) => boolean;
+  readonly change: (change: TextSizeChange) => void;
 };
 
 /** What the pane reads from the page around it: the monospace stack, the icon font, the text size

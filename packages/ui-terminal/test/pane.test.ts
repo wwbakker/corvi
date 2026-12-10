@@ -639,8 +639,10 @@ const focused = (page: Page): Promise<string> =>
   });
 
 /** The test page's controls (`?controls=1`). Their clicks do not move the focus themselves. */
-const pressControl = (page: Page, name: "Hide pane" | "Show pane" | "Request focus"): Promise<void> =>
-  page.getByRole("button", { name, exact: true }).click();
+const pressControl = (
+  page: Page,
+  name: "Hide pane" | "Show pane" | "Request focus" | "Larger elsewhere",
+): Promise<void> => page.getByRole("button", { name, exact: true }).click();
 
 test.skipIf(!usable)(
   "a pane beside a form leaves the keyboard where it is until it is clicked",
@@ -1619,7 +1621,40 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "the find field's text-size chords are the pane's, and a step starts from the pane's own size",
+  "a text size changed elsewhere on the page reaches the terminal, and its pty once it is shown",
+  async () => {
+    const { page, dir } = await openTerminal(MAIN, { controls: "1" });
+    await page.keyboard.press("Control+Digit0");
+    const before = await terminalSize(page);
+    await pressControl(page, "Larger elsewhere");
+    await until(() => terminalFontSize(page), 14, budget(5_000));
+    await until(async () => (await terminalSize(page)).cols < before.cols, true, budget(5_000));
+    const visible = await terminalSize(page);
+
+    await pressControl(page, "Hide pane");
+    for (let step = 0; step < 4; step++) await pressControl(page, "Larger elsewhere");
+    await until(() => terminalFontSize(page), 18, budget(5_000));
+    await pressControl(page, "Show pane");
+    await until(async () => (await terminalSize(page)).cols < visible.cols, true, budget(5_000));
+
+    const { cols, rows } = await terminalSize(page);
+    const out = join(dir, "size-elsewhere.txt");
+    await page.locator(".terminal-screen").click();
+    await page.keyboard.type(`stty size > ${out}\n`);
+    await until(
+      async () => ((await Bun.file(out).exists()) ? (await Bun.file(out).text()).trim() : ""),
+      `${rows} ${cols}`,
+      budget(10_000),
+    );
+    await page.keyboard.press("Control+Digit0");
+    await until(() => terminalFontSize(page), 13, budget(5_000));
+    await page.close();
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the find field's text-size chords are the pane's",
   async () => {
     const { page } = await openTerminal(MAIN);
     await page.locator(".terminal-screen").click();
@@ -1634,8 +1669,6 @@ test.skipIf(!usable)(
     await page.keyboard.press("Control+f");
     const find = page.getByLabel("Find in terminal");
     await find.focus();
-    // Another pane on the page has saved a larger size: smaller is still smaller here.
-    await page.evaluate(() => localStorage.setItem("corvi:terminal-font-size", "20"));
     await page.keyboard.press("Control+Minus");
     await until(() => terminalFontSize(page), 12, budget(5_000));
     expect(await page.evaluate(() => document.body.dataset.leaked)).toBeUndefined();

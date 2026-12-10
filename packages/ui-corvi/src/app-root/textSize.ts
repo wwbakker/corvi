@@ -12,74 +12,93 @@ import type { TerminalPaneFontSize } from "../terminalSlot.ts";
 import { hostOf } from "./host.ts";
 import { getPref, setPref } from "./prefs.ts";
 
-const TERMINAL_KEY = "corvi:terminal-font-size";
-const INTERFACE_KEY = "corvi:interface-size";
+/** A size that moves along fixed steps; what the terminal slot asks of its font size. */
+export type SteppedSize = TerminalPaneFontSize;
 
-const TERMINAL_MIN = 8;
-const TERMINAL_MAX = 32;
-const TERMINAL_INITIAL = 13;
-
-export const terminalFontSize: TerminalPaneFontSize = {
-  min: TERMINAL_MIN,
-  max: TERMINAL_MAX,
-  initial: TERMINAL_INITIAL,
-  read: () => {
-    const stored = Number(getPref(TERMINAL_KEY));
-    return Number.isInteger(stored) && stored >= TERMINAL_MIN && stored <= TERMINAL_MAX
-      ? stored
-      : TERMINAL_INITIAL;
-  },
-  save: (size) => setPref(TERMINAL_KEY, String(size)),
+/** A size kept in the cookie `key`. The cookie is read once: another tab may write a newer size, and
+ * a step from that one could go the wrong way from what this page shows. */
+export const steppedSize = (key: string, steps: readonly number[], initial: number): SteppedSize => {
+  let size: number | undefined;
+  const listeners = new Set<() => void>();
+  const read = (): number => {
+    if (size === undefined) {
+      const stored = Number(getPref(key));
+      size = steps.includes(stored) ? stored : initial;
+    }
+    return size;
+  };
+  /** The size a change leads to; the size itself at a limit. */
+  const after = (change: TextSizeChange): number => {
+    if (change === "reset") return initial;
+    return steps[steps.indexOf(read()) + (change === "larger" ? 1 : -1)] ?? read();
+  };
+  return {
+    read,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    can: (change) => after(change) !== read(),
+    change: (change) => {
+      const next = after(change);
+      if (next === read()) return;
+      size = next;
+      setPref(key, String(next));
+      for (const listener of listeners) listener();
+    },
+  };
 };
 
-/** The interface sizes offered, in percent. */
-export const INTERFACE_SIZES: readonly number[] = [80, 90, 100, 110, 125, 150, 175, 200];
-export const INTERFACE_INITIAL = 100;
+export const useSteppedSize = (size: SteppedSize): number => useSyncExternalStore(size.subscribe, size.read);
+
+/** In CSS pixels: every whole size from 8 to 32. */
+export const terminalFontSize: SteppedSize = steppedSize(
+  "corvi:terminal-font-size",
+  Array.from({ length: 25 }, (_, step) => 8 + step),
+  13,
+);
+
+const storedInterfaceSize: SteppedSize = steppedSize(
+  "corvi:interface-size",
+  [80, 90, 100, 110, 125, 150, 175, 200],
+  100,
+);
 
 /** Whether this page can scale its window. */
 export const canResizeInterface = (): boolean => hostOf()?.setZoom !== undefined;
 
-/** The interface size in use, in percent; always 100 where the page cannot scale its window. */
-export const interfaceSize = (): number => {
-  if (!canResizeInterface()) return INTERFACE_INITIAL;
-  const stored = Number(getPref(INTERFACE_KEY));
-  return INTERFACE_SIZES.includes(stored) ? stored : INTERFACE_INITIAL;
+/** In percent; always 100 where the page cannot scale its window. */
+export const interfaceSize: SteppedSize = {
+  read: () => (canResizeInterface() ? storedInterfaceSize.read() : 100),
+  subscribe: storedInterfaceSize.subscribe,
+  can: (change) => canResizeInterface() && storedInterfaceSize.can(change),
+  change: (change) => {
+    if (!canResizeInterface()) return;
+    storedInterfaceSize.change(change);
+    applyInterfaceSize();
+  },
 };
 
-const listeners = new Set<() => void>();
-const subscribe = (listener: () => void): (() => void) => {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+/** Scale the window to the interface size: also before the first render, so the page is laid out
+ * once. */
+export const applyInterfaceSize = (): void => {
+  hostOf()?.setZoom?.(interfaceSize.read() / 100);
 };
 
-export const useInterfaceSize = (): number => useSyncExternalStore(subscribe, interfaceSize);
-
-/** Apply the stored interface size: before the first render, so the page is laid out once. */
-export const applyStoredInterfaceSize = (): void => {
-  hostOf()?.setZoom?.(interfaceSize() / 100);
-};
-
-export const changeInterfaceSize = (change: TextSizeChange): void => {
-  if (!canResizeInterface()) return;
-  const at = INTERFACE_SIZES.indexOf(interfaceSize());
-  const next =
-    change === "reset" ? INTERFACE_INITIAL : INTERFACE_SIZES[change === "larger" ? at + 1 : at - 1];
-  if (next === undefined) return;
-  setPref(INTERFACE_KEY, String(next));
-  applyStoredInterfaceSize();
-  for (const listener of listeners) listener();
-};
-
-/** The text-size chords outside the terminal, which takes its own before they get here. */
+/** The text-size chords outside the terminal, which takes its own before they get here: the page's,
+ * and those the window passes on from a browser tab. */
 export function useInterfaceSizeChords(): void {
   useEffect(() => {
     if (!canResizeInterface()) return;
+    hostOf()?.onTextSize?.(interfaceSize.change);
     const onKey = (event: KeyboardEvent): void => {
       if (event.defaultPrevented) return;
       const change = textSizeChord(event);
       if (change === undefined) return;
       event.preventDefault();
-      changeInterfaceSize(change);
+      interfaceSize.change(change);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

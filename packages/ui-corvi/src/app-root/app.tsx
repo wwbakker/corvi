@@ -45,7 +45,7 @@ import { TITLE_BAR_HEIGHT, trafficLightInset } from "../domain/chrome.ts";
 import { coloursOf, CORVI_COLOURS } from "../domain/theme.ts";
 import { applyChangeColours, applyStoredTheme } from "./theme.ts";
 import { applyStoredMonoFont, loadSymbolsFont } from "./monoFont.ts";
-import { applyStoredInterfaceSize, useInterfaceSize, useInterfaceSizeChords } from "./textSize.ts";
+import { applyInterfaceSize, interfaceSize, useInterfaceSizeChords, useSteppedSize } from "./textSize.ts";
 import { ActionsPage } from "../actions/ActionsPage.tsx";
 import { SubagentsPage } from "../subagents/SubagentsPage.tsx";
 import { WorkflowsPage } from "../workflow/WorkflowFilesPages.tsx";
@@ -532,7 +532,7 @@ function App(): JSX.Element {
   // The terminal host this server is not running, and the restart it offers instead of taking
   // (packages/ui-corvi/src/terminals/client/hostRestart.ts).
   const hostRestart = useHostRestart();
-  const zoom = useInterfaceSize() / 100;
+  const zoom = useSteppedSize(interfaceSize) / 100;
   useInterfaceSizeChords();
   const chrome = {
     "--titlebar-height": `${TITLE_BAR_HEIGHT}px`,
@@ -920,7 +920,7 @@ export async function preparePage(): Promise<void> {
   // The monospace face this device chose, likewise before anything monospace is drawn.
   applyStoredMonoFont();
   // The interface size this device chose, where the window can be scaled.
-  applyStoredInterfaceSize();
+  applyInterfaceSize();
   // The icon font, before the first render rather than when the first icon needs it. Chromium keeps
   // the boxes it drew for text laid out while the font was still loading (seen in the editor), and a
   // font that lands after the render makes CodeMirror re-measure, so the page shifts under the

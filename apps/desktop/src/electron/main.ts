@@ -164,7 +164,11 @@ const createWindow = (background: string): BrowserWindow => {
     },
   });
   win.once("ready-to-show", () => win.show());
-  installWebviewGuard(win, { contextMenu: () => contextMenu, inspect: !app.isPackaged });
+  installWebviewGuard(win, {
+    contextMenu: () => contextMenu,
+    inspect: !app.isPackaged,
+    textSize: (change) => win.webContents.send(`${ID}:text-size`, change),
+  });
 
   win.webContents.on("will-prevent-unload", (event) => {
     if (process.env[env("WINDOW_DEBUG")]) console.log(`${ID}: the page tried to prevent unload; allowing it`);

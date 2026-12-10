@@ -12,7 +12,7 @@ import { CHANGE } from "./page/server.ts";
  */
 const { usable, open } = await usePageHarness("text-size");
 
-type Zooms = { zooms: number[] };
+type Zooms = { zooms: number[]; fromTab?: (change: string) => void };
 
 const zoomHost = (): void => {
   const win = window as unknown as Zooms & { corviHost?: unknown };
@@ -24,6 +24,9 @@ const zoomHost = (): void => {
     setContextMenu: () => {},
     restart: () => {},
     setZoom: (factor: number) => win.zooms.push(factor),
+    onTextSize: (callback: (change: string) => void) => {
+      win.fromTab = callback;
+    },
   };
 };
 
@@ -87,6 +90,12 @@ test.skipIf(!usable)(
     expect(inset).toBe(`${trafficLightInset(1.25)}px`);
 
     await page.keyboard.press("Control+Digit0");
+    expect(await lastZoom(page)).toBe(1);
+
+    // A chord the window read in a browser tab does what the page's own does.
+    await page.evaluate(() => (window as unknown as Zooms).fromTab!("larger"));
+    expect(await lastZoom(page)).toBe(1.1);
+    await page.evaluate(() => (window as unknown as Zooms).fromTab!("reset"));
     expect(await lastZoom(page)).toBe(1);
 
     // A smaller page leaves the lights more of its pixels, and the column widens to keep clear.

@@ -5,7 +5,7 @@
  */
 import { useState, type JSX, type MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
-import type { Platform } from "@corvi/terminals/model";
+import type { Platform, TextSizeChange } from "@corvi/terminals/model";
 import { TerminalPane } from "../../src/TerminalPane.tsx";
 import type { TerminalPage } from "../../src/page.ts";
 import type { TerminalUpload } from "../../src/payload.ts";
@@ -14,18 +14,33 @@ const query = new URL(location.href).searchParams;
 const session = query.get("session") ?? "main";
 /** `?beside=form`: the pane sits beside a field that has the keyboard, and must not take it. */
 const besideForm = query.get("beside") === "form";
-/** `?controls=1`: buttons that hide and show the pane, and ask it to take the focus. */
+/** `?controls=1`: buttons that hide and show the pane, ask it to take the focus, and change the
+ * text size from outside it. */
 const controls = query.get("controls") === "1";
+
+const SIZE_KEY = "corvi:terminal-font-size";
+let size = Number(localStorage.getItem(SIZE_KEY) ?? 13);
+const sizeListeners = new Set<() => void>();
+const sizeAfter = (change: TextSizeChange): number =>
+  change === "reset" ? 13 : change === "larger" ? Math.min(32, size + 1) : Math.max(8, size - 1);
 
 const page: TerminalPage = {
   fontFamily: () => "monospace",
   loadSymbolsFont: async () => false,
   fontSize: {
-    min: 8,
-    max: 32,
-    initial: 13,
-    read: () => Number(localStorage.getItem("corvi:terminal-font-size") ?? 13),
-    save: (size) => localStorage.setItem("corvi:terminal-font-size", String(size)),
+    read: () => size,
+    subscribe: (listener) => {
+      sizeListeners.add(listener);
+      return () => {
+        sizeListeners.delete(listener);
+      };
+    },
+    can: (change) => sizeAfter(change) !== size,
+    change: (change) => {
+      size = sizeAfter(change);
+      localStorage.setItem(SIZE_KEY, String(size));
+      for (const listener of sizeListeners) listener();
+    },
   },
 };
 
@@ -58,6 +73,7 @@ function TestPage(): JSX.Element {
         <div onMouseDown={keepFocus}>
           <button onClick={() => setVisible((shown) => !shown)}>{visible ? "Hide pane" : "Show pane"}</button>
           <button onClick={() => setFocusRequest((n) => n + 1)}>Request focus</button>
+          <button onClick={() => page.fontSize.change("larger")}>Larger elsewhere</button>
         </div>
       )}
       {besideForm && <input className="beside" aria-label="answer" autoFocus />}

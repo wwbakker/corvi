@@ -5,6 +5,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type JSX,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -15,7 +16,7 @@ import { ImageAddon } from "@xterm/addon-image";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { csiuFor, textSizeChord, type Platform, type TextSizeChange } from "@corvi/terminals/model";
+import { csiuFor, textSizeChord, type Platform } from "@corvi/terminals/model";
 import type { RemoteAvailabilityReasonDto } from "@corvi/contracts/availability";
 import { shouldKeepSocket } from "./socketTarget.ts";
 import type { TerminalLinks, TerminalPage } from "./page.ts";
@@ -169,10 +170,7 @@ export function TerminalPane({
   /** Bumped when the terminal instance is recreated, so the socket effect reconnects after its
    * cleanup closed the old connection (a platform change, if one ever comes). */
   const [generation, setGeneration] = useState(0);
-  const [fontSize, setFontSize] = useState<number>(() => page.fontSize.read());
-  /** This pane's size, ahead of the render. The page's preference may be another pane's newer one,
-   * and a step from that could go the wrong way. */
-  const fontSizeRef = useRef(fontSize);
+  const fontSize = useSyncExternalStore(page.fontSize.subscribe, page.fontSize.read);
   const [findOpen, setFindOpen] = useState(false);
   const [findText, setFindText] = useState("");
   /** The page's menu, where it was opened, and the link it was opened on (or the selected URL). */
@@ -238,7 +236,7 @@ export function TerminalPane({
     const term = new Terminal({
       // xterm owns the screen now: the scrollback is real, and the scrollbar comes with it.
       scrollback: SCROLLBACK,
-      fontSize: fontSizeRef.current,
+      fontSize: pageRef.current.fontSize.read(),
       // The page's monospace stack, resolved: xterm takes a string rather than CSS. A face chosen
       // in Settings → Appearance is in it, since that page unmounts every terminal.
       fontFamily: pageRef.current.fontFamily(),
@@ -414,31 +412,15 @@ export function TerminalPane({
     }
   }, [fontSize, sendSize]);
 
-  const changeFontSize = useCallback((change: TextSizeChange): void => {
-    const { min, max, initial, save } = pageRef.current.fontSize;
-    const size =
-      change === "reset"
-        ? initial
-        : change === "larger"
-          ? Math.min(max, fontSizeRef.current + 1)
-          : Math.max(min, fontSizeRef.current - 1);
-    fontSizeRef.current = size;
-    save(size);
-    setFontSize(size);
-  }, []);
-
   // Taken for the whole pane, not only the screen: the find field and the menu are beside it, and a
   // chord pressed there would otherwise go on to the page and resize something else.
-  const onTextSizeKey = useCallback(
-    (e: ReactKeyboardEvent): void => {
-      const change = textSizeChord(e.nativeEvent);
-      if (change === undefined) return;
-      e.preventDefault();
-      e.stopPropagation();
-      changeFontSize(change);
-    },
-    [changeFontSize],
-  );
+  const onTextSizeKey = useCallback((e: ReactKeyboardEvent): void => {
+    const change = textSizeChord(e.nativeEvent);
+    if (change === undefined) return;
+    e.preventDefault();
+    e.stopPropagation();
+    pageRef.current.fontSize.change(change);
+  }, []);
 
   // One socket, when the terminal is first shown and the URL is known. The fit happens before
   // the connect: the first size the shell sees is the right one, so switching to the terminal
@@ -864,11 +846,9 @@ export function TerminalPane({
             setFindText("");
           })
         }
-        canEnlarge={fontSize < page.fontSize.max}
-        canShrink={fontSize > page.fontSize.min}
-        canResetSize={fontSize !== page.fontSize.initial}
+        canTextSize={page.fontSize.can}
         onTextSize={(change) => {
-          changeFontSize(change);
+          page.fontSize.change(change);
           // An item that reaches its limit is disabled, which would drop the keyboard to the page.
           terminal.current?.focus();
         }}

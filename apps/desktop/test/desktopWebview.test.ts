@@ -4,7 +4,9 @@ import {
   BROWSER_PARTITION,
   chromeUserAgent,
   guardGuest,
+  guestTextSize,
   isBrowserTabUrl,
+  type GuestInput,
   type GuestPreferences,
 } from "../src/electron/webview-guard.ts";
 
@@ -65,4 +67,24 @@ test("a tab introduces itself as Chrome on this system, not as Electron", () => 
   expect(chromeUserAgent("darwin", "142.0.7444.59")).toContain("(Macintosh; Intel Mac OS X 10_15_7)");
   expect(chromeUserAgent("win32", "142.0.7444.59")).toContain("(Windows NT 10.0; Win64; x64)");
   expect(chromeUserAgent("linux", "142.0.7444.59")).not.toMatch(/Electron|corvi/i);
+});
+
+test("a text-size chord in a guest is read from its key press; other keys stay the guest's", () => {
+  const input = (over: Partial<GuestInput>): GuestInput => ({
+    type: "keyDown",
+    key: "=",
+    code: "Equal",
+    control: true,
+    meta: false,
+    alt: false,
+    shift: false,
+    isComposing: false,
+    ...over,
+  });
+  expect(guestTextSize(input({}))).toBe("larger");
+  expect(guestTextSize(input({ key: "-", code: "Minus", control: false, meta: true }))).toBe("smaller");
+  expect(guestTextSize(input({ key: "0", code: "Digit0" }))).toBe("reset");
+  expect(guestTextSize(input({ type: "keyUp" }))).toBeUndefined();
+  expect(guestTextSize(input({ control: false }))).toBeUndefined();
+  expect(guestTextSize(input({ key: "c", code: "KeyC" }))).toBeUndefined();
 });

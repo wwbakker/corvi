@@ -1,15 +1,14 @@
-import { type JSX, useEffect, useState } from "react";
+import { type JSX, type ReactNode, useEffect, useState } from "react";
 import type { TextSizeChange } from "@corvi/terminals/model";
 import { DEFAULT_THEME, THEMES, type ThemeId } from "../../domain/theme.ts";
 import { chooseTheme, themeInUse } from "../../app-root/theme.ts";
 import { chooseMonoFont, monoFontInUse, loadSymbolsFont } from "../../app-root/monoFont.ts";
 import {
-  INTERFACE_INITIAL,
-  INTERFACE_SIZES,
   canResizeInterface,
-  changeInterfaceSize,
+  interfaceSize,
   terminalFontSize,
-  useInterfaceSize,
+  useSteppedSize,
+  type SteppedSize,
 } from "../../app-root/textSize.ts";
 import { InfoIcon } from "../../app-root/ui/icons.tsx";
 
@@ -61,101 +60,69 @@ export function AppearanceSection(): JSX.Element {
   );
 }
 
-/** A size with a button either way and a way back. */
-function SizeStepper({
+/** A size with a button either way and a way back. `children` go under it. */
+function SizeField({
   name,
-  value,
-  canShrink,
-  canEnlarge,
-  canReset,
-  onChange,
+  size,
+  unit,
+  children,
 }: {
   readonly name: string;
-  readonly value: string;
-  readonly canShrink: boolean;
-  readonly canEnlarge: boolean;
-  readonly canReset: boolean;
-  readonly onChange: (change: TextSizeChange) => void;
+  readonly size: SteppedSize;
+  readonly unit: string;
+  readonly children: ReactNode;
 }): JSX.Element {
+  const value = useSteppedSize(size);
+  const button = (change: TextSizeChange, verb: string, label: string): JSX.Element => (
+    <button
+      type="button"
+      aria-label={`${verb} ${name.toLowerCase()}`}
+      disabled={!size.can(change)}
+      onClick={() => size.change(change)}
+    >
+      {label}
+    </button>
+  );
   return (
-    <div className="size-stepper" role="group" aria-label={name}>
-      <button
-        type="button"
-        aria-label={`Smaller ${name.toLowerCase()}`}
-        disabled={!canShrink}
-        onClick={() => onChange("smaller")}
-      >
-        −
-      </button>
-      <output>{value}</output>
-      <button
-        type="button"
-        aria-label={`Larger ${name.toLowerCase()}`}
-        disabled={!canEnlarge}
-        onClick={() => onChange("larger")}
-      >
-        +
-      </button>
-      <button
-        type="button"
-        aria-label={`Reset ${name.toLowerCase()}`}
-        disabled={!canReset}
-        onClick={() => onChange("reset")}
-      >
-        Reset
-      </button>
+    <div className="field">
+      <span className="label">{name}</span>
+      <div className="size-stepper" role="group" aria-label={name}>
+        {button("smaller", "Smaller", "−")}
+        <output>
+          {value}
+          {unit}
+        </output>
+        {button("larger", "Larger", "+")}
+        {button("reset", "Reset", "Reset")}
+      </div>
+      {children}
     </div>
   );
 }
 
 function TerminalSizeField(): JSX.Element {
-  const { min, max, initial, read, save } = terminalFontSize;
-  const [size, setSize] = useState<number>(read);
-  const change = (wanted: TextSizeChange): void => {
-    const next = wanted === "reset" ? initial : wanted === "larger" ? size + 1 : size - 1;
-    save(next);
-    setSize(next);
-  };
+  const fontSize = useSteppedSize(terminalFontSize);
   return (
-    <div className="field">
-      <span className="label">Terminal text size</span>
-      <SizeStepper
-        name="Terminal text size"
-        value={`${size} px`}
-        canShrink={size > min}
-        canEnlarge={size < max}
-        canReset={size !== initial}
-        onChange={change}
-      />
-      <code className="terminal-size-sample" style={{ fontSize: size }} aria-hidden="true">
+    <SizeField name="Terminal text size" size={terminalFontSize} unit=" px">
+      <code className="terminal-size-sample" style={{ fontSize }} aria-hidden="true">
         $ git status
       </code>
       <small>
         In a terminal, Ctrl or ⌘ with <code>+</code>, <code>-</code> and <code>0</code> changes it too, and so
         does the right-click menu.
       </small>
-    </div>
+    </SizeField>
   );
 }
 
 function InterfaceSizeField(): JSX.Element {
-  const size = useInterfaceSize();
   return (
-    <div className="field">
-      <span className="label">Interface size</span>
-      <SizeStepper
-        name="Interface size"
-        value={`${size}%`}
-        canShrink={size > Math.min(...INTERFACE_SIZES)}
-        canEnlarge={size < Math.max(...INTERFACE_SIZES)}
-        canReset={size !== INTERFACE_INITIAL}
-        onChange={changeInterfaceSize}
-      />
+    <SizeField name="Interface size" size={interfaceSize} unit="%">
       <small>
         Scales the whole window, terminals included. Outside a terminal, Ctrl or ⌘ with <code>+</code>,{" "}
         <code>-</code> and <code>0</code> changes it too.
       </small>
-    </div>
+    </SizeField>
   );
 }
 

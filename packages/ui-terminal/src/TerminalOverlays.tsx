@@ -151,9 +151,7 @@ export function TerminalPostScreenOverlays({
   onSelectAll,
   onClear,
   onFind,
-  canEnlarge,
-  canShrink,
-  canResetSize,
+  canTextSize,
   onTextSize,
   onOpenInTab,
   onOpenExternal,
@@ -173,9 +171,7 @@ export function TerminalPostScreenOverlays({
   readonly onSelectAll: () => void;
   readonly onClear: () => void;
   readonly onFind: () => void;
-  readonly canEnlarge: boolean;
-  readonly canShrink: boolean;
-  readonly canResetSize: boolean;
+  readonly canTextSize: (change: TextSizeChange) => boolean;
   /** Leaves the menu open, so several steps are several clicks. */
   readonly onTextSize: (change: TextSizeChange) => void;
   readonly onOpenInTab: () => void;
@@ -218,13 +214,13 @@ export function TerminalPostScreenOverlays({
           <button role="menuitem" onClick={onFind}>
             Find
           </button>
-          <button role="menuitem" disabled={!canEnlarge} onClick={() => onTextSize("larger")}>
+          <button role="menuitem" disabled={!canTextSize("larger")} onClick={() => onTextSize("larger")}>
             Larger text
           </button>
-          <button role="menuitem" disabled={!canShrink} onClick={() => onTextSize("smaller")}>
+          <button role="menuitem" disabled={!canTextSize("smaller")} onClick={() => onTextSize("smaller")}>
             Smaller text
           </button>
-          <button role="menuitem" disabled={!canResetSize} onClick={() => onTextSize("reset")}>
+          <button role="menuitem" disabled={!canTextSize("reset")} onClick={() => onTextSize("reset")}>
             Reset text size
           </button>
           {canOpenInTab && (

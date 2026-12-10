@@ -2,6 +2,8 @@
  * What the pane needs from the page that mounts it. The page owns the font stack, the icon font
  * and where a device's preferences are kept; the pane only reads and writes through these.
  */
+import type { TextSizeChange } from "@corvi/terminals/model";
+
 /** Where the pane sends a web link; the page decides. */
 export type TerminalLinks = {
   /** A left click on a link. */
@@ -16,14 +18,16 @@ export type TerminalLinks = {
   readonly openExternal: (url: string) => void;
 };
 
-/** This device's terminal text size, in CSS pixels. The page keeps it and sets its limits. */
+/** This device's terminal text size, in CSS pixels. The page keeps it and sets its limits; every
+ * pane on the page shows the same one. */
 export type TerminalFontSize = {
-  readonly min: number;
-  readonly max: number;
-  readonly initial: number;
-  /** The size in use: a whole number within the limits. */
+  /** The size in use. */
   readonly read: () => number;
-  readonly save: (size: number) => void;
+  /** Hear of every change, until the returned function is called. */
+  readonly subscribe: (listener: () => void) => () => void;
+  /** Whether a change would do anything: false at a limit, or for a reset at the default. */
+  readonly can: (change: TextSizeChange) => boolean;
+  readonly change: (change: TextSizeChange) => void;
 };
 
 export type TerminalPage = {

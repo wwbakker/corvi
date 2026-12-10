@@ -26,7 +26,7 @@ export const MAX = 480;
  * plus a switcher you can read. Truncating that control is not a narrower column, it is a broken
  * one. A browser has no lights and keeps the column's own minimum. */
 export const minWidth = (): number =>
-  hostOf()?.platform === "darwin" ? MIN + trafficLightInset(interfaceSize() / 100) : MIN;
+  hostOf()?.platform === "darwin" ? MIN + trafficLightInset(interfaceSize.read() / 100) : MIN;
 
 export const storedWidth = (): number => {
   const stored = Number(getPref(WIDTH_KEY));
