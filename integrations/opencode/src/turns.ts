@@ -1,124 +1,105 @@
 /**
- * The opencode half of the subagent conversational relay: wires opencode's plugin events and
- * `client.session.promptAsync` onto the shared relay loop in `./relay-core.ts`.
+ * The opencode half of the subagent conversational relay: wires opencode's sessions onto the
+ * shared relay loop in `./relay-core.ts`.
+ *
+ * Corvi starts a subagent's opencode on a session it made for it and names that session in
+ * `CORVI_OPENCODE_SESSION_ID` (`@corvi/agents/harness`).
  */
-import type { Hooks, PluginInput, PluginModule } from "@opencode-ai/plugin";
+import type { HostEvent, PluginContext } from "./host.ts";
+import { abortableSleep, relayLoop, type Exec } from "./relay-core.ts";
+import type { Sessions } from "./sessions.ts";
 
-import { trackAnswer } from "./agent-state.ts";
-import { logLine } from "./node/log.ts";
-import { abortableSleep, relayLoop, subagentOfSession, type Exec } from "./relay-core.ts";
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-export {
-  abortable,
-  abortableSleep,
-  relayLoop,
-  subagentOfSession,
-  type Exec,
-  type ExecResult,
-  type RelayHarness,
-} from "./relay-core.ts";
+/** The opencode session a subagent's turns go to, or undefined when Corvi named none. */
+export const opencodeSessionOf = (env: NodeJS.ProcessEnv = process.env): string | undefined =>
+  env.CORVI_OPENCODE_SESSION_ID?.trim() || undefined;
 
-type HookEvent = Parameters<NonNullable<Hooks["event"]>>[0]["event"];
-
-const relay: PluginModule = {
-  id: "corvi-relay",
-  server: async (input: PluginInput): Promise<Hooks> => {
-    const subagentId = subagentOfSession();
-    if (subagentId === undefined) return { event: async (): Promise<void> => {} };
-
-    const answer = trackAnswer();
-    let settle: ((text: string | undefined) => void) | undefined;
-
-    const settleNow = (): void => {
-      const done = settle;
-      settle = undefined;
-      done?.(answer.fullAnswer() || undefined);
-    };
-
-    const exec: Exec = async (args) => {
-      const command = ["corvi", ...args].map((value) => `'${value.replaceAll("'", "'\\''")}'`).join(" ");
-      const result = await input.$`sh -c ${command}`.quiet().nothrow();
-      return {
-        code: result.exitCode ?? 1,
-        stdout: result.stdout.toString(),
-        stderr: result.stderr.toString(),
-      };
-    };
-
-    const controller = new AbortController();
-    const signal = controller.signal;
-    void relayLoop(subagentId, {
-      exec,
-      submit: async (text) => {
-        await input.client.session
-          .promptAsync({ path: { id: subagentId }, body: { parts: [{ type: "text", text }] } })
-          .catch((error: unknown) => {
-            logLine(
-              `injecting the message failed: ${error instanceof Error ? error.message : String(error)}`,
-            );
-          });
-      },
-      settled: () =>
-        new Promise<string | undefined>((resolve) => {
-          settle = resolve;
-        }),
-      sleep: (ms) => abortableSleep(ms, signal),
-      signal,
-      log: (message) => logLine(message),
-    }).catch((error: unknown) => {
-      try {
-        logLine(`the relay stopped with an error: ${error instanceof Error ? error.message : String(error)}`);
-      } catch {
-        // A sink that cannot write must not become an unhandled rejection.
-      }
-    });
-
-    return {
-      dispose: async (): Promise<void> => {
-        controller.abort();
-      },
-      event: async ({ event }: { event: HookEvent }): Promise<void> => {
-        try {
-          switch (event.type) {
-            case "message.updated": {
-              const info = event.properties.info;
-              if (info.sessionID !== subagentId) return;
-              if (info.role === "user") {
-                if (info.summary) return;
-                answer.clear();
-              } else if (!info.summary) {
-                answer.begin(info.id);
-              }
-              return;
-            }
-            case "message.part.updated": {
-              const part = event.properties.part;
-              if (part.sessionID !== subagentId) return;
-              if (part.type === "text") answer.addPart(part.messageID, part.id, part.text, part.ignored);
-              return;
-            }
-            case "session.status": {
-              if (event.properties.sessionID !== subagentId) return;
-              if (event.properties.status.type === "idle") settleNow();
-              return;
-            }
-            case "session.idle": {
-              if (event.properties.sessionID !== subagentId) return;
-              settleNow();
-              return;
-            }
-            case "session.error": {
-              if (subagentId !== undefined && event.properties.sessionID !== subagentId) return;
-              settleNow();
-              return;
-            }
-          }
-        } catch {
-          // Leave the relay intact on unexpected event shapes.
-        }
-      },
-    };
-  },
+export type Relay = {
+  /** Called after each event reached `sessions`, and without one when time changed them. */
+  readonly update: (event?: HostEvent) => void;
+  /** Events were missed, and the end of the turn in flight may be among them: settle it saying so,
+   * rather than wait for an end that never comes. */
+  readonly eventsLost: () => void;
 };
 
-export default relay;
+/** The turn in flight. */
+type Turn = {
+  readonly settle: (reply: string | undefined) => void;
+  /** Our message's id, once opencode answered the prompt. */
+  messageID: string | undefined;
+  /** The user messages queued since the turn began. Until ours is among them, a quiet session is
+   * the one before the turn, not its end. */
+  readonly queued: Set<string>;
+};
+
+/** Relay a subagent's turns until the signal aborts. */
+export const startRelay = (input: {
+  readonly subagentId: string;
+  readonly sessionID: string;
+  readonly context: Pick<PluginContext, "session">;
+  readonly sessions: Sessions;
+  readonly exec: Exec;
+  readonly signal: AbortSignal;
+  readonly log: (message: string) => void;
+}): Relay => {
+  const { sessionID, sessions, signal, log } = input;
+  let turn: Turn | undefined;
+  let reply: Promise<string | undefined> = Promise.resolve(undefined);
+
+  const settle = (text: string | undefined): void => {
+    const settled = turn;
+    turn = undefined;
+    settled?.settle(text);
+  };
+
+  const settleWhenQuiet = (): void => {
+    if (turn?.messageID === undefined || !turn.queued.has(turn.messageID)) return;
+    if (sessions.busy(sessionID)) return;
+    const session = sessions.get(sessionID);
+    settle(
+      session?.outcome?.type === "failed"
+        ? `(the turn failed: ${session.outcome.error})`
+        : session?.answer.join("\n\n").trim() || undefined,
+    );
+  };
+
+  void relayLoop(input.subagentId, {
+    exec: input.exec,
+    submit: async (text) => {
+      // Made before the prompt goes in, so a run that ends at once still has a turn to settle.
+      const settled = Promise.withResolvers<string | undefined>();
+      const own: Turn = { settle: settled.resolve, messageID: undefined, queued: new Set() };
+      reply = settled.promise;
+      turn = own;
+      try {
+        const { id } = await input.context.session.prompt({ sessionID, text });
+        own.messageID = id;
+        // A short run's events may all have come before the prompt's own answer.
+        settleWhenQuiet();
+      } catch (error) {
+        log(`injecting the message failed: ${messageOf(error)}`);
+        // No run will end this turn: say so, rather than leave the orchestrator waiting.
+        settle(`(the message could not be given to opencode: ${messageOf(error)})`);
+      }
+    },
+    settled: () => reply,
+    sleep: (ms) => abortableSleep(ms, signal),
+    signal,
+    log,
+  }).catch((error: unknown) => log(`the relay stopped with an error: ${messageOf(error)}`));
+
+  return {
+    update: (event) => {
+      if (
+        event?.type === "session.inbox.enqueued" &&
+        event.data.sessionID === sessionID &&
+        event.data.item.type === "user"
+      )
+        turn?.queued.add(event.data.inboxID);
+      settleWhenQuiet();
+    },
+    eventsLost: () =>
+      settle("(Corvi lost track of this turn: opencode's event stream broke off. Its window has the answer)"),
+  };
+};

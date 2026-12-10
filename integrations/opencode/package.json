@@ -5,10 +5,6 @@
   "type": "module",
   "exports": {
     "./agent-state": "./src/agent-state.ts",
-    "./turns": "./src/turns.ts",
-    "./corvi": "./src/corvi.ts"
-  },
-  "devDependencies": {
-    "@opencode-ai/plugin": "^1.19.6"
+    "./turns": "./src/turns.ts"
   }
 }

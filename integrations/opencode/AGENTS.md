@@ -2,13 +2,23 @@
 
 ## Owns
 
-opencode's agent-state reporter: `src/agent-state.ts`, the opencode plugin that publishes Corvi's
-agent protocol (the status facts of docs/manual/terminals.md, via `corvi status`) from opencode's
-event stream — working/waiting, the agent's name, the session's title, and the first sentence of
-the last answer. It runs inside opencode, not inside Corvi: `bun run extension:install:opencode`
-symlinks the entry file into opencode's plugin directory (`scripts/extension.ts` owns the
-mechanics). The plugin is the current `{ id, server }` module form; opencode's core-v2
-`{ id, setup }` surface cannot be a reporter (no event subscription).
+Corvi's opencode plugin: the agent-state reporter, the subagent relay and the inbox loop. It runs
+inside opencode, not inside Corvi: `bun run extension:install:opencode` symlinks the entry file into
+opencode's plugin directory (`scripts/extension.ts` owns the mechanics). It is the `{ id, setup }`
+form opencode 2 loads; opencode 1 is not supported.
+
+- `src/index.ts`: the plugin. opencode runs `setup` once per directory in one process, and every
+  instance sees every event, so one instance works and the others stand by to take over.
+- `src/pane.ts`: the one event subscription, feeding the three parts.
+- `src/host.ts`: the part of opencode's plugin API used here, typed by hand: no stable
+  `@opencode-ai/plugin` release types it.
+- `src/sessions.ts`: what opencode's sessions are doing, folded from its events. A session is busy
+  while a child session or a background shell of its own runs, and until that work wakes it.
+- `src/agent-state.ts`: publishes Corvi's agent protocol (the status facts of
+  docs/manual/terminals.md, via `corvi status`) from those sessions.
+- `src/turns.ts`, `src/inbox.ts`: the wiring of the two loops below. The relay prompts the session
+  `CORVI_OPENCODE_SESSION_ID` names, which the launch sets (`@corvi/agents/harness`).
+- `src/node/corvi.ts`: runs the Corvi CLI.
 
 Corvi's tools are not this plugin's: opencode gets them from the `corvi mcp` server that every
 pane's `OPENCODE_CONFIG_CONTENT` names (`@corvi/agents/node`'s `opencodeConfigContent`). The
@@ -38,15 +48,18 @@ than shared.
 
 ## Public entrypoints
 
-- `@corvi/opencode/agent-state`: the plugin module opencode loads (default export) and its pure
-  helpers (`firstSentence`, `trackAnswer`).
+- `src/index.ts`: the plugin module opencode loads (default export).
+- `@corvi/opencode/agent-state`: the reporter and its pure helpers (`firstSentence`, `paneStatus`,
+  `statusArgs`).
+- `@corvi/opencode/turns`: the relay's wiring.
 
 ## Dependencies
 
-Type-only on `@opencode-ai/plugin` (opencode provides the module at runtime). No `@corvi/*`
-packages; the only Node built-in is `node:fs` (the log sink's synchronous append). Publishing is
-the `BunShell` opencode hands the plugin (`input.$\`corvi …\``), fire and forget.
+None: no packages, and of Node only `node:fs` (the log sink's synchronous append) and
+`node:child_process` (the Corvi CLI).
 
 ## Verification
 
 `bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test`.
+`tests/integration/app/opencodeContract.test.ts` runs the plugin in the installed opencode, and is
+skipped without one: run it after an opencode update.

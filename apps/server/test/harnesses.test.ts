@@ -638,7 +638,9 @@ test("the harness window route translates sentinels and runs the harness's own a
   expect(opened[0]?.directory).toBe(changeDir(change));
   expect(opened[0]?.envDir).toBe(changeDir(change));
   expect(opened[0]?.command).toContain("exec opencode");
-  expect(opened[0]?.command).toContain("--model 'zai/glm-5.3'");
+  // opencode 2 has no model flag: the window's own config layer names it.
+  expect(opened[0]?.command).not.toContain("--model");
+  expect(JSON.parse(opened[0]?.env?.OPENCODE_CONFIG_CONTENT ?? "{}")).toMatchObject({ model: "zai/glm-5.3" });
   expect(opened[0]?.harness).toBe("global:oc-env");
   expect(opened[0]?.agent).toBe("opencode");
   expect(opened[0]?.intent).toBe("activate");
@@ -794,7 +796,7 @@ test("a window that must report is refused on agy or opencode without its plugin
   expect(opened).toHaveLength(1);
 });
 
-test("a harness window runs its agent, with opencode's model and claude's model and effort", () => {
+test("a harness window runs its agent, with opencode's private server and claude's model and effort", () => {
   const dir = "/work/change";
   expect(harnessWindowCommand({ harness: "pi", fields: {} as never }, undefined, dir)).toBe("exec pi");
   const command = harnessWindowCommand(
@@ -802,7 +804,7 @@ test("a harness window runs its agent, with opencode's model and claude's model 
     'harness "oc": a warning',
     dir,
   );
-  expect(command).toContain("exec opencode --standalone --model 'zai/glm-5.3'");
+  expect(command).toContain("exec opencode --standalone");
   expect(command).toContain("a warning");
   expect(harnessWindowCommand({ harness: "claude", fields: {} as never }, undefined, dir)).toBe(
     "exec claude",

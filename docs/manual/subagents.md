@@ -36,6 +36,14 @@ it. agy's plugin has to be installed
 ([terminals](terminals.md#agent-status-and-the-reporter-protocol)): without it, a typed message is
 still answered, but the reply never reaches Corvi. Claude Code's comes with every Corvi pane.
 
+An opencode subagent's session is pinned to an id made from the change and the subagent. Every
+start first makes that session, with the subagent's label and model, and then opens it; one that
+exists is left as it is, so a reopen resumes the conversation on the model it was made with. A turn
+settles when its run ended and nothing it started in the background is left. One that fails is
+relayed as `(the turn failed: <error>)`, and one that ends without text as `(the run ended without
+a reply)`. A message opencode does not take, or a turn Corvi lost track of, is answered with a line
+that says so.
+
 A Claude Code subagent settles a turn only when it has nothing running: a `Stop` that leaves work
 in the background (a shell, a monitor) wakes it again later, and that turn's last stop is the reply.
 A turn that fails (an API error) is relayed as `(the turn failed: <error>)`, so the orchestrator is

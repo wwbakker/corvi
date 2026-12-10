@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { launchOf, typedTurn } from "../src/harness.ts";
 
@@ -31,19 +34,33 @@ test("pi omits the model and effort when the profile does not set them", () => {
   expect(launch.args).toEqual(["--session-id", "s", "--name", "L"]);
 });
 
-test("opencode is launched with --session and --model, and no thinking flag", () => {
-  const launch = launchOf({
-    harness: "opencode",
-    sessionId: "s",
-    label: "L",
-    cwd: "/c",
-    model: "zai/glm-5.3-flash",
-    effort: "high",
+test("an opencode session is made with its model, then opened, without a thinking level", () => {
+  const launch = (model?: string): { readonly command: string; readonly args: readonly string[] } =>
+    launchOf({
+      harness: "opencode",
+      sessionId: "ses_1",
+      label: "L",
+      cwd: "/c",
+      effort: "high",
+      ...(model === undefined ? {} : { model }),
+    });
+  const session = { id: "ses_1", title: "L", location: { directory: "/c" } };
+  const made = (model?: string): unknown => JSON.parse(launch(model).args.at(-1) ?? "");
+
+  expect(launch().command).toBe("sh");
+  expect(launch().args[1]).toContain("opencode api --standalone session.create");
+  expect(launch().args[1]).toContain(
+    'CORVI_OPENCODE_SESSION_ID=$1 exec opencode --standalone --session "$1"',
+  );
+  expect(launch().args[3]).toBe("ses_1");
+  expect(made()).toEqual(session);
+  expect(made("zai/glm-5.3")).toEqual({ ...session, model: { providerID: "zai", id: "glm-5.3" } });
+  // A model's own name may hold slashes; only the first separates the provider.
+  expect(made("router/zai/glm-5.3#high")).toEqual({
+    ...session,
+    model: { providerID: "router", id: "zai/glm-5.3", variant: "high" },
   });
-  expect(launch).toEqual({
-    command: "opencode",
-    args: ["--standalone", "--session", "s", "--model", "zai/glm-5.3-flash"],
-  });
+  expect(made("glm-5.3")).toEqual(session);
 });
 
 test("agy continues its directory's conversation, with that directory trusted for the session", () => {
@@ -127,4 +144,25 @@ test("a typed turn clears the input line, pastes the message as text, then submi
   });
   // Nothing in a message can end the paste early or drive the terminal; newlines and tabs stay.
   expect(typedTurn("a\r\nb\u001b[201~c\td\u0007").paste).toBe("\u0015\u001b[200~a\nb[201~c\td\u001b[201~");
+});
+
+test("an opencode session that cannot be made ends the launch with opencode's own reason", async () => {
+  const bin = await mkdtemp(join(tmpdir(), "opencode-launch-test-"));
+  try {
+    // As opencode 2.4.5 answers: the status on stderr, the reason on stdout.
+    await writeFile(
+      join(bin, "opencode"),
+      `#!/bin/sh\n[ "$1" = api ] || { echo opened; exit 0; }\necho 'HTTP 400' >&2; echo '{"message":"a \\n reason"}'; exit 3\n`,
+    );
+    await chmod(join(bin, "opencode"), 0o755);
+    const launch = launchOf({ harness: "opencode", sessionId: "ses_1", label: "It's", cwd: "/c" });
+    const ran = Bun.spawnSync([launch.command, ...launch.args], {
+      env: { PATH: `${bin}:${process.env.PATH ?? ""}` },
+    });
+    expect(ran.exitCode).toBe(3);
+    expect(ran.stderr.toString()).toContain("reason");
+    expect(ran.stdout.toString()).toBe("");
+  } finally {
+    await rm(bin, { recursive: true, force: true });
+  }
 });

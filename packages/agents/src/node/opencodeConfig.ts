@@ -18,6 +18,31 @@ export const CORVI_MCP_SERVER = "corvi";
  * extend a call, so the limit itself has to cover the longest call. */
 export const CORVI_MCP_TIMEOUT_MS = 1_860_000;
 
+/** An inline config layer as an object: empty when there is none, undefined when the value is not a
+ * JSON object. */
+const configLayer = (existing: string | undefined): Record<string, unknown> | undefined => {
+  if (existing === undefined || existing.trim() === "") return {};
+  try {
+    const parsed: unknown = JSON.parse(existing);
+    return typeof parsed !== "object" || parsed === null || Array.isArray(parsed)
+      ? undefined
+      : (parsed as Record<string, unknown>);
+  } catch {
+    return undefined;
+  }
+};
+
+/** The variables that make an opencode window start on `model` (`provider/model`, optionally with
+ * `#variant`): opencode 2's interactive command has no flag for it. Added to the layer the
+ * environment already carried; one that is not a JSON object is the user's and is left alone. */
+export const opencodeModelEnvironment = (
+  existing: string | undefined,
+  model: string,
+): Record<string, string> => {
+  const base = configLayer(existing);
+  return base === undefined ? {} : { [OPENCODE_CONFIG_CONTENT_ENV]: JSON.stringify({ ...base, model }) };
+};
+
 /** The config layer a pane gets: Corvi's MCP server added to whatever the environment already
  * carried. `environment` is what the server is started with: opencode may start a local server
  * with less than its own environment, and `corvi mcp` needs the change and the state root. An
@@ -26,16 +51,8 @@ export const opencodeConfigContent = (
   existing: string | undefined,
   environment: Readonly<Record<string, string>>,
 ): string | undefined => {
-  let base: Record<string, unknown> = {};
-  if (existing !== undefined && existing.trim() !== "") {
-    try {
-      const parsed: unknown = JSON.parse(existing);
-      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return existing;
-      base = parsed as Record<string, unknown>;
-    } catch {
-      return existing;
-    }
-  }
+  const base = configLayer(existing);
+  if (base === undefined) return existing;
   const mcp =
     typeof base.mcp === "object" && base.mcp !== null && !Array.isArray(base.mcp)
       ? (base.mcp as Record<string, unknown>)

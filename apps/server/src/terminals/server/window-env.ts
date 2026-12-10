@@ -66,6 +66,9 @@ export const paneEnv = (
   };
   delete child.TMUX;
   delete child.TMUX_PANE;
+  // What opencode gives its shell tool: a Corvi started from one would pass it on, and Corvi's
+  // opencode plugin takes a pane that has it for a nested opencode and stays silent.
+  delete child.OPENCODE_SESSION_ID;
   // Corvi's Claude Code plugin, for any `claude` started in this pane (its reporter and Corvi's MCP server).
   child[CLAUDE_PLUGIN_DIRS_ENV] = claudePluginDirs(child[CLAUDE_PLUGIN_DIRS_ENV]);
   const cli = cliBinDir();

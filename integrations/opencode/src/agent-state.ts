@@ -5,20 +5,12 @@
  *
  * The one channel is the Corvi CLI (`corvi status`), which posts to the server; identity comes
  * from the pty environment the host seeds (`CORVI_SESSION_ID`/`CORVI_SESSION_INCARNATION`), so any
- * Corvi session — an interactive shell, an action run, a subagent — is reported. Outside a Corvi
- * session there is nothing to publish to. A program that cannot run the CLI may instead write the
- * same status as an OSC 1337 `corvi=` sequence, which the host parses and the server treats as a
- * fallback (docs/manual/terminals.md).
- *
- * It is an opencode plugin in the current module form (`{ id, server }`), installed by
- * `bun run extension:install:opencode`, which symlinks this file into opencode's plugin directory
- * (`~/.config/opencode/plugin/`). opencode's core-v2 plugin surface (`{ id, setup }`) cannot be a
- * reporter: it has no event subscription.
+ * Corvi session — an interactive shell, an action run, a subagent — is reported. A program that
+ * cannot run the CLI may instead write the same status as an OSC 1337 `corvi=` sequence, which the
+ * host parses and the server treats as a fallback (docs/manual/terminals.md).
  */
-
-import type { Hooks, PluginInput, PluginModule } from "@opencode-ai/plugin";
-
-import { logLine } from "./node/log.ts";
+import type { Exec } from "./relay-core.ts";
+import type { Sessions } from "./sessions.ts";
 
 /** The heartbeat interval while working; the default keeps a window that lost its reporter from
  * saying "working" for long, and `0` disables it. `CORVI_STATUS_HEARTBEAT_MS` overrides it. */
@@ -26,10 +18,6 @@ const heartbeatMs = (): number => {
   const value = Number(process.env.CORVI_STATUS_HEARTBEAT_MS);
   return Number.isFinite(value) && value >= 0 ? value : 20_000;
 };
-
-/** The events opencode sends its plugins, derived from the hook signature so this file needs no
- * second dependency on the SDK package. */
-type HookEvent = Parameters<NonNullable<Hooks["event"]>>[0]["event"];
 
 /** The first sentence of the last assistant message, as one line: the notification says the
  * session's name and then this, so it has to be short and finite. A message that never ends a
@@ -42,191 +30,137 @@ export const firstSentence = (text: string, cap = 180): string => {
   return sentence.length > cap ? `${sentence.slice(0, cap - 1).trimEnd()}…` : sentence;
 };
 
-/** The one answer being written, as opencode writes it: text arrives as `message.part.updated`
- * events per part, a resent part replaces itself, and the answer is the parts joined in the order
- * they first appeared. Pure state, so the shape of an answer is testable without opencode. */
-type AnswerTracker = {
-  /** A new answer begins for this message; parts of any earlier message are forgotten. */
-  begin(messageID: string): void;
-  /** One text part of the current answer, as it accumulates. Parts of other messages and parts
-   * opencode marks ignored contribute nothing. */
-  addPart(messageID: string, partID: string, body: string, ignored?: boolean): void;
-  /** The answer so far. */
-  answer(): string;
-  /** The answer with parts joined by blank lines, for a relayed reply rather than a one-line
-   * notification. */
-  fullAnswer(): string;
-  /** Forget the answer entirely: a new prompt is in, and the old answer is no longer the news. */
-  clear(): void;
+/** What the pane reports. */
+export type PaneStatus = {
+  readonly state: "working" | "waiting";
+  /** Why it waits. A session that was never prompted waits without saying why. */
+  readonly reason?: "done" | "input";
+  /** The turn is stopped at a prompt of its own, not at its end. */
+  readonly blocked?: boolean;
+  readonly sessionName?: string;
+  readonly message?: string;
 };
 
-export const trackAnswer = (): AnswerTracker => {
-  let current: string | undefined;
-  const parts = new Map<string, string>();
+/** The status the sessions add up to. A prompt wins over a run: whatever else goes on, something
+ * stands still until the user acts. */
+export const paneStatus = (sessions: Sessions): PaneStatus => {
+  const session = sessions.current();
+  const sessionName = session?.title === undefined ? {} : { sessionName: session.title };
+  const said = (text: string): { readonly message?: string } => {
+    const message = firstSentence(text);
+    return message === "" ? {} : { message };
+  };
+  const prompt = sessions.openPrompt();
+  if (prompt !== undefined)
+    return { state: "waiting", reason: "input", blocked: true, ...sessionName, ...said(prompt.text) };
+  // What was said so far is not the news while more is being written.
+  if (sessions.anyBusy()) return { state: "working", ...sessionName };
+  const outcome = session?.outcome;
+  if (outcome?.type === "failed")
+    return { state: "waiting", reason: "input", ...sessionName, ...said(outcome.error) };
   return {
-    begin: (messageID: string): void => {
-      if (current === messageID) return;
-      current = messageID;
-      parts.clear();
-    },
-    addPart: (messageID: string, partID: string, body: string, ignored?: boolean): void => {
-      if (current !== messageID || ignored) return;
-      parts.set(partID, body);
-    },
-    answer: (): string => [...parts.values()].join(" "),
-    fullAnswer: (): string => [...parts.values()].join("\n\n").trim(),
-    clear: (): void => {
-      current = undefined;
-      parts.clear();
-    },
+    state: "waiting",
+    ...(outcome === undefined ? {} : { reason: "done" as const }),
+    ...sessionName,
+    ...said(session?.answer.join(" ") ?? ""),
   };
 };
 
-const reporter: PluginModule = {
-  id: "corvi-agent-state",
-  server: async (input: PluginInput): Promise<Hooks> => {
-    // Where this reporter can publish: a Corvi host session (the CLI/HTTP channel, identity from
-    // the pty environment). Outside one there is nothing to publish to.
-    const sessionId = process.env.CORVI_SESSION_ID;
-    const inCorvi = sessionId !== undefined && sessionId !== "";
+/** The exit code `corvi` gives a call it refuses as wrongly made: an unknown option, for one. */
+const USAGE_EXIT = 2;
 
-    /** A failed publish is logged, not swallowed: a reporter that cannot reach the server should
-     * say so somewhere the agent's operator can see. */
-    const logFailure = (error: unknown): void => {
-      logLine(`status publish failed: ${error instanceof Error ? error.message : String(error)}`);
-    };
+/** The `corvi` arguments that publish a status. */
+export const statusArgs = (status: PaneStatus): readonly string[] => [
+  "status",
+  status.state,
+  ...(status.reason === undefined ? [] : ["--reason", status.reason]),
+  ...(status.blocked === true ? ["--blocked"] : []),
+  "--name",
+  "opencode",
+  ...(status.sessionName === undefined ? [] : ["--session-name", status.sessionName]),
+  ...(status.message === undefined ? [] : ["--message", status.message]),
+];
 
-    let state: "working" | "waiting" = "waiting";
-    let title: string | undefined;
-    /** The last answer's first sentence: what a notification says after the session's name — the
-     * difference between "PROJ-1681 is waiting" and knowing why. */
-    const answer = trackAnswer();
-    const note = (): string | undefined => firstSentence(answer.answer()) || undefined;
-
-    /** Publish the whole status. Fire-and-forget: a server or host that is gone must not disturb
-     * the agent loop. */
-    const publish = (): void => {
-      if (!inCorvi) return;
-      const message = note();
-      const args = [
-        "status",
-        state,
-        "--name",
-        "opencode",
-        ...(title ? ["--session-name", title] : []),
-        ...(message ? ["--message", message] : []),
-      ];
-      void input.$`corvi ${args}`.catch(logFailure);
-    };
-
-    // While working, re-publish on an interval: a reporter that dies mid-turn would otherwise leave
-    // the window saying "working" forever. The server also treats an old `working` as stale.
-    // `CORVI_STATUS_HEARTBEAT_MS=0` disables it.
-    let heartbeat: ReturnType<typeof setInterval> | undefined;
-    const stopHeartbeat = (): void => {
-      if (heartbeat === undefined) return;
-      clearInterval(heartbeat);
-      heartbeat = undefined;
-    };
-    const startHeartbeat = (): void => {
-      stopHeartbeat();
-      const ms = heartbeatMs();
-      if (!inCorvi || ms === 0) return;
-      heartbeat = setInterval(publish, ms);
-      heartbeat.unref?.();
-    };
-    /** Move to `next`, keeping the heartbeat on only while working, and publish. */
-    const setState = (next: "working" | "waiting"): void => {
-      state = next;
-      if (next === "working") startHeartbeat();
-      else stopHeartbeat();
-      publish();
-    };
-
-    // Subagent runs are real child sessions of their own and report their own busy/idle cycles
-    // inside the parent's run; they are not this window waiting for you. Their session ids arrive
-    // with `session.created`/`session.updated` carrying a `parentID`.
-    const children = new Set<string>();
-    const isChild = (sessionID: string): boolean => children.has(sessionID);
-
-    // A session that has just started is waiting for its first prompt, and has said nothing yet —
-    // the same opening state pi reports on `session_start`.
-    publish();
-
-    return {
-      event: async ({ event }: { event: HookEvent }): Promise<void> => {
-        try {
-          switch (event.type) {
-            case "message.updated": {
-              const info = event.properties.info;
-              if (isChild(info.sessionID)) return;
-              if (info.role === "user") {
-                // A new prompt: a run is on, and the previous answer is no longer the news.
-                if (info.summary) return; // a generated summary, not a prompt
-                answer.clear();
-                setState("working");
-              } else if (!info.summary) {
-                answer.begin(info.id);
-              }
-              return;
-            }
-            case "message.part.updated": {
-              const part = event.properties.part;
-              if (part.type === "text") answer.addPart(part.messageID, part.id, part.text, part.ignored);
-              return;
-            }
-            case "session.status": {
-              const status = event.properties.status;
-              if (isChild(event.properties.sessionID)) return;
-              // busy, or retrying: a run is in flight or on its way back. A retry is not "waiting
-              // for you" — pi's settled-vs-ended distinction says the same.
-              setState(status.type === "idle" ? "waiting" : "working");
-              return;
-            }
-            case "session.idle": {
-              // The deprecated twin of `session.status` idle; both may arrive, and settling twice
-              // changes nothing.
-              if (isChild(event.properties.sessionID)) return;
-              setState("waiting");
-              return;
-            }
-            case "session.error": {
-              // An error wants you — the attention is the same waiting state, and the last answer
-              // is still what it said before failing.
-              setState("waiting");
-              return;
-            }
-            case "session.created":
-            case "session.updated": {
-              const info = event.properties.info;
-              if (info.parentID) children.add(info.id);
-              else {
-                children.delete(info.id);
-                // Naming happens as the conversation goes — opencode titles a session after the
-                // first exchange — so the name is published whenever it changes.
-                title = info.title?.trim() || undefined;
-                publish();
-              }
-              return;
-            }
-            case "session.deleted": {
-              children.delete(event.properties.info.id);
-              return;
-            }
-          }
-        } catch {
-          // A shape this file did not expect: leave the options as they are rather than throw
-          // inside the agent loop.
-        }
-      },
-      dispose: async (): Promise<void> => {
-        stopHeartbeat();
-        // Leaving the session: it is not waiting for you, it is not there at all.
-        if (!inCorvi) return;
-        void input.$`corvi status clear`.catch(logFailure);
-      },
-    };
-  },
+export type Reporter = {
+  /** Publish what the sessions add up to now, when that differs from what was published. */
+  readonly update: () => void;
+  /** Stop, and say the agent is gone. Resolves once that is published. */
+  readonly stop: () => Promise<void>;
 };
 
-export default reporter;
+/** Report `sessions` until stopped. One `corvi` runs at a time and the latest status goes next, so
+ * statuses land in the order they happened. */
+export const startReporter = (sessions: Sessions, exec: Exec, log: (message: string) => void): Reporter => {
+  let wanted: PaneStatus | undefined;
+  let published = "";
+  let sending: Promise<void> | undefined;
+  let failing = false;
+  let stopped = false;
+
+  const send = async (args: readonly string[]): Promise<number> => {
+    const result = await exec(args);
+    // One run of failures is one line in the log.
+    if (result.code !== 0 && result.code !== USAGE_EXIT && !failing)
+      log(`status publish failed: corvi exited ${result.code}: ${result.stderr.trim()}`);
+    failing = result.code !== 0;
+    return result.code;
+  };
+
+  const drain = async (): Promise<void> => {
+    while (wanted !== undefined) {
+      const status = wanted;
+      wanted = undefined;
+      const code = await send(statusArgs(status));
+      // A `corvi` older than this plugin refuses the reason; the wait itself still has to land.
+      if (code === USAGE_EXIT && status.reason !== undefined) {
+        const { reason: _reason, blocked: _blocked, ...plain } = status;
+        if ((await send(statusArgs(plain))) === USAGE_EXIT) log("status publish refused by corvi");
+      }
+    }
+    sending = undefined;
+  };
+
+  const publish = (status: PaneStatus): void => {
+    wanted = status;
+    sending ??= drain();
+  };
+
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+  const beat = (working: boolean): void => {
+    if (!working) {
+      clearInterval(heartbeat);
+      heartbeat = undefined;
+      return;
+    }
+    const ms = heartbeatMs();
+    if (heartbeat !== undefined || ms === 0) return;
+    // Published again while working: a reporter that dies mid-turn would otherwise leave the
+    // window saying "working" forever. The server treats an old `working` as stale.
+    heartbeat = setInterval(() => publish(paneStatus(sessions)), ms);
+    heartbeat.unref?.();
+  };
+
+  const update = (): void => {
+    if (stopped) return;
+    const status = paneStatus(sessions);
+    const key = JSON.stringify(status);
+    if (key === published) return;
+    published = key;
+    beat(status.state === "working");
+    publish(status);
+  };
+
+  // A session that has just started is waiting for its first prompt, and has said nothing yet.
+  update();
+
+  return {
+    update,
+    stop: async () => {
+      stopped = true;
+      beat(false);
+      wanted = undefined;
+      await sending;
+      await send(["status", "clear"]);
+    },
+  };
+};

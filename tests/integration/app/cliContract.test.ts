@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { run, type Io } from "../../../apps/cli-and-mcp/src/main.ts";
 import { EXIT } from "../../../apps/cli-and-mcp/src/errors.ts";
 import { statusArgs } from "../../../integrations/claude/src/agent-state.ts";
+import { statusArgs as opencodeStatusArgs } from "../../../integrations/opencode/src/agent-state.ts";
 import { relayLoop, type ExecResult } from "../../../integrations/pi/src/relay-core.ts";
 import { testTempDir, startTestServer, stopTestServer, rememberEnv } from "../helpers.ts";
 
@@ -189,15 +190,17 @@ test("turn --idempotency-key relays once, however often it is retried", async ()
   );
 });
 
-/** Every status argv an integration sends: the Claude hooks (through `statusArgs`), and the pi
- * and opencode reporters (spelled inline in their agent-state modules). */
+/** Every status argv an integration sends: the Claude hooks (through `statusArgs`), opencode's
+ * reporter (its own `statusArgs`), and pi's (spelled inline in its agent-state module). */
 const STATUS_ARGVS: readonly (readonly string[])[] = [
   statusArgs({ status: "working" }),
   statusArgs({ status: "waiting", message: "Done.", sessionName: "Fix the build" }),
   statusArgs({ status: "waiting", message: "Allow Bash?", blocked: true }),
   statusArgs({ status: "clear" }),
   ["status", "working", "--name", "pi", "--session-name", "Fix login", "--message", "Reading files."],
-  ["status", "waiting", "--name", "opencode"],
+  opencodeStatusArgs({ state: "waiting" }),
+  opencodeStatusArgs({ state: "waiting", reason: "done", sessionName: "Fix login", message: "Done." }),
+  opencodeStatusArgs({ state: "waiting", reason: "input", blocked: true, message: "Which one?" }),
   ["status", "clear"],
 ];
 

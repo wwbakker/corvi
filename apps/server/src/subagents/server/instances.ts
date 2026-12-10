@@ -348,8 +348,24 @@ const claudeSessionId = (changeId: string, subagentId: string): string => {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 };
 
+/** The id an opencode subagent's session is pinned to: opencode accepts only ids that start with
+ * `ses`, and keeps the sessions of every change in one database, so the change is part of it. */
+const opencodeSessionId = (changeId: string, subagentId: string): string =>
+  `ses_${createHash("sha256").update(`corvi-subagent\0${changeId}\0${subagentId}`).digest("hex").slice(0, 32)}`;
+
+const sessionIdOf = (record: SubagentRecord): string => {
+  switch (record.harness) {
+    case "claude":
+      return claudeSessionId(record.changeId, record.id);
+    case "opencode":
+      return opencodeSessionId(record.changeId, record.id);
+    default:
+      return record.id;
+  }
+};
+
 /** The argv and working directory a subagent's host window runs: the program's session pinned to
- * the subagent id (`--session-id`/`--session`; for claude a UUID made from it, `claudeSessionId`),
+ * the subagent id (`--session-id`/`--session`; for claude and opencode an id made from it),
  * or for agy its directory's latest conversation (`--continue`), in the subagent's own directory.
  * Pure, so the resume contract a reopen depends on is testable without a session. */
 export const subagentLaunch = (
@@ -360,7 +376,7 @@ export const subagentLaunch = (
   const cwd = instanceDir(changeDirPath, record.id);
   const launch = launchOf({
     harness: record.harness,
-    sessionId: record.harness === "claude" ? claudeSessionId(record.changeId, record.id) : record.id,
+    sessionId: sessionIdOf(record),
     label: record.label,
     cwd,
     ...(record.model === undefined ? {} : { model: record.model }),

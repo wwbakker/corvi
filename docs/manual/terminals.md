@@ -135,7 +135,7 @@ not a pane; a crashed agent's status is cleared when its host session ends.
 | name | `pi` \| `opencode` \| `claude` \| `antigravity` | which agent reports from this session. |
 | session name | free text | the session's own name, once the agent has one. |
 | message | free text | the first sentence (at most 180 characters) of the last answer. |
-| blocked | present or absent, with `waiting` | the turn waits on a prompt of its own (a permission prompt), not at its end: `corvi status waiting --blocked`. Only Claude Code's reporter says so. Corvi types nothing into such a session, since the typed return would answer the prompt. |
+| blocked | present or absent, with `waiting` | the turn waits on a prompt of its own (a permission prompt), not at its end: `corvi status waiting --blocked`. Claude Code's and opencode's reporters say so. Corvi types nothing into such a session, since the typed return would answer the prompt. |
 
 Corvi's window tabs read those facts (as the `@agent_*` window options the presenter declares),
 through the CLI/HTTP store first and the host's OSC parse as the fallback: the session name
@@ -149,8 +149,11 @@ may read the facts too (the `corvi status` endpoint): the
 protocol is stated here for the included reporters, not as an extension mechanism for Corvi.
 
 What marks each state, per reporter: pi's `agent_start` is working and `agent_settled` is waiting
-(a retry or a compaction is not settled). For opencode, message activity and busy/retry are
-working, and idle is waiting; a subagent's own child session says nothing about the window. For
+(a retry or a compaction is not settled). For opencode (2.x), a prompt and the run it starts are working, retries included. The turn is done
+when the run ended and nothing it started is left: a subagent (a child session) or a background
+shell still running keeps it working, because opencode wakes the session with the result. A
+permission prompt or a question is waiting for your input, with its own text, and a failed run needs
+your input too, with the error as its message; an interrupted run (Esc) is done. For
 Claude Code, a submitted prompt is working; a stopped turn is waiting with its answer's first
 sentence, unless it left work running in the background (a shell, a subagent, a monitor) — that
 work wakes the session again when it finishes, so the turn still reads working, with what it is
@@ -243,7 +246,9 @@ shape that agent's loader resolves. pi's extension is no longer installed global
 directory (see [harness profiles](configuration.md#harnesses-and-harness-profiles)) that adds Corvi's own extension, so
 `extension:install:pi` only removes an older `~/.pi/agent/extensions/corvi/` link. opencode
 follows the link to the entry and finds its modules at the real file, so its install is the one
-link `~/.config/opencode/plugin/corvi.ts`. Older shapes are removed on install. Installing from another
+link `~/.config/opencode/plugin/corvi.ts`. The plugin is in the form opencode 2 loads; opencode 1
+does not run it. The link is all Corvi checks: when a window never reports, opencode's log
+(`~/.local/share/opencode/log/opencode.log`) says whether it refused the plugin. Older shapes are removed on install. Installing from another
 checkout repoints the links, so do not run it as an incidental test. A real file at the
 destination is left alone. agy's install is the one link `~/.gemini/config/plugins/corvi` to the
 plugin folder `integrations/antigravity/plugin`, and the `plugins` folder is made if it is not there yet.
@@ -315,8 +320,8 @@ window. When the agent says why it is waiting, the notification says it too: an 
 your input (a permission prompt, a question, a failed turn) reads "Needs your input: …" with the
 usual notification sound, and one whose turn is done shows its answer with a quieter sound
 (`complete` from the sound theme on Linux, Glass on macOS). A done turn that turns into a question
-without working in between notifies again. Claude Code and agy say why; pi says when its turn is
-done, and opencode notifies as plain waiting. Selecting the same change is not enough to suppress it if another view/window is active.
+without working in between notifies again. Claude Code, opencode and agy say why; pi says
+when its turn is done. Selecting the same change is not enough to suppress it if another view/window is active.
 A subagent never notifies: its settled turn is waiting for its orchestrator (`corvi subagent
 await`, the dashboard's subagent card), not for you, so it raises no attention edge — the window
 tab and the subagent card still show its state. Notification sound is configurable. With no connected page,

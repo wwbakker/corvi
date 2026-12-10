@@ -2,8 +2,8 @@
  *
  * Small and pure, so the one place that differs per harness is data. `pi` pins the session with
  * `--session-id` (exact project session id, created if missing) and takes `--model` /
- * `--thinking`; `opencode` uses `--session` and `--model`, and has no thinking-level flag, so
- * `effort` is ignored there. `antigravity` (agy) cannot be given an id — `--conversation` only
+ * `--thinking`; `opencode` takes a `ses_…` id, and its session is made first, with the model,
+ * through its API, then opened with `--session`; `effort` is ignored there. `antigravity` (agy) cannot be given an id — `--conversation` only
  * resumes one that exists — so it runs `--continue`: the latest conversation of the working
  * directory, a new one the first time. `claude` takes a UUID (`sessionId`), and has no flag that
  * resumes a session or makes it when it is missing: `--resume` refuses one not yet made,
@@ -63,7 +63,8 @@ export type HarnessLaunch = {
 
 export type HarnessInput = {
   readonly harness: Harness;
-  /** The id the session is pinned to: a UUID for claude, which accepts nothing else. */
+  /** The id the session is pinned to: a UUID for claude and `ses_…` for opencode, which accept
+   * nothing else. */
   readonly sessionId: string;
   readonly label: string;
   /** The window's working directory: the subagent's own directory. */
@@ -87,6 +88,30 @@ const pastable = (text: string): string =>
  * later exits with a failure makes nothing: its id is in use, and `--session-id` refuses it. */
 const CLAUDE_RESUME_OR_START =
   'id=$1; shift; claude --resume "$id" "$@" || exec claude --session-id "$id" "$@"';
+
+/** The shell script an opencode subagent runs, given its session id and the session as JSON: make
+ * the session, then open it. Making one that exists answers it unchanged, so a reopen resumes it.
+ * It is made first because the interactive opencode, given an id that does not exist yet, stays on
+ * its home screen while the relay's turns run unseen. The relay (`integrations/opencode`) reads the
+ * session to prompt from `CORVI_OPENCODE_SESSION_ID`. */
+const OPENCODE_CREATE_AND_OPEN = [
+  // opencode says what was wrong on stdout: shown only then.
+  `made=$(opencode api ${OPENCODE_PANE_FLAGS.join(" ")} session.create --data "$2") || { code=$?; printf '%s\\n' "$made" >&2; exit "$code"; }`,
+  `CORVI_OPENCODE_SESSION_ID=$1 exec opencode ${OPENCODE_PANE_FLAGS.join(" ")} --session "$1"`,
+].join("; ");
+
+/** A model as opencode's API takes it, from how a profile names it: `provider/model`, optionally
+ * with `#variant`. A name without a provider names no opencode model: opencode's default is used. */
+const opencodeModel = (
+  model: string | undefined,
+): {
+  readonly model?: { readonly providerID: string; readonly id: string; readonly variant?: string };
+} => {
+  const [, providerID, id, variant] = /^([^/]+)\/([^#]+)(?:#(.+))?$/.exec(model ?? "") ?? [];
+  return providerID === undefined || id === undefined
+    ? {}
+    : { model: { providerID, id, ...(variant === undefined ? {} : { variant }) } };
+};
 
 /** The command and arguments that start (or resume) a subagent session. */
 export const launchOf = (input: HarnessInput): HarnessLaunch => {
@@ -137,13 +162,19 @@ export const launchOf = (input: HarnessInput): HarnessLaunch => {
       };
     case "opencode":
       return {
-        command: "opencode",
+        command: "sh",
         args: [
-          ...OPENCODE_PANE_FLAGS,
-          "--session",
+          "-c",
+          OPENCODE_CREATE_AND_OPEN,
+          "opencode",
           input.sessionId,
-          ...(input.model === undefined ? [] : ["--model", input.model]),
-          // opencode has no thinking-level flag; `effort` is not passed.
+          // opencode has no thinking level apart from a model's variant; `effort` is not passed.
+          JSON.stringify({
+            id: input.sessionId,
+            title: input.label,
+            ...opencodeModel(input.model),
+            location: { directory: input.cwd },
+          }),
         ],
       };
     default: {
@@ -156,7 +187,7 @@ export const launchOf = (input: HarnessInput): HarnessLaunch => {
 };
 
 /** The program a harness's launch needs on the pane's PATH: the one its `launchOf` command runs,
- * or, for claude, the one its shell script runs. */
+ * or, for claude and opencode, the one its shell script runs. */
 export const harnessProgram = (harness: Harness): string => {
   switch (harness) {
     case "pi":

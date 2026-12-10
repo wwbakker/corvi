@@ -34,7 +34,7 @@ integrations/
   jira/                   Jira issues and transitions
   azure-devops/           pipelines, builds and deployments
   pi/                     pi's agent-state reporter (runs inside pi)
-  opencode/               opencode's agent-state reporter (runs inside opencode)
+  opencode/               opencode's plugin: reporter, subagent relay, inbox (runs inside opencode)
   antigravity/            agy's plugin: reporter hooks, subagent relay, Corvi's MCP server
 ```
 
@@ -46,8 +46,8 @@ packages too, even though they run inside their agent rather than in Corvi's ser
 `bun run extension:install:pi`, `bun run extension:install:opencode` and
 `bun run extension:install:antigravity` symlink them into the agent's plugin directory, in the
 shape that agent's loader resolves.
-Their only dependency is type-only on their agent's SDK (agy's has none: it is hooks, so its
-plugin uses Node's built-ins only), and they speak the reporter protocol stated in
+Their only dependency is type-only on their agent's SDK (agy's, which is hooks, and opencode's
+have none and use Node's built-ins only), and they speak the reporter protocol stated in
 docs/manual/terminals.md.
 
 Git, worktrees, and changes are fundamental. GitHub is not. Keep Git semantics explicit rather
