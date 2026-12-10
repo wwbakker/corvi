@@ -336,10 +336,15 @@ A fresh checkout or worktree is set up with `bun run setup` (`scripts/setup.ts`)
 quick and safe to run again. Corvi runs it by itself in the new worktrees it makes for a change
 (the repository's `onCreate` action, `.corvi/actions/setup.md`); a checkout used in place
 needs it run by hand.
-The test that runs the server on Electron's Node does not skip when the binary is missing or
-does not match the installed `electron` package, because a skip would hide the only proof of
-the app's runtime. So the runner checks before the web build: without `node_modules`, when that
-test is selected without a matching Electron binary, or when any browser file is selected without
+The tests that need the Electron binary do not skip when it is missing or does not match the
+installed `electron` package, because a skip would hide the only proof of the app's runtime:
+`tests/integration/app/node-runtime.test.ts` runs the server on Electron's Node, and
+`tests/integration/e2e/desktopBrowserTabs.page.test.ts` is the one check of a browser tab's
+`<webview>` in the app's window (the page tests frame the page instead). That one opens this
+checkout's window on an isolated server, in an X server of its own (`Xvfb`, on a display number it
+picks, never the desktop's), so it skips only where there is no `Xvfb`. So the runner checks before
+the web build: without `node_modules`, when one of those tests is selected without a matching
+Electron binary, or when any browser file is selected without
 Playwright's Chromium, it exits 5 listing what is missing and naming `bun run setup`. The browser
 files themselves only skip without Chromium (bare `bun test` still does), but a run whose browser
 files all skip reports nothing failed, and that reads like a pass.

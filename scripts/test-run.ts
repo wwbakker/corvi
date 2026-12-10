@@ -88,14 +88,14 @@ export interface Groups {
 
 const MODES: readonly Mode[] = ["all", "unit", "e2e", "e2e-terminal", "e2e-rest"];
 
-/** The browser end-to-end files import a Playwright browser at runtime, or a launch helper from
+/** The browser end-to-end files import a Playwright browser (or Playwright's Electron) at runtime, or a launch helper from
  * `tests/integration/helpers.ts` or `@corvi/test-support/browser` (a package's own page tests). The Playwright
  * test stays line-oriented because the shell `grep` this replaces was: a multi-line import (or a type-only one, whose braces name no browser) is not a browser file
  * by that signal. The helper import is matched inside its braces because the page tests list it
  * among several, and it covers `launchBrowser` too: a file that launches a browser itself must not
  * run in the parallel unit shard. */
 const PLAYWRIGHT_IMPORT =
-  /^[ \t]*import[ \t]+\{[^}]*(chromium|webkit|firefox)[^}]*\}[ \t]*from[ \t]*"playwright"/;
+  /^[ \t]*import[ \t]+\{[^}]*(chromium|webkit|firefox|_electron)[^}]*\}[ \t]*from[ \t]*"playwright"/;
 const LAUNCH_HELPER_IMPORT =
   /^[ \t]*import[ \t]+\{[^}]*\b(openBrowser|launchBrowser|browserAvailable)\b[^}]*\}[ \t]*from[ \t]*"(?:(?:\.\.?\/)+helpers\.ts|@corvi\/test-support\/browser)";/m;
 /** A UI package's page tests set up through their package's page harness (`test/page/harness.ts`),
@@ -317,9 +317,16 @@ export const bunVersionProblem = (version: string, range: string | undefined): s
     ? undefined
     : `bun ${version} does not satisfy package.json engines.bun (${range}): run \`bun upgrade\``;
 
-/** The one test that needs this checkout's Electron binary: it fails rather than skips without it
- * (its own comment says why), so the runner checks the binary only when this file is selected. */
+/** The test that runs the server on this checkout's Electron binary. */
 export const ELECTRON_RUNTIME_TEST = "tests/integration/app/node-runtime.test.ts";
+
+/** The tests that need this checkout's Electron binary: the server on Electron's Node, and a browser
+ * tab's `<webview>` in the app's window. Each fails rather than skips without it (their own comments
+ * say why), so the runner checks the binary only when one of them is selected. */
+export const ELECTRON_TESTS: readonly string[] = [
+  ELECTRON_RUNTIME_TEST,
+  "tests/integration/e2e/desktopBrowserTabs.page.test.ts",
+];
 
 /** What the runner found of a checkout's setup. `electron` is absent when the run does not need
  * it; `browserFiles` counts the selected browser files, which need Chromium. */
@@ -344,7 +351,7 @@ export const setupProblems = (facts: SetupFacts): readonly string[] => {
   if (electron?._tag === "NoPackage") {
     problems.push("the electron package is not installed");
   } else if (electron?._tag === "Package" && electron.binaryVersion === undefined) {
-    problems.push(`the Electron binary is not downloaded (${ELECTRON_RUNTIME_TEST} needs it)`);
+    problems.push(`the Electron binary is not downloaded (${ELECTRON_TESTS.join(" and ")} need it)`);
   } else if (electron?._tag === "Package" && electron.binaryVersion !== electron.packageVersion) {
     problems.push(
       `the Electron binary is ${electron.binaryVersion} but the electron package is ` +
@@ -367,7 +374,7 @@ const readSetupFacts = async (files: readonly string[], groups: Groups): Promise
   const browser = new Set(groups.e2e);
   const browserFiles = files.filter((file) => browser.has(file)).length;
   if (!existsSync("node_modules")) return { nodeModules: false, chromium: false, browserFiles };
-  const electron = files.includes(ELECTRON_RUNTIME_TEST)
+  const electron = files.some((file) => ELECTRON_TESTS.includes(file))
     ? await import("@corvi/desktop/binary").then(
         ({ installedElectron, electronBinaryVersion, electronPackageVersion }): SetupFacts["electron"] => {
           const found = installedElectron();
