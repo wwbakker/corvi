@@ -41,15 +41,20 @@ import { useWorkflowPointers } from "../workflow/usePointers.ts";
  * segment of the change's URL. */
 export type Page = "dashboard" | "terminals" | (string & {});
 
-/** Whether the update icon has something to ask: a new version to take, or the restart into one
- * already installed. */
+/** Whether the last update or install stopped before it was done. Its pull may have landed, so
+ * `behind` alone would call that up to date. */
+const updateStopped = (update: AppUpdateStatus): boolean => update.progress?.error !== undefined;
+
+/** Whether the update icon has something to ask: a new version to take, a stopped update to finish,
+ * or the restart into one already installed. */
 const updateWaiting = (update: AppUpdateStatus): boolean =>
-  update.restartPending || (update.eligible && update.behind > 0);
+  update.restartPending || updateStopped(update) || (update.eligible && update.behind > 0);
 
 /** The update icon's title. A pending restart comes first, as it does in the dialog the icon opens:
  * the checkout is up to date by then, but the running server is not. */
 const updateTitle = (update: AppUpdateStatus): string => {
   if (update.restartPending) return "Restart Corvi to use the new version";
+  if (updateStopped(update)) return "The update stopped: try again";
   if (!update.eligible) return update.reason ? `${update.reason} — switch worktree` : "Switch worktree";
   return update.behind > 0 ? "New version available" : "No updates";
 };
@@ -166,7 +171,8 @@ export function Sidebar({
   /** Whether the settings page is the one open. */
   settings: boolean;
   /** What the app knows about updating itself: the update icon answers it — yellow when a new
-   * version or the restart into one is waiting, gray when neither is, hidden when this run cannot update at all. */
+   * version, a stopped update or the restart into a new version is waiting, gray when nothing is,
+   * hidden when this run can neither update nor switch worktree. */
   update: AppUpdateStatus | null;
   onUpdate: () => void;
   /** Why the running terminal host is not the one this server would have started. Present only
@@ -380,12 +386,15 @@ export function Sidebar({
     () => railRef.current,
   );
 
+  // The update icon is there when this run can update itself, or can switch to another worktree.
+  const shownUpdate =
+    update !== null && (update.eligible || (update.worktrees?.length ?? 0) > 0) ? update : undefined;
   useLeaderGroup("bottom", "zxcvb", () => [
     { kind: "target", element: settingsRef.current },
     { kind: "target", element: newFeedbackRef.current },
     { kind: "target", element: powerRef.current },
     ...(hostReason === undefined ? [] : [{ kind: "target" as const, element: restartRef.current }]),
-    ...(update?.eligible === true ? [{ kind: "target" as const, element: updateRef.current }] : []),
+    ...(shownUpdate === undefined ? [] : [{ kind: "target" as const, element: updateRef.current }]),
   ]);
 
   return (
@@ -617,11 +626,11 @@ export function Sidebar({
             <RefreshIcon title="Restart the terminal host" />
           </button>
         )}
-        {update !== null && (update.eligible || (update.worktrees?.length ?? 0) > 0) && (
+        {shownUpdate !== undefined && (
           <button
             ref={updateRef}
-            className={`icon-entry update${updateWaiting(update) ? " available" : ""}`}
-            title={updateTitle(update)}
+            className={`icon-entry update${updateWaiting(shownUpdate) ? " available" : ""}`}
+            title={updateTitle(shownUpdate)}
             aria-label="Update"
             onClick={onUpdate}
           >

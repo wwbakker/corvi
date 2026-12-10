@@ -296,15 +296,15 @@ The dialog lists the commits since the current version, each linking to its page
 rebuilds the page and replaces the installed app bundle with the app still running — with a step
 plan while it runs. Uncommitted changes or unpushed commits in the checkout refuse
 the update with the reason in place of the button: Corvi never merges or rebases its own
-checkout. A run that stops half way says where it stopped, and **Try again** picks up what is
-left. When the steps are done, **Restart now** restarts the app to use the new version — the
-terminals (host sessions) survive the restart. Until then the server runs the old code, also for
-the changes it creates, so the update icon stays yellow and opens the dialog with
-**Restart now** again. The host itself keeps running the code it started
-with; when that is no longer what the server runs, the restart icon in the bottom row offers to
-replace it, and asks first (see [terminals](terminals.md#sessions-and-attachment)). The pi and
-opencode extensions are symlinks into the
-checkout and follow the update; see [the manual](terminals.md) for their protocols.
+checkout. A run that stops half way says where it stopped, and **Try again** picks up what is left;
+the update icon stays yellow until then. When the steps are done, **Restart now** restarts the app
+to use the new version — the terminals (host sessions) survive the restart. Until then the server
+runs the old code, also for the changes it creates, so the update icon stays yellow and opens the
+dialog with **Restart now** again. The host itself keeps running the code it started with; when that
+is no longer what the server runs, the restart icon in the bottom row offers to replace it, and asks
+first (see [terminals](terminals.md#sessions-and-attachment)). The pi and opencode extensions are
+symlinks into the checkout and follow the update; see [the manual](terminals.md) for their
+protocols.
 
 ### Installing from another worktree
 
