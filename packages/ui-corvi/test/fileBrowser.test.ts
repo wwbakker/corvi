@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test";
 import type { Extension } from "@codemirror/state";
+import type { DeletionAssessment, LostPath } from "@corvi/contracts/integrations/review";
 
 import { fencedCodeLanguages, languageForFile, markdownSource } from "../src/editor/client/languages.ts";
 import { documentKey, forgetChange, openFoldersOf, seeOpenFolders } from "../src/app-root/remember.ts";
 import { holdsChange } from "../src/integrations/review/FileTree.tsx";
-import { foldersOf, movedPath } from "../src/integrations/review/treePaths.ts";
+import { deletionSummary } from "../src/integrations/review/DeleteDialog.tsx";
+import { foldersOf, goneWith, movedPath } from "../src/integrations/review/treePaths.ts";
 import { newFileStart } from "../src/integrations/review/usePathNaming.ts";
 import { nameSelection } from "../src/integrations/review/NameField.tsx";
 import { fuzzyMatch, rankPaths } from "../src/integrations/review/quickOpen.ts";
@@ -143,4 +145,32 @@ test("a rename starts with the last name selected, without its extension", () =>
   expect(nameSelection("src/deep")).toEqual({ start: 4, end: 8 });
   expect(nameSelection(".gitignore")).toEqual({ start: 0, end: 10 });
   expect(nameSelection("archive.tar.gz")).toEqual({ start: 0, end: 11 });
+});
+
+test("what is deleted takes what is inside it, not what only starts with its name", () => {
+  expect(goneWith("src", "src")).toBe(true);
+  expect(goneWith("src/deep/a.ts", "src")).toBe(true);
+  expect(goneWith("src2/a.ts", "src")).toBe(false);
+  expect(goneWith("", "src")).toBe(false);
+});
+
+test("a delete's question says whether it can be undone, and why not", () => {
+  const folder = { file: "src", kind: "folder", files: 3, lost: [], lostCount: 0, revision: "r" } as const;
+  const file = { ...folder, file: "a.ts", kind: "file", files: 1 } as const;
+  expect(deletionSummary(folder, true)).toBe(
+    "The folder and the 3 files in it are deleted. Git has it all, so it can be restored.",
+  );
+  expect(deletionSummary({ ...folder, files: 0 }, false)).toBe("The folder is empty.");
+  expect(deletionSummary(file, true)).toBe("Git has it all, so it can be restored.");
+  const lost = (reason: LostPath["reason"]): Pick<DeletionAssessment, "lost" | "lostCount"> => ({
+    lost: [{ path: "a.ts", reason }],
+    lostCount: 1,
+  });
+  expect(deletionSummary({ ...folder, ...lost("modified") }, true)).toMatch(/Git cannot bring these back:$/);
+  expect(deletionSummary({ ...file, ...lost("modified") }, true)).toMatch(/unstaged edits/);
+  expect(deletionSummary({ ...file, ...lost("untracked") }, true)).toMatch(
+    /untracked: this cannot be undone/,
+  );
+  expect(deletionSummary({ ...file, ...lost("ignored") }, true)).toMatch(/ignored by git: this cannot/);
+  expect(deletionSummary({ ...file, ...lost("not-in-git") }, false)).toMatch(/not in git: this cannot/);
 });

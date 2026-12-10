@@ -836,7 +836,8 @@ dialog .hint.error {
   margin: 0;
 }
 
-/* A folder's row, with its Rename… at the right, shown while the row is pointed at or focused. */
+/* A folder's row, with its Rename… and Delete… at the right, shown while the row is pointed at or
+ * focused; until then they take no room from its name. */
 .local .tree-line {
   display: flex;
   align-items: center;
@@ -848,7 +849,7 @@ dialog .hint.error {
 }
 
 .local .tree-action {
-  visibility: hidden;
+  display: none;
   flex: none;
   background: transparent;
   border: 0;
@@ -860,7 +861,7 @@ dialog .hint.error {
 
 .local .tree-line:hover .tree-action,
 .local .tree-line:focus-within .tree-action {
-  visibility: visible;
+  display: block;
 }
 
 .local .tree-action:hover {
@@ -959,9 +960,41 @@ dialog .hint.error {
   align-items: center;
 }
 
-.local .viewer-rename-button {
+.local .viewer-action {
   font-size: 12px;
   padding: 1px 8px;
+}
+
+/* What a delete would lose: each path with why, scrolling when there are many. */
+dialog.delete-path .lost-paths {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+dialog.delete-path .lost-paths li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0;
+}
+
+dialog.delete-path .lost-paths .hint {
+  flex: none;
+  margin: 0;
+}
+
+dialog.delete-path h3,
+dialog.delete-path .lost-path {
+  overflow-wrap: anywhere;
+}
+
+dialog.delete-path .lost-path {
+  font-family: var(--font-mono);
+  font-size: 12px;
 }
 
 /* Go to file: one field, and the matches under it, each with the root it is in. */

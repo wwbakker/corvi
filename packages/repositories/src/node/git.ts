@@ -11,7 +11,7 @@ import { Effect, Layer } from "effect";
 import { AbsolutePath } from "@corvi/contracts/paths";
 import * as Git from "../git.ts";
 import { Command, type CommandResult } from "./command.ts";
-import { parseBranchStatus } from "./status.ts";
+import { parseBranchStatus, parseUnrecoverable } from "./status.ts";
 import { parseWorktreeList } from "../porcelain.ts";
 
 const resolvePath = (cwd: string, value: string): AbsolutePath => {
@@ -548,6 +548,23 @@ export const layer: Layer.Layer<Git.Service, never, Command> = Layer.effect(
       return ignored;
     });
 
+    const unrecoverablePaths = Effect.fn("Git.status.unrecoverablePaths")(function* (
+      repository: Git.Repository,
+      under: string,
+    ) {
+      const result = yield* run("status", repository.worktree, [
+        "status",
+        "--porcelain=v2",
+        "-z",
+        "--untracked-files=all",
+        "--ignored=matching",
+        "--",
+        `:(literal)${under}`,
+      ]);
+      yield* expectOk(result, "status", repository.worktree, result.stderr.trim() || "git status failed");
+      return parseUnrecoverable(result.stdout, under);
+    });
+
     const movePath = Effect.fn("Git.move.path")(function* (
       repository: Git.Repository,
       input: { readonly from: string; readonly to: string },
@@ -876,7 +893,14 @@ export const layer: Layer.Layer<Git.Service, never, Command> = Layer.effect(
         upstreamCommits,
         countCommitsSince,
       },
-      status: { workingTree: statusWorkingTree, branchStatus, changedPaths, listedFiles, ignoredPaths },
+      status: {
+        workingTree: statusWorkingTree,
+        branchStatus,
+        changedPaths,
+        listedFiles,
+        ignoredPaths,
+        unrecoverablePaths,
+      },
       move: { path: movePath },
       diff: { file: fileDiff },
       commit: { paths: commitPaths },

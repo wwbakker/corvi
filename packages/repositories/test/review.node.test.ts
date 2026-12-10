@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdir, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Effect, Layer, Result } from "effect";
 
 import { AbsolutePath } from "@corvi/contracts/paths";
@@ -244,6 +244,61 @@ test(
           throw new Error("expected a refusal");
         expect(refused.failure.operation).toBe("move");
         expect(refused.failure.message).toMatch(/not under version control/);
+      }),
+    ),
+  TEST_TIMEOUT_MS,
+);
+
+test(
+  "what deleting would lose is the unstaged, untracked and ignored work, never what git holds",
+  () =>
+    withRepositories(
+      Effect.gen(function* () {
+        const { repo } = yield* Fixture;
+        const repositories = yield* Repositories;
+        const directory = AbsolutePath.make(repo);
+        const write = (path: string, text: string): Effect.Effect<void> =>
+          Effect.promise(async () => {
+            await mkdir(dirname(join(repo, path)), { recursive: true });
+            await writeFile(join(repo, path), text);
+          });
+        yield* write(".gitignore", "out/\n*.env\n");
+        for (const name of ["clean", "edited", "staged", "both", "gone", "renamed-from"])
+          yield* write(`lib/${name}.ts`, `${name}\n`.repeat(5));
+        git(repo, "add", "-A");
+        git(repo, "commit", "--quiet", "-m", "lib");
+
+        yield* write("lib/edited.ts", "edited since\n");
+        yield* write("lib/staged.ts", "staged since\n");
+        yield* write("lib/both.ts", "staged\n");
+        git(repo, "add", "lib/staged.ts", "lib/both.ts");
+        yield* write("lib/both.ts", "and edited again\n");
+        yield* Effect.promise(() => rm(join(repo, "lib", "gone.ts")));
+        git(repo, "mv", "lib/renamed-from.ts", "lib/renamed-to.ts");
+        yield* write("lib/new/loose.ts", "untracked\n");
+        yield* write("lib/local.env", "ignored\n");
+        yield* write("lib/out/a.js", "ignored\n");
+        yield* write("lib/out/b.js", "ignored\n");
+
+        expect(yield* repositories.unrecoverablePaths({ directory, under: "lib" })).toEqual([
+          { path: "lib/both.ts", reason: "modified" },
+          { path: "lib/edited.ts", reason: "modified" },
+          { path: "lib/local.env", reason: "ignored" },
+          { path: "lib/new/loose.ts", reason: "untracked" },
+          { path: "lib/out", reason: "ignored" },
+        ]);
+        // One file, and one inside an ignored folder, which git answers with the folder.
+        expect(yield* repositories.unrecoverablePaths({ directory, under: "lib/clean.ts" })).toEqual([]);
+        expect(yield* repositories.unrecoverablePaths({ directory, under: "lib/out/a.js" })).toEqual([
+          { path: "lib/out/a.js", reason: "ignored" },
+        ]);
+
+        // A folder named like a pattern is still a folder.
+        yield* write("app/[id]/page.tsx", "page\n");
+        yield* write("app/i", "decoy\n");
+        expect(yield* repositories.unrecoverablePaths({ directory, under: "app/[id]" })).toEqual([
+          { path: "app/[id]/page.tsx", reason: "untracked" },
+        ]);
       }),
     ),
   TEST_TIMEOUT_MS,

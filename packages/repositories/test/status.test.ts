@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { parseBranchStatus, parseStatusEntries } from "../src/node/status.ts";
+import { parseBranchStatus, parseStatusEntries, parseUnrecoverable } from "../src/node/status.ts";
 
 test("a rename carries where it came from, and a path with spaces survives", () => {
   // The new name alone loses the point; the path is the last field and everything before it is
@@ -35,4 +35,19 @@ test("the branch header says whether there is an upstream, and how far ahead of 
     ],
     upstream: false,
   });
+});
+
+test("a conflicted path is lost by a delete whatever its letters, and a rename's source is no entry", () => {
+  const modes = "N... 100644 100644 100644 100644 a b c";
+  expect(
+    parseUnrecoverable(
+      `u UD ${modes} lib/ours.ts\0u AA ${modes} lib/both.ts\0` +
+        "2 R. N... 100644 100644 100644 a b R100 lib/new.ts\0! lib/old.ts\0! lib/out/\0",
+      "lib",
+    ),
+  ).toEqual([
+    { path: "lib/both.ts", reason: "modified" },
+    { path: "lib/ours.ts", reason: "modified" },
+    { path: "lib/out", reason: "ignored" },
+  ]);
 });

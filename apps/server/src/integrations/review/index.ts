@@ -8,7 +8,17 @@ import { bodyAs } from "@corvi/contracts/body";
 import { commitChange, fileDiff, localChanges, pushChange } from "./server.ts";
 import { ShelveBodySchema } from "@corvi/contracts/shelves";
 import { applyShelf, deleteShelf, listShelves, shelfPatch, shelveRepository } from "./shelves.ts";
-import { createPath, fileOf, filesOf, renamePath, saveFile, treeOf, type Root } from "./files.ts";
+import {
+  assessDeletion,
+  createPath,
+  deletePath,
+  fileOf,
+  filesOf,
+  renamePath,
+  saveFile,
+  treeOf,
+  type Root,
+} from "./files.ts";
 import {
   FileCreateBodySchema,
   FileRenameBodySchema,
@@ -168,6 +178,38 @@ export default {
           Effect.gen(function* () {
             const body = yield* bodyAs(req, FileRenameBodySchema);
             return Response.json(yield* renamePath(change, rootOf(body.path), body, link));
+          }),
+        ),
+    },
+    {
+      // What deleting a file or folder would lose, and the revision the delete has to name.
+      method: "GET",
+      path: "/changes/:id/file/deletion",
+      handler: (req, params) =>
+        withChange(params.id!, (change) =>
+          Effect.gen(function* () {
+            const search = new URL(req.url).searchParams;
+            const file = search.get("file");
+            if (!file) return yield* new BadRequestError({ message: "file required" });
+            return Response.json(yield* assessDeletion(change, rootOf(search.get("path")), file));
+          }),
+        ),
+    },
+    {
+      // Deleting it for good, refused when what would be lost is no longer what was assessed.
+      method: "DELETE",
+      path: "/changes/:id/file",
+      handler: (req, params) =>
+        withChange(params.id!, (change) =>
+          Effect.gen(function* () {
+            const search = new URL(req.url).searchParams;
+            const file = search.get("file");
+            const revision = search.get("revision");
+            if (!file || !revision) {
+              return yield* new BadRequestError({ message: "file and revision required" });
+            }
+            yield* deletePath(change, rootOf(search.get("path")), { file, revision });
+            return Response.json({});
           }),
         ),
     },

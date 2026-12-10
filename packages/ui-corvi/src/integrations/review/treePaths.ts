@@ -9,3 +9,6 @@ export const foldersOf = (file: string): string[] => {
 /** Where a path is after the folder `from` moved to `to`: itself when it was not in it. */
 export const movedPath = (path: string, from: string, to: string): string =>
   path === from ? to : path.startsWith(`${from}/`) ? `${to}${path.slice(from.length)}` : path;
+
+/** Whether a path is a file or folder that was deleted with `gone`: itself, or inside it. */
+export const goneWith = (path: string, gone: string): boolean => path === gone || path.startsWith(`${gone}/`);

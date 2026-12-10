@@ -6,12 +6,15 @@ import { createChange } from "../src/change/server/index.ts";
 import { readSidecar } from "../src/change/server/store.ts";
 import { textRevision } from "../src/capabilities/files.ts";
 import { checkoutFor } from "../src/change/checkouts.ts";
+import { Bus } from "../src/integrations/api/capabilities.ts";
 import { dispatchIntegrationRoute } from "../src/integrations/index.ts";
 import { provisionRepositories } from "../src/change/provisioning.ts";
 import {
   createPath,
+  deletePath,
   filesOf,
   levelOf,
+  LOST_LIMIT,
   relativeInside,
   renamePath,
   saveFile,
@@ -20,6 +23,7 @@ import {
 } from "../src/integrations/review/files.ts";
 import type { Change } from "@corvi/changes/record";
 import type {
+  DeletionAssessment,
   FileContent,
   FileList,
   FilePlaced,
@@ -566,7 +570,7 @@ test("in a checkout a rename can be git mv, staged, and the answer says when git
   expect((await (await create("visible.ts")).json()) as FilePlaced).toEqual({ file: "visible.ts" });
 });
 
-test("from the change folder, a folder holding one of the change's checkouts is not moved", async () => {
+test("from the change folder, a folder holding one of the change's checkouts is not moved or deleted", async () => {
   const nestedRepo = await gitRepo(tmp, "nested");
   const nested = await runEffect(
     createChange({ id: "PROJ-NESTED", branch: "PROJ-NESTED-work", checkouts: checkoutsOf([nestedRepo]) }),
@@ -582,5 +586,193 @@ test("from the change folder, a folder holding one of the change's checkouts is 
   const refused = await ext(`changes/${nested.id}/file/rename`, "POST", { from: "deep", to: "shallow" });
   expect(refused.status).toBe(400);
   expect(((await refused.json()) as { error: string }).error).toMatch(/holds the checkout deep\/inner/);
+  const kept = await assess("deep", null, nested.id);
+  expect(kept.status).toBe(400);
+  expect(await errorOf(kept)).toMatch(/holds the checkout deep\/inner/);
   expect(await exists(join(folder, "deep", "inner"))).toBe(true);
+});
+
+const deletionQuery = (name: string, root: string | null): string =>
+  `file=${encodeURIComponent(name)}${root === null ? "" : `&path=${encodeURIComponent(root)}`}`;
+const assess = (name: string, root: string | null = repo, id: string = change.id): Promise<Response> =>
+  ext(`changes/${id}/file/deletion?${deletionQuery(name, root)}`);
+const assessed = async (name: string, root: string | null = repo): Promise<DeletionAssessment> => {
+  const answer = await assess(name, root);
+  expect(answer.status).toBe(200);
+  return (await answer.json()) as DeletionAssessment;
+};
+const remove = (name: string, revision: string, root: string | null = repo): Promise<Response> =>
+  ext(`changes/${change.id}/file?${deletionQuery(name, root)}&revision=${revision}`, "DELETE");
+const errorOf = async (response: Response): Promise<string> =>
+  ((await response.json()) as { error: string }).error;
+
+test("a folder of a checkout is deleted after saying what git cannot bring back, ignored files included", async () => {
+  const folder = join(worktree, "doomed");
+  await mkdir(join(folder, "build"), { recursive: true });
+  await writeFile(join(folder, "clean.ts"), "clean\n");
+  await writeFile(join(folder, "edited.ts"), "before\n");
+  await runSh(["git", "add", "doomed"], worktree);
+  await commitIn(worktree, "doomed");
+
+  const clean = await assessed("doomed/clean.ts");
+  expect(clean).toMatchObject({ file: "doomed/clean.ts", kind: "file", files: 1, lost: [], lostCount: 0 });
+
+  await writeFile(join(folder, "edited.ts"), "after, unstaged\n");
+  await writeFile(join(folder, "loose.ts"), "untracked\n");
+  await writeFile(join(folder, "build", "out.js"), "ignored\n");
+  await symlink(join(tmp, "secret.txt"), join(folder, "out-of-here"));
+  const asked = await assessed("doomed");
+  expect(asked).toMatchObject({
+    file: "doomed",
+    kind: "folder",
+    files: 5,
+    lost: [
+      { path: "doomed/build/", reason: "ignored" },
+      { path: "doomed/edited.ts", reason: "modified" },
+      { path: "doomed/loose.ts", reason: "untracked" },
+      { path: "doomed/out-of-here", reason: "untracked" },
+    ],
+    lostCount: 4,
+  });
+
+  // A build writing into the ignored folder is not a reason to ask again.
+  await writeFile(join(folder, "build", "more.js"), "ignored\n");
+  expect((await assessed("doomed")).revision).toBe(asked.revision);
+  // Work that came after the question is: nothing is deleted on the old answer.
+  await writeFile(join(folder, "loose.ts"), "untracked, and longer now\n");
+  const stale = await remove("doomed", asked.revision);
+  expect(stale.status).toBe(409);
+  expect(await errorOf(stale)).toMatch(/nothing was deleted/);
+  expect(await exists(join(folder, "clean.ts"))).toBe(true);
+
+  expect((await remove("doomed", (await assessed("doomed")).revision)).status).toBe(200);
+  expect(await exists(folder)).toBe(false);
+  // The link went, not what it pointed at; and git was not told, so the tracked files show as deleted.
+  expect(await Bun.file(join(tmp, "secret.txt")).text()).toBe("outside\n");
+  const { stdout } = await runSh(["git", "status", "--porcelain=v2", "--", "doomed"], worktree);
+  expect(stdout.match(/^1 \.D /gm)?.length).toBe(2);
+  expect((await assess("doomed")).status).toBe(404);
+});
+
+test("a save that comes after its file was deleted does not bring it back", async () => {
+  await writeFile(join(worktree, "brief.ts"), "brief\n");
+  const read = (await (await file("brief.ts")).json()) as FileContent;
+  if (read._tag !== "Text") throw new Error(`expected text, got ${read._tag}`);
+  expect((await remove("brief.ts", (await assessed("brief.ts")).revision)).status).toBe(200);
+  expect((await save("brief.ts", "late\n", read.revision)).status).toBe(404);
+  expect(await exists(join(worktree, "brief.ts"))).toBe(false);
+});
+
+test("in the change folder everything deleted is lost, and only the first of it is named", async () => {
+  const folder = join(worktree, "..", "scratch");
+  await mkdir(folder, { recursive: true });
+  for (let n = 0; n <= LOST_LIMIT; n++) await writeFile(join(folder, `${n}.md`), "x\n");
+  const asked = await assessed("scratch", null);
+  expect(asked.files).toBe(LOST_LIMIT + 1);
+  expect(asked.lostCount).toBe(LOST_LIMIT + 1);
+  expect(asked.lost.length).toBe(LOST_LIMIT);
+  expect(asked.lost.every(({ reason }) => reason === "not-in-git")).toBe(true);
+  // A file that was not named counts as much as one that was.
+  for (let n = 0; n <= LOST_LIMIT; n++) await writeFile(join(folder, `${n}.md`), `changed ${n}\n`);
+  expect((await remove("scratch", asked.revision, null)).status).toBe(409);
+  expect((await remove("scratch", (await assessed("scratch", null)).revision, null)).status).toBe(200);
+  expect(await exists(folder)).toBe(false);
+});
+
+test("what is not the browser's to delete is refused, when asked about and when deleted", async () => {
+  const folder = join(worktree, "..");
+  await mkdir(join(folder, "shelves", "browse"), { recursive: true });
+  await mkdir(join(folder, "aliases"), { recursive: true });
+  await symlink(join(folder, "change.json"), join(folder, "aliases", "record.txt"));
+  await symlink(worktree, join(folder, "aliases", "checkout"));
+  await mkdir(join(worktree, "vendor", "own", ".git"), { recursive: true });
+  const refusals: readonly (readonly [string, string | null, RegExp])[] = [
+    [".", repo, /folder itself/],
+    ["../secret.txt", repo, /not a path inside/],
+    [".git", repo, /not browsable/],
+    ["vendor", repo, /vendor\/own is a repository of its own/],
+    ["vendor/own", repo, /vendor\/own is a repository of its own/],
+    ["change.json", null, /own record/],
+    ["aliases/record.txt", null, /own record/],
+    ["aliases/checkout", null, /aliases\/checkout links to a repository/],
+    ["aliases", null, /aliases\/checkout links to a repository/],
+    ["browse", null, /it is a checkout/],
+    ["browse/src", null, /it is a checkout/],
+    ["shelves", null, /Shelves list/],
+    ["shelves/browse", null, /Shelves list/],
+  ];
+  for (const [name, root, why] of refusals) {
+    const asked = await assess(name, root);
+    expect([name, asked.status]).toEqual([name, 400]);
+    expect(await errorOf(asked)).toMatch(why);
+    expect([name, (await remove(name, "any", root)).status]).toEqual([name, 400]);
+  }
+  expect(await exists(join(worktree, "vendor", "own", ".git"))).toBe(true);
+  expect(await exists(join(folder, "shelves", "browse"))).toBe(true);
+  expect(await exists(join(folder, "aliases", "checkout"))).toBe(true);
+
+  // Never without the revision of an assessment.
+  expect((await ext(`changes/${change.id}/file?${deletionQuery("run.sh", repo)}`, "DELETE")).status).toBe(
+    400,
+  );
+  expect(await exists(join(worktree, "run.sh"))).toBe(true);
+});
+
+test("in the change folder one file is deleted, and a link that leaves it goes as a link", async () => {
+  const folder = join(worktree, "..");
+  await writeFile(join(folder, "idea.md"), "idea\n");
+  await symlink(join(tmp, "secret.txt"), join(folder, "elsewhere"));
+  for (const name of ["idea.md", "elsewhere"]) {
+    const asked = await assessed(name, null);
+    expect(asked.lost).toEqual([{ path: name, reason: "not-in-git" }]);
+    expect((await remove(name, asked.revision, null)).status).toBe(200);
+    expect(await exists(join(folder, name))).toBe(false);
+  }
+  expect(await Bun.file(join(tmp, "secret.txt")).text()).toBe("outside\n");
+});
+
+// Root may remove anything, so nothing would fail.
+test.skipIf(process.getuid?.() === 0)("a delete that fails part-way says so, and is announced", async () => {
+  const locked = join(worktree, "partly", "locked");
+  await mkdir(locked, { recursive: true });
+  await writeFile(join(locked, "kept.ts"), "kept\n");
+  const { revision } = await assessed("partly");
+  await chmod(locked, 0o555);
+  const announced: string[] = [];
+  try {
+    const outcome = await runEffect(
+      Effect.gen(function* () {
+        const bus = yield* Bus;
+        return yield* deletePath(change, { kind: "repository", repo }, { file: "partly", revision }).pipe(
+          Effect.provideService(Bus, {
+            ...bus,
+            announce: (topic) => Effect.sync(() => void announced.push(topic)),
+          }),
+          Effect.map(() => "deleted"),
+          Effect.catch((error) => Effect.succeed(error.message)),
+        );
+      }),
+    );
+    expect(outcome).toMatch(/^partly/);
+    expect(announced).toEqual(["changes"]);
+    expect(await exists(join(locked, "kept.ts"))).toBe(true);
+  } finally {
+    await chmod(locked, 0o755);
+  }
+});
+
+test("a finished change deletes nothing", async () => {
+  const { revision } = await assessed("run.sh");
+  const outcome = await runEffect(
+    deletePath(
+      { ...change, completedAt: "2026-01-02T00:00:00Z" },
+      { kind: "repository", repo },
+      { file: "run.sh", revision },
+    ).pipe(
+      Effect.map(() => "deleted"),
+      Effect.catch((error) => Effect.succeed(error.message)),
+    ),
+  );
+  expect(outcome).toMatch(/finished/);
+  expect(await exists(join(worktree, "run.sh"))).toBe(true);
 });
