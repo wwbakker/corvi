@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { Schema } from "effect";
 
 import {
@@ -12,7 +12,7 @@ import { serve, type Serving } from "../src/capabilities/serve.ts";
 import type { RemoteFetch } from "../src/remote-events/model.ts";
 import { availabilityRoutes } from "../src/remote-events/routes.ts";
 import { makeRemoteEvents, type RemoteEvents } from "../src/remote-events/server.ts";
-import { runEffect, until, withRuntime, writeTestWorkspaces } from "./helpers.ts";
+import { captureErrors, runEffect, until, withRuntime, writeTestWorkspaces } from "./helpers.ts";
 
 /**
  * The availability owner: a scripted transport drives the bounded checks, so state transitions,
@@ -218,9 +218,19 @@ const openBus = async (): Promise<BusReader> => {
   };
 };
 
+/** Most tests here make the remote fail, and the owner reports that once. The state each test asserts
+ * carries the same reason, so the report is only kept out of the run's output: anything else said is
+ * a failure. */
+let errors: ReturnType<typeof captureErrors>;
+beforeEach(() => {
+  errors = captureErrors();
+});
+
 afterEach(() => {
   for (const owner of owners) owner.stop();
   owners.length = 0;
+  errors[Symbol.dispose]();
+  expect(errors.lines.filter((line) => !line.startsWith("could not watch events for "))).toEqual([]);
 });
 
 afterAll(() => {

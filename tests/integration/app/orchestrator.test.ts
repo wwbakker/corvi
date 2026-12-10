@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { captureErrors } from "@corvi/test-support/console";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -517,6 +518,7 @@ test("marking an entry for pickup needs a workflow and a repository, and null ta
 });
 
 test("an entry its user converts starts on its pickup workflow, else the default, and a missing one is reported", async () => {
+  using errors = captureErrors();
   const workflowOfChange = async (changeId: string): Promise<string | undefined> =>
     (await runEffect(workflowOf((await runEffect(readChange(changeId)))!))).workflow?.template;
   await withRuntimeConfig({ workspaces: [{ id: "convert", name: "Convert" }] }, async () => {
@@ -535,6 +537,7 @@ test("an entry its user converts starts on its pickup workflow, else the default
     expect(reported.workflowProblem).toStartWith('no workflow template "nope"');
     expect(reported.entry.convertedTo).toBe(reported.changeId);
     expect(await workflowOfChange(reported.changeId)).toBeUndefined();
+    expect(errors.lines).toEqual([`feedback ${lost.id} → ${reported.changeId}: ${reported.workflowProblem}`]);
   });
   await withRuntimeConfig(
     { workspaces: [{ id: "convert", name: "Convert" }], defaultWorkflow: "feature" },

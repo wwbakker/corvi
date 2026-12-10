@@ -108,6 +108,8 @@ const regenerateAffected = (keys: readonly string[]): Effect.Effect<void> =>
         const resolved = resolveHarnessProfileByKey(discovery, found.key);
         if (Result.isFailure(resolved)) continue;
         const harness = resolved.success;
+        // Only pi has a generated directory: the other harnesses get their settings at launch.
+        if (harness.harness !== "pi") continue;
         const dir = generatedEnvironmentDir(stateDir(), change.id, harness);
         const chainAffected = harness.chain.some((link) => affected.has(link.key));
         if (!selected.has(harness.key) && !chainAffected && !(yield* exists(dir))) continue;

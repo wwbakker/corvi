@@ -6,7 +6,7 @@ import type { SourceEventDto } from "@corvi/contracts/events";
 import { eventsRoutes } from "../src/capabilities/bus.ts";
 import { serve, type Serving } from "../src/capabilities/serve.ts";
 import { makeRemoteEvents, type RemoteEvents } from "../src/remote-events/server.ts";
-import { runEffect, until, writeTestWorkspaces } from "./helpers.ts";
+import { captureErrors, runEffect, until, waitFor, writeTestWorkspaces } from "./helpers.ts";
 
 /**
  * The remote-event fan-in, against fake remote SSE servers: a remote event lands on the local
@@ -296,6 +296,7 @@ test("two remotes emit distinct source envelopes", async () => {
 });
 
 test("a redirect from the remote is refused, not followed", async () => {
+  using errors = captureErrors();
   const target = await newFake();
   const redirecting = await newFake();
   redirecting.onConnection((res) => {
@@ -315,6 +316,10 @@ test("a redirect from the remote is refused, not followed", async () => {
     // never fetched at all.
     expect(target.connections()).toBe(0);
     expect(redirecting.connections()).toBeGreaterThanOrEqual(1);
+    await waitFor("the refused redirect to be reported", async () => errors.lines.length > 0);
+    expect(errors.lines).toEqual([
+      'could not watch events for "remote-client": the remote event stream redirected; configure the final address; retrying',
+    ]);
   } finally {
     stream.close();
   }

@@ -455,3 +455,18 @@ test("an edited block stays written out, and a block inside it still folds", () 
   // …and so is a template that is not there to point to.
   expect(collapseBlocks(both, () => undefined)).toEqual(both);
 });
+
+test("the outer template says where work is delegated, also once saved back as a template", () => {
+  const discovery = discover(
+    template("feature", `subagents: none\n${FEATURE}`),
+    template("both", `subagents: corvi\n${FEATURE_AND_COMPLETE}`),
+    template("silent", FEATURE_AND_COMPLETE),
+  );
+  // A block's own setting is ignored, whether or not the outer one says anything.
+  expect(expanded(discovery, "silent").subagents).toBeUndefined();
+  const workflow = startWorkflow(expanded(discovery, "both"), { by: "user", at: AT });
+  expect(workflow.subagents).toBe("corvi");
+  const saved = collapseBlocks(definitionOfWorkflow(workflow), lookupIn(discovery));
+  expect(saved.steps.map((step) => step.id)).toEqual(["feature", "complete"]);
+  expect(serializeWorkflowDefinition(saved)).toContain("subagents: corvi\n");
+});

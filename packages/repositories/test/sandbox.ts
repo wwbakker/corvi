@@ -18,6 +18,8 @@ export const git = (cwd: string, ...args: string[]): string => {
   }
   return execFileSync("git", ["-C", cwd, ...args], {
     encoding: "utf8",
+    // git reports progress on stderr; piped, it stays out of the run's output and in a failure's error.
+    stdio: ["ignore", "pipe", "pipe"],
     timeout: GIT_TIMEOUT_MS,
     env: {
       ...process.env,

@@ -37,7 +37,15 @@ import { assignIssue, moveIssueOnComplete, moveIssueOnStart } from "@corvi/jira"
 import { assignTicketOnCreate, startTicket } from "../src/change/tickets.ts";
 import { jiraFetch } from "@corvi/jira/jiraHttp";
 import { accountId } from "@corvi/jira/account";
-import { callGuarded, checkoutsOf, runCancel, runEffect, testTempDir, failureOf } from "./helpers.ts";
+import {
+  captureErrors,
+  callGuarded,
+  checkoutsOf,
+  runCancel,
+  runEffect,
+  testTempDir,
+  failureOf,
+} from "./helpers.ts";
 
 /**
  * The Jira extension's server half, driven through a stubbed `fetch`. Every test states its site
@@ -1359,6 +1367,7 @@ const runLinkEither = <A, E>(effect: Effect.Effect<A, E, Capabilities>): Promise
   );
 
 test("the link route repoints a change", async () => {
+  using errors = captureErrors();
   await runEffect(
     createChange({
       id: "PROJ-LINK",
@@ -1381,6 +1390,10 @@ test("the link route repoints a change", async () => {
 
   // On disk, where the next read looks.
   expect(ticketOf((await runEffect(readChange("PROJ-LINK")))!)).toBe("PROJ-2");
+  // The ticket could not be assigned, and that did not stop the link.
+  expect(errors.lines).toEqual([
+    "could not assign PROJ-2: no Jira server for this workspace — set Server in Settings",
+  ]);
 });
 
 test("the link route refuses a finished change: its completion already moved its ticket", async () => {
@@ -1826,6 +1839,7 @@ test("a start move that lands after a completion leaves the ticket in its done s
 });
 
 test("a failing ticket system does not fail the phase change", async () => {
+  using errors = captureErrors();
   setEnv("JIRA_API_TOKEN", "secret");
   runtimeConfig().workspaces = [jiraWorkspace("phase-fail-ws", { assignee: "" })];
   stubFetch(() => text("boom", 500));
@@ -1847,6 +1861,7 @@ test("a failing ticket system does not fail the phase change", async () => {
   expect(response.status).toBe(200);
   expect(((await response.json()) as Change).state).toBe("Implementation");
   expect((await runEffect(readChange("PROJ-PHASEFAIL")))?.state).toBe("Implementation");
+  expect(errors.lines).toEqual(["could not move the ticket for PROJ-PHASEFAIL: jira 500: boom"]);
 });
 
 test("only a backlog ticket moves: one already in a sprint stays put", async () => {

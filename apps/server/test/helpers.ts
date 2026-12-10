@@ -52,6 +52,8 @@ export { reservePort } from "./reservePort.ts";
  * duration it guessed. */
 export { budget, poll, until, waitFor } from "@corvi/test-support/wait";
 
+export { captureErrors } from "@corvi/test-support/console";
+
 const tempDirName = (label: string): string => join(testTempBase(), `corvi-${testRun()}-${label}-`);
 
 /** A file's own changes roots: a token-named temp dir with `changes` and `changes-archive` under

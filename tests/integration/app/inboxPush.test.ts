@@ -17,7 +17,8 @@ import {
  * stand-in `claude` on the server's PATH (a script that records its environment and every line
  * typed into it):
  *
- * - every pane of the change carries `CORVI_QUESTIONS`, a harness window and a plain shell alike;
+ * - every pane of the change carries `CORVI_QUESTIONS` and `CORVI_SUBAGENTS`, a harness window and a
+ *   plain shell alike, and a subagent's window neither;
  * - a Claude window that settles at its prompt with an answer it was not told about is typed the
  *   inbox notice, once (`watchWaitingAskers` → `pushUnread`), and one blocked on a prompt is not;
  * - after the setting changes, the Questions page names the agent window opened before it.
@@ -92,6 +93,7 @@ const workflow = (questions: "corvi" | undefined): string =>
   [
     "label: Feature",
     ...(questions === undefined ? [] : [`questions: ${questions}`]),
+    "subagents: none",
     "start: plan",
     "steps:",
     "  - id: plan",
@@ -127,12 +129,12 @@ beforeAll(async () => {
   tmp = await testTempDir("inbox-push");
   stub = join(tmp, "stub-bin");
   await mkdir(stub, { recursive: true });
-  // The stand-in Claude: what its pane says about questions, then every line typed into it.
+  // The stand-in Claude: what its pane says about questions and subagents, then every line typed into it.
   await writeFile(
     join(stub, "claude"),
     [
       "#!/bin/sh",
-      `printf '%s\\n' "\${CORVI_QUESTIONS:-unset}" > '${claudeEnv()}'`,
+      `printf '%s\\n' "\${CORVI_QUESTIONS:-unset} \${CORVI_SUBAGENTS:-unset}" > '${claudeEnv()}'"\${CORVI_SUBAGENT_ID:+-subagent}"`,
       `while IFS= read -r line; do printf '%s\\n' "$line" >> '${typed()}'; done`,
       "",
     ].join("\n"),
@@ -165,8 +167,8 @@ test("a Claude window that settles with an unread answer is typed the notice onc
   });
   expect(opened.status).toBe(201);
   const claude = await paneOf(((await opened.json()) as { window: string }).window);
-  // The harness window's pane says its questions go through Corvi.
-  expect((await fileUntil(claudeEnv(), (text) => text !== "")).trim()).toBe("corvi");
+  // The harness window's pane says its questions go through Corvi, and where it delegates.
+  expect((await fileUntil(claudeEnv(), (text) => text !== "")).trim()).toBe("corvi none");
 
   // The agent asks and goes on working; the user answers otherwise meanwhile: nothing is typed
   // into a working pane.
@@ -212,7 +214,7 @@ test("a command's output ends with the notice while answers are unread, and read
   expect(await said(pane, ["inbox", "questions"])).not.toContain("Inbox:");
 }, 60_000);
 
-test("a plain shell of the change carries the setting too", async () => {
+test("a plain shell of the change carries the settings too", async () => {
   const windows = (await (await post(`/api/changes/${id}/terminal/windows`, { action: "new" })).json()) as {
     id: string;
     active: boolean;
@@ -222,10 +224,29 @@ test("a plain shell of the change carries the setting too", async () => {
   // Typed again until the shell has started and run it: its first keys may land before it reads.
   const deadline = Date.now() + 20_000;
   while ((await textOf(out)) === "" && Date.now() < deadline) {
-    await host.write(shell, `printf '%s\\n' "\${CORVI_QUESTIONS:-unset}" > '${out}'\r`);
+    await host.write(
+      shell,
+      `printf '%s\\n' "\${CORVI_QUESTIONS:-unset} \${CORVI_SUBAGENTS:-unset}" > '${out}'\r`,
+    );
     await settle(2_000);
   }
-  expect((await textOf(out)).trim()).toBe("corvi");
+  expect((await textOf(out)).trim()).toBe("corvi none");
+}, 60_000);
+
+test("a subagent's window carries neither setting", async () => {
+  const written = await fetch(`${url}/api/subagents/files`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      scope: "global",
+      id: "helper",
+      text: "---\nlabel: Helper\nharness: claude\n---\nHelp.\n",
+    }),
+  });
+  expect(written.status).toBe(200);
+  const created = await post(`/api/changes/${id}/subagents`, { profile: "global:helper", prompt: "Go" });
+  expect(created.status).toBe(201);
+  expect((await fileUntil(`${claudeEnv()}-subagent`, (text) => text !== "")).trim()).toBe("unset unset");
 }, 60_000);
 
 test("after the setting changes, the Questions page names the agent window opened before it", async () => {

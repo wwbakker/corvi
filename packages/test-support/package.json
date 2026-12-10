@@ -6,6 +6,7 @@
   "exports": {
     "./temp": "./src/node/temp.ts",
     "./isolation": "./src/node/isolation.ts",
+    "./console": "./src/node/console.ts",
     "./wait": "./src/node/wait.ts",
     "./timeouts": "./src/node/timeouts.ts",
     "./browser": "./src/node/browser.ts",

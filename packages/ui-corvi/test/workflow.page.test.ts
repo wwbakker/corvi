@@ -175,6 +175,35 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
+  "the inspector says where the agent delegates, warns about a step that cannot, and clears it again",
+  async () => {
+    const { page, workflow } = await openWorkflow(`/changes/${CHANGE}/workflow`);
+    const select = page.locator('select[aria-label="where the agent delegates work"]');
+    await select.waitFor();
+    expect(await select.inputValue()).toBe("");
+    const warning = page.locator(".workflow-page", { hasText: "delegates to a Corvi subagent" });
+
+    await select.selectOption("none");
+    await waitFor("the setting to be saved", async () => workflow.workflow()?.subagents === "none");
+    // The shipped review step hands its work to a Corvi subagent.
+    await warning.waitFor();
+    if (process.env.CORVI_WORKFLOW_SHOTS) {
+      await select.evaluate((element) => element.scrollIntoView({ block: "start" }));
+      await page.screenshot({ path: join(process.env.CORVI_WORKFLOW_SHOTS, "subagents.png") });
+    }
+    await select.selectOption("harness");
+    await waitFor("the other value to be saved", async () => workflow.workflow()?.subagents === "harness");
+    await warning.waitFor({ state: "detached" });
+
+    // Back to saying nothing: the key is gone, not kept from before the edit.
+    await select.selectOption("");
+    await waitFor("the setting to be gone", async () => workflow.workflow()?.subagents === undefined);
+    expect(await select.inputValue()).toBe("");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
   "the shipped steps are the user's global files; Show built-ins copies one back",
   async () => {
     const { page } = await openWorkflow("/workflows/steps");

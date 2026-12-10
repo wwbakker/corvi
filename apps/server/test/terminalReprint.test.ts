@@ -16,7 +16,7 @@ import { terminalSockets, type TerminalSession } from "@corvi/terminals/node/ter
 import { clearSnapshots, setSnapshot, snapshotOf } from "@corvi/terminals/node/snapshots";
 import { newSubagentWindowAsync, newWindowAsync } from "../src/terminals/server/windows.ts";
 import * as registry from "../src/terminals/server/registry.ts";
-import { testTempDir, waitFor } from "./helpers.ts";
+import { captureErrors, testTempDir, waitFor } from "./helpers.ts";
 import { changeOwner, ownerKey } from "../src/terminals/server/owner.ts";
 
 /** The change's first window, opened explicitly, and a page's session on it: a session attaches to
@@ -518,6 +518,7 @@ test("bytes held when a page leaves mid-snapshot are still fed, so the next view
 }, 30_000);
 
 test("a send that throws mid-replay still leaves the rest of the hold for the screen", async () => {
+  using errors = captureErrors();
   const change = "REPRINT-SEND";
   const session = await openShell(change, dir);
   const id = session.sessionId;
@@ -546,7 +547,8 @@ test("a send that throws mid-replay still leaves the rest of the hold for the sc
   expect(held).toBe(2);
   // Let the serve reach its cutoff; its replay sends the first held chunk, which throws.
   applyCutoffForTest(id, incarnation, 1000, "CUTOFF");
-  await Bun.sleep(50);
+  await waitFor("the failed serve to be reported", async () => errors.lines.length > 0, 10_000);
+  expect(errors.lines).toEqual([`[terminals] serving ${id}#${incarnation} failed: send exploded`]);
   const second = await openSession(changeOwner(change), { cols: 80, rows: 24 });
   const two = fakeSocket(second);
   terminalSockets.open(two);

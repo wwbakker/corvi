@@ -12,6 +12,8 @@ operations under the same names. The change's dashboard also carries a **Subagen
 the change's sessions — open a closed one, close a live one, continue an interrupted turn — and a
 live subagent is an ordinary terminal window you can watch and type into. Bare `corvi subagent`
 prints its own usage with the delegation recipe; the tool's description carries the same recipe.
+A change's workflow can keep its agent to Corvi's subagents, to its harness's own, or to none
+([workflows](changes.md#subagents)).
 
 Claude Code and agy have no way for a plugin to submit a turn, so Corvi delivers their messages
 itself, and the harness's `Stop` hook relays each settled reply. The message a subagent starts on
