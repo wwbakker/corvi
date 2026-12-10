@@ -101,9 +101,12 @@ export const editField = <Field extends FeedbackField>(
   field: Field,
   value: FeedbackFields[Field],
 ): FeedbackEdits => {
-  const current = entryFields(entry)[field];
-  const base = (edits[field] as Edit<FeedbackFields[Field]> | undefined)?.base ?? current;
-  if (same(value, current)) return withoutEdits(edits, [field]);
+  const now = entryFields(entry);
+  const base = (edits[field] as Edit<FeedbackFields[Field]> | undefined)?.base ?? now[field];
+  const next: FeedbackFields = { ...now, [field]: value };
+  // The repository editor sets a spec's fields in any order.
+  if (same({ ...next, repositories: next.repositories.map(selectionOf) }, now))
+    return withoutEdits(edits, [field]);
   return { ...edits, [field]: { base, value } };
 };
 

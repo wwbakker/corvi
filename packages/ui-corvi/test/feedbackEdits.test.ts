@@ -54,6 +54,17 @@ test("putting a value back, or changing its spacing only, leaves nothing to save
   expect(unsavedFields(entry, spaced)).toEqual([]);
 });
 
+test("a repository's setting put back leaves no edit, in whatever order its fields were set", () => {
+  const demo = { path: "/repos/demo", location: "new", branch: { kind: "change" } } as const;
+  const based: FeedbackEntryDto = {
+    ...entry,
+    metadata: { ...entry.metadata, repositories: [{ ...demo, base: "main", target: "main" }] },
+  };
+  const moved = editField(based, {}, "repositories", [{ ...demo, target: "main", base: "next" }]);
+  expect(unsavedFields(based, moved)).toEqual(["repositories"]);
+  expect(editField(based, moved, "repositories", [{ ...demo, target: "main", base: "main" }])).toEqual({});
+});
+
 test("an edit made elsewhere shows in the fields the user left alone, and a save keeps it", () => {
   const edits = editField(entry, {}, "description", "Mine");
   const now: FeedbackEntryDto = {

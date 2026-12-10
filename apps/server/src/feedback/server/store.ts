@@ -8,13 +8,16 @@
  * file that does not parse costs that entry only (it is skipped, not a failed list). The id is
  * minted here and is the only name a request may address an entry by: it is checked against its
  * own shape before it touches a path, as an image name is reduced to one path segment.
+ *
+ * A change to an entry reads its file and writes it back, serialized in this process by one lock, so
+ * a comment made during a save applies after it rather than over it.
  */
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { randomInt } from "node:crypto";
 import { basename, isAbsolute, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Semaphore } from "effect";
 import { checkoutSpecProblem } from "@corvi/changes/record";
 import { workspacesDataDir } from "@corvi/configuration/node";
 import type { CheckoutSpecDto } from "@corvi/contracts/api";
@@ -118,6 +121,10 @@ export const cleanRepositories = (
 export const cleanTags = (tags: readonly string[]): string[] => [
   ...new Set(tags.map((tag) => tag.trim()).filter((tag) => tag !== "")),
 ];
+
+/** One writer at a time, across every entry: a merge writes several. Not reentrant, so what holds it
+ * calls nothing that takes it. */
+const lock = Semaphore.makeUnsafe(1);
 
 /** Write the entry through a temporary file and a rename, so a reader never sees half of one. */
 const save = (directory: string, entry: FeedbackEntryDto): Effect.Effect<FeedbackEntryDto, InternalError> =>
@@ -388,7 +395,7 @@ export const updateFeedback = (
       updatedAt: now.toISOString(),
     };
     return yield* save(yield* feedbackDirectory(workspace), next);
-  });
+  }).pipe(lock.withPermits(1));
 
 /** Who turned an entry into a change: a person (the page, a change's agent), or the orchestrator
  * picking it up. */
@@ -413,7 +420,7 @@ export const markConverted = (
       convertedTo: changeId,
       updatedAt: now.toISOString(),
     });
-  });
+  }).pipe(lock.withPermits(1));
 
 /** Delete an entry for good: its file and its images. `dismissed` is how one is kept but hidden. */
 export const deleteFeedback = (
@@ -430,7 +437,7 @@ export const deleteFeedback = (
       },
       catch: internal(`could not delete feedback ${id}`),
     });
-  });
+  }).pipe(lock.withPermits(1));
 
 /** The directory an entry's images are in. */
 export const imagesDirectory = (
@@ -455,7 +462,7 @@ const withImage = (
       images: [...entry.images.filter((one) => one !== name), name],
       updatedAt: new Date().toISOString(),
     });
-  });
+  }).pipe(lock.withPermits(1));
 
 /** Store an uploaded image under the entry, streamed and never held in memory. A name already
  * taken is numbered rather than overwritten; a failed upload leaves no partial file. */
@@ -550,7 +557,7 @@ export const removeImage = (
       images: entry.images.filter((one) => one !== name),
       updatedAt: new Date().toISOString(),
     });
-  });
+  }).pipe(lock.withPermits(1));
 
 /** Add a comment to the entry, after the ones it has. Its text is required. */
 export const addComment = (
@@ -567,7 +574,7 @@ export const addComment = (
       comments: [...(entry.comments ?? []), comment],
       updatedAt: now.toISOString(),
     });
-  });
+  }).pipe(lock.withPermits(1));
 
 /** Remove one comment from the entry. */
 export const removeComment = (
@@ -587,7 +594,7 @@ export const removeComment = (
       comments: comments.filter((comment) => comment.id !== commentId),
       updatedAt: now.toISOString(),
     });
-  });
+  }).pipe(lock.withPermits(1));
 
 /** Why an entry cannot take part in a merge, or undefined when it can. */
 const mergeRefusal = (entry: FeedbackEntryDto): string | undefined =>
@@ -700,4 +707,4 @@ export const mergeFeedback = (
       yield* save(directory, { ...kept, status: "done", mergedInto: id, updatedAt: at });
     }
     return { entry: merged, merged: sources.map((source) => source.id) };
-  });
+  }).pipe(lock.withPermits(1));
