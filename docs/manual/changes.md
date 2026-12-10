@@ -297,7 +297,9 @@ the workflow (`workflow show`, or after `workflow attach`): it has no `inbox` to
 `CORVI_QUESTIONS=corvi`, so an agent started in it, by a harness profile or typed into a shell, is
 offered the `inbox` tool. Claude Code is kept from asking in the terminal: a harness window starts
 it without its own question tool (`--disallowedTools AskUserQuestion`), and in a shell Corvi's
-Claude Code plugin refuses that tool and points the agent at the inbox. The other harnesses keep
+Claude Code plugin refuses that tool and points the agent at the inbox. opencode is started without
+its question tool too, through the pane's `OPENCODE_CONFIG_CONTENT` (an `opencode` typed into a shell
+needs `--standalone` for that). The other harnesses keep
 theirs and are told by the tool's description to ask through Corvi. A subagent's window is not
 affected: its questions are its replies to the agent that delegated to it.
 

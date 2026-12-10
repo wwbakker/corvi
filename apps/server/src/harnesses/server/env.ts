@@ -31,6 +31,8 @@ import {
   generateEnvironment,
   globalExtensionOf,
   inspectGlobalExtension,
+  OPENCODE_CONFIG_CONTENT_ENV,
+  opencodeModelEnvironment,
   type ExtensionDirs,
 } from "@corvi/agents/node";
 import { harnessProfileFieldsOf } from "@corvi/agents/subagent-profile";
@@ -58,7 +60,7 @@ import {
 import { changeOwner, type TerminalOwner } from "../../terminals/server/owner.ts";
 
 /** One pane's generated environment. A non-Pi harness has no generated directory and an empty
- * environment: opencode, claude and antigravity run as they are, with only their flags applied. */
+ * environment, except for opencode's model: they run as they are, with only their flags applied. */
 export type EnvironmentLaunch = {
   readonly dir?: string;
   readonly env: Record<string, string>;
@@ -114,13 +116,17 @@ const generatedFor = (
 ): Effect.Effect<EnvironmentLaunch, BadRequestError> =>
   Effect.gen(function* () {
     // opencode, claude and antigravity have no generated environment: only their flags apply
-    // (opencode's model, claude's and agy's model and effort). Warnings still reach the log and
-    // the pane.
+    // (claude's and agy's model and effort), or for opencode's model a config layer. Warnings still
+    // reach the log and the pane.
     if (resolved.harness !== "pi") {
       yield* logWarnings(resolved.label, resolved.warnings);
-      const noEnvironment: Record<string, string> = {};
+      const { model } = resolved.fields;
+      const env: Record<string, string> =
+        resolved.harness === "opencode" && model !== undefined
+          ? opencodeModelEnvironment(process.env[OPENCODE_CONFIG_CONTENT_ENV], model)
+          : {};
       return {
-        env: noEnvironment,
+        env,
         key: resolved.key,
         label: resolved.label,
         ...(warningsLineOf(resolved.label, resolved.warnings) === undefined
@@ -328,7 +334,7 @@ export const withWarningsLine = (command: readonly string[], warningsLine?: stri
     : [shell(), "-c", `printf '%s\\n' ${shellWord(warningsLine)}; exec ${command.map(shellWord).join(" ")}`];
 
 /** The command a harness window runs: the profile's program, with the flags it applies — opencode
- * its own private server and its model, claude its model and effort, agy its model, effort and the
+ * its own private server (its model is in the pane's environment), claude its model and effort, agy its model, effort and the
  * pane's directory trusted for the session — and the warning line before it. Claude's Corvi plugin
  * comes from the pane's environment (`CLAUDE_CODE_PLUGIN_DIRS`), agy's from the plugin
  * `bun run extension:install:antigravity` links; neither is a flag here. `directory` is the window's working directory.
@@ -370,7 +376,7 @@ export const harnessWindowCommand = (
             ...(model === undefined ? {} : { model }),
             ...(effort === undefined ? {} : { effort }),
           }).map(shellWord)
-        : [...OPENCODE_PANE_FLAGS, ...(model === undefined ? [] : [`--model ${shellWord(model)}`])];
+        : [...OPENCODE_PANE_FLAGS];
   const firstMessage =
     prompt === undefined
       ? []

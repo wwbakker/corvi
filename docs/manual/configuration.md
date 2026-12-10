@@ -359,7 +359,9 @@ and when a profile file is saved. The resolved view beside the editor shows the 
 item's effective state and origin, and any warnings; the same plan writes the directory the pane
 starts with.
 
-Only pi generates an environment from a profile. opencode takes only `model` (`--model`), and
+Only pi generates an environment from a profile. opencode takes only `model`, written
+`provider/model` or `provider/model#variant` (in the pane's `OPENCODE_CONFIG_CONTENT`, and on a
+subagent's session; the provider is required: a subagent whose model has none runs on opencode's default), and
 `claude` takes `model` and `effort` (`--model`, `--effort`, for the levels Claude Code accepts:
 `low`, `medium`, `high`, `xhigh`, `max`); every other field or level set on one of those profiles
 is shown as a warning and not passed. Claude Code keeps everything from `~/.claude` — your login,

@@ -1,15 +1,17 @@
 import { expect, test } from "bun:test";
 import { getEventListeners } from "node:events";
 
-import type { PluginInput } from "@opencode-ai/plugin";
-
-import relay, {
+import type { HostEvent } from "../src/host.ts";
+import {
   abortableSleep,
   relayLoop,
   subagentOfSession,
   type ExecResult,
   type RelayHarness,
-} from "../src/turns.ts";
+} from "../src/relay-core.ts";
+import { trackSessions } from "../src/sessions.ts";
+import { startRelay } from "../src/turns.ts";
+import { delivered, ended, failed, queued, said, started } from "./events.ts";
 
 test("subagentOfSession reads the host-seeded id, and is undefined outside a Corvi session", () => {
   expect(subagentOfSession({ CORVI_SUBAGENT_ID: "reviewer-1" })).toBe("reviewer-1");
@@ -272,44 +274,118 @@ test("aborting while a run is in flight leaves the loop rather than parking", as
   expect(calls.filter((call) => call === "turn")).toHaveLength(0);
 }, 10_000);
 
-/** A fake `BunShell`: each call counts an exec and resolves to the fixed result. */
-const makeShell =
-  (onExec: () => { exitCode: number; stdout: Buffer; stderr: Buffer }): unknown =>
-  (): Record<string, unknown> => {
-    const result = onExec();
-    const thenable: Record<string, unknown> = {
-      ...result,
-      quiet: () => thenable,
-      nothrow: () => thenable,
-      then: (resolve: (value: unknown) => void, reject?: (error: unknown) => void) =>
-        Promise.resolve(result).then(resolve, reject),
-    };
-    return thenable;
-  };
+/** The relay on real session state: one message comes in, `events` follow the prompt, and the reply
+ * relayed for it is answered. */
+const relayed = async (options: {
+  readonly prompt?: () => Promise<unknown>;
+  readonly before?: readonly HostEvent[];
+  readonly events: readonly HostEvent[];
+  /** The event stream breaks off after the events. */
+  readonly lost?: boolean;
+}): Promise<{ readonly prompted: readonly unknown[]; readonly reply: string | undefined }> => {
+  const controller = new AbortController();
+  const prompted: unknown[] = [];
+  let reply: string | undefined;
+  let given = false;
+  const sessions = trackSessions({ onExpired: () => {} });
+  const relay = startRelay({
+    subagentId: "reviewer-1",
+    sessionID: "ses_1",
+    context: {
+      session: {
+        get: async ({ sessionID }) => ({ id: sessionID }),
+        prompt: async (input) => {
+          prompted.push(input);
+          await options.prompt?.();
+          for (const event of [...(options.before ?? []), ...options.events]) {
+            sessions.see(event);
+            relay.update(event);
+          }
+          if (options.lost === true) {
+            sessions.forgetActivity();
+            relay.eventsLost();
+          }
+          return { id: "m" };
+        },
+      },
+    },
+    sessions,
+    exec: async (args) => {
+      if (args[1] === "turn") {
+        reply = args.at(-1);
+        controller.abort();
+        return { code: 0, stdout: "{}", stderr: "" };
+      }
+      if (given) await new Promise(() => {});
+      given = true;
+      return {
+        code: 0,
+        stdout: JSON.stringify({ status: "message", message: { number: 1, body: "Review it" } }),
+        stderr: "",
+      };
+    },
+    signal: controller.signal,
+    log: () => {},
+  });
+  await until(() => reply !== undefined, 500);
+  controller.abort();
+  return { prompted, reply };
+};
 
-test("the plugin's dispose aborts its relay", async () => {
-  const saved = process.env.CORVI_SUBAGENT_ID;
-  process.env.CORVI_SUBAGENT_ID = "sub-dispose";
-  try {
-    let execs = 0;
-    const input = {
-      $: makeShell(() => {
-        execs += 1;
-        return { exitCode: 1, stdout: Buffer.from(""), stderr: Buffer.from("down") };
-      }),
-      client: { session: { promptAsync: async () => ({}) } },
-    } as unknown as PluginInput;
-    const hooks = await relay.server(input);
-    await until(() => execs >= 1);
-    expect(typeof hooks.dispose).toBe("function");
+test("a subagent's message goes to its opencode session, and the run's answer comes back", async () => {
+  const { prompted, reply } = await relayed({
+    events: [
+      queued("ses_1", "m"),
+      started("ses_1"),
+      delivered("ses_1", "m"),
+      said("ses_1", "Looks good."),
+      ended("ses_1"),
+    ],
+  });
+  expect(prompted).toEqual([{ sessionID: "ses_1", text: "Review it" }]);
+  expect(reply).toBe("Looks good.");
+});
 
-    // A failing poll backs off; dispose must cut that short so the old runtime stops polling.
-    const before = execs;
-    await hooks.dispose?.();
-    await Bun.sleep(1500); // longer than the first backoff
-    expect(execs).toBe(before);
-  } finally {
-    if (saved === undefined) delete process.env.CORVI_SUBAGENT_ID;
-    else process.env.CORVI_SUBAGENT_ID = saved;
-  }
-}, 10_000);
+test("a run that ends before the message is queued is not its reply", async () => {
+  const earlier = [started("ses_1"), said("ses_1", "Earlier."), ended("ses_1")];
+  expect((await relayed({ before: earlier, events: [] })).reply).toBeUndefined();
+  const { reply } = await relayed({
+    before: earlier,
+    events: [
+      queued("ses_1", "m"),
+      started("ses_1"),
+      delivered("ses_1", "m"),
+      said("ses_1", "Mine."),
+      ended("ses_1"),
+    ],
+  });
+  expect(reply).toBe("Mine.");
+});
+
+test("a failed run, and a message opencode refuses, settle the turn with the error", async () => {
+  const run = await relayed({
+    events: [
+      queued("ses_1", "m"),
+      started("ses_1"),
+      delivered("ses_1", "m"),
+      failed("ses_1", "quota exceeded"),
+    ],
+  });
+  expect(run.reply).toBe("(the turn failed: quota exceeded)");
+  const refused = await relayed({
+    prompt: () => Promise.reject(new Error("Session.NotFoundError")),
+    events: [],
+  });
+  expect(refused.reply).toBe("(the message could not be given to opencode: Session.NotFoundError)");
+});
+
+test("another message's run in the same session is not the reply", async () => {
+  const typed = [queued("ses_1", "typed"), started("ses_1"), delivered("ses_1", "typed")];
+  const other = [...typed, said("ses_1", "Theirs."), ended("ses_1")];
+  expect((await relayed({ before: other, events: [] })).reply).toBeUndefined();
+});
+
+test("a turn whose events are lost settles saying so, instead of holding up the next", async () => {
+  const { reply } = await relayed({ events: [queued("ses_1", "m"), started("ses_1")], lost: true });
+  expect(reply).toContain("lost track of this turn");
+});

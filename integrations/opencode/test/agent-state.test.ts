@@ -1,82 +1,31 @@
-import { test, expect } from "bun:test";
+import { expect, test } from "bun:test";
 
-import type { PluginInput } from "@opencode-ai/plugin";
+import { firstSentence, paneStatus, startReporter } from "../src/agent-state.ts";
+import type { HostEvent } from "../src/host.ts";
+import type { ExecResult } from "../src/relay-core.ts";
+import { trackSessions, type Sessions } from "../src/sessions.ts";
+import {
+  created,
+  delivered,
+  ended,
+  failed,
+  permissionAsked,
+  permissionReplied,
+  questionAsked,
+  queued,
+  renamed,
+  said,
+  started,
+} from "./events.ts";
 
-import reporter, { firstSentence, trackAnswer } from "../src/agent-state.ts";
-
-/** A fake opencode whose `$` records each `corvi status` call. */
-const fakeInput = (): { readonly input: PluginInput; readonly statuses: string[] } => {
-  const statuses: string[] = [];
-  const $ = (_strings: TemplateStringsArray, ...values: unknown[]): Promise<void> => {
-    const args = (values[0] as string[]) ?? [];
-    statuses.push(args[0] === "status" ? (args[1] ?? "") : "");
-    return Promise.resolve();
-  };
-  return { input: { $ } as unknown as PluginInput, statuses };
+const sessionsAfter = (...events: readonly HostEvent[]): Sessions => {
+  const sessions = trackSessions({ onExpired: () => {} });
+  for (const event of events) sessions.see(event);
+  return sessions;
 };
 
-const withStatusEnv = async (heartbeat: string, work: () => Promise<void>): Promise<void> => {
-  const savedSession = process.env.CORVI_SESSION_ID;
-  const savedHeartbeat = process.env.CORVI_STATUS_HEARTBEAT_MS;
-  process.env.CORVI_SESSION_ID = "w-heartbeat";
-  process.env.CORVI_STATUS_HEARTBEAT_MS = heartbeat;
-  try {
-    await work();
-  } finally {
-    if (savedSession === undefined) delete process.env.CORVI_SESSION_ID;
-    else process.env.CORVI_SESSION_ID = savedSession;
-    if (savedHeartbeat === undefined) delete process.env.CORVI_STATUS_HEARTBEAT_MS;
-    else process.env.CORVI_STATUS_HEARTBEAT_MS = savedHeartbeat;
-  }
-};
+const running = [created("ses_1"), queued("ses_1", "m1"), started("ses_1"), delivered("ses_1", "m1")];
 
-test("a working reporter re-publishes on the heartbeat and stops when it goes idle", async () => {
-  await withStatusEnv("30", async () => {
-    const { input, statuses } = fakeInput();
-    const hooks = await reporter.server(input);
-    // The opening state is waiting, published once.
-    expect(statuses).toEqual(["waiting"]);
-    await hooks.event!({
-      event: {
-        type: "message.updated",
-        properties: { info: { id: "m1", sessionID: "s1", role: "user", summary: false } },
-      },
-    } as never);
-    expect(statuses.at(-1)).toBe("working");
-    await Bun.sleep(120); // several heartbeats
-    expect(statuses.filter((status) => status === "working").length).toBeGreaterThanOrEqual(3);
-    await hooks.event!({ event: { type: "session.idle", properties: { sessionID: "s1" } } } as never);
-    expect(statuses.at(-1)).toBe("waiting");
-    const after = statuses.length;
-    await Bun.sleep(120);
-    expect(statuses.length).toBe(after); // the heartbeat stopped
-    await hooks.dispose?.();
-  });
-}, 10_000);
-
-test("dispose stops the heartbeat", async () => {
-  await withStatusEnv("30", async () => {
-    const { input, statuses } = fakeInput();
-    const hooks = await reporter.server(input);
-    await hooks.event!({
-      event: {
-        type: "message.updated",
-        properties: { info: { id: "m1", sessionID: "s1", role: "user", summary: false } },
-      },
-    } as never);
-    await Bun.sleep(80);
-    await hooks.dispose?.();
-    const after = statuses.length;
-    await Bun.sleep(120);
-    expect(statuses.length).toBe(after);
-  });
-}, 10_000);
-
-/**
- * The opencode reporter's pure half: the notification sentence and the shape of one answer as
- * opencode writes it (text parts accumulating over `message.part.updated` events). The rest is
- * window facts and opencode events.
- */
 test("the notification sentence is the first one, on a single line", () => {
   expect(firstSentence("I fixed the layout. Then I pushed.")).toBe("I fixed the layout.");
   expect(firstSentence("line one\n\nline two")).toBe("line one line two");
@@ -86,42 +35,115 @@ test("the notification sentence is the first one, on a single line", () => {
   expect(firstSentence(long).endsWith("…")).toBe(true);
 });
 
-test("an answer is its text parts, joined in the order they appeared", () => {
-  const answer = trackAnswer();
-  answer.begin("m1");
-  answer.addPart("m1", "p1", "first");
-  answer.addPart("m1", "p2", "second");
-  expect(answer.answer()).toBe("first second");
+test("a pane waits without a reason until prompted, works during the run, and is done after it", () => {
+  expect(paneStatus(sessionsAfter())).toEqual({ state: "waiting" });
+  expect(paneStatus(sessionsAfter(created("ses_1")))).toEqual({ state: "waiting" });
+  expect(paneStatus(sessionsAfter(created("ses_1"), queued("ses_1", "m1")))).toEqual({ state: "working" });
+  expect(paneStatus(sessionsAfter(...running, renamed("ses_1", "Fix login")))).toEqual({
+    state: "working",
+    sessionName: "Fix login",
+  });
+  const done = [...running, said("ses_1", "Fixed it. Pushed too."), ended("ses_1")];
+  expect(paneStatus(sessionsAfter(...done))).toEqual({
+    state: "waiting",
+    reason: "done",
+    message: "Fixed it.",
+  });
+  // The next prompt makes the old answer old news.
+  expect(paneStatus(sessionsAfter(...done, queued("ses_1", "m2")))).toEqual({ state: "working" });
 });
 
-test("a resent part replaces itself where it stands", () => {
-  const answer = trackAnswer();
-  answer.begin("m1");
-  answer.addPart("m1", "p1", "first");
-  answer.addPart("m1", "p2", "second");
-  answer.addPart("m1", "p1", "FIRST");
-  expect(answer.answer()).toBe("FIRST second");
+test("a permission prompt, a question and a failed run need the user's input", () => {
+  const asked = [...running, permissionAsked("ses_1", "per_1")];
+  expect(paneStatus(sessionsAfter(...asked))).toEqual({
+    state: "waiting",
+    reason: "input",
+    blocked: true,
+    message: "Permission needed: shell echo hi",
+  });
+  expect(paneStatus(sessionsAfter(...asked, permissionReplied("ses_1", "per_1"))).state).toBe("working");
+  expect(paneStatus(sessionsAfter(...running, questionAsked("ses_1", "frm_1", "Which one?")))).toEqual({
+    state: "waiting",
+    reason: "input",
+    blocked: true,
+    message: "Which one?",
+  });
+  expect(paneStatus(sessionsAfter(...running, failed("ses_1", "quota exceeded")))).toEqual({
+    state: "waiting",
+    reason: "input",
+    message: "quota exceeded",
+  });
 });
 
-test("only the current message counts, and ignored parts say nothing", () => {
-  const answer = trackAnswer();
-  answer.begin("m1");
-  answer.addPart("m1", "p1", "mine");
-  answer.addPart("m2", "p2", "some other message");
-  answer.addPart("m1", "p3", "hidden", true);
-  expect(answer.answer()).toBe("mine");
-  // A new message is a new answer; the old one is gone.
-  answer.begin("m2");
-  expect(answer.answer()).toBe("");
-  answer.addPart("m2", "p2", "the new one");
-  expect(answer.answer()).toBe("the new one");
+/** A reporter on these sessions whose `corvi` records its arguments and answers with `code`. */
+const reporting = (
+  sessions: Sessions,
+  code: (args: readonly string[]) => number = () => 0,
+): {
+  readonly reporter: ReturnType<typeof startReporter>;
+  readonly calls: string[];
+  readonly logs: string[];
+} => {
+  const calls: string[] = [];
+  const logs: string[] = [];
+  const exec = async (args: readonly string[]): Promise<ExecResult> => {
+    calls.push(args.join(" "));
+    await Bun.sleep(1);
+    return { code: code(args), stdout: "", stderr: "no" };
+  };
+  return { reporter: startReporter(sessions, exec, (line) => logs.push(line)), calls, logs };
+};
+
+const withHeartbeat = async (ms: string, work: () => Promise<void>): Promise<void> => {
+  const saved = process.env.CORVI_STATUS_HEARTBEAT_MS;
+  process.env.CORVI_STATUS_HEARTBEAT_MS = ms;
+  try {
+    await work();
+  } finally {
+    if (saved === undefined) delete process.env.CORVI_STATUS_HEARTBEAT_MS;
+    else process.env.CORVI_STATUS_HEARTBEAT_MS = saved;
+  }
+};
+
+test("a working reporter publishes again on the heartbeat, and stops when the run ends", () =>
+  withHeartbeat("20", async () => {
+    const sessions = sessionsAfter();
+    const { reporter, calls } = reporting(sessions);
+    expect(calls).toEqual(["status waiting --name opencode"]);
+    for (const event of running) sessions.see(event);
+    reporter.update();
+    await Bun.sleep(150);
+    expect(calls.filter((call) => call.startsWith("status working")).length).toBeGreaterThanOrEqual(3);
+    sessions.see(ended("ses_1"));
+    reporter.update();
+    await Bun.sleep(30);
+    expect(calls.at(-1)).toBe("status waiting --reason done --name opencode");
+    const settled = calls.length;
+    await Bun.sleep(80);
+    expect(calls).toHaveLength(settled);
+    await reporter.stop();
+    expect(calls.at(-1)).toBe("status clear");
+  }));
+
+test("an unchanged status is published once, and statuses that pile up land as the latest", async () => {
+  const sessions = sessionsAfter();
+  const { reporter, calls } = reporting(sessions);
+  reporter.update();
+  for (const event of [...running, ended("ses_1")]) {
+    sessions.see(event);
+    reporter.update();
+  }
+  await Bun.sleep(30);
+  // The first call was still running: `working` was overtaken before it could go.
+  expect(calls).toEqual(["status waiting --name opencode", "status waiting --reason done --name opencode"]);
+  await reporter.stop();
 });
 
-test("clearing forgets even the message being written", () => {
-  const answer = trackAnswer();
-  answer.begin("m1");
-  answer.addPart("m1", "p1", "half an answer");
-  answer.clear();
-  answer.addPart("m1", "p1", "the rest");
-  expect(answer.answer()).toBe("");
+test("a corvi that refuses the reason still gets the wait", async () => {
+  const sessions = sessionsAfter(...running, permissionAsked("ses_1", "per_1"));
+  const { reporter, calls, logs } = reporting(sessions, (args) => (args.includes("--reason") ? 2 : 0));
+  await Bun.sleep(20);
+  expect(calls[1]).toBe("status waiting --name opencode --message Permission needed: shell echo hi");
+  expect(logs).toEqual([]);
+  await reporter.stop();
 });

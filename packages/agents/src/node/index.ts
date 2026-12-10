@@ -157,6 +157,7 @@ export {
   OPENCODE_CONFIG_CONTENT_ENV,
   corviMcpEnvironment,
   opencodeConfigContent,
+  opencodeModelEnvironment,
 } from "./opencodeConfig.ts";
 export {
   baseAgentDir,

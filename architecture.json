@@ -67,7 +67,7 @@
     },
     "@corvi/opencode": {
       "dependsOn": [],
-      "external": ["@opencode-ai/plugin", "node:fs"]
+      "external": ["node:child_process", "node:fs"]
     },
     "@corvi/antigravity": {
       "dependsOn": [],

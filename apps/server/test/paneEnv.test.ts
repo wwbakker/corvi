@@ -7,6 +7,7 @@ import {
   CORVI_MCP_TIMEOUT_MS,
   corviMcpEnvironment,
   opencodeConfigContent,
+  opencodeModelEnvironment,
 } from "@corvi/agents/node";
 
 import { changeOwner, orchestratorOwner } from "../src/terminals/server/owner.ts";
@@ -84,6 +85,31 @@ test("a pane's opencode config layer adds Corvi's MCP server and keeps the user'
     mcp: Record<string, unknown>;
   };
   expect(Object.keys(fromArray.mcp)).toEqual([CORVI_MCP_SERVER]);
+});
+
+test("opencode loses its own question tool where questions go through Corvi, except in a subagent", () => {
+  const permissionOf = (existing: unknown, environment: Record<string, string>): unknown =>
+    (JSON.parse(opencodeConfigContent(JSON.stringify(existing), environment)!) as { permission?: unknown })
+      .permission;
+  const corvi = { CORVI_QUESTIONS: "corvi" };
+  expect(permissionOf({}, corvi)).toEqual({ question: "deny" });
+  expect(permissionOf({ permission: { bash: "ask", question: "allow" } }, corvi)).toEqual({
+    bash: "ask",
+    question: "deny",
+  });
+  expect(permissionOf({ permission: "ask" }, corvi)).toEqual({ "*": "ask", question: "deny" });
+  expect(permissionOf({}, {})).toBeUndefined();
+  expect(permissionOf({}, { ...corvi, CORVI_SUBAGENT_ID: "sub-1" })).toBeUndefined();
+});
+
+test("an opencode window's model joins the config layer it already had", () => {
+  expect(opencodeModelEnvironment(undefined, "zai/glm-5.3")).toEqual({
+    OPENCODE_CONFIG_CONTENT: JSON.stringify({ model: "zai/glm-5.3" }),
+  });
+  const own = opencodeModelEnvironment(JSON.stringify({ theme: "x", model: "a/b" }), "zai/glm-5.3");
+  expect(JSON.parse(own.OPENCODE_CONFIG_CONTENT!)).toEqual({ theme: "x", model: "zai/glm-5.3" });
+  // A value that is not a JSON object is the user's, untouched.
+  expect(opencodeModelEnvironment("not json", "zai/glm-5.3")).toEqual({});
 });
 
 test("corvi mcp is started with Corvi's variables and the state root, only those that are set", () => {

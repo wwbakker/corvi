@@ -1064,7 +1064,13 @@ test("closing and reopening a subagent resumes the same pinned harness session",
   // The other harness pins with `--session`, and the cwd is the same subagent directory.
   const opencode = subagentLaunch(changeDir(own), { ...record, harness: "opencode" });
   expect(opencode.cwd).toBe(launch.cwd);
-  expect(opencode.command[opencode.command.indexOf("--session") + 1]).toBe(created.id);
+  // opencode accepts only `ses…` ids and keeps every change's sessions together, so the id is made
+  // from the change and the subagent, the same at every start.
+  const sessionOf = (changeId: string): string | undefined =>
+    subagentLaunch(changeDir(own), { ...record, changeId, harness: "opencode" }).command.at(-2);
+  expect(sessionOf(record.changeId)).toMatch(/^ses_[0-9a-f]{32}$/);
+  expect(sessionOf(record.changeId)).toBe(opencode.command.at(-2));
+  expect(sessionOf("another-change")).not.toBe(opencode.command.at(-2));
   // claude takes only a UUID: one made from the change and the subagent, the same at every start.
   const claude = subagentLaunch(changeDir(own), { ...record, harness: "claude" });
   const uuid = claude.command[4];

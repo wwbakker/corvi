@@ -1,42 +1,50 @@
 import { expect, test } from "bun:test";
 
-import { trackSession } from "../src/inbox.ts";
+import { startInbox } from "../src/inbox.ts";
+import { trackSessions } from "../src/sessions.ts";
+import { created, queued } from "./events.ts";
 
-/** Which opencode session an inbox notice goes to: the one the user's last prompt went into,
- * never a subagent's child session. (The loop itself is tested in `integrations/pi/test`.) */
+/** Where a notice goes. (The loop itself is tested in `integrations/pi/test`.) */
+const submitted = async (
+  prompted: boolean,
+): Promise<{ readonly prompts: unknown[]; readonly logs: string[] }> => {
+  const controller = new AbortController();
+  const sessions = trackSessions({ onExpired: () => {} });
+  sessions.see(created("ses_1"));
+  if (prompted) sessions.see(queued("ses_1", "m1"));
+  const prompts: unknown[] = [];
+  const logs: string[] = [];
+  let given = false;
+  startInbox({
+    context: {
+      session: {
+        get: async ({ sessionID }) => ({ id: sessionID }),
+        prompt: async (input) => {
+          prompts.push(input);
+          return { id: "m2" };
+        },
+      },
+    },
+    sessions,
+    exec: async () => {
+      if (given) await new Promise(() => {});
+      given = true;
+      return { code: 0, stdout: JSON.stringify({ status: "notice", text: "Answers are in." }), stderr: "" };
+    },
+    signal: controller.signal,
+    log: (line) => logs.push(line),
+  });
+  await Bun.sleep(20);
+  controller.abort();
+  return { prompts, logs };
+};
 
-type Seen = Parameters<ReturnType<typeof trackSession>["see"]>[0];
-
-const session = (type: "session.created" | "session.deleted", id: string, parentID?: string): Seen =>
-  ({
-    type,
-    properties: { info: { id, ...(parentID === undefined ? {} : { parentID }) } },
-  }) as unknown as Seen;
-
-const message = (sessionID: string, role: "user" | "assistant", summary = false): Seen =>
-  ({
-    type: "message.updated",
-    properties: { info: { id: `m-${sessionID}`, sessionID, role, ...(summary ? { summary: true } : {}) } },
-  }) as unknown as Seen;
-
-test("the pane's session is the one of the user's last prompt", () => {
-  const tracked = trackSession();
-  expect(tracked.current()).toBeUndefined();
-  tracked.see(session("session.created", "root"));
-  // A session nobody prompted yet is not one to prompt into.
-  expect(tracked.current()).toBeUndefined();
-  tracked.see(message("root", "user"));
-  expect(tracked.current()).toBe("root");
-  // An answer, a generated summary and a subagent's own prompt change nothing.
-  tracked.see(message("other", "assistant"));
-  tracked.see(message("other", "user", true));
-  tracked.see(session("session.created", "child", "root"));
-  tracked.see(message("child", "user"));
-  expect(tracked.current()).toBe("root");
-  // The user moves to another session of their own, and the notice follows.
-  tracked.see(session("session.created", "second"));
-  tracked.see(message("second", "user"));
-  expect(tracked.current()).toBe("second");
-  tracked.see(session("session.deleted", "second"));
-  expect(tracked.current()).toBeUndefined();
+test("an inbox notice goes to the session the user last prompted, and nowhere without one", async () => {
+  expect(await submitted(true)).toEqual({
+    prompts: [{ sessionID: "ses_1", text: "Answers are in." }],
+    logs: [],
+  });
+  const without = await submitted(false);
+  expect(without.prompts).toEqual([]);
+  expect(without.logs).toHaveLength(1);
 });
