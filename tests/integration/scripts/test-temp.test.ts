@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,7 +37,10 @@ const shippedLabels = (): string[] => {
     encoding: "utf8",
   });
   for (const file of tracked.split("\0").filter((path) => path !== "")) {
-    const source = readFileSync(join(root, file), "utf8");
+    const path = join(root, file);
+    // Git still lists a file that was deleted and not staged yet; it ships no label.
+    if (!existsSync(path)) continue;
+    const source = readFileSync(path, "utf8");
     for (const match of source.matchAll(/testTempDir\("([^"]+)"\)/g)) labels.push(match[1]!);
   }
   return labels;
