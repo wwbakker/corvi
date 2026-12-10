@@ -108,6 +108,10 @@ export const subagentsOfPane = (
   return Schema.is(WorkflowSubagents)(value) ? value : undefined;
 };
 
+/** Whether an agent told this keeps its harness's own subagents. */
+export const keepsOwnSubagents = (subagents: WorkflowSubagents | undefined): boolean =>
+  subagents !== "corvi" && subagents !== "none";
+
 /** The graph itself: what a workflow template holds, and what a change's workflow copies. */
 export const WorkflowDefinitionSchema = Schema.Struct({
   label: Schema.String,

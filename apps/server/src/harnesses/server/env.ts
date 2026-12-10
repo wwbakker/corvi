@@ -37,6 +37,7 @@ import {
 } from "@corvi/agents/node";
 import { harnessProfileFieldsOf } from "@corvi/agents/subagent-profile";
 import type { SubagentRecord } from "@corvi/agents/instance";
+import { keepsOwnSubagents } from "@corvi/contracts/change-workflow";
 import type { OpenHarnessWindowDto } from "@corvi/contracts/harness-profiles";
 import { BadRequestError } from "@corvi/contracts/errors";
 import type { Change } from "@corvi/changes/record";
@@ -405,7 +406,7 @@ const CLAUDE_SUBAGENT_TOOLS = ["Agent", "Workflow"];
  * none: without its own. */
 const claudeDisallowedTools = ({ questions, subagents }: PaneSettings): readonly string[] => [
   ...(questions === "corvi" ? [CLAUDE_QUESTION_TOOL] : []),
-  ...(subagents === "corvi" || subagents === "none" ? CLAUDE_SUBAGENT_TOOLS : []),
+  ...(keepsOwnSubagents(subagents) ? [] : CLAUDE_SUBAGENT_TOOLS),
 ];
 
 /** What opens a window: the real host, or a test's capture. */

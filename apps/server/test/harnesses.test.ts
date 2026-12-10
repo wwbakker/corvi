@@ -897,7 +897,7 @@ test("claude starts without its own subagents where a workflow delegates to Corv
   expect(started("claude", "corvi", "corvi")).toBe(
     "exec claude --disallowedTools AskUserQuestion,Agent,Workflow -- 'Go'",
   );
-  // The others keep their own, and are told through the workflow's overview.
+  // No flag for the others: opencode is denied its own in the pane's config, pi and agy are told.
   expect(started("pi", "none")).toBe("exec pi -- 'Go'");
 });
 

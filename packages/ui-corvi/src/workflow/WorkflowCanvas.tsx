@@ -99,7 +99,7 @@ const SUBAGENT_CHOICES: readonly {
   {
     value: "corvi",
     label: "Corvi's only",
-    hint: "The agent delegates through Corvi's subagent tool. Claude Code starts without its own subagents; pi, opencode and agy keep theirs and are told not to use them. Applies to agents started from now on.",
+    hint: "The agent delegates through Corvi's subagent tool. Claude Code and opencode cannot use their own subagents; pi and agy keep theirs and are told not to use them. Applies to agents started from now on.",
   },
   {
     value: "harness",
@@ -109,7 +109,7 @@ const SUBAGENT_CHOICES: readonly {
   {
     value: "none",
     label: "None",
-    hint: "The agent does all the work itself: it is not offered Corvi's subagent tool, and Claude Code starts without its own subagents. pi, opencode and agy keep theirs and are told not to use them. Applies to agents started from now on.",
+    hint: "The agent does all the work itself: it is not offered Corvi's subagent tool, and Claude Code and opencode cannot use their own subagents. pi and agy keep theirs and are told not to use them. Applies to agents started from now on.",
   },
 ];
 

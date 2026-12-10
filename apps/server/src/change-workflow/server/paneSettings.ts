@@ -1,6 +1,6 @@
 /** What a change's workflow says about its agents' panes: where questions go and where work is
- * delegated. Read once, when a pane opens: its tools, its notices and (for Claude) its flags are
- * fixed from then on. No workflow, or one that does not parse, says nothing. */
+ * delegated. A pane reads it once, when it opens: its tools, its notices and its harness's flags and
+ * configuration are fixed from then on. A workflow that does not parse says nothing. */
 import { Effect, Result } from "effect";
 
 import type { WorkflowQuestions, WorkflowSubagents } from "@corvi/contracts/change-workflow";
@@ -18,14 +18,19 @@ export type PaneSettings = {
 /** A pane nothing was said about: everything the harness's own way. */
 export const UNSET_PANE: PaneSettings = { questions: "harness" };
 
-/** The settings of a pane opened now in this change. */
-export const paneSettingsOf = (change: Change): Effect.Effect<PaneSettings> =>
-  Effect.map(readSidecar(change.id, WORKFLOW_FILE), (text): PaneSettings => {
+/** What the change's workflow says, as the file stands now; undefined when it has no workflow. */
+export const workflowPaneSettings = (change: Change): Effect.Effect<PaneSettings | undefined> =>
+  Effect.map(readSidecar(change.id, WORKFLOW_FILE), (text): PaneSettings | undefined => {
+    if (text.trim() === "") return undefined;
     const parsed = parseChangeWorkflow(text);
     if (Result.isFailure(parsed)) return UNSET_PANE;
     const { subagents } = parsed.success;
     return { questions: questionsOf(parsed.success), ...(subagents === undefined ? {} : { subagents }) };
   });
+
+/** The settings of a pane opened now in this change. */
+export const paneSettingsOf = (change: Change): Effect.Effect<PaneSettings> =>
+  Effect.map(workflowPaneSettings(change), (settings) => settings ?? UNSET_PANE);
 
 /** The same, by the change's id. A change that is gone says nothing. */
 export const paneSettingsOfId = (changeId: string): Effect.Effect<PaneSettings> =>

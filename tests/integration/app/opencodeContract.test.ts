@@ -199,7 +199,7 @@ withOpencode(
 );
 
 withOpencode(
-  "a window's opencode takes its model and question setting from the pane, and runs an inbox notice",
+  "a window's opencode takes its model, question and subagent settings from the pane, and runs an inbox notice",
   async () => {
     const questions = { CORVI_QUESTIONS: "corvi" };
     const { OPENCODE_CONFIG_CONTENT: layer } = opencodeModelEnvironment(undefined, "fake/other");
@@ -207,7 +207,10 @@ withOpencode(
     await inPane(
       "window",
       () => ["opencode", ...OPENCODE_PANE_FLAGS, "--prompt", "Fix the login"],
-      { ...questions, OPENCODE_CONFIG_CONTENT: opencodeConfigContent(layer, questions) ?? "" },
+      {
+        ...questions,
+        OPENCODE_CONFIG_CONTENT: opencodeConfigContent(layer, questions, { ownSubagents: false }) ?? "",
+      },
       async ({ dir }) => {
         await waitFor(
           "the notice's failed run",
@@ -226,6 +229,7 @@ withOpencode(
     const tools = notice?.tools?.map((tool) => tool.function.name) ?? [];
     expect(tools).toContain("read");
     expect(tools).not.toContain("question");
+    expect(tools).not.toContain("subagent");
   },
   90_000,
 );

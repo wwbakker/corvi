@@ -62,13 +62,22 @@ const withoutQuestions = (permission: unknown): Record<string, unknown> => ({
   question: "deny",
 });
 
+/** The rule that keeps opencode from starting subagents of its own, for every agent it has. Checked
+ * against opencode 2.4.5 (`opencode debug agents`). */
+const DENY_OWN_SUBAGENTS = { action: "subagent", resource: "*", effect: "deny" };
+
 /** The config layer a pane gets: Corvi's MCP server added to whatever the environment already
- * carried, and opencode's question tool denied when the pane asks through Corvi. `environment` is what the server is started with: opencode may start a local server
- * with less than its own environment, and `corvi mcp` needs the change and the state root. An
- * existing value that is not a JSON object is the user's and is left alone. */
+ * carried, and opencode's question tool denied when the pane asks through Corvi. `environment` is
+ * what the server is started with: opencode may start a local server with less than its own
+ * environment, and `corvi mcp` needs the change and the state root. An existing value that is not a
+ * JSON object is the user's and is left alone.
+ *
+ * `ownSubagents: false` also denies opencode's own subagents, after the rules already there (the last
+ * one that matches counts). `permissions` that are not a list are the user's and are left alone. */
 export const opencodeConfigContent = (
   existing: string | undefined,
   environment: Readonly<Record<string, string>>,
+  options: { readonly ownSubagents: boolean } = { ownSubagents: true },
 ): string | undefined => {
   const base = configLayer(existing);
   if (base === undefined) return existing;
@@ -76,9 +85,13 @@ export const opencodeConfigContent = (
     typeof base.mcp === "object" && base.mcp !== null && !Array.isArray(base.mcp)
       ? (base.mcp as Record<string, unknown>)
       : {};
+  const permissions = base.permissions ?? [];
   return JSON.stringify({
     ...base,
     ...(asksThroughCorvi(environment) ? { permission: withoutQuestions(base.permission) } : {}),
+    ...(options.ownSubagents || !Array.isArray(permissions)
+      ? {}
+      : { permissions: [...(permissions as readonly unknown[]), DENY_OWN_SUBAGENTS] }),
     mcp: {
       ...mcp,
       [CORVI_MCP_SERVER]: {

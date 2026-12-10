@@ -308,17 +308,20 @@ affected: its questions are its replies to the agent that delegated to it.
 A workflow can also say where its agent delegates work: **Subagents** in the inspector when nothing
 is selected, `subagents` at the top of the file, carried by a template like `questions`.
 
-| `subagents` | Corvi's `subagent` tool | Claude Code's own subagents |
+| `subagents` | Corvi's `subagent` tool | The harness's own subagents |
 | ----------- | ----------------------- | --------------------------- |
 | absent      | offered                 | offered                     |
 | `corvi`     | offered                 | taken away                  |
 | `harness`   | not offered             | offered                     |
 | `none`      | not offered             | taken away                  |
 
-Only Claude Code's own subagents can be taken away: a harness window starts it without the tools
-that start them (`--disallowedTools Agent,Workflow`), and in a shell Corvi's Claude Code plugin
-refuses them. A Claude Code skill or plugin that starts agents does not work there either. pi,
-opencode and agy keep theirs and get only Corvi's side of the setting; `workflow show` tells every agent where to delegate.
+Claude Code and opencode lose theirs. A harness window starts Claude Code without the tools that
+start subagents (`--disallowedTools Agent,Workflow`), and in a shell Corvi's Claude Code plugin
+refuses them. opencode is denied its `subagent` permission through the configuration every Corvi
+terminal gives it (an `opencode` typed into a shell needs `--standalone` for that); a rule of your own
+for one agent can still allow it. A skill or plugin that starts
+agents does not work there either. pi and agy keep theirs and get only Corvi's side of the setting;
+`workflow show` tells every agent where to delegate.
 The setting decides what an agent is offered, and is not a lock: `corvi subagent` in a shell works
 whatever it says.
 
