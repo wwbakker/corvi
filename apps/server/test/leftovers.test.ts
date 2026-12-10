@@ -6,6 +6,7 @@ import { createChange, changeDir, readChange } from "../src/change/server/index.
 import { checkoutFor } from "../src/change/checkouts.ts";
 import { provisionRepositories } from "../src/change/provisioning.ts";
 import { dispatchIntegrationRoute } from "../src/integrations/index.ts";
+import { serverRequest } from "../src/capabilities/request.ts";
 import type { Leftover } from "@corvi/contracts/integrations/leftovers";
 import { archiveViaStore, checkoutsOf, runEffect, runSh, useOwnChangeRoot, gitRepo } from "./helpers.ts";
 /**
@@ -30,7 +31,7 @@ const list = async (): Promise<Leftover[]> => {
 /** The page's delete, through the dispatcher; the route's response is returned as it is. */
 const remove = (name: string): Promise<Response> =>
   dispatchIntegrationRoute(
-    new Request(`http://localhost/api/ext/leftovers/list/${encodeURIComponent(name)}`, {
+    serverRequest(`http://localhost/api/ext/leftovers/list/${encodeURIComponent(name)}`, {
       method: "DELETE",
     }),
   )!;

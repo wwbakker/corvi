@@ -69,6 +69,14 @@ describe("terminal attachments on the server", () => {
     expect(await readdir(dirname(gone))).toEqual([]);
   });
 
+  test("an empty body is the caller's mistake too, and leaves no file behind", async () => {
+    // What the server hands a route for a POST that sent nothing: an empty stream, not null.
+    const change = await testTempDir("attach-zero");
+    const failure = await Effect.runPromise(Effect.flip(storeAttachment(change, "empty.png", streamOf())));
+    expect(failure._tag).toBe("BadRequestError");
+    expect(await readdir(join(change, ATTACHMENTS_DIR))).toEqual([]);
+  });
+
   test("a request without a body is the caller's mistake", async () => {
     const change = await testTempDir("attach-empty");
     const failure = await Effect.runPromise(Effect.flip(storeAttachment(change, "x", null)));

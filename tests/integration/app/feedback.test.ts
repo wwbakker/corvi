@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { makeCorviClient, type FetchLike } from "@corvi/client";
@@ -13,6 +13,7 @@ import {
   readChange,
 } from "../../../apps/server/src/change/server/index.ts";
 import { feedbackRoutes } from "../../../apps/server/src/feedback/routes.ts";
+import { serverRequest } from "../../../apps/server/src/capabilities/request.ts";
 import { CHANGE_IMAGES_DIR } from "../../../apps/server/src/feedback/server/convert.ts";
 import { feedbackDirectory } from "../../../apps/server/src/feedback/server/store.ts";
 import { changeOwner, ownerKey } from "../../../apps/server/src/terminals/server/owner.ts";
@@ -69,9 +70,12 @@ const routeFetch: FetchLike = async (input, init = {}) => {
   if (!handler) return new Response("method not allowed", { status: 405 });
   const headers = new Headers(init.headers);
   headers.set("sec-fetch-site", "same-origin");
-  const req = new Request(url.toString(), { ...init, method, headers }) as Request & {
-    params?: Record<string, string>;
-  };
+  const req = serverRequest(url.toString(), {
+    method,
+    headers,
+    ...(init.body === undefined ? {} : { body: init.body }),
+    ...(init.signal ? { signal: init.signal } : {}),
+  }) as Request & { params?: Record<string, string> };
   req.params = matched.params;
   return handler(req);
 };
@@ -162,6 +166,16 @@ test("create, list, filter, update, images and hard delete are scoped per worksp
         { workspace: "ws-a" },
       );
       expect(withImg.images).toEqual(["paste-1.png"]);
+
+      // An upload with nothing in it is refused, and stores no file: the server gives a bodyless
+      // POST an empty body, never a null one, so the route has to read it to know.
+      const empty = await routeFetch(
+        `/api/feedback/${encodeURIComponent(first.id)}/images?name=empty.png&workspace=ws-a`,
+        { method: "POST" },
+      );
+      expect(empty.status).toBe(400);
+      const imageDir = join(await runEffect(feedbackDirectory("ws-a")), first.id);
+      expect(await readdir(imageDir)).toEqual(["paste-1.png"]);
 
       const served = await routeFetch(
         `/api/feedback/${encodeURIComponent(first.id)}/images/paste-1.png?workspace=ws-a`,

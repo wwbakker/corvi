@@ -16,6 +16,7 @@ import {
   revokeDevice,
 } from "../src/devices/server/index.ts";
 import { devicesRoutes } from "../src/devices/routes.ts";
+import { serverRequest } from "../src/capabilities/request.ts";
 import { settingsViewSync, writeSettings } from "../src/settings/server/index.ts";
 import { MASK } from "../src/settings/server/secrets.ts";
 import { configPath, readFileSync, runtimeConfig } from "../src/workspace/server/index.ts";
@@ -33,7 +34,7 @@ const routes = devicesRoutes as unknown as RouteTable;
 
 const request = (path: string, method: string, body?: unknown): Promise<Response> =>
   routes[path]![method]!(
-    new Request(`http://127.0.0.1:4000${path}`, {
+    serverRequest(`http://127.0.0.1:4000${path}`, {
       method,
       headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -43,7 +44,7 @@ const request = (path: string, method: string, body?: unknown): Promise<Response
 /** A parameter route is called directly, so Bun's own router is not there to fill `req.params`;
  * the test states the path parameter the way the router would. */
 const revoke = (id: string): Promise<Response> => {
-  const req = new Request(`http://127.0.0.1:4000/api/devices/${id}`, {
+  const req = serverRequest(`http://127.0.0.1:4000/api/devices/${id}`, {
     method: "DELETE",
     headers: { "sec-fetch-site": "same-origin" },
   });

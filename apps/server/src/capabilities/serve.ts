@@ -13,6 +13,7 @@ import type { Socket } from "node:net";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { WebSocketServer, type RawData, type WebSocket as WsSocket } from "ws";
+import { serverRequest } from "./request.ts";
 
 /** A live connection, with the per-connection data the route's upgrade attached to it — the
  * shape `Bun.serve`'s `ServerWebSocket<T>` had, so the terminal socket's `ws.data` answers. */
@@ -134,19 +135,13 @@ const headersOf = (req: IncomingMessage): Headers => {
   return headers;
 };
 
-const toRequest = (req: IncomingMessage, url: string, signal?: AbortSignal): Request => {
-  const method = req.method ?? "GET";
-  const withBody = method !== "GET" && method !== "HEAD";
-  return new Request(url, {
-    method,
+const toRequest = (req: IncomingMessage, url: string, signal?: AbortSignal): Request =>
+  serverRequest(url, {
+    method: req.method ?? "GET",
     headers: headersOf(req),
-    body: withBody ? (Readable.toWeb(req) as unknown as BodyInit) : undefined,
-    // The signal a proxy forwards upstream: aborted when the client goes away.
+    body: Readable.toWeb(req) as unknown as BodyInit,
     ...(signal === undefined ? {} : { signal }),
-    // Required by Node for a streaming request body; absent from the DOM type.
-    duplex: "half",
-  } as RequestInit & { duplex: "half" });
-};
+  });
 
 const attachParams = (request: Request, params: Record<string, string>): Request => {
   // Exactly what Bun's own request carried: a property the handlers read as `req.params`.

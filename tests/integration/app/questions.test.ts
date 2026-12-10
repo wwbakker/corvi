@@ -7,6 +7,7 @@ import type { InboxItemDto, QuestionDto } from "@corvi/contracts/questions";
 
 import { createChange, currentDirOf, writeSidecar } from "../../../apps/server/src/change/server/index.ts";
 import { questionsRoutes } from "../../../apps/server/src/questions/routes.ts";
+import { serverRequest } from "../../../apps/server/src/capabilities/request.ts";
 import { QUESTIONS_FILE } from "../../../apps/server/src/questions/server/store.ts";
 import { CLI_SURFACE } from "../../../apps/cli-and-mcp/src/command.ts";
 import {
@@ -61,9 +62,12 @@ const routeFetch: FetchLike = async (input, init = {}) => {
   if (!handler) return new Response("method not allowed", { status: 405 });
   const headers = new Headers(init.headers);
   headers.set("sec-fetch-site", "same-origin");
-  const req = new Request(url.toString(), { ...init, method, headers }) as Request & {
-    params?: Record<string, string>;
-  };
+  const req = serverRequest(url.toString(), {
+    method,
+    headers,
+    ...(init.body === undefined ? {} : { body: init.body }),
+    ...(init.signal ? { signal: init.signal } : {}),
+  }) as Request & { params?: Record<string, string> };
   req.params = matched.params;
   return handler(req);
 };

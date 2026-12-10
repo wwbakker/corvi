@@ -31,6 +31,7 @@ import { Workspace as WorkspaceTag } from "@corvi/contracts/workspace";
 import { CacheLive, ChangesLive, GitFactsLive, SettingsLive } from "../src/integrations/services.ts";
 import type { CliError } from "@corvi/contracts/errors";
 import { toResponse } from "../src/capabilities/effect/http.ts";
+import { serverRequest } from "../src/capabilities/request.ts";
 import { workspaceById } from "../src/workspace/server/index.ts";
 import type { Change } from "@corvi/changes/record";
 import { cancelChange, changePairs } from "../src/change/server/index.ts";
@@ -528,7 +529,7 @@ export const callGuarded = (
 ): Promise<Response> => {
   const handler = (routes as GuardedTable)[path]?.[method];
   if (handler === undefined) return Promise.reject(new Error(`no ${method} ${path}`));
-  const req = new Request(`http://127.0.0.1:4000${path}`, {
+  const req = serverRequest(`http://127.0.0.1:4000${path}`, {
     method,
     headers: {
       "content-type": "application/json",

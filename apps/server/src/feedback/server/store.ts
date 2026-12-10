@@ -15,8 +15,6 @@
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { randomInt } from "node:crypto";
 import { basename, isAbsolute, join } from "node:path";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { Effect, Schema, Semaphore } from "effect";
 import { checkoutSpecProblem } from "@corvi/changes/record";
 import { workspacesDataDir } from "@corvi/configuration/node";
@@ -34,7 +32,7 @@ import {
   type FeedbackUpdateDto,
 } from "@corvi/contracts/feedback";
 import { messageOf } from "../../capabilities/effect/support.ts";
-import { attachmentName, createFreeFile } from "../../terminals/server/attachments.ts";
+import { attachmentName, createFreeFile, streamToFreeFile } from "../../terminals/server/attachments.ts";
 
 /** An entry id: when it was written (sortable) and four random characters. */
 const ID_SHAPE = /^\d{8}-\d{6}-[a-z0-9]{4}$/;
@@ -480,19 +478,12 @@ export const addUploadedImage = (
     const stored = yield* Effect.tryPromise({
       try: async (signal) => {
         await mkdir(directory, { recursive: true });
-        const { path, handle } = await createFreeFile(directory, name);
-        try {
-          await pipeline(Readable.fromWeb(body as never), handle.createWriteStream(), { signal });
-        } catch (cause) {
-          await handle.close().catch(() => undefined);
-          await rm(path, { force: true });
-          throw cause;
-        }
-        return basename(path);
+        return await streamToFreeFile(directory, name, body, signal);
       },
       catch: internal(`could not store ${name}`),
     });
-    return yield* withImage(workspace, id, stored);
+    if (stored === undefined) return yield* new BadRequestError({ message: "an image needs a body" });
+    return yield* withImage(workspace, id, basename(stored));
   });
 
 /** Copy a file on this machine into the entry: an agent's screenshot, named by its path. */
