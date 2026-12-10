@@ -29,7 +29,7 @@ import { closeHostClient, hostClient } from "@corvi/terminals/node/host-connecti
 import { liveSubagents, newSubagentWindow } from "../src/terminals/server/index.ts";
 import { applyStatus, setStatus } from "../src/terminals/server/status.ts";
 import { listWindowsAsync } from "../src/terminals/server/window-reads.ts";
-import { newWindowAsync } from "../src/terminals/server/windows.ts";
+import { newWindowAsync, writeToHostWindow } from "../src/terminals/server/windows.ts";
 import {
   createInstance,
   claimInbound,
@@ -53,7 +53,7 @@ import {
 import { AWAIT_INSTRUCTIONS } from "../src/subagents/server/prompt.ts";
 import { changeDir, writeChange } from "../src/change/server/index.ts";
 import type { Change } from "@corvi/changes/record";
-import { testTempDir, waitFor, withEnv, withRuntime } from "./helpers.ts";
+import { budget, testTempDir, until, waitFor, withEnv, withRuntime } from "./helpers.ts";
 import { configPath } from "../src/workspace/server/index.ts";
 import { builtinSubagentProfilesDir } from "@corvi/agents/node";
 import { changeOwner } from "../src/terminals/server/owner.ts";
@@ -151,6 +151,14 @@ const closeAndWait = async (own: Change, id: string): Promise<void> => {
     15_000,
   );
 };
+
+/** Run `event` once `count` waiters are registered. An await registers before it reads the state, so
+ * from then on it sees the event either way: as a wake, or in that read. */
+const onceParked = <A, E>(count: number, event: Effect.Effect<A, E>): Effect.Effect<A, E> =>
+  Effect.andThen(
+    Effect.promise(() => until(async () => waiterCount(), count, budget(5_000), 10)),
+    event,
+  );
 
 test("create writes the record and the initial message, closed by a fake launcher", async () => {
   const created = await run(
@@ -332,10 +340,7 @@ test("await wakes on a relayed reply and reports it parked", async () => {
       Effect.all(
         [
           awaitReady(own, { ids: [created.id], mode: "any" }),
-          Effect.andThen(
-            Effect.sleep("30 millis"),
-            recordTurn(own, created.id, { text: "Here is my answer", inReplyTo: 1 }),
-          ),
+          onceParked(1, recordTurn(own, created.id, { text: "Here is my answer", inReplyTo: 1 })),
         ],
         { concurrency: "unbounded" },
       ),
@@ -457,19 +462,20 @@ test("a wait is cut to the long poll's park, and a shorter one is honoured", asy
 }, 30_000);
 
 test("await on a closed subagent resolves lost rather than blocking", async () => {
-  const id = await fresh();
-  const [awaited] = await Effect.runPromise(
-    Effect.all(
-      [
-        awaitReady(change, { ids: [id], mode: "any" }),
-        Effect.andThen(Effect.sleep("30 millis"), closeSubagent(change, id)),
-      ],
-      { concurrency: "unbounded" },
-    ),
-  );
-  expect(awaited.status).toBe("lost");
-  expect(awaited.outcomes).toEqual([{ id, status: "lost", turn: 1 }]);
-});
+  const own = await isolatedChange();
+  const id = await liveBusy(own);
+  try {
+    const [awaited] = await Effect.runPromise(
+      Effect.all([awaitReady(own, { ids: [id], mode: "any" }), onceParked(1, closeSubagent(own, id))], {
+        concurrency: "unbounded",
+      }),
+    );
+    expect(awaited.status).toBe("lost");
+    expect(awaited.outcomes).toEqual([{ id, status: "lost", turn: 1 }]);
+  } finally {
+    await closeAndWait(own, id);
+  }
+}, 30_000);
 
 test("await answers lost from the state when the window closed before the call", async () => {
   await withEnv({ CORVI_SUBAGENT_POLL_MS: "60" }, async () => {
@@ -483,30 +489,42 @@ test("await answers lost from the state when the window closed before the call",
   });
 });
 
+test("await answers idle, naming the turn, for a delivered turn with no window and no reply", async () => {
+  const own = await isolatedChange();
+  const { id } = await run(
+    createSubagent(own, { profile: "global:reviewer", prompt: "Review it" }, fakeLauncher),
+  );
+  await deliveredThrough(own, id, 1);
+  const awaited = await run(awaitReady(own, { ids: [id], mode: "any", waitMs: 0 }));
+  expect(awaited.outcomes).toEqual([{ id, status: "ready", reason: "idle", turn: 1 }]);
+});
+
 test("await --all reports a lost subagent even though another becomes ready", async () => {
   const own = await isolatedChange();
   const a = await run(createSubagent(own, { profile: "global:reviewer", prompt: "a" }, fakeLauncher));
-  const b = await run(createSubagent(own, { profile: "global:reviewer", prompt: "b" }, fakeLauncher));
-  await run(closeSubagent(own, a.id));
-  await deliveredThrough(own, b.id, 1);
-  const [awaited] = await Effect.runPromise(
-    Effect.all(
-      [
-        awaitReady(own, { ids: [a.id, b.id], mode: "all" }),
-        Effect.andThen(Effect.sleep("30 millis"), recordTurn(own, b.id, { text: "b", inReplyTo: 1 })),
-      ],
-      { concurrency: "unbounded" },
-    ),
-  );
-  expect(awaited.status).toBe("lost");
-  expect(awaited.outcomes.map((outcome) => outcome.id)).toEqual([a.id, b.id]);
-  expect(awaited.outcomes.find((outcome) => outcome.id === a.id)?.status).toBe("lost");
-  expect(awaited.outcomes.find((outcome) => outcome.id === b.id)).toMatchObject({
-    status: "ready",
-    reason: "idle",
-    turn: 1,
-  });
-});
+  const b = { id: await liveBusy(own, "b") };
+  try {
+    await run(closeSubagent(own, a.id));
+    await run(nextForSubagent(own, b.id));
+    // a is lost from the start, so only b parks, until its reply.
+    const [awaited] = await Effect.runPromise(
+      Effect.all(
+        [
+          awaitReady(own, { ids: [a.id, b.id], mode: "all" }),
+          onceParked(1, recordTurn(own, b.id, { text: "b", inReplyTo: 1 })),
+        ],
+        { concurrency: "unbounded" },
+      ),
+    );
+    expect(awaited.status).toBe("lost");
+    expect(awaited.outcomes).toEqual([
+      { id: a.id, status: "lost", turn: 1 },
+      { id: b.id, status: "ready", reason: "replied", turn: 1, reply: 2 },
+    ]);
+  } finally {
+    await closeAndWait(own, b.id);
+  }
+}, 30_000);
 
 test("a parked reply is held back while a newer message of yours is queued", async () => {
   const own = await isolatedChange();
@@ -752,7 +770,7 @@ test("await --any resolves on whichever subagent becomes ready first", async () 
       Effect.all(
         [
           awaitReady(own, { ids: [a.id, b.id], mode: "any" }),
-          Effect.andThen(Effect.sleep("30 millis"), recordTurn(own, b.id, { text: "from b", inReplyTo: 1 })),
+          onceParked(2, recordTurn(own, b.id, { text: "from b", inReplyTo: 1 })),
         ],
         { concurrency: "unbounded" },
       ),
@@ -784,8 +802,10 @@ test("await --all waits for every subagent to be ready", async () => {
       Effect.all(
         [
           awaitReady(own, { ids: [a.id, b.id], mode: "all" }),
-          Effect.andThen(Effect.sleep("20 millis"), recordTurn(own, a.id, { text: "a", inReplyTo: 1 })),
-          Effect.andThen(Effect.sleep("40 millis"), recordTurn(own, b.id, { text: "b", inReplyTo: 1 })),
+          // b replies only after a has settled, when b is the one target still waited for.
+          onceParked(2, recordTurn(own, a.id, { text: "a", inReplyTo: 1 })).pipe(
+            Effect.andThen(onceParked(1, recordTurn(own, b.id, { text: "b", inReplyTo: 1 }))),
+          ),
         ],
         { concurrency: "unbounded" },
       ),
@@ -841,10 +861,7 @@ test("await --turn waits for an unsettled turn and wakes on its reply", async ()
         Effect.all(
           [
             awaitReady(own, { ids: [created.id], mode: "any", turn: 3 }),
-            Effect.andThen(
-              Effect.sleep("30 millis"),
-              recordTurn(own, created.id, { text: "second answer", inReplyTo: 3 }),
-            ),
+            onceParked(1, recordTurn(own, created.id, { text: "second answer", inReplyTo: 3 })),
           ],
           { concurrency: "unbounded" },
         ),
@@ -1204,10 +1221,7 @@ test("an attributed reply for turn 1 does not settle the claimed turn 3", async 
         Effect.all(
           [
             awaitReady(own, { ids: [created.id], mode: "any" }),
-            Effect.andThen(
-              Effect.sleep("30 millis"),
-              recordTurn(own, created.id, { text: "second answer", inReplyTo: 3 }),
-            ),
+            onceParked(1, recordTurn(own, created.id, { text: "second answer", inReplyTo: 3 })),
           ],
           { concurrency: "unbounded" },
         ),
@@ -1274,7 +1288,7 @@ test("a turn whose pane has long been waiting without a reply is named overdue b
     createSubagent(own, { profile: "global:reviewer", prompt: "Review it" }, hostLauncher),
   );
   try {
-    await withEnv({ CORVI_SUBAGENT_POLL_MS: "60", CORVI_REPLY_OVERDUE_MS: "50" }, async () => {
+    await withEnv({ CORVI_SUBAGENT_POLL_MS: "60", CORVI_REPLY_OVERDUE_MS: "0" }, async () => {
       await run(nextForSubagent(own, created.id)); // claim #1
       const entry = (await Effect.runPromise(liveSubagents(changeOwner(own.id)))).get(created.id);
       const session = (await (await hostClient()).list()).find((candidate) => candidate.id === entry?.window);
@@ -1284,11 +1298,10 @@ test("a turn whose pane has long been waiting without a reply is named overdue b
       // A `waiting` from before the turn was sent is the previous turn's: nothing is overdue.
       setWaiting(new Date(Date.now() - 5 * 60_000).toISOString());
       expect((await run(awaitReady(own, { ids: [created.id], mode: "any" }))).overdue).toBeUndefined();
-      // The turn ended after it was sent, past the grace, and its reply never arrived (the relay
-      // could not reach Corvi).
+      // The turn ended after it was sent, past the grace (none here), and its reply never arrived
+      // (the relay could not reach Corvi).
       const waitingSince = new Date().toISOString();
       setWaiting(waitingSince);
-      await Bun.sleep(100);
       const awaited = await run(awaitReady(own, { ids: [created.id], mode: "any" }));
       expect(awaited.status).toBe("timeout");
       expect(awaited.outcomes).toEqual([]);
@@ -1356,9 +1369,9 @@ test("a silent agy turn names its plugin's problem as the cause, in await and th
     createSubagent(own, { profile: "global:agy-reviewer", prompt: "Review it" }, hostLauncher),
   );
   try {
-    await withEnv({ CORVI_REPLY_SILENT_MS: "50" }, async () => {
+    // No grace: a turn nothing reports on is silent from its start.
+    await withEnv({ CORVI_REPLY_SILENT_MS: "0" }, async () => {
       await run(nextForSubagent(own, created.id)); // claim #1; no reporter ever says anything
-      await Bun.sleep(100);
       await withRuntime({ agentExtensions: { dirs, appRoot: tmp, repoint: false } }, async () => {
         const awaited = await run(awaitReady(own, { ids: [created.id], mode: "any", waitMs: 0 }));
         expect(awaited.status).toBe("timeout");
@@ -1400,6 +1413,29 @@ const typingRecorder =
       }).pipe(Effect.mapError((failure) => new BadRequestError({ message: failure.message })));
     });
 
+/** A byte no message can contain (`typedTurn` strips control characters): the tests' own mark in a
+ * recording pane's input. */
+const MARK = "\u0006";
+
+const recorded = (file: string): Promise<string> =>
+  Bun.file(file)
+    .text()
+    .catch(() => "");
+
+/** What Corvi typed into a `typingRecorder` pane, without the tests' marks. */
+const typedInto = async (file: string): Promise<string> => (await recorded(file)).replaceAll(MARK, "");
+
+/** Everything typed into the pane before this call, once the pane has recorded it. A pane reads its
+ * input in order, so a mark written now arrives after all of it: what is missing then was never
+ * typed, rather than not recorded yet. */
+const typedSoFar = async (window: string, file: string): Promise<string> => {
+  const marks = async (): Promise<number> => (await recorded(file)).split(MARK).length - 1;
+  const before = await marks();
+  expect(await writeToHostWindow(window, MARK)).toBe(true);
+  await until(marks, before + 1, budget(30_000), 20);
+  return typedInto(file);
+};
+
 test("an antigravity subagent starts on its first message and has the rest typed in, one settled turn at a time", async () => {
   const own = await isolatedChange();
   const created = await run(
@@ -1409,10 +1445,6 @@ test("an antigravity subagent starts on its first message and has the rest typed
   await run(writeRecord(changeDir(own), { ...record, harness: "antigravity" }));
   const first = record.messages[0]!.body;
   const typed = join(tmp, `${created.id}.typed`);
-  const typedText = async (): Promise<string> =>
-    Bun.file(typed)
-      .text()
-      .catch(() => "");
 
   // Open: the launch claims the first message for agy's command line; nothing is typed.
   await run(openSubagent(own, created.id, typingRecorder(typed)));
@@ -1431,8 +1463,7 @@ test("an antigravity subagent starts on its first message and has the rest typed
   await run(
     sendToSubagent(own, created.id, "Now the tests.\nAll of them.", "orchestrator", undefined, fakeLauncher),
   );
-  await Bun.sleep(500);
-  expect(await typedText()).toBe("");
+  expect(await typedSoFar(entry.window, typed)).toBe("");
 
   // agy's Stop hook relays the settled turn (no message number: agy does not know it), and that
   // lets the next message in — even before the reporter's waiting has landed.
@@ -1440,7 +1471,7 @@ test("an antigravity subagent starts on its first message and has the rest typed
   const second = typedTurn("Now the tests.\nAll of them.");
   await waitFor(
     "the second message typed",
-    async () => (await typedText()) === `${second.paste}${second.submit}`,
+    async () => (await typedInto(typed)) === `${second.paste}${second.submit}`,
   );
   const after = (await run(readInstance(changeDir(own), created.id)))!;
   expect(after.messages.map((message) => [message.role, message.body])).toEqual([
@@ -1470,7 +1501,6 @@ const typedSubagent = async (): Promise<{
   readonly own: Change;
   readonly id: string;
   readonly typed: string;
-  readonly typedText: () => Promise<string>;
 }> => {
   const own = await isolatedChange();
   // On disk, as a real change is: a reporter's `waiting` finds the change by its id.
@@ -1483,15 +1513,7 @@ const typedSubagent = async (): Promise<{
   const typed = join(tmp, `${created.id}.typed`);
   await run(openSubagent(own, created.id, typingRecorder(typed)));
   await waitFor("the recording pane to be raw", () => Bun.file(`${typed}.ready`).exists());
-  return {
-    own,
-    id: created.id,
-    typed,
-    typedText: () =>
-      Bun.file(typed)
-        .text()
-        .catch(() => ""),
-  };
+  return { own, id: created.id, typed };
 };
 
 const sessionOf = async (
@@ -1515,7 +1537,7 @@ test("a message held back by the reporter's lag after a settle goes in when the 
 }, 40_000);
 
 const heldBackThenDelivered = async (): Promise<void> => {
-  const { own, id, typedText } = await typedSubagent();
+  const { own, id, typed } = await typedSubagent();
   expect((await run(readInstance(changeDir(own), id)))!.inFlightWindow).toBeDefined();
   // The launch's turn settles; nothing is pending yet, and the claim's window goes with it.
   await run(recordTurn(own, id, { text: "One.", key: "agy-c-1-2" }));
@@ -1525,24 +1547,22 @@ const heldBackThenDelivered = async (): Promise<void> => {
   const { window, incarnation } = await sessionOf(own, id);
   setStatus(window, incarnation, { state: "working", name: "antigravity", at: new Date().toISOString() });
   const sent = await run(sendToSubagent(own, id, "Two.", "orchestrator", undefined, fakeLauncher));
-  await Bun.sleep(400);
-  expect(await typedText()).toBe("");
+  expect(await typedSoFar(window, typed)).toBe("");
   // Its `waiting` lets the message in.
   await applyStatus({ sessionId: window, incarnation, status: "waiting", name: "antigravity" });
   const two = typedTurn("Two.");
   await waitFor(
     "the held-back message typed",
-    async () => (await typedText()) === `${two.paste}${two.submit}`,
+    async () => (await typedInto(typed)) === `${two.paste}${two.submit}`,
   );
   expect((await run(readInstance(changeDir(own), id)))!.inFlight).toBe(sent.number);
 
   // A relay replayed with the first turn's key changes nothing: no reply, no settle, no typing.
   await run(recordTurn(own, id, { text: "One.", key: "agy-c-1-2" }));
-  await Bun.sleep(300);
   const after = (await run(readInstance(changeDir(own), id)))!;
   expect(after.messages.filter((message) => message.role === "subagent")).toHaveLength(1);
   expect(after.inFlight).toBe(sent.number);
-  expect(await typedText()).toBe(`${two.paste}${two.submit}`);
+  expect(await typedSoFar(window, typed)).toBe(`${two.paste}${two.submit}`);
   await closeAndWait(own, id);
 };
 
@@ -1550,14 +1570,13 @@ test("a message is not typed into a pane that waits on a prompt of its own, and 
   const watching = await Effect.runPromise(Scope.make());
   await Effect.runPromise(Scope.provide(watching)(watchWaitingSubagents));
   try {
-    const { own, id, typedText } = await typedSubagent();
+    const { own, id, typed } = await typedSubagent();
     await run(recordTurn(own, id, { text: "One.", key: "agy-c-1-2" }));
     // A permission prompt: whatever is typed now, and its return, would answer it.
     const { window, incarnation } = await sessionOf(own, id);
     await applyStatus({ sessionId: window, incarnation, status: "waiting", name: "claude", blocked: true });
     const sent = await run(sendToSubagent(own, id, "Two.", "orchestrator", undefined, fakeLauncher));
-    await Bun.sleep(400);
-    expect(await typedText()).toBe("");
+    expect(await typedSoFar(window, typed)).toBe("");
     expect((await run(readInstance(changeDir(own), id)))!.inFlight).toBeUndefined();
     const [view] = (await run(listSubagents(own))).filter((one) => one.id === id);
     expect(view?.pane).toMatchObject({ status: "waiting", blocked: true });
@@ -1566,7 +1585,7 @@ test("a message is not typed into a pane that waits on a prompt of its own, and 
     const two = typedTurn("Two.");
     await waitFor(
       "the held-back message typed",
-      async () => (await typedText()) === `${two.paste}${two.submit}`,
+      async () => (await typedInto(typed)) === `${two.paste}${two.submit}`,
     );
     expect((await run(readInstance(changeDir(own), id)))!.inFlight).toBe(sent.number);
     await closeAndWait(own, id);
@@ -1591,10 +1610,7 @@ test("a turn whose window is gone is taken over by the next message (Continue), 
   const next = typedTurn("Continue.");
   await waitFor(
     "the continuing message typed",
-    async () =>
-      (await Bun.file(typed)
-        .text()
-        .catch(() => "")) === `${next.paste}${next.submit}`,
+    async () => (await typedInto(typed)) === `${next.paste}${next.submit}`,
   );
   const record = (await run(readInstance(changeDir(own), id)))!;
   expect(record.inFlight).toBe(sent.number);
