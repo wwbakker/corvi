@@ -204,6 +204,8 @@
 }
 
 .workflow-inspector textarea {
+  width: 100%;
+  box-sizing: border-box;
   font-family: var(--font-mono);
   resize: vertical;
 }

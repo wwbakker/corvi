@@ -126,6 +126,18 @@ input:not([type="checkbox"]):not([type="radio"]) {
   width: 100%;
 }
 
+/* A textarea has the text input's look, not the browser's grey box. Its size is left to where it
+   sits: a dialog's grid stretches it, an inspector sets its width. The terminal's helper textarea
+   is xterm's own and stays out of sight. */
+textarea:not(.xterm-helper-textarea) {
+  font: inherit;
+  color: var(--text);
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
 input[type="checkbox"] {
   accent-color: var(--accent);
   margin: 0;
