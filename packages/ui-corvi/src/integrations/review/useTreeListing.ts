@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { TreeListingSchema, type TreeEntry } from "@corvi/contracts/integrations/review";
 import { changeKey, useChangeWireClient, useSource } from "../../app-root/sources/sources.ts";
 import { documentKey, openFoldersOf, seeOpenFolders } from "../../app-root/remember.ts";
-import { foldersOf, movedPath } from "./treePaths.ts";
+import { foldersOf, goneWith, movedPath } from "./treePaths.ts";
 
 export type TreeListingState = {
   /** The open folders, by their path; "" is the tree itself. */
@@ -22,6 +22,8 @@ export type TreeListingState = {
   readonly folderCreated: (path: string) => void;
   /** A folder moved: what was open inside it is open where it is now. */
   readonly folderMoved: (from: string, to: string) => void;
+  /** A folder was deleted: it and what was open inside it are no longer read. */
+  readonly folderRemoved: (path: string) => void;
 };
 
 export const useTreeListing = ({
@@ -36,7 +38,7 @@ export const useTreeListing = ({
   /** The repository, as the change names it; undefined for the change's own folder. */
   readonly repo: string | undefined;
   /** The open folders are read again whenever this changes: the caller moves it when the files may
-   * have changed, after a create or a rename included. */
+   * have changed, after a create, a rename or a delete included. */
   readonly generation: string;
   /** The file to reveal, when the one being looked at is in this tree. */
   readonly selected: string | null;
@@ -128,16 +130,20 @@ export const useTreeListing = ({
 
   const folderCreated = (path: string): void => show(new Set([...latest.current, ...foldersOf(path), path]));
 
+  /** Drop the entries of a folder that is not there any more, and of the folders inside it. */
+  const forgetLevels = (gone: string): void =>
+    setLevels((all) => Object.fromEntries(Object.entries(all).filter(([dir]) => !goneWith(dir, gone))));
+
   const folderMoved = (from: string, to: string): void => {
     // The open folders inside it are open where they are now, and the folder itself is shown.
     show(new Set([...[...latest.current].map((dir) => movedPath(dir, from, to)), ...foldersOf(to)]));
-    setLevels((all) => {
-      const rest: Record<string, readonly TreeEntry[]> = {};
-      for (const [dir, entries] of Object.entries(all))
-        if (movedPath(dir, from, "") === dir) rest[dir] = entries;
-      return rest;
-    });
+    forgetLevels(from);
   };
 
-  return { open, levels, error, toggle, folderCreated, folderMoved };
+  const folderRemoved = (path: string): void => {
+    show(new Set([...latest.current].filter((dir) => !goneWith(dir, path))));
+    forgetLevels(path);
+  };
+
+  return { open, levels, error, toggle, folderCreated, folderMoved, folderRemoved };
 };

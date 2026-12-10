@@ -1,6 +1,6 @@
 /**
- * The review tab's file browser: a tree, one file as the page shows it, and saving a text file
- * back — over one of two roots: a change's checkout of a repository, or the change's own folder
+ * The review tab's file browser: a tree, one file as the page shows it, saving a text file back, and
+ * making, renaming and deleting files and folders — over one of two roots: a change's checkout of a repository, or the change's own folder
  * (its plan, its workflow, its record).
  *
  * In a checkout, which files exist is git's answer (`Repositories.listFiles`): tracked files and
@@ -19,7 +19,8 @@
  * change folder (`change.json` and the other `*.json` there) are read-only here: the store writes
  * them under its own lock and revision.
  */
-import { lstat, mkdir, open, readdir, realpath, readFile, rename, stat, unlink } from "node:fs/promises";
+import type { Stats } from "node:fs";
+import { lstat, mkdir, open, readdir, realpath, readFile, rename, rm, stat, unlink } from "node:fs/promises";
 import {
   basename,
   dirname,
@@ -34,9 +35,11 @@ import { Effect } from "effect";
 import { BadRequestError, ConflictError, InternalError, NotFoundError } from "@corvi/contracts/errors";
 import { AbsolutePath } from "@corvi/contracts/paths";
 import type {
+  DeletionAssessment,
   FileContent,
   FileList,
   FilePlaced,
+  LostPath,
   TreeEntry,
   TreeListing,
 } from "@corvi/contracts/integrations/review";
@@ -527,7 +530,7 @@ const makeParents = (relative: string, target: string): Effect.Effect<void, File
  * Make a new, empty file — or, with `kind: "folder"`, an empty folder — in a root: the browser's
  * New file and New folder. The folders on the way are made when they are missing; the path is
  * confined exactly as a save's is: not out of the root, not in `.git`, not in a checkout from the
- * change folder, and not among the change's own records. Something already at the path is a
+ * change folder, and not among the change's own records or shelves. Something already at the path is a
  * conflict, never written over: a file is opened with `wx`, a folder made without `recursive`.
  * Announced like a save, so open pages read the trees again. In a checkout the answer says when git
  * ignores the new path, since the tree will not list it.
@@ -544,6 +547,7 @@ export const createPath = (
     const { target, inside } = yield* resolveNew(resolved, relative);
     if (storeOwned(root, inside))
       return yield* badRequest(`${relative} is a name the change's own records take`);
+    if (isShelf(root, inside)) return yield* badRequest(`${relative} is where the change keeps its shelves`);
     yield* makeParents(relative, target);
     if (body.kind === "folder") yield* exclusive(relative, () => mkdir(target));
     else yield* exclusive(relative, () => open(target, "wx").then((handle) => handle.close()));
@@ -551,10 +555,77 @@ export const createPath = (
     return yield* placed(change, root, relative, inside);
   });
 
+/** Whether a path is the change's shelves, or one of them: the Shelves list applies and deletes those,
+ * and finds them where they are. */
+const isShelf = (root: Root, inside: string): boolean =>
+  root.kind === "change" && inside.split("/")[0]?.toLowerCase() === "shelves";
+
+/** The first of `links` (paths on disk) that leads to one of the change's repositories or its
+ * checkout of one: such a link in the change folder is how the change finds it. */
+const linkToCheckout = (
+  change: Change,
+  links: readonly string[],
+): Effect.Effect<string | undefined, never, Changes> =>
+  Effect.gen(function* () {
+    if (links.length === 0) return undefined;
+    const changes = yield* Changes;
+    const places = new Set<string>();
+    for (const spec of change.checkouts ?? []) {
+      places.add(yield* real(spec.path));
+      const worktree = yield* changes.checkout(change, spec.path);
+      if (worktree) places.add(yield* real(worktree));
+    }
+    for (const link of links) if (places.has(yield* real(link))) return link;
+    return undefined;
+  });
+
+/** An entry of a root that is to be moved or deleted as it is: its folder resolved, its own name not
+ * followed, so a link is the link. Refused where the root may not show it; for the change's own
+ * records — a link to one is as read-only as the record, as a save treats it — and its shelves; and, in
+ * the change folder, for a link to one of the change's repositories or checkouts. */
+const resolveEntry = (
+  change: Change,
+  root: Root,
+  resolved: ResolvedRoot,
+  relative: string,
+): Effect.Effect<
+  { readonly target: string; readonly inside: string; readonly info: Stats },
+  FileError,
+  Changes
+> =>
+  Effect.gen(function* () {
+    const folder = yield* resolveInside(
+      resolved,
+      relative.includes("/") ? relative.slice(0, relative.lastIndexOf("/")) : "",
+    );
+    const target = join(folder.target, basename(relative));
+    const inside = placeIn(resolved, target);
+    if (typeof inside !== "string") return yield* badRequest(`${relative}: ${inside.message}`);
+    const info = yield* io(relative, () => lstat(target));
+    const record = badRequest(`${relative} is the change's own record: it is read-only here`);
+    if (storeOwned(root, inside)) return yield* record;
+    if (isShelf(root, inside)) {
+      return yield* badRequest(`${relative}: the change's shelves are managed from the Shelves list`);
+    }
+    if (info.isSymbolicLink()) {
+      const pointsAt = yield* Effect.promise(() => realpath(target).catch(() => undefined));
+      const at = pointsAt === undefined ? undefined : placeIn(resolved, pointsAt);
+      if (typeof at === "string" && storeOwned(root, at)) return yield* record;
+      if (root.kind === "change" && (yield* linkToCheckout(change, [target])) !== undefined) {
+        return yield* badRequest(`${relative} links to a repository of this change: it stays where it is`);
+      }
+    }
+    return { target, inside, info };
+  });
+
+/** The checkout a folder of the change folder holds, if it holds one. */
+const checkoutIn = (resolved: ResolvedRoot, inside: string): string | undefined =>
+  [...resolved.fenced].find((checkout) => checkout.startsWith(`${inside}/`));
+
 /**
  * Rename (or move) one file or folder within its root: the browser's Rename. The entry is renamed
- * as it is — a symlink stays a link, pointing where it did. The change's own records are not
- * renamed, nor is a folder that holds a checkout the change folder fences off, nor a folder moved
+ * as it is — a symlink stays a link, pointing where it did. The change's own records, its shelves and
+ * the links to its repositories are not renamed, nor is a folder that holds a checkout the change folder fences off, nor a folder moved
  * into itself. The new path is confined as a new file's is, and nothing already there is ever
  * written over: a file is hard-linked to its new name, which fails when the name is taken, and then
  * unlinked from the old one; a folder (and a file where the file system cannot hard-link) is
@@ -576,38 +647,17 @@ export const renamePath = (
     const from = yield* relativeInside(body.from);
     const to = yield* relativeInside(body.to);
     if (from === "") return yield* badRequest("the folder itself is not renamed");
-    // The entry itself: its folder resolved, its own name not followed.
-    const folder = yield* resolveInside(
-      resolved,
-      from.includes("/") ? from.slice(0, from.lastIndexOf("/")) : "",
-    );
-    const source = join(folder.target, basename(from));
-    const sourceInside = placeIn(resolved, source);
-    if (typeof sourceInside !== "string") return yield* badRequest(`${from}: ${sourceInside.message}`);
-    const info = yield* io(from, () => lstat(source));
-    if (storeOwned(root, sourceInside)) {
-      return yield* badRequest(`${from} is the change's own record: it is read-only here`);
-    }
-    if (info.isSymbolicLink()) {
-      // A link to the record is as read-only as the record, as a save treats it.
-      const pointsAt = yield* Effect.promise(() => realpath(source).catch(() => undefined));
-      const at = pointsAt === undefined ? undefined : placeIn(resolved, pointsAt);
-      if (typeof at === "string" && storeOwned(root, at)) {
-        return yield* badRequest(`${from} is the change's own record: it is read-only here`);
-      }
-    }
+    const { target: source, inside: sourceInside, info } = yield* resolveEntry(change, root, resolved, from);
     const isFolder = info.isDirectory();
-    if (isFolder) {
-      for (const checkout of resolved.fenced) {
-        if (checkout.startsWith(`${sourceInside}/`)) {
-          return yield* badRequest(`${from} holds the checkout ${checkout}: it is not moved from here`);
-        }
-      }
+    const checkout = isFolder ? checkoutIn(resolved, sourceInside) : undefined;
+    if (checkout !== undefined) {
+      return yield* badRequest(`${from} holds the checkout ${checkout}: it is not moved from here`);
     }
     if (from === to) return yield* placed(change, root, to, sourceInside);
     if (isFolder && to.startsWith(`${from}/`)) return yield* badRequest(`${from} cannot move into itself`);
     const { target, inside } = yield* resolveNew(resolved, to);
     if (storeOwned(root, inside)) return yield* badRequest(`${to} is a name the change's own records take`);
+    if (isShelf(root, inside)) return yield* badRequest(`${to} is where the change keeps its shelves`);
     if (isFolder && inside.startsWith(`${sourceInside}/`)) {
       return yield* badRequest(`${from} cannot move into itself`);
     }
@@ -650,4 +700,159 @@ export const renamePath = (
     }
     yield* (yield* Bus).announce("changes");
     return yield* placed(change, root, to, inside);
+  });
+
+/** The most lost paths a deletion's question names; the rest are counted. */
+export const LOST_LIMIT = 20;
+
+type FolderSurvey = {
+  /** Every file below the folder, relative to it; a link is a file, not followed. */
+  readonly files: readonly string[];
+  /** Which of `files` are links. */
+  readonly links: readonly string[];
+  /** The first folder found to hold a `.git`: a repository of its own. The walk stops there. */
+  readonly repository: string | undefined;
+};
+
+const surveyFolder = async (folder: string): Promise<FolderSurvey> => {
+  const files: string[] = [];
+  const links: string[] = [];
+  const pending = [""];
+  for (let prefix = pending.pop(); prefix !== undefined; prefix = pending.pop()) {
+    for (const entry of await readdir(join(folder, prefix), { withFileTypes: true })) {
+      if (entry.name === ".git") return { files, links, repository: prefix.replace(/\/$/, "") };
+      if (entry.isDirectory()) pending.push(`${prefix}${entry.name}/`);
+      else files.push(`${prefix}${entry.name}`);
+      if (entry.isSymbolicLink()) links.push(`${prefix}${entry.name}`);
+    }
+  }
+  return { files, links, repository: undefined };
+};
+
+/** An entry that may be deleted, what deleting it would lose, and where it is. */
+const assessEntry = (
+  change: Change,
+  root: Root,
+  file: string,
+): Effect.Effect<
+  { readonly target: string; readonly isFolder: boolean; readonly assessment: DeletionAssessment },
+  FileError,
+  Changes
+> =>
+  Effect.gen(function* () {
+    if (isFinished(change)) return yield* badRequest("this change is finished: its files are read-only");
+    const resolved = yield* resolveRoot(change, root);
+    const relative = yield* relativeInside(file);
+    if (relative === "") return yield* badRequest("the folder itself is not deleted");
+    const { target, inside, info } = yield* resolveEntry(change, root, resolved, relative);
+    const isFolder = info.isDirectory();
+    const checkout = isFolder ? checkoutIn(resolved, inside) : undefined;
+    if (checkout !== undefined) {
+      return yield* badRequest(`${relative} holds the checkout ${checkout}: it is not deleted from here`);
+    }
+    const survey = isFolder
+      ? yield* io(relative, () => surveyFolder(target))
+      : { files: [], links: [], repository: undefined };
+    if (survey.repository !== undefined) {
+      const repository = survey.repository === "" ? relative : `${relative}/${survey.repository}`;
+      return yield* badRequest(`${repository} is a repository of its own: it is not deleted from here`);
+    }
+    if (root.kind === "change") {
+      const link = yield* linkToCheckout(
+        change,
+        survey.links.map((path) => join(target, path)),
+      );
+      if (link !== undefined) {
+        const name = `${relative}/${relativeTo(target, link)}`;
+        return yield* badRequest(`${name} links to a repository of this change: it stays where it is`);
+      }
+    }
+    const unrecoverable: readonly LostPath[] =
+      root.kind === "repository"
+        ? yield* lostInCheckout(change, root.repo, inside)
+        : (isFolder ? survey.files.map((path) => `${inside}/${path}`) : [inside]).map((path) => ({
+            path,
+            reason: "not-in-git",
+          }));
+    // What the answer is about: each lost file as it is now. An ignored folder counts by its name
+    // alone, so a build writing into it does not make every answer a stale one.
+    const facts: (readonly [string, string, number, number])[] = [];
+    const lost: LostPath[] = [];
+    for (const { path, reason } of unrecoverable) {
+      const now = yield* Effect.promise(() => lstat(join(resolved.directory, path)).catch(() => undefined));
+      if (now === undefined) continue;
+      const folder = now.isDirectory();
+      lost.push({ path: folder ? `${path}/` : path, reason });
+      facts.push([path, reason, folder ? 0 : now.size, folder ? 0 : now.mtimeMs]);
+    }
+    return {
+      target,
+      isFolder,
+      assessment: {
+        file: relative,
+        kind: isFolder ? "folder" : "file",
+        files: isFolder ? survey.files.length : 1,
+        lost: lost.slice(0, LOST_LIMIT),
+        lostCount: lost.length,
+        revision: textRevision(JSON.stringify([isFolder, inside, facts])),
+      },
+    };
+  });
+
+/** What git cannot bring back of a path of the change's checkout of `repo`. */
+const lostInCheckout = (
+  change: Change,
+  repo: string,
+  inside: string,
+): Effect.Effect<readonly LostPath[], BadRequestError, Changes> =>
+  Effect.gen(function* () {
+    const worktree = yield* checkoutOf(change, repo);
+    return yield* (yield* Repositories)
+      .unrecoverablePaths({ directory: AbsolutePath.make(worktree), under: inside })
+      .pipe(
+        Effect.mapError((error) =>
+          badRequest(
+            error._tag === "NotARepository" ? `${error.directory} is not a repository` : error.message,
+          ),
+        ),
+      );
+  }).pipe(Effect.provide(repositoriesOverShell));
+
+/** What deleting a file or folder would lose, for the page to ask about first: the same checks and
+ * the same refusals as the delete itself. */
+export const assessDeletion = (
+  change: Change,
+  root: Root,
+  file: string,
+): Effect.Effect<DeletionAssessment, FileError, Changes> =>
+  Effect.map(assessEntry(change, root, file), ({ assessment }) => assessment);
+
+/**
+ * Delete one file or folder of a root for good: the browser's Delete. There is no trash, so it takes
+ * the revision of the assessment the user said yes to, and assesses again: when what would be lost is
+ * not what was shown, it is a conflict and nothing is deleted. A write that lands after that second
+ * look is lost with the rest.
+ *
+ * The entry goes as it is: a link is removed, never what it points at. Not deleted from here: the
+ * root, the change's own records and shelves, a link in the change folder to one of its repositories
+ * or checkouts (or a folder with one in it), and a folder that holds a checkout or any other
+ * repository, whose commits the assessment does not see. Git is not told: a tracked file shows as
+ * deleted, to commit. Announced like a save, also when only part of a folder could be removed.
+ */
+export const deletePath = (
+  change: Change,
+  root: Root,
+  input: { readonly file: string; readonly revision: string },
+): Effect.Effect<void, FileError | ConflictError, Changes | Bus> =>
+  Effect.gen(function* () {
+    const { target, isFolder, assessment } = yield* assessEntry(change, root, input.file);
+    if (assessment.revision !== input.revision) {
+      return yield* new ConflictError({
+        message: `${assessment.file} changed since you were asked: nothing was deleted`,
+      });
+    }
+    const bus = yield* Bus;
+    yield* io(assessment.file, () => (isFolder ? rm(target, { recursive: true }) : unlink(target))).pipe(
+      Effect.ensuring(bus.announce("changes")),
+    );
   });

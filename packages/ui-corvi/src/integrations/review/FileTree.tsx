@@ -3,11 +3,13 @@
  * folder: the checkout (or the folder) as a tree, folded until it is
  * opened, each folder read the first time it opens. What git ignores is not in it — the server
  * lists what git would show someone browsing the checkout. A new file is made from its Files row.
- * Only the rendering is here: `useTreeListing` reads the folders, `usePathNaming` makes and moves.
+ * Only the rendering is here: `useTreeListing` reads the folders, `usePathNaming` makes and moves,
+ * and `DeleteDialog` asks and deletes.
  */
-import type { JSX } from "react";
+import { type JSX, useState } from "react";
 import type { FilePlaced } from "@corvi/contracts/integrations/review";
 import { ChevronDownIcon } from "../../app-root/ui/icons.tsx";
+import { DeleteDialog } from "./DeleteDialog.tsx";
 import { NameField } from "./NameField.tsx";
 import { newFileStart, usePathNaming } from "./usePathNaming.ts";
 import { useTreeListing } from "./useTreeListing.ts";
@@ -39,10 +41,11 @@ export function FileTree({
   changed,
   generation,
   selected,
-  canCreate,
+  canEdit,
   onOpen,
   onCreated,
   onFolderRenamed,
+  onFolderDeleted,
 }: {
   changeId: string;
   workspace?: string;
@@ -50,19 +53,22 @@ export function FileTree({
   repo: string | undefined;
   /** Path → git's letter, for the files that have uncommitted changes. */
   changed: ReadonlyMap<string, string>;
-  /** Changes whenever the repository's status does, and after `onCreated` and `onFolderRenamed`: a
-   * new file may have appeared, so the open folders are read again. */
+  /** Changes whenever the repository's status does, and after `onCreated`, `onFolderRenamed` and
+   * `onFolderDeleted`: files may have come or gone, so the open folders are read again. */
   generation: string;
   /** The file the pane is showing, when it is one of this repository's: the tree opens the
    * folders it is in, so a file opened from elsewhere is found where it is. */
   selected: string | null;
-  /** Whether New file, New folder and a folder's Rename are offered: not in a finished change. */
-  canCreate: boolean;
+  /** Whether New file, New folder, and a folder's Rename and Delete are offered: not in a finished
+   * change. */
+  canEdit: boolean;
   onOpen: (file: string) => void;
   /** A file or folder was made: the pane opens a file, and says what git ignores. */
   onCreated: (placed: FilePlaced, kind: "file" | "folder") => void;
   /** A folder moved: the pane follows a file it was showing from inside it. */
   onFolderRenamed: (from: string, to: string, placed: FilePlaced) => void;
+  /** A folder was deleted: the pane leaves a file it was showing from inside it. */
+  onFolderDeleted: (folder: string) => void;
 }): JSX.Element {
   const listing = useTreeListing({ changeId, workspace, repo, generation, selected });
   const { open, levels, error, toggle } = listing;
@@ -74,6 +80,8 @@ export function FileTree({
     onCreated,
     onFolderRenamed,
   });
+  /** The folder the delete dialog is asking about. */
+  const [deleting, setDeleting] = useState<string | null>(null);
 
   const rows = (dir: string, depth: number): JSX.Element[] =>
     (levels[dir] ?? []).flatMap((entry) => {
@@ -111,16 +119,27 @@ export function FileTree({
                 <span className="name">{entry.name}</span>
                 {holdsChange(entry.path, changed) && <span className="mark mod">•</span>}
               </button>
-              {canCreate && (
-                <button
-                  type="button"
-                  className="tree-action"
-                  aria-label={`Rename ${entry.path}`}
-                  title="rename or move this folder"
-                  onClick={() => setNaming({ kind: "rename", folder: entry.path })}
-                >
-                  Rename…
-                </button>
+              {canEdit && (
+                <>
+                  <button
+                    type="button"
+                    className="tree-action"
+                    aria-label={`Rename ${entry.path}`}
+                    title="rename or move this folder"
+                    onClick={() => setNaming({ kind: "rename", folder: entry.path })}
+                  >
+                    Rename…
+                  </button>
+                  <button
+                    type="button"
+                    className="tree-action"
+                    aria-label={`Delete ${entry.path}`}
+                    title="delete this folder and what is in it"
+                    onClick={() => setDeleting(entry.path)}
+                  >
+                    Delete…
+                  </button>
+                </>
               )}
             </div>
           ),
@@ -178,7 +197,7 @@ export function FileTree({
         >
           <Chevron open={treeOpen} /> Files
         </button>
-        {canCreate && (
+        {canEdit && (
           <>
             <button
               type="button"
@@ -207,6 +226,20 @@ export function FileTree({
           action="Create"
           onSubmit={(path) => create(naming.kind, path)}
           onCancel={() => setNaming(null)}
+        />
+      )}
+      {deleting !== null && (
+        <DeleteDialog
+          changeId={changeId}
+          workspace={workspace}
+          repo={repo}
+          file={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            setDeleting(null);
+            listing.folderRemoved(deleting);
+            onFolderDeleted(deleting);
+          }}
         />
       )}
       {error && <p className="state">{error}</p>}

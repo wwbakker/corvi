@@ -5,7 +5,7 @@
  * first character of every unstaged path. v2 fields start with a record type, so nothing is lost.
  * NUL-separated because paths may contain anything, including newlines; a rename puts the old
  * path in the next field, which is why this walks the list rather than mapping over it. */
-import type { BranchStatus, StatusEntry } from "../git.ts";
+import type { BranchStatus, StatusEntry, UnrecoverablePath } from "../git.ts";
 
 /** The path of an entry: everything after `fields` space-separated fields, since a path may contain
  * spaces and is always last. */
@@ -53,6 +53,38 @@ export const parseStatusEntries = (stdout: string): StatusEntry[] => {
   }
   return entries.sort((a, b) => a.path.localeCompare(b.path));
 };
+
+/** The paths git ignores, of a status asked with `--ignored`: a folder without its trailing slash. */
+const parseIgnored = (stdout: string): readonly string[] => {
+  const ignored: string[] = [];
+  const parts = stdout.split("\0");
+  for (let index = 0; index < parts.length; index++) {
+    const entry = parts[index] ?? "";
+    // A rename's source path is the next field, and may itself look like an entry.
+    if (entry.startsWith("2 ")) index++;
+    else if (entry.startsWith("! ")) ignored.push(entry.slice(2).replace(/\/$/, ""));
+  }
+  return ignored;
+};
+
+/** What of `under` is only in the working tree, from a status of it asked with `--ignored`. A staged
+ * change with nothing on top is in the index, and a file already deleted has nothing left to lose; a
+ * conflicted one is neither side's, so it counts whatever its letters. Git names the ignored folder
+ * a path is in rather than the path: that is said as `under` itself. */
+export const parseUnrecoverable = (stdout: string, under: string): readonly UnrecoverablePath[] =>
+  [
+    ...parseStatusEntries(stdout).flatMap((entry): readonly UnrecoverablePath[] =>
+      entry.untracked
+        ? [{ path: entry.path.replace(/\/$/, ""), reason: "untracked" }]
+        : entry.index === "U" || (entry.worktree !== "." && entry.worktree !== "D")
+          ? [{ path: entry.path, reason: "modified" }]
+          : [],
+    ),
+    ...parseIgnored(stdout).map((path): UnrecoverablePath => ({
+      path: under.startsWith(`${path}/`) ? under : path,
+      reason: "ignored",
+    })),
+  ].sort((a, b) => a.path.localeCompare(b.path));
 
 /** The branch half of the header: whether there is an upstream, and how far ahead of it HEAD is
  * (absent without one — a branch that was never pushed is not "0 ahead"). */

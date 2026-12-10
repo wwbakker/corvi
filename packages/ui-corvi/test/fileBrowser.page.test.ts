@@ -1,7 +1,12 @@
 import { expect, test } from "bun:test";
 import type { Page } from "playwright";
 import type { ChangeWireDto } from "@corvi/contracts/api";
-import type { FileContent, LocalStatus, TreeListing } from "@corvi/contracts/integrations/review";
+import type {
+  DeletionAssessment,
+  FileContent,
+  LocalStatus,
+  TreeListing,
+} from "@corvi/contracts/integrations/review";
 import { budget, until } from "@corvi/test-support/wait";
 import { change, changePage } from "./page/answers.ts";
 import { usePageHarness } from "./page/harness.ts";
@@ -73,6 +78,10 @@ const hold = (dir: string, listing: TreeListing): void => {
 /** The answer to a create or a rename, when a test holds it back. */
 let heldChange: ReturnType<typeof heldAnswer> | null = null;
 
+/** What the server says a delete would lose, and what it finds once the page deletes on that: with a
+ * `changed`, the delete is a conflict and that is the answer from then on. */
+let deletion: { readonly now: DeletionAssessment; readonly changed?: DeletionAssessment } | null = null;
+
 /** The checkout's root as a test has it now, in place of the one in `trees`. */
 let checkoutRoot: TreeListing | null = null;
 const rootOf = (...folders: readonly string[]): TreeListing => ({
@@ -102,6 +111,13 @@ const review = (request: FakeRequest): unknown => {
       }
     );
   }
+  if (route === "file/deletion") return deletion?.now;
+  if (route === "file" && request.method === "DELETE" && deletion !== null) {
+    if (deletion.changed) deletion = { now: deletion.changed };
+    return request.search.get("revision") === deletion.now.revision
+      ? {}
+      : Response.json({ error: "src changed since you were asked: nothing was deleted" }, { status: 409 });
+  }
   if (route === "file" && request.method === "PUT") return { revision: "saved-1" };
   if (request.method === "POST" && route.startsWith("file") && heldChange !== null)
     return heldChange.response;
@@ -122,11 +138,11 @@ const review = (request: FakeRequest): unknown => {
   return undefined;
 };
 
-const openTab = (): Promise<Page> =>
+const openTab = (shown: ChangeWireDto = withCheckout): Promise<Page> =>
   open(`/changes/${CHANGE.id}/review`, {
     answers: {
-      "/api/changes": [withCheckout],
-      [`/api/changes/${CHANGE.id}`]: withCheckout,
+      "/api/changes": [shown],
+      [`/api/changes/${CHANGE.id}`]: shown,
       ...changePage(CHANGE.id, CHANGE.title),
       [`/api/changes/${CHANGE.id}/tabs`]: { tabs: [{ id: "review", title: "Changes", extension: "review" }] },
     },
@@ -391,6 +407,139 @@ test.skipIf(!usable)(
       "build/out.js: git ignores it there, so the tree does not list it",
     );
     expect(await field.count()).toBe(0);
+  },
+  60_000,
+);
+
+const deletes = (): FakeRequest[] => fake().requests.filter((r) => r.method === "DELETE");
+
+test.skipIf(!usable)(
+  "a folder's Delete names what is lost, asks again when that changed, and leaves the file shown from it",
+  async () => {
+    const asked: DeletionAssessment = {
+      file: "src",
+      kind: "folder",
+      files: 30,
+      lost: [
+        { path: "src/main.ts", reason: "modified" },
+        { path: "src/node_modules/", reason: "ignored" },
+      ],
+      lostCount: 2,
+      revision: "first",
+    };
+    deletion = {
+      now: asked,
+      changed: {
+        ...asked,
+        lost: [...asked.lost, { path: "src/new.ts", reason: "untracked" }],
+        lostCount: 3,
+        revision: "second",
+      },
+    };
+    try {
+      const page = await openTab();
+      const checkout = page.locator(".local .group:not(.change-folder)");
+      await checkout.locator(".tree-toggle").click();
+      await checkout.locator(".tree-row.folder", { hasText: "src" }).click();
+      await checkout.locator(".tree-row", { hasText: "main.ts" }).click();
+      await page.locator(".local .viewer.text .cm-content").waitFor();
+
+      const dialog = page.locator("dialog.delete-path");
+      const ask = async (): Promise<void> => {
+        await checkout.locator(".tree-line", { hasText: "src" }).hover();
+        await checkout.locator('.tree-action[aria-label="Delete src"]').click();
+        await dialog.locator(".lost-paths li", { hasText: "src/node_modules/" }).waitFor();
+      };
+      await ask();
+      expect(await dialog.locator(".lost-path").allInnerTexts()).toEqual([
+        "src/main.ts",
+        "src/node_modules/",
+      ]);
+      // Enter on the question as it opens is not a yes.
+      await page.keyboard.press("Enter");
+      await until(async () => await dialog.count(), 0, budget(10_000));
+      expect(deletes()).toEqual([]);
+
+      await ask();
+      const yes = dialog.locator("button.danger", { hasText: "Delete for good" });
+      await yes.click();
+      await dialog.locator(".error-banner", { hasText: "nothing was deleted" }).waitFor();
+      await dialog.locator(".lost-path", { hasText: "src/new.ts" }).waitFor();
+      expect(await page.locator(".local .viewer-path").count()).toBe(1);
+
+      checkoutRoot = rootOf("docs");
+      await yes.click();
+      await until(async () => await dialog.count(), 0, budget(10_000));
+      expect(
+        deletes().map((r) => [r.search.get("path"), r.search.get("file"), r.search.get("revision")]),
+      ).toEqual([
+        [REPO, "src", "first"],
+        [REPO, "src", "second"],
+      ]);
+      await page.locator(".local .notice", { hasText: "src is deleted" }).waitFor();
+      await checkout.locator(".tree-row.folder", { hasText: "docs" }).waitFor();
+      expect(await checkout.locator(".tree-row", { hasText: "main.ts" }).count()).toBe(0);
+      expect(await page.locator(".local .viewer-path").count()).toBe(0);
+    } finally {
+      deletion = null;
+      checkoutRoot = null;
+    }
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "an open file is deleted from its heading, and the change's record is not offered it",
+  async () => {
+    deletion = {
+      now: {
+        file: "PLAN.md",
+        kind: "file",
+        files: 1,
+        lost: [{ path: "PLAN.md", reason: "not-in-git" }],
+        lostCount: 1,
+        revision: "plan",
+      },
+    };
+    try {
+      const page = await openTab();
+      const folder = page.locator(".local .change-folder");
+      await folder.locator(".tree-toggle").click();
+      await folder.locator(".tree-row", { hasText: "change.json" }).click();
+      await page.locator(".local .viewer-path", { hasText: "change.json" }).waitFor();
+      expect(await page.locator(".local .viewer-delete-button").count()).toBe(0);
+
+      await folder.locator(".tree-row", { hasText: "PLAN.md" }).click();
+      await page.locator(".local .viewer-delete-button").click();
+      const dialog = page.locator("dialog.delete-path");
+      await dialog.locator("p", { hasText: "this cannot be undone" }).waitFor();
+      await dialog.locator("button.danger", { hasText: "Delete for good" }).click();
+      await until(async () => await page.locator(".local .viewer-path").count(), 0, budget(10_000));
+      expect(await dialog.count()).toBe(0);
+      // The change folder is the root that no repository names.
+      expect(deletes().map((r) => [r.search.get("path"), r.search.get("file")])).toEqual([[null, "PLAN.md"]]);
+    } finally {
+      deletion = null;
+    }
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a finished change's files and folders are shown without Rename or Delete",
+  async () => {
+    const page = await openTab({
+      ...withCheckout,
+      state: "Completed",
+      completedAt: "2026-12-02T09:00:00.000Z",
+    });
+    const checkout = page.locator(".local .group:not(.change-folder)");
+    await checkout.locator(".tree-toggle").click();
+    await checkout.locator(".tree-row.folder", { hasText: "src" }).click();
+    await checkout.locator(".tree-row", { hasText: "main.ts" }).click();
+    await page.locator(".local .viewer-path", { hasText: "src/main.ts" }).waitFor();
+    expect(await page.locator(".local .tree-action").count()).toBe(0);
+    expect(await page.locator(".local .viewer-action").count()).toBe(0);
   },
   60_000,
 );

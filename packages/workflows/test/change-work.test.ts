@@ -148,6 +148,7 @@ const layerFor = (state: Script): Layer.Layer<ChangeWork> =>
           countCommitsSince: () => Effect.die(new Error("countCommitsSince is not scripted")),
           listFiles: () => Effect.die(new Error("listFiles is not scripted")),
           ignoredPaths: () => Effect.die(new Error("ignoredPaths is not scripted")),
+          unrecoverablePaths: () => Effect.die(new Error("unrecoverablePaths is not scripted")),
           movePath: () => Effect.die(new Error("movePath is not scripted")),
           diffFile: () => Effect.die(new Error("diffFile is not scripted")),
           commitPaths: () => Effect.die(new Error("commitPaths is not scripted")),

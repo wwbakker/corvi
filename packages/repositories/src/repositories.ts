@@ -33,6 +33,8 @@ export {
   type RemovalAssessment,
   type RemovalReason,
   type StatusEntry,
+  type UnrecoverablePath,
+  type UnrecoverableReason,
   type UpstreamFacts,
   type WorktreeInfo,
   type WorktreeRecord,

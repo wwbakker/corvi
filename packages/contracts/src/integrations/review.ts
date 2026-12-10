@@ -140,3 +140,26 @@ export const FilePlacedSchema = Schema.Struct({
   ignored: Schema.optional(Schema.Boolean),
 });
 export type FilePlaced = typeof FilePlacedSchema.Type;
+
+/** One path a delete would lose for good, and why: edits git has not got, a file git does not know or
+ * ignores, or — in the change folder, which is no repository — simply not in git. */
+export const LostPathSchema = Schema.Struct({
+  /** Root-relative; a folder that is ignored as a whole is one path, ending in `/`. */
+  path: Schema.String,
+  reason: Schema.Literals(["modified", "untracked", "ignored", "not-in-git"]),
+});
+export type LostPath = typeof LostPathSchema.Type;
+
+/** What deleting a file or folder would do, for the question asked first. The delete sends the
+ * `revision` back and is a conflict when what would be lost is no longer what was shown. */
+export const DeletionAssessmentSchema = Schema.Struct({
+  file: Schema.String,
+  kind: Schema.Literals(["file", "folder"]),
+  /** How many files go, ignored ones included. */
+  files: Schema.Number,
+  /** The first of what cannot be brought back; `lostCount` is how many there are. */
+  lost: Schema.Array(LostPathSchema),
+  lostCount: Schema.Number,
+  revision: Schema.String,
+});
+export type DeletionAssessment = typeof DeletionAssessmentSchema.Type;

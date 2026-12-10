@@ -7,7 +7,7 @@ import { Context, Effect, Schema } from "effect";
 
 import { AbsolutePath } from "@corvi/contracts/paths";
 import * as Git from "./git.ts";
-import type { ChangedPath, IncomingCommit, StatusEntry } from "./git.ts";
+import type { ChangedPath, IncomingCommit, StatusEntry, UnrecoverablePath } from "./git.ts";
 
 export type CheckoutInspection =
   | { readonly _tag: "Missing" }
@@ -20,6 +20,8 @@ export type {
   ChangedPath,
   PathChange,
   StatusEntry,
+  UnrecoverablePath,
+  UnrecoverableReason,
   WorktreeInfo,
 } from "./git.ts";
 export {
@@ -266,6 +268,13 @@ export interface Interface {
     readonly directory: AbsolutePath;
     readonly paths: readonly string[];
   }) => Effect.Effect<readonly string[], NotARepository | CheckoutError>;
+  /** What of `under` (a file or folder, worktree-relative) would be lost for good by deleting it:
+   * unstaged edits, untracked files, and ignored ones — a wholly ignored folder as one entry. What a
+   * commit or the index holds is not in it. Read live, so it can be asked again before deleting. */
+  readonly unrecoverablePaths: (input: {
+    readonly directory: AbsolutePath;
+    readonly under: string;
+  }) => Effect.Effect<readonly UnrecoverablePath[], NotARepository | CheckoutError>;
   /** Rename a tracked file or folder of the checkout the way `git mv` does, the rename staged.
    * `to`'s folder exists and nothing is at `to`; nothing is forced, so git's refusal — an untracked
    * path, something in the way — is a `CheckoutError` in git's words. */

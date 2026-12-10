@@ -24,6 +24,7 @@ export const workOperations = (
   | "countCommitsSince"
   | "listFiles"
   | "ignoredPaths"
+  | "unrecoverablePaths"
   | "movePath"
   | "diffFile"
   | "commitPaths"
@@ -67,6 +68,14 @@ export const workOperations = (
   }) {
     const repository = yield* discover(input.directory, "inspect");
     return yield* inspect(git.status.ignoredPaths(repository, input.paths), input.directory);
+  });
+
+  const unrecoverablePaths = Effect.fn("Repositories.unrecoverablePaths")(function* (input: {
+    readonly directory: AbsolutePath;
+    readonly under: string;
+  }) {
+    const repository = yield* discover(input.directory, "inspect");
+    return yield* inspect(git.status.unrecoverablePaths(repository, input.under), input.directory);
   });
 
   const movePath = Effect.fn("Repositories.movePath")(function* (input: {
@@ -214,6 +223,7 @@ export const workOperations = (
     countCommitsSince,
     listFiles,
     ignoredPaths,
+    unrecoverablePaths,
     movePath,
     diffFile,
     commitPaths,
