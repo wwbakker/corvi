@@ -18,29 +18,35 @@ const stopSandbox = async (root: string): Promise<{ code: number; output: string
   return { code, output: out + err };
 };
 
-/** An agent starts a sandbox in the background and must be able to stop it without finding its
- * process by name or port: `--stop <root>` signals the pid the sandbox recorded, and the sandbox's
- * own cleanup then takes its server, its terminal host and its root. */
-test("a sandbox started in the background is stopped by --stop <root>, and cleans up", async () => {
-  const sandbox = Bun.spawn(["bun", SCRIPT, "--empty"], {
+/** Start a sandbox and resolve once it is up, with the root and URL it printed. */
+const startSandbox = async (
+  args: readonly string[],
+): Promise<{ sandbox: Bun.Subprocess<"ignore", "pipe", "pipe">; root: string; url: string }> => {
+  const sandbox = Bun.spawn(["bun", SCRIPT, ...args], {
     cwd: REPO,
     env: withoutPaneVariables(process.env),
+    stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
   });
   let output = "";
-  let root: string | undefined;
+  const decoder = new TextDecoder();
+  for await (const chunk of sandbox.stdout) {
+    output += decoder.decode(chunk, { stream: true });
+    // The stop line is the last the sandbox prints once it is up, and it names the root.
+    const root = /--stop (\S+)/.exec(output)?.[1];
+    const url = /sandbox:server: (http:\S+)/.exec(output)?.[1];
+    if (root !== undefined && url !== undefined) return { sandbox, root, url };
+  }
+  throw new Error(`the sandbox never came up:\n${output}\n${await new Response(sandbox.stderr).text()}`);
+};
+
+/** An agent starts a sandbox in the background and must be able to stop it without finding its
+ * process by name or port: `--stop <root>` signals the pid the sandbox recorded, and the sandbox's
+ * own cleanup then takes its server, its terminal host and its root. */
+test("a sandbox started in the background is stopped by --stop <root>, and cleans up", async () => {
+  const { sandbox, root } = await startSandbox(["--empty"]);
   try {
-    const decoder = new TextDecoder();
-    for await (const chunk of sandbox.stdout) {
-      output += decoder.decode(chunk, { stream: true });
-      // The stop line is the last the sandbox prints once it is up, and it names the root.
-      root = /--stop (\S+)/.exec(output)?.[1];
-      if (root !== undefined) break;
-    }
-    if (root === undefined) {
-      throw new Error(`the sandbox never came up:\n${output}\n${await new Response(sandbox.stderr).text()}`);
-    }
     const [recordedPid] = (await Bun.file(join(root, "sandbox.pid")).text()).split("\n");
     expect(Number(recordedPid)).toBe(sandbox.pid);
 
@@ -58,6 +64,53 @@ test("a sandbox started in the background is stopped by --stop <root>, and clean
     await sandbox.exited;
   }
 }, 120_000);
+
+test("--agents opens a window per state on the seeded change, in the order named, as its agent would report it", async () => {
+  const { sandbox, url } = await startSandbox(["--agents", "working,done,input"]);
+  try {
+    const windows = (await (await fetch(`${url}/api/terminals`)).json()) as Record<string, unknown[]>;
+    expect(windows["sandbox"]).toEqual([
+      expect.objectContaining({
+        icon: "agent",
+        state: "ok",
+        attention: false,
+        label: "Add the login form",
+        note: "Running the tests",
+      }),
+      expect.objectContaining({
+        icon: "agent",
+        state: "idle",
+        attention: true,
+        attentionReason: "done",
+        label: "Fix the date parser",
+        note: "The parser is fixed",
+      }),
+      expect.objectContaining({
+        icon: "agent",
+        state: "idle",
+        attention: true,
+        attentionReason: "input",
+        label: "Update the dependencies",
+        note: "May I run the installer?",
+      }),
+    ]);
+  } finally {
+    if (pidAlive(sandbox.pid)) sandbox.kill("SIGINT");
+    await sandbox.exited;
+  }
+}, 120_000);
+
+test.each([
+  [["--agents"], "--agents needs a value"],
+  [["--agents", "working,asleep"], 'not "asleep"'],
+  [["--agents", ""], 'not ""'],
+  [["--agents", "working", "--empty"], "--agents needs the seeded change"],
+])("%j is refused before anything starts", async (args, reason) => {
+  const refused = Bun.spawn(["bun", SCRIPT, ...args], { cwd: REPO, stdout: "ignore", stderr: "pipe" });
+  const [code, error] = await Promise.all([refused.exited, new Response(refused.stderr).text()]);
+  expect(code).toBe(2);
+  expect(error).toContain(reason);
+});
 
 const startedAt = (pid: number): string =>
   Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)])
