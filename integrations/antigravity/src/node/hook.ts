@@ -39,7 +39,8 @@ import {
 } from "../agent-state.ts";
 import { logLine } from "./log.ts";
 import { hookOwner } from "./processes.ts";
-import { reporterDir, reporterFiles, reporterHolder, updateState } from "./state.ts";
+import { reporterFiles, reporterHolder, updateState } from "./reporter-files.ts";
+import { reporterDir } from "./state.ts";
 import { deliverTurn, outboxDir, relayBudgetMs, stopNonce } from "./turn-outbox.ts";
 
 /** How much of a transcript's end is read for the last answer: enough for any one answer, and

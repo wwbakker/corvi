@@ -60,13 +60,16 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
   pane drains what an earlier one left. Duplicated byte for byte in `integrations/antigravity` and
   pinned by `tests/integration/app/relayParity.test.ts`.
 
-- `src/node/state.ts`: the shared files (`$XDG_STATE_HOME/corvi/claude-reporter/<session>-<pid>.
+- `src/node/reporter-files.ts`: the shared files (`$XDG_STATE_HOME/corvi/claude-reporter/<session>-<pid>.
   {json,lock,pid}`): locked, numbered state writes; the pid-file claim (hard link, so exactly one
   reporter wins and nobody reads an empty file); a holder is `running` while it is alive *and*
   still a reporter, `stopped` when it is dead or another program, and `unknown` when it is alive but
   its command line cannot be read. Only `stopped` is acted on (a new reporter started, a pid file
   taken over, leftovers swept): a failed lookup taken for a dead reporter is how reporters
   multiplied under load (215 for three panes).
+  Duplicated byte for byte in `integrations/antigravity` and pinned by
+  `tests/integration/app/relayParity.test.ts`.
+- `src/node/state.ts`: what is Claude's own about those files: their directory, and reading a state.
 - `src/node/processes.ts`: process lookups — the hook's owner (its nearest ancestor that is not a
   shell or wrapper) and a pid's command line — read from `/proc` where it exists (no process
   started, so it holds up under load), else from `ps`. An owner that cannot be found (a failed
@@ -122,7 +125,6 @@ and the first one is the launch's prompt argument (`@corvi/agents/harness`'s `la
   `numbered`, `shouldPublish`, `resumedAfterPrompt`, `statusArgs`, `firstSentence`,
   `lastAssistantText`, `sessionTitle`, `lastEntryUuid`, `settledTurn` and its `SettledTurn`,
   `turnArgs`).
-- `@corvi/claude/node/state`: the reporter's files.
 - `bin/hook`: what `hooks/hooks.json` runs; it exits at once outside a Corvi terminal and otherwise
   runs `src/node/hook.ts` with Node (type stripping) or Bun, like the `corvi` CLI's shim.
 
