@@ -29,6 +29,8 @@ export type Reopened = {
   readonly change: Change;
   readonly provision: readonly ProvisionResult[];
   readonly refresh: readonly RefreshOutcome[];
+  /** The repositories whose checkouts were made again: the ones whose `onCreate` actions run. */
+  readonly checkedOut: readonly string[];
   readonly restored: readonly RestoredShelf[];
 };
 
@@ -51,6 +53,7 @@ export const reopenChange = (change: Change): Effect.Effect<Reopened, CorviError
       change: (yield* readChange(change.id)) ?? reopened,
       provision: run.provision,
       refresh: run.refresh,
+      checkedOut: run.checkedOut,
       restored: restored.map((entry) => ({ repository: entry.repository, outcome: entry.outcome })),
     } satisfies Reopened;
   }).pipe(

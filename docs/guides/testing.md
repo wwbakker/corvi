@@ -326,8 +326,8 @@ A fresh checkout or worktree is set up with `bun run setup` (`scripts/setup.ts`)
 `bun install --frozen-lockfile`, `bunx playwright install chromium` (browser tests) and
 `bun run electron:install` (the Electron binary, which `bun install` leaves for first use), and is
 quick and safe to run again. Corvi runs it by itself in the new worktrees it makes for a change
-(the repository's `onCreate` action, `.corvi/actions/setup.md`); a checkout used in place, or a
-worktree made beside a checkout that failed, runs it by hand.
+(the repository's `onCreate` action, `.corvi/actions/setup.md`); a checkout used in place
+needs it run by hand.
 The test that runs the server on Electron's Node does not skip when the binary is missing or
 does not match the installed `electron` package, because a skip would hide the only proof of
 the app's runtime. So the runner checks before the web build: without `node_modules`, when that

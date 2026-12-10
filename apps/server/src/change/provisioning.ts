@@ -60,11 +60,13 @@ export type RefreshOutcome = {
   readonly detail?: string;
 };
 
-/** What a checkout run reported back: the integration-level provisioning results and the
- * per-repository freshness outcomes. */
+/** What a checkout run reported back: the integration-level provisioning results, the
+ * per-repository freshness outcomes, and the paths of the repositories whose checkout succeeded —
+ * where `onCreate` actions may run, whatever happened to the others. */
 export type ProvisionRun = {
   readonly provision: readonly ProvisionResult[];
   readonly refresh: readonly RefreshOutcome[];
+  readonly checkedOut: readonly string[];
 };
 
 /** What can fail around the checkout work itself: the record's own store truths. A repository's
@@ -157,7 +159,13 @@ export const finishCheckouts = (
           error: `${report.repository.directoryName}: ${describeCheckout(report)}`,
         }))
       : [{ integration: "git", ok: true }];
-    return { provision, refresh: reports.map(refreshOutcomeOf) };
+    return {
+      provision,
+      refresh: reports.map(refreshOutcomeOf),
+      checkedOut: reports
+        .filter((report) => !report.error)
+        .map((report) => report.repository.originalLocation),
+    };
   });
 
 /**
@@ -224,9 +232,9 @@ export type SetReposResult =
       /** What removing the departing checkouts said along the way: a global agent extension
        * repointed away from one, or left to dangle. One sentence each. */
       readonly notes: readonly string[];
-      /** The repositories this edit set up — added, or changed and so made again — and what their
-       * checkout run alone reported: what decides whether their `onCreate` actions run. */
-      readonly setUp: { readonly paths: readonly string[]; readonly provision: readonly ProvisionResult[] };
+      /** The repositories this edit gave a checkout — added, or changed and so made again: the
+       * ones whose `onCreate` actions run. */
+      readonly checkedOut: readonly string[];
     }
   | { readonly _tag: "NeedsForce"; readonly needsForce: string[]; readonly reasons: ForceReason[] };
 
@@ -357,7 +365,7 @@ export const setRepos = (
           provision: [...leftBehind, ...run.provision],
           refresh: run.refresh,
           notes,
-          setUp: { paths: setup.map((spec) => spec.path), provision: run.provision },
+          checkedOut: run.checkedOut,
         } satisfies SetReposResult;
       }),
     );

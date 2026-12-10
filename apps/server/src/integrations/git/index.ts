@@ -78,14 +78,14 @@ const refreshInBackground = (change: Change, repo: string): Effect.Effect<void, 
   });
 
 /** The card's actions. A checkout the row's retry made is as fresh as one made at creation —
- * where a failed checkout ran no `onCreate` action at all — so it is set up the same way. The
+ * where its repository's `onCreate` actions did not run — so it is set up the same way. The
  * checkout is the click's answer; an action that cannot start after it is logged, as for a
  * change converted from feedback. */
 const runCardAction = (change: Change, action: string, repo?: string): ReturnType<typeof gitRun> =>
   Effect.gen(function* () {
     yield* gitRun(change, action, repo);
     if (action !== "add" || repo === undefined) return;
-    for (const failure of yield* runCreateActionsFor(change, [], [repo])) {
+    for (const failure of yield* runCreateActionsFor(change, [repo])) {
       yield* Effect.sync(() => console.error(`${change.id}: ${failure.error}`));
     }
   });

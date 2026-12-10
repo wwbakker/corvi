@@ -170,7 +170,7 @@ export const convertFeedback = (
       yield* Effect.sync(() => console.error(`feedback ${id} → ${change.id}: ${workflowProblem}`));
     }
     if (Option.isSome(run)) {
-      for (const failure of yield* runCreateActionsFor(change, run.value.provision)) {
+      for (const failure of yield* runCreateActionsFor(change, run.value.checkedOut)) {
         yield* Effect.sync(() => console.error(`feedback ${id} → ${change.id}: ${failure.error}`));
       }
     }
