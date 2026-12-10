@@ -313,6 +313,10 @@ lies under the test temp base; `tests/integration/scripts/test-isolation.test.ts
 probe with them exported). What a bare run still lacks is the wrapper's shared
 per-run root and its cleanup trap.
 
+Git reads a configuration of the run's own too (`isolateGit`), not yours: it has no identity and
+forbids git to derive one, so a commit that names none fails on your machine as it does in CI. Commit
+with `commitIn` (the server's helpers), or set the identity in the test's repository.
+
 The runner refuses a Bun older than `engines.bun` in `package.json` (exit 4): older Bun ships
 `ws` and `node:http` shims that fail the gateway, socket and pairing tests for reasons of their
 own. The pin in `.tool-versions` must satisfy that range, which the toolchain test checks.
@@ -424,6 +428,8 @@ The fixtures every workspace's tests share are `@corvi/test-support`; the server
   words separated by a dot, and claims the run's pid-file.
 - `testTempDir(label)` (`@corvi/test-support/temp`) allocates paths the cleaner can attribute to
   that run.
+- `runSh(...)` (the server's helpers) runs a command that has to succeed and throws what it printed
+  when it does not. Use `runShResult(...)` only where the test reads the failure from `code`.
 - `serverEnv(...)` (the server's helpers) isolates data/cache/config for a spawned server.
 - `requireFreshWebBundle()` (`tests/integration/helpers.ts`) refuses a page run whose built bundle is older
   than the sources it is built from — the silent trap above, made loud;

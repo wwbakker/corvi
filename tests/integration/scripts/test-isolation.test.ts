@@ -24,7 +24,12 @@ const NAMES = ISOLATED_NAMES;
 
 const REPO = join(import.meta.dir, "..", "..", "..");
 
-type Seen = { env: Record<string, string | undefined>; sessionDir: string | null; pane: string[] };
+type Seen = {
+  env: Record<string, string | undefined>;
+  sessionDir: string | null;
+  pane: string[];
+  git: string | null;
+};
 
 /** Runs a bare `bun test` probe with `exported` names set to paths under a stand-in home (and
  * pi's session directory override too) and every other isolated name unset, and hands `check`
@@ -49,6 +54,7 @@ const probe = async (
         `  console.log("PROBE " + JSON.stringify({`,
         `    env: Object.fromEntries(names.map((name) => [name, process.env[name]])),`,
         `    sessionDir: process.env.PI_CODING_AGENT_SESSION_DIR ?? null,`,
+        `    git: process.env.GIT_CONFIG_GLOBAL ?? null,`,
         `    pane: ${JSON.stringify(PANE_VARIABLES)}.filter((name) => process.env[name] !== undefined),`,
         `  }));`,
         `});`,
@@ -58,6 +64,7 @@ const probe = async (
     const env: Record<string, string | undefined> = { ...process.env, CORVI_TEST_RUN: testRun() };
     for (const name of NAMES) delete env[name];
     for (const name of exported) env[name] = join(home, name);
+    env.GIT_CONFIG_GLOBAL = join(home, "gitconfig");
     // As a Corvi pane would export them: its identity, role, question channel and log.
     for (const name of PANE_VARIABLES) env[name] = join(home, name);
 
@@ -96,6 +103,8 @@ const isolatedInOneRoot = (seen: Seen): void => {
     roots.add(slash === -1 ? value : value.slice(0, slash));
   }
   expect(roots.size).toBe(1);
+  // The run's git configuration too, not the one the shell exported.
+  expect(seen.git).toBe(join([...roots][0]!, "gitconfig"));
 };
 
 test("a bare bun test replaces every exported location, the config file's included", async () => {
@@ -132,6 +141,10 @@ test("one map names every isolated location, and a spawned server gets it withou
     expect(PANE_VARIABLES.filter((name) => env[name] !== undefined)).toEqual(["CORVI_CHANGE_ID"]);
     expect(env.CORVI_CHANGE_ID).toBe("asked-for");
     for (const name of ISOLATED_NAMES) expect(env[name]).toBe(isolatedEnv("/run/root")[name]);
+    // The run's git configuration reaches the server too.
+    expect(env.GIT_CONFIG_GLOBAL).toEndWith("/gitconfig");
+    expect(env.GIT_CONFIG_GLOBAL).toBe(process.env.GIT_CONFIG_GLOBAL);
+    expect(env.GIT_CONFIG_NOSYSTEM).toBe("1");
   } finally {
     for (const [name, value] of saved) {
       if (value === undefined) delete process.env[name];

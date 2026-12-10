@@ -10,7 +10,7 @@ import { provisionRepositories } from "../src/change/provisioning.ts";
 import { visibleChangeTabs } from "../src/integrations/selectors.ts";
 import { runtimeConfig, workspaceById } from "../src/workspace/server/index.ts";
 import type { ChangeTabInfoDto } from "@corvi/contracts/api";
-import { checkoutsOf, runEffect, runSh, useOwnChangeRoot, callGuarded } from "./helpers.ts";
+import { checkoutsOf, runEffect, useOwnChangeRoot, callGuarded, gitRepo } from "./helpers.ts";
 /**
  * E2's new surface and capability, with no consumer yet: the change-tab route and the read-only
  * `Changes` layer. Both are exercised through the real thing — the guarded route handler and
@@ -20,11 +20,7 @@ let tmp: string;
 let repo: string;
 beforeAll(async () => {
   tmp = await useOwnChangeRoot("change-tabs");
-  repo = join(tmp, "repo");
-  await runSh(["git", "init", "-b", "main", repo]);
-  await Bun.write(join(repo, "README.md"), "hi\n");
-  await runSh(["git", "add", "."], repo);
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "init"], repo);
+  repo = await gitRepo(tmp, "repo");
 });
 afterAll(async () => {
   await rm(tmp, { recursive: true, force: true });

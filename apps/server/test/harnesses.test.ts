@@ -54,7 +54,16 @@ import { changeDir } from "../src/change/server/index.ts";
 import { readChange, writeChange } from "../src/change/server/store.ts";
 import { createInstance, readInstance, type SubagentRecord } from "@corvi/agents/node";
 import { listSubagents, showSubagent } from "../src/subagents/server/instances.ts";
-import { captureErrors, checkoutsOf, gitRepo, runEffect, runSh, testTempDir, withEnv } from "./helpers.ts";
+import {
+  captureErrors,
+  checkoutsOf,
+  gitRepo,
+  runEffect,
+  runSh,
+  testTempDir,
+  withEnv,
+  commitIn,
+} from "./helpers.ts";
 
 /** These tests set the process's config and agent directories: the file that runs after this one
  * must see whatever it had before, not a removed temp dir. */
@@ -559,7 +568,7 @@ test("the wizard's choices include a chosen repository's harnesses, and summarie
   );
   await runSh(["git", "init"], repo);
   await runSh(["git", "add", ".corvi/harnesses/repo-env.md"], repo);
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "harness"], repo);
+  await commitIn(repo, "harness");
   const choices = await runEffect(
     harnessProfileChoices({ repositories: [repo], trackedRepositories: [repo] }),
   );

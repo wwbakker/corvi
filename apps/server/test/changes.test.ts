@@ -39,6 +39,7 @@ import {
   runSetRepos,
   until,
   runSh,
+  runShResult,
   withRuntime,
   withRuntimeConfig,
   useOwnChangeRoot,
@@ -51,11 +52,7 @@ let tmp: string;
 let repo: string;
 beforeAll(async () => {
   tmp = await useOwnChangeRoot("changes");
-  repo = join(tmp, "myrepo");
-  await runSh(["git", "init", "-b", "main", repo]);
-  await Bun.write(join(repo, "README.md"), "hi\n");
-  await runSh(["git", "add", "."], repo);
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "init"], repo);
+  repo = await gitRepo(tmp, "myrepo");
 });
 afterAll(async () => {
   await rm(tmp, { recursive: true, force: true });
@@ -73,7 +70,7 @@ test("create change, provision a worktree, report status, remove it", async () =
   await Effect.runPromise(provisionRepositories(change));
   const found = await runEffect(checkoutFor(change, repo));
   expect(await realpath(found!)).toBe(await realpath(join(changeDir(change), basename(repo))));
-  expect(await Bun.file(join(found!, "README.md")).text()).toBe("hi\n");
+  expect(await Bun.file(join(found!, "README.md")).text()).toBe("myrepo\n");
   const after = await Effect.runPromise(repoItem(change, repo));
   // Clean, but this fixture has no remote, so the branch is still only local.
   expect(after.state).toBe("pending");
@@ -205,13 +202,14 @@ test("a new worktree branches from the remote default, not a stale local main", 
   await runSh(["git", "clone", "-q", origin, clone]);
   await Bun.write(join(clone, "f.txt"), "one\n");
   await runSh(["git", "add", "."], clone);
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "one"], clone);
+  await commitIn(clone, "one");
   await runSh(["git", "push", "-q", "origin", "main"], clone);
   // Someone else pushes; our clone's local main is now behind by that commit.
   const other = join(tmp, "other");
   await runSh(["git", "clone", "-q", origin, other]);
   await Bun.write(join(other, "f.txt"), "one\ntwo\n");
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "two"], other);
+  await runSh(["git", "add", "."], other);
+  await commitIn(other, "two");
   await runSh(["git", "push", "-q", "origin", "main"], other);
   const change = await runEffect(createChange({ id: "PROJ-REMOTE", checkouts: checkoutsOf([clone]) }));
   // The same checkouts a creation makes.
@@ -231,7 +229,7 @@ test("a worktree branch does not track the branch it started from", async () => 
   // The same checkouts a creation makes.
   await Effect.runPromise(provisionRepositories(change));
   const worktree = (await runEffect(checkoutFor(change, clone)))!;
-  const upstream = await runSh(
+  const upstream = await runShResult(
     ["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
     worktree,
   );
@@ -247,11 +245,11 @@ test("a repository with no remote starts the worktree from its own default branc
   await runSh(["git", "switch", "-q", "-c", "side-work"], local);
   await Bun.write(join(local, "side.txt"), "not this\n");
   await runSh(["git", "add", "."], local);
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "side"], local);
+  await commitIn(local, "side");
   await runSh(["git", "switch", "-q", "main"], local);
   await Bun.write(join(local, "main.txt"), "the default branch\n");
   await runSh(["git", "add", "."], local);
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "main"], local);
+  await commitIn(local, "main");
   // Back to the side branch, so the checkout's HEAD is not the default branch.
   await runSh(["git", "switch", "-q", "side-work"], local);
   const change = await runEffect(
@@ -276,7 +274,7 @@ test("commits on a repository with no remote still ask before a removal", async 
   const worktree = (await runEffect(checkoutFor(change, local)))!;
   await Bun.write(join(worktree, "work.txt"), "only here\n");
   await runSh(["git", "add", "."], worktree);
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "work"], worktree);
+  await commitIn(worktree, "work");
   expect((await runEffect(unsafeToRemove(change, local)))?.kind).toBe("unpushed");
   expect(await runSetRepos(change, checkoutsOf([]), false)).toEqual({ needsForce: ["no-remote-work"] });
   // Asked, not done: the worktree and its commit are still there.
@@ -328,7 +326,7 @@ test("a worktree starts from the base branch it was given, not the remote defaul
   await runSh(["git", "switch", "-c", "PROJ-1-first"], origin);
   await Bun.write(join(origin, "first.txt"), "work of the change below\n");
   await runSh(["git", "add", "."], origin);
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "first"], origin);
+  await commitIn(origin, "first");
   await runSh(["git", "switch", "main"], origin);
   const clone = join(tmp, "stacked");
   await runSh(["git", "clone", "--quiet", origin, clone]);
@@ -1022,7 +1020,7 @@ const pushToBase = async (origin: string, otherDirectory: string, file: string):
   if (!fresh) await runSh(["git", "clone", "-q", origin, otherDirectory]);
   await Bun.write(join(otherDirectory, file), `${file} ${Date.now()}\n`);
   await runSh(["git", "add", "."], otherDirectory);
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", file], otherDirectory);
+  await commitIn(otherDirectory, file);
   await runSh(["git", "push", "-q", "origin", "main"], otherDirectory);
 };
 
@@ -1048,12 +1046,12 @@ test("the Local changes card offers Fast-forward only for a clean checkout with 
   // Uncommitted work: a fast-forward could clobber it, so no action.
   await Bun.write(join(worktree, "scratch.txt"), "half a thought\n");
   expect((await Effect.runPromise(repoItem(change, repo))).actions ?? []).toEqual([]);
-  await runSh(["git", "clean", "-q", "-f", "scratch.txt"]);
+  await runSh(["git", "clean", "-q", "-f", "scratch.txt"], worktree);
 
   // A commit of its own: the branch diverged, and reconciling that is the user's.
   await Bun.write(join(worktree, "wip.txt"), "my work\n");
   await runSh(["git", "add", "."], worktree);
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "mine"], worktree);
+  await commitIn(worktree, "mine");
   expect((await Effect.runPromise(repoItem(change, repo))).actions ?? []).toEqual([]);
 });
 
@@ -1122,7 +1120,7 @@ const pushToBranch = async (
   await runSh(["git", "checkout", "-q", branch], otherDirectory);
   await Bun.write(join(otherDirectory, file), `${file} ${Date.now()}\n`);
   await runSh(["git", "add", "."], otherDirectory);
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", file], otherDirectory);
+  await commitIn(otherDirectory, file);
   await runSh(["git", "push", "-q", "origin", branch], otherDirectory);
 };
 
@@ -1224,7 +1222,7 @@ test("the card fetches in the background so Fast-forward is reachable, at most o
   // The read kicks a background fetch; once it lands, the next poll offers the action.
   await card();
   await until(
-    () => runSh(["git", "rev-parse", "origin/main"], repo).then((result) => result.stdout.trim()),
+    () => runShResult(["git", "rev-parse", "origin/main"], repo).then((result) => result.stdout.trim()),
     pushedTip,
   );
   const offered = (await card())[0];
@@ -1243,7 +1241,7 @@ test("the card fetches in the background so Fast-forward is reachable, at most o
     await Bun.sleep(5);
     await card();
     await until(
-      () => runSh(["git", "rev-parse", "origin/main"], repo).then((result) => result.stdout.trim()),
+      () => runShResult(["git", "rev-parse", "origin/main"], repo).then((result) => result.stdout.trim()),
       secondTip,
     );
     expect((await card())[0]?.detail).toContain("2 behind base origin/main");
@@ -1282,7 +1280,7 @@ test("the card's background fetch runs with the change's workspace env", async (
       runEffect(git.cards[0]!.repoStatus!(change, repo));
     await card();
     await until(
-      () => runSh(["git", "rev-parse", "origin/main"], repo).then((result) => result.stdout.trim()),
+      () => runShResult(["git", "rev-parse", "origin/main"], repo).then((result) => result.stdout.trim()),
       pushedTip,
     );
     expect((await card())[0]?.actions?.map((action) => action.id)).toEqual(["fast-forward"]);

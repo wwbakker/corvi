@@ -17,6 +17,7 @@ import {
   runLocalChanges,
   runSetRepos,
   runSh,
+  runShResult,
   useOwnChangeRoot,
   commitIn,
   gitRepo,
@@ -225,7 +226,7 @@ test("an in-place branch does not track the branch it started from", async () =>
   await runEffect(provisionRepositories(change));
   // Tracking origin/main would make `git push` aim at main, which is the one thing this must
   // never do. A fresh branch has no upstream until it is pushed.
-  const upstream = await runSh(
+  const upstream = await runShResult(
     ["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
     repo,
   );

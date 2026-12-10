@@ -468,7 +468,7 @@ test("a folder is made empty, renamed with what is in it, never into itself or o
 test("in a checkout a rename can be git mv, staged, and the answer says when git ignores the new path", async () => {
   await writeFile(join(worktree, "tracked.ts"), "tracked\n");
   await runSh(["git", "add", "tracked.ts"], worktree);
-  expect((await commitIn(worktree, "tracked")).code).toBe(0);
+  await commitIn(worktree, "tracked");
   const moved = await ext(`changes/${change.id}/file/rename`, "POST", {
     path: repo,
     from: "tracked.ts",

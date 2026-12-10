@@ -551,9 +551,20 @@ export const failureOf = <A, E>(
   return result.failure;
 };
 
-/** One CLI call, Promise-shaped for the tests: a timed-out CLI is exit code 124, so tests
- * branch on `code` exactly as the server does. */
-export const runSh = (cmd: readonly string[], cwd?: string): Promise<ShellResult> =>
+/** One CLI call that has to succeed, Promise-shaped for the tests: a non-zero exit throws with what
+ * the command printed, so failed set-up stops the test at the line that ran it. A condition a wait
+ * polls uses `runShResult`: a throw ends the wait. */
+export const runSh = async (cmd: readonly string[], cwd?: string): Promise<ShellResult> => {
+  const result = await runShResult(cmd, cwd);
+  if (result.code === 0) return result;
+  const where = cwd === undefined ? "" : ` in ${cwd}`;
+  const printed = [result.stderr, result.stdout].filter(Boolean).join("\n");
+  throw new Error(`${cmd.join(" ")} exited with code ${result.code}${where}:\n${printed}`);
+};
+
+/** One CLI call whose failure is an answer the test reads: `code` is whatever the command exited
+ * with, and a timed-out CLI is 124, so tests branch on it exactly as the server does. */
+export const runShResult = (cmd: readonly string[], cwd?: string): Promise<ShellResult> =>
   runEffect(
     sh(cmd, cwd).pipe(
       Effect.catch((e) => Effect.succeed({ code: e.exitCode, stdout: "", stderr: e.stderr })),

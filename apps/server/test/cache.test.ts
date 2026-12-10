@@ -17,6 +17,7 @@ import {
   runEffectWith,
   runEffectWithTestClock,
   runSh,
+  runShResult,
   runSwr,
   TestError,
   withRuntime,
@@ -568,8 +569,8 @@ test("a command that cannot start is a failed command, not a crash", async () =>
   // A tool that is not installed, and a working directory that is not there any more — a
   // repository moved or deleted out from under a change. Every caller knows what to do with a
   // non-zero code; none of them expect a throw.
-  expect(await runSh(["definitely-not-a-real-tool"])).toMatchObject({ code: 127, stdout: "" });
-  const gone = await runSh(["git", "status"], "/nowhere/at/all");
+  expect(await runShResult(["definitely-not-a-real-tool"])).toMatchObject({ code: 127, stdout: "" });
+  const gone = await runShResult(["git", "status"], "/nowhere/at/all");
   expect(gone.code).toBe(127);
   expect(gone.stderr).toBeTruthy();
 });

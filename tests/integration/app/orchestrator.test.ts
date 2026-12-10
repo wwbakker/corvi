@@ -52,11 +52,11 @@ import { allWindowsAsync } from "../../../apps/server/src/terminals/server/windo
 import { workspaceById } from "../../../apps/server/src/workspace/server/index.ts";
 import {
   runEffect,
-  runSh,
   testTempDir,
   useOwnChangeRoot,
   withRuntime,
   withRuntimeConfig,
+  gitRepo,
 } from "../helpers.ts";
 import { runtimeConfig } from "../../../apps/server/src/capabilities/runtime.ts";
 
@@ -422,11 +422,7 @@ const restore = (name: string, value: string | undefined): void => {
 beforeAll(async () => {
   tmp = await useOwnChangeRoot("orchestrator");
   process.env.CORVI_WORKSPACES_DATA = join(tmp, "workspaces-data");
-  repo = join(tmp, "sample-repo");
-  await runSh(["git", "init", "-b", "main", repo]);
-  await Bun.write(join(repo, "README.md"), "hello\n");
-  await runSh(["git", "add", "."], repo);
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "init"], repo);
+  repo = await gitRepo(tmp, "sample-repo");
   // The shipped workflow templates and the "workflow" action run from their global copies, as the
   // server makes them on start.
   await runEffect(copyBuiltins);

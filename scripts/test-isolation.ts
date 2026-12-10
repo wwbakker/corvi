@@ -22,7 +22,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ISOLATED_NAMES, PANE_VARIABLES, isolatedEnv } from "@corvi/test-support/isolation";
+import { ISOLATED_NAMES, PANE_VARIABLES, isolateGit, isolatedEnv } from "@corvi/test-support/isolation";
 import { testTempBase } from "@corvi/test-support/temp";
 
 // A bare run started in a Corvi pane is still nobody's pane (the wrapper drops the same names): pi's
@@ -40,7 +40,7 @@ if (missing) {
   const root = mkdtempSync(join(testTempBase(), `corvi-${token}-iso-`));
   mkdirSync(join(root, "actions"), { recursive: true });
 
-  Object.assign(process.env, isolatedEnv(root));
+  Object.assign(process.env, isolatedEnv(root), isolateGit(root));
   // The empty config file a machine would not have: reads as "nothing configured", which is
   // where every test starts.
   writeFileSync(join(root, "config.json"), "{}");
