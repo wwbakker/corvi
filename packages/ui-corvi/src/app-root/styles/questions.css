@@ -1,5 +1,5 @@
-/* Questions: a change's questions with their options, on the Questions page (one card per
-   change) and on the change's dashboard card. */
+/* Questions: each change's questions with their options, on the Questions page (one card per
+   change). */
 
 .questions-page {
   display: flex;
