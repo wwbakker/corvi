@@ -102,6 +102,30 @@ jobs:
           # A rerun of a green job uploads again under the same name.
           overwrite: true
 
+  test-macos:
+    # The check node-pty's pin rests on (docs/guides/testing.md), on macOS: the server and a terminal on
+    # Electron's Node, and a terminal on Node (tests/integration/app/node-runtime.test.ts). node-pty
+    # starts a shell through a spawn helper there, whose executable bit its version is pinned for, and
+    # Linux has no such helper. It runs on every change: the test boots the whole server, so almost any
+    # change selects it. It records no timings: the shards balance by Linux's.
+    runs-on: macos-latest
+    # The Electron binary is downloaded first, as in `test`; ten is the budget before a hang is a
+    # failure.
+    timeout-minutes: 10
+    env:
+      CORVI_TEST_SERIAL: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .tool-versions
+      - run: bun install --frozen-lockfile
+      - run: bun run electron:install
+      - run: bun scripts/test-run.ts unit tests/integration/app/node-runtime.test.ts
+
   e2e-plan:
     # The timings both e2e shards split by, read once: CI's newest merged copy from the cache (a
     # pull request reads main's), or the committed scripts/timings.json when there is none. Read
