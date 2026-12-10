@@ -29,9 +29,29 @@ const views = new Map<string, string>();
 /** Where opening this change's overview lands: its last view, or its Plan the first time. */
 export const lastViewOf = (changeId: string): string => views.get(changeId) ?? "plan";
 
-/** Note which view of the change is showing now. */
+/** Change id → the last view that was open, which hiding it does not forget: what a change with no
+ * terminal and no browser tab shows in their place. */
+const openedViews = new Map<string, string>();
+
+/** The view last open in this change, hidden since or not; its Plan when none was. */
+export const lastOpenedViewOf = (changeId: string): string => openedViews.get(changeId) ?? "plan";
+
+/** Note which view of the change is showing now; `terminals` is none. */
 export const seeView = (changeId: string, page: string): void => {
   views.set(changeId, page);
+  if (page !== "terminals") openedViews.set(changeId, page);
+};
+
+/** The changes whose open view is maximized over the terminal. */
+const maximizedViews = new Set<string>();
+
+/** Whether this change's open view was left maximized. */
+export const maximizedOf = (changeId: string): boolean => maximizedViews.has(changeId);
+
+/** Note whether the change's open view is maximized now. */
+export const seeMaximized = (changeId: string, maximized: boolean): void => {
+  if (maximized) maximizedViews.add(changeId);
+  else maximizedViews.delete(changeId);
 };
 
 /** Change id → the browser tab showing in the terminal's place, by its id. Unset is the terminal:
@@ -90,6 +110,8 @@ export const seeOpenQuestionsCard = (context: string, changeId: string | null): 
  * cancelled — leaves nothing running after itself. */
 export const forgetChange = (changeId: string): void => {
   views.delete(changeId);
+  openedViews.delete(changeId);
+  maximizedViews.delete(changeId);
   browserTabs.delete(changeId);
   forgetDrafts(changeId);
   for (const key of [...scrolls.keys()]) {

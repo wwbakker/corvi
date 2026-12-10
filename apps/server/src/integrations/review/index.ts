@@ -71,11 +71,11 @@ const withChange = <E, R>(
 
 export default {
   name: "review",
-  title: "Changes",
+  title: "Files",
 
   // The change's local-changes tab: uncommitted work across every repository, and the diff of
   // the selected file. A file list beside a diff needs the width, so it takes the whole page.
-  changeTabs: [{ id: "review", title: "Changes", layout: "full" }],
+  changeTabs: [{ id: "review", title: "Files", layout: "full" }],
 
   routes: [
     {

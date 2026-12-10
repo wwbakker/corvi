@@ -31,7 +31,7 @@ title you typed; opening it restores its draft. Only one destination is highligh
 draft being edited, or a page.
 
 Selecting a change opens its **Plan** — the first of its views. **Plan**, **Workflow**,
-**Dashboard** and **Changes** are views of that change, in a strip down the right edge of its page;
+**Dashboard** and **Files** are views of that change, in a strip down the right edge of its page;
 its terminal windows are tabs in the row under its title, and the activity icon in the navigation
 column opens the one that matters most. A view opens in a panel beside the terminal; clicking its
 button again hides it. Each view has a URL, so deep links, reload, and browser Back work.
@@ -42,8 +42,8 @@ the running app: restarting opens the plan again. Leaving Settings with unsaved 
 
 A terminal window is created only by an explicit open. **+**, or its leader key, opens the dialog
 that creates one, normally in the current window's working directory, and the window it opens
-becomes the current one; a change with no window shows only that **+** and one line saying there is
-no terminal yet, and nothing is started just by arriving at the page. Opening a dashboard does not
+becomes the current one; a change with no window and no browser tab shows one of its views over the
+whole page, under that **+**, and nothing is started just by arriving at the page. Opening a dashboard does not
 start a terminal either. Background work that opens a window — an action run, a subagent — leaves
 the terminal you are looking at selected.
 
@@ -77,7 +77,7 @@ control's trailing corner, in the line over the tabs, where they cover neither a
 the views' numbers sit in the top corner of their buttons in the strip.
 
 On a change's page the views are one key: `A` numbers them, so `A` then `1` is **Plan**, `2`
-**Workflow**, `3` **Dashboard** and `4` **Changes**, then any other extension views (and a finished
+**Workflow**, `3` **Dashboard** and `4` **Files**, then any other extension views (and a finished
 change's **Transcripts**) in the strip's order. `S` is **+**, and its dialog opens with the keys it
 answers to showing. `D`, over the window tabs, opens **Select terminal**, the change's windows one
 row each with the icon, the name and where it is, and its browser tabs after them with their
@@ -85,8 +85,9 @@ addresses. A digit `1`–`9` picks a row (`0` the tenth), the
 arrows walk the list, `Enter` opens the row they are on, and `Esc` closes it without moving.
 
 The title row's menus come after the row: `F` the workflow's current step, `G` the state, `H`
-**Actions**. A key whose control is not there — no windows to pick from, no workflow — does nothing,
-and the others keep their letters.
+**Actions**. `J` is the open view's **Maximize**, or **Restore** while it is maximized. A key whose
+control is not there — no windows to pick from, no workflow, no view open — does nothing, and the
+others keep their letters.
 
 `Escape` puts a layer away at a time — a number selection, then an open menu, then the keycaps
 themselves — and `Ctrl+Space` leaves the mode outright. `[` and `]` are Back and Forward while the
@@ -225,16 +226,25 @@ In the desktop app the title row is the window's title bar — the part you drag
 the tab row under it is not part of that drag area.
 
 Under the tab row is the terminal, and down the page's right edge the strip of the change's views:
-**Plan**, **Workflow**, **Dashboard**, **Changes** and any other view an extension contributes,
+**Plan**, **Workflow**, **Dashboard**, **Files** and any other view an extension contributes,
 each its icon over its name. Clicking a view opens it in a panel beside the terminal, under a
 header with its name; clicking it again, or the header's **×**, hides the panel. One view is open
 at a time. Drag the edge between the terminal and the
 panel to resize it, as you would the navigation column: the width is remembered, one for every
-view, and the terminal always keeps some room. A view that needs the width — **Changes**, whose
+view, and the terminal always keeps some room. A view that needs the width — **Files**, whose
 file list sits beside its diff — takes the whole page instead, the terminal hidden (its shells
 keep running) until you click the view again or pick a window. When the room beside the
 navigation column is too narrow for a panel and a usable terminal side by side, every view takes
-the whole page this way. Views lay themselves out for the panel's width rather
+the whole page this way.
+
+**Maximize**, beside the header's **×**, gives the open view the whole page and hides the terminal the
+same way; **Restore** puts it back beside the terminal. The views you open next are maximized too,
+until you restore or hide one. Picking a window or a browser tab, or opening one, restores the view
+beside it. A change with no terminal window and no browser tab has nothing to put beside a view, so
+the open view has the whole page, and with none open the one you last had open shows (the plan, if
+there was none). It cannot be hidden until the change has a terminal or a web page to show.
+
+Views lay themselves out for the panel's width rather
 than the window's.
 
 The **Plan** view is

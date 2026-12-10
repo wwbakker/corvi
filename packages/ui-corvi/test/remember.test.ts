@@ -3,8 +3,11 @@ import { expect, test } from "bun:test";
 import {
   documentKey,
   forgetChange,
+  lastOpenedViewOf,
   lastViewOf,
+  maximizedOf,
   scrollOf,
+  seeMaximized,
   seeScroll,
   seeView,
 } from "../src/app-root/remember.ts";
@@ -33,4 +36,20 @@ test("a change's remembered plan is forgotten with the change", () => {
   expect(lastViewOf(change)).toBe("plan");
   // Another change's document with the same name and generation is untouched.
   expect(scrollOf(other)).toBe(10);
+});
+
+test("hiding a view keeps it as the last one opened, until the change is forgotten", () => {
+  const change = "local\nPROJ-3";
+  expect(lastOpenedViewOf(change)).toBe("plan");
+
+  seeView(change, "dashboard");
+  seeView(change, "terminals");
+  seeMaximized(change, true);
+  expect(lastViewOf(change)).toBe("terminals");
+  expect(lastOpenedViewOf(change)).toBe("dashboard");
+  expect(maximizedOf(change)).toBe(true);
+
+  forgetChange(change);
+  expect(lastOpenedViewOf(change)).toBe("plan");
+  expect(maximizedOf(change)).toBe(false);
 });

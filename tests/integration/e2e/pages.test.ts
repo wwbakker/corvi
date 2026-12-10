@@ -1479,8 +1479,9 @@ test.skipIf(!usable)(
           }, columns === "two");
 
         const check = async (width: number, columns: "two" | "one"): Promise<void> => {
-          await page.locator(".change-body").evaluate((body, w) => {
-            (body as HTMLElement).style.setProperty("--panel-width", `${String(w)}px`);
+          // This change has no terminal, so its view has the whole page: the panel is sized itself.
+          await page.locator(".change-panel").evaluate((panel, w) => {
+            Object.assign((panel as HTMLElement).style, { flex: "none", width: `${String(w)}px` });
           }, width);
           await waitForColumns(columns);
           const layout = await measure();
@@ -1699,7 +1700,7 @@ test.skipIf(!usable)(
               await page
                 .locator(".tool-strip .tool-tab")
                 .evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("title")))
-            ).join("|") === "Plan|Workflow|Dashboard|Changes",
+            ).join("|") === "Plan|Workflow|Dashboard|Files",
           budget(15_000),
         );
 
@@ -2769,11 +2770,12 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "the views run down the right edge: the plan first, and the diff takes the whole page",
+  "the views run down the right edge, and have the page while the change has nothing open",
   async () => {
     // The change's views are a strip down the page's right edge (the windows have the row under
-    // the title). A split view opens in a panel beside the terminal; the review extension's
-    // Changes needs the width, so it has the page and the terminal is hidden while it shows.
+    // the title). This change has no window and no browser tab, so there is nothing for a view to
+    // sit beside: whichever is open has the page, and it cannot be hidden. How a view sits beside a
+    // terminal is the UI's own page test (packages/ui-corvi/test/page.test.ts).
     await withPage(
       browser,
       async (page) => {
@@ -2788,27 +2790,25 @@ test.skipIf(!usable)(
               await page
                 .locator(".tool-strip .tool-tab")
                 .evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("title")))
-            ).join("|") === "Plan|Workflow|Dashboard|Changes",
+            ).join("|") === "Plan|Workflow|Dashboard|Files",
           budget(15_000),
         );
         expect(await page.locator(".tool-strip .tool-tab.current").getAttribute("title")).toBe("Plan");
-        // Plan splits: the panel and the terminal's side are both there.
-        expect(await page.locator(".change-panel").count()).toBe(1);
-        expect(await page.locator(".change-main").getAttribute("hidden")).toBeNull();
+        await page.locator(".change-body.panel-full .change-panel").waitFor({ timeout: budget(15_000) });
+        expect(await page.getByRole("button", { name: "Hide Plan" }).count()).toBe(0);
 
-        const review = page.locator('.tool-strip .tool-tab[title="Changes"]');
+        const review = page.locator('.tool-strip .tool-tab[title="Files"]');
         await review.click();
         await page.waitForURL(`**/changes/${id}/review`);
-        expect(await page.locator(".tool-strip .tool-tab.current").getAttribute("title")).toBe("Changes");
+        expect(await page.locator(".tool-strip .tool-tab.current").getAttribute("title")).toBe("Files");
         expect(await page.locator(".change-main").getAttribute("hidden")).not.toBeNull();
         // The terminal is hidden, so no window tab is current: there is one answer to "where am I".
         expect(await page.locator(".change-tabs .window-tab.current").count()).toBe(0);
 
-        // The open view's button again hides it: the terminal alone.
+        // The open view's button again leaves it open.
         await review.click();
-        await page.waitForURL(`**/changes/${id}/terminals`);
-        expect(await page.locator(".change-panel").count()).toBe(0);
-        expect(await page.locator(".tool-strip .tool-tab.current").count()).toBe(0);
+        expect(new URL(page.url()).pathname).toBe(`/changes/${id}/review`);
+        expect(await page.locator(".tool-strip .tool-tab.current").getAttribute("title")).toBe("Files");
       },
       VIEWPORT,
     );

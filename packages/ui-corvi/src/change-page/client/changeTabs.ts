@@ -2,7 +2,7 @@
  * The views on a change's page, and which one a URL names. Pure, so the fallback rule can be
  * pinned without a renderer: an id that is not one of the core's pages, and not a tab an
  * extension offered, is the plan — the view a change opens on — so a stale URL still shows
- * something rather than a blank page. "Changes" is an extension tab now, so the URL follows the
+ * something rather than a blank page. "Files" is an extension tab now, so the URL follows the
  * extension's enablement rather than being core.
  *
  * The terminal is not one of the views: it is always there, and `terminals` is the page with no
@@ -25,7 +25,7 @@ const CORE: ReadonlySet<string> = new Set(["dashboard", "plan", "workflow", "ter
 
 /** The views the strip shows: the change's Plan first — where a change opens — then its Workflow
  * (the steps an agent follows, and where it is), then the core's Dashboard, then the extensions'
- * tabs in load order — the review extension's "Changes" among them when it is enabled. A finished
+ * tabs in load order — the review extension's "Files" among them when it is enabled. A finished
  * change ends with its Transcripts: the agent sessions kept when it was archived. A contributed id
  * that would shadow a core page is dropped. The core's views all split with the terminal; a tab
  * takes the whole page when its extension says it needs the width. */
@@ -70,17 +70,24 @@ export const toggledPage = (current: string, clicked: string): string =>
 
 /** How the open view sits on the page: `none` (the terminal alone), `split` (the panel beside the
  * terminal) or `full` (the view alone, the terminal hidden) — for a view that needs the width, and
- * for every view in a page too narrow to split. */
+ * for every view when it is maximized, when the page is too narrow to split, or when the change has
+ * nothing open to show beside it. */
 export type PanelLayout = "none" | ChangeViewLayout;
 
 export const panelLayout = (
   shown: ResolvedChangePage,
   nav: readonly ChangeNavItem[],
-  options: { readonly narrow?: boolean } = {},
+  options: {
+    /** Too narrow for a panel beside the terminal. */
+    readonly narrow?: boolean;
+    /** The user gave the open view the page. */
+    readonly maximized?: boolean;
+    /** The change has no terminal window and no browser tab. */
+    readonly nothingOpen?: boolean;
+  } = {},
 ): PanelLayout => {
   if (shown.kind === "terminals") return "none";
-  // Too narrow for a panel beside the terminal: every view takes the page.
-  if (options.narrow) return "full";
+  if (options.narrow || options.maximized || options.nothingOpen) return "full";
   const id = shown.kind === "tab" ? shown.tab.id : shown.kind;
   return nav.find((item) => item.id === id)?.full === true ? "full" : "split";
 };

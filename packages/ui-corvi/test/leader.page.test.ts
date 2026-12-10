@@ -538,7 +538,7 @@ test("the views run down the page's right edge, out of the windows' row", async 
       "Plan",
       "Workflow",
       "Dashboard",
-      "Changes",
+      "Files",
     ]);
     // The strip is the page's right edge, one button under the next; the windows' row has none.
     const edge = await page.evaluate(() => {

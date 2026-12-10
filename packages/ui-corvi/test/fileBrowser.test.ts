@@ -15,7 +15,7 @@ import { letterOf } from "../src/integrations/review/LocalPane.tsx";
 import { bytesOf } from "../src/integrations/review/FileViewer.tsx";
 
 /**
- * The Changes tab's file browser, without a renderer: which grammar a file opens with, which
+ * The Files tab's file browser, without a renderer: which grammar a file opens with, which
  * folders show that something below them changed, the letter a changed file carries, and the
  * open folders remembered with — and forgotten with — the change.
  */

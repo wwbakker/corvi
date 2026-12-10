@@ -117,7 +117,7 @@ const openTerminal = async (change: string, page = "terminals"): Promise<Page> =
     await found.waitForFunction(
       () =>
         document.querySelector(".change-tabs [data-window-index]") !== null ||
-        document.querySelector(".terminal-empty") !== null,
+        document.querySelector(".change-body.panel-full") !== null,
       null,
       { timeout: 20_000 },
     );
@@ -399,10 +399,10 @@ test.skipIf(!usable)(
     const before = terminalRequests.length;
     expect(before).toBeGreaterThanOrEqual(1);
 
-    // The same change's Changes view takes the whole page, hiding the terminal pane, and the
+    // The same change's Files view takes the whole page, hiding the terminal pane, and the
     // sidebar's entry comes back to the terminal alone. Neither may clear the URL and reconnect.
     const group = page.locator(".sidebar .change-entry", { hasText: id });
-    await page.locator('.tool-strip .tool-tab[title="Changes"]').click();
+    await page.locator('.tool-strip .tool-tab[title="Files"]').click();
     await page.waitForURL(`**/changes/${id}/review`, { timeout: budget(20_000) });
     await page.locator(".change-main[hidden]").waitFor({ state: "attached", timeout: budget(10_000) });
     await group.locator(".activity").click();

@@ -488,6 +488,40 @@ export function ReviewIcon({ title }: { title: string }): JSX.Element {
   );
 }
 
+/** Give a view the whole page: two arrows out to the corners. Decorative: the button it sits in carries the name. */
+export function MaximizeIcon(): JSX.Element {
+  return (
+    <svg
+      {...size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9.5 3H13v3.5M13 3 9 7M6.5 13H3V9.5M3 13l4-4" />
+    </svg>
+  );
+}
+
+/** Give the terminal its place back: two arrows in from the corners. Decorative: the button it sits in carries the name. */
+export function RestoreIcon(): JSX.Element {
+  return (
+    <svg
+      {...size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12.5 7H9V3.5M9 7l4-4M3.5 9H7v3.5M7 9l-4 4" />
+    </svg>
+  );
+}
+
 /** More about the thing beside it: an "i" in a circle. Decorative — the control it sits in carries
  * the name, and a `<title>` here would add the browser's own tooltip on top of the page's. */
 export function InfoIcon(): JSX.Element {
