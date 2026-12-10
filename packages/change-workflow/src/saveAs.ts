@@ -103,6 +103,38 @@ export const savedKey = ({ request, changeWorkspace }: SaveTarget): string =>
       ? keyOf("workspace", request.workspace ?? changeWorkspace, request.id)
       : keyOf("repository", request.repository, request.id);
 
+/** A step file as a listing names it: where it is, not what it says. */
+export type ListedStepFile = {
+  readonly id: string;
+  readonly scope: string;
+  readonly workspace?: string;
+  readonly repository?: string;
+};
+
+/** Whether the listed step files already hold the one a step save would write: saving over it
+ * changes every template that points to it, so that needs `overwrite`. */
+export const stepFileTaken = (
+  files: readonly ListedStepFile[],
+  { request, changeWorkspace }: SaveTarget,
+): boolean =>
+  files.some(
+    (one) =>
+      one.id === request.id &&
+      one.scope === request.scope &&
+      (request.scope === "global" ||
+        (request.scope === "workspace"
+          ? one.workspace === (request.workspace ?? changeWorkspace)
+          : one.repository === request.repository)),
+  );
+
+/** The workflow with one step remembering the step file it was just saved as, so saving the workflow
+ * as a template points to that file while the step still matches it. The same workflow when the step
+ * already does, or there is no such step. */
+export const withStepFile = (workflow: ChangeWorkflow, stepId: string, file: string): ChangeWorkflow =>
+  workflow.steps.some((one) => one.id === stepId && one.step !== file)
+    ? { ...workflow, steps: workflow.steps.map((one) => (one.id === stepId ? { ...one, step: file } : one)) }
+    : workflow;
+
 /** Why a step is not saved over a step file of the same id without `overwrite`. */
 export const stepFileExistsMessage = (id: string): string =>
   `a workflow step "${id}" already exists there: every template that points to it would change — overwrite it, or pick another id`;

@@ -43,8 +43,10 @@ the roots), HTTP, locking, or the canvas.
   workflow's step still matches its step file (`matchesStepFile`).
 - `@corvi/change-workflow/save-as`: what a save-as writes, for the server and the page tests' fake
   alike — the template a change's workflow is saved as (`templateOfWorkflow`), a step's step file
-  (`stepFileOfStep`), the key of the file written (`savedKey`) and the refusal to save over a step
-  file (`stepFileExistsMessage`). Writing the file, and whether one is there, stay the caller's.
+  (`stepFileOfStep`), the key of the file written (`savedKey`), whether listed step files already
+  hold the one a step save writes (`stepFileTaken`) and the refusal then (`stepFileExistsMessage`),
+  and the step remembering the file it was saved as (`withStepFile`). Listing and writing the files
+  stay the caller's.
 - `@corvi/change-workflow/fields`: the workflow step file's field specs (`workflowStepFields`).
 - `@corvi/change-workflow/node`: the built-in directories and file discovery (`node:*` only here).
 

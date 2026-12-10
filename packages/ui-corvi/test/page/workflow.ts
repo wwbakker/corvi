@@ -41,7 +41,9 @@ import {
   savedKey,
   stepFileExistsMessage,
   stepFileOfStep,
+  stepFileTaken,
   templateOfWorkflow,
+  withStepFile,
 } from "@corvi/change-workflow/save-as";
 import {
   applyWorkflowOperation,
@@ -239,23 +241,16 @@ export const fakeWorkflow = (
     } else {
       const step = stepOf(current, request.step);
       if (step === undefined) return badRequest(`no step "${request.step}"`);
-      const exists = steps
+      // A seeded workspace file that names no workspace is in the fake's own.
+      const listed = steps
         .files()
-        .some(
-          (one) =>
-            one.id === request.id &&
-            one.scope === request.scope &&
-            (request.scope === "global" || one.workspace === (request.workspace ?? WORKSPACE)),
-        );
-      if (request.overwrite !== true && exists) return conflict(stepFileExistsMessage(request.id));
+        .map((one) => (one.scope === "workspace" ? { ...one, workspace: one.workspace ?? WORKSPACE } : one));
+      if (request.overwrite !== true && stepFileTaken(listed, target))
+        return conflict(stepFileExistsMessage(request.id));
       const refused = writeTo(steps, STEPS_PATH, request, serializeWorkflowStepFile(stepFileOfStep(step)));
       if (refused !== undefined) return refused;
       // The step remembers the file it was saved as.
-      if (step.step !== request.id)
-        text = serializeChangeWorkflow({
-          ...current,
-          steps: current.steps.map((one) => (one.id === request.step ? { ...one, step: request.id } : one)),
-        });
+      text = serializeChangeWorkflow(withStepFile(current, request.step, request.id));
     }
     // The route announces every save, as it does every workflow write.
     fake().push("changes");

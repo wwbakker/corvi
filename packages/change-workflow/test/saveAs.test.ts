@@ -3,7 +3,14 @@ import { expect, test } from "bun:test";
 import type { WorkflowSaveAsRequestDto } from "@corvi/contracts/change-workflow";
 import { mergeWorkflowFiles, type WorkflowDiscovery, type WorkflowFileInput } from "../src/discovery.ts";
 import type { ChangeWorkflow, WorkflowDefinition, WorkflowStep } from "../src/model.ts";
-import { savedKey, stepFileOfStep, templateOfWorkflow, type SaveTarget } from "../src/saveAs.ts";
+import {
+  savedKey,
+  stepFileOfStep,
+  stepFileTaken,
+  templateOfWorkflow,
+  withStepFile,
+  type SaveTarget,
+} from "../src/saveAs.ts";
 import { applyWorkflowOperation, startWorkflow } from "../src/transitions.ts";
 
 const AT = "2026-12-10T10:00:00.000Z";
@@ -171,4 +178,36 @@ test("a step saved as a step file keeps what it says, not where it sits", () => 
     outcomes: ["done"],
     instructions: "Plan it.",
   });
+});
+
+test("a step file is taken only by one of that id in the very scope the save writes to", () => {
+  const files = [
+    { id: "saved", scope: "workspace", workspace: WORKSPACE },
+    { id: "saved", scope: "repository", repository: "repo" },
+    { id: "other", scope: "global" },
+  ];
+  expect(stepFileTaken(files, target({ scope: "workspace" }))).toBe(true);
+  expect(stepFileTaken(files, target({ scope: "workspace", workspace: WORKSPACE }))).toBe(true);
+  expect(stepFileTaken(files, target({ scope: "repository", repository: "repo" }))).toBe(true);
+  // Another workspace, another checkout, another scope or another id is free.
+  expect(stepFileTaken(files, target({ scope: "workspace", workspace: "elsewhere" }))).toBe(false);
+  expect(stepFileTaken(files, target({ scope: "repository", repository: "other" }))).toBe(false);
+  expect(stepFileTaken(files, target({ scope: "global" }))).toBe(false);
+  expect(stepFileTaken(files, target({ id: "other", scope: "global" }))).toBe(true);
+});
+
+test("a step saved as a step file remembers it; the other steps are left as they are", () => {
+  const discovery = mergeWorkflowFiles({
+    templates: [globalTemplate("feature", FEATURE)],
+    steps: [stepFile("Plan it.")],
+  });
+  const workflow = started(discovery, "feature");
+  const saved = withStepFile(workflow, "review", "my-review");
+  expect(saved.steps.find((one) => one.id === "review")?.step).toBe("my-review");
+  expect(saved.steps.find((one) => one.id === "plan")).toEqual(
+    workflow.steps.find((one) => one.id === "plan"),
+  );
+  // Nothing to remember: the same workflow, so a caller can skip the write.
+  expect(withStepFile(saved, "review", "my-review")).toBe(saved);
+  expect(withStepFile(workflow, "missing", "my-review")).toBe(workflow);
 });

@@ -47,7 +47,10 @@ import {
   savedKey,
   stepFileExistsMessage,
   stepFileOfStep,
+  stepFileTaken,
   templateOfWorkflow,
+  withStepFile,
+  type SaveTarget,
 } from "@corvi/change-workflow/save-as";
 import {
   discoverWorkflowFiles,
@@ -370,22 +373,17 @@ export const attachOnCreate = (
   });
 
 /** Whether the scope a step is being saved to already has a step file of that id. */
-const stepFileExists = (change: Change, request: WorkflowSaveAsRequestDto): Effect.Effect<boolean> =>
-  request.scope === "repository"
+const stepFileExists = (change: Change, target: SaveTarget): Effect.Effect<boolean> =>
+  target.request.scope === "repository"
     ? Effect.map(workflowStepFiles.listRepositories(change), (page) =>
-        page.repositories.some(
-          (block) =>
-            block.repository === request.repository && block.files.some((one) => one.id === request.id),
+        stepFileTaken(
+          page.repositories.flatMap((block) =>
+            block.files.map((one) => ({ ...one, scope: "repository", repository: block.repository })),
+          ),
+          target,
         ),
       )
-    : Effect.map(workflowStepFiles.list(), (page) =>
-        page.files.some(
-          (one) =>
-            one.id === request.id &&
-            one.scope === request.scope &&
-            (request.scope === "global" || one.workspace === (request.workspace ?? workspaceOf(change).id)),
-        ),
-      );
+    : Effect.map(workflowStepFiles.list(), (page) => stepFileTaken(page.files, target));
 
 /** A step just saved to the catalogue is that step file now: the workflow's step remembers it, so
  * saving the workflow as a template points to the file while the step still matches it. A
@@ -400,9 +398,8 @@ const rememberStepFile = (
     : lock.withPermits(1)(
         Effect.gen(function* () {
           const workflow = yield* existing(change);
-          if (stepOf(workflow, stepId)?.step === file) return;
-          const steps = workflow.steps.map((one) => (one.id === stepId ? { ...one, step: file } : one));
-          yield* store(change, { ...workflow, steps });
+          const next = withStepFile(workflow, stepId, file);
+          if (next !== workflow) yield* store(change, next);
         }),
       );
 
@@ -431,7 +428,7 @@ export const saveAsTemplate = (
       }
       // A step file is what every template pointing to it reads: saving over one changes them
       // all, so it is done only when asked for.
-      if (request.overwrite !== true && (yield* stepFileExists(change, request))) {
+      if (request.overwrite !== true && (yield* stepFileExists(change, target))) {
         return yield* new ConflictError({ message: stepFileExistsMessage(request.id) });
       }
       const text = serializeWorkflowStepFile(stepFileOfStep(step));
