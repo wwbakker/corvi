@@ -11,14 +11,19 @@
 export type ExecResult = { readonly code: number; readonly stdout: string; readonly stderr: string };
 export type Exec = (args: readonly string[]) => Promise<ExecResult>;
 
+/** A run that ended without an answer, and why (a usage limit, an API error), with what it had said
+ * by then when it said anything. */
+export type FailedRun = { readonly failed: string; readonly text?: string };
+
 /** The side effects the loop needs, supplied by the harness wiring or a test. */
 export type RelayHarness = {
   /** Run the Corvi CLI with these arguments. */
   readonly exec: Exec;
   /** Submit an inbound message as a user turn in this session. */
   readonly submit: (text: string) => void | Promise<void>;
-  /** Resolve with the settled run's assistant text, or undefined when it settled with none. */
-  readonly settled: () => Promise<string | undefined>;
+  /** Resolve with the settled run's assistant text, undefined when it settled with none, or how it
+   * failed. */
+  readonly settled: () => Promise<string | FailedRun | undefined>;
   /** Wait before re-issuing a call. */
   readonly sleep: (ms: number) => Promise<void>;
   /** Stop the loop (disposal / reload / test abort). */
@@ -115,14 +120,27 @@ const call = async <T>(harness: RelayHarness, args: readonly string[]): Promise<
   return value === undefined ? { failed: `corvi ${args.join(" ")} answered malformed JSON` } : { value };
 };
 
+/** The exit code `corvi` gives a call it refuses as wrongly made: an unknown option, for one. */
+const USAGE_EXIT = 2;
+
+/** What a failed run relays as its text. */
+const failedText = (run: FailedRun): string => {
+  const said = run.text?.trim() ?? "";
+  return said === ""
+    ? `(the turn failed: ${run.failed})`
+    : `${said}\n\n(the turn then failed: ${run.failed})`;
+};
+
 const relayTurn = async (
   harness: RelayHarness,
   subagentId: string,
-  text: string,
+  run: string | FailedRun,
   key: string,
   inReplyTo: number,
 ): Promise<void> => {
   const gate = createLogGate(harness.log);
+  const text = typeof run === "string" ? run : failedText(run);
+  let failed = typeof run === "string" ? [] : [`--failed=${run.failed}`];
   for (let attempt = 0; ; attempt += 1) {
     if (harness.signal?.aborted) return;
     const result = await abortable(
@@ -135,6 +153,7 @@ const relayTurn = async (
         key,
         "--in-reply-to",
         String(inReplyTo),
+        ...failed,
         "--json",
         "--",
         text,
@@ -143,6 +162,12 @@ const relayTurn = async (
     );
     if (result === undefined || isAborted(harness.signal)) return;
     if (result.code === 0) return;
+    if (result.code === USAGE_EXIT && failed.length > 0) {
+      // A `corvi` older than this extension does not know the option. The turn still has to settle,
+      // and its text says what happened.
+      failed = [];
+      continue;
+    }
     gate.fail(`relaying the turn failed (attempt ${attempt + 1}): ${result.stderr.trim()}`);
     await harness.sleep(backoffMs(attempt, harness.random ?? Math.random));
   }
@@ -195,7 +220,9 @@ export const relayLoop = async (subagentId: string, harness: RelayHarness): Prom
     const settled = await abortable(harness.settled(), harness.signal);
     if (isAborted(harness.signal)) return;
     const reply =
-      settled !== undefined && settled.trim() !== "" ? settled : "(the run ended without a reply)";
+      typeof settled === "object" || (settled !== undefined && settled.trim() !== "")
+        ? settled
+        : "(the run ended without a reply)";
     await relayTurn(harness, subagentId, reply, `turn-${message.number}`, message.number);
   }
 };

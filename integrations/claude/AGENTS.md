@@ -24,9 +24,13 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
   (`test/claudePlugin.test.ts` pins the two); one Corvi did not take by then stays there for
   the reporter, and one Corvi refuses for good (an unknown subagent) is dropped with a log line.
   The idempotency key is the event, the session and the transcript's last entry (a turn without
-  them gets a nonce made up for that stop): a `StopFailure`
-  writes no entry, and without the event its key would repeat the `Stop` before it, and be
-  dropped as a replay. Claude Code runs no hook on an Esc interrupt, so such a turn never settles:
+  them gets a nonce made up for that stop): a `StopFailure`'s
+  own entry may not be written yet when the hook reads the file, and without the event its key could
+  repeat the `Stop` before it, and be dropped as a replay. A `StopFailure` is relayed as a failed turn
+  (`--failed=<reason>`, Claude Code's own line in `last_assistant_message`, else its `error` code; read
+  from the `claude` 2.1.337 binary); a `corvi` that refuses the option is sent the turn without it.
+  After a usage limit Claude Code goes on by itself at the reset (a `user` entry with `origin`
+  `auto-continuation`), and the server gives that answer to the failed turn. Claude Code runs no hook on an Esc interrupt, so such a turn never settles:
   closing the window and opening it again lets Continue take it over. It never publishes and never fails Claude: errors go to the Corvi log.
 - `src/node/reporter.ts`: one detached process per Claude process — the only publisher, so states
   go out in the order they were written — publishing each new state and the heartbeat while

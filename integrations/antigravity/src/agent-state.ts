@@ -240,7 +240,8 @@ export const statusArgs = (
  * key. agy does not know which message the turn answered; the server, which delivered it, does.
  *
  * A run that did not end by itself (`end`) says so: the orchestrator reads why there is no reply
- * (a quota that ran out reads as its error, not as silence), or that an answer was cut short. */
+ * (a quota that ran out reads as its error, not as silence), or that an answer was cut short. One
+ * that ended on an error is a failed turn (`--failed`), whatever it had said by then. */
 export const turnArgs = (input: {
   readonly subagentId: string;
   readonly conversationId: string;
@@ -256,6 +257,7 @@ export const turnArgs = (input: {
     "--subagent",
     input.subagentId,
     ...(key === undefined ? [] : ["--idempotency-key", key]),
+    ...(input.end?.kind === "error" ? [`--failed=${input.end.detail ?? "agy gave no reason"}`] : []),
     "--json",
     "--",
     turnBody(input.answer, input.end),

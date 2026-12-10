@@ -73,6 +73,21 @@ export const fullTextOf = (message: unknown): string => {
     .trim();
 };
 
+/** Why a run failed, when its last assistant message says it ended on an error (`stopReason`
+ * `error`, with pi's `errorMessage`): what the run said before is then not its answer. Undefined for
+ * a run that ended any other way. Loosely typed like `textOf`. */
+export const failureOf = (messages: readonly unknown[]): string | undefined => {
+  const last = messages.findLast(
+    (message): message is { readonly stopReason?: unknown; readonly errorMessage?: unknown } =>
+      typeof message === "object" && message !== null && (message as { role?: unknown }).role === "assistant",
+  );
+  if (last?.stopReason !== "error") return undefined;
+  const { errorMessage } = last;
+  return typeof errorMessage === "string" && errorMessage.trim() !== ""
+    ? errorMessage.trim()
+    : "pi gave no reason";
+};
+
 /** The exit code `corvi` gives a call it refuses as wrongly made: an unknown option, for one. */
 const USAGE_EXIT = 2;
 

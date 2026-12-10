@@ -55,10 +55,10 @@ const harnessOf = (instance: SubagentInstanceDto): { readonly short: string; rea
   return { short: instance.harnessProfileKey, full: `${instance.harnessProfileKey} (${from})` };
 };
 
-/** The row's dot: interrupted and awaiting a reply are what asks for you; a working subagent is
+/** The row's dot: interrupted, failed and awaiting a reply are what asks for you; a working subagent is
  * busy rather than fine; a detached one has nothing to say. */
 const dotOf = (instance: SubagentInstanceDto): string | undefined =>
-  instance.interrupted
+  instance.interrupted || instance.failed !== undefined
     ? "error"
     : instance.awaitingReply
       ? "warn"
@@ -171,6 +171,11 @@ export function SubagentsCard({
             {instance.presence} · {instance.activity} · {harnessOf(instance).short}
           </span>
           {instance.interrupted && <span className="badge warn">interrupted</span>}
+          {instance.failed !== undefined && (
+            <span className="badge warn" title={instance.failed}>
+              failed
+            </span>
+          )}
           {instance.awaitingReply && <span className="badge warn">awaiting reply</span>}
           {instance.presence === "detached" ? (
             <button disabled={acting !== null} onClick={() => void open(instance)}>

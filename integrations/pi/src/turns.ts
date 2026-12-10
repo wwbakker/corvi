@@ -4,9 +4,15 @@
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-import { fullTextOf } from "./agent-state.ts";
+import { failureOf, fullTextOf } from "./agent-state.ts";
 import { logLine } from "./node/log.ts";
-import { abortableSleep, relayLoop, subagentOfSession, type RelayHarness } from "./relay-core.ts";
+import {
+  abortableSleep,
+  relayLoop,
+  subagentOfSession,
+  type FailedRun,
+  type RelayHarness,
+} from "./relay-core.ts";
 
 export {
   abortable,
@@ -15,6 +21,7 @@ export {
   subagentOfSession,
   type Exec,
   type ExecResult,
+  type FailedRun,
   type RelayHarness,
 } from "./relay-core.ts";
 
@@ -22,8 +29,10 @@ export {
  * share the single settle slot. A start supersedes any live loop so a session is never left
  * without a relay. `session_shutdown` stops the loop and is idempotent. */
 export default function (pi: ExtensionAPI): void {
-  let settle: ((text: string | undefined) => void) | undefined;
+  let settle: ((run: string | FailedRun | undefined) => void) | undefined;
   let lastAssistant = "";
+  /** Why the last run failed. pi may retry after it, so each run's end says it anew. */
+  let failed: string | undefined;
   let controller: AbortController | undefined;
 
   const stop = (): void => {
@@ -31,9 +40,11 @@ export default function (pi: ExtensionAPI): void {
     controller = undefined;
     settle = undefined;
     lastAssistant = "";
+    failed = undefined;
   };
 
   pi.on("agent_end", async (event) => {
+    failed = failureOf(event.messages);
     for (const message of [...event.messages].reverse()) {
       const text = fullTextOf(message);
       if (text) {
@@ -45,8 +56,10 @@ export default function (pi: ExtensionAPI): void {
   pi.on("agent_settled", async () => {
     const done = settle;
     settle = undefined;
-    done?.(lastAssistant || undefined);
+    const text = lastAssistant || undefined;
+    done?.(failed === undefined ? text : { failed, ...(text === undefined ? {} : { text }) });
     lastAssistant = "";
+    failed = undefined;
   });
 
   pi.on("session_start", async () => {
@@ -61,7 +74,7 @@ export default function (pi: ExtensionAPI): void {
         await pi.sendUserMessage(text, { deliverAs: "followUp", expandPromptTemplates: false });
       },
       settled: () =>
-        new Promise<string | undefined>((resolve) => {
+        new Promise<string | FailedRun | undefined>((resolve) => {
           settle = resolve;
         }),
       sleep: (ms) => abortableSleep(ms, signal),

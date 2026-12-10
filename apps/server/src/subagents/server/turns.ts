@@ -129,7 +129,8 @@ export const sendToSubagent = (
  * naming the inbound message it answers, when the relay echoed one — and wakes `await` and the UI.
  * It clears `inFlight` only when the reply settles the claimed turn (an unattributed old relay, or
  * a matching `inReplyTo`); a reply for a superseded delivered turn leaves the newer claim alone, so
- * a late turn-1 answer cannot make turn 2 look settled. */
+ * a late turn-1 answer cannot make turn 2 look settled. A turn that `failed` is settled the same way,
+ * and its reply says why there is no answer. */
 export const recordTurn = (
   change: Change,
   id: string,
@@ -138,6 +139,7 @@ export const recordTurn = (
     readonly key?: string;
     readonly pane?: string;
     readonly inReplyTo?: number;
+    readonly failed?: string;
   },
 ): Effect.Effect<SubagentMessage, NotFoundError | BadRequestError> =>
   Effect.gen(function* () {
@@ -155,15 +157,23 @@ export const recordTurn = (
         // A typed harness's hook cannot know which message its turn answered; the server delivered it, and the
         // one in flight is it.
         ...(turnsTypedIntoPane(instance.harness) ? { inReplyToInFlight: true } : {}),
+        ...(input.failed === undefined ? {} : { failed: input.failed }),
       },
-      (record) => {
+      (record, message) => {
         if (record.inFlight === undefined) return { ...record };
         if (input.inReplyTo === undefined || input.inReplyTo === record.inFlight) {
           return {
             ...record,
             inFlight: undefined,
             inFlightWindow: undefined,
-            log: [...record.log, { kind: "turn_settled", at: now() }],
+            log: [
+              ...record.log,
+              {
+                kind: "turn_settled",
+                at: now(),
+                ...(message.failed === undefined ? {} : { note: `failed: ${message.failed}` }),
+              },
+            ],
           };
         }
         return {
@@ -295,6 +305,7 @@ const statusOf = (
     activity: view.activity,
     interrupted: view.interrupted,
     awaitingReply: view.awaitingReply,
+    ...(view.failed === undefined ? {} : { failed: view.failed }),
     ...(turn > 0 ? { turn } : {}),
     ...(turnAt === undefined ? {} : { turnAt }),
     ...(pane === undefined ? {} : { pane }),
@@ -312,7 +323,7 @@ export const recheckMs = 2_000;
  * `timeout` at the horizon (the orchestrator's cue to check in on its subagents and await again).
  * Each target answers with its own outcome, carrying the turn it concerns and, when a reply
  * settles it, that reply's number. `any` answers for the first target that settles; `all` waits
- * for every target and orders the aggregate `lost` > `interrupted` > `ready`. With `input.turn`,
+ * for every target and orders the aggregate `lost` > `interrupted` > `failed` > `ready`. With `input.turn`,
  * a single target waits for that turn's settlement instead of its latest. */
 export const awaitReady = (
   change: Change,
@@ -410,8 +421,8 @@ export const awaitReady = (
     type Decision = { readonly outcome?: SubagentAwaitOutcomeDto; readonly targetTurn: number };
     /** One target's decision from its record (null: it is gone) and its live window: its outcome
      * when it is settled, and the turn it is on. With a host that could not be read, the window is
-     * not known, so only a reply on disk settles it — never idle, lost or interrupted: the wait goes
-     * on and the next read decides. */
+     * not known, so only an answer on disk settles it — never idle, lost, interrupted or failed (the
+     * session may be going on with a failed turn): the wait goes on and the next read decides. */
     const decideIn = (
       id: string,
       record: SubagentWithMessages | null,
@@ -428,8 +439,8 @@ export const awaitReady = (
       }
       const decision = awaitDecisionOf(record, viewInputOf(live), input.turn);
       const targetTurn = input.turn ?? latestInboundNumber(record.messages);
-      // Unread presence leaves only what is on disk: a reply. Idle, lost and interrupted all read
-      // the window.
+      // Unread presence leaves only what is on disk: an answer. The other outcomes all read the
+      // window.
       if (
         decision === undefined ||
         (!hostRead && !(decision.status === "ready" && decision.reason === "replied"))
@@ -488,7 +499,9 @@ export const awaitReady = (
         ? "lost"
         : outcomes.some((outcome) => outcome.status === "interrupted")
           ? "interrupted"
-          : "ready",
+          : outcomes.some((outcome) => outcome.status === "failed")
+            ? "failed"
+            : "ready",
       outcomes,
     });
 

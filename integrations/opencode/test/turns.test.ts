@@ -282,10 +282,15 @@ const relayed = async (options: {
   readonly events: readonly HostEvent[];
   /** The event stream breaks off after the events. */
   readonly lost?: boolean;
-}): Promise<{ readonly prompted: readonly unknown[]; readonly reply: string | undefined }> => {
+}): Promise<{
+  readonly prompted: readonly unknown[];
+  readonly reply: string | undefined;
+  readonly failed: string | undefined;
+}> => {
   const controller = new AbortController();
   const prompted: unknown[] = [];
   let reply: string | undefined;
+  let failedOption: string | undefined;
   let given = false;
   const sessions = trackSessions({ onExpired: () => {} });
   const relay = startRelay({
@@ -313,6 +318,7 @@ const relayed = async (options: {
     exec: async (args) => {
       if (args[1] === "turn") {
         reply = args.at(-1);
+        failedOption = args.find((arg) => arg.startsWith("--failed="));
         controller.abort();
         return { code: 0, stdout: "{}", stderr: "" };
       }
@@ -329,7 +335,7 @@ const relayed = async (options: {
   });
   await until(() => reply !== undefined, 500);
   controller.abort();
-  return { prompted, reply };
+  return { prompted, reply, failed: failedOption };
 };
 
 test("a subagent's message goes to its opencode session, and the run's answer comes back", async () => {
@@ -376,7 +382,13 @@ test("a failed run, and a message opencode refuses, settle the turn with the err
     prompt: () => Promise.reject(new Error("Session.NotFoundError")),
     events: [],
   });
-  expect(refused.reply).toBe("(the message could not be given to opencode: Session.NotFoundError)");
+  expect(refused.reply).toBe(
+    "(the turn failed: the message could not be given to opencode: Session.NotFoundError)",
+  );
+  expect([run.failed, refused.failed]).toEqual([
+    "--failed=quota exceeded",
+    "--failed=the message could not be given to opencode: Session.NotFoundError",
+  ]);
 });
 
 test("another message's run in the same session is not the reply", async () => {

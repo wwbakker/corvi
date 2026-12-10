@@ -311,7 +311,7 @@ test("a run that ends on an error relays the error in place of a reply, and wait
     [
       "status working --name antigravity",
       "status waiting --reason input --name antigravity --session-name Review it. --message The run ended on an error: transport error (ResourceExhausted, HTTP 429): Individual quota reached.",
-      `subagent turn --subagent reviewer-2 --idempotency-key agy-c-3-0 --json -- (the run ended on an error, without a reply: ${error})`,
+      `subagent turn --subagent reviewer-2 --idempotency-key agy-c-3-0 --failed=transport error (ResourceExhausted, HTTP 429): Individual quota reached. Resets in 1h5m. --json -- (the run ended on an error, without a reply: ${error})`,
     ].toSorted(),
   );
   await run.exit();

@@ -6,7 +6,7 @@
  * `CORVI_OPENCODE_SESSION_ID` (`@corvi/agents/harness`).
  */
 import type { HostEvent, PluginContext } from "./host.ts";
-import { abortableSleep, relayLoop, type Exec } from "./relay-core.ts";
+import { abortableSleep, relayLoop, type Exec, type FailedRun } from "./relay-core.ts";
 import type { Sessions } from "./sessions.ts";
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -25,7 +25,7 @@ export type Relay = {
 
 /** The turn in flight. */
 type Turn = {
-  readonly settle: (reply: string | undefined) => void;
+  readonly settle: (reply: string | FailedRun | undefined) => void;
   /** Our message's id, once opencode answered the prompt. */
   messageID: string | undefined;
   /** The user messages queued since the turn began. Until ours is among them, a quiet session is
@@ -45,22 +45,23 @@ export const startRelay = (input: {
 }): Relay => {
   const { sessionID, sessions, signal, log } = input;
   let turn: Turn | undefined;
-  let reply: Promise<string | undefined> = Promise.resolve(undefined);
+  let reply: Promise<string | FailedRun | undefined> = Promise.resolve(undefined);
 
-  const settle = (text: string | undefined): void => {
+  const settle = (run: string | FailedRun | undefined): void => {
     const settled = turn;
     turn = undefined;
-    settled?.settle(text);
+    settled?.settle(run);
   };
 
   const settleWhenQuiet = (): void => {
     if (turn?.messageID === undefined || !turn.queued.has(turn.messageID)) return;
     if (sessions.busy(sessionID)) return;
     const session = sessions.get(sessionID);
+    const text = session?.answer.join("\n\n").trim() || undefined;
     settle(
       session?.outcome?.type === "failed"
-        ? `(the turn failed: ${session.outcome.error})`
-        : session?.answer.join("\n\n").trim() || undefined,
+        ? { failed: session.outcome.error, ...(text === undefined ? {} : { text }) }
+        : text,
     );
   };
 
@@ -68,7 +69,7 @@ export const startRelay = (input: {
     exec: input.exec,
     submit: async (text) => {
       // Made before the prompt goes in, so a run that ends at once still has a turn to settle.
-      const settled = Promise.withResolvers<string | undefined>();
+      const settled = Promise.withResolvers<string | FailedRun | undefined>();
       const own: Turn = { settle: settled.resolve, messageID: undefined, queued: new Set() };
       reply = settled.promise;
       turn = own;
@@ -80,7 +81,7 @@ export const startRelay = (input: {
       } catch (error) {
         log(`injecting the message failed: ${messageOf(error)}`);
         // No run will end this turn: say so, rather than leave the orchestrator waiting.
-        settle(`(the message could not be given to opencode: ${messageOf(error)})`);
+        settle({ failed: `the message could not be given to opencode: ${messageOf(error)}` });
       }
     },
     settled: () => reply,
@@ -100,6 +101,8 @@ export const startRelay = (input: {
       settleWhenQuiet();
     },
     eventsLost: () =>
-      settle("(Corvi lost track of this turn: opencode's event stream broke off. Its window has the answer)"),
+      settle({
+        failed: "Corvi lost track of this turn: opencode's event stream broke off. Its window has the answer",
+      }),
   };
 };

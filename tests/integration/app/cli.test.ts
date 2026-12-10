@@ -1320,6 +1320,51 @@ test("subagent await --turn refuses a bad number or several targets (usage 2)", 
   expect(every.err.join("\n")).toContain("--turn waits for one named subagent");
 });
 
+test("a turn relayed with --failed is failed to await, list and result", async () => {
+  const dir = join(tmp, "changes", CHANGE_ID, "subagents", "seed-failed");
+  await mkdir(dir, { recursive: true });
+  await writeFile(
+    join(dir, "session.json"),
+    JSON.stringify({
+      id: "seed-failed",
+      changeId: CHANGE_ID,
+      profile: "builtin:reviewer",
+      label: "Reviewer",
+      harness: "claude",
+      createdBy: "orchestrator",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      deliveredThrough: 1,
+      inFlight: 1,
+      log: [{ kind: "created", at: "2026-01-01T00:00:00.000Z" }],
+    }),
+    "utf8",
+  );
+  await writeFile(
+    join(dir, "001-orchestrator.md"),
+    "---\nfrom: orchestrator\nat: 2026-01-01T00:00:00.000Z\n---\nReview it\n",
+    "utf8",
+  );
+  const subagent = async (
+    ...args: readonly string[]
+  ): Promise<{ readonly code: number; readonly text: string }> => {
+    const captured = capture();
+    const code = await run(["--server", baseUrl, "--change", CHANGE_ID, "subagent", ...args], captured.io);
+    return { code, text: captured.out.join("\n") };
+  };
+  // As the Claude hook calls it: the reason is one argument, whatever it begins with.
+  const limit = "-- You've hit your 5-hour limit · resets 11:40pm";
+  const relay = ["turn", "--subagent", "seed-failed", `--failed=${limit}`, "--json", "--", limit];
+  expect((await subagent(...relay)).code).toBe(0);
+  expect(await subagent("await", "seed-failed", "--turn", "1")).toEqual({
+    code: 5,
+    text: `failed seed-failed (turn 1, reply 2): ${limit} — the turn gave no answer`,
+  });
+  expect((await subagent("list")).text).toContain(`seed-failed\tdetached\tfailed\t${limit}`);
+  expect((await subagent("result", "seed-failed", "--turn", "1")).text).toStartWith(
+    "reply 2 (turn 1 failed)",
+  );
+});
+
 test("subagent turn refuses a bad --in-reply-to before any probe (usage 2)", async () => {
   // A value that is not a positive message number is usage, checked before discovery: the reply
   // body must never be silently replaced by a shifted flag value.
