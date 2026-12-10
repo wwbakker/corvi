@@ -333,24 +333,30 @@ export const withWarningsLine = (command: readonly string[], warningsLine?: stri
     ? command
     : [shell(), "-c", `printf '%s\\n' ${shellWord(warningsLine)}; exec ${command.map(shellWord).join(" ")}`];
 
+/** How a harness window's program starts. */
+export type HarnessWindowCommandOptions = {
+  /** The window's working directory. */
+  readonly directory: string;
+  /** The profile's warnings, printed before the program starts. */
+  readonly warningsLine?: string;
+  /** The message the harness starts on. Every harness takes it on its command line, so it is never
+   * typed into a program that has only just started and may not be reading yet. */
+  readonly prompt?: string;
+  /** Where the pane's questions and subagents go; the harness's own when absent. */
+  readonly settings?: PaneSettings;
+  /** A session of this harness to resume instead of starting a new one: pi's and opencode's
+   * `--session`, claude's `--resume`. agy has no way to resume a session by id. */
+  readonly resumeSessionId?: string;
+};
+
 /** The command a harness window runs: the profile's program, with the flags it applies — opencode
  * its own private server (its model is in the pane's environment), claude its model and effort, agy its model, effort and the
  * pane's directory trusted for the session — and the warning line before it. Claude's Corvi plugin
  * comes from the pane's environment (`CLAUDE_CODE_PLUGIN_DIRS`), agy's from the plugin
- * `bun run extension:install:antigravity` links; neither is a flag here. `directory` is the window's working directory.
- *
- * `prompt` is the message the harness starts on. Every harness takes it on its command line, so
- * it is never typed into a program that has only just started and may not be reading yet.
- *
- * `resumeSessionId` is a session of this harness to resume instead of starting a new one: pi's and
- * opencode's `--session`, claude's `--resume`. agy has no way to resume a session by id. */
+ * `bun run extension:install:antigravity` links; neither is a flag here. */
 export const harnessWindowCommand = (
   harnessProfile: Pick<ResolvedHarnessProfile, "harness" | "fields">,
-  warningsLine: string | undefined,
-  directory: string,
-  prompt?: string,
-  settings: PaneSettings = UNSET_PANE,
-  resumeSessionId?: string,
+  { directory, warningsLine, prompt, settings = UNSET_PANE, resumeSessionId }: HarnessWindowCommandOptions,
 ): string => {
   // agy cannot resume by id: a resume is never asked of it (the session list has none of its).
   const resume =
@@ -511,14 +517,13 @@ export const openHarnessWindow = (
           : resolve(input.directory);
     // Read when the pane is launched: the pane's tools and flags are fixed from here on.
     const settings = yield* paneSettingsOf(change);
-    const command = harnessWindowCommand(
-      harnessProfile,
-      launch.warningsLine,
+    const command = harnessWindowCommand(harnessProfile, {
       directory,
-      start.prompt,
+      warningsLine: launch.warningsLine,
+      prompt: start.prompt,
       settings,
-      input.resume?.sessionId,
-    );
+      resumeSessionId: input.resume?.sessionId,
+    });
     if (harnessProfile.harness === "claude") yield* trustClaudeLaunch(change, directory, launch.env);
     const window = yield* Effect.tryPromise({
       try: () =>

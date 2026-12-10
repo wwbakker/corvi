@@ -85,7 +85,7 @@ export const startOrchestrator = (
         catch: (cause) => new InternalError({ message: `could not make ${directory}: ${messageOf(cause)}` }),
       });
       const { profile, launch } = yield* orchestratorHarnessProfileLaunch(workspace, ownerKey(owner));
-      const command = harnessWindowCommand(profile, launch.warningsLine, directory);
+      const command = harnessWindowCommand(profile, { directory, warningsLine: launch.warningsLine });
       // As a change's claude is: else it opens on "Do you trust this folder?", and Submit prompt
       // pastes into that question and its Enter picks the default, "No, exit".
       if (profile.harness === "claude") yield* trustClaudeOrchestrator(directory, launch.env);
