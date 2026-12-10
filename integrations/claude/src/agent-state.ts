@@ -165,7 +165,8 @@ const withMessage = (
  *   happening — with its own text as the message;
  * - a turn that stops is waiting, done, with the first sentence of its answer — unless it left work
  *   running in the background, which wakes it again: then it is still working, and says on what;
- * - a turn that fails is waiting for your input: it will not go on by itself;
+ * - a turn that fails is waiting for your input, with Claude Code's line about it (a usage limit and
+ *   when it resets). It may go on by itself once the limit resets, as a turn no hook announces;
  * - a session that ends is cleared. */
 export const stateAfter = (
   event: HookEvent,
@@ -192,7 +193,7 @@ export const stateAfter = (
         : withMessage("waiting", stringField(input, "last_assistant_message") ?? "", { reason: "done" });
     }
     case "StopFailure":
-      return { status: "waiting", reason: "input" };
+      return withMessage("waiting", stringField(input, "last_assistant_message") ?? "", { reason: "input" });
     case "SessionEnd":
       return { status: "clear" };
   }
@@ -317,9 +318,9 @@ export const lastEntryUuid = (jsonl: string): string | undefined => {
   return undefined;
 };
 
-/** A subagent's settled turn, as its pane relays it: the reply, and a key that names the turn so
- * a relay that runs twice appends one reply. */
-export type SettledTurn = { readonly answer: string; readonly key?: string };
+/** A subagent's settled turn, as its pane relays it: the reply, a key that names the turn so
+ * a relay that runs twice appends one reply, and why the turn failed when it did. */
+export type SettledTurn = { readonly answer: string; readonly key?: string; readonly failed?: string };
 
 /** The turn a `Stop` or `StopFailure` settles, for a subagent to relay (`corvi subagent turn`), or
  * undefined when the event settles none:
@@ -328,11 +329,12 @@ export type SettledTurn = { readonly answer: string; readonly key?: string };
  *   and the turn's own last stop is the one relayed;
  * - a `Stop` answers with `last_assistant_message`, or the transcript's last answer when the input
  *   has none;
- * - a `StopFailure` answers with its error: the orchestrator is not left waiting on a turn that
- *   will never answer. The transcript's last answer is an earlier turn's, so it is not used.
+ * - a `StopFailure` is a failed turn, and says why: Claude Code's own line about it
+ *   (`last_assistant_message`: "You've hit your 5-hour limit · resets 11:40pm"), else its `error`
+ *   code. The transcript's last answer is an earlier turn's, so it is not used.
  *
- * The key is the event, the session and the transcript's last entry: a failed turn writes no entry
- * of its own, so a `StopFailure` after a `Stop` has the same last entry, and only the event keeps
+ * The key is the event, the session and the transcript's last entry: a failed turn's own entry may
+ * not be written yet when the hook reads the file, so a `StopFailure` after a `Stop` can have the same last entry, and only the event keeps
  * its key from repeating the `Stop`'s (a repeated key is a replay, and the failure would never
  * settle). `transcript` is the transcript's tail. */
 export const settledTurn = (
@@ -344,14 +346,17 @@ export const settledTurn = (
   if (event === "Stop" && backgroundTasks(input).length > 0) return undefined;
   const given = stringField(input, "last_assistant_message");
   const error = stringField(input, "error");
+  const reason = [given, error].find((text) => text !== undefined && text.trim() !== "")?.trim();
+  // The text says the turn failed too: a `corvi` that does not know `--failed` gets only the text.
   const answer =
     event === "Stop"
       ? (given ?? lastAssistantText(transcript))
-      : (given ?? `(the turn failed${error === undefined || error === "" ? "" : `: ${error}`})`);
+      : `(the turn failed${reason === undefined ? "" : `: ${reason}`})`;
   const session = stringField(input, "session_id");
   const entry = lastEntryUuid(transcript);
   return {
     answer,
+    ...(event === "StopFailure" ? { failed: reason ?? "Claude Code gave no reason" } : {}),
     ...(session === undefined || entry === undefined
       ? {}
       : { key: `claude-${event === "Stop" ? "stop" : "failure"}-${session}-${entry}` }),
@@ -366,6 +371,7 @@ export const turnArgs = (subagentId: string, turn: SettledTurn): readonly string
   "--subagent",
   subagentId,
   ...(turn.key === undefined ? [] : ["--idempotency-key", turn.key]),
+  ...(turn.failed === undefined ? [] : [`--failed=${turn.failed}`]),
   "--json",
   "--",
   turn.answer.trim() === "" ? "(the run ended without a reply)" : turn.answer,

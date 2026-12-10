@@ -114,6 +114,21 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
+  "a subagent whose turn failed says so, with why, instead of a reply to read",
+  async () => {
+    const failed = "You've hit your 5-hour limit · resets 11:40pm (Europe/Amsterdam)";
+    const page = await openDashboard(() => [
+      { ...instance("reviewer-1", "Limited reviewer", { presence: "attached" }), failed },
+    ]);
+    const badge = row(page, "Limited reviewer").locator(".badge.warn");
+    await badge.waitFor();
+    expect((await badge.allInnerTexts()).map((text) => text.trim())).toEqual(["failed"]);
+    expect(await badge.getAttribute("title")).toBe(failed);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
   "an unpinned row names the harness profile its next start runs in, what decided it, or why it cannot start",
   async () => {
     const unpinned = (

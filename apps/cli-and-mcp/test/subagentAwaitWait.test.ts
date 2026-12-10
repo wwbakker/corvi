@@ -10,7 +10,7 @@ import {
 
 import { CLI_SURFACE } from "../src/command.ts";
 import { MCP_SURFACE } from "../src/mcp/tools.ts";
-import { subagentAwait, subagentOpen } from "../src/operations/subagent.ts";
+import { subagentAwait, subagentOpen, subagentResult } from "../src/operations/subagent.ts";
 import type { OperationContext, Surface } from "../src/operations/types.ts";
 
 /**
@@ -229,4 +229,46 @@ test("a lost turn names the open that delivers it, as each surface calls it", as
     `lost rev-1 (turn 3): its window is gone; ${MCP_SURFACE.invocation(subagentOpen, { id: "rev-1" })} delivers what is pending`,
   );
   expect(mcp.human).not.toBe(cli.human);
+});
+
+test("a failed turn is named as one, with why, and exits as no answer", async () => {
+  const failed = "You've hit your 5-hour limit · resets 11:40pm (Europe/Amsterdam)";
+  const { context } = scripted([
+    {
+      status: "failed",
+      outcomes: [{ id: "rev-1", status: "failed", turn: 1, reply: 2, failed }],
+      subagents: [status({ activity: "idle", failed })],
+    },
+  ]);
+  const outcome = await subagentAwait.run(context, { ids: ["rev-1"] });
+  expect(outcome.human).toBe(`failed rev-1 (turn 1, reply 2): ${failed} — the turn gave no answer`);
+  expect(outcome.exitCode).toBe(5);
+
+  const others = scripted([
+    timedOut([status(), status({ id: "rev-2", activity: "idle", turnAt: "", failed })]),
+  ]);
+  const timeout = await subagentAwait.run(others.context, { all: true, waitSeconds: 0 });
+  expect(timeout.human.split("\n").at(-1)).toBe(`rev-2: failed on turn 3: ${failed}`);
+});
+
+test("the reply of a failed turn does not read as an answer", async () => {
+  const client = makeCorviClient({
+    baseUrl: "http://127.0.0.1:4000",
+    fetch: async () =>
+      new Response(
+        JSON.stringify({
+          number: 2,
+          role: "subagent",
+          at: "2026-12-07T21:32:59.657Z",
+          body: "(the turn failed: quota exceeded)",
+          inReplyTo: 1,
+          failed: "quota exceeded",
+        }),
+        { headers: { "content-type": "application/json" } },
+      ),
+  });
+  const outcome = await subagentResult.run({ ...scripted([]).context, client }, { id: "rev-1", turn: 1 });
+  expect(outcome.human).toBe(
+    "reply 2 (turn 1 failed)\nfailed, with no answer: quota exceeded\n(the turn failed: quota exceeded)",
+  );
 });

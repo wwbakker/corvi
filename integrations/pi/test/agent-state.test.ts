@@ -9,16 +9,16 @@ const fakePi = (
   options: { readonly oldCli?: boolean } = {},
 ): {
   readonly pi: ExtensionAPI;
-  readonly emit: (event: string) => Promise<void>;
+  readonly emit: (event: string, value?: unknown) => Promise<void>;
   readonly statuses: string[];
   /** Every `corvi` call, whole: what the reporter said, and what an old `corvi` refused. */
   readonly calls: string[];
 } => {
-  const handlers = new Map<string, (() => void | Promise<void>)[]>();
+  const handlers = new Map<string, ((value: unknown) => void | Promise<void>)[]>();
   const statuses: string[] = [];
   const calls: string[] = [];
   const pi = {
-    on: (event: string, handler: () => void | Promise<void>) => {
+    on: (event: string, handler: (value: unknown) => void | Promise<void>) => {
       handlers.set(event, [...(handlers.get(event) ?? []), handler]);
       return () => undefined;
     },
@@ -37,8 +37,8 @@ const fakePi = (
     pi,
     statuses,
     calls,
-    emit: async (event) => {
-      for (const handler of handlers.get(event) ?? []) await handler();
+    emit: async (event, value) => {
+      for (const handler of handlers.get(event) ?? []) await handler(value);
     },
   };
 };
@@ -86,6 +86,31 @@ test("a settled run waits because it is done; a session that just started does n
       "status working --name pi",
       "status waiting --reason done --name pi",
     ]);
+  });
+});
+
+test("a failed run waits for your input, with its error; a retry that succeeds is done", async () => {
+  const said = { role: "assistant", content: [{ type: "text", text: "Reading." }], stopReason: "toolUse" };
+  const error = { role: "assistant", content: [], stopReason: "error", errorMessage: "Quota exceeded" };
+  const answer = { role: "assistant", content: [{ type: "text", text: "Done." }], stopReason: "stop" };
+  await withStatusEnv("0", async () => {
+    const { pi, emit, calls } = fakePi();
+    reporter(pi);
+    const settled = async (...runs: readonly (readonly unknown[])[]): Promise<string | undefined> => {
+      await emit("agent_start");
+      for (const messages of runs) await emit("agent_end", { messages });
+      await emit("agent_settled");
+      return calls.at(-1);
+    };
+    expect(await settled([said, error])).toBe(
+      "status waiting --reason input --name pi --message Quota exceeded",
+    );
+    expect(await settled([error], [answer])).toBe("status waiting --reason done --name pi --message Done.");
+    // A new session does not take over the old one's failure.
+    await settled([error]);
+    await emit("session_start");
+    await emit("agent_settled");
+    expect(calls.at(-1)).toBe("status waiting --reason done --name pi");
   });
 });
 

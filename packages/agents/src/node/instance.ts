@@ -14,6 +14,8 @@ import {
   nextNumber,
   parseMessage,
   parseRecord,
+  failedTurnOf,
+  failureReason,
   pendingInbound,
   renderMessage,
   renderRecord,
@@ -310,9 +312,12 @@ export const appendMessageAndPatch = (
     readonly key?: string;
     readonly inReplyTo?: number;
     /** Without `inReplyTo`, attribute the message to the turn in flight, read under the same lock:
-     * for a relay that cannot know the message number it answers (agy's, whose messages the server
-     * delivers). */
+     * for a relay that cannot know the message number it answers (claude's and agy's, whose messages
+     * the server delivers). With nothing in flight it answers the last delivered turn when that one
+     * failed: the harness went on with it by itself. */
     readonly inReplyToInFlight?: boolean;
+    /** Why the turn this reply settles failed. */
+    readonly failed?: string;
   },
   patch: (record: SubagentWithMessages, message: SubagentMessage) => SubagentRecord,
 ): Effect.Effect<{ readonly message: SubagentMessage; readonly replayed: boolean }, SubagentStoreError> =>
@@ -328,7 +333,9 @@ export const appendMessageAndPatch = (
         const existing = record.messages.find((message) => message.key === input.key);
         if (existing) return { message: existing, replayed: true };
       }
-      const inReplyTo = input.inReplyTo ?? (input.inReplyToInFlight === true ? record.inFlight : undefined);
+      const inReplyTo =
+        input.inReplyTo ??
+        (input.inReplyToInFlight === true ? (record.inFlight ?? failedTurnOf(record)) : undefined);
       const message: SubagentMessage = {
         number: nextNumber(record.messages),
         role: input.role,
@@ -337,6 +344,7 @@ export const appendMessageAndPatch = (
         ...(input.pane === undefined ? {} : { pane: input.pane }),
         ...(input.key === undefined ? {} : { key: input.key }),
         ...(inReplyTo === undefined ? {} : { inReplyTo }),
+        ...(input.failed === undefined ? {} : { failed: failureReason(input.failed) }),
       };
       const dir = instanceDir(changeDir, id);
       yield* writeAtomic(join(dir, messageFileName(message.number, message.role)), renderMessage(message));

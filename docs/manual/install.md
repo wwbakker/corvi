@@ -147,7 +147,7 @@ corvi action run review --change PROJ-1
 Every command takes `--json` and then prints one JSON value on success or a JSON error envelope
 on failure. The exit code says what happened without reading the text: `0` success, `1` failure,
 `2` usage, `3` no server answered (or none owned the change), `4` the server refused the request,
-`5` an await ended because a window was lost or a turn was interrupted, `6` an await waited its
+`5` an await ended because a window was lost, or a turn was interrupted or failed, `6` an await waited its
 whole `--wait-seconds` with nothing settled — it lists how each subagent stands; await again.
 `--change` defaults to `CORVI_CHANGE_ID` — which the app sets in every pane of a change's
 session — and then to the nearest `change.json` at or above the working directory.

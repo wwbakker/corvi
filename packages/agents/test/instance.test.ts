@@ -4,6 +4,8 @@ import { Result } from "effect";
 import {
   answeredThrough,
   awaitDecisionOf,
+  failedTurnOf,
+  failureReason,
   replyOverdueOf,
   latestInboundNumber,
   latestMessage,
@@ -511,4 +513,73 @@ test("replyOverdueOf reads a status from before the turn was handed over as the 
     turn: 2,
     silentSince: "2026-12-06T10:05:01.000Z",
   });
+});
+
+const LIMIT = "You've hit your 5-hour limit · resets 11:40pm (Europe/Amsterdam)";
+const failedReply = (number: number, inReplyTo: number): SubagentMessage => ({
+  ...reply(number, inReplyTo),
+  failed: LIMIT,
+});
+
+test("why a turn failed round-trips through its file, as one line", () => {
+  const parsed = parseMessage(renderMessage(failedReply(2, 1)));
+  expect(Result.isSuccess(parsed) && parsed.success.failed).toBe(LIMIT);
+  const multiline = parseMessage(renderMessage({ ...reply(2, 1), failed: "boom:\nfrom: user" }));
+  expect(Result.isSuccess(multiline) && [multiline.success.role, multiline.success.failed]).toEqual([
+    "subagent",
+    "boom: from: user",
+  ]);
+  expect(renderMessage(reply(2, 1))).not.toContain("failed");
+  expect(failureReason(" \n ")).toBe("the harness gave no reason");
+  expect(failureReason("x".repeat(400))).toHaveLength(300);
+});
+
+test("a failed turn is settled as failed, not as a parked reply", () => {
+  const failed = {
+    ...record(),
+    window: "@w",
+    deliveredThrough: 1,
+    messages: [message(1, "orchestrator"), failedReply(2, 1)],
+  };
+  const outcome = { status: "failed", turn: 1, reply: 2, failed: LIMIT } as const;
+  for (const live of [attached, { attached: true, agentStatus: "waiting" }, { attached: false }] as const) {
+    expect(viewOf(failed, live, failed.messages)).toMatchObject({ awaitingReply: false, failed: LIMIT });
+    expect(awaitDecisionOf(failed, live)).toEqual(outcome);
+    expect(awaitDecisionOf(failed, live, 1)).toEqual(outcome);
+  }
+});
+
+test("a session that goes on with its failed turn is waited for, and its answer takes the failure's place", () => {
+  const failed = {
+    ...record(),
+    window: "@w",
+    deliveredThrough: 1,
+    messages: [message(1, "orchestrator"), failedReply(2, 1)],
+  };
+  const working = { attached: true, agentStatus: "working" } as const;
+  expect(viewOf(failed, working, failed.messages)).toEqual({
+    presence: "attached",
+    activity: "working",
+    interrupted: false,
+    awaitingReply: false,
+  });
+  expect(awaitDecisionOf(failed, working)).toBeUndefined();
+  expect(awaitDecisionOf(failed, working, 1)).toBeUndefined();
+  expect(failedTurnOf(failed)).toBe(1);
+
+  const answered = { ...failed, messages: [...failed.messages, reply(3, 1)] };
+  expect(failedTurnOf(answered)).toBeUndefined();
+  const ready = { status: "ready", reason: "replied", turn: 1, reply: 3 } as const;
+  expect(awaitDecisionOf(answered, attached)).toEqual(ready);
+  expect(awaitDecisionOf(answered, attached, 1)).toEqual(ready);
+
+  // Working on a newer turn is not going on with the failed one: that one stays failed.
+  const newer = {
+    ...failed,
+    deliveredThrough: 3,
+    inFlight: 3,
+    messages: [...failed.messages, message(3, "orchestrator")],
+  };
+  expect(awaitDecisionOf(newer, working, 1)).toMatchObject({ status: "failed", turn: 1 });
+  expect(awaitDecisionOf(newer, working)).toBeUndefined();
 });

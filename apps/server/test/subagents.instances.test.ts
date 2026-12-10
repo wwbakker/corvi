@@ -1740,3 +1740,53 @@ test("a parked next or await whose client hangs up is interrupted, freeing its w
     await closeAndWait(own, busy);
   }
 }, 30_000);
+
+test("a turn that ended on a usage limit answers failed, and the answer the harness still gives takes its place", async () => {
+  const limit = "You've hit your 5-hour limit · resets 11:40pm (Europe/Amsterdam)";
+  const { own, id } = await typedSubagent();
+  try {
+    await run(recordTurn(own, id, { text: limit, failed: limit, key: "claude-failure-1" }));
+    const failed = { id, status: "failed" as const, turn: 1, reply: 2, failed: limit };
+    const awaited = await run(awaitReady(own, { ids: [id], mode: "any" }));
+    expect(awaited).toMatchObject({ status: "failed", outcomes: [failed] });
+    expect(awaited.subagents?.[0]).toMatchObject({ awaitingReply: false, failed: limit });
+    expect((await run(awaitReady(own, { ids: [id], mode: "any", turn: 1 }))).outcomes).toEqual([failed]);
+    const [view] = (await run(listSubagents(own))).filter((one) => one.id === id);
+    expect(view).toMatchObject({ activity: "idle", awaitingReply: false, failed: limit });
+    expect(view?.log.at(-1)).toMatchObject({ kind: "turn_settled", note: `failed: ${limit}` });
+
+    // The limit resets and the harness goes on by itself: the await waits for it again.
+    const { window, incarnation } = await sessionOf(own, id);
+    setStatus(window, incarnation, { state: "working", name: "claude", at: new Date().toISOString() });
+    const checked = await run(awaitReady(own, { ids: [id], mode: "any", turn: 1, waitMs: 0 }));
+    expect(checked.status).toBe("timeout");
+
+    // Nothing is in flight any more, and the answer is still the failed turn's.
+    const reply = await run(recordTurn(own, id, { text: "The review.", key: "claude-stop-2" }));
+    expect(reply.inReplyTo).toBe(1);
+    expect((await run(awaitReady(own, { ids: [id], mode: "any", turn: 1 }))).outcomes).toEqual([
+      { id, status: "ready", reason: "replied", turn: 1, reply: 3 },
+    ]);
+    expect((await run(resultOfSubagent(own, id, 1)))?.body).toBe("The review.");
+
+    // A turn the user then types in the pane answers nothing of the orchestrator's.
+    const typedByUser = await run(recordTurn(own, id, { text: "You're welcome.", key: "claude-stop-3" }));
+    expect(typedByUser.inReplyTo).toBeUndefined();
+  } finally {
+    await closeAndWait(own, id);
+  }
+}, 40_000);
+
+test("await --all ranks failed under interrupted and over ready", async () => {
+  const own = await isolatedChange();
+  const create = async (prompt: string): Promise<string> =>
+    (await run(createSubagent(own, { profile: "global:reviewer", prompt }, fakeLauncher))).id;
+  const [interrupted, failed, ready] = [await create("a"), await create("b"), await create("c")];
+  for (const id of [interrupted, failed, ready]) await run(nextForSubagent(own, id));
+  await run(recordTurn(own, failed, { text: "x", inReplyTo: 1, failed: "quota exceeded" }));
+  await run(recordTurn(own, ready, { text: "Done.", inReplyTo: 1 }));
+  const settled = async (ids: readonly string[]): Promise<string> =>
+    (await run(awaitReady(own, { ids, mode: "all" }))).status;
+  expect(await settled([failed, ready])).toBe("failed");
+  expect(await settled([interrupted, failed, ready])).toBe("interrupted");
+});

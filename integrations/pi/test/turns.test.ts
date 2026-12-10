@@ -8,8 +8,10 @@ import turns, {
   relayLoop,
   subagentOfSession,
   type ExecResult,
+  type FailedRun,
   type RelayHarness,
 } from "../src/turns.ts";
+import { failureOf } from "../src/agent-state.ts";
 
 test("subagentOfSession reads the host-seeded id, and is undefined outside a Corvi session", () => {
   expect(subagentOfSession({ CORVI_SUBAGENT_ID: "reviewer-1" })).toBe("reviewer-1");
@@ -25,7 +27,9 @@ test("subagentOfSession reads the host-seeded id, and is undefined outside a Cor
 const scripted = (options: {
   readonly nexts: readonly unknown[];
   readonly turnFailsOnce?: boolean;
-  readonly reply?: string;
+  readonly reply?: string | FailedRun;
+  /** A `corvi` older than the extension: `--failed` is an unknown option. */
+  readonly oldCli?: boolean;
 }): { readonly harness: RelayHarness; readonly submitted: string[]; readonly turns: string[][] } => {
   const controller = new AbortController();
   const submitted: string[] = [];
@@ -44,6 +48,9 @@ const scripted = (options: {
       turns.push([...args]);
       if (options.turnFailsOnce && turnAttempts === 1) {
         return { code: 1, stdout: "", stderr: "server down" };
+      }
+      if (options.oldCli === true && args.some((arg) => arg.startsWith("--failed="))) {
+        return { code: 2, stdout: "", stderr: "unknown option" };
       }
       controller.abort();
       return { code: 0, stdout: "{}", stderr: "" };
@@ -108,6 +115,30 @@ test("a settled run with no text still closes the turn", async () => {
   });
   await relayLoop("s1", harness);
   expect(turns[0]?.at(-1)).toBe("(the run ended without a reply)");
+});
+
+test("a failed run is relayed as failed, and a corvi that does not know the option still gets it", async () => {
+  const nexts = [{ status: "message", message: { number: 1, body: "hi" } }];
+  const failed = scripted({ nexts, reply: { failed: "quota exceeded", text: "Reading the diff." } });
+  await relayLoop("s1", failed.harness);
+  expect(failed.turns).toHaveLength(1);
+  expect(failed.turns[0]).toContain("--failed=quota exceeded");
+  expect(failed.turns[0]?.at(-1)).toBe("Reading the diff.\n\n(the turn then failed: quota exceeded)");
+
+  const old = scripted({ nexts, reply: { failed: "quota exceeded" }, oldCli: true });
+  await relayLoop("s1", old.harness);
+  expect(old.turns.map((args) => args.includes("--failed=quota exceeded"))).toEqual([true, false]);
+  expect(old.turns[1]?.at(-1)).toBe("(the turn failed: quota exceeded)");
+});
+
+test("a pi run failed when its last assistant message ended on an error", () => {
+  const said = { role: "assistant", content: [{ type: "text", text: "Reading." }], stopReason: "toolUse" };
+  const error = { role: "assistant", content: [], stopReason: "error", errorMessage: "429 quota exceeded" };
+  expect(failureOf([said, error])).toBe("429 quota exceeded");
+  expect(failureOf([{ ...error, errorMessage: undefined }])).toBe("pi gave no reason");
+  expect(failureOf([error, { ...said, stopReason: "stop" }])).toBeUndefined();
+  expect(failureOf([{ ...error, stopReason: "aborted" }])).toBeUndefined();
+  expect(failureOf([])).toBeUndefined();
 });
 
 test("a reply that begins with a dash is data, not a flag", async () => {
@@ -433,3 +464,55 @@ test("a harness whose exec rejects does not become an unhandled rejection", asyn
   }
   expect(unhandled).toEqual([]);
 }, 10_000);
+
+test("a run pi retried is relayed as the retry ended, and a failure does not outlive its turn", async () => {
+  const saved = process.env.CORVI_SUBAGENT_ID;
+  process.env.CORVI_SUBAGENT_ID = "sub-retry";
+  const handlers = new Map<string, (event: unknown) => Promise<void>>();
+  const relayed: (readonly string[])[] = [];
+  let submitted = 0;
+  let given = 0;
+  const pi = {
+    on: (event: string, handler: (event: unknown) => Promise<void>) => {
+      handlers.set(event, handler);
+      return () => undefined;
+    },
+    exec: async (_command: string, args: readonly string[]): Promise<ExecResult> => {
+      if (args[1] === "turn") relayed.push(args);
+      else if (given === 3) await new Promise(() => {});
+      else given += 1;
+      const next = { status: "message", message: { number: given, body: "hi" } };
+      return { code: 0, stdout: JSON.stringify(next), stderr: "" };
+    },
+    sendUserMessage: async () => {
+      submitted += 1;
+    },
+  } as unknown as ExtensionAPI;
+  const emit = async (event: string, value: unknown = {}): Promise<void> => handlers.get(event)?.(value);
+  const error = { role: "assistant", content: [], stopReason: "error", errorMessage: "overloaded" };
+  const answer = { role: "assistant", content: [{ type: "text", text: "Done." }], stopReason: "stop" };
+  /** One turn: the runs that end in it, then the settle. */
+  const turn = async (number: number, ...runs: readonly unknown[]): Promise<void> => {
+    await until(() => submitted === number);
+    await Bun.sleep(0);
+    for (const message of runs) await emit("agent_end", { messages: [message] });
+    await emit("agent_settled");
+    await until(() => relayed.length === number);
+  };
+  try {
+    turns(pi);
+    await emit("session_start");
+    await turn(1, error, answer);
+    await turn(2, error);
+    await turn(3, answer);
+    expect(relayed.map((args) => [args.find((arg) => arg.startsWith("--failed=")), args.at(-1)])).toEqual([
+      [undefined, "Done."],
+      ["--failed=overloaded", "(the turn failed: overloaded)"],
+      [undefined, "Done."],
+    ]);
+  } finally {
+    await emit("session_shutdown");
+    if (saved === undefined) delete process.env.CORVI_SUBAGENT_ID;
+    else process.env.CORVI_SUBAGENT_ID = saved;
+  }
+});

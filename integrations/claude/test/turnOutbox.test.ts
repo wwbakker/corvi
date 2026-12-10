@@ -19,7 +19,8 @@ import { waitFor } from "@corvi/test-support/wait";
  * The turn outbox the Claude and antigravity hooks and reporters share
  * (`integrations/*\/src/node/turn-outbox.ts`, pinned identical by `relayParity.test.ts`), run
  * in-process against a fake `corvi` on PATH. The fake answers as the file `mode` says: `ok`, `down`
- * (no server: exit 3) or `refuse` (an unknown subagent: exit 4), and records every call.
+ * (no server: exit 3), `refuse` (an unknown subagent: exit 4) or `old` (a `corvi` that does not know
+ * `--failed`: exit 2), and records every call.
  */
 const root = await testTempDir("turn-outbox");
 const bin = join(root, "bin");
@@ -36,6 +37,7 @@ printf '%s\\n' "$*" >> '${calls}'
 case "$(cat '${mode}' 2>/dev/null)" in
   down) echo 'no Corvi server answered' >&2; exit 3 ;;
   refuse) echo 'no such subagent' >&2; exit 4 ;;
+  old) case "$3" in --failed=*) echo 'unknown option' >&2; exit 2 ;; esac ;;
 esac
 exit 0
 `,
@@ -135,6 +137,18 @@ test("a turn behind older ones queues without an attempt, and the reporter sends
   await rm(calls);
   await createOutboxDrain(dir, "test reporter").drainUntil(Date.now() + 10_000);
   expect((await callLines()).map((line) => line.split(" -- ")[1])).toEqual(["first", "second"]);
+});
+
+test("a corvi older than the plugin still gets a failed turn, without the option", async () => {
+  const { dir } = freshOutbox();
+  await writeFile(mode, "old");
+  const args = ["subagent", "turn", "--failed=limit", "--", "--failed=said"];
+  expect(await deliverTurn(dir, { key: "k", args }, 5_000)).toEqual({ status: "delivered" });
+  expect(await callLines()).toEqual([
+    "subagent turn --failed=limit -- --failed=said",
+    "subagent turn -- --failed=said",
+  ]);
+  expect(await queuedNames(dir)).toEqual([]);
 });
 
 test("a refusal no retry changes is not retried, and does not hold back the turns behind it", async () => {

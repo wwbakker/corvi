@@ -35,6 +35,11 @@ test("a session starts waiting, a prompt is working, and a stop is done with its
     status: "waiting",
     reason: "input",
   });
+  expect(stateAfter("StopFailure", { last_assistant_message: "You've hit your limit" }, working)).toEqual({
+    status: "waiting",
+    reason: "input",
+    message: "You've hit your limit",
+  });
   expect(stateAfter("SessionEnd", { reason: "exit" }, waiting)).toEqual({ status: "clear" });
 });
 
@@ -342,9 +347,18 @@ test("a failed turn settles with its error, never an earlier turn's answer", () 
   const earlier = JSON.stringify({ type: "assistant", uuid: "a1", message: { content: "Old answer." } });
   expect(settledTurn("StopFailure", { session_id: "abc", error: "rate_limit" }, earlier)).toEqual({
     answer: "(the turn failed: rate_limit)",
+    failed: "rate_limit",
     key: "claude-failure-abc-a1",
   });
-  expect(settledTurn("StopFailure", {}, "")).toEqual({ answer: "(the turn failed)" });
+  expect(settledTurn("StopFailure", {}, "")).toEqual({
+    answer: "(the turn failed)",
+    failed: "Claude Code gave no reason",
+  });
+  // A usage limit, as Claude Code 2.1.337 gives it: its own line says when the limit resets.
+  const limit = "You've hit your 5-hour limit. Resets 11:40pm (Europe/Amsterdam)";
+  const turn = settledTurn("StopFailure", { error: "rate_limit", last_assistant_message: limit }, "");
+  expect(turn).toEqual({ answer: `(the turn failed: ${limit})`, failed: limit });
+  expect(turnArgs("rev-1", turn!)).toContain(`--failed=${limit}`);
 });
 
 test("corvi subagent turn is called with the key, and an empty reply still settles", () => {

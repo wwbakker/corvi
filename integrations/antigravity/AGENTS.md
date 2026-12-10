@@ -21,7 +21,8 @@ as `integrations/claude`'s:
   (`transcriptPath`) for the title (the first request's first sentence) and the answer. In a
   subagent's pane (`CORVI_SUBAGENT_ID`), a `Stop` with nothing left in flight relays the whole
   answer with `corvi subagent turn`, keyed by the conversation and its last step (or, when the
-  transcript names no step, by a nonce made up for that stop). The turn goes to the subagent's
+  transcript names no step, by a nonce made up for that stop). A run that ended on an error is relayed
+  as a failed turn (`--failed=<reason>`). The turn goes to the subagent's
   outbox first and is retried inside the hook's budget (`src/node/turn-outbox.ts`); one Corvi
   did not take by then stays there for the reporter. `test/antigravityPlugin.test.ts` pins
   the `Stop` timeout above the budget. It never fails agy: errors go to the Corvi log.

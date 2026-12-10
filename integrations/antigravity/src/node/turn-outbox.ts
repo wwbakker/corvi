@@ -80,11 +80,25 @@ type CallOutcome =
   | { readonly delivered: true }
   | { readonly delivered: false; readonly permanent: boolean; readonly detail: string };
 
+/** The exit code `corvi` gives a call it refuses as wrongly made: an unknown option, for one. */
+const USAGE_EXIT = 2;
+
+/** The arguments without the option that says the turn failed, or undefined when they have none.
+ * Only options are looked at: what follows `--` is the reply. */
+const withoutFailed = (args: readonly string[]): readonly string[] | undefined => {
+  const at = args.findIndex((arg) => arg === "--" || arg.startsWith("--failed="));
+  return at === -1 || args[at] === "--" ? undefined : args.toSpliced(at, 1);
+};
+
+/** One call. A `corvi` older than the plugin refuses `--failed` as a usage error; the turn still has
+ * to settle, so it goes again without it, and its text says what happened. */
 const relayOnce = (args: readonly string[], timeoutMs: number): Promise<CallOutcome> =>
   new Promise((resolve) => {
     execFile("corvi", [...args], { timeout: timeoutMs }, (error, _stdout, stderr) => {
       if (error === null) return resolve({ delivered: true });
       const code = (error as { code?: unknown }).code;
+      const plain = code === USAGE_EXIT ? withoutFailed(args) : undefined;
+      if (plain !== undefined) return resolve(relayOnce(plain, timeoutMs));
       resolve({
         delivered: false,
         permanent: typeof code === "number" && PERMANENT_EXITS.has(code),

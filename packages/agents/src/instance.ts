@@ -13,7 +13,12 @@
  *
  * A reply carries `inReplyTo`, the inbound turn it answers, so readiness is judged against the
  * latest inbound turn rather than the latest message: a reply parked for an earlier turn never
- * reads as the completion of a newer one. */
+ * reads as the completion of a newer one.
+ *
+ * A reply can say its turn `failed` (a usage limit, an API error): the turn is settled, and there is
+ * no answer. A harness may go on with such a turn by itself (Claude Code does when its limit
+ * resets), so the failure stands only while the pane is not working, and an answer that still comes
+ * takes its place. */
 import { Result, Schema } from "effect";
 
 import {
@@ -44,6 +49,9 @@ export type SubagentView = {
   readonly interrupted: boolean;
   /** The latest inbound turn is settled: a reply for it is parked for the orchestrator. */
   readonly awaitingReply: boolean;
+  /** Why the latest inbound turn failed, when that is how it settled and the session is not going
+   * on with it. Never together with `awaitingReply`. */
+  readonly failed?: string;
 };
 
 /** The next message the relay has not picked up yet: everything the delivery cursor still holds
@@ -98,6 +106,23 @@ export const replyForTurn = (
         undefined,
       );
 
+/** The last delivered turn when its reply says it failed: the turn an answer that arrives with
+ * nothing in flight belongs to, since the harness went on with it. */
+export const failedTurnOf = (record: SubagentWithMessages): number | undefined => {
+  const turn = record.deliveredThrough ?? 0;
+  return replyForTurn(record.messages, turn, turn)?.failed === undefined ? undefined : turn;
+};
+
+/** The longest reason a failed reply keeps: it is read as one line. */
+const FAILURE_CAP = 300;
+
+/** Why a turn failed, as a message stores it: one line, never empty. */
+export const failureReason = (text: string): string => {
+  const line = text.replace(/\s+/g, " ").trim();
+  if (line === "") return "the harness gave no reason";
+  return line.length > FAILURE_CAP ? `${line.slice(0, FAILURE_CAP - 1).trimEnd()}…` : line;
+};
+
 /** Derive the view from a record, whether a live window carries it, and the reporter's status
  * for that window (absent when the reporter has not spoken). An in-flight turn is work even when
  * the reporter's status is a stale `waiting`: the stored claim wins over the reporter. */
@@ -129,11 +154,16 @@ export const viewOf = (
     message.inReplyTo === undefined &&
     record.inFlight === undefined &&
     pending === undefined;
+  const settled = attributed || legacy;
+  const failed = !settled
+    ? undefined
+    : (replyForTurn(messages, latestInbound, deliveredThrough) ?? message)?.failed;
   return {
     presence: live.attached ? "attached" : "detached",
     activity: working ? "working" : "idle",
     interrupted: record.inFlight !== undefined && !live.attached,
-    awaitingReply: attributed || legacy,
+    awaitingReply: settled && failed === undefined,
+    ...(failed === undefined || working ? {} : { failed }),
   };
 };
 
@@ -218,7 +248,7 @@ export const replyOverdueOf = (
 export const latestMessage = (messages: readonly SubagentMessage[]): SubagentMessage | undefined =>
   [...messages].sort((left, right) => left.number - right.number).at(-1);
 
-/** One await target's decision from state alone: ready, lost, interrupted, or `undefined` to keep
+/** One await target's decision from state alone: ready, failed, lost, interrupted, or `undefined` to keep
  * waiting. `turn` is the inbound turn the outcome concerns. */
 export type AwaitDecision =
   | {
@@ -226,6 +256,12 @@ export type AwaitDecision =
       readonly reason: "replied" | "idle";
       readonly turn?: number;
       readonly reply?: number;
+    }
+  | {
+      readonly status: "failed";
+      readonly turn?: number;
+      readonly reply?: number;
+      readonly failed: string;
     }
   | { readonly status: "lost"; readonly turn?: number }
   | { readonly status: "interrupted"; readonly turn: number };
@@ -242,6 +278,10 @@ export type AwaitDecision =
  * 4. the default target (no `turn`) is ready when the latest inbound turn is settled — a parked
  *    reply, or idle with nothing still to deliver.
  *
+ * A reply that says its turn failed answers `failed` where an answer would be `ready` — unless the
+ * pane is working with nothing newer in flight: the session is going on with that turn, and the wait
+ * goes on for its answer.
+ *
  * The pending-message hold-back is what keeps `send` (or a create's first prompt) followed by
  * `await` from answering before the relay has picked the message up. */
 export const awaitDecisionOf = (
@@ -254,6 +294,15 @@ export const awaitDecisionOf = (
   // interrupted or lost for newer work.
   if (turn !== undefined) {
     const reply = replyForTurn(record.messages, turn, deliveredThrough);
+    if (reply?.failed !== undefined) {
+      const goingOn =
+        live.attached &&
+        live.agentStatus === "working" &&
+        record.inFlight === undefined &&
+        failedTurnOf(record) === turn;
+      if (goingOn) return undefined;
+      return { status: "failed", turn, reply: reply.number, failed: reply.failed };
+    }
     if (reply !== undefined) {
       return { status: "ready", reason: "replied", turn, reply: reply.number };
     }
@@ -278,19 +327,17 @@ export const awaitDecisionOf = (
     const view = viewOf(record, live, record.messages);
     // Ready is what lets the orchestrator process: a reply is parked, or the subagent is idle with
     // nothing of the orchestrator's still to be delivered.
-    if (view.awaitingReply) {
+    if (view.awaitingReply || view.failed !== undefined) {
       // The reply for the target turn, or the latest unattributed reply under the legacy rule
-      // (the one `view.awaitingReply` credits).
+      // (the one the view credits).
       const latest = latestMessage(record.messages);
       const reply =
         replyForTurn(record.messages, latestInbound, deliveredThrough) ??
         (latest?.role === "subagent" ? latest : undefined);
-      return {
-        status: "ready",
-        reason: "replied",
-        ...withTarget,
-        ...(reply === undefined ? {} : { reply: reply.number }),
-      };
+      const settledBy = { ...withTarget, ...(reply === undefined ? {} : { reply: reply.number }) };
+      return view.failed === undefined
+        ? { status: "ready", reason: "replied", ...settledBy }
+        : { status: "failed", ...settledBy, failed: view.failed };
     }
     if (view.activity === "idle" && pending === undefined) {
       return { status: "ready", reason: "idle", ...withTarget };
@@ -321,13 +368,14 @@ export const messageFileOf = (
   return { number, role: match[2] as SubagentRole };
 };
 
-/** One message as a file: YAML frontmatter (`from`, `at`, optional `pane`, `key`, `in_reply_to`)
- * and the body. */
+/** One message as a file: YAML frontmatter (`from`, `at`, optional `pane`, `key`, `in_reply_to`,
+ * `failed`) and the body. */
 export const renderMessage = (message: SubagentMessage): string => {
   const lines = [`from: ${message.role}`, `at: ${message.at}`];
   if (message.pane !== undefined) lines.push(`pane: ${message.pane}`);
   if (message.key !== undefined) lines.push(`key: ${message.key}`);
   if (message.inReplyTo !== undefined) lines.push(`in_reply_to: ${message.inReplyTo}`);
+  if (message.failed !== undefined) lines.push(`failed: ${failureReason(message.failed)}`);
   return `---\n${lines.join("\n")}\n---\n${message.body}\n`;
 };
 
@@ -364,6 +412,7 @@ export const parseMessage = (
     ...(fields["pane"] ? { pane: fields["pane"] } : {}),
     ...(fields["key"] ? { key: fields["key"] } : {}),
     ...(inReplyTo === undefined ? {} : { inReplyTo }),
+    ...(fields["failed"] ? { failed: fields["failed"] } : {}),
   });
 };
 

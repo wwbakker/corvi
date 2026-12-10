@@ -223,6 +223,7 @@ export const subagentsRoutes = guard({
               ...(key === undefined ? {} : { key }),
               ...(body.pane === undefined ? {} : { pane: body.pane }),
               ...(body.inReplyTo === undefined ? {} : { inReplyTo: body.inReplyTo }),
+              ...(body.failed === undefined ? {} : { failed: body.failed }),
             }),
             201,
           );

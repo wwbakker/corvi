@@ -129,6 +129,9 @@ export const SubagentMessageSchema = Schema.Struct({
    * existed; such a reply settles only under the legacy rule (the latest message, nothing newer in
    * the way). */
   inReplyTo: Schema.optional(MessageNumber),
+  /** On a reply whose turn failed (a usage limit, an API error): why, in one line, as the harness
+   * said it. The body is then not an answer. */
+  failed: Schema.optional(Schema.String),
 });
 export type SubagentMessageDto = typeof SubagentMessageSchema.Type;
 
@@ -207,6 +210,8 @@ export const SubagentInstanceSchema = Schema.Struct({
   activity: Schema.Literals(["idle", "working"]),
   interrupted: Schema.Boolean,
   awaitingReply: Schema.Boolean,
+  /** Why the latest inbound turn failed, when it did and the session is not going on with it. */
+  failed: Schema.optional(Schema.String),
   /** Set when the turn in flight looks finished without a recorded reply, or when its pane has
    * reported nothing at all since the turn started (a silent turn). */
   replyOverdue: Schema.optional(SubagentReplyOverdueSchema),
@@ -254,22 +259,27 @@ export const SubagentTurnRequestSchema = Schema.Struct({
   /** The inbound message `next` handed over that this settled run answers. The relay echoes the
    * submitted number, so later work cannot be mistaken for this turn's completion. */
   inReplyTo: Schema.optional(MessageNumber),
+  /** The turn failed, and this is why: `text` is what there is to read, not an answer. */
+  failed: Schema.optional(Schema.String),
 });
 export type SubagentTurnRequestDto = typeof SubagentTurnRequestSchema.Type;
 
 /** One awaited target's answer. `ready` carries why it is ready, and for `reason: "replied"` the
- * inbound turn and the reply that settled it; `lost` and `interrupted` carry the turn they were
+ * inbound turn and the reply that settled it; `failed` carries the same two and why the turn gave
+ * no answer; `lost` and `interrupted` carry the turn they were
  * waiting on when one is known. */
 export const SubagentAwaitOutcomeSchema = Schema.Struct({
   id: Schema.String,
-  status: Schema.Literals(["ready", "lost", "interrupted"]),
+  status: Schema.Literals(["ready", "failed", "lost", "interrupted"]),
   /** Why a ready outcome was ready. */
   reason: Schema.optional(Schema.Literals(["replied", "idle"])),
-  /** The inbound turn the outcome concerns: the answered turn for `replied`, the latest/explicit
+  /** The inbound turn the outcome concerns: the settled turn for `replied` and `failed`, the latest/explicit
    * target for `idle`, the in-flight turn for `interrupted`, the pending turn for `lost`. */
   turn: Schema.optional(MessageNumber),
-  /** The reply that settles `turn`, when `reason` is "replied". */
+  /** The reply that settles `turn`, when `reason` is "replied" or the turn failed. */
   reply: Schema.optional(MessageNumber),
+  /** Why the turn failed, when `status` is "failed". */
+  failed: Schema.optional(Schema.String),
 });
 export type SubagentAwaitOutcomeDto = typeof SubagentAwaitOutcomeSchema.Type;
 
@@ -295,6 +305,8 @@ export const SubagentAwaitStatusSchema = Schema.Struct({
   interrupted: Schema.Boolean,
   /** Whether a reply to its latest inbound turn is parked. */
   awaitingReply: Schema.Boolean,
+  /** Why its latest inbound turn failed, when it did and the session is not going on with it. */
+  failed: Schema.optional(Schema.String),
   /** Its latest inbound turn, and when that message was written; absent before the first. */
   turn: Schema.optional(MessageNumber),
   turnAt: Schema.optional(Schema.String),
@@ -306,10 +318,10 @@ export const SubagentAwaitStatusSchema = Schema.Struct({
 export type SubagentAwaitStatusDto = typeof SubagentAwaitStatusSchema.Type;
 
 /** What an `await` ended as, per target. `any` returns the one target that settled; `all` returns
- * one outcome per target, with the aggregate `status` ordered `lost` > `interrupted` > `ready`;
+ * one outcome per target, with the aggregate `status` ordered `lost` > `interrupted` > `failed` > `ready`;
  * `timeout` returns none, so re-issuing re-derives the already-settled targets from state. */
 export const SubagentAwaitResponseSchema = Schema.Struct({
-  status: Schema.Literals(["ready", "lost", "interrupted", "timeout"]),
+  status: Schema.Literals(["ready", "failed", "lost", "interrupted", "timeout"]),
   outcomes: Schema.Array(SubagentAwaitOutcomeSchema),
   /** Every awaited subagent as it stood when the await answered, in the order awaited. Absent
    * from a server that predates it. */

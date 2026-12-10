@@ -401,7 +401,7 @@ test("in a subagent's pane, each settled turn is relayed once, with its answer",
   // The stop that left work running relays nothing; the last stop and the failure each relay once.
   expect(await relayed()).toEqual([
     "subagent turn --subagent reviewer-1 --idempotency-key claude-stop-s1-a1 --json -- Looks good.",
-    "subagent turn --subagent reviewer-1 --idempotency-key claude-failure-s1-a1 --json -- (the turn failed: rate_limit)",
+    "subagent turn --subagent reviewer-1 --idempotency-key claude-failure-s1-a1 --failed=rate_limit --json -- (the turn failed: rate_limit)",
   ]);
   expect(await readFile(join(run.dir, "corvi.log"), "utf8").catch(() => "")).toBe("");
 });

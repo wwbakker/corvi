@@ -121,9 +121,21 @@ already-parked reply even while newer work continues. It cannot be combined with
 `--all`. Every await answers per target: `ready <id> (replied turn <t>, reply <r>)`, or
 `ready <id> (replied reply <r>)` for an unattributed legacy reply; `ready <id> (idle)`;
 `lost <id>` with `(turn <t>)` when one is known — a message no window will deliver, which `open`
-(or the next `send`) delivers; `interrupted <id> (turn <t>)`; or `timeout` at
+(or the next `send`) delivers; `interrupted <id> (turn <t>)`; `failed <id> (turn <t>, reply <r>):
+<reason>` for a turn that gave no answer; or `timeout` at
 the horizon. It takes several ids — `--any` (the default) answers for the first target that
-settles, `--all` waits for every one and orders the aggregate `lost` > `interrupted` > `ready`.
+settles, `--all` waits for every one and orders the aggregate `lost` > `interrupted` > `failed` > `ready`.
+
+A turn **fails** when its harness ends it on an error instead of an answer: a usage limit, an API
+error, a model that is gone. It is settled, so nothing waits for it, but it is not a reply: `await`
+answers `failed` (exit 5) with the harness's own line, reset time included when it gives one, and
+`list`, `show`, `result` and the dashboard's card say so too. Use another profile, or send again once
+the cause is gone. Claude Code goes on by itself when its usage limit resets: while its pane then
+works, an `await` for that turn waits again, and the answer takes the failure's place.
+
+```text
+failed reviewer (turn 1, reply 2): You've hit your 5-hour limit · resets 11:40pm (Europe/Amsterdam) — the turn gave no answer
+```
 
 An await waits as long as `--wait-seconds` (the tool's `waitSeconds`) says: five minutes on the
 command line when not given, which fits a foreground shell; 30 minutes as a tool, which every

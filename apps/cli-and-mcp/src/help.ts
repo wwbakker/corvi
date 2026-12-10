@@ -92,6 +92,8 @@ To delegate work:
   corvi subagent result <id> --turn <n> # the reply that answers turn n
 
   Await the turn you sent; do not poll show/result with sleeps.
+  failed (exit 5) is a turn that gave no answer, with the harness's reason (a usage limit, an API
+  error): use another profile, or send again once the cause is gone.
 
 A profile is one Markdown file (frontmatter: label, harness; body: the initial prompt).
 enabled: false turns a profile off: it is not listed here and create refuses it.

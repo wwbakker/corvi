@@ -16,7 +16,7 @@ export const EXIT = {
   noServer: 3,
   /** The server refused the request: unknown change/action/subagent, or a refused transition. */
   refused: 4,
-  /** An await ended because the window was lost or a turn was interrupted. */
+  /** An await ended without an answer: the window was lost, or a turn was interrupted or failed. */
   lost: 5,
   /** An await reached its horizon with nothing to report: check in on the subagents, then await
    * again. */

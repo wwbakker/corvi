@@ -163,6 +163,17 @@ test("a relayed turn says how its run ended when it did not end by itself", () =
     "Half a review.\n\n(the run was then cancelled)",
   );
   expect(body("Done.", undefined)).toBe("Done.");
+  // Only an error is a failed turn, with agy's whole text: the reset time is its last sentence.
+  const failed = (end: Parameters<typeof turnArgs>[0]["end"]): string | undefined =>
+    turnArgs({ ...turn, answer: "", ...(end === undefined ? {} : { end }) }).find((arg) =>
+      arg.startsWith("--failed="),
+    );
+  expect(failed({ kind: "error", detail: "Quota reached. Resets in 1h5m." })).toBe(
+    "--failed=Quota reached. Resets in 1h5m.",
+  );
+  expect(failed({ kind: "error" })).toBe("--failed=agy gave no reason");
+  expect(failed({ kind: "cancelled" })).toBeUndefined();
+  expect(failed(undefined)).toBeUndefined();
 });
 
 test("a relayed turn carries the whole answer, keyed by the conversation and the step it ended at", () => {

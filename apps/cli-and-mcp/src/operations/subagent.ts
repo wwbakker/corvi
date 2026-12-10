@@ -62,6 +62,13 @@ const windowEndedText = (surface: Surface, id: string, ended: SubagentWindowEnde
 const awaitOutcomeLine =
   (surface: Surface, statuses: readonly SubagentAwaitStatusDto[]) =>
   (outcome: SubagentAwaitOutcomeDto): string => {
+    if (outcome.status === "failed") {
+      const settled = [
+        ...(outcome.turn === undefined ? [] : [`turn ${outcome.turn}`]),
+        ...(outcome.reply === undefined ? [] : [`reply ${outcome.reply}`]),
+      ].join(", ");
+      return `failed ${outcome.id}${settled === "" ? "" : ` (${settled})`}: ${outcome.failed ?? "no reason given"} — the turn gave no answer`;
+    }
     if (outcome.status !== "ready") {
       const line = `${outcome.status} ${outcome.id}${outcome.turn === undefined ? "" : ` (turn ${outcome.turn})`}`;
       // Lost with a turn is a message no window will deliver: `open` starts the subagent on it.
@@ -108,9 +115,11 @@ const statusLine = (surface: Surface, status: SubagentAwaitStatusDto): string =>
       }; send to continue`
     : status.activity === "working"
       ? `working${turn}`
-      : status.awaitingReply
-        ? `idle, its reply${turn === "" ? "" : ` to turn ${status.turn}`} is parked`
-        : `idle${turn}`;
+      : status.failed !== undefined
+        ? `failed${turn}: ${status.failed}`
+        : status.awaitingReply
+          ? `idle, its reply${turn === "" ? "" : ` to turn ${status.turn}`} is parked`
+          : `idle${turn}`;
   const closed = status.presence === "detached" && !status.interrupted ? ", window closed" : "";
   const pane = status.pane === undefined ? "" : `; ${paneLine(status.pane)}`;
   return `${status.id}: ${state}${closed}${pane}`;
@@ -192,6 +201,12 @@ const overdueLine = (surface: Surface, id: string, overdue: SubagentReplyOverdue
         `its reply may not have reached Corvi, or it is asking a question. ${readPane} before you spawn another.`;
 };
 
+/** What a subagent is doing, in one word. */
+const stateWord = (
+  instance: Pick<SubagentInstanceDto, "interrupted" | "failed" | "activity">,
+): "interrupted" | "failed" | "idle" | "working" =>
+  instance.interrupted ? "interrupted" : instance.failed !== undefined ? "failed" : instance.activity;
+
 export const subagentList = operation({
   name: "subagent.list",
   cliPath: ["subagent", "list"],
@@ -206,7 +221,7 @@ export const subagentList = operation({
       instances
         .map(
           (instance) =>
-            `${instance.id}\t${instance.presence}\t${instance.interrupted ? "interrupted" : instance.activity}${instance.awaitingReply ? "\treply" : ""}`,
+            `${instance.id}\t${instance.presence}\t${stateWord(instance)}${instance.awaitingReply ? "\treply" : ""}${instance.failed === undefined ? "" : `\t${instance.failed}`}`,
         )
         .join("\n"),
     );
@@ -226,7 +241,8 @@ export const subagentShow = operation({
     return done(
       value,
       [
-        `${value.id}\t${value.presence}\t${value.interrupted ? "interrupted" : value.activity}`,
+        `${value.id}\t${value.presence}\t${stateWord(value)}`,
+        ...(value.failed === undefined ? [] : [`its latest turn failed: ${value.failed}`]),
         value.harnessProfileKey === undefined
           ? unpinnedHarnessProfileLine(value)
           : `harness profile: ${value.harnessProfileKey}${
@@ -429,7 +445,7 @@ export const subagentAwait = operation({
             ...(result.overdue ?? []).map((late) => overdueLine(context.surface, late.id, late)),
           ].join("\n")
         : result.outcomes.map(awaitOutcomeLine(context.surface, result.subagents ?? [])).join("\n"),
-      result.status === "lost" || result.status === "interrupted"
+      result.status === "lost" || result.status === "interrupted" || result.status === "failed"
         ? EXIT.lost
         : result.status === "timeout"
           ? EXIT.timeout
@@ -479,8 +495,10 @@ export const subagentResult = operation({
         : `${
             message.inReplyTo === undefined
               ? `reply ${message.number}`
-              : `reply ${message.number} (answers turn ${message.inReplyTo})`
-          }\n${message.body}`,
+              : message.failed === undefined
+                ? `reply ${message.number} (answers turn ${message.inReplyTo})`
+                : `reply ${message.number} (turn ${message.inReplyTo} failed)`
+          }${message.failed === undefined ? "" : `\nfailed, with no answer: ${message.failed}`}\n${message.body}`,
     );
   },
 });
@@ -516,6 +534,9 @@ export const subagentTurn = operation({
     inReplyTo: Schema.optionalKey(MessageNumber).annotate({
       description: "the message number of the inbound message it answers (a positive integer)",
     }),
+    failed: Schema.optionalKey(Schema.String).annotate({
+      description: "the turn failed, and this is why (one line): the text is then not an answer",
+    }),
     idempotencyKey: IdempotencyKey,
   }),
   cli: { positionals: ["id", "text"], aliases: { subagent: "id" } },
@@ -523,7 +544,11 @@ export const subagentTurn = operation({
     const message = await context.client.subagents.turn(
       inChange(context),
       params.id,
-      { text: params.text, ...(params.inReplyTo === undefined ? {} : { inReplyTo: params.inReplyTo }) },
+      {
+        text: params.text,
+        ...(params.inReplyTo === undefined ? {} : { inReplyTo: params.inReplyTo }),
+        ...(params.failed === undefined ? {} : { failed: params.failed }),
+      },
       params.idempotencyKey,
     );
     return done(message, `relayed turn ${message.number}`);
