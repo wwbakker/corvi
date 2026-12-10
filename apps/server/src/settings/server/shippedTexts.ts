@@ -44,6 +44,7 @@ export const SHIPPED_TEXTS: Readonly<
       "8932b0a33a96a0f0dfedb845ddd9ca52e0b3275fc9fc8afe666dec32535c95b7",
       "143f73995d9ef15ee4147076094eb84fda88a249576f11b01122e25104b1f1e3",
       "53ca4521611ac770c21fc0ddb41e64e272f454bd5adc7cb658f88c02e06c935e",
+      "646ee28286c89efacfbc95a39f51f0e09bcee2cb636cc6a7d3055c1123f0924c",
     ],
     "human-review": [
       "b28bf79c6b5b249fe7b12354ef335b7496b48cea53d189e0880879a9e5f5b528",
