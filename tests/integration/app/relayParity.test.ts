@@ -21,9 +21,16 @@ for (const file of ["src/relay-core.ts", "src/inbox-core.ts", "src/node/log.ts"]
 
 /**
  * The Claude and antigravity integrations are loaded the same way, and carry their own copies of
- * the turn outbox (`node/turn-outbox.ts`) and the log it writes to.
+ * the turn outbox (`node/turn-outbox.ts`), the log it writes to, the process lookups
+ * (`node/processes.ts`; Claude's own lookup of children is in its `node/children.ts`) and the files a
+ * reporter shares with its hooks (`node/reporter-files.ts`; what differs is in each `node/state.ts`).
  */
-for (const file of ["src/node/turn-outbox.ts", "src/node/log.ts"] as const) {
+for (const file of [
+  "src/node/turn-outbox.ts",
+  "src/node/log.ts",
+  "src/node/processes.ts",
+  "src/node/reporter-files.ts",
+] as const) {
   test(`claude and antigravity keep ${file} byte-for-byte identical`, async () => {
     const [claude, antigravity] = await Promise.all([
       readFile(join(root, "integrations", "claude", file), "utf8"),

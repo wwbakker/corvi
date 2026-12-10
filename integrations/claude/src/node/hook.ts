@@ -34,9 +34,11 @@ import {
   type SettledTurn,
   type StateChange,
 } from "../agent-state.ts";
+import { childrenOf } from "./children.ts";
 import { logLine } from "./log.ts";
-import { childrenOf, hookOwner } from "./processes.ts";
-import { reporterDir, reporterFiles, reporterHolder, updateState } from "./state.ts";
+import { hookOwner } from "./processes.ts";
+import { reporterFiles, reporterHolder, updateState } from "./reporter-files.ts";
+import { reporterDir } from "./state.ts";
 import { deliverTurn, outboxDir, relayBudgetMs, stopNonce } from "./turn-outbox.ts";
 
 /** How much of a transcript's end is read for the last answer and the title: enough for any one
@@ -219,9 +221,9 @@ const main = async (): Promise<void> => {
   const ensureReporter =
     claudePid === undefined ? () => undefined : reportState(event, input, sessionId, claudePid, readTail);
   if (claudePid === undefined) {
-    // Keyed on a guess (the wrapper shell), the state would go to a reporter of its own, which
-    // clears the pane's status as soon as that shell exits: one event unreported is the lesser
-    // harm. A turn to relay still goes (the next reporter in the pane drains what it leaves).
+    // Keyed on a guess, the state would go to a reporter for the wrong process (`hookOwner`): one
+    // event unreported is the lesser harm. A turn to relay still goes (the next reporter in the
+    // pane drains what it leaves).
     logLine(`claude hook: cannot find the Claude process above ${process.ppid}; ${event} not reported`);
   }
 

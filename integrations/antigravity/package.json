@@ -4,8 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./agent-state": "./src/agent-state.ts",
-    "./node/state": "./src/node/state.ts"
+    "./agent-state": "./src/agent-state.ts"
   },
   "devDependencies": {
     "@corvi/agents": "workspace:*",

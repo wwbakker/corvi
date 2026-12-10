@@ -12,7 +12,7 @@
  * not take by then waits in the subagent's outbox for the reporter (`./turn-outbox.ts`).
  *
  * The agy process is the nearest ancestor that is not a shell (`hookOwner`). That pid keys the
- * reporter, which lives as long as it does.
+ * reporter, which lives as long as it does. When it cannot be found the event is not reported.
  *
  *   plugin/bin/hook <HookEvent>   (hook input JSON on stdin)
  */
@@ -39,7 +39,8 @@ import {
 } from "../agent-state.ts";
 import { logLine } from "./log.ts";
 import { hookOwner } from "./processes.ts";
-import { reporterDir, reporterFiles, reporterHolder, updateState } from "./state.ts";
+import { reporterFiles, reporterHolder, updateState } from "./reporter-files.ts";
+import { reporterDir } from "./state.ts";
 import { deliverTurn, outboxDir, relayBudgetMs, stopNonce } from "./turn-outbox.ts";
 
 /** How much of a transcript's end is read for the last answer: enough for any one answer, and
@@ -179,9 +180,9 @@ const main = async (): Promise<void> => {
   };
   const ensureReporter = agyPid === undefined ? () => undefined : report(agyPid);
   if (agyPid === undefined) {
-    // Keyed on a guess (the wrapper shell), the state would go to a reporter of its own, which
-    // clears the pane's status as soon as that shell exits: one event unreported is the lesser
-    // harm. A turn to relay still goes (the next reporter in the pane drains what it leaves).
+    // Keyed on a guess, the state would go to a reporter for the wrong process (`hookOwner`): one
+    // event unreported is the lesser harm. A turn to relay still goes (the next reporter in the
+    // pane drains what it leaves).
     logLine(`antigravity hook: cannot find the agy process above ${process.ppid}; ${event} not reported`);
   }
 
