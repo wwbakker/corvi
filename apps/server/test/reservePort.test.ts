@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { createServer } from "node:net";
 
-import { reservePort } from "../helpers.ts";
+import { reservePort } from "./helpers.ts";
 
-/** A reserved port must stay free until its test binds it, so it may not be one the OS hands to
- * whoever asks for port 0 next: a "down" remote was once the test's own server. */
+/** A reserved port may not be one the OS hands to whoever asks for port 0 next: a "down" remote was
+ * once the test's own server. */
 test("reserved ports are distinct, bindable, and below the range the OS assigns from", async () => {
   const ports: number[] = [];
   for (let i = 0; i < 50; i++) ports.push(await reservePort());

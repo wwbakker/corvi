@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 
 import { powerRoutes } from "../src/power/routes.ts";
 import { fanOut } from "../src/power/server/fanout.ts";
-import { writeTestWorkspaces } from "./helpers.ts";
+import { reservePort, writeTestWorkspaces } from "./helpers.ts";
 
 /**
  * The power fan-out, against a fake upstream: every outcome becomes one per-target result, the
@@ -184,11 +184,8 @@ test("a missing workspace and an invalid url are reported, not fetched", async (
 });
 
 test("a connection refused is unreachable", async () => {
-  // A free port, closed again: nothing is listening where the config points.
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", () => resolve()));
-  const port = (probe.address() as AddressInfo).port;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
+  // Nothing is listening where the config points.
+  const port = await reservePort();
   writeTestWorkspaces([remoteWorkspace("down", `http://127.0.0.1:${port}`)]);
 
   expect((await fanOut("arm", ["down"]))[0]).toMatchObject({
