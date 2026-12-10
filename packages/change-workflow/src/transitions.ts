@@ -20,7 +20,7 @@ import {
   type WorkflowStep,
   type WorkflowStepTemplate,
 } from "./model.ts";
-import { edgesFrom, onlyWay, validateChangeWorkflow, waysOf } from "./validate.ts";
+import { edgesFrom, onlyWay, outcomesOf, validateChangeWorkflow, waysOf } from "./validate.ts";
 
 /** Why an operation was not applied: the reason a surface can act on, and the words for whoever
  * asked. */
@@ -142,8 +142,10 @@ const finish = (
   }
   const way = asked === "" ? ways[0] : ways.find((one) => one.outcome === asked);
   if (way === undefined) {
+    // Another step's outcome is one given at the wrong step, not a note.
+    const elsewhere = workflow.steps.some((one) => outcomesOf(workflow, one).includes(asked.trim()));
     return refuse(
-      "unknown-outcome",
+      named.length === 0 && !elsewhere ? "no-outcomes" : "unknown-outcome",
       ways.length === 0
         ? `"${step.label}" is the last step: it has no outcome "${asked}"`
         : named.length > 0

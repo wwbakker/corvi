@@ -203,7 +203,13 @@ test("a refusal names its reason, for a surface that acts on it", () => {
   };
   let workflow = started();
   // A note typed where the outcome goes: the step has one unnamed way out.
-  expect(reason(workflow, { op: "done", outcome: "fixed it" })).toBe("unknown-outcome");
+  expect(reason(workflow, { op: "done", outcome: "fixed it" })).toBe("no-outcomes");
+  // Another step's outcome, given at the wrong step: not a note.
+  expect(reason(workflow, { op: "done", outcome: "approved" })).toBe("unknown-outcome");
+  expect(reason(workflow, { op: "done", outcome: "approved " })).toBe("unknown-outcome");
+  // A last step has no way out to name.
+  const last = { ...workflow, edges: workflow.edges.filter((edge) => edge.from !== workflow.current) };
+  expect(reason(last, { op: "done", outcome: "fixed it" })).toBe("no-outcomes");
   expect(reason(workflow, { op: "proceed" })).toBe("not-halted");
   expect(reason(workflow, { op: "jump", step: "nope" })).toBe("unknown-step");
   expect(reason(workflow, { op: "remove", step: "plan" })).toBe("invalid");
