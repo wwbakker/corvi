@@ -12,7 +12,8 @@ import {
   parseSubagentProfileFile,
   type SubagentProfile,
 } from "@corvi/agents/subagent-profile";
-import { Effect, Result } from "effect";
+import { HarnessProfileRepositoryFilesResponseSchema } from "@corvi/contracts/harness-profiles";
+import { Effect, Result, Schema } from "effect";
 import { stateDir } from "@corvi/configuration/node";
 import { applyPatch } from "../src/change/model.ts";
 import { removeEnvironmentState } from "../src/harnesses/server/cleanup.ts";
@@ -26,8 +27,11 @@ import {
 import { harnessProfileChoices } from "../src/harnesses/server/choices.ts";
 import {
   deleteHarnessProfileFile,
+  deleteRepositoryHarnessProfileFile,
   harnessProfileFiles,
+  repositoryHarnessProfileFiles,
   writeHarnessProfileFile,
+  writeRepositoryHarnessProfileFile,
 } from "../src/harnesses/server/files.ts";
 import {
   harnessProfileDiscoveryFor,
@@ -50,7 +54,7 @@ import { changeDir } from "../src/change/server/index.ts";
 import { readChange, writeChange } from "../src/change/server/store.ts";
 import { createInstance, readInstance, type SubagentRecord } from "@corvi/agents/node";
 import { listSubagents, showSubagent } from "../src/subagents/server/instances.ts";
-import { runEffect, runSh, testTempDir, withEnv } from "./helpers.ts";
+import { checkoutsOf, gitRepo, runEffect, runSh, testTempDir, withEnv } from "./helpers.ts";
 
 /** These tests set the process's config and agent directories: the file that runs after this one
  * must see whatever it had before, not a removed temp dir. */
@@ -570,6 +574,31 @@ test("the wizard's choices include a chosen repository's harnesses, and summarie
   reloadConfigSync();
   const listed = await runEffect(harnessProfilesListWithViews(change, false));
   expect(listed.harnessProfiles.every((harness) => harness.view === undefined)).toBe(true);
+});
+
+test("a checkout's harness profiles are listed, written and deleted as the client reads them", async () => {
+  const repo = await gitRepo(own, "repo-harnesses", { branch: "PROJ-repo-harnesses" });
+  const carrying: Change = { ...change, branch: "PROJ-repo-harnesses", checkouts: checkoutsOf([repo]) };
+  const text = "---\nlabel: Repo environment\nbasedOnHarnessProfile: pi\n---\n";
+  await mkdir(join(repo, ".corvi", "harnesses"), { recursive: true });
+  await writeFile(join(repo, ".corvi", "harnesses", "repo-env.md"), text);
+  // The client refuses an answer that does not decode: each file needs the key a selector stores.
+  const keys = (answer: unknown): readonly string[] =>
+    Schema.decodeUnknownSync(HarnessProfileRepositoryFilesResponseSchema)(answer).repositories.flatMap(
+      (block) => block.files.map((file) => file.key),
+    );
+
+  expect(keys(await runEffect(repositoryHarnessProfileFiles(carrying)))).toEqual([
+    "repository:repo-harnesses:repo-env",
+  ]);
+  const at = { repository: "repo-harnesses", id: "second" };
+  expect(keys(await runEffect(writeRepositoryHarnessProfileFile(carrying, { ...at, text })))).toEqual([
+    "repository:repo-harnesses:repo-env",
+    "repository:repo-harnesses:second",
+  ]);
+  expect(keys(await runEffect(deleteRepositoryHarnessProfileFile(carrying, at)))).toEqual([
+    "repository:repo-harnesses:repo-env",
+  ]);
 });
 
 test("a harness profile turned off is marked off in every list, and still resolves as a base", async () => {

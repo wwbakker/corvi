@@ -7,6 +7,8 @@
  * files a workflow is copied from; changing one never changes a workflow already copied. */
 import { Schema } from "effect";
 
+import { ProfileFileSource } from "./profileFiles.ts";
+
 /** Who may finish a step: an agent step is finished by the agent or the user, a user step only by
  * the user. */
 export const WorkflowStepKind = Schema.Literals(["agent", "user"]);
@@ -269,7 +271,7 @@ export const WorkflowGuideSchema = Schema.Struct({
 export type WorkflowGuideDto = typeof WorkflowGuideSchema.Type;
 
 /** Where a workflow template or step file was found: the same four scopes as actions. */
-export const WorkflowFileSource = Schema.Literals(["builtin", "global", "workspace", "repository"]);
+export const WorkflowFileSource = ProfileFileSource;
 export type WorkflowFileSource = typeof WorkflowFileSource.Type;
 
 /** One workflow template a change can attach, as its scopes resolve. */
@@ -317,72 +319,6 @@ export const WorkflowPointerSchema = Schema.Struct({
   status: WorkflowStatus,
 });
 export type WorkflowPointerDto = typeof WorkflowPointerSchema.Type;
-
-/** One workflow template or workflow step file as its page lists it: the file as written, and
- * what it parses to — or why it does not. The same shape as the action and profile files. */
-export const WorkflowFileSchema = Schema.Struct({
-  scope: WorkflowFileSource,
-  workspace: Schema.optional(Schema.String),
-  workspaceLabel: Schema.optional(Schema.String),
-  repository: Schema.optional(Schema.String),
-  id: Schema.String,
-  path: Schema.String,
-  text: Schema.String,
-  label: Schema.optional(Schema.String),
-  /** Present, and `false`, only for a file turned off (`enabled: false`). */
-  enabled: Schema.optional(Schema.Literal(false)),
-  problems: Schema.optional(Schema.Array(Schema.String)),
-  /** A template that can be used but is worth a look, as its own scope's step files resolve it:
-   * a step nothing reaches, an agent step with no instructions. Absent when there are none. */
-  warnings: Schema.optional(Schema.Array(Schema.String)),
-});
-export type WorkflowFileDto = typeof WorkflowFileSchema.Type;
-
-export const WorkflowFilesResponseSchema = Schema.Struct({
-  workspaces: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
-  files: Schema.Array(WorkflowFileSchema),
-});
-export type WorkflowFilesResponseDto = typeof WorkflowFilesResponseSchema.Type;
-
-export const WorkflowRepositoryFilesResponseSchema = Schema.Struct({
-  repositories: Schema.Array(
-    Schema.Struct({
-      repository: Schema.String,
-      files: Schema.Array(WorkflowFileSchema),
-    }),
-  ),
-});
-export type WorkflowRepositoryFilesResponseDto = typeof WorkflowRepositoryFilesResponseSchema.Type;
-
-/** Where a page write lands: the global and workspace scopes beside the config file. A repository
- * file is written through the change-scoped routes instead; a built-in is never saved over. */
-export const WorkflowFileWriteSchema = Schema.Struct({
-  scope: Schema.Literals(["global", "workspace"]),
-  workspace: Schema.optional(Schema.String),
-  id: Schema.String,
-  text: Schema.String,
-});
-export type WorkflowFileWriteDto = typeof WorkflowFileWriteSchema.Type;
-
-export const WorkflowFileRefSchema = Schema.Struct({
-  scope: Schema.Literals(["global", "workspace"]),
-  workspace: Schema.optional(Schema.String),
-  id: Schema.String,
-});
-export type WorkflowFileRefDto = typeof WorkflowFileRefSchema.Type;
-
-export const WorkflowRepositoryFileWriteSchema = Schema.Struct({
-  repository: Schema.String,
-  id: Schema.String,
-  text: Schema.String,
-});
-export type WorkflowRepositoryFileWriteDto = typeof WorkflowRepositoryFileWriteSchema.Type;
-
-export const WorkflowRepositoryFileRefSchema = Schema.Struct({
-  repository: Schema.String,
-  id: Schema.String,
-});
-export type WorkflowRepositoryFileRefDto = typeof WorkflowRepositoryFileRefSchema.Type;
 
 /** Which part of the workflow an agent reads. */
 export const WorkflowGuidePart = Schema.Literals(["overview", "step"]);

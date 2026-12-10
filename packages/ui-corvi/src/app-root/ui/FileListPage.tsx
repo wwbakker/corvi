@@ -3,7 +3,9 @@
  * API, the editor, the extension, the template a new file starts from and the words. */
 import { type ComponentType, type JSX, type ReactNode, useCallback, useEffect, useState } from "react";
 
+import type { FileOperations } from "@corvi/client/files";
 import { ChangeId } from "@corvi/contracts/changes";
+import type { ProfileFileDto, ProfileFileWriteDto } from "@corvi/contracts/profile-files";
 import { writeField } from "@corvi/markdown/fields";
 import { apiClient, type Change } from "../api.ts";
 import { isFinished } from "../../domain/change.ts";
@@ -11,27 +13,12 @@ import { pathOf, type LeaveGuard, type View } from "../navigation.ts";
 import { TemplatePicker } from "../../actions/TemplatePicker.tsx";
 import { PageChrome } from "./PageChrome.tsx";
 
-/** The fields a row reads; both file DTOs have them. */
-type FileShape = {
-  readonly id: string;
-  readonly path: string;
-  readonly label?: string;
-  readonly text: string;
-  readonly problems?: readonly string[];
-  /** What is worth a look in a file that reads (a workflow template's). */
-  readonly warnings?: readonly string[];
-  /** Present, and `false`, only for a file turned off. */
-  readonly enabled?: false;
-  readonly scope: "builtin" | "global" | "workspace" | "repository";
-  readonly workspace?: string;
-};
-
-type ListingShape<F extends FileShape> = {
+type ListingShape<F extends ProfileFileDto> = {
   readonly workspaces: readonly { readonly id: string; readonly name: string }[];
   readonly files: readonly F[];
 };
 
-type RepositoriesShape<F extends FileShape> = {
+type RepositoriesShape<F extends ProfileFileDto> = {
   readonly repositories: readonly { readonly repository: string; readonly files: readonly F[] }[];
 };
 
@@ -43,20 +30,7 @@ type WriteTarget =
 
 type Editing<F> = { file: F; target: WriteTarget };
 
-type WriteBody = { scope: "global" | "workspace"; workspace?: string; id: string; text: string };
-
-type RepositoryWriteBody = { repository: string; id: string; text: string };
-
-type FilesApi<F extends FileShape, L extends ListingShape<F>, R extends RepositoriesShape<F>> = {
-  readonly files: () => Promise<L>;
-  readonly repositoryFiles: (changeId: ChangeId) => Promise<R>;
-  readonly writeFile: (body: WriteBody) => Promise<L>;
-  readonly deleteFile: (ref: WriteBody | Omit<WriteBody, "text">) => Promise<L>;
-  readonly writeRepositoryFile: (changeId: ChangeId, body: RepositoryWriteBody) => Promise<R>;
-  readonly deleteRepositoryFile: (changeId: ChangeId, ref: Omit<RepositoryWriteBody, "text">) => Promise<R>;
-};
-
-type FileEditorProps<F extends FileShape> = {
+type FileEditorProps<F extends ProfileFileDto> = {
   file: F;
   draft: string;
   notice: string | null;
@@ -66,7 +40,11 @@ type FileEditorProps<F extends FileShape> = {
   onDelete: () => void;
 };
 
-export function FileListPage<F extends FileShape, L extends ListingShape<F>, R extends RepositoriesShape<F>>({
+export function FileListPage<
+  F extends ProfileFileDto,
+  L extends ListingShape<F>,
+  R extends RepositoriesShape<F>,
+>({
   onGuard,
   api,
   view,
@@ -86,7 +64,7 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
 }: {
   /** The shell's leave guard slot: filled while this page is mounted (app-root/navigation.ts). */
   onGuard: (guard: LeaveGuard | null) => void;
-  api: FilesApi<F, L, R>;
+  api: FileOperations<L, R>;
   /** The view this page is, as the leave guard puts it back: a tab of a page is part of it. */
   view: View;
   /** The files' extension, as the page names them: Markdown unless said otherwise. */
@@ -172,7 +150,7 @@ export function FileListPage<F extends FileShape, L extends ListingShape<F>, R e
         });
         setRepositories(fresh);
       } else {
-        const write: WriteBody = { ...target, id: file.id, text: draft };
+        const write: ProfileFileWriteDto = { ...target, id: file.id, text: draft };
         const fresh = await api.writeFile(write);
         setListing(fresh);
       }

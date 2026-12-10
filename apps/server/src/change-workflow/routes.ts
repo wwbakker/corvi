@@ -12,18 +12,20 @@ import { Effect, Schema } from "effect";
 
 import {
   WorkflowAttachRequestSchema,
-  WorkflowFileRefSchema,
-  WorkflowFileWriteSchema,
   WorkflowGuidePart,
   WorkflowOperationRequestSchema,
-  WorkflowRepositoryFileRefSchema,
-  WorkflowRepositoryFileWriteSchema,
   WorkflowSaveAsRequestSchema,
   WorkflowWriteRequestSchema,
   type ChangeWorkflowResponseDto,
   type WorkflowPointersDto,
   type WorkflowRefusalDto,
 } from "@corvi/contracts/change-workflow";
+import {
+  ProfileFileRefSchema,
+  ProfileFileWriteSchema,
+  ProfileRepositoryFileRefSchema,
+  ProfileRepositoryFileWriteSchema,
+} from "@corvi/contracts/profile-files";
 import { isFinished, type Change } from "@corvi/changes/record";
 import { stepOf } from "@corvi/change-workflow/transitions";
 import { announce } from "../capabilities/bus.ts";
@@ -93,14 +95,14 @@ const fileRoutes = <P extends string, C extends string>(
       PUT: (req: Request) =>
         runRoute(
           Effect.gen(function* () {
-            const body = yield* bodyAs(req, WorkflowFileWriteSchema);
+            const body = yield* bodyAs(req, ProfileFileWriteSchema);
             return json(yield* files.write(body.scope, body.workspace, body.id, body.text));
           }),
         ),
       DELETE: (req: Request) =>
         runRoute(
           Effect.gen(function* () {
-            const ref = yield* queryAs(req, WorkflowFileRefSchema, "scope and id are required");
+            const ref = yield* queryAs(req, ProfileFileRefSchema, "scope and id are required");
             return json(yield* files.remove(ref.scope, ref.workspace, ref.id));
           }),
         ),
@@ -111,18 +113,14 @@ const fileRoutes = <P extends string, C extends string>(
       PUT: (req: Request & { params: { id: string } }) =>
         withChange(req.params.id, (change) =>
           Effect.gen(function* () {
-            const body = yield* bodyAs(req, WorkflowRepositoryFileWriteSchema);
+            const body = yield* bodyAs(req, ProfileRepositoryFileWriteSchema);
             return json(yield* files.writeRepository(change, body.repository, body.id, body.text));
           }),
         ),
       DELETE: (req: Request & { params: { id: string } }) =>
         withChange(req.params.id, (change) =>
           Effect.gen(function* () {
-            const ref = yield* queryAs(
-              req,
-              WorkflowRepositoryFileRefSchema,
-              "repository and id are required",
-            );
+            const ref = yield* queryAs(req, ProfileRepositoryFileRefSchema, "repository and id are required");
             return json(yield* files.removeRepository(change, ref.repository, ref.id));
           }),
         ),

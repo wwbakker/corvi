@@ -6,6 +6,7 @@
 import { Schema } from "effect";
 
 import { TerminalWindowSchema } from "./api.ts";
+import { ProfileFileSchema, ProfileFileSource, ProfileFilesResponseSchema } from "./profileFiles.ts";
 import { TranscriptHarness } from "./transcripts.ts";
 
 /** A harness: the program a pane runs. Pi is first: it is the one Corvi generates an environment for. */
@@ -14,7 +15,7 @@ export type Harness = typeof Harness.Type;
 
 /** Where a harness profile file was discovered. Built-in files ship with Corvi; a repository file lives
  * in one of the change's checkouts. */
-export const HarnessProfileSource = Schema.Literals(["builtin", "global", "workspace", "repository"]);
+export const HarnessProfileSource = ProfileFileSource;
 export type HarnessProfileSource = typeof HarnessProfileSource.Type;
 
 /** Whether a section starts from everything the base agent directory offers (`all`) or from
@@ -37,64 +38,19 @@ export const harnessProfileKeyOf = (
 ): string =>
   source === "global" || source === "builtin" ? `${source}:${id}` : `${source}:${origin ?? ""}:${id}`;
 
-/** One harness profile file as the Harnesses page lists it: the file as written, and what it parses to —
- * or why it does not, shown so it can be fixed right there. */
+/** One harness profile file as the Harnesses page lists it: a profile file, with its key. */
 export const HarnessProfileFileSchema = Schema.Struct({
-  scope: HarnessProfileSource,
-  /** The workspace a workspace file belongs to. */
-  workspace: Schema.optional(Schema.String),
-  workspaceLabel: Schema.optional(Schema.String),
-  /** The repository a repository file belongs to, as its key spells it. */
-  repository: Schema.optional(Schema.String),
-  /** The filename without `.md`: the harness's id. */
-  id: Schema.String,
+  ...ProfileFileSchema.fields,
   /** The discovery key a selector stores; built by `harnessProfileKeyOf`. */
   key: Schema.String,
-  path: Schema.String,
-  /** Frontmatter and body together, exactly as the file is on disk. */
-  text: Schema.String,
-  label: Schema.optional(Schema.String),
-  /** Present, and `false`, only for a file turned off (`enabled: false`). */
-  enabled: Schema.optional(Schema.Literal(false)),
-  problems: Schema.optional(Schema.Array(Schema.String)),
 });
 export type HarnessProfileFileDto = typeof HarnessProfileFileSchema.Type;
 
 export const HarnessProfileFilesResponseSchema = Schema.Struct({
-  workspaces: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+  ...ProfileFilesResponseSchema.fields,
   files: Schema.Array(HarnessProfileFileSchema),
 });
 export type HarnessProfileFilesResponseDto = typeof HarnessProfileFilesResponseSchema.Type;
-
-/** Where a write lands: the global and workspace scopes beside the config file. A repository
- * file is written through the change-scoped routes instead; a built-in is never saved over. */
-export const HarnessProfileFileWriteSchema = Schema.Struct({
-  scope: Schema.Literals(["global", "workspace"]),
-  workspace: Schema.optional(Schema.String),
-  id: Schema.String,
-  text: Schema.String,
-});
-export type HarnessProfileFileWriteDto = typeof HarnessProfileFileWriteSchema.Type;
-
-export const HarnessProfileFileRefSchema = Schema.Struct({
-  scope: Schema.Literals(["global", "workspace"]),
-  workspace: Schema.optional(Schema.String),
-  id: Schema.String,
-});
-export type HarnessProfileFileRefDto = typeof HarnessProfileFileRefSchema.Type;
-
-export const HarnessProfileRepositoryFileWriteSchema = Schema.Struct({
-  repository: Schema.String,
-  id: Schema.String,
-  text: Schema.String,
-});
-export type HarnessProfileRepositoryFileWriteDto = typeof HarnessProfileRepositoryFileWriteSchema.Type;
-
-export const HarnessProfileRepositoryFileRefSchema = Schema.Struct({
-  repository: Schema.String,
-  id: Schema.String,
-});
-export type HarnessProfileRepositoryFileRefDto = typeof HarnessProfileRepositoryFileRefSchema.Type;
 
 export const HarnessProfileRepositoryFilesResponseSchema = Schema.Struct({
   repositories: Schema.Array(

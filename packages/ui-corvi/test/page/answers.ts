@@ -9,7 +9,7 @@
  * reads to draw the shell, the home page and the change.
  */
 import type { HarnessSessionDto } from "@corvi/contracts/transcripts";
-import type { ActionFilesResponseDto, ActionSummaryDto } from "@corvi/contracts/actions";
+import type { ActionSummaryDto } from "@corvi/contracts/actions";
 import type {
   AppUpdateStatusDto,
   CardInfoDto,
@@ -30,18 +30,14 @@ import type {
   WizardResponseDto,
   WorkspacesResponseDto,
 } from "@corvi/contracts/api";
-import type {
-  ChangeWorkflowResponseDto,
-  WorkflowFilesResponseDto,
-  WorkflowPointersDto,
-} from "@corvi/contracts/change-workflow";
+import type { ChangeWorkflowResponseDto, WorkflowPointersDto } from "@corvi/contracts/change-workflow";
 import type { FeedbackListDto } from "@corvi/contracts/feedback";
 import type {
   HarnessProfileChoicesResponseDto,
   HarnessProfileFilesResponseDto,
   HarnessProfileListResponseDto,
 } from "@corvi/contracts/harness-profiles";
-import type { SubagentFilesResponseDto, SubagentListResponseDto } from "@corvi/contracts/subagents";
+import type { SubagentListResponseDto } from "@corvi/contracts/subagents";
 import type { QuestionsOverviewDto } from "@corvi/contracts/questions";
 import type { ChangeBrowserTabsDto } from "@corvi/contracts/browser";
 import type { RemoteAvailabilitySnapshotDto } from "@corvi/contracts/availability";
@@ -49,6 +45,7 @@ import type { DeviceSessionResponseDto } from "@corvi/contracts/devices";
 import type { PowerStateDto } from "@corvi/contracts/power";
 import type { TailscaleStatusDto } from "@corvi/contracts/tailscale";
 import type { SettingsView } from "@corvi/contracts/settings-view";
+import type { ProfileFilesResponseDto } from "@corvi/contracts/profile-files";
 
 /** The one change the fake knows, and the window its terminal shows. */
 export const CHANGE = { id: "demo", title: "Demo change" } as const;
@@ -368,11 +365,11 @@ export const answers: Readonly<Record<string, unknown>> = {
   "/api/settings": settings,
   // The file pages' listings, with no files: a test that reads or edits files brings its own
   // store (`fakeFileStore`).
-  "/api/actions/files": noFiles satisfies ActionFilesResponseDto,
-  "/api/subagents/files": noFiles satisfies SubagentFilesResponseDto,
+  "/api/actions/files": noFiles satisfies ProfileFilesResponseDto,
+  "/api/subagents/files": noFiles satisfies ProfileFilesResponseDto,
   "/api/harness-profile-files": noFiles satisfies HarnessProfileFilesResponseDto,
-  "/api/workflow-templates/files": noFiles satisfies WorkflowFilesResponseDto,
-  "/api/workflow-steps/files": noFiles satisfies WorkflowFilesResponseDto,
+  "/api/workflow-templates/files": noFiles satisfies ProfileFilesResponseDto,
+  "/api/workflow-steps/files": noFiles satisfies ProfileFilesResponseDto,
   "/api/feedback": { entries: [] } satisfies FeedbackListDto,
   "/api/tailscale": {
     available: false,

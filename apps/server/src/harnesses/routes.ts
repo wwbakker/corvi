@@ -3,15 +3,15 @@
 import { isAbsolute, join } from "node:path";
 import { Effect } from "effect";
 
-import {
-  HarnessProfileFileRefSchema,
-  HarnessProfileFileWriteSchema,
-  HarnessProfileRepositoryFileRefSchema,
-  HarnessProfileRepositoryFileWriteSchema,
-  OpenHarnessWindowSchema,
-} from "@corvi/contracts/harness-profiles";
+import { OpenHarnessWindowSchema } from "@corvi/contracts/harness-profiles";
 import { BadRequestError, InternalError } from "@corvi/contracts/errors";
 import { AbsolutePath } from "@corvi/contracts/paths";
+import {
+  ProfileFileRefSchema,
+  ProfileFileWriteSchema,
+  ProfileRepositoryFileRefSchema,
+  ProfileRepositoryFileWriteSchema,
+} from "@corvi/contracts/profile-files";
 import { AgentTranscripts, TRANSCRIPTS_DIRECTORY } from "@corvi/agents/transcripts";
 import { subagentsDir } from "@corvi/agents/node";
 import { bodyAs, guard, json, queryAs, withChange } from "../capabilities/web.ts";
@@ -69,13 +69,13 @@ export const harnessProfileRoutes = guard({
     PUT: (req) =>
       runRoute(
         Effect.gen(function* () {
-          return json(yield* writeHarnessProfileFile(yield* bodyAs(req, HarnessProfileFileWriteSchema)));
+          return json(yield* writeHarnessProfileFile(yield* bodyAs(req, ProfileFileWriteSchema)));
         }),
       ),
     DELETE: (req) =>
       runRoute(
         Effect.gen(function* () {
-          const ref = yield* queryAs(req, HarnessProfileFileRefSchema, "scope and id are required");
+          const ref = yield* queryAs(req, ProfileFileRefSchema, "scope and id are required");
           return json(yield* deleteHarnessProfileFile(ref));
         }),
       ),
@@ -87,18 +87,14 @@ export const harnessProfileRoutes = guard({
     PUT: (req) =>
       withChange(req.params.id, (change) =>
         Effect.gen(function* () {
-          const body = yield* bodyAs(req, HarnessProfileRepositoryFileWriteSchema);
+          const body = yield* bodyAs(req, ProfileRepositoryFileWriteSchema);
           return json(yield* writeRepositoryHarnessProfileFile(change, body));
         }),
       ),
     DELETE: (req) =>
       withChange(req.params.id, (change) =>
         Effect.gen(function* () {
-          const ref = yield* queryAs(
-            req,
-            HarnessProfileRepositoryFileRefSchema,
-            "repository and id are required",
-          );
+          const ref = yield* queryAs(req, ProfileRepositoryFileRefSchema, "repository and id are required");
           return json(yield* deleteRepositoryHarnessProfileFile(change, ref));
         }),
       ),

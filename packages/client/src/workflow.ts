@@ -1,25 +1,27 @@
 /** A change's workflow, and the workflow template and workflow step files it is built from. */
 import {
   ChangeWorkflowResponseSchema,
-  WorkflowFilesResponseSchema,
   WorkflowGuideSchema,
   WorkflowLibrarySchema,
   WorkflowPointersSchema,
-  WorkflowRepositoryFilesResponseSchema,
   WorkflowSavedSchema,
   type ChangeWorkflowResponseDto,
   type WorkflowActor,
-  type WorkflowFilesResponseDto,
   type WorkflowGuideDto,
   type WorkflowGuidePart,
   type WorkflowLibraryDto,
   type WorkflowOperationDto,
   type WorkflowPointersDto,
-  type WorkflowRepositoryFilesResponseDto,
   type WorkflowSaveAsRequestDto,
   type WorkflowSavedDto,
 } from "@corvi/contracts/change-workflow";
 import type { ChangeId } from "@corvi/contracts/changes";
+import {
+  type ProfileFilesResponseDto,
+  ProfileFilesResponseSchema,
+  type ProfileRepositoryFilesResponseDto,
+  ProfileRepositoryFilesResponseSchema,
+} from "@corvi/contracts/profile-files";
 
 import { makeFileOperations, type FileOperations } from "./files.ts";
 import { changePath, request, type Send } from "./transport.ts";
@@ -48,9 +50,9 @@ export interface WorkflowApi {
   /** Every live change's position, by id. */
   readonly pointers: () => Promise<WorkflowPointersDto>;
   /** The Workflows page's Templates tab's files. */
-  readonly templates: FileOperations<WorkflowFilesResponseDto, WorkflowRepositoryFilesResponseDto>;
+  readonly templates: FileOperations<ProfileFilesResponseDto, ProfileRepositoryFilesResponseDto>;
   /** The Workflows page's Steps tab's files. */
-  readonly steps: FileOperations<WorkflowFilesResponseDto, WorkflowRepositoryFilesResponseDto>;
+  readonly steps: FileOperations<ProfileFilesResponseDto, ProfileRepositoryFilesResponseDto>;
 }
 
 export const makeWorkflowApi = (send: Send): WorkflowApi => {
@@ -79,14 +81,14 @@ export const makeWorkflowApi = (send: Send): WorkflowApi => {
     templates: makeFileOperations(send, {
       filesPath: "/workflow-templates/files",
       repositoryPath: (changeId) => `${changePath(changeId)}/workflow-template-files`,
-      filesSchema: WorkflowFilesResponseSchema,
-      repositoriesSchema: WorkflowRepositoryFilesResponseSchema,
+      filesSchema: ProfileFilesResponseSchema,
+      repositoriesSchema: ProfileRepositoryFilesResponseSchema,
     }),
     steps: makeFileOperations(send, {
       filesPath: "/workflow-steps/files",
       repositoryPath: (changeId) => `${changePath(changeId)}/workflow-step-files`,
-      filesSchema: WorkflowFilesResponseSchema,
-      repositoriesSchema: WorkflowRepositoryFilesResponseSchema,
+      filesSchema: ProfileFilesResponseSchema,
+      repositoriesSchema: ProfileRepositoryFilesResponseSchema,
     }),
   };
 };

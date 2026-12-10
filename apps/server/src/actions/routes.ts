@@ -5,13 +5,13 @@
  * whatever the page last showed. */
 import { Effect } from "effect";
 
+import { RunActionRequestSchema } from "@corvi/contracts/actions";
 import {
-  ActionFileRefSchema,
-  ActionFileWriteSchema,
-  ActionRepositoryFileRefSchema,
-  ActionRepositoryFileWriteSchema,
-  RunActionRequestSchema,
-} from "@corvi/contracts/actions";
+  ProfileFileRefSchema,
+  ProfileFileWriteSchema,
+  ProfileRepositoryFileRefSchema,
+  ProfileRepositoryFileWriteSchema,
+} from "@corvi/contracts/profile-files";
 import { bodyAs, guard, json, queryAs, withChange } from "../capabilities/web.ts";
 import { runRoute } from "../capabilities/effect/run.ts";
 import {
@@ -43,14 +43,14 @@ export const actionsRoutes = guard({
     PUT: (req) =>
       withChange(req.params.id, (change) =>
         Effect.gen(function* () {
-          const body = yield* bodyAs(req, ActionRepositoryFileWriteSchema);
+          const body = yield* bodyAs(req, ProfileRepositoryFileWriteSchema);
           return json(yield* writeRepositoryActionFile(change, body));
         }),
       ),
     DELETE: (req) =>
       withChange(req.params.id, (change) =>
         Effect.gen(function* () {
-          const ref = yield* queryAs(req, ActionRepositoryFileRefSchema, "repository and id are required");
+          const ref = yield* queryAs(req, ProfileRepositoryFileRefSchema, "repository and id are required");
           return json(yield* deleteRepositoryActionFile(change, ref));
         }),
       ),
@@ -64,13 +64,13 @@ export const actionsRoutes = guard({
     PUT: (req) =>
       runRoute(
         Effect.gen(function* () {
-          return json(yield* writeActionFile(yield* bodyAs(req, ActionFileWriteSchema)));
+          return json(yield* writeActionFile(yield* bodyAs(req, ProfileFileWriteSchema)));
         }),
       ),
     DELETE: (req) =>
       runRoute(
         Effect.gen(function* () {
-          const ref = yield* queryAs(req, ActionFileRefSchema, "scope and id are required");
+          const ref = yield* queryAs(req, ProfileFileRefSchema, "scope and id are required");
           return json(yield* deleteActionFile(ref));
         }),
       ),

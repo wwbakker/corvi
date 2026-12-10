@@ -11,13 +11,13 @@ import { Result, Effect } from "effect";
 import { builtinSubagentProfilesDir } from "@corvi/agents/node";
 import { parseSubagentProfileFile } from "@corvi/agents/subagent-profile";
 import type {
-  SubagentFileRefDto,
-  SubagentFileWriteDto,
-  SubagentFilesResponseDto,
-  SubagentRepositoryFileRefDto,
-  SubagentRepositoryFileWriteDto,
-  SubagentRepositoryFilesResponseDto,
-} from "@corvi/contracts/subagents";
+  ProfileFileRefDto,
+  ProfileFileWriteDto,
+  ProfileFilesResponseDto,
+  ProfileRepositoryFileRefDto,
+  ProfileRepositoryFileWriteDto,
+  ProfileRepositoryFilesResponseDto,
+} from "@corvi/contracts/profile-files";
 import type { BadRequestError } from "@corvi/contracts/errors";
 import type { Change } from "@corvi/changes/record";
 import { makeMarkdownFiles } from "../../capabilities/markdownFiles.ts";
@@ -38,44 +38,33 @@ const files = makeMarkdownFiles({
 });
 
 /** What the page lists: the shipped profiles, the global ones, and each workspace's own. */
-export const subagentFiles = (): Effect.Effect<SubagentFilesResponseDto> =>
-  files.list() as Effect.Effect<SubagentFilesResponseDto>;
+export const subagentFiles = (): Effect.Effect<ProfileFilesResponseDto> => files.list();
 
 /** Write one profile file, refusing anything that is not a profile. */
 export const writeSubagentFile = (
-  body: SubagentFileWriteDto,
-): Effect.Effect<SubagentFilesResponseDto, BadRequestError> =>
-  files.write(body.scope, body.workspace, body.id, body.text) as Effect.Effect<
-    SubagentFilesResponseDto,
-    BadRequestError
-  >;
+  body: ProfileFileWriteDto,
+): Effect.Effect<ProfileFilesResponseDto, BadRequestError> =>
+  files.write(body.scope, body.workspace, body.id, body.text);
 
 /** Delete one profile file. A deleted copy of a shipped profile stays deleted. */
 export const deleteSubagentFile = (
-  ref: SubagentFileRefDto,
-): Effect.Effect<SubagentFilesResponseDto, BadRequestError> =>
-  files.remove(ref.scope, ref.workspace, ref.id) as Effect.Effect<SubagentFilesResponseDto, BadRequestError>;
+  ref: ProfileFileRefDto,
+): Effect.Effect<ProfileFilesResponseDto, BadRequestError> => files.remove(ref.scope, ref.workspace, ref.id);
 
 /** The change's repository profiles, one block per checkout. */
-export const repositorySubagentFiles = (change: Change): Effect.Effect<SubagentRepositoryFilesResponseDto> =>
-  files.listRepositories(change) as Effect.Effect<SubagentRepositoryFilesResponseDto>;
+export const repositorySubagentFiles = (change: Change): Effect.Effect<ProfileRepositoryFilesResponseDto> =>
+  files.listRepositories(change);
 
 /** Write one repository profile file. */
 export const writeRepositorySubagentFile = (
   change: Change,
-  body: SubagentRepositoryFileWriteDto,
-): Effect.Effect<SubagentRepositoryFilesResponseDto, BadRequestError> =>
-  files.writeRepository(change, body.repository, body.id, body.text) as Effect.Effect<
-    SubagentRepositoryFilesResponseDto,
-    BadRequestError
-  >;
+  body: ProfileRepositoryFileWriteDto,
+): Effect.Effect<ProfileRepositoryFilesResponseDto, BadRequestError> =>
+  files.writeRepository(change, body.repository, body.id, body.text);
 
 /** Delete one repository profile file from its checkout. */
 export const deleteRepositorySubagentFile = (
   change: Change,
-  ref: SubagentRepositoryFileRefDto,
-): Effect.Effect<SubagentRepositoryFilesResponseDto, BadRequestError> =>
-  files.removeRepository(change, ref.repository, ref.id) as Effect.Effect<
-    SubagentRepositoryFilesResponseDto,
-    BadRequestError
-  >;
+  ref: ProfileRepositoryFileRefDto,
+): Effect.Effect<ProfileRepositoryFilesResponseDto, BadRequestError> =>
+  files.removeRepository(change, ref.repository, ref.id);
