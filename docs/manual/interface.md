@@ -509,7 +509,7 @@ captured: both were asked for by name. A filtered run still clears
 race; it does not conflict with a `screens` run, which owns its own fixture, output and lock.
 
 `bun run sandbox:server` is the instance to point `shot` at. It makes a fresh root under the test
-temp base (`--root <dir>` names one it never removes), builds this checkout's page bundle into it,
+temp base (`--root <dir>` names one it never removes, and that starts again as it was left), builds this checkout's page bundle into it,
 and starts the server with every path it writes inside that root — the variables the server tests
 use (`serverEnv` in `packages/test-support/src/node/server.ts`), so nothing reaches your own
 changes, configuration, state or agents' settings. Unless `--empty`, it seeds one change, `sandbox`,

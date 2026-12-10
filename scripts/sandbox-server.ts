@@ -6,7 +6,7 @@
  *   bun run sandbox:server --port 4100     # a fixed port
  *   bun run sandbox:server --empty         # a brand-new install: no change, no repository
  *   bun run sandbox:server --agents working,done,input   # a window per agent state
- *   bun run sandbox:server --root ~/sb     # a root you keep (never removed)
+ *   bun run sandbox:server --root ~/sb     # a root you keep (never removed) and can start again
  *   bun run sandbox:server --keep          # keep the fresh root after Ctrl+C
  *   bun run sandbox:server --stop <root>   # stop the sandbox running on that root
  *
@@ -17,7 +17,9 @@
  * `--empty`, it seeds one change out of Ideation over a scratch repository, so the change pages of
  * `bun run shot` have something to show; `--agents` also opens a window on that change per state
  * named and reports it as an agent's, so the tabs and the sidebar show agent states with no agent
- * running (the windows hold plain shells). Then it prints the URL and the command to capture it,
+ * running (the windows hold plain shells). A kept root that already has the change is not seeded
+ * again: it comes up as it was left, with the agent logins made in it (docs/guides/testing.md,
+ * "Live agent trials"). Then it prints the URL and the command to capture it,
  * and stays in the foreground, passing the server's output through, until Ctrl+C: the server and
  * its terminal host are stopped and the fresh root is removed.
  *
@@ -44,7 +46,7 @@ const USAGE =
   "usage: bun run sandbox:server [--port <n>] [--root <dir>] [--empty | --agents <state,…>] [--keep]\n" +
   "       bun run sandbox:server --stop <root>\n" +
   "  --port   default: one the OS picks\n" +
-  "  --root   default: a fresh directory, removed on exit unless --keep\n" +
+  "  --root   a directory to keep and start again; default: a fresh one, removed on exit unless --keep\n" +
   "  --empty  no seeded change (a brand-new install)\n" +
   "  --agents a window on the seeded change per state: working, done, input (needs you)\n" +
   "  --stop   stop the sandbox running on <root> (the root it printed), as Ctrl+C would";
@@ -214,6 +216,14 @@ const stop = async (root: string): Promise<number> => {
   return 0;
 };
 
+/** Whether the root already has the seeded change: one kept from an earlier sandbox does. */
+const isSeeded = async (url: string): Promise<boolean> => {
+  const response = await fetch(`${url}/api/changes/${SEEDED}`);
+  if (response.ok) return true;
+  if (response.status === 404) return false;
+  throw new Error(`looking for ${SEEDED} failed: ${response.status} ${await response.text()}`);
+};
+
 /** One change out of Ideation over a scratch repository with one commit, created through the API
  * the way the app creates one. */
 const seed = async (url: string, root: string): Promise<void> => {
@@ -229,7 +239,8 @@ const seed = async (url: string, root: string): Promise<void> => {
   };
   await run(["git", "init", "-q", "-b", "main"], repo, identity);
   await run(["git", "add", "."], repo, identity);
-  await run(["git", "commit", "-q", "-m", "init"], repo, identity);
+  // A kept root whose seeding failed after this has the commit already: nothing is left to add.
+  await run(["git", "commit", "-q", "--allow-empty", "-m", "init"], repo, identity);
   const response = await fetch(`${url}/api/changes`, {
     method: "POST",
     body: JSON.stringify({
@@ -352,13 +363,14 @@ const main = async (): Promise<void> => {
       { forward: (text) => void process.stdout.write(text) },
     );
 
-    if (!args.empty) await seed(url, root);
+    const kept = !args.empty && (await isSeeded(url));
+    if (!args.empty && !kept) await seed(url, root);
     await seedAgents(url, socket, args.agents);
 
     console.log(`
 sandbox:server: ${url}
   root:    ${root}${owned && !args.keep ? " (removed on exit)" : ""}
-  ${args.empty ? "no change seeded (--empty)" : `change: ${SEEDED} (feature workflow, out of Ideation)`}${args.agents.length === 0 ? "" : `\n  agents:  ${args.agents.join(", ")} (shells reported as agents)`}
+  ${args.empty ? "no change seeded (--empty)" : `change: ${SEEDED} (${kept ? "kept from an earlier run" : "feature workflow, out of Ideation"})`}${args.agents.length === 0 ? "" : `\n  agents:  ${args.agents.join(", ")} (shells reported as agents)`}
   capture: CORVI_URL=${url} bun run shot [surface…] [--click <selector>]
   stop:    Ctrl+C, or from elsewhere: bun run sandbox:server --stop ${root}`);
 

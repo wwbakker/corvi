@@ -187,6 +187,41 @@ below), since a run of skips reads like a pass. A browser that is installed and 
 failure, because that is a broken install or a headed run on a box
 with no display, and neither is something a green suite should hide.
 
+## Live agent trials
+
+A live trial runs a real agent in a change of an isolated Corvi. `bun run sandbox:server` gives
+claude and pi configuration directories inside its root (`<root>/claude`, `<root>/pi-agent`), and
+keeps pi's generated environments in the root's state directory, so nothing Corvi writes for them
+reaches your own configuration. Those directories start without a login. Use a root you keep, and
+log in to it once:
+
+```sh
+CLAUDE_CONFIG_DIR=~/corvi-trial/claude claude auth login
+PI_CODING_AGENT_DIR=~/corvi-trial/pi-agent pi auth login <provider>
+bun run sandbox:server --root ~/corvi-trial
+```
+
+- The login is the user's to make. An agent that needs one asks for it, and runs the trial when
+  `claude auth status` or `pi auth check --provider <provider>`, with the same variable set, says it
+  is there.
+- Never copy credentials from your own configuration into the root, and never point a sandbox at
+  your own directories. A copied login is a second holder of the same tokens, and Corvi writes to
+  the directories it is given.
+- Log pi in with the command above, not with `/login` in a Corvi pane. A pane's agent directory is
+  generated and links `auth.json` only when `<root>/pi-agent` has one, so a first login made in a
+  pane stays in that pane's directory.
+- Starting the same root again keeps the logins and the `sandbox` change. Keep the root outside any
+  repository and the temp directory. When you are done with it, stop the sandbox, log out with
+  `claude auth logout` and `pi auth logout <provider>` (the same variables set), and delete the root.
+- API keys exported in the shell that starts the sandbox reach its agents too.
+- Only claude and pi are covered. `agy` uses your own `~/.gemini`, login and settings included, in
+  a sandbox too.
+
+Without a login, test what Corvi does with a stub agent on `PATH` in an integration test, and try
+what the agent itself does (a hook, a flag) with the real agent outside Corvi. Report that as what
+it is: the two halves were tested, not the agent inside Corvi. A plan that asks for a live trial
+says which of the two it means.
+
 ## CI and flakes
 
 CI installs the Bun and Node that `.tool-versions` pins — the versions the suite is verified in —

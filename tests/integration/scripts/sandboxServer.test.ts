@@ -65,6 +65,40 @@ test("a sandbox started in the background is stopped by --stop <root>, and clean
   }
 }, 120_000);
 
+/** A live agent trial logs its agents in to a root once and starts that root again later. */
+test("a kept --root starts again with its change and what was written to it", async () => {
+  const root = await testTempDir("sandbox-kept");
+  const title = "Renamed in the first run";
+  try {
+    const first = await startSandbox(["--root", root]);
+    try {
+      const renamed = await fetch(`${first.url}/api/changes/sandbox`, {
+        method: "PATCH",
+        body: JSON.stringify({ title }),
+      });
+      expect(renamed.status).toBe(200);
+      // Where claude keeps its login in a sandbox.
+      await Bun.write(join(root, "claude", "kept"), "kept");
+      expect((await stopSandbox(root)).code).toBe(0);
+    } finally {
+      if (pidAlive(first.sandbox.pid)) first.sandbox.kill("SIGINT");
+      await first.sandbox.exited;
+    }
+
+    const second = await startSandbox(["--root", root]);
+    try {
+      const change: unknown = await (await fetch(`${second.url}/api/changes/sandbox`)).json();
+      expect(change).toMatchObject({ id: "sandbox", title });
+      expect(await Bun.file(join(root, "claude", "kept")).text()).toBe("kept");
+    } finally {
+      if (pidAlive(second.sandbox.pid)) second.sandbox.kill("SIGINT");
+      await second.sandbox.exited;
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 180_000);
+
 test("--agents opens a window per state on the seeded change, in the order named, as its agent would report it", async () => {
   const { sandbox, url } = await startSandbox(["--agents", "working,done,input"]);
   try {
