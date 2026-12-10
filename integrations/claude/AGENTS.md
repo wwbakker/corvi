@@ -68,12 +68,15 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
   taken over, leftovers swept): a failed lookup taken for a dead reporter is how reporters
   multiplied under load (215 for three panes).
 - `src/node/processes.ts`: process lookups — the hook's owner (its nearest ancestor that is not a
-  shell or wrapper), Claude's children, and a pid's command line — read from `/proc` where it
-  exists (no process started, so it holds up under load), else from `ps`. A lookup that fails
-  answers nothing rather than a guess: an owner guessed after a failed `ps` was the wrapper shell,
-  whose own reporter cleared the pane when the shell exited, and the hook then reports nothing for
-  that event (a turn to relay still goes). An empty listing of children taken for a real one made
-  every child already there look new.
+  shell or wrapper) and a pid's command line — read from `/proc` where it exists (no process
+  started, so it holds up under load), else from `ps`. An owner that cannot be found (a failed
+  lookup, only wrappers within the walk's limit, or an orphan's new parent: init or `systemd --user`)
+  is not guessed: a wrapper shell's own reporter cleared the pane when the shell exited, and one for
+  `systemd` would outlive Claude. The hook then reports nothing for that event (a turn to relay still
+  goes). Duplicated byte for byte in `integrations/antigravity` and pinned by
+  `tests/integration/app/relayParity.test.ts`: a fix goes into both copies, in the same commit.
+- `src/node/children.ts`: Claude's children, with the lookups of `processes.ts`. A listing that
+  fails answers nothing: an empty one taken for a real one made every child already there look new.
 - `firstSentence` is deliberately duplicated in `integrations/pi` and `integrations/opencode` and
   pinned equal by `tests/integration/app/reporterProtocol.test.ts`.
 - `./node/log`: the extension log sink, duplicated likewise and pinned by

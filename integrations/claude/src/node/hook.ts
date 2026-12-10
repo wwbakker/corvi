@@ -220,9 +220,9 @@ const main = async (): Promise<void> => {
   const ensureReporter =
     claudePid === undefined ? () => undefined : reportState(event, input, sessionId, claudePid, readTail);
   if (claudePid === undefined) {
-    // Keyed on a guess (the wrapper shell), the state would go to a reporter of its own, which
-    // clears the pane's status as soon as that shell exits: one event unreported is the lesser
-    // harm. A turn to relay still goes (the next reporter in the pane drains what it leaves).
+    // Keyed on a guess, the state would go to a reporter for the wrong process (`hookOwner`): one
+    // event unreported is the lesser harm. A turn to relay still goes (the next reporter in the
+    // pane drains what it leaves).
     logLine(`claude hook: cannot find the Claude process above ${process.ppid}; ${event} not reported`);
   }
 

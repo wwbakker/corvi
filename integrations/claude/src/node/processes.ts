@@ -18,6 +18,13 @@ type ProcessRow = { readonly pid: number; readonly ppid: number; readonly name: 
  * process that ran the hook: a shell that stays around must not be mistaken for the agent. */
 const WRAPPERS: ReadonlySet<string> = new Set(["sh", "bash", "dash", "zsh", "ksh", "fish", "env", "timeout"]);
 
+/** How many processes the walk up from a hook looks at: more than any known chain of wrappers. */
+const MAX_STEPS = 8;
+
+/** On a Linux desktop a process whose parent died is adopted by the user's `systemd --user`, not by
+ * pid 1. */
+const USER_INIT = "systemd";
+
 /** What `ps` prints, or undefined when it fails. */
 export const ps = (args: readonly string[]): string | undefined => {
   try {
@@ -67,18 +74,20 @@ const rowOf = (pid: number): ProcessRow | undefined => {
 };
 
 /** The process a hook runs for: its nearest ancestor that is not a shell or a wrapper, starting at
- * the hook's parent and giving up after a few steps on the last pid it reached. Undefined when a
- * step cannot be looked up: a guess would be the wrapper shell, and a hook keyed on a shell starts
- * a reporter that clears the pane's status as soon as that shell exits. */
+ * the hook's parent. Undefined when a step cannot be looked up, when a few steps reach only
+ * wrappers, and when the walk reaches what adopts orphans (the agent is gone). A guess would be
+ * the wrong process: a hook keyed on a wrapper shell starts a reporter that clears the pane's status
+ * as soon as that shell exits, and one keyed on init starts a reporter that outlives the agent. */
 export const hookOwner = (parent: number): number | undefined => {
   let pid = parent;
-  for (let step = 0; step < 4; step += 1) {
+  for (let step = 0; step < MAX_STEPS; step += 1) {
+    if (pid <= 1) return undefined;
     const row = rowOf(pid);
-    if (row === undefined) return undefined;
-    if (!WRAPPERS.has(row.name) || row.ppid <= 1) return pid;
+    if (row === undefined || row.name === USER_INIT) return undefined;
+    if (!WRAPPERS.has(row.name)) return pid;
     pid = row.ppid;
   }
-  return pid;
+  return undefined;
 };
 
 /** A process's command line, or undefined when it cannot be read: the process is gone, or the
