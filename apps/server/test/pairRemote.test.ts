@@ -3,6 +3,7 @@ import { Effect, Result } from "effect";
 import { BadRequestError } from "@corvi/contracts/errors";
 import { pairRemoteWorkspace, type PairedRemote } from "../src/workspace/server/index.ts";
 import { workspaceRoutes } from "../src/workspace/routes.ts";
+import { reservePort } from "./helpers.ts";
 
 /**
  * The pairing helper, against a scripted stand-in for another Corvi server. The helper is the
@@ -118,10 +119,8 @@ test("a server that is not Corvi is a BadRequest, not a throw", async () => {
 });
 
 test("an unreachable server is a BadRequest", async () => {
-  // Nothing is listening on this port: bind one, learn it, then close it.
-  const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("") });
-  const dead = `http://127.0.0.1:${probe.port}`;
-  void probe.stop(true);
+  // Nothing is listening on this port.
+  const dead = `http://127.0.0.1:${await reservePort()}`;
   const result = await pair({ url: dead, code: "abcd" });
   expect(result._tag).toBe("Failure");
   if (result._tag === "Failure") expect(result.failure).toBeInstanceOf(BadRequestError);

@@ -45,6 +45,8 @@ import { deploy } from "@corvi/azure-devops/server";
  * leftovers are attributable to it wherever they are written. */
 export { testRun, testTempDir };
 
+export { reservePort } from "./reservePort.ts";
+
 /** Condition waits and deadlines: shared with every workspace's tests, so a wait means the same
  * thing wherever a test lives. Waiting is condition-driven throughout — a test never sleeps for a
  * duration it guessed. */

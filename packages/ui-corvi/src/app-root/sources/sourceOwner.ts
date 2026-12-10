@@ -95,7 +95,8 @@ export const gateFailureOf = (error: unknown): GateFailure | undefined => {
 export type SourceOwner = {
   readonly availability: () => OwnerAvailability;
   readonly subscribe: (listener: () => void) => () => void;
-  /** Fetch the authoritative snapshot, retiring any in-flight snapshot request. */
+  /** Fetch the authoritative snapshot, retiring any in-flight snapshot request. A failed read is
+   * repeated with a bounded backoff until one answers or a newer request supersedes it. */
   readonly refresh: () => void;
   /** Apply an `availability` event payload; `""` (an EventSource open) re-establishes the epoch. */
   readonly applyEvent: (payload: string) => void;
@@ -135,6 +136,9 @@ const gateResponse = (status: number, failure: GateFailure, sourceId: string): R
     { status, headers: { "content-type": "application/json" } },
   );
 
+/** How long a failed snapshot read waits before the next one: half a second doubling to thirty. */
+const rereadMs = (failures: number): number => Math.min(30_000, 500 * 2 ** failures);
+
 export const makeSourceOwner = (deps: SourceOwnerDeps): SourceOwner => {
   const innerFetch: FetchLike = deps.fetch ?? ((input, init) => fetch(input, init));
   const listeners = new Set<() => void>();
@@ -148,6 +152,7 @@ export const makeSourceOwner = (deps: SourceOwnerDeps): SourceOwner => {
   let snapshotController: AbortController | undefined;
   let retryController: AbortController | undefined;
   let snapshotSeq = 0;
+  let rereadTimer: ReturnType<typeof setTimeout> | undefined;
   let requestSeq = 0;
   let disposed = false;
 
@@ -224,8 +229,12 @@ export const makeSourceOwner = (deps: SourceOwnerDeps): SourceOwner => {
     notify();
   };
 
-  const refresh = (): void => {
+  /** Read the snapshot, and read it again after a failure. No event can be relied on to ask for it:
+   * a remote whose stream stays healthy publishes nothing more, and its source would stay
+   * `checking` here until the page's own stream reconnects. */
+  const readSnapshot = (failures: number): void => {
     if (disposed) return;
+    clearTimeout(rereadTimer);
     snapshotController?.abort();
     const controller = new AbortController();
     snapshotController = controller;
@@ -237,9 +246,13 @@ export const makeSourceOwner = (deps: SourceOwnerDeps): SourceOwner => {
         adopt(snapshot, true);
       })
       .catch(() => {
-        // The local server could not be asked; the next open or explicit refresh tries again.
+        // Superseded by a newer read or retry, which now owns the epoch.
+        if (disposed || seq !== snapshotSeq) return;
+        rereadTimer = setTimeout(() => readSnapshot(failures + 1), rereadMs(failures));
       });
   };
+
+  const refresh = (): void => readSnapshot(0);
 
   /** A disposed owner refuses every call, local included: its lifetime is over. */
   const refused = (sourceId: string): Response =>
@@ -447,6 +460,7 @@ export const makeSourceOwner = (deps: SourceOwnerDeps): SourceOwner => {
     // Retry shares the authoritative epoch's request sequence: a late retry answer must not
     // replace a snapshot a newer refresh or open has already established.
     const seq = ++snapshotSeq;
+    clearTimeout(rereadTimer);
     // The local request is owned by this page too: a disposal (or a newer retry) aborts it rather
     // than leaving it to land on an owner that is gone.
     retryController?.abort();
@@ -457,7 +471,9 @@ export const makeSourceOwner = (deps: SourceOwnerDeps): SourceOwner => {
       if (disposed || seq !== snapshotSeq) return;
       adopt(snapshot, true);
     } catch {
-      // The retry route failed (or was aborted): the state it left is what the surfaces show.
+      // The retry route failed (or was aborted): the state it left is what the surfaces show. It
+      // also superseded any snapshot read that was pending, so that read is asked for again.
+      if (!disposed && seq === snapshotSeq) refresh();
     } finally {
       if (retryController === controller) retryController = undefined;
     }
@@ -515,6 +531,7 @@ export const makeSourceOwner = (deps: SourceOwnerDeps): SourceOwner => {
     },
     dispose: () => {
       disposed = true;
+      clearTimeout(rereadTimer);
       snapshotController?.abort();
       snapshotController = undefined;
       retryController?.abort();

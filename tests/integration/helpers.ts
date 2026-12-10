@@ -7,8 +7,6 @@
  * first-window gesture.
  */
 import { readdirSync, statSync } from "node:fs";
-import { createServer } from "node:net";
-import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { bundledSourceDirs } from "@corvi/web/build";
 import type { Browser, Page } from "playwright";
@@ -65,15 +63,6 @@ export const requireFreshWebBundle = (
         "Run `bun run build:web` first (or `bun run test`, which builds).",
     );
   }
-};
-
-/** A port nothing listens on yet: bind port 0, take the number, close the probe. */
-export const reservePort = async (): Promise<number> => {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", () => resolve()));
-  const port = (probe.address() as AddressInfo).port;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return port;
 };
 
 /** Fill the caller's `let browser: Browser` with the browser a page test drives, and say whether
