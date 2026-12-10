@@ -18,6 +18,7 @@ import { clientProbe, resolveServer, serverCandidates } from "../discovery.ts";
 import { CliFailure } from "../errors.ts";
 import {
   OPERATIONS,
+  ORCHESTRATOR_TOOL_GROUPS,
   inboxNoticeFor,
   parameterSpecs,
   perform,
@@ -40,30 +41,6 @@ export const CHANGE_TOOL_GROUPS: readonly ToolGroup[] = [
   "setup",
   "feedback",
 ];
-
-/** The tools the orchestrator's pane is offered: its own, the workspace's feedback, and a look at
- * the changes. */
-export const ORCHESTRATOR_TOOL_GROUPS: readonly ToolGroup[] = ["orchestrator", "feedback", "change"];
-
-/** The operations the orchestrator's pane is offered, by name. It starts changes and watches
- * them; it does not work inside one, so a change's workflow, subagents, actions, repositories
- * and lifecycle are not its to drive, and an entry becomes a change only through `start` (which
- * also holds the cap), never through `convert`. */
-const ORCHESTRATOR_OPERATION_NAMES: ReadonlySet<string> = new Set([
-  "orchestrator.queue",
-  "orchestrator.status",
-  "orchestrator.start",
-  "orchestrator.await",
-  "feedback.create",
-  "feedback.list",
-  "feedback.get",
-  "feedback.update",
-  "feedback.comment",
-  "feedback.set-status",
-  "feedback.merge",
-  "change.list",
-  "change.show",
-]);
 
 /** What a pane was set up with, beyond whose it is. */
 export type PaneSetup = {
@@ -89,9 +66,11 @@ export const toolGroupsFor = (role: Role, setup: PaneSetup = {}): readonly ToolG
   ];
 };
 
-/** Whether a pane of this role is offered the operation as a tool. The CLI offers everything. */
-const offered = (role: Role, op: AnyOperation): boolean =>
-  role.role !== "orchestrator" || ORCHESTRATOR_OPERATION_NAMES.has(op.name);
+/** Whether a pane of this role is offered the operation in this tool. The CLI offers everything. */
+const offeredIn = (group: ToolGroup, role: Role, { audience }: AnyOperation): boolean =>
+  audience !== "integration" &&
+  audience.agent === group &&
+  (role.role !== "orchestrator" || ("orchestrator" in audience && audience.orchestrator));
 
 export type ToolDefinition = {
   readonly name: ToolGroup;
@@ -114,8 +93,9 @@ export type ToolResult = {
 };
 
 /** The guidance each tool carries. Every harness shows a tool's description to the model (pi
- * does not show server instructions for tools it declares directly), so the workflow lives here. */
-const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role) => string>> = {
+ * does not show server instructions for tools it declares directly), so the workflow lives here.
+ * It names another tool only in a pane that is offered it. */
+const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role, setup: PaneSetup) => string>> = {
   change: (role) => {
     switch (role.role) {
       case "orchestrator":
@@ -187,13 +167,15 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role) => string>> = {
       "not here.",
     ].join(" "),
   action: () => "The actions this change may run: list them, then run one by its key.",
-  terminal: () =>
+  terminal: (role, setup) =>
     [
       "This change's terminal windows, to read: list them, then screen with a window's id for what it shows",
       "as text, with lines for the scrollback above it. Use it to see how a command or an action's window",
       "is doing. It only looks: nothing is typed, and the user's view does not change. Without a window it",
-      "reads the active one, which may be your own. A subagent's pane is easier by its id: the subagent",
-      "tool's screen.",
+      "reads the active one, which may be your own.",
+      ...(offersSubagents(role, setup)
+        ? ["A subagent's pane is easier by its id: the subagent tool's screen."]
+        : []),
     ].join(" "),
   browser: () =>
     [
@@ -327,9 +309,7 @@ const operationLine = (group: ToolGroup, op: AnyOperation): string => {
  * tool), the orchestrator's are its own smaller set. */
 export const toolDefinitions = (role: Role, setup: PaneSetup = {}): readonly ToolDefinition[] =>
   toolGroupsFor(role, setup).map((group) => {
-    const ops = OPERATIONS.filter(
-      (op) => op.audience !== "integration" && op.audience.agent === group && offered(role, op),
-    );
+    const ops = OPERATIONS.filter((op) => offeredIn(group, role, op));
     const byKey = new Map<string, { op: AnyOperation; spec: ParameterSpec }[]>();
     for (const op of ops) {
       for (const spec of parameterSpecs(op)) {
@@ -350,7 +330,7 @@ export const toolDefinitions = (role: Role, setup: PaneSetup = {}): readonly Too
     return {
       name: group,
       description: [
-        GROUP_GUIDANCE[group](role),
+        GROUP_GUIDANCE[group](role, setup),
         "",
         "Operations (required fields in parentheses):",
         ...ops.map((op) => operationLine(group, op)),

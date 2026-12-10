@@ -88,7 +88,7 @@ const formatEntry = (entry: FeedbackEntryDto): string => {
 export const feedbackCreate = operation({
   name: "feedback.create",
   cliPath: ["feedback", "create"],
-  audience: { agent: "feedback" },
+  audience: { agent: "feedback", orchestrator: true },
   summary: "log an issue, improvement or idea for this workspace",
   scope: "change",
   parameters: Schema.Struct({
@@ -133,7 +133,7 @@ export const feedbackCreate = operation({
 export const feedbackList = operation({
   name: "feedback.list",
   cliPath: ["feedback", "list"],
-  audience: { agent: "feedback" },
+  audience: { agent: "feedback", orchestrator: true },
   summary: "list feedback entries in this workspace, newest first",
   scope: "change",
   parameters: Schema.Struct({
@@ -170,7 +170,7 @@ export const feedbackList = operation({
 export const feedbackGet = operation({
   name: "feedback.get",
   cliPath: ["feedback", "get"],
-  audience: { agent: "feedback" },
+  audience: { agent: "feedback", orchestrator: true },
   summary: "show one feedback entry in full",
   scope: "change",
   parameters: Schema.Struct({
@@ -187,7 +187,7 @@ export const feedbackGet = operation({
 export const feedbackUpdate = operation({
   name: "feedback.update",
   cliPath: ["feedback", "update"],
-  audience: { agent: "feedback" },
+  audience: { agent: "feedback", orchestrator: true },
   summary: "edit a feedback entry's description, kind, details or tags",
   scope: "change",
   parameters: Schema.Struct({
@@ -228,7 +228,7 @@ export const feedbackUpdate = operation({
 export const feedbackComment = operation({
   name: "feedback.comment",
   cliPath: ["feedback", "comment"],
-  audience: { agent: "feedback" },
+  audience: { agent: "feedback", orchestrator: true },
   summary: "add a comment to a feedback entry: what you found, why it waits, a reply",
   scope: "change",
   parameters: Schema.Struct({
@@ -251,7 +251,7 @@ export const feedbackComment = operation({
 export const feedbackMerge = operation({
   name: "feedback.merge",
   cliPath: ["feedback", "merge"],
-  audience: { agent: "feedback" },
+  audience: { agent: "feedback", orchestrator: true },
   summary:
     "merge entries into one: the target takes in their details, tags, repositories, images and comments, and they become done",
   scope: "change",
@@ -274,7 +274,7 @@ export const feedbackMerge = operation({
 export const feedbackSetStatus = operation({
   name: "feedback.set-status",
   cliPath: ["feedback", "set-status"],
-  audience: { agent: "feedback" },
+  audience: { agent: "feedback", orchestrator: true },
   summary: "change a feedback entry's status (open, done or dismissed), with an optional note saying why",
   scope: "change",
   parameters: Schema.Struct({
@@ -311,7 +311,7 @@ export const feedbackSetStatus = operation({
 export const feedbackDelete = operation({
   name: "feedback.delete",
   cliPath: ["feedback", "delete"],
-  audience: { agent: "feedback" },
+  audience: { agent: "feedback", orchestrator: false },
   summary: "permanently delete a feedback entry and its images",
   scope: "change",
   parameters: Schema.Struct({
@@ -328,7 +328,7 @@ export const feedbackDelete = operation({
 export const feedbackConvert = operation({
   name: "feedback.convert",
   cliPath: ["feedback", "convert"],
-  audience: { agent: "feedback" },
+  audience: { agent: "feedback", orchestrator: false },
   summary: "turn a feedback entry into an idea change and mark it done",
   scope: "change",
   parameters: Schema.Struct({

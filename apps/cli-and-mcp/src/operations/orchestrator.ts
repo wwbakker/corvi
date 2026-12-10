@@ -55,7 +55,7 @@ const statusText = (status: OrchestratorStatusDto): string =>
 export const orchestratorQueue = operation({
   name: "orchestrator.queue",
   cliPath: ["orchestrator", "queue"],
-  audience: { agent: "orchestrator" },
+  audience: { agent: "orchestrator", orchestrator: true },
   summary: "the entries marked for automated pickup that are still waiting, oldest first",
   scope: "global",
   parameters: Schema.Struct({ workspace: WorkspaceParameter }),
@@ -71,7 +71,7 @@ export const orchestratorQueue = operation({
 export const orchestratorStatus = operation({
   name: "orchestrator.status",
   cliPath: ["orchestrator", "status"],
-  audience: { agent: "orchestrator" },
+  audience: { agent: "orchestrator", orchestrator: true },
   summary: "the changes the orchestrator started (working or waiting), the cap and the free slots",
   scope: "global",
   parameters: Schema.Struct({ workspace: WorkspaceParameter }),
@@ -84,7 +84,7 @@ export const orchestratorStatus = operation({
 export const orchestratorStart = operation({
   name: "orchestrator.start",
   cliPath: ["orchestrator", "start"],
-  audience: { agent: "orchestrator" },
+  audience: { agent: "orchestrator", orchestrator: true },
   summary:
     "turn one queued entry into a change with its workflow and start an agent on it; refused when no slot is free",
   scope: "global",
@@ -111,7 +111,7 @@ export const orchestratorStart = operation({
 export const orchestratorAwait = operation({
   name: "orchestrator.await",
   cliPath: ["orchestrator", "await"],
-  audience: { agent: "orchestrator" },
+  audience: { agent: "orchestrator", orchestrator: true },
   summary:
     "block until the status changes (a slot frees, a change settles, the queue changes); answers timeout after five minutes",
   scope: "global",
@@ -135,12 +135,12 @@ export const orchestratorAwait = operation({
   },
 });
 
-/** For whoever checks on the orchestrator from outside: its own pane is not offered this as a tool
- * (`../mcp/tools.ts`). */
+/** For whoever checks on the orchestrator from outside: its own pane is not offered this as a
+ * tool. */
 export const orchestratorScreen = operation({
   name: "orchestrator.screen",
   cliPath: ["orchestrator", "screen"],
-  audience: { agent: "orchestrator" },
+  audience: { agent: "orchestrator", orchestrator: false },
   summary: "what the orchestrator's own pane shows now, as text",
   scope: "global",
   parameters: Schema.Struct({ lines: LinesParameter, workspace: WorkspaceParameter }),

@@ -15,10 +15,10 @@ import { CliFailure, EXIT } from "../errors.ts";
 import {
   operation,
   type AnyOperation,
+  type NonOrchestratorToolGroup,
   type OperationContext,
   type Outcome,
   type Surface,
-  type ToolGroup,
 } from "./types.ts";
 
 /** A successful outcome. */
@@ -147,7 +147,7 @@ const located = (params: FileLocation): FileLocation =>
 export const profileFileOperations = (options: {
   readonly family: "action" | "subagent" | "harness" | "workflow-templates" | "workflow-steps";
   readonly noun: string;
-  readonly tool: ToolGroup;
+  readonly tool: NonOrchestratorToolGroup;
   readonly api: (context: OperationContext) => ProfileFileApi;
   /** The operations' name prefix and CLI words, when they are not `<family>.profile` and
    * `<family> profile`: the workflow files live under `setup workflow-templates`. */
