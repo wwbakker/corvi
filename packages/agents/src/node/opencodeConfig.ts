@@ -6,6 +6,8 @@
  * opencode's own config. Outside a Corvi pane the variable is not set and opencode is untouched.
  * (Corvi's opencode plugin, the reporter, is installed globally and checks the pane itself.) */
 
+import { questionsThroughCorvi } from "@corvi/contracts/questions";
+
 /** The environment variable opencode reads an inline config layer from. */
 export const OPENCODE_CONFIG_CONTENT_ENV = "OPENCODE_CONFIG_CONTENT";
 
@@ -43,8 +45,25 @@ export const opencodeModelEnvironment = (
   return base === undefined ? {} : { [OPENCODE_CONFIG_CONTENT_ENV]: JSON.stringify({ ...base, model }) };
 };
 
+/** Whether an opencode with these variables asks the user through Corvi: the pane's questions go
+ * there, and it is not a subagent's, whose questions are its replies. */
+const asksThroughCorvi = (environment: Readonly<Record<string, string>>): boolean =>
+  questionsThroughCorvi(environment) && (environment.CORVI_SUBAGENT_ID ?? "") === "";
+
+/** `permission` with opencode's own question tool denied, which keeps it from the model: the turn
+ * would stop at a prompt in a terminal nobody watches. A plain value is opencode's short form for
+ * every tool. */
+const withoutQuestions = (permission: unknown): Record<string, unknown> => ({
+  ...(typeof permission === "string"
+    ? { "*": permission }
+    : typeof permission === "object" && permission !== null && !Array.isArray(permission)
+      ? permission
+      : {}),
+  question: "deny",
+});
+
 /** The config layer a pane gets: Corvi's MCP server added to whatever the environment already
- * carried. `environment` is what the server is started with: opencode may start a local server
+ * carried, and opencode's question tool denied when the pane asks through Corvi. `environment` is what the server is started with: opencode may start a local server
  * with less than its own environment, and `corvi mcp` needs the change and the state root. An
  * existing value that is not a JSON object is the user's and is left alone. */
 export const opencodeConfigContent = (
@@ -59,6 +78,7 @@ export const opencodeConfigContent = (
       : {};
   return JSON.stringify({
     ...base,
+    ...(asksThroughCorvi(environment) ? { permission: withoutQuestions(base.permission) } : {}),
     mcp: {
       ...mcp,
       [CORVI_MCP_SERVER]: {
