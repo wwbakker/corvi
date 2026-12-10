@@ -123,7 +123,7 @@ const retirePrompt = (prompt: string | undefined, briefPath: string): void => {
  * and for the production race behind a flaky test; the review step learned that a long await
  * belongs in a background shell; both review steps list their outcomes; the commit step learned that
  * a finished job can stay listed as in progress; the review step learned that a failed turn is not a
- * review. */
+ * review; the plan step says what shows each part is done, for the review to judge against. */
 const SHIPPED_UPDATES: readonly {
   readonly kind: Kind;
   readonly id: string;
@@ -157,6 +157,7 @@ const SHIPPED_UPDATES: readonly {
       "bdf82f57f5733291b032898b06bd4186f3f64641c8d559a75de485e36601fb3e",
       "54f395591a3ce3dd4c680fba3554cfae9d09f272a2d397ea8ca845a84808fa3d",
       "37271e492d553a31434dd240afce79b9003fb5e34f7abea8af1bc90a63c29413",
+      "23bef83eb7b84871b40b300191e8ef3e3096a6dc4a11da15f234aeeea6520f60",
     ],
   },
   {

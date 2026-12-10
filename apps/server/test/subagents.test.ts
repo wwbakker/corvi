@@ -189,64 +189,34 @@ test("an untouched copy of the old review instructions is updated; an edited one
   await writeFile(join(templatesDir, "feature.yaml"), oldTemplate);
   await runEffect(copyBuiltins);
   expect(await readFile(join(templatesDir, "feature.yaml"), "utf8")).toBe(shippedTemplate);
-
-  // The step as it shipped next, before it said where a long await belongs: updated as well.
-  const foregroundAwait = await readFile(join(before, "agent-review-foreground-await.md"), "utf8");
-  expect(foregroundAwait).not.toContain("background shell");
-  expect(shippedStep).toContain("background shell");
-  await writeFile(join(stepsDir, "agent-review.md"), foregroundAwait);
-  await writeFile(join(workspaceSteps, "agent-review.md"), `${foregroundAwait}\nMine.\n`);
-  await runEffect(copyBuiltins);
-  expect(await readFile(join(stepsDir, "agent-review.md"), "utf8")).toBe(shippedStep);
-  expect(await readFile(join(workspaceSteps, "agent-review.md"), "utf8")).toBe(`${foregroundAwait}\nMine.\n`);
   await rm(join(own, "workspaces"), { recursive: true, force: true });
 });
 
-test("an untouched copy of an earlier plan step is updated; an edited one is kept", async () => {
-  const stepsDir = join(own, "workflow-steps");
-  const workspaceSteps = join(own, "workspaces", "ws", "workflow-steps");
-  for (const dir of [stepsDir, workspaceSteps]) await mkdir(dir, { recursive: true });
-  const shipped = await readFile(join(builtinWorkflowStepsDir(), "plan.md"), "utf8");
-  expect(shipped).toContain("installed source");
-
-  // Each text exactly as it shipped before, kept as fixtures.
-  const before = join(import.meta.dir, "fixtures", "plan-before");
-  const first = await readFile(join(before, "plan-first.md"), "utf8");
-  const inbox = await readFile(join(before, "plan-inbox.md"), "utf8");
-  const edited = `${inbox}Mine.\n`;
-  await writeFile(join(stepsDir, "plan.md"), first);
-  await writeFile(join(workspaceSteps, "plan.md"), edited);
-
-  await runEffect(copyBuiltins);
-  expect(await readFile(join(stepsDir, "plan.md"), "utf8")).toBe(shipped);
-  expect(await readFile(join(workspaceSteps, "plan.md"), "utf8")).toBe(edited);
-
-  await writeFile(join(workspaceSteps, "plan.md"), inbox);
-  await runEffect(copyBuiltins);
-  expect(await readFile(join(workspaceSteps, "plan.md"), "utf8")).toBe(shipped);
-  await rm(join(own, "workspaces"), { recursive: true, force: true });
-});
-
-test("an untouched copy of every earlier shipped step text is updated", async () => {
+test("an untouched copy of every earlier shipped step text is updated; an edited one is kept", async () => {
   // Each text exactly as it shipped before, kept as fixtures: `steps-before/<step id>/<name>.md`.
   const before = join(import.meta.dir, "fixtures", "steps-before");
   const stepsDir = join(own, "workflow-steps");
-  await mkdir(stepsDir, { recursive: true });
+  const workspaceSteps = join(own, "workspaces", "ws", "workflow-steps");
+  for (const dir of [stepsDir, workspaceSteps]) await mkdir(dir, { recursive: true });
   for (const id of await readdir(before)) {
     const shipped = await readFile(join(builtinWorkflowStepsDir(), `${id}.md`), "utf8");
+    const copies = [join(stepsDir, `${id}.md`), join(workspaceSteps, `${id}.md`)];
     for (const name of await readdir(join(before, id))) {
       const earlier = await readFile(join(before, id, name), "utf8");
       expect(earlier).not.toBe(shipped);
-      await writeFile(join(stepsDir, `${id}.md`), earlier);
-      await runEffect(copyBuiltins);
-      expect(await readFile(join(stepsDir, `${id}.md`), "utf8")).toBe(shipped);
+      for (const [text, after] of [
+        [earlier, shipped],
+        // One the user edited is theirs, and stays.
+        [`${earlier}Mine.\n`, `${earlier}Mine.\n`],
+      ] as const) {
+        for (const copy of copies) await writeFile(copy, text);
+        await runEffect(copyBuiltins);
+        for (const copy of copies) expect(await readFile(copy, "utf8"), `${name} at ${copy}`).toBe(after);
+      }
     }
-    // One the user edited is theirs, and stays.
-    await writeFile(join(stepsDir, `${id}.md`), `${shipped}Mine.\n`);
-    await runEffect(copyBuiltins);
-    expect(await readFile(join(stepsDir, `${id}.md`), "utf8")).toBe(`${shipped}Mine.\n`);
     await writeFile(join(stepsDir, `${id}.md`), shipped);
   }
+  await rm(join(own, "workspaces"), { recursive: true, force: true });
 });
 
 test("an id that is a path is refused rather than written outside the scope", async () => {
