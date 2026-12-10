@@ -315,18 +315,6 @@ const shellWord = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`
 const firstMessageWord = (prompt: string): string =>
   shellWord(prompt.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ""));
 
-/** The command a harness window runs: the warning line (if any) before Pi, then Pi itself, on
- * `prompt` when there is one. */
-export const piCommand = (warningsLine?: string, prompt?: string, flags: readonly string[] = []): string => {
-  // `--` so a message that begins with `-` is not read as a flag.
-  const program = [
-    "exec pi",
-    ...flags,
-    ...(prompt === undefined ? [] : ["--", firstMessageWord(prompt)]),
-  ].join(" ");
-  return warningsLine === undefined ? program : `printf '%s\\n' ${shellWord(warningsLine)}; ${program}`;
-};
-
 /** Run a command through a shell, printing the warning line first when there is one. */
 export const withWarningsLine = (command: readonly string[], warningsLine?: string): readonly string[] =>
   warningsLine === undefined
@@ -350,10 +338,10 @@ export type HarnessWindowCommandOptions = {
 };
 
 /** The command a harness window runs: the profile's program, with the flags it applies — opencode
- * its own private server (its model is in the pane's environment), claude its model and effort, agy its model, effort and the
- * pane's directory trusted for the session — and the warning line before it. Claude's Corvi plugin
- * comes from the pane's environment (`CLAUDE_CODE_PLUGIN_DIRS`), agy's from the plugin
- * `bun run extension:install:antigravity` links; neither is a flag here. */
+ * its own private server (its model is in the pane's environment), claude its model and effort, agy
+ * its model, effort and the pane's directory trusted for the session, pi none — and the warning line
+ * before it. Claude's Corvi plugin comes from the pane's environment (`CLAUDE_CODE_PLUGIN_DIRS`),
+ * agy's from the plugin `bun run extension:install:antigravity` links; neither is a flag here. */
 export const harnessWindowCommand = (
   harnessProfile: Pick<ResolvedHarnessProfile, "harness" | "fields">,
   { directory, warningsLine, prompt, settings = UNSET_PANE, resumeSessionId }: HarnessWindowCommandOptions,
@@ -363,7 +351,6 @@ export const harnessWindowCommand = (
     resumeSessionId === undefined || harnessProfile.harness === "antigravity"
       ? []
       : [`${harnessProfile.harness === "claude" ? "--resume" : "--session"} ${shellWord(resumeSessionId)}`];
-  if (harnessProfile.harness === "pi") return piCommand(warningsLine, prompt, resume);
   const { model, effort } = harnessProfile.fields;
   const disallowed = claudeDisallowedTools(settings);
   const program = harnessProfile.harness === "antigravity" ? "agy" : harnessProfile.harness;
@@ -381,12 +368,15 @@ export const harnessWindowCommand = (
             ...(model === undefined ? {} : { model }),
             ...(effort === undefined ? {} : { effort }),
           }).map(shellWord)
-        : [...OPENCODE_PANE_FLAGS];
+        : harnessProfile.harness === "opencode"
+          ? [...OPENCODE_PANE_FLAGS]
+          : [];
   const firstMessage =
     prompt === undefined
       ? []
-      : harnessProfile.harness === "claude"
-        ? ["--", firstMessageWord(prompt)]
+      : harnessProfile.harness === "claude" || harnessProfile.harness === "pi"
+        ? // `--` so a message that begins with `-` is not read as a flag.
+          ["--", firstMessageWord(prompt)]
         : harnessProfile.harness === "antigravity"
           ? ["-i", firstMessageWord(prompt)]
           : ["--prompt", firstMessageWord(prompt)];
