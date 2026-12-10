@@ -101,3 +101,16 @@ parameter properties, and `.ts` import extensions.
 (`test/antigravityHook.test.ts` runs the real hook and reporter under a stand-in agy;
 `test/antigravityPlugin.test.ts` pins the plugin's files to the events the reporter knows,
 its MCP server to `corvi mcp`, and runs `agy plugin validate --strict` when `agy` is installed).
+
+To check something against a real `agy` unattended, allow only the tools the check needs, for that
+session:
+
+```sh
+agy --settings '{"permissions":{"allow":["mcp(<plugin>_<server>/<tool>)"]}}' -p "<prompt>"
+```
+
+`--settings` is never saved. Keep `-p` last: it takes the next word as its prompt. Print mode cannot
+ask, so it denies a tool that needs a permission no rule allows, and the error offers
+`--dangerously-skip-permissions`. Do not use that: it approves every tool, and Claude Code's auto
+mode may block the command. Verified against `agy` 1.5.25; `scripts/mcp-timeout-probe.ts` has a
+complete example in its header.
