@@ -9,7 +9,8 @@
  * a link that asks for one goes to the system's browser.
  *
  * The rules are webview-guard.ts's, tested without Electron; `installWebviewGuard` wires them to
- * the window.
+ * the window, and tests/integration/e2e/desktopBrowserTabs.page.test.ts drives a guest in the
+ * app's window (popups, the menu, a page kept across a switch).
  */
 import {
   Menu,

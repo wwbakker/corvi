@@ -7,6 +7,7 @@ import {
   affectedBaseOf,
   bunVersionProblem,
   ELECTRON_RUNTIME_TEST,
+  ELECTRON_TESTS,
   classify,
   discoverGroups,
   discoverTestFiles,
@@ -98,6 +99,8 @@ test("classification is the line-oriented Playwright import or a shared launch h
   expect(importsBrowserAtRuntime('import {\n  chromium,\n} from "playwright";')).toBe(false);
   expect(importsBrowserAtRuntime('import type { Browser } from "playwright";')).toBe(false);
   expect(importsBrowserAtRuntime('import { chromium } from "playwright-core";')).toBe(false);
+  // Playwright's Electron drives a window too: the app's own, under an X server of the test's.
+  expect(importsBrowserAtRuntime('import { _electron, type Page } from "playwright";')).toBe(true);
   // The page tests launch through the shared helper, so that import is the browser signal now.
   expect(importsBrowserAtRuntime('import {\n  openBrowser,\n} from "./helpers.ts";')).toBe(true);
   // A file that launches the browser itself names the helper and no engine at all.
@@ -285,7 +288,7 @@ test("a checkout that is not set up is refused with what is missing, a browser t
     "the electron package is not installed",
   ]);
   expect(setupProblems({ ...ready, electron: { _tag: "Package", packageVersion: "45.6.1" } })).toEqual([
-    `the Electron binary is not downloaded (${ELECTRON_RUNTIME_TEST} needs it)`,
+    `the Electron binary is not downloaded (${ELECTRON_TESTS.join(" and ")} need it)`,
   ]);
   expect(
     setupProblems({
@@ -331,8 +334,8 @@ test("the setup check sees what a run hands bun test: the mode's list, or a filt
   expect(files("unit", ["e2e/r"])).toEqual(["tests/integration/e2e/r.test.ts"]);
 });
 
-test("the Electron runtime test the setup check names is a real test file", () => {
-  expect(discoverTestFiles()).toContain(ELECTRON_RUNTIME_TEST);
+test("the Electron tests the setup check names are real test files", () => {
+  expect(discoverTestFiles()).toEqual(expect.arrayContaining([...ELECTRON_TESTS]));
 });
 
 test(".tool-versions pins are read in asdf's and mise's spelling", () => {
