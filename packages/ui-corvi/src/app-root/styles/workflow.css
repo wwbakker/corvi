@@ -207,7 +207,6 @@
   width: 100%;
   box-sizing: border-box;
   font-family: var(--font-mono);
-  resize: vertical;
 }
 
 /* A template step that points to a workflow step file: where it comes from, and the way to it. */
@@ -235,7 +234,6 @@
   width: 100%;
   box-sizing: border-box;
   font-family: var(--font-mono);
-  resize: vertical;
 }
 
 .workflow-ways {

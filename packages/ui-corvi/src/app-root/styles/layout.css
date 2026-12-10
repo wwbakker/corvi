@@ -126,9 +126,9 @@ input:not([type="checkbox"]):not([type="radio"]) {
   width: 100%;
 }
 
-/* A textarea has the text input's look, not the browser's grey box. Its size is left to where it
-   sits: a dialog's grid stretches it, an inspector sets its width. The terminal's helper textarea
-   is xterm's own and stays out of sight. */
+/* A textarea has the text input's look, not the browser's grey box, and grows only downwards. Its
+   width is left to where it sits: a dialog's grid stretches it, an inspector sets it. The
+   terminal's helper textarea is xterm's own and stays out of sight. */
 textarea:not(.xterm-helper-textarea) {
   font: inherit;
   color: var(--text);
@@ -136,6 +136,7 @@ textarea:not(.xterm-helper-textarea) {
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 6px 8px;
+  resize: vertical;
 }
 
 input[type="checkbox"] {
