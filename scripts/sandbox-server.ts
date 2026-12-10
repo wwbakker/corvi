@@ -161,9 +161,12 @@ const isSandbox = (command: string | undefined): boolean =>
   command !== undefined && command.includes("sandbox-server.ts");
 
 /** When a running process started, as `ps` words it, or undefined when it cannot be read. With the
- * pid it names one process: a pid is handed out again, a pid at a start time is not. */
+ * pid it names one process: a pid is handed out again, a pid at a start time is not. `ps` words the
+ * time in the caller's locale and time zone; both are fixed here, so that the shell that stops a
+ * sandbox reads the same time as the one that started it. */
 const startedAt = (pid: number): string | undefined => {
   const result = Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)], {
+    env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
     stdout: "pipe",
     stderr: "ignore",
   });
