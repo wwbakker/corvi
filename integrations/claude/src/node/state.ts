@@ -55,7 +55,7 @@ export const readState = (path: string): ReportedState | undefined => {
     return undefined;
   }
   if (typeof parsed !== "object" || parsed === null) return undefined;
-  const { seq, status, reason, message, blocked, childrenAtPrompt, sessionName, resumeWatch } =
+  const { seq, status, reason, message, blocked, childrenAtPrompt, sessionName, agentSession, resumeWatch } =
     parsed as Record<string, unknown>;
   if (typeof seq !== "number" || !isStatus(status)) return undefined;
   const watch = resumeWatchOf(resumeWatch);
@@ -67,6 +67,7 @@ export const readState = (path: string): ReportedState | undefined => {
     ...(blocked === true ? { blocked: true } : {}),
     ...(blocked === true && isPidList(childrenAtPrompt) ? { childrenAtPrompt } : {}),
     ...(typeof sessionName === "string" ? { sessionName } : {}),
+    ...(typeof agentSession === "string" ? { agentSession } : {}),
     ...(watch === undefined ? {} : { resumeWatch: watch }),
   };
 };

@@ -2,7 +2,7 @@
  * opened by the "+" tab or the leader's positional key. 1/Enter starts a shell; 2 starts a harness;
  * 3 picks a web page and its address; the dialog owns its keys while it is open. A harness can also resume one of the sessions an agent ran in the change,
  * picked from the list below the form: it opens where the session ran, with a profile of its own
- * program. */
+ * program. A session that is already open in a window is switched to instead of opened twice. */
 import { type JSX, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -17,7 +17,13 @@ import type { CorviClient } from "@corvi/client";
 import type { HarnessSessionDto } from "@corvi/contracts/transcripts";
 import { completeBrowserUrl, type BrowserTabDto } from "@corvi/contracts/browser";
 import { ago } from "../../domain/time.ts";
-import { profileForSession, sessionTitle } from "./resumeSession.ts";
+import {
+  openMark,
+  openSessionIn,
+  profileForSession,
+  sessionTitle,
+  type OpenSession,
+} from "./resumeSession.ts";
 import { getPref, setPref } from "../../app-root/prefs.ts";
 import { offMark, offeredHarnessProfiles } from "../../harnesses/offered.ts";
 
@@ -39,6 +45,7 @@ export function NewTerminalDialog({
   opener,
   change,
   client,
+  windows,
   currentDirectory,
   onClose,
   onCreated,
@@ -49,11 +56,13 @@ export function NewTerminalDialog({
   opener: NewTerminalOpener;
   change: Change;
   client: CorviClient;
+  /** The change's windows as they are now: which sessions are already open in one. */
+  windows: readonly TerminalWindow[];
   /** Where the active pane's shell is now, the dialog's default directory. */
   currentDirectory?: string;
   onClose: () => void;
-  /** The change's windows after the create, which is what the page applies to its window list.
-   * Both paths answer with the list: a window action's answer is the list, and a harness window's
+  /** The change's windows after the create, or after the switch to a window that has the picked
+   * session open, which is what the page applies to its window list. Both paths answer with the list: a window action's answer is the list, and a harness window's
    * carries it beside the new pane's id. */
   onCreated: (windows: readonly TerminalWindow[]) => void | Promise<void>;
   /** A web page was opened as a browser tab: the tab, and the change's tabs with it. */
@@ -156,6 +165,9 @@ export function NewTerminalDialog({
     const entry = harnesses.find((one) => one.key === (key === "" ? userDefault : key));
     return entry?.problem === undefined ? entry?.harness : undefined;
   };
+  /** Where the picked session is already open: it is switched to, and needs no profile. */
+  const resumeOpen = resume === null ? undefined : openSessionIn(resume, windows);
+  const switching = resumeOpen !== undefined;
   /** Whether the chosen profile can resume the picked session (always, when none is picked). */
   const resumable = resume === null || harnessOf(harness) === resume.harness;
 
@@ -168,8 +180,13 @@ export function NewTerminalDialog({
   }, [kind, resume]);
 
   // The profiles can arrive after a session was picked, or replace the choice made for it: the
-  // pick then gets a profile of its harness again.
+  // pick then gets a profile of its harness again. So does one whose window closed meanwhile.
   useEffect(() => {
+    if (resume !== null && switching) {
+      // Switching needs no profile: an error about a missing one no longer holds.
+      setError(null);
+      return;
+    }
     if (resume === null || harnesses.length === 0 || harnessOf(harness) === resume.harness) return;
     const key = profileForSession({
       harness: resume.harness,
@@ -183,15 +200,16 @@ export function NewTerminalDialog({
       setHarness(key);
     }
     // Only a change of what was picked or offered re-picks; `harness` changing is the user's own.
-  }, [resume, harnesses, userDefault]);
+  }, [resume, switching, harnesses, userDefault]);
 
   /** Pick a session to resume (or none): the harness is the session's, and the profile one that
-   * runs it — the user's choice when it does. */
+   * runs it — the user's choice when it does. One that is open in a window needs no profile. */
   const pick = (session: HarnessSessionDto | null): string | undefined => {
     setError(null);
     setResume(session);
     if (session === null) return harness;
     setKind("harness");
+    if (openSessionIn(session, windows) !== undefined) return harness;
     const key = profileForSession({
       harness: session.harness,
       selected: harness,
@@ -201,6 +219,30 @@ export function NewTerminalDialog({
     if (key === undefined) setError(`no harness profile runs ${session.harness}`);
     else setHarness(key);
     return key;
+  };
+
+  /** Show the window that has the picked session open, in front and on the session's pane. */
+  const switchTo = async (open: OpenSession): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      const after = await client.terminals.windowAction(ChangeId.make(change.id), {
+        action: "focus-pane",
+        window: open.window.id,
+        pane: open.pane,
+      });
+      // A pane that closed meanwhile is no failure to the server: its answer just does not have it.
+      if (!after.some((window) => window.id === open.window.id && window.panes.includes(open.pane))) {
+        setError("the session's window has closed");
+        return;
+      }
+      await onCreated(after);
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
   };
 
   /** Pick a row of the session list and start it at once: a harness, new or resumed. */
@@ -221,6 +263,11 @@ export function NewTerminalDialog({
       return;
     }
     const resuming = wanted === "harness" ? (picked === undefined ? resume : picked.resume) : null;
+    const open = resuming === null ? undefined : openSessionIn(resuming, windows);
+    if (open !== undefined) {
+      await switchTo(open);
+      return;
+    }
     const chosen = picked?.harness ?? harness;
     if (resuming !== null && harnessOf(chosen) !== resuming.harness) {
       setError(`no harness profile runs ${resuming.harness}`);
@@ -240,7 +287,7 @@ export function NewTerminalDialog({
       // (the server's sentinel), or one checkout's absolute path. Always sent explicitly, so the
       // same label cannot mean two things for a shell and a harness.
       const target = directory === "current" ? "current" : directory === "" ? "change" : directory;
-      const windows =
+      const created =
         wanted === "shell"
           ? await client.terminals.windowAction(ChangeId.make(change.id), {
               action: "new",
@@ -260,7 +307,7 @@ export function NewTerminalDialog({
             ).windows;
       // The answer is handed over before the dialog closes: the page applies it, so the view it
       // moves to already knows about the window it is showing.
-      await onCreated(windows);
+      await onCreated(created);
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -455,7 +502,7 @@ export function NewTerminalDialog({
               <select
                 aria-label="terminal harness profile"
                 value={harness}
-                disabled={kind !== "harness"}
+                disabled={kind !== "harness" || switching}
                 onChange={(event) => setHarness(event.target.value)}
               >
                 <option value="" disabled={resume !== null && harnessOf("") !== resume.harness}>
@@ -492,6 +539,7 @@ export function NewTerminalDialog({
                 <strong>New session</strong>
               </button>
               {(sessions ?? []).map((session, index) => {
+                const open = openSessionIn(session, windows);
                 const picked = resume?.sessionId === session.sessionId && resume.harness === session.harness;
                 return (
                   <button
@@ -510,6 +558,12 @@ export function NewTerminalDialog({
                     <span className="hint">
                       {session.harness}
                       {session.where === "" ? "" : ` · ${session.where}`}
+                      {open !== undefined && (
+                        <>
+                          {" · "}
+                          <span className="open-mark">{openMark(session, open)}</span>
+                        </>
+                      )}
                     </span>
                     <span className="when">{ago(session.updatedAt)}</span>
                   </button>
@@ -536,18 +590,22 @@ export function NewTerminalDialog({
         <button
           type="button"
           className="create"
-          disabled={busy || (kind === "harness" && !resumable)}
+          disabled={busy || (kind === "harness" && !resumable && !switching)}
           onClick={() => void start(kind)}
         >
           {busy
-            ? "Opening…"
+            ? switching
+              ? "Switching…"
+              : "Opening…"
             : kind === "web"
               ? "Open page"
               : kind === "shell"
                 ? "Open shell"
-                : resume !== null
-                  ? "Resume session"
-                  : "Start harness"}
+                : switching
+                  ? "Switch to window"
+                  : resume !== null
+                    ? "Resume session"
+                    : "Start harness"}
         </button>
       </footer>
     </dialog>

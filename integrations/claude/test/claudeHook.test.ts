@@ -50,14 +50,14 @@ await go("exit");
 /** The fake `corvi`: records every call it takes in `published`. While the session's `down` file
  * exists it refuses `subagent` calls as an unreachable server does (recorded in `refused.log`):
  * `always`, or as many times as the file says. While `status-down` exists it refuses every
- * `status` call likewise. While `old-cli` exists it refuses `--reason`, as a `corvi` older than the
+ * `status` call likewise. While `old-cli` exists it refuses `--reason` and `--agent-session`, as a `corvi` older than the
  * plugin does. While `slow-blocked` exists a blocked status takes a second to land after it is
  * recorded, as a busy server's does. */
 const fakeCorvi = (dir: string, published: string): string => `#!/bin/sh
 if [ "$1" = status ] && [ -e '${dir}/old-cli' ]; then
-  case " $* " in *" --reason "*)
+  case " $* " in *" --reason "*|*" --agent-session "*)
     printf '%s\\n' "$*" >> '${dir}/refused.log'
-    echo '{"error":"unknown option --reason","exitCode":2}' >&2
+    echo '{"error":"unknown option","exitCode":2}' >&2
     exit 2
   ;; esac
 fi
@@ -406,10 +406,10 @@ test("in a subagent's pane, each settled turn is relayed once, with its answer",
   expect(await readFile(join(run.dir, "corvi.log"), "utf8").catch(() => "")).toBe("");
 });
 
-test("a corvi older than the plugin still hears the wait, without why", async () => {
+test("a corvi older than the plugin still hears the state, without why or which session", async () => {
   const run = await session("old-cli", [
-    { hook: "UserPromptSubmit", input: { prompt: "go" } },
-    { hook: "Stop", input: { last_assistant_message: "Done." } },
+    { hook: "UserPromptSubmit", input: { session_id: "c-1", prompt: "go" } },
+    { hook: "Stop", input: { session_id: "c-1", last_assistant_message: "Done." } },
   ]);
   await writeFile(join(run.dir, "old-cli"), "");
   await run.step(0);
@@ -419,7 +419,10 @@ test("a corvi older than the plugin still hears the wait, without why", async ()
     "status working --name claude",
     "status waiting --name claude --message Done.",
   ]);
+  // Newest first: the session's id goes, then the reason.
   expect(await lines(join(run.dir, "refused.log"))).toEqual([
+    "status working --name claude --agent-session c-1",
+    "status waiting --reason done --name claude --agent-session c-1 --message Done.",
     "status waiting --reason done --name claude --message Done.",
   ]);
   await run.exit();

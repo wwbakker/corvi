@@ -115,7 +115,7 @@ test("one instance reports for the process, and another takes over when it is cl
   await reaches("status waiting --name opencode");
   expect(opencode.listening()).toBe(1);
   opencode.emit(created("ses_1"), ...run);
-  await reaches("status waiting --reason done --name opencode");
+  await reaches("status waiting --reason done --name opencode --agent-session ses_1");
 
   await first();
   expect(await calls()).toContain("status clear");

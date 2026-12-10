@@ -8,6 +8,7 @@ import { basename } from "node:path";
 import { Effect } from "effect";
 
 import { endedWell, type CommandFailure, type KeepOpen, type SessionEnd } from "@corvi/terminals/model";
+import type { OpenAgentSession } from "@corvi/contracts/terminal";
 import type { RawWindow } from "../../integrations/types.ts";
 import { listChanges } from "../../change/server/index.ts";
 import { hostClient, hostRunning, type SessionInfo } from "@corvi/terminals/node/host-connection";
@@ -28,6 +29,7 @@ import {
   records as registryRecords,
   withRegistryLock,
   type LiveWindow,
+  type PaneAgentSession,
   type WindowRecord,
 } from "./registry.ts";
 import {
@@ -98,6 +100,19 @@ export const liveFor = async (
   return { live: host.live, host: host.sessions };
 };
 
+/** The record's agent sessions that are still open: their pane is alive, in the incarnation they were
+ * recorded for. */
+const openAgentSessions = (
+  record: WindowRecord,
+  host: ReadonlyMap<string, SessionInfo>,
+): readonly OpenAgentSession[] =>
+  (record.agentSessions ?? [])
+    .filter(({ pane, incarnation }: PaneAgentSession) => {
+      const session = host.get(pane);
+      return session?.alive === true && session.incarnation === incarnation;
+    })
+    .map(({ pane, harness, sessionId }) => ({ pane, harness, sessionId }));
+
 /** The raw window a host session presents as. A labelled one (an action run) uses the label as
  * its name and lets the presenter speak; a plain shell uses its directory. `title` is the name the
  * user gave it, which the presenter shows in place of either; `place` is where the shell is now
@@ -159,7 +174,12 @@ export const listWindowsAsync = (owner: TerminalOwner): Promise<PresentedWindow[
       // A stored value wins (`null` is an explicit clear); otherwise the host's OSC parse. A stale
       // `working` (a reporter that died mid-turn) presents as no status.
       const status = presentStatus(stored, session?.status);
-      return presentWindow({ ...hostRaw(record, dir, session, status), index });
+      const agentSessions = openAgentSessions(record, host);
+      return presentWindow({
+        ...hostRaw(record, dir, session, status),
+        index,
+        ...(agentSessions.length === 0 ? {} : { agentSessions }),
+      });
     });
   });
 

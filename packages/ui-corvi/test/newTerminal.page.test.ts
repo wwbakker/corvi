@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
 import type { HarnessProfileListResponseDto } from "@corvi/contracts/harness-profiles";
 import type { HarnessSessionDto } from "@corvi/contracts/transcripts";
-import { CHANGE } from "./page/answers.ts";
+import type { TerminalWindowDto } from "@corvi/contracts/api";
+import { CHANGE, WINDOWS } from "./page/answers.ts";
 import { until } from "@corvi/test-support/wait";
 import { usePageHarness } from "./page/harness.ts";
 import type { FakeRequest } from "./page/server.ts";
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
 
 /**
  * The new-terminal dialog's sessions to resume: what it lists, and what resuming one sends — the
@@ -13,7 +14,7 @@ import type { Page } from "playwright";
  * sessions exist and the command that resumes one are the server's (`apps/server/test/harnesses.test.ts`,
  * `packages/agents/test/transcripts.test.ts`).
  */
-const { usable, open } = await usePageHarness("new-terminal");
+const { usable, open, fake } = await usePageHarness("new-terminal");
 
 const root = `/changes/${CHANGE.id}`;
 const sessions: readonly HarnessSessionDto[] = [
@@ -159,4 +160,115 @@ test.skipIf(!usable)("the list is walked with the arrows and Enter resumes the f
   expect(opened.map((request) => request.body)).toEqual([
     { harnessProfile: "builtin:pi", directory: root, resume: { harness: "pi", sessionId: "p-1" } },
   ]);
+});
+
+const [shell] = WINDOWS;
+if (shell === undefined) throw new Error("the fake change has no window");
+/** A window that has the first session open. */
+const agent: TerminalWindowDto = {
+  ...shell,
+  index: 1,
+  id: "w-agent",
+  label: "Dialog work",
+  active: false,
+  panes: ["w-agent"],
+  activePane: "w-agent",
+  agentSessions: [{ pane: "w-agent", harness: "claude", sessionId: "c-1" }],
+};
+
+/** The dialog beside `windows`, which a test may replace and announce, and what the page posted. */
+const openBeside = async (
+  initial: readonly TerminalWindowDto[],
+  offered: HarnessProfileListResponseDto = profiles,
+): Promise<{
+  page: Page;
+  row: Locator;
+  posted: FakeRequest[];
+  setWindows: (windows: readonly TerminalWindowDto[]) => void;
+}> => {
+  let windows = initial;
+  const posted: FakeRequest[] = [];
+  const page = await open(`/changes/${CHANGE.id}`, {
+    answers: {
+      [`/api/changes/${CHANGE.id}/harness-sessions`]: sessions,
+      [`/api/changes/${CHANGE.id}/harness-profiles`]: offered,
+    },
+    handle: (request) => {
+      if (request.method === "GET" && request.path === "/api/terminals") return { [CHANGE.id]: windows };
+      if (request.method !== "POST" || !request.path.startsWith(`/api/changes/${CHANGE.id}/`))
+        return undefined;
+      posted.push(request);
+      return windows.map((window) => ({ ...window, active: window.id === agent.id }));
+    },
+  });
+  await page.getByRole("button", { name: "new terminal" }).click();
+  const row = page.getByRole("option", { name: /Fix the dialog/ });
+  await row.waitFor();
+  return {
+    page,
+    row,
+    posted,
+    setWindows: (next) => {
+      windows = next;
+      fake().push("windows");
+    },
+  };
+};
+
+/** Nothing was started: the one request shows the window that has the session. */
+const expectSwitched = async (page: Page, posted: readonly FakeRequest[]): Promise<void> => {
+  await page.getByRole("dialog", { name: "new terminal" }).waitFor({ state: "hidden" });
+  expect(posted.map(({ path, body }) => ({ path, body }))).toEqual([
+    {
+      path: `/api/changes/${CHANGE.id}/terminal/windows`,
+      body: { action: "focus-pane", window: "w-agent", pane: "w-agent" },
+    },
+  ]);
+};
+
+test.skipIf(!usable)("a session open in a window is marked, and picking it switches there", async () => {
+  const { page, row, posted } = await openBeside([shell, agent]);
+  expect((await row.innerText()).replace(/\s+/g, " ").trim()).toBe(
+    "Fix the dialog claude · corvi · open in Dialog work 2h ago",
+  );
+  await row.click();
+  expect(await page.getByRole("combobox", { name: "terminal harness profile" }).isDisabled()).toBe(true);
+  await page.getByRole("button", { name: "Switch to window" }).click();
+  await expectSwitched(page, posted);
+});
+
+test.skipIf(!usable)("Enter and a double-click on an open session switch to its window too", async () => {
+  const keyed = await openBeside([shell, agent]);
+  await keyed.page.getByRole("option", { name: "New session" }).focus();
+  await keyed.page.keyboard.press("ArrowDown");
+  await keyed.page.keyboard.press("Enter");
+  await expectSwitched(keyed.page, keyed.posted);
+
+  const clicked = await openBeside([shell, agent]);
+  await clicked.row.dblclick();
+  await expectSwitched(clicked.page, clicked.posted);
+});
+
+test.skipIf(!usable)(
+  "a picked session whose window closes is resumed again, with its own profile",
+  async () => {
+    const { page, row, setWindows } = await openBeside([shell, agent]);
+    await row.click();
+    await page.getByRole("button", { name: "Switch to window" }).waitFor();
+    setWindows([shell]);
+    await page.getByRole("button", { name: "Resume session" }).waitFor();
+    const profile = page.getByRole("combobox", { name: "terminal harness profile" });
+    expect(await until(() => profile.inputValue(), "builtin:claude")).toBe("builtin:claude");
+  },
+);
+
+test.skipIf(!usable)("a session no profile runs can be switched to once a window has it open", async () => {
+  const onlyPi = { ...profiles, harnessProfiles: profiles.harnessProfiles.slice(0, 1) };
+  const { page, row, setWindows } = await openBeside([shell], onlyPi);
+  await row.click();
+  const problem = page.getByText("no harness profile runs claude");
+  await problem.waitFor();
+  setWindows([shell, agent]);
+  await page.getByRole("button", { name: "Switch to window" }).waitFor();
+  await problem.waitFor({ state: "hidden" });
 });

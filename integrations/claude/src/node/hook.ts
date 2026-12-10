@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   afterLastAssistant,
+  agentSessionOf,
   firstSentence,
   isHookEvent,
   lastAssistantText,
@@ -174,8 +175,10 @@ const reportState = (
   updateState(
     files,
     (previous) => {
-      const change = stateAfter(event, input, previous);
-      if (change === undefined) return undefined;
+      const after = stateAfter(event, input, previous);
+      if (after === undefined) return undefined;
+      const agentSession = agentSessionOf(input);
+      const change = agentSession === undefined ? after : { ...after, agentSession };
       // Blocked on you: Claude's children now are the baseline the reporter tells the approved
       // command from, taken here rather than once the reporter has published the prompt.
       const children = change.blocked === true ? childrenOf(claudePid) : undefined;

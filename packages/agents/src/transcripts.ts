@@ -490,8 +490,10 @@ export type OpencodeListedSession = {
   readonly updatedAt?: string;
 };
 
-/** `opencode session list --format json`, read leniently: an item without an id is skipped, and
- * the fields vary by opencode version (`updated` or `time.updated`, in milliseconds or ISO). */
+/** `opencode session list --format json`: `{ id, title, updated, created, projectId, directory }` per
+ * session, times in epoch milliseconds (checked against opencode 2.4.5). It lists the whole project's
+ * sessions, whichever of its directories it is asked in. Read leniently: an item without an id is
+ * skipped, and any other field may be missing. */
 export const parseOpencodeSessionList = (text: string): readonly OpencodeListedSession[] => {
   let parsed: unknown;
   try {
@@ -504,9 +506,9 @@ export const parseOpencodeSessionList = (text: string): readonly OpencodeListedS
     const record = asRecord(item);
     const id = asString(record?.id);
     if (!record || !id) return [];
-    const directory = asString(record.directory) ?? asString(asRecord(record.location)?.directory);
+    const directory = asString(record.directory);
     const title = asString(record.title);
-    const updated = isoTime(record.updated ?? asRecord(record.time)?.updated);
+    const updated = isoTime(record.updated);
     return [
       {
         id,

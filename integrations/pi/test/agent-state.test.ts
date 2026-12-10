@@ -6,7 +6,7 @@ import reporter, { firstSentence, textOf } from "../src/agent-state.ts";
 
 /** A fake pi whose events this test drives and whose `corvi status` calls it records. */
 const fakePi = (
-  options: { readonly oldCli?: boolean } = {},
+  options: { readonly oldCli?: boolean; readonly refuses?: string; readonly session?: () => string } = {},
 ): {
   readonly pi: ExtensionAPI;
   readonly emit: (event: string, value?: unknown) => Promise<void>;
@@ -14,11 +14,13 @@ const fakePi = (
   /** Every `corvi` call, whole: what the reporter said, and what an old `corvi` refused. */
   readonly calls: string[];
 } => {
-  const handlers = new Map<string, ((value: unknown) => void | Promise<void>)[]>();
+  type Handler = (event: unknown, ctx: unknown) => void | Promise<void>;
+  const handlers = new Map<string, Handler[]>();
+  const ctx = { sessionManager: { getSessionId: () => options.session?.() } };
   const statuses: string[] = [];
   const calls: string[] = [];
   const pi = {
-    on: (event: string, handler: (value: unknown) => void | Promise<void>) => {
+    on: (event: string, handler: Handler) => {
       handlers.set(event, [...(handlers.get(event) ?? []), handler]);
       return () => undefined;
     },
@@ -27,6 +29,9 @@ const fakePi = (
       // A `corvi` from before `--reason` refuses it as a usage error.
       if (options.oldCli === true && args.includes("--reason")) {
         return { code: 2, stdout: "", stderr: "unknown option --reason" };
+      }
+      if (options.refuses !== undefined && args.includes(options.refuses)) {
+        return { code: 2, stdout: "", stderr: `unknown option ${options.refuses}` };
       }
       statuses.push(args[0] === "status" ? (args[1] ?? "") : args.join(" "));
       return { code: 0, stdout: "", stderr: "" };
@@ -38,7 +43,7 @@ const fakePi = (
     statuses,
     calls,
     emit: async (event, value) => {
-      for (const handler of handlers.get(event) ?? []) await handler(value);
+      for (const handler of handlers.get(event) ?? []) await handler(value ?? {}, ctx);
     },
   };
 };
@@ -127,6 +132,36 @@ test("a corvi older than the extension still hears the wait, without why", async
       "status waiting --name pi",
     ]);
     expect(statuses).toEqual(["working", "waiting"]);
+  });
+});
+
+test("every report names the session pi has open, and a switch names the new one", async () => {
+  await withStatusEnv("0", async () => {
+    let session = "p-1";
+    const { pi, emit, calls } = fakePi({ session: () => session });
+    reporter(pi);
+    await emit("session_start");
+    await emit("agent_start");
+    session = "p-2";
+    await emit("session_start");
+    expect(calls).toEqual([
+      "status waiting --name pi --agent-session p-1",
+      "status working --name pi --agent-session p-1",
+      "status waiting --name pi --agent-session p-2",
+    ]);
+  });
+});
+
+test("a corvi that does not know the session's id still hears the rest", async () => {
+  await withStatusEnv("0", async () => {
+    const { pi, emit, calls } = fakePi({ refuses: "--agent-session", session: () => "p-1" });
+    reporter(pi);
+    await emit("agent_settled");
+    await Bun.sleep(20);
+    expect(calls).toEqual([
+      "status waiting --reason done --name pi --agent-session p-1",
+      "status waiting --reason done --name pi",
+    ]);
   });
 });
 

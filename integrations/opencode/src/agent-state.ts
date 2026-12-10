@@ -38,6 +38,8 @@ export type PaneStatus = {
   /** The turn is stopped at a prompt of its own, not at its end. */
   readonly blocked?: boolean;
   readonly sessionName?: string;
+  /** opencode's own id of the session, which `opencode --session` takes. */
+  readonly agentSession?: string;
   readonly message?: string;
 };
 
@@ -45,23 +47,26 @@ export type PaneStatus = {
  * stands still until the user acts. */
 export const paneStatus = (sessions: Sessions): PaneStatus => {
   const session = sessions.current();
-  const sessionName = session?.title === undefined ? {} : { sessionName: session.title };
+  const named = {
+    ...(session?.title === undefined ? {} : { sessionName: session.title }),
+    ...(session === undefined ? {} : { agentSession: session.id }),
+  };
   const said = (text: string): { readonly message?: string } => {
     const message = firstSentence(text);
     return message === "" ? {} : { message };
   };
   const prompt = sessions.openPrompt();
   if (prompt !== undefined)
-    return { state: "waiting", reason: "input", blocked: true, ...sessionName, ...said(prompt.text) };
+    return { state: "waiting", reason: "input", blocked: true, ...named, ...said(prompt.text) };
   // What was said so far is not the news while more is being written.
-  if (sessions.anyBusy()) return { state: "working", ...sessionName };
+  if (sessions.anyBusy()) return { state: "working", ...named };
   const outcome = session?.outcome;
   if (outcome?.type === "failed")
-    return { state: "waiting", reason: "input", ...sessionName, ...said(outcome.error) };
+    return { state: "waiting", reason: "input", ...named, ...said(outcome.error) };
   return {
     state: "waiting",
     ...(outcome === undefined ? {} : { reason: "done" as const }),
-    ...sessionName,
+    ...named,
     ...said(session?.answer.join(" ") ?? ""),
   };
 };
@@ -78,6 +83,7 @@ export const statusArgs = (status: PaneStatus): readonly string[] => [
   "--name",
   "opencode",
   ...(status.sessionName === undefined ? [] : ["--session-name", status.sessionName]),
+  ...(status.agentSession === undefined ? [] : ["--agent-session", status.agentSession]),
   ...(status.message === undefined ? [] : ["--message", status.message]),
 ];
 
@@ -110,12 +116,14 @@ export const startReporter = (sessions: Sessions, exec: Exec, log: (message: str
     while (wanted !== undefined) {
       const status = wanted;
       wanted = undefined;
-      const code = await send(statusArgs(status));
-      // A `corvi` older than this plugin refuses the reason; the wait itself still has to land.
-      if (code === USAGE_EXIT && status.reason !== undefined) {
-        const { reason: _reason, blocked: _blocked, ...plain } = status;
-        if ((await send(statusArgs(plain))) === USAGE_EXIT) log("status publish refused by corvi");
-      }
+      // A `corvi` older than this plugin refuses the session's id, and an older one the reason too;
+      // the status itself still has to land, so it goes again without them, the newest first.
+      const { agentSession, ...unnamed } = status;
+      const { reason, blocked: _blocked, ...plain } = unnamed;
+      let code = await send(statusArgs(status));
+      if (code === USAGE_EXIT && agentSession !== undefined) code = await send(statusArgs(unnamed));
+      if (code === USAGE_EXIT && reason !== undefined) code = await send(statusArgs(plain));
+      if (code === USAGE_EXIT) log("status publish refused by corvi");
     }
     sending = undefined;
   };

@@ -1120,9 +1120,14 @@ test("a harness window resumes a session by its harness's own flag", () => {
 
 test("a resumed session opens in the directory it ran in, with a profile of its own harness", async () => {
   reloadConfigSync();
-  const opened: { directory: string; command: string }[] = [];
-  const fake = async (_owner: unknown, directory: string, command: string): Promise<string> => {
-    opened.push({ directory, command });
+  const opened: { directory: string; command: string; agentSession: unknown }[] = [];
+  const fake = async (
+    _owner: unknown,
+    directory: string,
+    command: string,
+    options: { readonly agentSession?: unknown },
+  ): Promise<string> => {
+    opened.push({ directory, command, agentSession: options.agentSession });
     return "w-test";
   };
   const worktree = join(changeDir(change), "corvi");
@@ -1133,7 +1138,13 @@ test("a resumed session opens in the directory it ran in, with a profile of its 
       fake as never,
     ),
   );
-  expect(opened).toEqual([{ directory: worktree, command: "exec pi --session 's-1'" }]);
+  expect(opened).toEqual([
+    {
+      directory: worktree,
+      command: "exec pi --session 's-1'",
+      agentSession: { harness: "pi", sessionId: "s-1" },
+    },
+  ]);
 
   const refused = async (body: Parameters<typeof openHarnessWindow>[1]): Promise<string> => {
     const result = await Effect.runPromise(Effect.result(openHarnessWindow(change, body, fake as never)));

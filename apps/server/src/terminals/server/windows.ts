@@ -110,6 +110,8 @@ type HostWindowOptions = {
   readonly harness?: string;
   /** The agent program this pane was launched directly as. */
   readonly agent?: string;
+  /** The agent session the pane is opened to resume. */
+  readonly agentSession?: NewWindowOptions["agentSession"];
 };
 
 /** What a pane's shell starts with: the generated environment and harness profile key, or the reason the
@@ -140,8 +142,14 @@ const openHostWindow = async (
   // The first pane's session id is the window id: that pane's session stays stable across a
   // restart, so the registry rebuild re-associates the window by its first pane, and a split
   // pane gets its own id.
-  await openPane(owner, id, id, dir, command, size, options);
-  await persistWindow(owner, id, intent, extra);
+  const incarnation = await openPane(owner, id, id, dir, command, size, options);
+  await persistWindow(owner, id, intent, {
+    ...extra,
+    // Known before its reporter speaks: opencode names its session only at the first prompt.
+    ...(options.agentSession === undefined
+      ? {}
+      : { agentSessions: [{ pane: id, incarnation, ...options.agentSession }] }),
+  });
   // A window that appears is said out loud, here rather than at the routes that open one: the
   // watcher compares sampled states, so a window created and gone inside one of its intervals
   // would never be mentioned and the pages would keep a tab for it. Announcing clears the
@@ -150,7 +158,8 @@ const openHostWindow = async (
   return id;
 };
 
-/** Open one pane (a host session) of a window and create and attach its screen. The metadata
+/** Open one pane (a host session) of a window, create and attach its screen, and answer its
+ * incarnation. The metadata
  * names both the window and the pane, so the registry rebuild re-associates it and a split's
  * pane is not mistaken for a window of its own. */
 const openPane = async (
@@ -161,7 +170,7 @@ const openPane = async (
   command: readonly string[],
   size: { readonly cols: number; readonly rows: number },
   options: HostWindowOptions = {},
-): Promise<void> => {
+): Promise<number> => {
   const client = await hostClient();
   // Every pane of a change carries where its questions go and where it delegates, so a harness typed
   // into a plain shell gets the same tools and notices. A subagent's pane does not: its questions
@@ -197,6 +206,7 @@ const openPane = async (
   // serialize-and-send rather than a rebuild from the ring tail.
   const key = ownerKey(owner);
   await ensureScreen(paneId, incarnation, size, (end) => isKeptOpen(key, paneId, end)).catch(() => undefined);
+  return incarnation;
 };
 
 const listRecords = async (owner: TerminalOwner): Promise<WindowRecord[]> => {
@@ -303,6 +313,7 @@ export const newWindowRunningAsync = (
         ...(options.env === undefined ? {} : { env: options.env }),
         ...(options.harness === undefined ? {} : { harness: options.harness }),
         ...(options.agent === undefined ? {} : { agent: options.agent }),
+        ...(options.agentSession === undefined ? {} : { agentSession: options.agentSession }),
         // A window that always stays says how it ended itself; one that may go leaves its name with
         // the session, which is what is left to announce.
         ...(options.announce?.notify && options.keepOpen !== true

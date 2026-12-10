@@ -357,6 +357,9 @@ dialog.large-upload {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.new-terminal-dialog .session .open-mark {
+  color: var(--accent);
+}
 .new-terminal-dialog .session .when {
   grid-area: when;
   align-self: center;

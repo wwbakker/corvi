@@ -4,6 +4,7 @@ import {
   mergeRecords,
   parseRecords,
   type LiveWindow,
+  type PaneAgentSession,
   type WindowRecord,
 } from "../src/terminals/server/registry.ts";
 
@@ -76,6 +77,23 @@ describe("window registry merge", () => {
     expect(mergeRecords(rebuilt, [host("a")])[0]?.title).toBe("Build logs");
   });
 
+  test("an agent session stays with its pane across a rebuild, and goes with it", () => {
+    const open = (pane: string): PaneAgentSession => ({
+      pane,
+      incarnation: 1,
+      harness: "pi",
+      sessionId: `s-${pane}`,
+    });
+    const previous = [record({ id: "a", panes: ["p1", "p2"], agentSessions: [open("p1"), open("p2")] })];
+    const both = mergeRecords(previous, [{ id: "a", kind: "host", panes: ["p1", "p2"] }]);
+    expect(both[0]?.agentSessions).toEqual([open("p1"), open("p2")]);
+    const one = mergeRecords(both, [{ id: "a", kind: "host", panes: ["p2"] }]);
+    expect(one[0]?.agentSessions).toEqual([open("p2")]);
+    expect(
+      mergeRecords([record({ id: "a", agentSessions: [open("gone")] })], [host("a")])[0],
+    ).not.toHaveProperty("agentSessions");
+  });
+
   test("an empty live set empties the registry", () => {
     expect(mergeRecords([record({ id: "a", active: true })], [])).toEqual([]);
   });
@@ -103,6 +121,16 @@ describe("registry records", () => {
       parseRecords([{ label: "no id" }, { id: "no panes" }, { id: "empty", panes: [] }, null, 3]),
     ).toEqual([]);
     expect(parseRecords("not an array")).toEqual([]);
+  });
+
+  test("agent sessions are read back; a malformed one is dropped", () => {
+    const open = { pane: "a", incarnation: 2, harness: "claude", sessionId: "c-1" };
+    const parse = (agentSessions: unknown): WindowRecord | undefined =>
+      parseRecords([{ id: "a", panes: ["a"], agentSessions }])[0];
+    expect(
+      parse([open, { ...open, harness: "vim" }, { ...open, sessionId: 3 }, null])?.agentSessions,
+    ).toEqual([{ pane: "a", incarnation: 2, harness: "claude", sessionId: "c-1" }]);
+    expect(parse("no list")).not.toHaveProperty("agentSessions");
   });
 
   test("keeps a title the way the writer stores it — trimmed and capped — and drops a blank one", () => {

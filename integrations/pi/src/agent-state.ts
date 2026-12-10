@@ -14,7 +14,7 @@
  * file into `~/.pi/agent/extensions/`.
  */
 
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { logLine } from "./node/log.ts";
 
@@ -112,15 +112,19 @@ export default function (pi: ExtensionAPI): void {
   /** The last answer's first sentence: what a notification says after the session's name — the
    * difference between "PROJ-1681 is waiting" and knowing why. */
   let lastSentence = "";
+  /** pi's own id of the session it has open, which `pi --session` takes. Every event brings it. */
+  let agentSession: string | undefined;
 
   /** Publish the whole status the agent has. The CLI command is fire-and-forget: a server or
    * host that is gone must not disturb the agent loop.
    *
-   * A `corvi` older than this extension refuses `--reason` as a usage error (exit 2, which
-   * `pi.exec` answers as a `code`, not a failure). The wait itself still has to land, so it goes
-   * again without saying why, unless a new run has started meanwhile. */
-  const publish = (): void => {
+   * A `corvi` older than this extension refuses `--agent-session`, and an older one `--reason` too, as
+   * a usage error (exit 2, which `pi.exec` answers as a `code`, not a failure). The status itself
+   * still has to land, so it goes again without them, the newest first, unless the state has changed
+   * meanwhile. */
+  const publish = (ctx?: ExtensionContext): void => {
     if (!inCorvi) return;
+    agentSession = ctx?.sessionManager.getSessionId() ?? agentSession;
     const sessionName = pi.getSessionName();
     const published = state;
     const why = published === "waiting" && reason !== undefined ? ["--reason", reason] : [];
@@ -130,14 +134,19 @@ export default function (pi: ExtensionAPI): void {
       ...(sessionName ? ["--session-name", sessionName] : []),
       ...(lastSentence ? ["--message", lastSentence] : []),
     ];
-    void pi
-      .exec("corvi", ["status", published, ...why, ...rest])
-      .then((result) =>
-        result.code === USAGE_EXIT && why.length > 0 && state === published
-          ? pi.exec("corvi", ["status", published, ...rest])
-          : undefined,
-      )
-      .catch(logFailure);
+    const which = agentSession === undefined ? [] : ["--agent-session", agentSession];
+    const attempts = [
+      [...why, ...rest, ...which],
+      ...(which.length > 0 ? [[...why, ...rest]] : []),
+      ...(why.length > 0 ? [rest] : []),
+    ];
+    const send = async (): Promise<void> => {
+      for (const args of attempts) {
+        const result = await pi.exec("corvi", ["status", published, ...args]);
+        if (result.code !== USAGE_EXIT || state !== published) return;
+      }
+    };
+    void send().catch(logFailure);
   };
 
   // While working, re-publish on an interval: a reporter that dies mid-turn would otherwise leave
@@ -153,16 +162,16 @@ export default function (pi: ExtensionAPI): void {
     stopHeartbeat();
     const ms = heartbeatMs();
     if (!inCorvi || ms === 0) return;
-    heartbeat = setInterval(publish, ms);
+    heartbeat = setInterval(() => publish(), ms);
     heartbeat.unref?.();
   };
 
-  pi.on("agent_start", async () => {
+  pi.on("agent_start", async (_event, ctx) => {
     state = "working";
     // The previous answer is no longer the news while a new one is being written.
     lastSentence = "";
     failed = false;
-    publish();
+    publish(ctx);
     startHeartbeat();
   });
 
@@ -187,26 +196,26 @@ export default function (pi: ExtensionAPI): void {
 
   // Settled rather than ended: after `agent_end` pi may still retry, auto-compact, or pick up
   // queued follow-up messages, and none of those are "waiting for you".
-  pi.on("agent_settled", async () => {
+  pi.on("agent_settled", async (_event, ctx) => {
     state = "waiting";
     reason = failed ? "input" : "done";
     stopHeartbeat();
-    publish();
+    publish(ctx);
   });
 
   // A session that has just started is waiting for its first prompt, and has said nothing yet.
-  pi.on("session_start", async () => {
+  pi.on("session_start", async (_event, ctx) => {
     state = "waiting";
     reason = undefined;
     lastSentence = "";
     failed = false;
     stopHeartbeat();
-    publish();
+    publish(ctx);
   });
 
   // Naming happens after the session starts — from your first message, or `/name` — and the
   // name is the thing worth showing, so it is published whenever it changes.
-  pi.on("session_info_changed", async () => publish());
+  pi.on("session_info_changed", async (_event, ctx) => publish(ctx));
 
   // Leaving the session: it is not waiting for you, it is not there at all.
   pi.on("session_shutdown", async () => {

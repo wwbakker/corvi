@@ -15,6 +15,7 @@ import { dirname, join } from "node:path";
 import { stateDir } from "@corvi/configuration/node";
 import { writeAtomicSync } from "../../capabilities/files.ts";
 import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
+import { isTranscriptHarness, type TranscriptHarness } from "@corvi/contracts/transcripts";
 import type { KeepOpen } from "@corvi/terminals/model";
 import { storedOwnerKey, type OwnerKey } from "./owner.ts";
 
@@ -31,6 +32,16 @@ export type LiveWindow = {
   readonly panes: readonly string[];
   readonly label?: string;
   readonly command?: string;
+};
+
+/** The session an agent has open in a pane, as its reporter last said or the window was opened to
+ * resume. Kept here rather than with the status: an idle agent does not report again after a server
+ * restart, and its session is still open. It is the pane's only in this incarnation. */
+export type PaneAgentSession = {
+  readonly pane: string;
+  readonly incarnation: number;
+  readonly harness: TranscriptHarness;
+  readonly sessionId: string;
 };
 
 /** A window as the product remembers it. `id` is the window's own, opaque and stable for its life
@@ -55,6 +66,8 @@ export type WindowRecord = {
   readonly keepOpen?: KeepOpen;
   /** Whether the end of a kept window wants the user (the notification edge). */
   readonly notify?: boolean;
+  /** At most one per pane; absent when there is none. */
+  readonly agentSessions?: readonly PaneAgentSession[];
   readonly active: boolean;
   readonly activity: boolean;
   readonly createdAt: string;
@@ -99,6 +112,27 @@ export const read = (): Persisted => {
   }
 };
 
+const parseAgentSessions = (value: unknown): readonly PaneAgentSession[] =>
+  !Array.isArray(value)
+    ? []
+    : value.flatMap((raw: unknown): PaneAgentSession[] => {
+        if (raw === null || typeof raw !== "object") return [];
+        const { pane, incarnation, harness, sessionId } = raw as Record<string, unknown>;
+        return typeof pane === "string" &&
+          typeof incarnation === "number" &&
+          isTranscriptHarness(harness) &&
+          typeof sessionId === "string"
+          ? [{ pane, incarnation, harness, sessionId }]
+          : [];
+      });
+
+/** A record with these agent sessions: none is an absent field, so a record without any is the same
+ * however it came to have none. */
+const withAgentSessions = (
+  { agentSessions: _previous, ...record }: WindowRecord,
+  sessions: readonly PaneAgentSession[],
+): WindowRecord => (sessions.length === 0 ? record : { ...record, agentSessions: sessions });
+
 /** One persisted record, parsed from the current shape. A record without an id, or without a
  * non-empty list of string `panes`, is dropped: a file this parser cannot describe loses the
  * entries, rather than inventing a window for them. A title is read the way the writer stores it
@@ -122,7 +156,7 @@ export const parseRecords = (records: unknown): WindowRecord[] => {
       typeof record.activePane === "string" && panes.includes(record.activePane)
         ? record.activePane
         : panes[0]!;
-    out.push({
+    const parsed: WindowRecord = {
       id: record.id,
       kind: "host",
       panes,
@@ -136,7 +170,8 @@ export const parseRecords = (records: unknown): WindowRecord[] => {
       active: record.active === true,
       activity: record.activity === true,
       createdAt: typeof record.createdAt === "string" ? record.createdAt : new Date().toISOString(),
-    });
+    };
+    out.push(withAgentSessions(parsed, parseAgentSessions(record.agentSessions)));
   }
   return out;
 };
@@ -212,14 +247,20 @@ export const mergeRecords = (
     ];
     if (panes.length === 0) continue; // every pane is gone: the window is too
     const activePane = panes.includes(record.activePane) ? record.activePane : (panes[0] ?? "");
-    ordered.push({
+    const merged: WindowRecord = {
       ...record,
       kind: window.kind,
       panes,
       activePane,
       ...(window.label !== undefined ? { label: window.label } : {}),
       ...(window.command !== undefined ? { command: window.command } : {}),
-    });
+    };
+    ordered.push(
+      withAgentSessions(
+        merged,
+        (record.agentSessions ?? []).filter((session) => panes.includes(session.pane)),
+      ),
+    );
   }
   for (const window of remaining.values()) {
     const panes = [...window.panes];
@@ -255,6 +296,37 @@ export const save = (owner: OwnerKey, records: readonly WindowRecord[]): WindowR
   const registry = read();
   writeIfChanged(registry, owner, records);
   return [...records];
+};
+
+/** A record's agent sessions with one pane's replaced, or removed. In the panes' order, so a report that
+ * says nothing new leaves the record as it was, whichever pane spoke last. */
+const replaceAgentSession = (
+  record: WindowRecord,
+  pane: string,
+  session: Omit<PaneAgentSession, "pane"> | undefined,
+): readonly PaneAgentSession[] =>
+  record.panes.flatMap((id) => {
+    if (id === pane) return session === undefined ? [] : [{ pane, ...session }];
+    return (record.agentSessions ?? []).filter((entry) => entry.pane === id);
+  });
+
+/** Record the agent session a pane has open, or with `undefined` that it has none. A pane no record
+ * lists is left alone. Caller holds the registry lock. */
+export const saveAgentSession = (
+  owner: OwnerKey,
+  pane: string,
+  session: Omit<PaneAgentSession, "pane"> | undefined,
+): void => {
+  const registry = read();
+  writeIfChanged(
+    registry,
+    owner,
+    (registry.owners.get(owner) ?? []).map((record) =>
+      record.panes.includes(pane)
+        ? withAgentSessions(record, replaceAgentSession(record, pane, session))
+        : record,
+    ),
+  );
 };
 
 /** Forget an owner's windows (a completed or cancelled change, a closed orchestrator). */

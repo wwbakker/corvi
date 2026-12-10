@@ -38,19 +38,27 @@ test("the notification sentence is the first one, on a single line", () => {
 test("a pane waits without a reason until prompted, works during the run, and is done after it", () => {
   expect(paneStatus(sessionsAfter())).toEqual({ state: "waiting" });
   expect(paneStatus(sessionsAfter(created("ses_1")))).toEqual({ state: "waiting" });
-  expect(paneStatus(sessionsAfter(created("ses_1"), queued("ses_1", "m1")))).toEqual({ state: "working" });
+  expect(paneStatus(sessionsAfter(created("ses_1"), queued("ses_1", "m1")))).toEqual({
+    state: "working",
+    agentSession: "ses_1",
+  });
   expect(paneStatus(sessionsAfter(...running, renamed("ses_1", "Fix login")))).toEqual({
     state: "working",
     sessionName: "Fix login",
+    agentSession: "ses_1",
   });
   const done = [...running, said("ses_1", "Fixed it. Pushed too."), ended("ses_1")];
   expect(paneStatus(sessionsAfter(...done))).toEqual({
     state: "waiting",
     reason: "done",
+    agentSession: "ses_1",
     message: "Fixed it.",
   });
   // The next prompt makes the old answer old news.
-  expect(paneStatus(sessionsAfter(...done, queued("ses_1", "m2")))).toEqual({ state: "working" });
+  expect(paneStatus(sessionsAfter(...done, queued("ses_1", "m2")))).toEqual({
+    state: "working",
+    agentSession: "ses_1",
+  });
 });
 
 test("a permission prompt, a question and a failed run need the user's input", () => {
@@ -59,6 +67,7 @@ test("a permission prompt, a question and a failed run need the user's input", (
     state: "waiting",
     reason: "input",
     blocked: true,
+    agentSession: "ses_1",
     message: "Permission needed: shell echo hi",
   });
   expect(paneStatus(sessionsAfter(...asked, permissionReplied("ses_1", "per_1"))).state).toBe("working");
@@ -66,11 +75,13 @@ test("a permission prompt, a question and a failed run need the user's input", (
     state: "waiting",
     reason: "input",
     blocked: true,
+    agentSession: "ses_1",
     message: "Which one?",
   });
   expect(paneStatus(sessionsAfter(...running, failed("ses_1", "quota exceeded")))).toEqual({
     state: "waiting",
     reason: "input",
+    agentSession: "ses_1",
     message: "quota exceeded",
   });
 });
@@ -117,7 +128,7 @@ test("a working reporter publishes again on the heartbeat, and stops when the ru
     sessions.see(ended("ses_1"));
     reporter.update();
     await Bun.sleep(30);
-    expect(calls.at(-1)).toBe("status waiting --reason done --name opencode");
+    expect(calls.at(-1)).toBe("status waiting --reason done --name opencode --agent-session ses_1");
     const settled = calls.length;
     await Bun.sleep(80);
     expect(calls).toHaveLength(settled);
@@ -135,15 +146,29 @@ test("an unchanged status is published once, and statuses that pile up land as t
   }
   await Bun.sleep(30);
   // The first call was still running: `working` was overtaken before it could go.
-  expect(calls).toEqual(["status waiting --name opencode", "status waiting --reason done --name opencode"]);
+  expect(calls).toEqual([
+    "status waiting --name opencode",
+    "status waiting --reason done --name opencode --agent-session ses_1",
+  ]);
   await reporter.stop();
 });
 
-test("a corvi that refuses the reason still gets the wait", async () => {
+test("a corvi that refuses the session's id or the reason still gets the wait", async () => {
   const sessions = sessionsAfter(...running, permissionAsked("ses_1", "per_1"));
   const { reporter, calls, logs } = reporting(sessions, (args) => (args.includes("--reason") ? 2 : 0));
   await Bun.sleep(20);
-  expect(calls[1]).toBe("status waiting --name opencode --message Permission needed: shell echo hi");
+  const message = "--message Permission needed: shell echo hi";
+  expect(calls).toEqual([
+    `status waiting --reason input --blocked --name opencode --agent-session ses_1 ${message}`,
+    `status waiting --reason input --blocked --name opencode ${message}`,
+    `status waiting --name opencode ${message}`,
+  ]);
   expect(logs).toEqual([]);
   await reporter.stop();
+
+  // One that knows the reason keeps it.
+  const newer = reporting(sessions, (args) => (args.includes("--agent-session") ? 2 : 0));
+  await Bun.sleep(20);
+  expect(newer.calls.at(-1)).toBe(`status waiting --reason input --blocked --name opencode ${message}`);
+  await newer.reporter.stop();
 });

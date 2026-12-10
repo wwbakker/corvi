@@ -234,6 +234,74 @@ test("a harness window opened for the user is the active tab, not a background o
   await stopHostTerminals(changeOwner(changeId));
 }, 60_000);
 
+test("a window opened to resume a session has it open before its agent reports", async () => {
+  const owner = changeOwner("REG-RESUME");
+  const id = await newWindowRunningAsync(owner, dir, "sleep 30", {
+    intent: "activate",
+    agent: "opencode",
+    agentSession: { harness: "opencode", sessionId: "ses_1" },
+  });
+  const window = (await listWindowsAsync(owner)).find((entry) => entry.id === id);
+  expect(window?.agentSessions).toEqual([{ pane: id, harness: "opencode", sessionId: "ses_1" }]);
+  await stopHostTerminals(owner);
+}, 60_000);
+
+test("a report that says nothing new leaves the registry as it is, whichever split pane reports", async () => {
+  const key = keyOf("REG-AGENT-SPLIT");
+  registry.save(key, [
+    {
+      id: "a",
+      kind: "host",
+      panes: ["p1", "p2"],
+      activePane: "p1",
+      active: true,
+      activity: false,
+      createdAt: "2026-01-01T00:00:00.000Z",
+    },
+  ]);
+  const one = { incarnation: 1, harness: "pi", sessionId: "s-1" } as const;
+  const two = { incarnation: 1, harness: "claude", sessionId: "s-2" } as const;
+  registry.saveAgentSession(key, "p2", two);
+  registry.saveAgentSession(key, "p1", one);
+  const before = registry.records(key);
+  expect(before[0]?.agentSessions).toEqual([
+    { pane: "p1", ...one },
+    { pane: "p2", ...two },
+  ]);
+  registry.saveAgentSession(key, "p1", one);
+  expect(registry.records(key)).toEqual(before);
+  registry.saveAgentSession(key, "p1", undefined);
+  expect(registry.records(key)[0]?.agentSessions).toEqual([{ pane: "p2", ...two }]);
+  registry.remove(key);
+});
+
+test("a session is not open in a pane that ended, nor in another incarnation of it", async () => {
+  const owner = changeOwner("REG-AGENT-ENDED");
+  const agentSession = { harness: "pi", sessionId: "p-1" } as const;
+  const shown = async (id: string): Promise<unknown> => {
+    const window = (await listWindowsAsync(owner)).find((entry) => entry.id === id);
+    if (window === undefined) throw new Error(`no window ${id}`);
+    return window.agentSessions;
+  };
+  const live = await newWindowRunningAsync(owner, dir, "sleep 30", { agentSession });
+  expect(await shown(live)).toEqual([{ pane: live, ...agentSession }]);
+  const recorded = registry.records(ownerKey(owner)).find((record) => record.id === live)?.agentSessions?.[0];
+  if (recorded === undefined) throw new Error("the session was not recorded");
+  registry.saveAgentSession(ownerKey(owner), live, {
+    ...agentSession,
+    incarnation: recorded.incarnation + 1,
+  });
+  expect(await shown(live)).toBeUndefined();
+
+  // Kept open after its end: the window is still there, its agent is not.
+  const kept = await newWindowRunningAsync(owner, dir, "true", { keepOpen: true, agentSession });
+  await waitFor("the kept pane to end", async () =>
+    (await (await hostClient()).list()).some((session) => session.id === kept && !session.alive),
+  );
+  expect(await shown(kept)).toBeUndefined();
+  await stopHostTerminals(owner);
+}, 60_000);
+
 test("the first, split and action panes all carry their harness key", async () => {
   const change = "REG-HARNESS";
   const pane = async (): Promise<{ harness: string }> => ({ harness: "global:review" });

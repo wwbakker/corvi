@@ -383,14 +383,27 @@ test("opencode's session list is read leniently: ids, directories, titles and up
   expect(
     parseOpencodeSessionList(
       JSON.stringify([
-        { id: "ses_a", title: "Fix it", directory: "/c/x", updated: Date.UTC(2026, 10, 1) },
-        { id: "ses_b", time: { updated: "2026-11-02T00:00:00.000Z" }, location: { directory: "/c/y" } },
+        // An item as opencode 2.4.5 writes it.
+        {
+          id: "ses_da286ba66ffePXVNsaJv2PAJU3",
+          title: "Fix it",
+          updated: Date.UTC(2026, 10, 1),
+          created: Date.UTC(2026, 9, 31),
+          projectId: "9958d2a4ae163616a60081722b248afd71497871",
+          directory: "/c/x",
+        },
+        { id: "ses_b" },
         { title: "no id" },
       ]),
     ),
   ).toEqual([
-    { id: "ses_a", directory: "/c/x", title: "Fix it", updatedAt: "2026-11-01T00:00:00.000Z" },
-    { id: "ses_b", directory: "/c/y", updatedAt: "2026-11-02T00:00:00.000Z" },
+    {
+      id: "ses_da286ba66ffePXVNsaJv2PAJU3",
+      directory: "/c/x",
+      title: "Fix it",
+      updatedAt: "2026-11-01T00:00:00.000Z",
+    },
+    { id: "ses_b" },
   ]);
   expect(parseOpencodeSessionList("not json")).toEqual([]);
   // Times compare as text: an offset is turned into UTC, and what is not a time is left out.
