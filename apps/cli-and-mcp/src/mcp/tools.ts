@@ -10,6 +10,7 @@
  * them, so what a tool says and does is testable without a transport.
  */
 import { ClientError, makeCorviClient } from "@corvi/client";
+import type { WorkflowSubagents } from "@corvi/contracts/change-workflow";
 import { SUBAGENT_AWAIT_MAX_WAIT_SECONDS } from "@corvi/contracts/subagents";
 
 import { resolveRole, type Role } from "../change-context.ts";
@@ -69,15 +70,24 @@ export type PaneSetup = {
   /** Its questions go through Corvi (`questions: corvi` in its change's workflow, read when the
    * pane was launched): it is offered the `inbox` tool. Otherwise it asks the way its harness does. */
   readonly questionsThroughCorvi?: boolean;
+  /** Where its agent delegates (`subagents` in its change's workflow, read when the pane was
+   * launched). `harness` and `none` leave out the `subagent` tool; absent and `corvi` offer it. */
+  readonly subagents?: WorkflowSubagents;
 };
 
+/** Whether a pane is offered the `subagent` tool. Only a change's own pane can be told not to. */
+const offersSubagents = (role: Role, setup: PaneSetup): boolean =>
+  role.role !== "change" || (setup.subagents !== "harness" && setup.subagents !== "none");
+
 /** The tool groups a pane of this role is offered. */
-export const toolGroupsFor = (role: Role, setup: PaneSetup = {}): readonly ToolGroup[] =>
-  role.role === "orchestrator"
-    ? ORCHESTRATOR_TOOL_GROUPS
-    : role.role === "change" && setup.questionsThroughCorvi === true
-      ? [...CHANGE_TOOL_GROUPS, "inbox"]
-      : CHANGE_TOOL_GROUPS;
+export const toolGroupsFor = (role: Role, setup: PaneSetup = {}): readonly ToolGroup[] => {
+  if (role.role === "orchestrator") return ORCHESTRATOR_TOOL_GROUPS;
+  const inbox = role.role === "change" && setup.questionsThroughCorvi === true;
+  return [
+    ...CHANGE_TOOL_GROUPS.filter((group) => group !== "subagent" || offersSubagents(role, setup)),
+    ...(inbox ? (["inbox"] as const) : []),
+  ];
+};
 
 /** Whether a pane of this role is offered the operation as a tool. The CLI offers everything. */
 const offered = (role: Role, op: AnyOperation): boolean =>
@@ -469,11 +479,16 @@ export const serverInstructions = (role: Role, setup: PaneSetup = {}): string =>
       "Use the orchestrator tool to read the queue and the status, start entries while slots are free, and await the next change: its description carries the steps.",
     ].join(" ");
   }
+  const subagents = offersSubagents(role, setup);
   return [
     role.role === "change"
-      ? `This pane belongs to Corvi change ${role.changeId}. These tools are its control plane: the change's record, subagents, actions and configuration.`
+      ? `This pane belongs to Corvi change ${role.changeId}. These tools are its control plane: the change's record, ${subagents ? "subagents, " : ""}actions and configuration.`
       : "Corvi's control plane for a change: its record, subagents, actions and configuration.",
-    "To delegate work, use the subagent tool: create or send, then await the turn you sent, then read its result.",
+    ...(subagents
+      ? [
+          "To delegate work, use the subagent tool: create or send, then await the turn you sent, then read its result.",
+        ]
+      : []),
     ...(role.role === "change" && setup.questionsThroughCorvi === true
       ? [
           "Ask the user through the inbox tool (`inbox ask`, or `corvi inbox ask` in a shell), never in the terminal: nobody is watching it.",

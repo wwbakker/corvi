@@ -31,6 +31,15 @@ test("inside a Corvi pane the extension registers corvi mcp, direct, with the pa
   expect(MCP_TIMEOUT_SECONDS).toBeGreaterThan(1800);
 });
 
+test("a pane without the subagent tool is not described as having subagents", () => {
+  const description = (subagents: string): string | undefined =>
+    mcpRegistration({ CORVI_CHANGE_ID: "PROJ-1", CORVI_SUBAGENTS: subagents })?.description;
+  expect(description("corvi")).toContain("subagents");
+  for (const subagents of ["harness", "none"]) {
+    expect(description(subagents)).toBe("Corvi change PROJ-1: its record, actions and configuration");
+  }
+});
+
 test("outside a Corvi pane nothing is registered", () => {
   const registered: unknown[] = [];
   const pi = { registerMcpServer: (...args: unknown[]) => registered.push(args) };

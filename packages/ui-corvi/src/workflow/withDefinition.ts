@@ -6,7 +6,7 @@ import { startWithout } from "@corvi/change-workflow/transitions";
  * has one.
  *
  * The definition's optional settings are the edited ones: one the edit took away (questions set
- * back to the harness's own way) is gone, not kept from the workflow as it was. */
+ * back to the harness's own way, subagents to either) is gone, not kept from the workflow as it was. */
 export const withDefinition = (workflow: ChangeWorkflow, next: WorkflowDefinition): ChangeWorkflow => {
   const ids = new Set(next.steps.map((step) => step.id));
   let current = workflow.current;
@@ -14,7 +14,7 @@ export const withDefinition = (workflow: ChangeWorkflow, next: WorkflowDefinitio
     const fresh = next.steps.filter((step) => !workflow.steps.some((old) => old.id === step.id));
     if (fresh.length === 1 && fresh[0] !== undefined) current = fresh[0].id;
   }
-  const { questions: _questions, blocks: _blocks, ...kept } = workflow;
+  const { questions: _questions, subagents: _subagents, blocks: _blocks, ...kept } = workflow;
   const start = ids.has(next.start) ? next.start : (startWithout(workflow, next.start) ?? next.start);
   return { ...kept, ...next, start, current };
 };

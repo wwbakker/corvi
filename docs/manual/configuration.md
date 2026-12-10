@@ -257,9 +257,9 @@ An edge to a block goes to the inner workflow's start. A block's outcomes are th
 workflow ends with, and its edges take them as a step's do; without any edge, the whole workflow ends
 there. An inner workflow that can end without an outcome leaves the block by one edge without one.
 A block takes only its `id` and `position` from the template. The inner template's `instructions`
-apply to the block's steps, and its `questions` is ignored: the template a change attaches says
-where questions go. Blocks can contain blocks, but a template cannot contain itself. The inner
-template is found as a step file is, the most specific scope first, and a template whose inner one is
+apply to the block's steps, and its `questions` and `subagents` are ignored: the template a change
+attaches says where questions go and where work is delegated. Blocks can contain blocks, but a
+template cannot contain itself. The inner template is found as a step file is, the most specific scope first, and a template whose inner one is
 missing or cannot be used is not offered either.
 
 On the graph editor a step that points to a file is tagged with that file and read-only, with

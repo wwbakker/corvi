@@ -13,6 +13,7 @@ import {
   stopTestServer,
   testTempDir,
 } from "../helpers.ts";
+import { toolGroupsFor } from "../../../apps/cli-and-mcp/src/mcp/tools.ts";
 
 const CHANGE_ID = "MCP-1";
 const SUBAGENT_ID = "seed-1";
@@ -255,6 +256,32 @@ test("initialize and tools/list answer with no server running: eight tools, the 
   } finally {
     await disconnect(client);
   }
+});
+
+test("a pane whose workflow delegates elsewhere is offered no subagent tool, nor told to use it", async () => {
+  for (const [subagents, offered] of [
+    ["corvi", true],
+    ["harness", false],
+    ["none", false],
+  ] as const) {
+    const client = connect(
+      paneEnv({ XDG_STATE_HOME: join(tmp, "no-server-state"), CORVI_SUBAGENTS: subagents }),
+    );
+    try {
+      const instructions = String((await client.initialize()).result?.instructions);
+      expect(instructions.includes("subagent")).toBe(offered);
+      const listId = client.nextId();
+      client.send({ id: listId, method: "tools/list", params: {} });
+      const listed = await client.until((message) => message.id === listId);
+      const names = ((listed.result?.tools ?? []) as { name: string }[]).map((tool) => tool.name);
+      expect(names.includes("subagent")).toBe(offered);
+      expect(names).toContain("workflow");
+    } finally {
+      await disconnect(client);
+    }
+  }
+  // Only a change's own pane follows a workflow.
+  expect(toolGroupsFor({ role: "none" }, { subagents: "none" })).toContain("subagent");
 });
 
 test("a call round-trips through the server, and a restarted server is found again", async () => {

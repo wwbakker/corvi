@@ -9,6 +9,7 @@ import {
   corviMcpEnvironment,
   opencodeConfigContent,
 } from "@corvi/agents/node";
+import { keepsOwnSubagents, subagentsOfPane } from "@corvi/contracts/change-workflow";
 import { paneRoleVariables } from "@corvi/contracts/pane-role";
 import { randomBytes } from "node:crypto";
 import { basename, isAbsolute, join, relative } from "node:path";
@@ -73,8 +74,11 @@ export const paneEnv = (
   child[CLAUDE_PLUGIN_DIRS_ENV] = claudePluginDirs(child[CLAUDE_PLUGIN_DIRS_ENV]);
   const cli = cliBinDir();
   child.PATH = child.PATH === undefined ? cli : `${cli}:${child.PATH}`;
-  // Corvi's MCP server (`corvi mcp`), for any `opencode` started in this pane.
-  const opencode = opencodeConfigContent(child[OPENCODE_CONFIG_CONTENT_ENV], corviMcpEnvironment(child));
+  // Corvi's MCP server (`corvi mcp`), for any `opencode` started in this pane, and opencode kept from
+  // its own subagents where the change's workflow delegates elsewhere.
+  const opencode = opencodeConfigContent(child[OPENCODE_CONFIG_CONTENT_ENV], corviMcpEnvironment(child), {
+    ownSubagents: keepsOwnSubagents(subagentsOfPane(child)),
+  });
   if (opencode !== undefined) child[OPENCODE_CONFIG_CONTENT_ENV] = opencode;
   return child;
 };

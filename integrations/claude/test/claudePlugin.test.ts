@@ -25,12 +25,17 @@ test("the plugin folder is a Claude Code plugin whose hooks are the events the r
       { matcher?: string; hooks: { type: string; command: string; timeout: number }[] }[]
     >;
   };
-  const { PreToolUse: questionHook, ...reporterHooks } = hooks.hooks;
-  // The one hook that is not the reporter's: Claude's own question tool, sent to Corvi's inbox.
-  expect(questionHook).toEqual([
+  const { PreToolUse: toolHooks, ...reporterHooks } = hooks.hooks;
+  // The hooks that are not the reporter's: Claude's own question tool, sent to Corvi's inbox, and its
+  // own subagents, where the change's workflow delegates elsewhere.
+  expect(toolHooks).toEqual([
     {
       matcher: "AskUserQuestion",
       hooks: [{ type: "command", command: `sh "\${CLAUDE_PLUGIN_ROOT}/bin/ask-user-question"`, timeout: 10 }],
+    },
+    {
+      matcher: "Agent|Task|Workflow",
+      hooks: [{ type: "command", command: `sh "\${CLAUDE_PLUGIN_ROOT}/bin/own-subagents"`, timeout: 10 }],
     },
   ]);
   expect(Object.keys(reporterHooks).sort()).toEqual([...HOOK_EVENTS].sort());
@@ -47,19 +52,18 @@ test("the plugin folder is a Claude Code plugin whose hooks are the events the r
     const [timeout] = hooks.hooks[event]!.flatMap((group) => group.hooks.map((hook) => hook.timeout));
     expect(timeout! * 1000).toBeGreaterThanOrEqual(budgetMs + 5_000);
   }
-  for (const script of ["hook", "ask-user-question"]) {
+  for (const script of ["hook", "ask-user-question", "own-subagents"]) {
     await access(join(dir, "bin", script));
     // Executable as committed, so a direct run works too; the hooks call it through `sh` anyway.
     expect((await stat(join(dir, "bin", script))).mode & 0o111).not.toBe(0);
   }
 });
 
-/** What the question hook answers in a pane with this environment: its parsed JSON, or nothing. */
-const askUserQuestion = async (env: Record<string, string>): Promise<unknown> => {
-  const hook = Bun.spawn(["sh", join(corviClaudePluginDir(), "bin", "ask-user-question")], {
+/** What a tool's hook answers in a pane with this environment: its parsed JSON, or nothing. */
+const toolHook = async (script: string, tool: string, env: Record<string, string>): Promise<unknown> => {
+  const hook = Bun.spawn(["sh", join(corviClaudePluginDir(), "bin", script)], {
     env: { PATH: process.env.PATH ?? "", ...env },
-    stdin: new Response(JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "AskUserQuestion" }))
-      .body!,
+    stdin: new Response(JSON.stringify({ hook_event_name: "PreToolUse", tool_name: tool })).body!,
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -67,6 +71,9 @@ const askUserQuestion = async (env: Record<string, string>): Promise<unknown> =>
   expect(await hook.exited).toBe(0);
   return out.trim() === "" ? undefined : JSON.parse(out);
 };
+
+const askUserQuestion = (env: Record<string, string>): Promise<unknown> =>
+  toolHook("ask-user-question", "AskUserQuestion", env);
 
 test("Claude's own question tool is denied, pointing at the inbox, only where questions go through Corvi", async () => {
   const pane = { CORVI_SESSION_ID: "pane-1", CORVI_QUESTIONS: "corvi" };
@@ -82,6 +89,26 @@ test("Claude's own question tool is denied, pointing at the inbox, only where qu
   expect(await askUserQuestion({ ...pane, CORVI_QUESTIONS: "harness" })).toBeUndefined();
   expect(await askUserQuestion({ CORVI_QUESTIONS: "corvi" })).toBeUndefined();
   expect(await askUserQuestion({ ...pane, CORVI_SUBAGENT_ID: "sub-1" })).toBeUndefined();
+});
+
+test("Claude's own subagents are denied only where the workflow delegates to Corvi's or to none", async () => {
+  const ownSubagents = (env: Record<string, string>): Promise<unknown> =>
+    toolHook("own-subagents", "Agent", env);
+  const denied = (reason: string): unknown => ({
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: expect.stringContaining(reason),
+    },
+  });
+  const pane = { CORVI_SESSION_ID: "pane-1", CORVI_SUBAGENTS: "corvi" };
+  expect(await ownSubagents(pane)).toEqual(denied("corvi subagent"));
+  expect(await ownSubagents({ ...pane, CORVI_SUBAGENTS: "none" })).toEqual(denied("Do the work yourself"));
+  // The harness's own, nothing said, outside a Corvi pane, and a subagent's pane: the tool runs.
+  expect(await ownSubagents({ ...pane, CORVI_SUBAGENTS: "harness" })).toBeUndefined();
+  expect(await ownSubagents({ CORVI_SESSION_ID: "pane-1" })).toBeUndefined();
+  expect(await ownSubagents({ CORVI_SUBAGENTS: "corvi" })).toBeUndefined();
+  expect(await ownSubagents({ ...pane, CORVI_SUBAGENT_ID: "sub-1" })).toBeUndefined();
 });
 
 test("a pane names Corvi's plugin first, keeps the user's own folders, and never names it twice", () => {

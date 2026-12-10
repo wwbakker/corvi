@@ -112,6 +112,32 @@ test("an opencode window's model joins the config layer it already had", () => {
   expect(opencodeModelEnvironment("not json", "zai/glm-5.3")).toEqual({});
 });
 
+test("opencode is denied its own subagents where the pane delegates to Corvi's or to none", () => {
+  const DENIED = { action: "subagent", resource: "*", effect: "deny" };
+  const permissions = (own: Record<string, string>): unknown =>
+    (
+      JSON.parse(paneEnv(changeOwner("PROJ-1"), "/changes/PROJ-1", own).OPENCODE_CONFIG_CONTENT!) as {
+        permissions?: unknown;
+      }
+    ).permissions;
+  const mine = { action: "shell", resource: "*", effect: "ask" };
+  const existing = JSON.stringify({ permissions: [mine] });
+  for (const subagents of ["corvi", "none"]) {
+    expect(permissions({ CORVI_SUBAGENTS: subagents, OPENCODE_CONFIG_CONTENT: "" })).toEqual([DENIED]);
+    // After the rules already there: the last one that matches counts.
+    expect(permissions({ CORVI_SUBAGENTS: subagents, OPENCODE_CONFIG_CONTENT: existing })).toEqual([
+      mine,
+      DENIED,
+    ]);
+  }
+  expect(permissions({ CORVI_SUBAGENTS: "harness", OPENCODE_CONFIG_CONTENT: existing })).toEqual([mine]);
+  // A subagent's pane, and one whose workflow says nothing.
+  expect(permissions({ CORVI_SUBAGENT_ID: "sub-1", OPENCODE_CONFIG_CONTENT: "" })).toBeUndefined();
+  // Permissions that are not a list are the user's, untouched.
+  const odd = JSON.stringify({ permissions: { shell: "ask" } });
+  expect(permissions({ CORVI_SUBAGENTS: "none", OPENCODE_CONFIG_CONTENT: odd })).toEqual({ shell: "ask" });
+});
+
 test("corvi mcp is started with Corvi's variables and the state root, only those that are set", () => {
   expect(
     corviMcpEnvironment({
