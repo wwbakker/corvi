@@ -1,6 +1,7 @@
 import { test, expect } from "bun:test";
 
 import {
+  agentSessionOf,
   afterLastAssistant,
   backgroundTasks,
   firstSentence,
@@ -152,6 +153,27 @@ test("each write is numbered after the last, and keeps the session's name unless
   expect(numbered({ status: "waiting", sessionName: "New" }, named, { keepName: true }).sessionName).toBe(
     "New",
   );
+});
+
+test("a state keeps Claude's session id until another session starts", () => {
+  expect(agentSessionOf({ session_id: "c-1" })).toBe("c-1");
+  expect(agentSessionOf({ session_id: "" })).toBeUndefined();
+  expect(agentSessionOf("not an object")).toBeUndefined();
+  const open = { seq: 1, status: "waiting" as const, agentSession: "c-1" };
+  // The reporter's own writes (an approved prompt, a turn that woke by itself) name no session.
+  expect(numbered({ status: "working" }, open, { keepName: true }).agentSession).toBe("c-1");
+  expect(numbered({ status: "waiting", agentSession: "c-2" }, open, { keepName: false }).agentSession).toBe(
+    "c-2",
+  );
+  expect(numbered({ status: "clear" }, open, { keepName: false })).not.toHaveProperty("agentSession");
+  expect(statusArgs({ status: "waiting", agentSession: "c-1" })).toEqual([
+    "status",
+    "waiting",
+    "--name",
+    "claude",
+    "--agent-session",
+    "c-1",
+  ]);
 });
 
 test("the session's title is the name you gave it, else the latest generated one", () => {

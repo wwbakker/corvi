@@ -150,6 +150,7 @@ not a pane; a crashed agent's status is cleared when its host session ends.
 | reason | `done` \| `input` | why it is waiting, only with `waiting` (`corvi status waiting --reason input`): done — the turn settled; input — it wants you to act (a permission prompt, a question, a failed turn). It decides the notification and the tab colour; `blocked` below is narrower (a prompt is open). Optional: a reporter that does not say is presented as plain waiting. |
 | name | `pi` \| `opencode` \| `claude` \| `antigravity` | which agent reports from this session. |
 | session name | free text | the session's own name, once the agent has one. |
+| agent session | free text | the harness's own id of the session it has open (`corvi status … --agent-session <id>`), which it resumes that session by. Reported by pi, Claude Code and opencode. Kept with the window, also across a Corvi restart, until the agent clears its status or the pane ends: the new-terminal dialog marks the session as [open](#resuming-a-session). |
 | message | free text | the first sentence (at most 180 characters) of the last answer. |
 | blocked | present or absent, with `waiting` | the turn waits on a prompt of its own (a permission prompt), not at its end: `corvi status waiting --blocked`. Claude Code's and opencode's reporters say so. Corvi types nothing into such a session, since the typed return would answer the prompt. |
 
@@ -426,3 +427,9 @@ the session's program: yours when it runs that program, else the change's defaul
 else the program's built-in profile. Profiles of other programs are disabled while a session is
 picked. **Resume session** (or a double-click on the session) opens the window with
 `pi --session`, `claude --resume` or `opencode --session`. The list's arrow keys move the pick.
+
+A session that is already open in one of the change's windows says so (**open in** and the window's
+name). Picking it offers **Switch to window** instead, which shows that window and starts nothing, so
+one session is not open twice. To start it anew, close that window first. Corvi knows a session is open
+from the agent's reporter: one opened outside this change's windows is not marked, nor is an opencode
+session you picked inside opencode until you prompt it.

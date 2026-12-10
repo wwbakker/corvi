@@ -65,6 +65,7 @@ const windowsOf = async (): Promise<
       attention: boolean;
       attentionReason?: string;
       state?: string;
+      agentSessions?: { pane: string; harness: string; sessionId: string }[];
     }[]
   >
 > => (await fetch(`${url}/api/terminals`).then((response) => response.json())) as never;
@@ -166,6 +167,32 @@ test("a dead session's status is not presented, and a reused id starts clean", a
     20_000,
   );
 }, 40_000);
+
+test("the agent session a report names stays with its window, across a server restart, until a clear", async () => {
+  const { sessionId, incarnation } = await openWindow();
+  const open = async (): Promise<unknown> =>
+    (await windowsOf())[id]?.find((entry) => entry.id === sessionId)?.agentSessions;
+  const report = async (body: Record<string, unknown>): Promise<void> => {
+    expect((await postStatus({ sessionId, incarnation, ...body })).ok).toBe(true);
+  };
+  await report({ status: "waiting", name: "claude" });
+  expect(await open()).toBeUndefined();
+  await report({ status: "waiting", name: "claude", agentSession: "c-1" });
+  expect(await open()).toEqual([{ pane: sessionId, harness: "claude", sessionId: "c-1" }]);
+  // Another session in the same pane replaces it; a report that names none says nothing about it.
+  await report({ status: "working", name: "claude", agentSession: "c-2" });
+  await report({ status: "waiting", name: "claude" });
+  expect(await open()).toEqual([{ pane: sessionId, harness: "claude", sessionId: "c-2" }]);
+
+  // An idle agent does not report again after a restart, and still has its session open.
+  server.kill();
+  await server.exited;
+  await startServer();
+  expect(await open()).toEqual([{ pane: sessionId, harness: "claude", sessionId: "c-2" }]);
+
+  await report({ status: "clear" });
+  expect(await open()).toBeUndefined();
+}, 60_000);
 
 test("a plain shell is a terminal, not an agent", async () => {
   const { sessionId } = await openWindow();

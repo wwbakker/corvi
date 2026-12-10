@@ -37,6 +37,7 @@ import {
   shouldPublish,
   startsTurn,
   statusArgs,
+  type PublishedState,
   type ReportedState,
   type ReporterMemory,
 } from "../agent-state.ts";
@@ -113,9 +114,7 @@ type PublishFailure = { readonly detail: string; readonly usage: boolean };
 /** One `corvi status` call, awaited, so the next one starts only after this one landed. Answers
  * why it failed, or undefined when it landed. The caller tries a state that failed again after a
  * backoff: a `waiting` has no heartbeat to repeat it, and the server would never hear it. */
-const publish = (
-  state: Pick<ReportedState, "status" | "reason" | "message" | "sessionName" | "blocked">,
-): Promise<PublishFailure | undefined> =>
+const publish = (state: PublishedState): Promise<PublishFailure | undefined> =>
   new Promise((resolve) => {
     execFile("corvi", [...statusArgs(state)], { timeout: 10_000 }, (error, _stdout, stderr) => {
       resolve(
@@ -165,15 +164,16 @@ const main = async (): Promise<void> => {
   const beat = heartbeatMs(process.env);
   const logged = publishLog();
   /** Publish a state and log how it went; answers whether Corvi took it. */
-  const send = async (
-    state: Pick<ReportedState, "status" | "reason" | "message" | "sessionName" | "blocked">,
-  ): Promise<boolean> => {
+  const send = async (state: PublishedState): Promise<boolean> => {
     let failure = await publish(state);
-    // A `corvi` older than this plugin refuses `--reason` as a usage error; the wait itself still
-    // has to land, so the same state goes again without saying why. Any other failure (no server)
-    // keeps the reason, and the state is tried again whole after the backoff.
+    // A `corvi` older than this plugin refuses `--agent-session`, and an older one `--reason` too, as
+    // a usage error; the state itself still has to land, so it goes again without them, the newest
+    // first. Any other failure (no server) keeps both, and the state is tried again whole after the
+    // backoff.
+    const { agentSession, ...unnamed } = state;
+    if (failure?.usage === true && agentSession !== undefined) failure = await publish(unnamed);
     if (failure?.usage === true && state.reason !== undefined) {
-      const { reason: _reason, ...plain } = state;
+      const { reason: _reason, ...plain } = unnamed;
       failure = await publish(plain);
     }
     logged(state.status, failure?.detail);

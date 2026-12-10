@@ -20,6 +20,9 @@ export const status = operation({
     }),
     name: Schema.optionalKey(Schema.String).annotate({ description: "the agent's name (pi, claude, …)" }),
     sessionName: Schema.optionalKey(Schema.String).annotate({ description: "the agent session's title" }),
+    agentSession: Schema.optionalKey(Schema.String).annotate({
+      description: "the agent's own id of the session it has open, which it resumes that session by",
+    }),
     message: Schema.optionalKey(Schema.String).annotate({
       description: "the first sentence of the last answer",
     }),
@@ -49,6 +52,7 @@ export const status = operation({
       ...(params.reason === undefined ? {} : { reason: params.reason }),
       ...(params.name === undefined ? {} : { name: params.name }),
       ...(params.sessionName === undefined ? {} : { sessionName: params.sessionName }),
+      ...(params.agentSession === undefined ? {} : { agentSession: params.agentSession }),
       ...(params.message === undefined ? {} : { message: params.message }),
       ...(params.blocked === true ? { blocked: true } : {}),
     });

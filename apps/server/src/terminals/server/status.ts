@@ -11,10 +11,12 @@
  * The trust model is the reporter's: any process inside the pty can name its own session id. A
  * later slice's per-window token is the extension point, not this one.
  */
+import { isTranscriptHarness } from "@corvi/contracts/transcripts";
 import type { SessionStatus, WaitingReason } from "@corvi/terminals/protocol";
 import { envNumber } from "../../capabilities/effect/support.ts";
 import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
 import { ownerKey, ownerOfKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
+import { saveAgentSession, withRegistryLock } from "./registry.ts";
 
 export type AgentStatus = SessionStatus;
 
@@ -35,6 +37,8 @@ export type StatusInput = {
   readonly reason?: WaitingReason;
   readonly name?: string;
   readonly sessionName?: string;
+  /** The harness's own id of the session it has open; `name` is the harness. */
+  readonly agentSession?: string;
   readonly message?: string;
   readonly blocked?: boolean;
 };
@@ -167,6 +171,26 @@ export const pruneStatuses = (live: ReadonlySet<string>): void => {
   for (const existing of statuses.keys()) if (!live.has(existing)) statuses.delete(existing);
 };
 
+/** Keep the agent session a report names with the pane's window, and forget it on a clear. A report
+ * that names none changes nothing: opencode knows its session only from the first prompt on, and an
+ * older reporter never says. A registry that cannot be written is logged: the status itself landed. */
+const noteAgentSession = async (
+  session: { readonly id: string; readonly metadata?: Readonly<Record<string, string>> },
+  input: StatusInput,
+): Promise<void> => {
+  const owner = sessionOwnerKey(session);
+  if (owner === undefined) return;
+  const { name: harness, agentSession: sessionId, incarnation } = input;
+  const open =
+    input.status !== "clear" && sessionId && isTranscriptHarness(harness)
+      ? { incarnation, harness, sessionId }
+      : undefined;
+  if (open === undefined && input.status !== "clear") return;
+  await withRegistryLock(async () => saveAgentSession(owner, session.id, open)).catch((error: unknown) =>
+    console.error(`could not record the agent session of ${session.id}:`, error),
+  );
+};
+
 /** Apply one endpoint report, validating it against the live sessions. Unknown or dead
  * incarnations are refused rather than stored for a window that cannot present them.
  *
@@ -183,6 +207,7 @@ export const applyStatus = async (input: StatusInput): Promise<void> => {
   }
   if (input.status === "clear") {
     clearStatus(input.sessionId, input.incarnation);
+    await noteAgentSession(session, input);
     return;
   }
   if (!session.alive) throw new Error(`the session has ended: ${input.sessionId}#${input.incarnation}`);
@@ -195,6 +220,7 @@ export const applyStatus = async (input: StatusInput): Promise<void> => {
     ...(input.status === "waiting" && input.blocked === true ? { blocked: true } : {}),
     at: new Date().toISOString(),
   });
+  await noteAgentSession(session, input);
   if (input.status === "waiting") {
     const key = sessionOwnerKey(session);
     const report: WaitingReport = {

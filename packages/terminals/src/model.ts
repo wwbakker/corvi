@@ -116,6 +116,8 @@ export type NewWindowOptions = {
   /** The agent program this window launches directly (e.g. `"antigravity"`, `"pi"`), as distinct
    * from a plain shell that merely inherits a harness environment. */
   readonly agent?: string;
+  /** The agent session this window is opened to resume: the harness, and the id it resumes it by. */
+  readonly agentSession?: { readonly harness: "pi" | "opencode" | "claude"; readonly sessionId: string };
   /** Extra environment for the window's panes, merged over the change's own. */
   readonly env?: Record<string, string>;
 };

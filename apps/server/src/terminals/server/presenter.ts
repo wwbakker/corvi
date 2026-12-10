@@ -107,5 +107,6 @@ export const presentWindow = (raw: RawWindow): PresentedWindow => {
     // Where the window is, as the page shows it: the raw facts carry the change-relative form
     // (windows.ts), because the page does not know the change's root.
     ...(raw.where === undefined ? {} : { where: raw.where }),
+    ...(raw.agentSessions === undefined ? {} : { agentSessions: raw.agentSessions }),
   };
 };

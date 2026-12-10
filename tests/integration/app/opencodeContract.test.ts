@@ -185,12 +185,13 @@ withOpencode(
           async () => (await calls(dir)).some((call) => call.startsWith(turn)),
           budget(40_000),
         );
-        const done =
-          "status waiting --reason done --name opencode --session-name Reviewer --message Looks good.";
+        const done = `status waiting --reason done --name opencode --session-name Reviewer --agent-session ${SESSION} --message Looks good.`;
         await waitFor("the done status", async () => (await calls(dir)).includes(done), budget(10_000));
         const made = await calls(dir);
         expect(made.find((call) => call.startsWith(turn))).toEndWith("-- Looks good. Ship it.");
-        expect(made).toContain("status working --name opencode --session-name Reviewer");
+        expect(made).toContain(
+          `status working --name opencode --session-name Reviewer --agent-session ${SESSION}`,
+        );
         // The pane shows the subagent's conversation, not opencode's home screen.
         await waitFor("the message on screen", async () => screen().includes("Review it"), budget(10_000));
       },

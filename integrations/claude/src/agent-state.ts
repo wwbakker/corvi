@@ -58,6 +58,8 @@ export type StateChange = {
   readonly childrenAtPrompt?: readonly number[];
   /** The session's title, when the hook could read one. */
   readonly sessionName?: string;
+  /** Claude's own id of the session, which `claude --resume` takes. */
+  readonly agentSession?: string;
   /** Waiting because the turn ended: the transcript, and the byte offset after which a new turn
    * means the session went on without a hook saying so (`startsTurn`). */
   readonly resumeWatch?: ResumeWatch;
@@ -199,7 +201,11 @@ export const stateAfter = (
   }
 };
 
-/** Number a change after the last state, keeping the session's name unless the change brings one
+/** The session a hook's input is about, by Claude's own id. */
+export const agentSessionOf = (input: unknown): string | undefined =>
+  stringField(input, "session_id") || undefined;
+
+/** Number a change after the last state, keeping the session's name and id unless the change brings one
  * or the session itself is new or gone (`SessionStart` and `SessionEnd` start from nothing). */
 export const numbered = (
   change: StateChange,
@@ -207,6 +213,7 @@ export const numbered = (
   options: { readonly keepName: boolean },
 ): ReportedState => {
   const sessionName = change.sessionName ?? (options.keepName ? previous?.sessionName : undefined);
+  const agentSession = change.agentSession ?? (options.keepName ? previous?.agentSession : undefined);
   return {
     seq: (previous?.seq ?? 0) + 1,
     status: change.status,
@@ -217,6 +224,7 @@ export const numbered = (
       ? { childrenAtPrompt: change.childrenAtPrompt }
       : {}),
     ...(sessionName === undefined ? {} : { sessionName }),
+    ...(agentSession === undefined ? {} : { agentSession }),
     ...(change.resumeWatch === undefined ? {} : { resumeWatch: change.resumeWatch }),
   };
 };
@@ -377,10 +385,14 @@ export const turnArgs = (subagentId: string, turn: SettledTurn): readonly string
   turn.answer.trim() === "" ? "(the run ended without a reply)" : turn.answer,
 ];
 
+/** What of a state is published. */
+export type PublishedState = Pick<
+  ReportedState,
+  "status" | "reason" | "message" | "sessionName" | "agentSession" | "blocked"
+>;
+
 /** The arguments `corvi status` takes for a state. */
-export const statusArgs = (
-  state: Pick<ReportedState, "status" | "reason" | "message" | "sessionName" | "blocked">,
-): readonly string[] =>
+export const statusArgs = (state: PublishedState): readonly string[] =>
   state.status === "clear"
     ? ["status", "clear"]
     : [
@@ -392,6 +404,7 @@ export const statusArgs = (
         ...(state.sessionName === undefined || state.sessionName === ""
           ? []
           : ["--session-name", state.sessionName]),
+        ...(state.agentSession === undefined ? [] : ["--agent-session", state.agentSession]),
         ...(state.message === undefined || state.message === "" ? [] : ["--message", state.message]),
         // Typing into a session that waits on a prompt answers the prompt: Corvi holds back then.
         ...(state.status === "waiting" && state.blocked === true ? ["--blocked"] : []),

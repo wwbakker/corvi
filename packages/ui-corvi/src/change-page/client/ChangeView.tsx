@@ -660,6 +660,7 @@ export function ChangeView({
           opener={newTerminal ?? "pointer"}
           change={change}
           client={client}
+          windows={windows}
           currentDirectory={activeWindow?.cwd}
           onClose={() => setNewTerminal(null)}
           onCreated={async (windows) => {

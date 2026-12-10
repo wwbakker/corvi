@@ -38,7 +38,7 @@ import {
 import { harnessProfileFieldsOf } from "@corvi/agents/subagent-profile";
 import type { SubagentRecord } from "@corvi/agents/instance";
 import { keepsOwnSubagents } from "@corvi/contracts/change-workflow";
-import type { OpenHarnessWindowDto } from "@corvi/contracts/harness-profiles";
+import type { OpenHarnessWindowDto, ResumeHarnessSessionDto } from "@corvi/contracts/harness-profiles";
 import { BadRequestError } from "@corvi/contracts/errors";
 import type { Change } from "@corvi/changes/record";
 import { stateDir } from "@corvi/configuration/node";
@@ -419,6 +419,7 @@ export type OpenHarnessWindow = (
     readonly env: Record<string, string>;
     readonly harness?: string;
     readonly agent?: string;
+    readonly agentSession?: ResumeHarnessSessionDto;
     readonly envDir?: string;
     readonly intent?: "activate" | "background";
     readonly announce?: { readonly label: string; readonly notify: boolean };
@@ -529,6 +530,7 @@ export const openHarnessWindow = (
           env: launch.env,
           harness: launch.key,
           agent: harnessProfile.harness,
+          ...(input.resume === undefined ? {} : { agentSession: input.resume }),
           // A harness window the user opened is their terminal: it takes the active tab. Its label
           // names it rather than asking for attention either way.
           intent: start.intent,

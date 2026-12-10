@@ -1,10 +1,20 @@
 /** Terminals, wizard steps, pages, and directory browser wire schemas. */
 import { Schema } from "effect";
 
+import { TranscriptHarness } from "../transcripts.ts";
+
 // --- Terminals, wizard steps, pages, and the directory browser -------------------------------------
 
 /** Why an agent waits: its turn is `done`, or it is blocked on your `input`. */
 export const AttentionReasonSchema = Schema.Literals(["done", "input"]);
+
+/** A session an agent has open in one of a window's panes: the harness it belongs to, and the id that
+ * harness resumes it by. */
+export const OpenAgentSessionSchema = Schema.Struct({
+  pane: Schema.String,
+  harness: TranscriptHarness,
+  sessionId: Schema.String,
+});
 
 export const TerminalWindowSchema = Schema.Struct({
   index: Schema.Number,
@@ -32,6 +42,8 @@ export const TerminalWindowSchema = Schema.Struct({
   /** Where that directory is as the page shows it: change-relative inside the change, absolute
    * outside it. */
   where: Schema.optional(Schema.String),
+  /** The agent sessions open in its panes, as far as their reporters said. */
+  agentSessions: Schema.optional(Schema.Array(OpenAgentSessionSchema)),
 });
 export type TerminalWindowDto = typeof TerminalWindowSchema.Type;
 
@@ -113,6 +125,8 @@ export const TerminalStatusSchema = Schema.Struct({
   reason: Schema.optional(AttentionReasonSchema),
   name: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(120)))),
   sessionName: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(120)))),
+  /** The harness's own id of the session it has open: what it resumes that session by. */
+  agentSession: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(200)))),
   message: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(400)))),
   /** Waiting on a prompt the user has to answer (a permission prompt), not at the end of a turn. */
   blocked: Schema.optional(Schema.Boolean),

@@ -1,3 +1,5 @@
+import type { TranscriptHarness } from "./transcripts.ts";
+
 /** The longest name a window can be given. The wire schema, the registry's writer and reader, and
  * the page's field all cap at it. */
 export const WINDOW_TITLE_MAX = 120;
@@ -5,6 +7,14 @@ export const WINDOW_TITLE_MAX = 120;
 /** The most rows above the screen one read of a pane can ask for, and what is kept of a pane whose
  * session ended. */
 export const SCREEN_MAX_LINES = 1000;
+
+/** A session an agent has open in one of a window's panes: the harness it belongs to, and the id that
+ * harness resumes it by. */
+export type OpenAgentSession = {
+  readonly pane: string;
+  readonly harness: TranscriptHarness;
+  readonly sessionId: string;
+};
 
 /** The raw facts about one window — synthesized from the host session that backs it — before
  * anyone says what to call it. */
@@ -58,6 +68,8 @@ export type RawWindow = {
    * the absolute path when it is not. `place` is the short form a name is composed from; this one
    * has to tell two windows' places apart, so it keeps the whole path it was given. */
   where?: string;
+  /** The agent sessions open in its live panes, as far as their reporters said. */
+  agentSessions?: readonly OpenAgentSession[];
 };
 
 /** How a window is presented. The first presenter that answers a field wins; fields left out
@@ -146,4 +158,6 @@ export type TerminalWindow = {
   where?: string;
   /** The harness this tab's Pi environment belongs to, shown beside the name. */
   harness?: string;
+  /** The agent sessions open in its panes, as far as their reporters said. */
+  readonly agentSessions?: readonly OpenAgentSession[];
 };
