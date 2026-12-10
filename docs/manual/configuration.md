@@ -127,9 +127,11 @@ page (in the sidebar) lists them by scope and edits the ones Corvi may write:
 The actions Corvi ships are copied into the global folder the first time Corvi runs with them, so
 they are yours to edit or delete. Corvi records which it copied (`builtinsCopied` in the config
 file) and copies each only once: a copy you deleted stays deleted, and an action a later version
-ships is copied when that version first runs. From then on only your files are used. **Show
+ships is copied when that version first runs. From then on only your files are used. When a later
+version changes a shipped text, a global or workspace copy you never edited is replaced by the new
+text when Corvi starts; a copy you edited stays as it is. **Show
 built-ins** lists the shipped ones, with **Copy to global** to bring one back or reset your copy.
-The workflow templates and workflow steps Corvi ships are copied the same way. Besides `brief`,
+The workflow templates and workflow steps Corvi ships are copied and updated the same way. Besides `brief`,
 Corvi ships `workflow` (**Follow the workflow**), the prompt the workflow step button's first entry
 pastes: it tells the agent to read the workflow and its current step through Corvi's tools and go
 on. Run from the **Actions** menu (or `corvi action run`) on a change with no workflow, it is

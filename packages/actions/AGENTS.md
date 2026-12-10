@@ -22,6 +22,8 @@ their delivery.
 - `./node`: the filesystem half — the scopes' directories read per call, and where the shipped
   `builtins/*.md` live (real files in the same format as user files). Discovery does not read
   them: the server copies them into the global folder once (`apps/server/src/settings/server/builtinCopies.ts`).
+  Changing a shipped file means appending its new hash to `SHIPPED_TEXTS`
+  (`apps/server/src/settings/server/shippedTexts.ts`), so untouched copies are updated.
 
 ## Does not own
 

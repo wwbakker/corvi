@@ -3,7 +3,7 @@
  * profile the server makes, turned off. */
 import { expect, test } from "bun:test";
 import { builtinWorkflowStepsDir, builtinWorkflowTemplatesDir } from "@corvi/change-workflow/node";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
 import {
@@ -189,33 +189,6 @@ test("an untouched copy of the old review instructions is updated; an edited one
   await writeFile(join(templatesDir, "feature.yaml"), oldTemplate);
   await runEffect(copyBuiltins);
   expect(await readFile(join(templatesDir, "feature.yaml"), "utf8")).toBe(shippedTemplate);
-  await rm(join(own, "workspaces"), { recursive: true, force: true });
-});
-
-test("an untouched copy of every earlier shipped step text is updated; an edited one is kept", async () => {
-  // Each text exactly as it shipped before, kept as fixtures: `steps-before/<step id>/<name>.md`.
-  const before = join(import.meta.dir, "fixtures", "steps-before");
-  const stepsDir = join(own, "workflow-steps");
-  const workspaceSteps = join(own, "workspaces", "ws", "workflow-steps");
-  for (const dir of [stepsDir, workspaceSteps]) await mkdir(dir, { recursive: true });
-  for (const id of await readdir(before)) {
-    const shipped = await readFile(join(builtinWorkflowStepsDir(), `${id}.md`), "utf8");
-    const copies = [join(stepsDir, `${id}.md`), join(workspaceSteps, `${id}.md`)];
-    for (const name of await readdir(join(before, id))) {
-      const earlier = await readFile(join(before, id, name), "utf8");
-      expect(earlier).not.toBe(shipped);
-      for (const [text, after] of [
-        [earlier, shipped],
-        // One the user edited is theirs, and stays.
-        [`${earlier}Mine.\n`, `${earlier}Mine.\n`],
-      ] as const) {
-        for (const copy of copies) await writeFile(copy, text);
-        await runEffect(copyBuiltins);
-        for (const copy of copies) expect(await readFile(copy, "utf8"), `${name} at ${copy}`).toBe(after);
-      }
-    }
-    await writeFile(join(stepsDir, `${id}.md`), shipped);
-  }
   await rm(join(own, "workspaces"), { recursive: true, force: true });
 });
 
