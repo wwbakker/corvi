@@ -57,6 +57,15 @@ up in 'action list' unless its frontmatter says enabled: false, which turns it o
 text comes from --from <file>, or stdin.`,
   },
   {
+    name: "terminal",
+    title: "this change's terminal windows, to read",
+    notes: `screen prints a window as text: the rows as they are drawn, with --lines <n> for the scrollback above
+them. It only looks: nothing is typed or resized, and a page that has the terminal open keeps it. Without
+--window it reads the active window. A window that ended still prints what it last showed: Corvi keeps
+that for the 64 that ended last, until it restarts. For a subagent's pane: corvi subagent screen <id>;
+for the feedback orchestrator's: corvi orchestrator screen.`,
+  },
+  {
     name: "browser",
     title: "web pages shown as tabs of this change, beside its terminal windows",
     notes: `A tab opened here lands at the end of the change's tab row and does not take the screen. Only

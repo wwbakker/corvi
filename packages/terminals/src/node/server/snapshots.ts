@@ -17,6 +17,9 @@ import { dirname, join } from "node:path";
 import { stateDir } from "@corvi/configuration/node";
 import { writeAtomicSync } from "../files.ts";
 
+/** A terminal's size in cells. */
+export type Grid = { readonly cols: number; readonly rows: number };
+
 export type Snapshot = {
   /** The serialized screen, replayed into a headless xterm (or a page) to reconstruct it. */
   readonly data: string;
@@ -25,6 +28,9 @@ export type Snapshot = {
   readonly highWater: number;
   /** When the snapshot was stored, for the total-size eviction order. */
   readonly savedAt: number;
+  /** The grid the screen was at, for a screen rebuilt with no page to say its size: the host does
+   * not report it. Absent in an entry stored before it was recorded. */
+  readonly grid?: Grid;
 };
 
 /** 1 MiB, the cap Phase 3 measured: the screen serializes its most recent rows when a full
@@ -41,6 +47,17 @@ const byteLength = (text: string): number => new TextEncoder().encode(text).leng
 
 const snapshots = new Map<string, Snapshot>();
 let loaded = false;
+
+/** Far past any real terminal: a larger stored grid is a corrupt file, and a screen made at it would
+ * exhaust the memory. */
+const MAX_GRID_SIDE = 2000;
+const isSide = (value: unknown): boolean =>
+  Number.isInteger(value) && (value as number) > 0 && (value as number) <= MAX_GRID_SIDE;
+
+const isGrid = (value: unknown): value is Grid => {
+  const { cols, rows } = (value ?? {}) as Partial<Grid>;
+  return isSide(cols) && isSide(rows);
+};
 
 /** Read the persisted store once, treating anything unreadable as empty: a corrupt file is a
  * reset, not a server failure. */
@@ -61,6 +78,7 @@ export const loadSnapshots = (): void => {
         data: value.data,
         highWater: Math.floor(value.highWater),
         savedAt: typeof value.savedAt === "number" ? value.savedAt : 0,
+        ...(isGrid(value.grid) ? { grid: { cols: value.grid.cols, rows: value.grid.rows } } : {}),
       });
     }
   } catch {
@@ -115,6 +133,7 @@ export type SnapshotInput = {
   readonly incarnation: number;
   readonly data: string;
   readonly highWater: number;
+  readonly grid?: Grid;
 };
 
 /** Whether a serialization is worth storing: non-empty, finite offset, within the cap. */
@@ -146,6 +165,7 @@ export const setSnapshots = (entries: readonly SnapshotInput[]): boolean => {
       data: entry.data,
       highWater: Math.floor(entry.highWater),
       savedAt,
+      ...(entry.grid === undefined ? {} : { grid: entry.grid }),
     });
     changed = true;
   }

@@ -30,9 +30,10 @@
 import type { SessionEnd } from "../../model.ts";
 import type { HostClient } from "../host-client.ts";
 import { hostClient } from "./host-connection.ts";
-import { makeScreen } from "./screen.ts";
+import { makeScreen, type ScreenText } from "./screen.ts";
 import { MAX_BATCH_BYTES, SWEEP_TICK_MS, logFailure, terminalUnavailable, trace } from "./session-log.ts";
-import { snapshotOf } from "./snapshots.ts";
+import { snapshotOf, type Grid } from "./snapshots.ts";
+import { clearEndedScreens, endedScreenText, keepEndedScreen } from "./ended-screens.ts";
 import {
   counters,
   hubs,
@@ -54,6 +55,7 @@ export { terminalUnavailable };
  * screen, so this module knows sessions, not windows or who owns them. */
 export type KeptOpen = (end: SessionEnd | undefined) => boolean;
 export { flushScreens } from "./screen-persistence.ts";
+export type { ScreenText };
 
 /** The persistence sweep's timer. It runs exactly while hubs exist — started by the first hub,
  * stopped when the last one goes — so importing this module starts nothing, and it never keeps
@@ -147,6 +149,15 @@ const hubFor = (
   return hub;
 };
 
+/** Let a hub go. What an ended session last showed stays readable as text; a hub that only lost its
+ * host did not see an end, and its session may live on. */
+const dropHub = (hub: Hub): void => {
+  hub.disposed = true;
+  removeHub(hub.key);
+  if (hub.end === undefined) hub.screen.dispose();
+  else keepEndedScreen(hub.key, hub.screen, hub.received);
+};
+
 /** Tell the hub's live client the session is gone and forget the hub — unless the window asked to
  * be kept open, whose frozen screen stays for a later look. */
 const finish = (hub: Hub): void => {
@@ -154,9 +165,7 @@ const finish = (hub: Hub): void => {
   hub.subscribers.clear();
   release(hub);
   if (!hub.keptOpen(hub.end)) {
-    hub.disposed = true;
-    hub.screen.dispose();
-    removeHub(hub.key);
+    dropHub(hub);
   }
   for (const subscriber of subscribers) subscriber.onStop("exit");
 };
@@ -167,6 +176,9 @@ const onSessionExit =
   (hub: Hub): ExitListener =>
   (exitCode, signal) => {
     if (hub.exited) return;
+    // The last output can arrive in the same turn as the exit: feed it now, or it is lost to the
+    // page and to the screen's last text.
+    flushHub(hub);
     hub.exited = true;
     hub.end = { exitCode, signal };
     watchExitOff(hub);
@@ -185,9 +197,7 @@ const onSessionExit =
     // No page: the screen may still be wanted, but only a kept-open window froze its output on
     // purpose. P2 owns the full eviction policy; this is the cheap stopgap for the rest.
     if (!kept) {
-      hub.disposed = true;
-      hub.screen.dispose();
-      removeHub(hub.key);
+      dropHub(hub);
     }
   };
 
@@ -482,6 +492,40 @@ export const ensureScreen = async (
   await ensureAttached(hub);
 };
 
+/** The grid of a screen rebuilt for a read when nothing recorded one: what windows open at. */
+const UNKNOWN_GRID: Grid = { cols: 100, rows: 30 };
+
+/** What a session shows now, as text, with up to `scrollback` rows above the screen; for an ended
+ * one, what it last showed. Undefined when that is not kept.
+ *
+ * Only a look: it adds no subscriber, so a page stays attached, and it never resizes or reprints.
+ * A session with no screen yet (the server restarted and no page has attached since) gets one, at
+ * the grid its stored screen had, and it stays warm like any other. */
+export const readScreen = async (
+  session: { readonly id: string; readonly incarnation: number; readonly alive: boolean } & SessionEnd,
+  scrollback: number,
+  keptOpen: KeptOpen,
+): Promise<ScreenText | undefined> => {
+  const { id, incarnation } = session;
+  const key = `${id}#${incarnation}`;
+  if (!hubs.has(key)) {
+    const ended = await endedScreenText(key, scrollback);
+    if (ended !== undefined) return ended;
+    if (!session.alive && !keptOpen(session)) return undefined;
+  }
+  const client = await hostClient();
+  // Not `ensureScreen`: that sets the grid, and a page may have opened this screen meanwhile.
+  const hub = hubFor(id, incarnation, snapshotOf(id, incarnation)?.grid ?? UNKNOWN_GRID, keptOpen);
+  if (!hub.exited) {
+    watchExit(hub, client);
+    await ensureAttached(hub);
+  }
+  flushHub(hub);
+  await hub.screen.whenApplied(hub.received);
+  // The session may have ended while this waited, and taken its screen along.
+  return hub.disposed === true ? endedScreenText(key, scrollback) : hub.screen.text(scrollback);
+};
+
 /** Hand back a session the socket drives, for a host session that already exists. Which session that is (the pane the page named, or the active window's active pane) is the
  * application's question; it resolves it, refusing a pane that is gone, before calling this. Async
  * so the host can be reached before the upgrade. */
@@ -546,6 +590,7 @@ export const closeAttachments = (): void => {
     hub.screen.dispose();
   }
   for (const key of [...hubs.keys()]) removeHub(key);
+  clearEndedScreens();
   reprintEpoch += 1;
   resetCounters();
   resetSweepTrace();

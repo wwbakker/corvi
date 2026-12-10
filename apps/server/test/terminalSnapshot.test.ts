@@ -84,6 +84,38 @@ test("the screen applies bytes at their offset and serializes them back", async 
   screen.dispose();
 });
 
+test("a disposed screen keeps nobody waiting, whether they asked before or after", async () => {
+  const screen = makeScreen({ cols: 80, rows: 24 });
+  const before = screen.whenApplied(5);
+  screen.dispose();
+  await before;
+  await screen.whenApplied(5);
+});
+
+test("a stored grid is read back, and one no terminal has is ignored with its screen kept", () => {
+  const stored = (grid: unknown): unknown => ({ data: "screen", highWater: 1, savedAt: 1, grid });
+  clearSnapshots();
+  setSnapshot("MAKES-THE-DIRECTORY", 1, "screen", 1);
+  clearSnapshots();
+  writeFileSync(
+    join(stateDir(), "terminal-snapshots.json"),
+    JSON.stringify({
+      version: 1,
+      snapshots: {
+        "GOOD#1": stored({ cols: 120, rows: 40 }),
+        "HUGE#1": stored({ cols: 50_000, rows: 50_000 }),
+        "ZERO#1": stored({ cols: 0, rows: 24 }),
+      },
+    }),
+  );
+  loadSnapshots();
+  expect(snapshotOf("GOOD", 1)?.grid).toEqual({ cols: 120, rows: 40 });
+  for (const id of ["HUGE", "ZERO"]) {
+    expect(snapshotOf(id, 1)?.data).toBe("screen");
+    expect(snapshotOf(id, 1)?.grid).toBeUndefined();
+  }
+});
+
 test("the screen serializes DEC modes and always shows the cursor", async () => {
   const screen = makeScreen({ cols: 80, rows: 24 });
   screen.write(bytes("HELLO\u001b[?2004h\u001b[?25l"), 0);

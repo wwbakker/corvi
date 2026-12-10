@@ -1,6 +1,6 @@
 /**
  * The MCP tools, generated from the operation table: one tool per group (`change`, `workflow`,
- * `subagent`, `action`, `setup`), each a flat object with an `operation` enum and every parameter of the
+ * `subagent`, `action`, `terminal`, …), each a flat object with an `operation` enum and every parameter of the
  * group's operations as an optional property. (A union per tool would state each operation's
  * own required fields, but Claude only accepts a tool input schema that is a plain object at the
  * top level.) The chosen operation's own schema and rules are applied when the tool runs, so a
@@ -34,6 +34,7 @@ export const CHANGE_TOOL_GROUPS: readonly ToolGroup[] = [
   "workflow",
   "subagent",
   "action",
+  "terminal",
   "browser",
   "setup",
   "feedback",
@@ -159,6 +160,7 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role) => string>> = {
       "show or result. await waits up to waitSeconds (30 minutes when not given; 0 reports how they stand now),",
       "then answers timeout with how each subagent stands: one still working (a long review) is normal, so await",
       "again, or pass a shorter waitSeconds to check in sooner. It is no reason to spawn another.",
+      "screen shows a subagent's pane as text: read it when one seems stuck, asks something or has ended.",
       "Your client may move a long await to the background and hand you its answer later as a notification:",
       "that await is still running, so do not call await again for the same turn while you wait for it.",
     ].join(" "),
@@ -175,6 +177,14 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role) => string>> = {
       "not here.",
     ].join(" "),
   action: () => "The actions this change may run: list them, then run one by its key.",
+  terminal: () =>
+    [
+      "This change's terminal windows, to read: list them, then screen with a window's id for what it shows",
+      "as text, with lines for the scrollback above it. Use it to see how a command or an action's window",
+      "is doing. It only looks: nothing is typed, and the user's view does not change. Without a window it",
+      "reads the active one, which may be your own. A subagent's pane is easier by its id: the subagent",
+      "tool's screen.",
+    ].join(" "),
   browser: () =>
     [
       "Web pages shown to the user as tabs of this change, beside its terminal windows. Open one to put",

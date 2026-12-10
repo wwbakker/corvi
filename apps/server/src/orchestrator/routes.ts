@@ -17,6 +17,7 @@ import { runRoute, type RouteRunOptions } from "../capabilities/effect/run.ts";
 import { bodyAs, guard, json, workspaceParam } from "../capabilities/web.ts";
 import { orchestratorOwner } from "../terminals/server/index.ts";
 import { openSession } from "../terminals/server/window-session.ts";
+import { paneScreen, screenLinesOf } from "../terminals/server/pane-screen.ts";
 import { NoTerminalWindowError } from "../terminals/server/windows.ts";
 import { workspaceById, type Workspace } from "../workspace/server/index.ts";
 import { awaitStatusChange } from "./server/await.ts";
@@ -83,6 +84,17 @@ export const orchestratorRoutes = guard({
     POST: (req) =>
       inWorkspace(req, (workspace) => Effect.map(startOrchestrator(workspace), (pane) => json(pane, 201))),
     DELETE: (req) => inWorkspace(req, (workspace) => Effect.map(stopOrchestrator(workspace), json)),
+  },
+
+  // What the orchestrator's pane shows, as text.
+  "/api/orchestrator/pane/screen": {
+    GET: (req) =>
+      inWorkspace(req, (workspace) =>
+        Effect.gen(function* () {
+          const lines = yield* screenLinesOf(req.url);
+          return json(yield* paneScreen(orchestratorOwner(workspace.id), "active", lines));
+        }),
+      ),
   },
 
   // The caps, the cooldown and the harness profile, at the workspace's own level.

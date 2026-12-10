@@ -16,6 +16,8 @@ import {
   type OrchestratorStatusDto,
 } from "@corvi/contracts/orchestrator";
 
+import { TerminalScreenSchema, type TerminalScreenDto } from "@corvi/contracts/api";
+
 import { request, type RequestOptions, type Send } from "./transport.ts";
 
 const query = (workspace: string | undefined, extra?: Record<string, string | undefined>): string => {
@@ -46,6 +48,13 @@ export interface OrchestratorApi {
   ) => Promise<OrchestratorAwaitResultDto>;
   /** The orchestrator's own pane: whether it runs, and where its terminal attaches. */
   readonly pane: (workspace?: string, options?: RequestOptions) => Promise<OrchestratorPaneDto>;
+  /** What the orchestrator's pane shows, as text; `lines` is how many rows above the screen to
+   * include (default 0). */
+  readonly screen: (
+    lines?: number,
+    workspace?: string,
+    options?: RequestOptions,
+  ) => Promise<TerminalScreenDto>;
   /** Start the orchestrator's harness; one already running is answered as it is. */
   readonly startPane: (workspace?: string, options?: RequestOptions) => Promise<OrchestratorPaneDto>;
   /** Stop the orchestrator's harness. The changes it started keep running. */
@@ -80,6 +89,14 @@ export const makeOrchestratorApi = (send: Send): OrchestratorApi => ({
     ),
   pane: (workspace, options) =>
     request(send, "GET", `/orchestrator/pane${query(workspace)}`, OrchestratorPaneSchema, options),
+  screen: (lines, workspace, options) =>
+    request(
+      send,
+      "GET",
+      `/orchestrator/pane/screen${query(workspace, { lines: lines === undefined ? undefined : String(lines) })}`,
+      TerminalScreenSchema,
+      options,
+    ),
   startPane: (workspace, options) =>
     request(send, "POST", `/orchestrator/pane${query(workspace)}`, OrchestratorPaneSchema, options),
   stopPane: (workspace, options) =>

@@ -33,6 +33,7 @@ import { hostStatus } from "./server/hostStatus.ts";
 import { restartHostClient } from "@corvi/terminals/node/host-connection";
 import { bodyAs, json, withChange } from "../capabilities/web.ts";
 import { changeOwner } from "./server/owner.ts";
+import { paneScreen, screenLinesOf } from "./server/pane-screen.ts";
 
 /** A window action: what to do, with the ids and (for a drag) the positions it needs. */
 const WindowBody = Schema.Struct({
@@ -198,6 +199,26 @@ export const terminalsRoutes = guard({
           const unavailable = terminalUnavailable();
           if (unavailable) return json({ error: unavailable }, 500);
           return json({ url: terminalSocketPath(c.id) });
+        }),
+      ),
+  },
+
+  // What one pane shows, as text: `?window=` names a window (its focused pane), `?pane=` one pane of
+  // a split window; neither means the active window. `?lines=` is how many rows above the screen to
+  // include. A read: an open page keeps its terminal.
+  "/api/changes/:id/terminal/screen": {
+    GET: (req) =>
+      withChange(req.params.id, (c) =>
+        Effect.gen(function* () {
+          const lines = yield* screenLinesOf(req.url);
+          const query = new URL(req.url).searchParams;
+          const window = query.get("window");
+          const pane = query.get("pane");
+          if (window && pane) {
+            return yield* new BadRequestError({ message: "name a window or a pane, not both" });
+          }
+          const target = pane ? { pane } : window ? { window } : "active";
+          return json(yield* paneScreen(changeOwner(c.id), target, lines));
         }),
       ),
   },

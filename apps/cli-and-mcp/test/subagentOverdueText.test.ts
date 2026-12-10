@@ -67,9 +67,11 @@ const afterHeadline = (text: string): RegExp =>
     `^${timedOutAfterNothing}${text === "" ? "" : `\n${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`}$`,
   );
 
+const screenCall = 'subagent {"operation":"screen","id":"rev-1"}';
+const readPane = `Read its pane (${screenCall})`;
 const overdueText =
   `rev-1: turn 2 has been waiting since ${waitingSince} with no recorded reply — ` +
-  "its reply may not have reached Corvi, or it is asking a question. Read its pane before you spawn another.";
+  `its reply may not have reached Corvi, or it is asking a question. ${readPane} before you spawn another.`;
 
 test("an await that times out names the subagents whose reply looks overdue", async () => {
   const outcome = await subagentAwait.run(
@@ -118,7 +120,7 @@ test("an await that times out on a silent turn says the agent reports nothing, a
     afterHeadline(
       `rev-1: turn 1 was sent at ${silentSince} and its agent has reported nothing since — ` +
         `Corvi's extension is likely not loaded in it, so its reply will never arrive (${cause}). ` +
-        "Read its pane, then close it and create a new subagent once the extension is fixed.",
+        `${readPane}, then close it and create a new subagent once the extension is fixed.`,
     ),
   );
   const result = await subagentResult.run(contextAnswering({ read: view({ turn: 1, silentSince }) }), {
@@ -129,13 +131,13 @@ test("an await that times out on a silent turn says the agent reports nothing, a
   const shown = await subagentShow.run(contextAnswering({ read: view({ turn: 1, silentSince, cause }) }), {
     id: "rev-1",
   });
-  expect(shown.human).toContain(`(${cause}). Read its pane`);
+  expect(shown.human).toContain(`(${cause}). ${readPane}`);
 });
 
 test("a turn blocked on a prompt in its pane is named as that, not as a lost reply", async () => {
   const blockedText =
     `rev-1: turn 2 is blocked on a prompt in its pane since ${waitingSince} — ` +
-    "it goes on once the prompt is answered there. Ask the user to answer it; do not spawn another.";
+    `it goes on once the prompt is answered there. Ask the user to answer it (${screenCall} shows it); do not spawn another.`;
   const outcome = await subagentAwait.run(
     contextAnswering({
       await: {
@@ -195,7 +197,9 @@ test("show and a timed-out await say what a subagent's pane last reported", asyn
 });
 
 test("an interrupted subagent says how its window ended", async () => {
-  const windowEnded = { at: "2026-12-06T16:23:05.000Z", exitCode: 1 };
+  // As the host records a session that ended by itself: with signal 0, which is no signal.
+  const windowEnded = { at: "2026-12-06T16:23:05.000Z", exitCode: 1, signal: 0 };
+  const endedText = `its window ended at 2026-12-06T16:23:05.000Z (exit code 1); ${screenCall} shows its last screen, if Corvi still has it`;
   const status = {
     id: "rev-1",
     presence: "detached",
@@ -215,22 +219,20 @@ test("an interrupted subagent says how its window ended", async () => {
     }),
     { ids: ["rev-1"] },
   );
-  expect(settled.human).toBe(
-    "interrupted rev-1 (turn 2): its window ended at 2026-12-06T16:23:05.000Z (exit code 1)",
-  );
+  expect(settled.human).toBe(`interrupted rev-1 (turn 2): ${endedText}`);
   // A check-in on several: the status line says it, and a signal reads as one.
   const checked = await subagentAwait.run(
     contextAnswering({
       await: {
         status: "timeout",
         outcomes: [],
-        subagents: [{ ...status, windowEnded: { signal: 9 } }],
+        subagents: [{ ...status, windowEnded: { exitCode: 0, signal: 9 } }],
       },
     }),
     { ids: ["rev-1"], waitSeconds: 0 },
   );
   expect(checked.human.split("\n")[1]).toBe(
-    "rev-1: interrupted on turn 2: its window ended (signal 9); send to continue",
+    `rev-1: interrupted on turn 2: its window ended (signal 9); ${screenCall} shows its last screen, if Corvi still has it; send to continue`,
   );
   // An end the host no longer knows reads as before.
   const unknown = await subagentAwait.run(
@@ -250,5 +252,5 @@ test("an interrupted subagent says how its window ended", async () => {
     }),
     { id: "rev-1" },
   );
-  expect(shown.human.split("\n").at(-1)).toBe("its window ended at 2026-12-06T16:23:05.000Z (exit code 1)");
+  expect(shown.human.split("\n").at(-1)).toBe(endedText);
 });

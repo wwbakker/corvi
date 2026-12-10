@@ -22,6 +22,15 @@ export const done = (value: unknown, human: string, exitCode: number = EXIT.ok):
   exitCode,
 });
 
+/** What ended a terminal session, to follow when it did: ` (signal 9)`, ` (exit code 1)`, or nothing
+ * when the host did not keep it. The host records signal 0 for a session that ended by itself. */
+export const endCause = (ended: { readonly exitCode?: number; readonly signal?: number }): string =>
+  ended.signal !== undefined && ended.signal !== 0
+    ? ` (signal ${ended.signal})`
+    : ended.exitCode !== undefined
+      ? ` (exit code ${ended.exitCode})`
+      : "";
+
 /** The change an operation acts on. The surfaces resolve it before running a change-scoped
  * operation, so a missing one is the caller's usage mistake, stated the same everywhere. */
 export const inChange = (context: Pick<OperationContext, "role" | "surface">): ChangeId => {

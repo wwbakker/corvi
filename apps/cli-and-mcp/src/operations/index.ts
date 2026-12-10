@@ -17,6 +17,7 @@ import { ORCHESTRATOR_OPERATIONS } from "./orchestrator.ts";
 import { SETUP_OPERATIONS } from "./setup.ts";
 import { STATUS_OPERATIONS } from "./status.ts";
 import { SUBAGENT_OPERATIONS } from "./subagent.ts";
+import { TERMINAL_OPERATIONS } from "./terminal.ts";
 import { WORKFLOW_FILE_OPERATIONS, WORKFLOW_OPERATIONS } from "./workflow.ts";
 import type { AnyOperation, Operation, OperationContext, Outcome, Surface } from "./types.ts";
 
@@ -39,6 +40,7 @@ export const OPERATIONS: readonly AnyOperation[] = [
   ...CHANGE_OPERATIONS,
   ...WORKFLOW_OPERATIONS,
   ...ACTION_OPERATIONS,
+  ...TERMINAL_OPERATIONS,
   ...BROWSER_OPERATIONS,
   ...SUBAGENT_OPERATIONS,
   ...SETUP_OPERATIONS,
