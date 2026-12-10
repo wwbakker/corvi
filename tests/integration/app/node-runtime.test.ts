@@ -137,11 +137,11 @@ const alive = (pid: number): boolean => {
 };
 
 /** The executable a process runs: `/proc` where there is one, and `ps` (the path it was started by)
- * elsewhere. */
+ * elsewhere. `-ww` because `ps` may cut a line to a default width, and the binary's path is long. */
 const executableOf = (pid: number): string =>
   existsSync(`/proc/${pid}/exe`)
     ? readlinkSync(`/proc/${pid}/exe`)
-    : execFileSync("ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8" }).trim();
+    : execFileSync("ps", ["-ww", "-o", "comm=", "-p", String(pid)], { encoding: "utf8" }).trim();
 
 /**
  * What the testing guide asks of node-pty before its pin moves, on one host: a shell spawns and its
