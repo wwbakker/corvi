@@ -14,7 +14,9 @@ validator, the moves and edits (`applyWorkflowOperation`),
 the text an agent reads (`renderWorkflowOverview`, `renderWorkflowStep`), and discovering the files
 across scopes (repository › workspace › global). The shipped templates and steps live under
 `builtins/`; the server copies them into the global folder once (`builtinsCopied`, in
-`apps/server/src/settings/server/builtinCopies.ts`) and discovery never reads them from there. A
+`apps/server/src/settings/server/builtinCopies.ts`) and discovery never reads them from there.
+Changing a shipped file means appending its new hash to `SHIPPED_TEXTS`
+(`apps/server/src/settings/server/shippedTexts.ts`), so untouched copies are updated. A
 legacy `builtin:<id>` key resolves to the file of that id.
 
 ## Does not own

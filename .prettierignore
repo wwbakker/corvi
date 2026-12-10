@@ -12,4 +12,4 @@ assets
 bun.lock
 
 # Pinned copies of files as they once shipped: a test compares them by hash.
-apps/server/test/fixtures/review-before
+apps/server/test/fixtures/shipped-before
