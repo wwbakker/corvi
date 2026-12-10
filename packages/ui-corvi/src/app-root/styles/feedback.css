@@ -462,6 +462,23 @@
   margin-top: 0.35rem;
 }
 
+/* Both sides changed a field: said beside the save that would replace the other one. */
+.feedback-conflict {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  background: color-mix(in srgb, var(--warn) 14%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
+  border-radius: 6px;
+  font-size: 0.85rem;
+}
+
+.feedback-conflict button {
+  flex: none;
+}
+
 .feedback-save-row {
   display: flex;
   justify-content: flex-end;
