@@ -228,12 +228,6 @@ test("a success resets the backoff, and an interrupted turn backs off too", asyn
   expect(sleeps).toEqual([750, 750, 1500]);
 });
 
-/** Poll a condition, for the wiring tests that await an async start. */
-const until = async (read: () => boolean, ms = 3000): Promise<void> => {
-  const deadline = Date.now() + ms;
-  while (!read() && Date.now() < deadline) await Bun.sleep(10);
-};
-
 test("an abort cuts the backoff short and stops the relay", async () => {
   const controller = new AbortController();
   let nexts = 0;
@@ -282,7 +276,7 @@ test("a poll that resolves after the abort is not submitted", async () => {
     log: () => {},
   };
   const loop = relayLoop("s1", harness);
-  await until(() => release !== undefined);
+  await waitFor("the parked poll", async () => release !== undefined);
   controller.abort();
   release?.();
   await loop;
@@ -308,7 +302,7 @@ test("relaying does not accumulate abort listeners", async () => {
     log: () => {},
   };
   const loop = relayLoop("s1", harness);
-  await until(() => polls >= 20);
+  await waitFor("twenty polls", async () => polls >= 20);
   // One listener for the relay, not one per poll.
   expect(getEventListeners(controller.signal, "abort")).toHaveLength(1);
   controller.abort();
@@ -398,14 +392,14 @@ test("a reload starts one fresh relay and stops the old one", async () => {
     const first = runtime();
     turns(first.pi);
     await first.start();
-    await until(() => first.nexts() === 1);
+    await waitFor("the first relay's poll", async () => first.nexts() >= 1);
 
     // `/reload`: the old runtime shuts down, then a fresh runtime starts.
     await first.shutdown();
     const second = runtime();
     turns(second.pi);
     await second.start();
-    await until(() => second.nexts() === 1);
+    await waitFor("the second relay's poll", async () => second.nexts() >= 1);
 
     // Release the old loop's parked poll with a failure: aborted, it must not poll again, even
     // after the first backoff would have elapsed.
@@ -426,12 +420,12 @@ test("a start while a loop is live supersedes it, leaving one relay", async () =
     const fake = runtime();
     turns(fake.pi);
     await fake.start();
-    await until(() => fake.nexts() === 1);
+    await waitFor("the first loop's poll", async () => fake.nexts() >= 1, budget(5_000));
 
     // A second start (a session replacement, whose shutdown may not have arrived yet) must
     // supersede, not be dropped: the session would otherwise be relay-less until the next reload.
     await fake.start();
-    await until(() => fake.nexts() === 2);
+    await waitFor("the second loop's poll", async () => fake.nexts() >= 2, budget(5_000));
     // The second start ran a fresh loop rather than being dropped.
     expect(fake.nexts()).toBe(2);
 
@@ -498,11 +492,11 @@ test("a run pi retried is relayed as the retry ended, and a failure does not out
   const answer = { role: "assistant", content: [{ type: "text", text: "Done." }], stopReason: "stop" };
   /** One turn: the runs that end in it, then the settle. */
   const turn = async (number: number, ...runs: readonly unknown[]): Promise<void> => {
-    await until(() => submitted >= number);
+    await waitFor(`message ${number} submitted`, async () => submitted >= number);
     await Bun.sleep(0);
     for (const message of runs) await emit("agent_end", { messages: [message] });
     await emit("agent_settled");
-    await until(() => relayed.length >= number);
+    await waitFor(`turn ${number} relayed`, async () => relayed.length >= number);
   };
   try {
     turns(pi);

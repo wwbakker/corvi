@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { waitFor } from "@corvi/test-support/wait";
 import { getEventListeners } from "node:events";
 
 import type { HostEvent } from "../src/host.ts";
@@ -160,12 +161,6 @@ test("a success resets the backoff, and an interrupted turn backs off too", asyn
   expect(sleeps).toEqual([750, 750, 1500]);
 });
 
-/** Poll a condition, for the wiring test that awaits an async start. */
-const until = async (read: () => boolean, ms = 3000): Promise<void> => {
-  const deadline = Date.now() + ms;
-  while (!read() && Date.now() < deadline) await Bun.sleep(10);
-};
-
 test("an abort cuts the backoff short and stops the relay", async () => {
   const controller = new AbortController();
   let nexts = 0;
@@ -214,7 +209,7 @@ test("a poll that resolves after the abort is not submitted", async () => {
     log: () => {},
   };
   const loop = relayLoop("s1", harness);
-  await until(() => release !== undefined);
+  await waitFor("the parked poll", async () => release !== undefined);
   controller.abort();
   release?.();
   await loop;
@@ -240,7 +235,7 @@ test("relaying does not accumulate abort listeners", async () => {
     log: () => {},
   };
   const loop = relayLoop("s1", harness);
-  await until(() => polls >= 20);
+  await waitFor("twenty polls", async () => polls >= 20);
   // One listener for the relay, not one per poll.
   expect(getEventListeners(controller.signal, "abort")).toHaveLength(1);
   controller.abort();
@@ -282,6 +277,8 @@ const relayed = async (options: {
   readonly events: readonly HostEvent[];
   /** The event stream breaks off after the events. */
   readonly lost?: boolean;
+  /** No reply is expected: give one that should not come half a second to show. */
+  readonly silent?: boolean;
 }): Promise<{
   readonly prompted: readonly unknown[];
   readonly reply: string | undefined;
@@ -333,7 +330,8 @@ const relayed = async (options: {
     signal: controller.signal,
     log: () => {},
   });
-  await until(() => reply !== undefined, 500);
+  if (options.silent === true) await Bun.sleep(500);
+  else await waitFor("the reply", async () => reply !== undefined);
   controller.abort();
   return { prompted, reply, failed: failedOption };
 };
@@ -354,7 +352,7 @@ test("a subagent's message goes to its opencode session, and the run's answer co
 
 test("a run that ends before the message is queued is not its reply", async () => {
   const earlier = [started("ses_1"), said("ses_1", "Earlier."), ended("ses_1")];
-  expect((await relayed({ before: earlier, events: [] })).reply).toBeUndefined();
+  expect((await relayed({ before: earlier, events: [], silent: true })).reply).toBeUndefined();
   const { reply } = await relayed({
     before: earlier,
     events: [
@@ -394,7 +392,7 @@ test("a failed run, and a message opencode refuses, settle the turn with the err
 test("another message's run in the same session is not the reply", async () => {
   const typed = [queued("ses_1", "typed"), started("ses_1"), delivered("ses_1", "typed")];
   const other = [...typed, said("ses_1", "Theirs."), ended("ses_1")];
-  expect((await relayed({ before: other, events: [] })).reply).toBeUndefined();
+  expect((await relayed({ before: other, events: [], silent: true })).reply).toBeUndefined();
 });
 
 test("a turn whose events are lost settles saying so, instead of holding up the next", async () => {
