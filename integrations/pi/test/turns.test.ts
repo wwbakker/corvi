@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { captureErrors } from "@corvi/test-support/console";
+import { budget, waitFor } from "@corvi/test-support/wait";
 import { getEventListeners } from "node:events";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -445,6 +447,7 @@ test("a start while a loop is live supersedes it, leaving one relay", async () =
 }, 10_000);
 
 test("a harness whose exec rejects does not become an unhandled rejection", async () => {
+  using errors = captureErrors();
   const saved = process.env.CORVI_SUBAGENT_ID;
   process.env.CORVI_SUBAGENT_ID = "sub-reject";
   const unhandled: unknown[] = [];
@@ -456,6 +459,7 @@ test("a harness whose exec rejects does not become an unhandled rejection", asyn
     const fake = runtime({ execRejects: true });
     turns(fake.pi);
     await fake.start();
+    await waitFor("the relay to report its error", async () => errors.lines.length > 0, budget(5_000));
     await Bun.sleep(100); // give an unhandled rejection a chance to surface
   } finally {
     process.removeListener("unhandledRejection", onUnhandled);
@@ -463,6 +467,7 @@ test("a harness whose exec rejects does not become an unhandled rejection", asyn
     else process.env.CORVI_SUBAGENT_ID = saved;
   }
   expect(unhandled).toEqual([]);
+  expect(errors.lines).toEqual(["[corvi] the relay stopped with an error: exec exploded"]);
 }, 10_000);
 
 test("a run pi retried is relayed as the retry ended, and a failure does not outlive its turn", async () => {

@@ -54,7 +54,7 @@ import { changeDir } from "../src/change/server/index.ts";
 import { readChange, writeChange } from "../src/change/server/store.ts";
 import { createInstance, readInstance, type SubagentRecord } from "@corvi/agents/node";
 import { listSubagents, showSubagent } from "../src/subagents/server/instances.ts";
-import { checkoutsOf, gitRepo, runEffect, runSh, testTempDir, withEnv } from "./helpers.ts";
+import { captureErrors, checkoutsOf, gitRepo, runEffect, runSh, testTempDir, withEnv } from "./helpers.ts";
 
 /** These tests set the process's config and agent directories: the file that runs after this one
  * must see whatever it had before, not a removed temp dir. */
@@ -629,6 +629,7 @@ test("a harness profile turned off is marked off in every list, and still resolv
 });
 
 test("the harness window route translates sentinels and runs the harness's own agent", async () => {
+  using errors = captureErrors();
   reloadConfigSync();
   await runEffect(
     writeHarnessProfileFile({
@@ -799,6 +800,15 @@ test("the harness window route translates sentinels and runs the harness's own a
   await launchClaude();
   const homeConfig = JSON.parse(await readFile(join(home, ".claude.json"), "utf8"));
   expect(Object.keys(homeConfig.projects)).toEqual([changesRoot]);
+  // The two failures above are all it reported: saving the opencode profile had nothing to regenerate.
+  expect(errors.lines).toEqual([
+    expect.stringMatching(
+      /^could not trust .* for claude: .*\.claude\.json is not valid JSON; left as it is$/,
+    ),
+    expect.stringMatching(
+      /^could not look up claude's account for .*: omarchy-agent-account-home claude failed/,
+    ),
+  ]);
 });
 
 test("a window that must report is refused on agy or opencode without its plugin; pi needs none", async () => {

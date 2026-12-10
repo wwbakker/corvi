@@ -23,7 +23,7 @@ import {
 } from "@corvi/terminals/node/snapshots";
 import type { WindowRecord } from "../src/terminals/server/registry.ts";
 import type { SessionInfo } from "@corvi/terminals/node/host-connection";
-import { budget, testTempDir, until, waitFor } from "./helpers.ts";
+import { captureErrors, budget, testTempDir, until, waitFor } from "./helpers.ts";
 import { writeOnceQuiet } from "@corvi/test-support/wait";
 import { changeOwner } from "../src/terminals/server/owner.ts";
 
@@ -795,11 +795,7 @@ test("a store write that fails is reported and returns false, never throws", () 
   writeFileSync(bad, "a file, not a directory", "utf8");
   const saved = process.env.XDG_STATE_HOME;
   const savedLog = process.env.CORVI_LOG;
-  const original = console.error;
-  const errors: string[] = [];
-  console.error = (...args: unknown[]) => {
-    errors.push(args.join(" "));
-  };
+  using errors = captureErrors();
   let stored: boolean | undefined;
   try {
     // The store prefers the app log when `CORVI_LOG` is set (a Corvi pane exports it); force the
@@ -808,13 +804,12 @@ test("a store write that fails is reported and returns false, never throws", () 
     process.env.XDG_STATE_HOME = bad;
     stored = setSnapshot("STORE-FAIL", 1, "screen", 5);
   } finally {
-    console.error = original;
     if (saved === undefined) delete process.env.XDG_STATE_HOME;
     else process.env.XDG_STATE_HOME = saved;
     if (savedLog !== undefined) process.env.CORVI_LOG = savedLog;
   }
   expect(stored).toBe(false);
-  expect(errors.some((line) => line.includes("could not write the snapshot store"))).toBe(true);
+  expect(errors.lines.some((line) => line.includes("could not write the snapshot store"))).toBe(true);
   clearSnapshots(); // the failed write's in-memory entry goes with the rest
 }, 30_000);
 

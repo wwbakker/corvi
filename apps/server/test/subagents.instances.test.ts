@@ -53,7 +53,7 @@ import {
 import { AWAIT_INSTRUCTIONS } from "../src/subagents/server/prompt.ts";
 import { changeDir, writeChange } from "../src/change/server/index.ts";
 import type { Change } from "@corvi/changes/record";
-import { testTempDir, waitFor, withEnv, withRuntime } from "./helpers.ts";
+import { captureErrors, testTempDir, waitFor, withEnv, withRuntime } from "./helpers.ts";
 import { configPath } from "../src/workspace/server/index.ts";
 import { builtinSubagentProfilesDir } from "@corvi/agents/node";
 import { changeOwner } from "../src/terminals/server/owner.ts";
@@ -657,7 +657,11 @@ test("a message to a subagent of a finished change opens nothing", async () => {
 test("a message whose reopen fails is kept, and the await answers lost", async () => {
   const id = await fresh();
   const failing: SubagentLauncher = () => Effect.fail(new BadRequestError({ message: "no harness" }));
+  using errors = captureErrors();
   const sent = await run(sendToSubagent(change, id, "More work", "orchestrator", undefined, failing));
+  expect(errors.lines).toEqual([
+    `subagent ${id}: reopening to deliver message ${sent.number} failed: no harness`,
+  ]);
   const record = (await run(readInstance(changeDir(change), id)))!;
   expect(record.messages.some((message) => message.number === sent.number)).toBe(true);
   const awaited = await run(awaitReady(change, { ids: [id], mode: "any", waitMs: 0 }));
@@ -1336,6 +1340,7 @@ const brokenAgyExtension = async (): Promise<{
 };
 
 test("an agy subagent is refused while its plugin link dangles, and leaves nothing behind", async () => {
+  using errors = captureErrors();
   const own = await isolatedChange();
   const { dirs, gone } = await brokenAgyExtension();
   await withRuntime({ agentExtensions: { dirs, appRoot: tmp, repoint: false } }, async () => {
@@ -1347,6 +1352,9 @@ test("an agy subagent is refused while its plugin link dangles, and leaves nothi
     // The create was rolled back: no instance is left to look `working` for ever.
     expect(await run(listSubagents(own))).toEqual([]);
   });
+  expect(errors.lines).toEqual([
+    'subagent "agy reviewer": no subagent default is configured; "builtin:antigravity" answers instead',
+  ]);
 });
 
 test("a silent agy turn names its plugin's problem as the cause, in await and the view", async () => {

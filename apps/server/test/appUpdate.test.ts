@@ -17,7 +17,15 @@ import {
   webBase,
   type AppUpdateOptions,
 } from "../src/app-update/update.ts";
-import { fakeShell, runSh, runWithShell, testTempDir, type FakeShell } from "./helpers.ts";
+import {
+  captureErrors,
+  fakeShell,
+  runSh,
+  runWithShell,
+  testTempDir,
+  waitFor,
+  type FakeShell,
+} from "./helpers.ts";
 
 /**
  * The app updating itself: what makes it eligible, what a check finds, and the update's three
@@ -100,6 +108,19 @@ const settled = async (): Promise<JournalRecord> => {
     if (Date.now() > deadline) throw new Error("the update never settled");
     await Bun.sleep(50);
   }
+};
+
+/** Start a run whose step fails, and wait for its end. The detached run reports the failure on
+ * `console.error` just after its last journal write, so the capture lasts until that line is in:
+ * the test asserts it, and the test run's output stays free of a failure that was expected. */
+const settledFailing = async <A>(
+  start: () => Promise<A>,
+): Promise<{ started: A; record: JournalRecord; logged: readonly string[] }> => {
+  using errors = captureErrors();
+  const started = await start();
+  const record = await settled();
+  await waitFor("the run to report its failure", async () => errors.lines.length > 0);
+  return { started, record, logged: errors.lines };
 };
 
 afterAll(async () => {
@@ -274,9 +295,10 @@ test("a failed step stops the run; Try again picks up what is left", async () =>
   const failing = fakeShell((cmd) =>
     cmd.join(" ") === "bun install" ? { code: 1, stderr: "boom" } : undefined,
   );
-  const firstStart = await run(failing, startUpdate(options(f)));
-  expect(firstStart._tag).toBe("Started");
-  let record = await settled();
+  const first = await settledFailing(() => run(failing, startUpdate(options(f))));
+  expect(first.started._tag).toBe("Started");
+  expect(first.logged).toEqual(["the update stopped: bun install failed: boom"]);
+  let record = first.record;
   expect(record.steps.map((s) => [s.id, s.state])).toEqual([
     ["pull", "done"],
     ["install", "failed"],
@@ -538,9 +560,11 @@ test("Update now after a failed worktree install starts fresh instead of reusing
   const failing = fakeShell((cmd) =>
     cmd.join(" ") === "bun run app:install" ? { code: 1, stderr: "wt fail" } : undefined,
   );
-  await run(failing, startWorktreeInstall(options(f), { path: f.app, extensions: false }));
-  const failed = await settled();
-  expect(failed.error).toContain("wt fail");
+  const failed = await settledFailing(() =>
+    run(failing, startWorktreeInstall(options(f), { path: f.app, extensions: false })),
+  );
+  expect(failed.record.error).toContain("wt fail");
+  expect(failed.logged).toEqual(["the install stopped: bun run app:install failed: wt fail"]);
 
   // Starting a normal upstream update does not reuse the failed worktree journal's steps.
   const shell = fakeShell();
@@ -582,8 +606,11 @@ test("worktree install refuses paths outside the repository and resumes failed s
   const failing = fakeShell((cmd) =>
     cmd.join(" ") === "bun run app:install" ? { code: 1, stderr: "pack boom" } : undefined,
   );
-  await run(failing, startWorktreeInstall(options(f), { path: f.app, extensions: false }));
-  let record = await settled();
+  const failed = await settledFailing(() =>
+    run(failing, startWorktreeInstall(options(f), { path: f.app, extensions: false })),
+  );
+  expect(failed.logged).toEqual(["the install stopped: bun run app:install failed: pack boom"]);
+  let record = failed.record;
   expect(record.steps.map((s) => [s.id, s.state])).toEqual([
     ["install", "done"],
     ["reinstall", "failed"],

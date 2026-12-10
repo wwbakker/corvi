@@ -18,7 +18,7 @@ import { Effect } from "effect";
 import { TOOLING } from "../src/capabilities/os.ts";
 import { watchConfigFile } from "../src/settings/server/configWatch.ts";
 import { configFileSignature, updateConfigFile } from "../src/workspace/server/index.ts";
-import { runEffect, testTempDir, waitFor, withEnv } from "./helpers.ts";
+import { captureErrors, runEffect, testTempDir, waitFor, withEnv } from "./helpers.ts";
 /**
  * The settings page writes the file the whole program reads, so the two things worth testing are
  * that a bad value never reaches it and that a good one takes effect without a restart. The
@@ -488,10 +488,8 @@ test("the settings file is written for its owner alone", async () => {
 test("a hand edit of the file is applied without a restart, and a broken one is not", async () => {
   await runEffect(writeSettings({ changesRoot: join(tmp, "from-the-page") }));
   expect(runtimeConfig().changesRoot).toBe(join(tmp, "from-the-page"));
-  const errors: string[] = [];
-  const realError = console.error;
+  using errors = captureErrors();
   const realLog = console.log;
-  console.error = (...args: unknown[]) => void errors.push(args.join(" "));
   console.log = () => undefined;
   try {
     await runEffect(
@@ -522,10 +520,10 @@ test("a hand edit of the file is applied without a restart, and a broken one is 
 
           // A half-saved file is not "nothing configured": what runs stays as it was, and it is said once.
           yield* edit('{ "changesRoot": ');
-          yield* settled("the broken file to be noticed", () => errors.length > 0);
+          yield* settled("the broken file to be noticed", () => errors.lines.length > 0);
           yield* Effect.sleep("80 millis");
-          expect(errors).toHaveLength(1);
-          expect(errors[0]).toContain("cannot be read as a config file");
+          expect(errors.lines).toHaveLength(1);
+          expect(errors.lines[0]).toContain("cannot be read as a config file");
           expect(runtimeConfig().changesRoot).toBe(join(tmp, "by-hand"));
 
           // Fixed, it is applied.
@@ -538,7 +536,6 @@ test("a hand edit of the file is applied without a restart, and a broken one is 
       ),
     );
   } finally {
-    console.error = realError;
     console.log = realLog;
   }
 });

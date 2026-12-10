@@ -4,7 +4,7 @@
 
 The fixtures any workspace's tests share: the test temp base (short on macOS, `tmpdir()`
 elsewhere), the isolated locations and the pane variables a run drops, the run token and its pid-file, token-named temp dirs, condition waits and deadlines,
-test timeouts scaled like those deadlines, and the browser a page test drives. Test-only: no
+the capture of `console.error`, test timeouts scaled like those deadlines, and the browser a page test drives. Test-only: no
 product code imports it. Nothing here has import-time side effects, so the screenshot scripts can
 import it without looking like a test run.
 
@@ -26,6 +26,8 @@ A workspace's own fixtures (the server's are `apps/server/test/helpers.ts`), and
   reports a wait that runs out on stderr),
   `writeOnceQuiet` (write to a stream once it is quiet, then wait for it to grow: a command typed at
   a shell's settled prompt)
+- `@corvi/test-support/console`: `captureErrors` (what the code under test says on `console.error`, for
+  the test to assert; restored by `using`)
 - `@corvi/test-support/timeouts`: `scaleTestTimeouts` (the `bun:test` functions with every
   timeout scaled by `budget`; `scripts/test-timeouts.ts` installs it as a preload)
 - `@corvi/test-support/browser`: `browserAvailable`, `launchBrowser`, `headlessFor`, `watchPage`,
