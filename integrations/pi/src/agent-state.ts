@@ -104,9 +104,11 @@ export default function (pi: ExtensionAPI): void {
   };
 
   let state: "working" | "waiting" = "waiting";
-  /** Why it waits, once a run has settled: its turn is done. A session that has only just started
-   * waits for its first prompt, and says nothing about why. */
-  let reason: "done" | undefined;
+  /** Why it waits, once a run has settled: its turn is done, or it failed and needs you. A session
+   * that has only just started waits for its first prompt, and says nothing about why. */
+  let reason: "done" | "input" | undefined;
+  /** Whether the last run failed. pi may retry after it, so each run's end says it anew. */
+  let failed = false;
   /** The last answer's first sentence: what a notification says after the session's name — the
    * difference between "PROJ-1681 is waiting" and knowing why. */
   let lastSentence = "";
@@ -159,13 +161,21 @@ export default function (pi: ExtensionAPI): void {
     state = "working";
     // The previous answer is no longer the news while a new one is being written.
     lastSentence = "";
+    failed = false;
     publish();
     startHeartbeat();
   });
 
   // Remember the answer here; publish it when the run settles. `agent_end` may still be followed
-  // by a retry, a compaction, or queued messages.
+  // by a retry, a compaction, or queued messages. A failed run's news is its error, not what it said
+  // before.
   pi.on("agent_end", async (event) => {
+    const failure = failureOf(event.messages);
+    failed = failure !== undefined;
+    if (failure !== undefined) {
+      lastSentence = firstSentence(failure);
+      return;
+    }
     for (const message of [...event.messages].reverse()) {
       const text = textOf(message);
       if (text) {
@@ -179,7 +189,7 @@ export default function (pi: ExtensionAPI): void {
   // queued follow-up messages, and none of those are "waiting for you".
   pi.on("agent_settled", async () => {
     state = "waiting";
-    reason = "done";
+    reason = failed ? "input" : "done";
     stopHeartbeat();
     publish();
   });
@@ -189,6 +199,7 @@ export default function (pi: ExtensionAPI): void {
     state = "waiting";
     reason = undefined;
     lastSentence = "";
+    failed = false;
     stopHeartbeat();
     publish();
   });
