@@ -353,8 +353,10 @@ asking, but a step file only with `--overwrite`.
 Corvi ships these as files it copies into your global folders once (see
 [configuration](configuration.md#actions)), so they are yours to edit. The template **Feature** is Plan → Implement → Agent review, where the review — which the
 agent hands to a reviewer subagent — either sends the work back (`changes-requested`) or ends it
-(`approved`), with no halts. Implement finishes with a note of the checks it ran, which the review
-passes to its reviewer so they are not all run again, and a later round goes to the same reviewer. The shipped steps also include **Human review** (a user step),
+(`approved`), with no halts. Plan writes the approach into the change's plan, with what shows each part
+is done, which the review judges the work against. Implement finishes with a note of the checks it
+ran, which the review passes to its reviewer so they are not all run again, and a later round goes to
+the same reviewer. The shipped steps also include **Human review** (a user step),
 **Commit, PR, checks** (commit on the change's branch in the repository's own style, bring it up
 to date with the default branch, push, open the pull request, confirm it can be merged and that the
 repository's CI started — a pull request that conflicts runs none, and a lone code scanner passing
