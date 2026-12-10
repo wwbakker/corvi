@@ -2,7 +2,7 @@
  * field documentation beside it, and the page's save. */
 import { type JSX } from "react";
 import { subagentProfileFields } from "@corvi/agents/fields";
-import type { SubagentProfileFileDto } from "@corvi/contracts/subagents";
+import type { ProfileFileDto } from "@corvi/contracts/profile-files";
 
 import { FileEditor } from "../app-root/ui/FileEditor.tsx";
 import { ProfileDocs } from "./ProfileDocs.tsx";
@@ -16,7 +16,7 @@ export function ProfileEditor({
   onCancel,
   onDelete,
 }: {
-  file: SubagentProfileFileDto;
+  file: ProfileFileDto;
   draft: string;
   notice: string | null;
   onDraft: (text: string) => void;

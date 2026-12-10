@@ -1,20 +1,25 @@
 /** The actions a change may run, and the action files that configure them. */
 import {
-  ActionFilesResponseSchema,
-  ActionRepositoryFilesResponseSchema,
   ActionSummarySchema,
   RunActionResultSchema,
-  type ActionFilesResponseDto,
-  type ActionRepositoryFilesResponseDto,
   type ActionSummaryDto,
   type RunActionResultDto,
 } from "@corvi/contracts/actions";
 import type { ChangeId } from "@corvi/contracts/changes";
+import {
+  type ProfileFilesResponseDto,
+  ProfileFilesResponseSchema,
+  type ProfileRepositoryFilesResponseDto,
+  ProfileRepositoryFilesResponseSchema,
+} from "@corvi/contracts/profile-files";
 
 import { makeFileOperations, type FileOperations } from "./files.ts";
 import { changePath, mutableArray, type Send, request } from "./transport.ts";
 
-export interface ActionsApi extends FileOperations<ActionFilesResponseDto, ActionRepositoryFilesResponseDto> {
+export interface ActionsApi extends FileOperations<
+  ProfileFilesResponseDto,
+  ProfileRepositoryFilesResponseDto
+> {
   readonly list: (changeId: ChangeId) => Promise<readonly ActionSummaryDto[]>;
   readonly run: (changeId: ChangeId, key: string, window?: string) => Promise<RunActionResultDto>;
 }
@@ -26,8 +31,8 @@ export const makeActionsApi = (send: Send): ActionsApi => {
     ...makeFileOperations(send, {
       filesPath: "/actions/files",
       repositoryPath: (changeId) => `${change(changeId)}/action-files`,
-      filesSchema: ActionFilesResponseSchema,
-      repositoriesSchema: ActionRepositoryFilesResponseSchema,
+      filesSchema: ProfileFilesResponseSchema,
+      repositoriesSchema: ProfileRepositoryFilesResponseSchema,
     }),
     list: async (changeId) =>
       request(send, "GET", `${change(changeId)}/actions`, mutableArray(ActionSummarySchema)),

@@ -6,7 +6,8 @@
  * `@corvi/agents/subagent-profile`'s; this file is what the browser and the server share. */
 import { Schema } from "effect";
 
-import { Harness, HarnessProfileSource } from "./harnessProfiles.ts";
+import { Harness } from "./harnessProfiles.ts";
+import { ProfileFileSource } from "./profileFiles.ts";
 
 /** A subagent runs one harness (the program: `pi`, `opencode`, `claude` or `antigravity`); the
  * harness profile it is based on decides the environment, and the record pins both. Every harness
@@ -16,81 +17,8 @@ export { Harness };
 
 /** Where the profile's file was discovered. Built-in files are shipped with Corvi; repository
  * files live in one of the change's checkouts. */
-export const SubagentSource = HarnessProfileSource;
+export const SubagentSource = ProfileFileSource;
 export type SubagentSource = typeof SubagentSource.Type;
-
-/** One profile file as the page lists it: the file as written, and what it parses to — or why it
- * does not, shown so it can be fixed right there. */
-export const SubagentProfileFileSchema = Schema.Struct({
-  scope: SubagentSource,
-  /** The workspace a workspace file belongs to. */
-  workspace: Schema.optional(Schema.String),
-  workspaceLabel: Schema.optional(Schema.String),
-  /** The repository a repository file belongs to, as its key spells it ("orders-api"). */
-  repository: Schema.optional(Schema.String),
-  /** The filename without `.md`: the profile's id. */
-  id: Schema.String,
-  path: Schema.String,
-  /** Frontmatter and body together, exactly as the file is on disk. */
-  text: Schema.String,
-  label: Schema.optional(Schema.String),
-  /** Present, and `false`, only for a file turned off (`enabled: false`). */
-  enabled: Schema.optional(Schema.Literal(false)),
-  problems: Schema.optional(Schema.Array(Schema.String)),
-});
-export type SubagentProfileFileDto = typeof SubagentProfileFileSchema.Type;
-
-export const SubagentFilesResponseSchema = Schema.Struct({
-  workspaces: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
-  files: Schema.Array(SubagentProfileFileSchema),
-});
-export type SubagentFilesResponseDto = typeof SubagentFilesResponseSchema.Type;
-
-/** Where a write lands: the global and workspace scopes beside the config file. A repository
- * file is written through the change-scoped routes (`…/subagent-files`) instead, and a built-in
- * is never saved over — the create flow's copy lands in the scope it is picked for. */
-export const SubagentFileWriteSchema = Schema.Struct({
-  scope: Schema.Literals(["global", "workspace"]),
-  workspace: Schema.optional(Schema.String),
-  id: Schema.String,
-  text: Schema.String,
-});
-export type SubagentFileWriteDto = typeof SubagentFileWriteSchema.Type;
-
-export const SubagentFileRefSchema = Schema.Struct({
-  scope: Schema.Literals(["global", "workspace"]),
-  workspace: Schema.optional(Schema.String),
-  id: Schema.String,
-});
-export type SubagentFileRefDto = typeof SubagentFileRefSchema.Type;
-
-/** A repository file's address: the repository name as the discovery key spells it
- * (`repository:orders-api:reviewer`) inside the change the route names. The scope is the route —
- * never a field to get wrong in the body. */
-export const SubagentRepositoryFileWriteSchema = Schema.Struct({
-  repository: Schema.String,
-  id: Schema.String,
-  text: Schema.String,
-});
-export type SubagentRepositoryFileWriteDto = typeof SubagentRepositoryFileWriteSchema.Type;
-
-export const SubagentRepositoryFileRefSchema = Schema.Struct({
-  repository: Schema.String,
-  id: Schema.String,
-});
-export type SubagentRepositoryFileRefDto = typeof SubagentRepositoryFileRefSchema.Type;
-
-/** What the Repositories view lists: one block per repository of the change's checkouts, its
- * `.corvi/subagents` files parsed exactly as the other scopes are. */
-export const SubagentRepositoryFilesResponseSchema = Schema.Struct({
-  repositories: Schema.Array(
-    Schema.Struct({
-      repository: Schema.String,
-      files: Schema.Array(SubagentProfileFileSchema),
-    }),
-  ),
-});
-export type SubagentRepositoryFilesResponseDto = typeof SubagentRepositoryFilesResponseSchema.Type;
 
 /** What a change can run, on the wire: discovery's answer (`@corvi/agents/subagent-profile-discovery`) as the
  * CLI reads it. The `key` is what `subagent create` takes (`repository:orders-api:reviewer`).

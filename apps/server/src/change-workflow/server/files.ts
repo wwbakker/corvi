@@ -7,6 +7,11 @@ import { Effect, Result } from "effect";
 
 import type { WorkflowSaveAsRequestDto } from "@corvi/contracts/change-workflow";
 import { BadRequestError } from "@corvi/contracts/errors";
+import type {
+  ProfileFileDto,
+  ProfileFilesResponseDto,
+  ProfileRepositoryFilesResponseDto,
+} from "@corvi/contracts/profile-files";
 import type { Change } from "@corvi/changes/record";
 import { checkTemplateText, makeTemplateResolver } from "@corvi/change-workflow/discovery";
 import { parseWorkflowStepFile } from "@corvi/change-workflow/model";
@@ -19,13 +24,7 @@ import {
   WORKFLOW_TEMPLATES_DIR,
 } from "@corvi/change-workflow/node";
 import { fileRootsFor } from "../../capabilities/fileRoots.ts";
-import {
-  makeMarkdownFiles,
-  type MarkdownFileEntry,
-  type MarkdownFilesPage,
-  type MarkdownFileStore,
-  type MarkdownRepositoriesPage,
-} from "../../capabilities/markdownFiles.ts";
+import { makeMarkdownFiles, type MarkdownFileStore } from "../../capabilities/markdownFiles.ts";
 import { workspaceOf } from "../../workspace/server/index.ts";
 
 export const workflowStepFiles: MarkdownFileStore = makeMarkdownFiles({
@@ -63,10 +62,10 @@ const templateFiles: MarkdownFileStore = makeMarkdownFiles({
  * may see a more specific file when it attaches the template; this is what the template says on its
  * own, and the rule the Templates tab resolves by. */
 const fileFor = (
-  files: readonly MarkdownFileEntry[],
-  template: MarkdownFileEntry,
+  files: readonly ProfileFileDto[],
+  template: ProfileFileDto,
   id: string,
-): MarkdownFileEntry | undefined => {
+): ProfileFileDto | undefined => {
   const same = files.filter((one) => one.id === id);
   return (
     same.find(
@@ -82,11 +81,11 @@ const fileFor = (
  * reference names no file gets none: that is the page's and discovery's to report. `others` are the
  * templates besides these that a block may point to. */
 const withWarnings = (
-  templates: readonly MarkdownFileEntry[],
-  steps: readonly MarkdownFileEntry[],
-  others: readonly MarkdownFileEntry[] = [],
-): readonly MarkdownFileEntry[] => {
-  const resolver = makeTemplateResolver<MarkdownFileEntry>({
+  templates: readonly ProfileFileDto[],
+  steps: readonly ProfileFileDto[],
+  others: readonly ProfileFileDto[] = [],
+): readonly ProfileFileDto[] => {
+  const resolver = makeTemplateResolver<ProfileFileDto>({
     stepFor: (template, id) => {
       const found = fileFor(steps, template, id);
       if (found === undefined) return undefined;
@@ -105,7 +104,9 @@ const withWarnings = (
 };
 
 /** A page of the scopes' templates, warned against the scopes' step files. */
-const warnedPage = <E>(page: Effect.Effect<MarkdownFilesPage, E>): Effect.Effect<MarkdownFilesPage, E> =>
+const warnedPage = <E>(
+  page: Effect.Effect<ProfileFilesResponseDto, E>,
+): Effect.Effect<ProfileFilesResponseDto, E> =>
   Effect.gen(function* () {
     const templates = yield* page;
     const steps = yield* workflowStepFiles.list();
@@ -115,8 +116,8 @@ const warnedPage = <E>(page: Effect.Effect<MarkdownFilesPage, E>): Effect.Effect
 /** A change's checkouts' templates, warned against each checkout's own files and the global ones. */
 const warnedRepositories = <E>(
   change: Change,
-  page: Effect.Effect<MarkdownRepositoriesPage, E>,
-): Effect.Effect<MarkdownRepositoriesPage, E> =>
+  page: Effect.Effect<ProfileRepositoryFilesResponseDto, E>,
+): Effect.Effect<ProfileRepositoryFilesResponseDto, E> =>
   Effect.gen(function* () {
     const templates = yield* page;
     const global = (yield* workflowStepFiles.list()).files.filter((one) => one.scope === "global");

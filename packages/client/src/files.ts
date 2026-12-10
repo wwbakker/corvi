@@ -1,39 +1,28 @@
-/** The file operations both the Actions and Subagents pages use: one Markdown file per request,
- * by scope, plus the repository-scope block of one change.
+/** The file operations of the action, subagent, harness profile and workflow namespaces: one profile
+ * file per request, by scope, plus the repository-scope block of one change.
  *
- * The two namespaces differ only in their paths and their response schemas; the request shapes,
- * the query spelling and the write bodies are the same, so they live here once. */
+ * The namespaces differ only in their paths and their response schemas; the routes' methods and the
+ * query spelling are the same, so they live here once. The request shapes are the contracts'. */
 import type { Schema } from "effect";
 
 import type { ChangeId } from "@corvi/contracts/changes";
+import type {
+  ProfileFileRefDto,
+  ProfileFileWriteDto,
+  ProfileRepositoryFileRefDto,
+  ProfileRepositoryFileWriteDto,
+} from "@corvi/contracts/profile-files";
 
 import { request, type Send } from "./transport.ts";
 
-export type FileWriteBody = {
-  readonly scope: "global" | "workspace";
-  readonly workspace?: string;
-  readonly id: string;
-  readonly text: string;
-};
-
-export type FileRef = Omit<FileWriteBody, "text">;
-
-export type RepositoryWriteBody = {
-  readonly repository: string;
-  readonly id: string;
-  readonly text: string;
-};
-
-export type RepositoryRef = Omit<RepositoryWriteBody, "text">;
-
 export type FileOperations<L, R> = {
   readonly files: () => Promise<L>;
-  readonly writeFile: (file: FileWriteBody) => Promise<L>;
-  readonly deleteFile: (ref: FileRef) => Promise<L>;
+  readonly writeFile: (file: ProfileFileWriteDto) => Promise<L>;
+  readonly deleteFile: (ref: ProfileFileRefDto) => Promise<L>;
   /** The repository-scope files of one change's checkouts — the Repositories view. */
   readonly repositoryFiles: (changeId: ChangeId) => Promise<R>;
-  readonly writeRepositoryFile: (changeId: ChangeId, file: RepositoryWriteBody) => Promise<R>;
-  readonly deleteRepositoryFile: (changeId: ChangeId, ref: RepositoryRef) => Promise<R>;
+  readonly writeRepositoryFile: (changeId: ChangeId, file: ProfileRepositoryFileWriteDto) => Promise<R>;
+  readonly deleteRepositoryFile: (changeId: ChangeId, ref: ProfileRepositoryFileRefDto) => Promise<R>;
 };
 
 export const makeFileOperations = <L, R>(

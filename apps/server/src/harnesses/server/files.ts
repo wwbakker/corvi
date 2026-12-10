@@ -15,14 +15,19 @@ import { parseHarnessProfileFile } from "@corvi/agents/harness-profile";
 import { harnessProfileKeyOf } from "@corvi/contracts/harness-profiles";
 import type {
   HarnessProfileFileDto,
-  HarnessProfileFileRefDto,
-  HarnessProfileFileWriteDto,
   HarnessProfileFilesResponseDto,
-  HarnessProfileRepositoryFileRefDto,
-  HarnessProfileRepositoryFileWriteDto,
   HarnessProfileRepositoryFilesResponseDto,
 } from "@corvi/contracts/harness-profiles";
 import type { BadRequestError } from "@corvi/contracts/errors";
+import type {
+  ProfileFileDto,
+  ProfileFileRefDto,
+  ProfileFileWriteDto,
+  ProfileFilesResponseDto,
+  ProfileRepositoryFileRefDto,
+  ProfileRepositoryFileWriteDto,
+  ProfileRepositoryFilesResponseDto,
+} from "@corvi/contracts/profile-files";
 import type { Change } from "@corvi/changes/record";
 import { stateDir } from "@corvi/configuration/node";
 import { changeDir, listChanges } from "../../change/server/index.ts";
@@ -35,20 +40,26 @@ import {
 } from "./selection.ts";
 
 /** A listed harness with the discovery key a selector stores. */
-const withKey = (file: {
-  readonly scope: "builtin" | "global" | "workspace" | "repository";
-  readonly workspace?: string;
-  readonly repository?: string;
-  readonly id: string;
-}): HarnessProfileFileDto =>
-  ({
-    ...file,
-    key: harnessProfileKeyOf(
-      file.scope,
-      file.scope === "workspace" ? file.workspace : file.repository,
-      file.id,
-    ),
-  }) as HarnessProfileFileDto;
+const withKey = (file: ProfileFileDto): HarnessProfileFileDto => ({
+  ...file,
+  key: harnessProfileKeyOf(
+    file.scope,
+    file.scope === "workspace" ? file.workspace : file.repository,
+    file.id,
+  ),
+});
+
+/** The store's listings as this page answers them: every file with its key. */
+const keyedPage = (page: ProfileFilesResponseDto): HarnessProfileFilesResponseDto => ({
+  ...page,
+  files: page.files.map(withKey),
+});
+
+const keyedRepositories = (
+  page: ProfileRepositoryFilesResponseDto,
+): HarnessProfileRepositoryFilesResponseDto => ({
+  repositories: page.repositories.map((block) => ({ ...block, files: block.files.map(withKey) })),
+});
 
 const files = makeMarkdownFiles({
   dirName: "harnesses",
@@ -140,75 +151,50 @@ const regenerateAffected = (keys: readonly string[]): Effect.Effect<void> =>
 
 /** What the page lists: the shipped profiles, the global ones, and each workspace's own. */
 export const harnessProfileFiles = (): Effect.Effect<HarnessProfileFilesResponseDto> =>
-  Effect.map(files.list(), (page) => ({
-    ...page,
-    files: page.files.map((file) => withKey(file)),
-  })) as Effect.Effect<HarnessProfileFilesResponseDto>;
+  Effect.map(files.list(), keyedPage);
 
 /** Write one harness profile file, refusing anything that is not a profile. */
 export const writeHarnessProfileFile = (
-  body: HarnessProfileFileWriteDto,
+  body: ProfileFileWriteDto,
 ): Effect.Effect<HarnessProfileFilesResponseDto, BadRequestError> =>
   Effect.gen(function* () {
-    const page = (yield* files.write(
-      body.scope,
-      body.workspace,
-      body.id,
-      body.text,
-    )) as HarnessProfileFilesResponseDto;
+    const page = yield* files.write(body.scope, body.workspace, body.id, body.text);
     yield* regenerateAffected([affectedKey(body.scope, body.id, body.workspace)]);
-    return { ...page, files: page.files.map((file) => withKey(file)) } as HarnessProfileFilesResponseDto;
+    return keyedPage(page);
   });
 
 /** Delete one harness profile file. Deleting a shadowing copy brings the shipped one back. */
 export const deleteHarnessProfileFile = (
-  ref: HarnessProfileFileRefDto,
+  ref: ProfileFileRefDto,
 ): Effect.Effect<HarnessProfileFilesResponseDto, BadRequestError> =>
   Effect.gen(function* () {
     const page = yield* files.remove(ref.scope, ref.workspace, ref.id);
     yield* regenerateAffected([affectedKey(ref.scope, ref.id, ref.workspace)]);
-    return { ...page, files: page.files.map((file) => withKey(file)) } as HarnessProfileFilesResponseDto;
+    return keyedPage(page);
   });
 
 /** The change's repository harness-profile files, one block per checkout. */
-const repositoryPage = (page: {
-  readonly repositories: readonly {
-    readonly repository: string;
-    readonly files: readonly {
-      readonly scope: "builtin" | "global" | "workspace" | "repository";
-      readonly workspace?: string;
-      readonly repository?: string;
-      readonly id: string;
-    }[];
-  }[];
-}): HarnessProfileRepositoryFilesResponseDto => ({
-  repositories: page.repositories.map((block) => ({
-    ...block,
-    files: block.files.map((file) => withKey({ ...file, repository: block.repository, scope: "repository" })),
-  })),
-});
-
 export const repositoryHarnessProfileFiles = (
   change: Change,
 ): Effect.Effect<HarnessProfileRepositoryFilesResponseDto> =>
-  files.listRepositories(change) as Effect.Effect<HarnessProfileRepositoryFilesResponseDto>;
+  Effect.map(files.listRepositories(change), keyedRepositories);
 
 export const writeRepositoryHarnessProfileFile = (
   change: Change,
-  body: HarnessProfileRepositoryFileWriteDto,
+  body: ProfileRepositoryFileWriteDto,
 ): Effect.Effect<HarnessProfileRepositoryFilesResponseDto, BadRequestError> =>
   Effect.gen(function* () {
     const page = yield* files.writeRepository(change, body.repository, body.id, body.text);
     yield* regenerateAffected([affectedKey("repository", body.id, body.repository)]);
-    return repositoryPage(page as never);
+    return keyedRepositories(page);
   });
 
 export const deleteRepositoryHarnessProfileFile = (
   change: Change,
-  ref: HarnessProfileRepositoryFileRefDto,
+  ref: ProfileRepositoryFileRefDto,
 ): Effect.Effect<HarnessProfileRepositoryFilesResponseDto, BadRequestError> =>
   Effect.gen(function* () {
     const page = yield* files.removeRepository(change, ref.repository, ref.id);
     yield* regenerateAffected([affectedKey("repository", ref.id, ref.repository)]);
-    return repositoryPage(page as never);
+    return keyedRepositories(page);
   });

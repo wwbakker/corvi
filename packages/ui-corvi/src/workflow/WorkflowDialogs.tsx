@@ -3,7 +3,8 @@
  * step points to. */
 import { type JSX, useEffect, useRef, useState } from "react";
 
-import type { ChangeWorkflow, WorkflowFileDto } from "@corvi/contracts/change-workflow";
+import type { ChangeWorkflow } from "@corvi/contracts/change-workflow";
+import type { ProfileFileDto } from "@corvi/contracts/profile-files";
 import { waysOf } from "@corvi/change-workflow/validate";
 
 const useModal = (): React.RefObject<HTMLDialogElement | null> => {
@@ -117,7 +118,7 @@ export type ExistingWorkflowFiles =
 /** The files a save into the global folder or one workspace would replace, from a files listing.
  * The shipped files are not among them: a global save of the same id copies over them. */
 const existingIn = (
-  files: readonly WorkflowFileDto[],
+  files: readonly ProfileFileDto[],
   workspace: string | undefined,
 ): readonly ExistingWorkflowFile[] =>
   files.flatMap((file): ExistingWorkflowFile[] => {
@@ -132,7 +133,7 @@ const existingIn = (
 /** The files a save would replace, read afresh each time `load` is given (the dialog opening) and
  * again when the workspace becomes known. `null` while the dialog is closed. */
 export const useExistingWorkflowFiles = (
-  load: (() => Promise<{ readonly files: readonly WorkflowFileDto[] }>) | null,
+  load: (() => Promise<{ readonly files: readonly ProfileFileDto[] }>) | null,
   workspace: string | undefined,
 ): ExistingWorkflowFiles => {
   const [existing, setExisting] = useState<ExistingWorkflowFiles>({ status: "reading" });
@@ -288,7 +289,7 @@ export function StepFileDialog({
   onCancel,
   onSave,
 }: {
-  file: WorkflowFileDto;
+  file: ProfileFileDto;
   onCancel: () => void;
   onSave: (text: string) => Promise<string | null>;
 }): JSX.Element {

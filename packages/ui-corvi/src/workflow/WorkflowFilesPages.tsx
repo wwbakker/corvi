@@ -6,11 +6,8 @@
 import { type JSX, useEffect, useMemo, useState } from "react";
 import { Result } from "effect";
 
-import type {
-  WorkflowDefinition,
-  WorkflowFileDto,
-  WorkflowStepTemplateDto,
-} from "@corvi/contracts/change-workflow";
+import type { WorkflowDefinition, WorkflowStepTemplateDto } from "@corvi/contracts/change-workflow";
+import type { ProfileFileDto } from "@corvi/contracts/profile-files";
 import { workflowStepFields } from "@corvi/change-workflow/fields";
 import {
   parseWorkflowDefinition,
@@ -40,7 +37,7 @@ import { SaveAsDialog, StepFileDialog, useExistingWorkflowFiles } from "./Workfl
 import { EditorChrome } from "../app-root/ui/EditorChrome.tsx";
 
 type EditorProps = {
-  file: WorkflowFileDto;
+  file: ProfileFileDto;
   draft: string;
   notice: string | null;
   onDraft: (text: string) => void;
@@ -75,12 +72,12 @@ function StepEditor(props: EditorProps): JSX.Element {
 
 /** A workflow step file that parsed, as a template's references read it. */
 type StepFile = {
-  readonly file: WorkflowFileDto;
+  readonly file: ProfileFileDto;
   readonly step: WorkflowStepTemplate;
 };
 
 /** Whether a file is in the same place: the same scope, and workspace or checkout. */
-const besides = (file: WorkflowFileDto, other: WorkflowFileDto): boolean =>
+const besides = (file: ProfileFileDto, other: ProfileFileDto): boolean =>
   file.scope === other.scope && file.workspace === other.workspace && file.repository === other.repository;
 
 /** The file a template's reference names — a step file, or another template — as the template's own
@@ -89,17 +86,17 @@ const besides = (file: WorkflowFileDto, other: WorkflowFileDto): boolean =>
  * `unresolvedOf`). A change may see a more specific file when it attaches the template; this is what
  * the template says on its own. */
 const fileFor = (
-  files: readonly WorkflowFileDto[],
-  template: WorkflowFileDto,
+  files: readonly ProfileFileDto[],
+  template: ProfileFileDto,
   id: string,
-): WorkflowFileDto | undefined => {
+): ProfileFileDto | undefined => {
   const same = files.filter((one) => one.id === id);
   return same.find((one) => besides(one, template)) ?? same.find((one) => one.scope === "global");
 };
 
 const stepFileFor = (
   stepFiles: readonly StepFile[],
-  template: WorkflowFileDto,
+  template: ProfileFileDto,
   id: string,
 ): StepFile | undefined => {
   const file = fileFor(
@@ -115,8 +112,8 @@ const stepFileFor = (
 type FilesStatus = "loading" | "ready" | "failed";
 
 /** Every workflow template the files list, for the blocks of the one being edited. */
-const useTemplateFiles = (): { readonly files: readonly WorkflowFileDto[]; readonly status: FilesStatus } => {
-  const [files, setFiles] = useState<readonly WorkflowFileDto[]>([]);
+const useTemplateFiles = (): { readonly files: readonly ProfileFileDto[]; readonly status: FilesStatus } => {
+  const [files, setFiles] = useState<readonly ProfileFileDto[]>([]);
   const [status, setStatus] = useState<FilesStatus>("loading");
   useEffect(() => {
     let alive = true;
@@ -139,15 +136,15 @@ const useTemplateFiles = (): { readonly files: readonly WorkflowFileDto[]; reado
  * and blocks filled in, and the ones the toolbox can offer. The draft stands in for its own file, so
  * a template that would contain this one is not offered, and is said to when it is pointed to. */
 const useBlockTemplates = (
-  template: WorkflowFileDto,
+  template: ProfileFileDto,
   draft: string,
-  files: readonly WorkflowFileDto[],
+  files: readonly ProfileFileDto[],
   stepFiles: readonly StepFile[],
 ): { readonly lookup: TemplateLookup; readonly workflows: readonly WorkflowTool[] } =>
   useMemo(() => {
     const edited = { ...template, text: draft };
     const all = [...files.filter((one) => one.id !== edited.id || !besides(one, edited)), edited];
-    const lookup = makeTemplateResolver<WorkflowFileDto>({
+    const lookup = makeTemplateResolver<ProfileFileDto>({
       stepFor: (one, id) => stepFileFor(stepFiles, one, id)?.step,
       templateFor: (one, id) => fileFor(all, one, id),
     }).lookupFor(edited);
@@ -181,7 +178,7 @@ const useStepLibrary = (): {
   readonly status: FilesStatus;
   readonly reload: () => void;
 } => {
-  const [files, setFiles] = useState<readonly WorkflowFileDto[]>([]);
+  const [files, setFiles] = useState<readonly ProfileFileDto[]>([]);
   const [status, setStatus] = useState<FilesStatus>("loading");
   const [generation, setGeneration] = useState(0);
   useEffect(() => {
@@ -244,7 +241,7 @@ const useStepLibrary = (): {
  * cannot be used itself. Undefined when it has. */
 const unresolvedBlock = (
   workflow: string,
-  template: WorkflowFileDto,
+  template: ProfileFileDto,
   status: FilesStatus,
   lookup: TemplateLookup,
 ): UnresolvedReference | undefined => {
@@ -271,7 +268,7 @@ const unresolvedBlock = (
  * page), or the file is missing. Such a step is neither copied nor saved: it would be empty. */
 const unresolvedOf = (
   definition: WorkflowDefinition | undefined,
-  template: WorkflowFileDto,
+  template: ProfileFileDto,
   status: FilesStatus,
   lookup: (id: string) => StepFile | undefined,
   templates: TemplateLookup,
@@ -310,7 +307,7 @@ const unresolvedOf = (
   );
 
 /** The key a listed file has in a change's library: `global:plan`, `workspace:<id>:plan`. */
-const keyOfFile = (file: WorkflowFileDto): string =>
+const keyOfFile = (file: ProfileFileDto): string =>
   keyOf(file.scope, file.scope === "repository" ? file.repository : file.workspace, file.id);
 
 function TemplateEditor({

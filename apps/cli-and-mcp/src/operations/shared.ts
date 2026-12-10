@@ -5,10 +5,10 @@ import { Schema } from "effect";
 import { ClientError } from "@corvi/client";
 import type { FileOperations } from "@corvi/client/files";
 import type {
-  WorkflowFileDto,
-  WorkflowFilesResponseDto,
-  WorkflowRepositoryFilesResponseDto,
-} from "@corvi/contracts/change-workflow";
+  ProfileFileDto,
+  ProfileFilesResponseDto,
+  ProfileRepositoryFilesResponseDto,
+} from "@corvi/contracts/profile-files";
 import { ChangeId } from "@corvi/contracts/changes";
 
 import { CliFailure, EXIT } from "../errors.ts";
@@ -83,11 +83,9 @@ export const fileKey = (file: {
 
 // --- Profile files: write and delete, for actions, subagents and harnesses ----------------------
 
-/** The part of a client namespace the profile-file operations use. The answers are the workflow
- * files' because those have every field a write reports; the other families' answers fit them, with
- * `warnings` absent. */
+/** The part of a client namespace the profile-file operations use. */
 export type ProfileFileApi = Pick<
-  FileOperations<WorkflowFilesResponseDto, WorkflowRepositoryFilesResponseDto>,
+  FileOperations<ProfileFilesResponseDto, ProfileRepositoryFilesResponseDto>,
   "writeFile" | "deleteFile" | "writeRepositoryFile" | "deleteRepositoryFile"
 >;
 
@@ -185,7 +183,7 @@ export const profileFileOperations = (options: {
       const at = located(params);
       // The file as the server lists it after the write, reported the same for every scope. Its
       // warnings (a workflow template has them) are said now, not when a change copies it.
-      const wrote = (written: WorkflowFileDto | undefined): Outcome => {
+      const wrote = (written: ProfileFileDto | undefined): Outcome => {
         const warnings = written?.warnings ?? [];
         return done(
           {

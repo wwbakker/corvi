@@ -2,7 +2,7 @@
  * documentation beside it, and the page's save. */
 import { type JSX } from "react";
 import { actionFields } from "@corvi/actions/fields";
-import type { ActionFileDto } from "@corvi/contracts/actions";
+import type { ProfileFileDto } from "@corvi/contracts/profile-files";
 
 import { FileEditor } from "../app-root/ui/FileEditor.tsx";
 import { ActionDocs } from "./ActionDocs.tsx";
@@ -16,7 +16,7 @@ export function ActionEditor({
   onCancel,
   onDelete,
 }: {
-  file: ActionFileDto;
+  file: ProfileFileDto;
   draft: string;
   notice: string | null;
   onDraft: (text: string) => void;

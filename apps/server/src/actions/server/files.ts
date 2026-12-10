@@ -6,13 +6,13 @@ import { Result, Effect } from "effect";
 import { parseActionFile } from "@corvi/actions/model";
 import { builtinActionsDir } from "@corvi/actions/node";
 import type {
-  ActionFileRefDto,
-  ActionFileWriteDto,
-  ActionFilesResponseDto,
-  ActionRepositoryFileRefDto,
-  ActionRepositoryFileWriteDto,
-  ActionRepositoryFilesResponseDto,
-} from "@corvi/contracts/actions";
+  ProfileFileRefDto,
+  ProfileFileWriteDto,
+  ProfileFilesResponseDto,
+  ProfileRepositoryFileRefDto,
+  ProfileRepositoryFileWriteDto,
+  ProfileRepositoryFilesResponseDto,
+} from "@corvi/contracts/profile-files";
 import type { BadRequestError } from "@corvi/contracts/errors";
 import type { Change } from "@corvi/changes/record";
 import { makeMarkdownFiles } from "../../capabilities/markdownFiles.ts";
@@ -33,45 +33,34 @@ const files = makeMarkdownFiles({
 });
 
 /** What the page lists: the shipped files, the global ones, and each workspace's own. */
-export const actionFiles = (): Effect.Effect<ActionFilesResponseDto> =>
-  files.list() as Effect.Effect<ActionFilesResponseDto>;
+export const actionFiles = (): Effect.Effect<ProfileFilesResponseDto> => files.list();
 
 /** Write one action file, refusing anything that is not an action. The id is the filename, so it
  * has to look like one. */
 export const writeActionFile = (
-  body: ActionFileWriteDto,
-): Effect.Effect<ActionFilesResponseDto, BadRequestError> =>
-  files.write(body.scope, body.workspace, body.id, body.text) as Effect.Effect<
-    ActionFilesResponseDto,
-    BadRequestError
-  >;
+  body: ProfileFileWriteDto,
+): Effect.Effect<ProfileFilesResponseDto, BadRequestError> =>
+  files.write(body.scope, body.workspace, body.id, body.text);
 
 /** Delete one action file. A deleted copy of a shipped action stays deleted. */
 export const deleteActionFile = (
-  ref: ActionFileRefDto,
-): Effect.Effect<ActionFilesResponseDto, BadRequestError> =>
-  files.remove(ref.scope, ref.workspace, ref.id) as Effect.Effect<ActionFilesResponseDto, BadRequestError>;
+  ref: ProfileFileRefDto,
+): Effect.Effect<ProfileFilesResponseDto, BadRequestError> => files.remove(ref.scope, ref.workspace, ref.id);
 
 /** The change's repository actions, one block per checkout. */
-export const repositoryActionFiles = (change: Change): Effect.Effect<ActionRepositoryFilesResponseDto> =>
-  files.listRepositories(change) as Effect.Effect<ActionRepositoryFilesResponseDto>;
+export const repositoryActionFiles = (change: Change): Effect.Effect<ProfileRepositoryFilesResponseDto> =>
+  files.listRepositories(change);
 
 /** Write one repository action file. */
 export const writeRepositoryActionFile = (
   change: Change,
-  body: ActionRepositoryFileWriteDto,
-): Effect.Effect<ActionRepositoryFilesResponseDto, BadRequestError> =>
-  files.writeRepository(change, body.repository, body.id, body.text) as Effect.Effect<
-    ActionRepositoryFilesResponseDto,
-    BadRequestError
-  >;
+  body: ProfileRepositoryFileWriteDto,
+): Effect.Effect<ProfileRepositoryFilesResponseDto, BadRequestError> =>
+  files.writeRepository(change, body.repository, body.id, body.text);
 
 /** Delete one repository action file from its checkout. */
 export const deleteRepositoryActionFile = (
   change: Change,
-  ref: ActionRepositoryFileRefDto,
-): Effect.Effect<ActionRepositoryFilesResponseDto, BadRequestError> =>
-  files.removeRepository(change, ref.repository, ref.id) as Effect.Effect<
-    ActionRepositoryFilesResponseDto,
-    BadRequestError
-  >;
+  ref: ProfileRepositoryFileRefDto,
+): Effect.Effect<ProfileRepositoryFilesResponseDto, BadRequestError> =>
+  files.removeRepository(change, ref.repository, ref.id);

@@ -9,13 +9,15 @@ import { BadRequestError } from "@corvi/contracts/errors";
 
 import {
   SubagentCreateRequestSchema,
-  SubagentFileRefSchema,
-  SubagentFileWriteSchema,
-  SubagentRepositoryFileRefSchema,
-  SubagentRepositoryFileWriteSchema,
   SubagentSendRequestSchema,
   SubagentTurnRequestSchema,
 } from "@corvi/contracts/subagents";
+import {
+  ProfileFileRefSchema,
+  ProfileFileWriteSchema,
+  ProfileRepositoryFileRefSchema,
+  ProfileRepositoryFileWriteSchema,
+} from "@corvi/contracts/profile-files";
 import { bodyAs, guard, json, queryAs, withChange } from "../capabilities/web.ts";
 import { runRoute } from "../capabilities/effect/run.ts";
 import { changeOwner } from "../terminals/server/index.ts";
@@ -67,13 +69,13 @@ export const subagentsRoutes = guard({
     PUT: (req) =>
       runRoute(
         Effect.gen(function* () {
-          return json(yield* writeSubagentFile(yield* bodyAs(req, SubagentFileWriteSchema)));
+          return json(yield* writeSubagentFile(yield* bodyAs(req, ProfileFileWriteSchema)));
         }),
       ),
     DELETE: (req) =>
       runRoute(
         Effect.gen(function* () {
-          const ref = yield* queryAs(req, SubagentFileRefSchema, "scope and id are required");
+          const ref = yield* queryAs(req, ProfileFileRefSchema, "scope and id are required");
           return json(yield* deleteSubagentFile(ref));
         }),
       ),
@@ -90,14 +92,14 @@ export const subagentsRoutes = guard({
     PUT: (req) =>
       withChange(req.params.id, (change) =>
         Effect.gen(function* () {
-          const body = yield* bodyAs(req, SubagentRepositoryFileWriteSchema);
+          const body = yield* bodyAs(req, ProfileRepositoryFileWriteSchema);
           return json(yield* writeRepositorySubagentFile(change, body));
         }),
       ),
     DELETE: (req) =>
       withChange(req.params.id, (change) =>
         Effect.gen(function* () {
-          const ref = yield* queryAs(req, SubagentRepositoryFileRefSchema, "repository and id are required");
+          const ref = yield* queryAs(req, ProfileRepositoryFileRefSchema, "repository and id are required");
           return json(yield* deleteRepositorySubagentFile(change, ref));
         }),
       ),

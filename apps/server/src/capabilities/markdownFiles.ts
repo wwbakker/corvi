@@ -14,46 +14,16 @@ import { dirname, join } from "node:path";
 import { Effect } from "effect";
 
 import { BadRequestError, InternalError } from "@corvi/contracts/errors";
+import type {
+  ProfileFileDto,
+  ProfileFileSource,
+  ProfileFilesResponseDto,
+  ProfileRepositoryFilesResponseDto,
+} from "@corvi/contracts/profile-files";
 import type { Change } from "@corvi/changes/record";
 import { configPath, runtimeConfig } from "../workspace/server/index.ts";
 
-/** The scopes a page lists, most specific first for discovery; this module only reads and writes. */
-export type MarkdownScope = "builtin" | "global" | "workspace" | "repository";
-
-type FileOrigin = {
-  readonly workspace?: string;
-  readonly workspaceLabel?: string;
-  readonly repository?: string;
-};
-
-export type MarkdownFileEntry = {
-  readonly scope: MarkdownScope;
-  readonly workspace?: string;
-  readonly workspaceLabel?: string;
-  readonly repository?: string;
-  readonly id: string;
-  readonly path: string;
-  readonly text: string;
-  readonly label?: string;
-  /** Present, and `false`, only for a file turned off (`enabled: false`). */
-  readonly enabled?: false;
-  readonly problems?: readonly string[];
-  /** What is worth a look in a file that reads; only a kind that has such a notion fills it
-   * (workflow templates). */
-  readonly warnings?: readonly string[];
-};
-
-export type MarkdownFilesPage = {
-  readonly workspaces: readonly { readonly id: string; readonly name: string }[];
-  readonly files: readonly MarkdownFileEntry[];
-};
-
-export type MarkdownRepositoriesPage = {
-  readonly repositories: readonly {
-    readonly repository: string;
-    readonly files: readonly MarkdownFileEntry[];
-  }[];
-};
+type FileOrigin = Pick<ProfileFileDto, "workspace" | "workspaceLabel" | "repository">;
 
 /** What one document kind supplies: where its files live and how a file reads. */
 export type MarkdownFilesOptions = {
@@ -78,30 +48,30 @@ export type MarkdownFilesOptions = {
 };
 
 export type MarkdownFileStore = {
-  readonly list: () => Effect.Effect<MarkdownFilesPage>;
+  readonly list: () => Effect.Effect<ProfileFilesResponseDto>;
   readonly write: (
     scope: "global" | "workspace",
     workspace: string | undefined,
     id: string,
     text: string,
-  ) => Effect.Effect<MarkdownFilesPage, BadRequestError>;
+  ) => Effect.Effect<ProfileFilesResponseDto, BadRequestError>;
   readonly remove: (
     scope: "global" | "workspace",
     workspace: string | undefined,
     id: string,
-  ) => Effect.Effect<MarkdownFilesPage, BadRequestError>;
-  readonly listRepositories: (change: Change) => Effect.Effect<MarkdownRepositoriesPage>;
+  ) => Effect.Effect<ProfileFilesResponseDto, BadRequestError>;
+  readonly listRepositories: (change: Change) => Effect.Effect<ProfileRepositoryFilesResponseDto>;
   readonly writeRepository: (
     change: Change,
     repository: string,
     id: string,
     text: string,
-  ) => Effect.Effect<MarkdownRepositoriesPage, BadRequestError>;
+  ) => Effect.Effect<ProfileRepositoryFilesResponseDto, BadRequestError>;
   readonly removeRepository: (
     change: Change,
     repository: string,
     id: string,
-  ) => Effect.Effect<MarkdownRepositoriesPage, BadRequestError>;
+  ) => Effect.Effect<ProfileRepositoryFilesResponseDto, BadRequestError>;
 };
 
 /** The id is the filename: one word-shaped name, no path tricks. */
@@ -129,8 +99,8 @@ export const makeMarkdownFiles = (options: MarkdownFilesOptions): MarkdownFileSt
 
   const parsedEntry = (
     text: string,
-    base: { readonly scope: MarkdownScope; readonly id: string; readonly path: string } & FileOrigin,
-  ): MarkdownFileEntry => {
+    base: { readonly scope: ProfileFileSource; readonly id: string; readonly path: string } & FileOrigin,
+  ): ProfileFileDto => {
     const parsed = options.parse(text, base.id);
     return {
       ...base,
@@ -144,15 +114,15 @@ export const makeMarkdownFiles = (options: MarkdownFilesOptions): MarkdownFileSt
   /** Every file with the kind's extension directly in one scope's directory. */
   const readScope = (
     dir: string,
-    scope: MarkdownScope,
+    scope: ProfileFileSource,
     origin: FileOrigin = {},
-  ): Effect.Effect<readonly MarkdownFileEntry[]> =>
+  ): Effect.Effect<readonly ProfileFileDto[]> =>
     Effect.gen(function* () {
       const names = yield* Effect.tryPromise({
         try: () => readdir(dir),
         catch: () => new InternalError({ message: `cannot read ${dir}` }),
       }).pipe(Effect.orElseSucceed(() => [] as string[]));
-      const files: MarkdownFileEntry[] = [];
+      const files: ProfileFileDto[] = [];
       for (const name of names.filter((one) => one.endsWith(extension)).sort()) {
         const path = join(dir, name);
         const read = yield* Effect.tryPromise({
@@ -179,10 +149,10 @@ export const makeMarkdownFiles = (options: MarkdownFilesOptions): MarkdownFileSt
       return files;
     });
 
-  const list = (): Effect.Effect<MarkdownFilesPage> =>
+  const list = (): Effect.Effect<ProfileFilesResponseDto> =>
     Effect.gen(function* () {
       const config = runtimeConfig();
-      const files: MarkdownFileEntry[] = [];
+      const files: ProfileFileDto[] = [];
       files.push(...(yield* readScope(options.builtinDir(), "builtin")));
       files.push(...(yield* readScope(globalDir(), "global")));
       for (const workspace of config.workspaces) {
@@ -229,7 +199,7 @@ export const makeMarkdownFiles = (options: MarkdownFilesOptions): MarkdownFileSt
     workspace: string | undefined,
     id: string,
     text: string,
-  ): Effect.Effect<MarkdownFilesPage, BadRequestError> =>
+  ): Effect.Effect<ProfileFilesResponseDto, BadRequestError> =>
     Effect.gen(function* () {
       const dir = yield* dirFor(scope, workspace);
       yield* check(id, text);
@@ -241,7 +211,7 @@ export const makeMarkdownFiles = (options: MarkdownFilesOptions): MarkdownFileSt
     scope: "global" | "workspace",
     workspace: string | undefined,
     id: string,
-  ): Effect.Effect<MarkdownFilesPage, BadRequestError> =>
+  ): Effect.Effect<ProfileFilesResponseDto, BadRequestError> =>
     Effect.gen(function* () {
       const dir = yield* dirFor(scope, workspace);
       if (!FILE_ID.test(id)) return yield* nameProblem(id);
@@ -268,9 +238,9 @@ export const makeMarkdownFiles = (options: MarkdownFilesOptions): MarkdownFileSt
       return found.dir;
     });
 
-  const listRepositories = (change: Change): Effect.Effect<MarkdownRepositoriesPage> =>
+  const listRepositories = (change: Change): Effect.Effect<ProfileRepositoryFilesResponseDto> =>
     Effect.gen(function* () {
-      const repositories: { repository: string; files: readonly MarkdownFileEntry[] }[] = [];
+      const repositories: { repository: string; files: readonly ProfileFileDto[] }[] = [];
       for (const root of yield* repositoryBlocks(change)) {
         repositories.push({
           repository: root.repository,
@@ -285,7 +255,7 @@ export const makeMarkdownFiles = (options: MarkdownFilesOptions): MarkdownFileSt
     repository: string,
     id: string,
     text: string,
-  ): Effect.Effect<MarkdownRepositoriesPage, BadRequestError> =>
+  ): Effect.Effect<ProfileRepositoryFilesResponseDto, BadRequestError> =>
     Effect.gen(function* () {
       const dir = yield* repositoryDirFor(change, repository);
       yield* check(id, text);
@@ -297,7 +267,7 @@ export const makeMarkdownFiles = (options: MarkdownFilesOptions): MarkdownFileSt
     change: Change,
     repository: string,
     id: string,
-  ): Effect.Effect<MarkdownRepositoriesPage, BadRequestError> =>
+  ): Effect.Effect<ProfileRepositoryFilesResponseDto, BadRequestError> =>
     Effect.gen(function* () {
       const dir = yield* repositoryDirFor(change, repository);
       if (!FILE_ID.test(id)) return yield* nameProblem(id);

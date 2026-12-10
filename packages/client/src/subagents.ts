@@ -3,34 +3,36 @@
 import { Schema } from "effect";
 
 import {
-  SubagentFilesResponseSchema,
   SubagentInstanceSchema,
   SubagentListResponseSchema,
   SubagentMessageSchema,
   SubagentNextResponseSchema,
   SubagentProfilesResponseSchema,
-  SubagentRepositoryFilesResponseSchema,
   SubagentAwaitResponseSchema,
   type SubagentCreateRequestDto,
-  type SubagentFilesResponseDto,
   type SubagentInstanceDto,
   type SubagentMessageDto,
   type SubagentNextResponseDto,
   type SubagentAwaitResponseDto,
   type SubagentProfilesResponseDto,
-  type SubagentRepositoryFilesResponseDto,
   type SubagentSendRequestDto,
   type SubagentTurnRequestDto,
 } from "@corvi/contracts/subagents";
 import { TerminalScreenSchema, type TerminalScreenDto } from "@corvi/contracts/api";
 import type { ChangeId } from "@corvi/contracts/changes";
+import {
+  type ProfileFilesResponseDto,
+  ProfileFilesResponseSchema,
+  type ProfileRepositoryFilesResponseDto,
+  ProfileRepositoryFilesResponseSchema,
+} from "@corvi/contracts/profile-files";
 
 import { makeFileOperations, type FileOperations } from "./files.ts";
 import { changePath, type RequestOptions, type Send, request } from "./transport.ts";
 
 export interface SubagentsApi extends FileOperations<
-  SubagentFilesResponseDto,
-  SubagentRepositoryFilesResponseDto
+  ProfileFilesResponseDto,
+  ProfileRepositoryFilesResponseDto
 > {
   /** The profiles this change can run — discovery's resolved keys, the ones `create` takes. */
   readonly profiles: (changeId: ChangeId, options?: RequestOptions) => Promise<SubagentProfilesResponseDto>;
@@ -111,8 +113,8 @@ export const makeSubagentsApi = (send: Send): SubagentsApi => {
     ...makeFileOperations(send, {
       filesPath: "/subagents/files",
       repositoryPath: (changeId) => `${change(changeId)}/subagent-files`,
-      filesSchema: SubagentFilesResponseSchema,
-      repositoriesSchema: SubagentRepositoryFilesResponseSchema,
+      filesSchema: ProfileFilesResponseSchema,
+      repositoriesSchema: ProfileRepositoryFilesResponseSchema,
     }),
     list: async (changeId, options) =>
       (await request(send, "GET", `${change(changeId)}/subagents`, SubagentListResponseSchema, options))

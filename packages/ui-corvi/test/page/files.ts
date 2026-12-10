@@ -10,10 +10,8 @@
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ActionFileDto } from "@corvi/contracts/actions";
-import type { WorkflowFileDto } from "@corvi/contracts/change-workflow";
 import { harnessProfileKeyOf, type HarnessProfileFileDto } from "@corvi/contracts/harness-profiles";
-import type { SubagentProfileFileDto } from "@corvi/contracts/subagents";
+import type { ProfileFileDto } from "@corvi/contracts/profile-files";
 import type { FakeHandler } from "./server.ts";
 
 export type FakeFile = {
@@ -96,12 +94,8 @@ export const shippedFiles = (dir: string, extension = ".md"): FakeFile[] =>
       text: readFileSync(join(dir, name), "utf8"),
     }));
 
-/** One listing entry: every kind's file DTO at once (they share the shape), the harness profiles'
- * key only when the store lists one. A field one of them drops or retypes fails the typecheck. */
-type ListedFile = ActionFileDto &
-  SubagentProfileFileDto &
-  WorkflowFileDto &
-  Omit<HarnessProfileFileDto, "key"> & { readonly key?: string };
+/** One listing entry: a profile file, with a harness profile's key only when the store lists one. */
+type ListedFile = ProfileFileDto & Partial<Pick<HarnessProfileFileDto, "key">>;
 
 /** A listing as every kind's files route answers it. */
 type Listing = {
