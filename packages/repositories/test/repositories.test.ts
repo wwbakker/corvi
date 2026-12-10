@@ -80,6 +80,7 @@ const layerFor = (script: GitScript): Layer.Layer<Repositories> =>
           branchStatus: () => Effect.die(new Error("branchStatus is not scripted")),
           listedFiles: () => Effect.die(new Error("listedFiles is not scripted")),
           ignoredPaths: () => Effect.die(new Error("ignoredPaths is not scripted")),
+          unrecoverablePaths: () => Effect.die(new Error("unrecoverablePaths is not scripted")),
         },
         diff: { file: () => Effect.die(new Error("diff.file is not scripted")) },
         commit: { paths: () => Effect.die(new Error("commit.paths is not scripted")) },

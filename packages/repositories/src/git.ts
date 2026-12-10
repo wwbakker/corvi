@@ -74,6 +74,17 @@ export type ChangedPath = {
   readonly bytes: number;
 };
 
+/** Why git cannot bring a path of the working tree back once it is deleted: it has edits that were
+ * never staged (or is in conflict), git does not know it, or git ignores it. */
+export type UnrecoverableReason = "modified" | "untracked" | "ignored";
+
+/** One path whose content is nowhere but the working tree. A folder that is wholly ignored is one
+ * entry, not one per file in it. */
+export type UnrecoverablePath = {
+  readonly path: string;
+  readonly reason: UnrecoverableReason;
+};
+
 /** One path as `git status` reports it, in git's own vocabulary: the XY pair (porcelain v2's `.`
  * is "nothing here"), which halves it is in, and where a rename came from. */
 export type StatusEntry = {
@@ -185,6 +196,12 @@ export interface Interface {
       repository: Repository,
       paths: readonly string[],
     ) => Effect.Effect<readonly string[], OperationError>;
+    /** What of `under` (a file or folder relative to the worktree) neither a commit nor the index
+     * holds: what deleting it would lose. Sorted by path. */
+    readonly unrecoverablePaths: (
+      repository: Repository,
+      under: string,
+    ) => Effect.Effect<readonly UnrecoverablePath[], OperationError>;
   };
   readonly move: {
     /** `git mv` one path (a file or a folder) to a new path whose folder exists and where nothing

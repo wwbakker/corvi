@@ -18,7 +18,7 @@ import { FocusPane, fingerprintOf, type Focus } from "./FocusPane.tsx";
 import { QuickOpenDialog } from "./QuickOpenDialog.tsx";
 import { reviewUrl } from "./reviewUrl.ts";
 import { ShelvesList } from "./ShelvesList.tsx";
-import { movedPath } from "./treePaths.ts";
+import { goneWith, movedPath } from "./treePaths.ts";
 
 /** The letter a file's row and its place in the tree carry: what happened to it in the working
  * tree, else in the index. */
@@ -78,7 +78,7 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
   // Each poll's count: the change folder's tree reads its open folders again on it, since no git
   // status says when a file there came or went.
   const [polls, setPolls] = useState(0);
-  // Moves when something was made or renamed from here: the trees read their open folders again at
+  // Moves when something was made, renamed or deleted from here: the trees read their open folders again at
   // once, since nothing else tells them before git's status or a poll does.
   const [placements, setPlacements] = useState(0);
   const [quickOpen, setQuickOpen] = useState(false);
@@ -152,6 +152,19 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
       now?.kind === "file" && now.repo === repo ? { ...now, file: movedPath(now.file, from, to) } : now,
     );
     placedIn(repo, placed, "moved");
+  };
+
+  /** A file or folder is gone: what was shown of it is too, and the trees and statuses are read
+   * again. */
+  const deletedIn = (repo: string | undefined, gone: string): void => {
+    setFocus((now) => {
+      const shown = now?.kind === "file" ? now : now?.kind === "diff" ? now.selection : null;
+      return shown !== null && shown.repo === repo && goneWith(shown.file, gone) ? null : now;
+    });
+    setPlacements((n) => n + 1);
+    setReload((n) => n + 1);
+    setError(null);
+    setNotice(`${gone} is deleted`);
   };
 
   const applyShelf = (shelf: ShelfDto): void => {
@@ -313,10 +326,11 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
             changed={new Map()}
             generation={`${polls}#${placements}`}
             selected={focus?.kind === "file" && focus.repo === undefined ? focus.file : null}
-            canCreate={!finished}
+            canEdit={!finished}
             onOpen={(file) => setFocus({ kind: "file", repo: undefined, file })}
             onCreated={(placed, kind) => placedIn(undefined, placed, kind)}
             onFolderRenamed={(from, to, placed) => folderRenamed(undefined, from, to, placed)}
+            onFolderDeleted={(folder) => deletedIn(undefined, folder)}
           />
         </div>
         {repos.map((repo) => {
@@ -384,10 +398,11 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
                 changed={new Map((status?.files ?? []).map((f) => [f.path, letterOf(f)]))}
                 generation={`${fingerprint(repo)}#${placements}`}
                 selected={focus?.kind === "file" && focus.repo === repo ? focus.file : null}
-                canCreate={!finished}
+                canEdit={!finished}
                 onOpen={(file) => setFocus({ kind: "file", repo, file })}
                 onCreated={(placed, kind) => placedIn(repo, placed, kind)}
                 onFolderRenamed={(from, to, placed) => folderRenamed(repo, from, to, placed)}
+                onFolderDeleted={(folder) => deletedIn(repo, folder)}
               />
             </div>
           );
@@ -411,6 +426,7 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
         finished={finished}
         onError={setError}
         onRenamed={(repo, placed) => placedIn(repo, placed, "file")}
+        onDeleted={deletedIn}
       />
     </div>
   );

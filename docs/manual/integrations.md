@@ -117,11 +117,22 @@ when it is pointed at) within the same checkout or folder, never over something 
 never into itself. In a checkout it is a plain rename by default: git shows the old path deleted
 and the new one untracked until you commit both. Tick **git mv** to rename the way `git mv` does,
 with the rename staged; git refuses a path it does not track, in its own words. The change's
-`.json` records are neither renamed nor made, and from the change folder a folder holding a
-checkout stays where it is.
+`.json` records are neither renamed nor made, and nothing is made in or moved into its shelves. In
+the change folder, the shelves, a link to one of the change's repositories or checkouts, and a folder
+holding a checkout stay where they are.
 
-A finished change's files are read-only: nothing is saved, made or renamed. Paths are confined to
-the checkout: nothing outside it, or inside `.git`, is read or written, even through a symlink.
+**Delete…** deletes a file (beside an open file's path) or a folder with everything in it (on the
+folder's row, when it is pointed at). There is no trash, so it asks first, and names what git cannot
+bring back: unstaged edits, untracked files, and ignored files, which the tree does not show. In the
+change folder, which is not in git, that is everything. When those files change before you
+confirm, nothing is deleted and it asks again. A tracked file then shows as deleted, to commit like
+any other change. A link is deleted, never what it points at. Not deleted from here: the change's
+`.json` records, its shelves (the Shelves list deletes those), and a folder holding a checkout, a
+link to one of the change's repositories or checkouts, or another repository.
+
+A finished change's files are read-only: nothing is saved, made, renamed or deleted. Paths are
+confined to the checkout: nothing outside it, or inside `.git`, is read or written, even through a
+symlink.
 
 The **Shelves** list shows every shelf of the change; selecting one shows its patch. **Apply**
 puts the work back on a clean checkout, with a three-way merge when the branch has moved since; a

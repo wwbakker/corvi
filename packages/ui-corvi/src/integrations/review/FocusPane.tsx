@@ -58,6 +58,7 @@ export function FocusPane({
   finished,
   onError,
   onRenamed,
+  onDeleted,
 }: {
   focus: Focus | null;
   /** Each repository's status as the list last read it. */
@@ -71,6 +72,8 @@ export function FocusPane({
   onError: (message: string) => void;
   /** A file shown here was renamed: where it is now, in the same root. */
   onRenamed: (repo: string | undefined, placed: FilePlaced) => void;
+  /** A file shown here was deleted. */
+  onDeleted: (repo: string | undefined, file: string) => void;
 }): JSX.Element {
   const wire = useChangeWireClient();
   const selected: Selection | null = focus?.kind === "diff" ? focus.selection : null;
@@ -170,6 +173,7 @@ export function FocusPane({
           file={focus.file}
           readOnly={finished || (focus.repo === undefined && isStoreRecord(focus.file))}
           onRenamed={(placed) => onRenamed(focus.repo, placed)}
+          onDeleted={() => onDeleted(focus.repo, focus.file)}
         />
       ) : focus?.kind === "repository" ? (
         repoDiff === null ? (

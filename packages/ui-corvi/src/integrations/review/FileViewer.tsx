@@ -1,7 +1,7 @@
 /**
  * One file of a change's checkout, in the local-changes pane's right half: an image is shown, a
  * text file opens in the source editor and saves like the plan does, and anything else says what
- * it is. Its heading renames it.
+ * it is. Its heading renames and deletes it.
  */
 import { type JSX, useEffect, useMemo, useState } from "react";
 import { ClientError } from "@corvi/client";
@@ -22,6 +22,7 @@ import { documentKey } from "../../app-root/remember.ts";
 import { CodeEditor } from "../../editor/client/CodeEditor.tsx";
 import { languageForFile } from "../../editor/client/languages.ts";
 import { useSavedText } from "../../editor/client/useSavedText.ts";
+import { DeleteDialog } from "./DeleteDialog.tsx";
 import { NameField } from "./NameField.tsx";
 import { reviewUrl } from "./reviewUrl.ts";
 
@@ -36,25 +37,27 @@ export const bytesOf = (bytes: number): string =>
 const withWorkspace = (path: string, workspace?: string): string =>
   workspace ? `${path}&workspace=${encodeURIComponent(workspace)}` : path;
 
-/** A file's path above it, its size, and — where it may be renamed — Rename…, which turns the path
- * into the browser's path field. */
+/** A file's path above it, its size, and — where it may be changed — Rename…, which turns the path
+ * into the browser's path field, and Delete…, which asks first. */
 function FileHeading({
   file,
   bytes,
-  rename,
+  edit,
 }: {
   file: string;
   bytes: number | undefined;
-  /** How to rename it, absent where it may not be; `blocked` says why not just now, and `git`
-   * offers `git mv` (a checkout's file). */
-  rename?: {
+  /** How to rename and delete it, absent where it may not be; `blocked` says why not just now, and
+   * `git` offers `git mv` (a checkout's file). `deletion` is the question, until `close`. */
+  edit?: {
     readonly blocked: string | undefined;
     readonly git: boolean;
-    readonly submit: (to: string, git: boolean) => Promise<void>;
+    readonly rename: (to: string, git: boolean) => Promise<void>;
+    readonly deletion: (close: () => void) => JSX.Element;
   };
 }): JSX.Element {
   const [naming, setNaming] = useState(false);
-  if (naming && rename) {
+  const [deleting, setDeleting] = useState(false);
+  if (naming && edit) {
     return (
       <div className="viewer-heading renaming">
         <NameField
@@ -62,11 +65,11 @@ function FileHeading({
           initial={file}
           action="Rename"
           selectName
-          offerGit={rename.git}
+          offerGit={edit.git}
           // On success the pane moves to the new path, which replaces this heading.
           onSubmit={async (to, git) => {
             if (to === file) setNaming(false);
-            else await rename.submit(to, git);
+            else await edit.rename(to, git);
           }}
           onCancel={() => setNaming(false)}
         />
@@ -79,16 +82,28 @@ function FileHeading({
         {file}
       </span>
       {bytes !== undefined && <span className="viewer-size">{bytesOf(bytes)}</span>}
-      {rename && (
-        <button
-          type="button"
-          className="viewer-rename-button"
-          disabled={rename.blocked !== undefined}
-          title={rename.blocked ?? "rename or move this file"}
-          onClick={() => setNaming(true)}
-        >
-          Rename…
-        </button>
+      {edit && (
+        <>
+          <button
+            type="button"
+            className="viewer-action viewer-rename-button"
+            disabled={edit.blocked !== undefined}
+            title={edit.blocked ?? "rename or move this file"}
+            onClick={() => setNaming(true)}
+          >
+            Rename…
+          </button>
+          <button
+            type="button"
+            className="viewer-action viewer-delete-button"
+            disabled={edit.blocked !== undefined}
+            title={edit.blocked ?? "delete this file"}
+            onClick={() => setDeleting(true)}
+          >
+            Delete…
+          </button>
+          {deleting && edit.deletion(() => setDeleting(false))}
+        </>
       )}
     </div>
   );
@@ -101,6 +116,7 @@ export function FileViewer({
   file,
   readOnly,
   onRenamed,
+  onDeleted,
 }: {
   changeId: string;
   workspace?: string;
@@ -110,8 +126,10 @@ export function FileViewer({
   file: string;
   /** A finished change's files are a record. */
   readOnly: boolean;
-  /** The file was renamed: the pane follows it. Without it, nothing is renamed here. */
-  onRenamed?: (placed: FilePlaced) => void;
+  /** The file was renamed: the pane follows it. */
+  onRenamed: (placed: FilePlaced) => void;
+  /** The file was deleted: the pane has nothing of it to show any more. */
+  onDeleted: () => void;
 }): JSX.Element {
   const wire = useChangeWireClient();
   const [content, setContent] = useState<FileContent | null>(null);
@@ -145,15 +163,24 @@ export function FileViewer({
           body: { ...(repo === undefined ? {} : { path: repo }), from: file, to, ...(git ? { git } : {}) },
         },
       )
-      .then((placed) => onRenamed?.(placed));
-  /** The heading, with Rename… unless the file is read-only here; `blocked` disables it for now. */
+      .then(onRenamed);
+  const deletion = (close: () => void): JSX.Element => (
+    <DeleteDialog
+      changeId={changeId}
+      workspace={workspace}
+      repo={repo}
+      file={file}
+      onClose={close}
+      onDeleted={onDeleted}
+    />
+  );
+  /** The heading, with Rename… and Delete… unless the file is read-only here; `blocked` disables
+   * them for now. */
   const headingOf = (blocked?: string): JSX.Element => (
     <FileHeading
       file={file}
       bytes={content?.bytes}
-      {...(readOnly || onRenamed === undefined
-        ? {}
-        : { rename: { blocked, git: repo !== undefined, submit: rename } })}
+      {...(readOnly ? {} : { edit: { blocked, git: repo !== undefined, rename, deletion } })}
     />
   );
   const heading = headingOf();
@@ -242,7 +269,7 @@ function TextFile({
   repo: string | undefined;
   file: string;
   readOnly: boolean;
-  /** The heading, given why it may not rename just now, if it may not. */
+  /** The heading, given why it may not rename or delete just now, if it may not. */
   heading: (blocked?: string) => JSX.Element;
 }): JSX.Element {
   const wire = useChangeWireClient();
@@ -292,7 +319,7 @@ function TextFile({
   return (
     <div className="viewer text">
       <div className="viewer-heading-row">
-        {/* Not while an edit is on its way to the old name, nor while the server is away. */}
+        {/* Not while an edit is on its way to the file, nor while the server is away. */}
         {heading(blocked ? "the server is unavailable" : saved ? undefined : "saving first…")}
         <span className="summary">
           {readOnly ? "read-only" : blocked ? "unavailable" : saved ? "" : "unsaved"}
