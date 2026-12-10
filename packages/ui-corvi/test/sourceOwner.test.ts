@@ -11,9 +11,9 @@ import { gateFailureOf, makeSourceOwner, type SourceOwner } from "../src/app-roo
 
 /**
  * The page's availability owner and its client gate, with an injected transport and an injected
- * availability route: every epoch, gate, cancellation and disposal rule is asserted by call
- * counts and outcomes, not by timing. Two owners are constructed independently, which is the
- * point of not keeping a module-level registry.
+ * availability route: every epoch, gate, cancellation and disposal rule is asserted by call counts
+ * and outcomes. Only the repeat of a failed snapshot read waits on the clock. Two owners are
+ * constructed independently, which is the point of not keeping a module-level registry.
  */
 
 const until = async <T>(read: () => T | Promise<T>, want: T, ms = 1000): Promise<T> => {
@@ -65,6 +65,12 @@ const harness = (
     readonly origin?: "header" | "body" | "silent" | "chunks" | "hang";
     /** The local retry route hangs until its request is aborted (disposal). */
     readonly retryHang?: boolean;
+    /** How long the local retry route takes to answer. */
+    readonly retryMs?: number;
+    /** The local retry route fails. */
+    readonly retryFails?: boolean;
+    /** How many snapshot reads fail before the queue answers. */
+    readonly failedReads?: number;
   } = {},
 ): HarnessProfile => {
   const queue = [...(config.snapshots ?? [])];
@@ -134,10 +140,14 @@ const harness = (
     local: {
       availability: async () => {
         availabilityCount += 1;
+        if (availabilityCount <= (config.failedReads ?? 0))
+          throw new Error("the local server did not answer");
         return queue.shift() ?? snapshot();
       },
       retry: async (source: string, options?: { readonly signal?: AbortSignal }) => {
         retries.push(source);
+        if (config.retryMs !== undefined) await Bun.sleep(config.retryMs);
+        if (config.retryFails === true) throw new Error("the local server did not answer");
         if (config.retryHang === true) {
           return new Promise<RemoteAvailabilitySnapshotDto>((_resolve, reject) => {
             const signal = options?.signal;
@@ -418,4 +428,56 @@ test("a capability outlives a same-generation outage and sends again on recovery
   await until(() => h.owner.availability().entries.r?.status._tag, "available");
   expect(await client.terminals.list()).toEqual({});
   expect(h.fetches()).toBe(before + 1);
+});
+
+test("a failed snapshot read is repeated without waiting for an event", async () => {
+  const h = harness({ failedReads: 1, snapshots: [snapshot({ availability: [entry("r")] })] });
+  h.owner.refresh();
+  expect(await until(() => h.owner.availability().entries.r?.status._tag, "available", 5000)).toBe(
+    "available",
+  );
+  expect(h.availabilityCalls()).toBe(2);
+});
+
+test("a newer refresh replaces the pending repeat, and disposal cancels it", async () => {
+  const replaced = harness({ failedReads: 1, snapshots: [snapshot({ availability: [entry("r")] })] });
+  replaced.owner.refresh();
+  await Bun.sleep(20); // the read has failed, and its repeat is waiting
+  replaced.owner.refresh();
+  expect(await until(() => replaced.owner.availability().entries.r?.status._tag, "available")).toBe(
+    "available",
+  );
+
+  const disposed = harness({ failedReads: 1 });
+  disposed.owner.refresh();
+  await Bun.sleep(20);
+  disposed.owner.dispose();
+
+  // Past the first repeat's delay: neither owner has read again.
+  await Bun.sleep(700);
+  expect(replaced.availabilityCalls()).toBe(2);
+  expect(disposed.availabilityCalls()).toBe(1);
+});
+
+test("a retry cancels the pending repeat, so its own answer is the one kept", async () => {
+  // The retry answers after the repeat was due: a repeat still pending would have read by then.
+  const h = harness({
+    failedReads: 1,
+    retryMs: 700,
+    snapshots: [snapshot({ availability: [entry("r")] })],
+  });
+  h.owner.refresh();
+  await Bun.sleep(20); // the read has failed, and its repeat is waiting
+  await h.owner.retry("r");
+  expect(h.owner.availability().entries.r?.status._tag).toBe("available");
+  expect(h.availabilityCalls()).toBe(1);
+});
+
+test("a failed retry reads the snapshot it superseded", async () => {
+  const h = harness({ retryFails: true, snapshots: [snapshot(), snapshot({ availability: [entry("r")] })] });
+  // The refresh is in flight when the retry takes over the sequence, so its answer is dropped.
+  h.owner.refresh();
+  await h.owner.retry("r");
+  expect(await until(() => h.owner.availability().entries.r?.status._tag, "available")).toBe("available");
+  expect(h.availabilityCalls()).toBe(2);
 });

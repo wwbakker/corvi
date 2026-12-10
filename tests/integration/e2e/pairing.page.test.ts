@@ -1,6 +1,4 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type Browser } from "playwright";
@@ -10,6 +8,7 @@ import {
   budget,
   closePages,
   openBrowser,
+  reservePort,
   testTempDir,
   startTestServer,
   stopTestServer,
@@ -35,14 +34,6 @@ let url: string;
 let remoteUrl: string;
 let server: ReturnType<typeof Bun.spawn>;
 
-const freePort = async (): Promise<number> => {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", () => resolve()));
-  const port = (probe.address() as AddressInfo).port;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return port;
-};
-
 /** The external URL the server recorded, once it has bound the listener. */
 const waitForRemoteUrl = async (): Promise<string> => {
   const dir = join(tmp, "state", "corvi");
@@ -57,7 +48,7 @@ const waitForRemoteUrl = async (): Promise<string> => {
 beforeAll(async () => {
   if (!usable) return;
   tmp = await testTempDir("pairing-page");
-  const port = await freePort();
+  const port = await reservePort();
   await writeFile(join(tmp, "config.json"), JSON.stringify({ remoteAccess: { enabled: true, port } }));
   ({ server, url } = await startTestServer(tmp));
   remoteUrl = await waitForRemoteUrl();
