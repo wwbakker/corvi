@@ -5,6 +5,7 @@
  *   bun run sandbox:server                 # a fresh root, a seeded change, an OS-picked port
  *   bun run sandbox:server --port 4100     # a fixed port
  *   bun run sandbox:server --empty         # a brand-new install: no change, no repository
+ *   bun run sandbox:server --agents working,done,input   # a window per agent state
  *   bun run sandbox:server --root ~/sb     # a root you keep (never removed)
  *   bun run sandbox:server --keep          # keep the fresh root after Ctrl+C
  *   bun run sandbox:server --stop <root>   # stop the sandbox running on that root
@@ -14,7 +15,9 @@
  * not touched), and starts `apps/server/src/server.ts` with every path it writes pointed into the
  * root — the same list the server tests use (`serverEnv`, `@corvi/test-support/server`). Unless
  * `--empty`, it seeds one change out of Ideation over a scratch repository, so the change pages of
- * `bun run shot` have something to show. Then it prints the URL and the command to capture it,
+ * `bun run shot` have something to show; `--agents` also opens a window on that change per state
+ * named and reports it as an agent's, so the tabs and the sidebar show agent states with no agent
+ * running (the windows hold plain shells). Then it prints the URL and the command to capture it,
  * and stays in the foreground, passing the server's output through, until Ctrl+C: the server and
  * its terminal host are stopped and the fresh root is removed.
  *
@@ -31,27 +34,56 @@
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import type { TerminalStatusDto, TerminalWindowDto } from "@corvi/contracts/api";
 import { followServerUrl, serverEnv } from "@corvi/test-support/server";
 import { pidAlive, testTempBase } from "@corvi/test-support/temp";
 import { HostClient } from "@corvi/terminals/node/host-client";
 import { cleanupOnce, installSignalCleanup } from "./run-lifecycle.ts";
 
 const USAGE =
-  "usage: bun run sandbox:server [--port <n>] [--root <dir>] [--empty] [--keep]\n" +
+  "usage: bun run sandbox:server [--port <n>] [--root <dir>] [--empty | --agents <state,…>] [--keep]\n" +
   "       bun run sandbox:server --stop <root>\n" +
   "  --port   default: one the OS picks\n" +
   "  --root   default: a fresh directory, removed on exit unless --keep\n" +
   "  --empty  no seeded change (a brand-new install)\n" +
+  "  --agents a window on the seeded change per state: working, done, input (needs you)\n" +
   "  --stop   stop the sandbox running on <root> (the root it printed), as Ctrl+C would";
 
 /** The change the seed creates: what `bun run shot`'s change pages show. */
 const SEEDED = "sandbox";
+
+/** The agent states `--agents` can seed, each as its reporter would send it. */
+const AGENT_REPORTS = {
+  working: { status: "working", sessionName: "Add the login form", message: "Running the tests" },
+  done: {
+    status: "waiting",
+    reason: "done",
+    sessionName: "Fix the date parser",
+    message: "The parser is fixed",
+  },
+  input: {
+    status: "waiting",
+    reason: "input",
+    sessionName: "Update the dependencies",
+    message: "May I run the installer?",
+  },
+} as const satisfies Record<string, Omit<TerminalStatusDto, "sessionId" | "incarnation">>;
+
+type AgentState = keyof typeof AGENT_REPORTS;
+
+const isAgentState = (value: string): value is AgentState => Object.hasOwn(AGENT_REPORTS, value);
+
+/** How long a seeded `working` holds. The server drops one that is not repeated within a minute,
+ * and nothing repeats a seeded one: a day outlasts anyone looking at it. */
+const SEEDED_STATUS_TTL_MS = 24 * 60 * 60 * 1000;
 
 type Args = {
   readonly port: string;
   readonly root?: string;
   readonly empty: boolean;
   readonly keep: boolean;
+  /** The agent windows to seed, in tab order; a state may be named more than once. */
+  readonly agents: readonly AgentState[];
 };
 
 /** Where a sandbox records its own pid, for `--stop`. */
@@ -70,21 +102,32 @@ const parseArgs = (
   let root: string | undefined;
   let empty = false;
   let keep = false;
+  let agents: readonly AgentState[] = [];
   for (let index = 0; index < argv.length; index++) {
     const argument = argv[index]!;
     if (argument === "--empty") empty = true;
     else if (argument === "--keep") keep = true;
-    else if (argument === "--port" || argument === "--root") {
+    else if (argument === "--port" || argument === "--root" || argument === "--agents") {
       const value = argv[++index];
       if (value === undefined || value.startsWith("--")) return { error: `${argument} needs a value` };
       if (argument === "--port") {
         if (!/^\d+$/.test(value) || Number(value) > 65_535)
           return { error: `--port takes a port, not ${value}` };
         port = value;
+      } else if (argument === "--agents") {
+        const states = value.split(",");
+        const unknown = states.find((state) => !isAgentState(state));
+        if (unknown !== undefined)
+          return {
+            error: `--agents takes ${Object.keys(AGENT_REPORTS).join(", ")}, separated by commas, not "${unknown}"`,
+          };
+        agents = states.filter(isAgentState);
       } else root = resolve(value);
     } else return { error: `unknown argument ${argument}` };
   }
-  return { port, empty, keep, ...(root === undefined ? {} : { root }) };
+  if (empty && agents.length > 0)
+    return { error: "--agents needs the seeded change, which --empty leaves out" };
+  return { port, empty, keep, agents, ...(root === undefined ? {} : { root }) };
 };
 
 /** Run a command to completion, failing with its stderr. */
@@ -208,6 +251,45 @@ const seed = async (url: string, root: string): Promise<void> => {
   }
 };
 
+/** One window on the seeded change per state, reported through the routes an agent's window and its
+ * reporter use. The incarnation a report must name is in the pane's environment for a real
+ * reporter; here it is read from the sandbox's own terminal host. */
+const seedAgents = async (url: string, socket: string, agents: readonly AgentState[]): Promise<void> => {
+  const post = async (path: string, body: unknown): Promise<unknown> => {
+    const response = await fetch(`${url}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok)
+      throw new Error(`seeding the agents failed: ${path}: ${response.status} ${await response.text()}`);
+    return response.json();
+  };
+  // A new window leads the row, so the last one named is opened first.
+  for (const agent of agents.toReversed()) {
+    const windows = (await post(`/api/changes/${SEEDED}/terminal/windows`, {
+      action: "new",
+      directory: "change",
+    })) as TerminalWindowDto[];
+    // A new window is the active one.
+    const sessionId = windows.find((window) => window.active)?.activePane;
+    const client = await HostClient.connect(socket);
+    const session = await client
+      .list()
+      .then((sessions) => sessions.find((entry) => entry.id === sessionId))
+      .finally(() => client.close());
+    if (session === undefined)
+      throw new Error(`seeding the agents failed: no session for the ${agent} window`);
+    const report: TerminalStatusDto = {
+      sessionId: session.id,
+      incarnation: session.incarnation,
+      name: "claude",
+      ...AGENT_REPORTS[agent],
+    };
+    await post("/api/terminals/status", report);
+  }
+};
+
 const main = async (): Promise<void> => {
   const args = parseArgs(process.argv.slice(2));
   if ("error" in args) {
@@ -255,7 +337,11 @@ const main = async (): Promise<void> => {
     await run(["bun", "apps/web/src/node/build.ts", "--out", dist]);
 
     server = Bun.spawn(["node", "apps/server/src/server.ts"], {
-      env: serverEnv(root, { CORVI_PORT: args.port, CORVI_WEB_DIST: dist }),
+      env: serverEnv(root, {
+        CORVI_PORT: args.port,
+        CORVI_WEB_DIST: dist,
+        ...(args.agents.length === 0 ? {} : { CORVI_STATUS_TTL_MS: String(SEEDED_STATUS_TTL_MS) }),
+      }),
       stdout: "pipe",
       stderr: "inherit",
     });
@@ -267,11 +353,12 @@ const main = async (): Promise<void> => {
     );
 
     if (!args.empty) await seed(url, root);
+    await seedAgents(url, socket, args.agents);
 
     console.log(`
 sandbox:server: ${url}
   root:    ${root}${owned && !args.keep ? " (removed on exit)" : ""}
-  ${args.empty ? "no change seeded (--empty)" : `change: ${SEEDED} (feature workflow, out of Ideation)`}
+  ${args.empty ? "no change seeded (--empty)" : `change: ${SEEDED} (feature workflow, out of Ideation)`}${args.agents.length === 0 ? "" : `\n  agents:  ${args.agents.join(", ")} (shells reported as agents)`}
   capture: CORVI_URL=${url} bun run shot [surface…] [--click <selector>]
   stop:    Ctrl+C, or from elsewhere: bun run sandbox:server --stop ${root}`);
 

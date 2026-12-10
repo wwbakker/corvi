@@ -467,6 +467,7 @@ bun run screens                   # against the branch point with main
 bun run screens --against <ref>   # against main, origin/main, a sha, HEAD~1
 bun run screens --only dashboard  # one surface, while iterating
 bun run sandbox:server            # an isolated instance with one change; prints its URL
+bun run sandbox:server --agents working,done,input  # and a window per agent state
 bun run shot                      # the same surfaces on a running instance
 bun run shot settings --click '.settings-tree .node:text-is("Ideation")'  # one, in a state
 bun run shot:fake <route> --click <selector>  # one surface against the page tests' fake
@@ -512,7 +513,12 @@ temp base (`--root <dir>` names one it never removes), builds this checkout's pa
 and starts the server with every path it writes inside that root — the variables the server tests
 use (`serverEnv` in `packages/test-support/src/node/server.ts`), so nothing reaches your own
 changes, configuration, state or agents' settings. Unless `--empty`, it seeds one change, `sandbox`,
-out of Ideation over a scratch repository, so `shot`'s change pages have something to show. It
+out of Ideation over a scratch repository, so `shot`'s change pages have something to show.
+`--agents <state,…>` also opens a window on that change for each state named — `working`, `done`
+(its turn is finished) or `input` (it needs you) — and reports it as an agent's would be, so
+`shot change-terminal` shows the tabs in those states. The windows hold plain shells, and the states
+stay until the sandbox stops (`working` for a day at most). The sidebar draws one icon per change, for the most pressing state:
+name one state to see its icon there. It
 prints the URL (an OS-picked port, or `--port <n>`) and the `shot` command to run, stays in the
 foreground, and on Ctrl+C stops the server and its terminal host and removes the root (`--keep`
 leaves it). One started in the background is stopped the same way from elsewhere with
