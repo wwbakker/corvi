@@ -150,36 +150,6 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "the change's dashboard card shows the draft typed on the Questions page, and the page keeps what was typed there",
-  async () => {
-    const asked = [question(1, "Storage", "Where are they stored?")];
-    const page = await open("/questions", {
-      answers: { [`/api/changes/${CHANGE.id}/questions`]: { questions: asked, unread: 0 } },
-      handle: (request) =>
-        `${request.method} ${request.path}` === "GET /api/questions"
-          ? { changes: [{ id: CHANGE.id, title: CHANGE.title, mode: "corvi", questions: asked }], open: 1 }
-          : undefined,
-    });
-    const change = page.locator(".questions-change", { hasText: CHANGE.title });
-    const own = change.getByRole("group", { name: /Where are they stored\?/ }).getByRole("textbox");
-    await own.fill("In the plan");
-
-    await change.getByRole("button", { name: "Open change" }).click();
-    await page.locator('.tool-strip .tool-tab[title="Dashboard"]').click();
-    const card = page.locator('[data-testid="questions-card"]');
-    const cardOwn = card.getByRole("group", { name: /Where are they stored\?/ }).getByRole("textbox");
-    await cardOwn.waitFor({ timeout: budget(5_000) });
-    expect(await cardOwn.inputValue()).toBe("In the plan");
-    await cardOwn.fill("In the plan, under Approach");
-
-    await page.locator(".sidebar .entry", { hasText: "Questions" }).click();
-    await own.waitFor({ timeout: budget(5_000) });
-    expect(await own.inputValue()).toBe("In the plan, under Approach");
-  },
-  60_000,
-);
-
-test.skipIf(!usable)(
   "an open card shows the terminal of the agent that asked, or the plan; a change without one says so",
   async () => {
     const asked = {
@@ -228,25 +198,31 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "the change's dashboard shows its questions in a card, and none for a change that asked nothing",
+  "a change's dashboard leaves its open question to the Questions page, which the sidebar counts",
   async () => {
-    // Nothing asked: no card. (The default answer is an empty list.)
-    const bare = await open(`/changes/${CHANGE.id}/dashboard`);
-    await bare.locator(".widgets .column.status").waitFor({ timeout: budget(5_000) });
-    expect(await bare.locator('[data-testid="questions-card"]').count()).toBe(0);
-
-    // The card's first read is the one that draws it: no event has to arrive first.
+    const asked = [question(1, "Storage", "Where are they stored?")];
+    // The fake has no answer for the change's own questions: a dashboard that reads them fails here.
     const page = await open(`/changes/${CHANGE.id}/dashboard`, {
       answers: {
-        [`/api/changes/${CHANGE.id}/questions`]: {
-          questions: [question(1, "Storage", "Where are they stored?")],
-          unread: 0,
+        "/api/questions": {
+          changes: [{ id: CHANGE.id, title: CHANGE.title, mode: "corvi", questions: asked }],
+          open: 1,
         },
       },
     });
-    const card = page.locator('[data-testid="questions-card"]');
-    await card.getByRole("group", { name: /Where are they stored\?/ }).waitFor({ timeout: budget(5_000) });
-    expect(await card.getByRole("radio", { name: /A file per change/ }).isChecked()).toBe(true);
+    const entry = page.locator(".sidebar .entry", { hasText: "Questions" });
+    await entry.locator(".count.alarm", { hasText: "1" }).waitFor({ timeout: budget(5_000) });
+    const dashboard = page.locator(".widgets");
+    await dashboard
+      .locator(".column.status .widget")
+      .first()
+      .waitFor({ timeout: budget(5_000) });
+    expect(await dashboard.getByRole("heading", { name: "Questions" }).count()).toBe(0);
+    expect(await dashboard.locator(".question").count()).toBe(0);
+
+    await entry.click();
+    const change = page.locator(".questions-change", { hasText: CHANGE.title });
+    await change.getByRole("group", { name: /Where are they stored\?/ }).waitFor({ timeout: budget(5_000) });
   },
   60_000,
 );

@@ -6,7 +6,6 @@ import { WidgetCard } from "../../dashboard/client/WidgetCard.tsx";
 import { repoPathsOf } from "../../domain/change.ts";
 import { WidgetHost, type WidgetInfo } from "../../integrations/client.tsx";
 import { CheckoutsCard } from "./CheckoutsCard.tsx";
-import { QuestionsCard } from "./QuestionsCard.tsx";
 import { SubagentsCard } from "./SubagentsCard.tsx";
 
 /**
@@ -97,8 +96,6 @@ export function ChangeDashboard({
         </div>
         <div className="column status">
           <CompletionCard changeId={id} busy={completing} onFinished={onFinished} />
-          {/* What the change's agent asked, answerable here. Hidden when it asked nothing. */}
-          <QuestionsCard changeId={id} />
           {/* The change's subagents, whichever of them has a live window: this is where a closed one
             is reopened. Hidden when there are none. */}
           <SubagentsCard changeId={id} onOpenPage={onOpenPage} />

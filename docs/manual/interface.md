@@ -428,8 +428,7 @@ the agent took back reads **withdrawn** and cannot be answered.
 A change whose agent cannot ask through Corvi is listed too, with the reason: its workflow does
 not say `questions: corvi`, or it has no workflow. Such an agent asks in its own terminal, as
 before. Where a terminal's questions go is fixed when it opens: after you change the setting, a
-change lists the agent windows opened before it, which follow the new setting once restarted. The change's **Dashboard** carries the same list for that change in a **Questions** card,
-answerable in place, shown once its agent has asked something.
+change lists the agent windows opened before it, which follow the new setting once restarted.
 
 Nothing waits for your answers. To hold a change back until you have looked, use the workflow: a
 halt before a step, or a user step ([workflows](changes.md#workflows)).
