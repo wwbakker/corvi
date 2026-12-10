@@ -38,6 +38,9 @@ the generator writes the files, the server decides when.
 ## Invariants
 
 - Parsing is pure and total; discovery skips a malformed file with its reasons.
+- The shipped subagent profiles (`builtins/*.md`) are copied into the user's files by the server:
+  changing one means appending its new hash to `SHIPPED_TEXTS`
+  (`apps/server/src/settings/server/shippedTexts.ts`), so untouched copies are updated.
 - Built-in harness-profile ids are chain ends and cannot be replaced by a user file.
 - `harness:` names the program; `basedOnHarnessProfile:` names the profile. One key, one meaning.
 - `enabled` belongs to the file, never the chain: a harness profile turned off still resolves as a
