@@ -7,7 +7,7 @@ import { gatewayRoutes } from "../src/gateway/routes.ts";
 import { gatewaySockets, isGatewaySocket, proxyRequest } from "../src/gateway/server/index.ts";
 import { serve, type ServerWebSocket, type Serving } from "../src/capabilities/serve.ts";
 import { guard } from "../src/capabilities/web.ts";
-import { until, withRuntime, writeTestConfig } from "./helpers.ts";
+import { reservePort, until, withRuntime, writeTestConfig } from "./helpers.ts";
 
 /**
  * The gateway's transport, against a fake upstream rather than a real Corvi: the prefix is
@@ -64,12 +64,9 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => hangServer.listen(0, "127.0.0.1", () => resolve()));
   hangPort = (hangServer.address() as AddressInfo).port;
 
-  // A port that was open and now is not: what a remote whose `tailscale serve` mapping is gone
+  // A port with nothing behind it: what a remote whose `tailscale serve` mapping is gone
   // looks like from here — the address answers "nothing is listening".
-  const closed = createRawServer(() => undefined);
-  await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", () => resolve()));
-  gonePort = (closed.address() as AddressInfo).port;
-  await new Promise<void>((resolve) => closed.close(() => resolve()));
+  gonePort = await reservePort();
 
   // A server that records being fetched: a redirect the gateway refused must never reach it.
   redirectTarget = createServer((_req, res) => {

@@ -1,6 +1,4 @@
 import { expect, test } from "bun:test";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { Effect } from "effect";
 
 import {
@@ -10,7 +8,7 @@ import {
 } from "../src/capabilities/runtime.ts";
 import { makeRemoteAccess } from "../src/remote-access/server.ts";
 import { writeSettings } from "../src/settings/server/index.ts";
-import { runEffect, withRuntime } from "./helpers.ts";
+import { reservePort, runEffect, withRuntime } from "./helpers.ts";
 
 /**
  * The external listener's lifecycle: it is not built once at process start any more, so a
@@ -19,15 +17,6 @@ import { runEffect, withRuntime } from "./helpers.ts";
 
 const routes = { "/": () => new Response("ok") };
 const websocket = {};
-
-/** A port the OS says is free, used only to prove a restart bound a different one. */
-const freePort = async (): Promise<number> => {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", () => resolve()));
-  const port = (probe.address() as AddressInfo).port;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return port;
-};
 
 test("the external listener starts, stops and restarts with the config", async () => {
   const controller = makeRemoteAccess({ routes, websocket });
@@ -51,7 +40,7 @@ test("the external listener starts, stops and restarts with the config", async (
     ).toBe(true);
 
     // A changed port restarts: the old listener is gone and the new one answers.
-    const port = await freePort();
+    const port = await reservePort();
     runtimeConfig().remoteAccess = { enabled: true, port };
     await Effect.runPromise(controller.reconcile());
     const restarted = runtimeRemoteAccessStatus();
@@ -69,7 +58,7 @@ test("a settings save reconciles the listener without a restart", async () => {
   const controller = makeRemoteAccess({ routes, websocket });
   try {
     await withRuntime({ reconcileRemoteAccess: controller.reconcile }, async () => {
-      const port = await freePort();
+      const port = await reservePort();
       await runEffect(writeSettings({ remoteAccess: { enabled: true, port } }));
       expect(runtimeRemoteAccessStatus().listening).toBe(true);
       expect(runtimeRemoteAccessStatus().url).toContain(`:${port}/`);
