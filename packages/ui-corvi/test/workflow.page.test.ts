@@ -714,6 +714,17 @@ test.skipIf(!usable)(
     // Its name selects it: what it says of all its steps is edited there.
     await frame.locator("button").click();
     const instructions = page.locator(".workflow-inspector").getByLabel("block instructions");
+    // The instructions box looks like the name field above it, not the browser's grey textarea,
+    // and is as wide.
+    const look = (field: Locator): Promise<(string | number)[]> =>
+      field.evaluate((element) => {
+        const style = getComputedStyle(element);
+        const { width } = element.getBoundingClientRect();
+        return [style.backgroundColor, style.borderTopColor, style.borderTopLeftRadius, width];
+      });
+    expect(await look(instructions)).toEqual(
+      await look(page.locator(".workflow-inspector").getByLabel("block name")),
+    );
     await instructions.fill("Commit between steps.");
     await instructions.blur();
     await waitFor(

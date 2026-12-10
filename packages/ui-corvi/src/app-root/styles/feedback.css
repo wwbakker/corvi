@@ -333,11 +333,6 @@
 .feedback-dialog-fields > .feedback-field-row > label > textarea {
   font-family: var(--font-mono);
   font-size: 0.85rem;
-  resize: vertical;
-  background: var(--well);
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 6px;
   padding: 0.45rem 0.6rem;
 }
 
@@ -675,13 +670,6 @@
 .feedback-comments > textarea {
   width: 100%;
   box-sizing: border-box;
-  font: inherit;
-  resize: vertical;
-  background: var(--well);
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 6px 8px;
 }
 
 .feedback-comment-actions {

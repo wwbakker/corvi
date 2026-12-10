@@ -130,17 +130,10 @@
   width: 100%;
   max-width: 480px;
 }
-/* A multi-line field (a harness profile's instructions): a text input's look, at more lines. */
+/* A multi-line field (a harness profile's instructions): as wide as the form, in the mono font. */
 .field-form textarea {
   max-width: none;
-  font: inherit;
   font-family: var(--font-mono);
-  color: var(--text);
-  background: var(--well);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 6px 8px;
-  resize: vertical;
 }
 .field-form .form-field.toggle input {
   justify-self: start;
