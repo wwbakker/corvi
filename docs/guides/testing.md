@@ -246,6 +246,10 @@ accepts more than one value or builds its own failure message. It returns the la
 whether or not `accept` took it, so its result must be asserted. A poll that runs out says so on
 stderr (`poll: gave up after …`), and a run that prints one has a wait to fix, not noise.
 
+A passing run prints no expected failure: a line such as "the install stopped" reads as a problem with
+the run. When the code under test reports on `console.error`, take it with
+`using errors = captureErrors()` (`@corvi/test-support/console`) and assert `errors.lines`.
+
 `expect(value, message)` type-checks under bun:test and the message is never printed: a failure
 shows only the received value. Put what identifies the case in the compared value instead
 (`expect({ tool, version }).toEqual({ tool, version: pinned })`), so a failure in a loop says which

@@ -15,7 +15,7 @@ import { copyBuiltins } from "../src/settings/server/builtinCopies.ts";
 import { writeSettings } from "../src/settings/server/settings.ts";
 import type { Change } from "@corvi/changes/record";
 import { configPath, reloadConfig } from "../src/workspace/server/index.ts";
-import { checkoutsOf, runEffect, testTempDir, gitRepo } from "./helpers.ts";
+import { captureErrors, checkoutsOf, runEffect, testTempDir, gitRepo } from "./helpers.ts";
 
 /** The change the listing is asked about: its phase is what the filter reads. */
 const changeWith = (over: Partial<Change> = {}): Change => ({
@@ -210,7 +210,11 @@ test("the copy keeps what it recorded through a settings save, and never rewrite
 
   // A config file that does not read is left exactly as it is, whatever the copy would do.
   await writeFile(configPath(), '{ "workspaces": [ oops');
+  using errors = captureErrors();
   await runEffect(copyBuiltins);
+  expect(errors.lines).toEqual([
+    `${configPath()} does not read: the shipped actions, workflow files and subagent profiles were not copied`,
+  ]);
   expect(await readFile(configPath(), "utf8")).toBe('{ "workspaces": [ oops');
 
   await rm(join(dir, "workspaces"), { recursive: true, force: true });

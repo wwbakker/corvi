@@ -1,4 +1,5 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
+import { captureErrors } from "@corvi/test-support/console";
 import { connect } from "node:net";
 import { Effect } from "effect";
 import { serve, type Serving } from "../src/capabilities/serve.ts";
@@ -225,11 +226,7 @@ test("a parked route run with the request's signal is interrupted when the clien
       },
     },
   });
-  const logged: unknown[] = [];
-  const originalError = console.error;
-  console.error = (...args: unknown[]) => {
-    logged.push(args);
-  };
+  using errors = captureErrors();
   try {
     const socket = connect(parked.port, "127.0.0.1", () => {
       socket.write(["GET /parked HTTP/1.1", "Host: 127.0.0.1", "", ""].join("\r\n"));
@@ -246,9 +243,8 @@ test("a parked route run with the request's signal is interrupted when the clien
     // taken it to its catch (only promise jobs stand between them).
     await run?.catch(() => undefined);
     await new Promise((resolve) => setImmediate(resolve));
-    expect(logged).toEqual([]);
+    expect(errors.lines).toEqual([]);
   } finally {
-    console.error = originalError;
     parked.stop();
   }
 });

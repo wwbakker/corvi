@@ -1,5 +1,6 @@
 import { testTempDir } from "@corvi/test-support/temp";
 import { expect, test } from "bun:test";
+import { captureErrors } from "@corvi/test-support/console";
 import { chmod, mkdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
@@ -502,6 +503,7 @@ test("the sessions to resume are the change's own, newest first, without its sub
 
 test("a harness whose store cannot be read leaves the other harnesses' sessions", () =>
   inTemp(async (root) => {
+    using errors = captureErrors();
     const sessions = join(root, "pi-sessions");
     const change = join(root, "changes", "fix");
     const dir = join(sessions, piSessionDirectoryName(change));
@@ -524,6 +526,7 @@ test("a harness whose store cannot be read leaves the other harnesses' sessions"
     );
     expect(listed.map((session) => [session.harness, session.sessionId])).toEqual([["pi", "own"]]);
     expect(asked).toBe(1);
+    expect(errors.lines).toEqual(["opencode sessions: opencode broke"]);
   }));
 
 test("the sessions of the selected Omarchy account are collected beside the main account's", () =>

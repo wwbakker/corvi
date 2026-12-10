@@ -162,6 +162,7 @@
       "name": "@corvi/pi",
       "version": "0.0.0",
       "devDependencies": {
+        "@corvi/test-support": "workspace:*",
         "@earendil-works/pi-coding-agent": "^1.8.0",
       },
     },

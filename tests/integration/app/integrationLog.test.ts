@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
+import { captureErrors } from "@corvi/test-support/console";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -38,35 +39,19 @@ test("a session id is the source when there is no subagent id", async () => {
 });
 
 test("without CORVI_LOG, the line falls back to stderr", () => {
-  const original = console.error;
-  const seen: string[] = [];
-  console.error = ((...args: unknown[]) => {
-    seen.push(args.join(" "));
-  }) as typeof console.error;
-  try {
-    piLog("plain pi", {});
-    opencodeLog("plain opencode", {});
-  } finally {
-    console.error = original;
-  }
-  expect(seen).toEqual(["[corvi] plain pi", "[corvi] plain opencode"]);
+  using errors = captureErrors();
+  piLog("plain pi", {});
+  opencodeLog("plain opencode", {});
+  expect(errors.lines).toEqual(["[corvi] plain pi", "[corvi] plain opencode"]);
 });
 
 test("with CORVI_LOG set but unwritable, the line is dropped, not written to the pane", () => {
-  const original = console.error;
-  const seen: string[] = [];
-  console.error = ((...args: unknown[]) => {
-    seen.push(args.join(" "));
-  }) as typeof console.error;
-  try {
-    // A missing parent directory makes the append fail.
-    piLog("dropped gently", { CORVI_LOG: join(dir, "missing", "log"), CORVI_SUBAGENT_ID: "sub-9" });
-    opencodeLog("dropped too", { CORVI_LOG: join(dir, "missing", "log") });
-  } finally {
-    console.error = original;
-  }
+  using errors = captureErrors();
+  // A missing parent directory makes the append fail.
+  piLog("dropped gently", { CORVI_LOG: join(dir, "missing", "log"), CORVI_SUBAGENT_ID: "sub-9" });
+  opencodeLog("dropped too", { CORVI_LOG: join(dir, "missing", "log") });
   // The pane is the place the sink exists to avoid; a failed write does not go there.
-  expect(seen).toEqual([]);
+  expect(errors.lines).toEqual([]);
 });
 
 test("the four extensions state the sink once", async () => {

@@ -1,4 +1,5 @@
 import { test, expect } from "bun:test";
+import { captureErrors } from "@corvi/test-support/console";
 import { Effect, Option } from "effect";
 import { toResponse } from "../src/capabilities/effect/http.ts";
 import { runRoute } from "../src/capabilities/effect/run.ts";
@@ -105,15 +106,19 @@ test("runRoute maps a typed failure through the same status table", async () => 
 });
 
 test("runRoute turns an escaped defect into a 500 instead of rejecting", async () => {
+  using errors = captureErrors();
   const response = await runRoute(Effect.die(new Error("kaboom")));
   expect(response.status).toBe(500);
   expect(await response.json()).toEqual({ error: "kaboom" });
+  expect(errors.lines).toEqual(["unhandled route defect: Error: kaboom"]);
 });
 
 test("runRoute handles a defect that is not an Error as 500", async () => {
+  using errors = captureErrors();
   const response = await runRoute(Effect.die("plain defect"));
   expect(response.status).toBe(500);
   expect(await response.json()).toEqual({ error: "plain defect" });
+  expect(errors.lines).toEqual(["unhandled route defect: plain defect"]);
 });
 
 test("runRoute hands the effect the host's Shell", async () => {

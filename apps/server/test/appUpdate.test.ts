@@ -17,7 +17,15 @@ import {
   webBase,
   type AppUpdateOptions,
 } from "../src/app-update/update.ts";
-import { fakeShell, runSh, runWithShell, testTempDir, waitFor, type FakeShell } from "./helpers.ts";
+import {
+  captureErrors,
+  fakeShell,
+  runSh,
+  runWithShell,
+  testTempDir,
+  waitFor,
+  type FakeShell,
+} from "./helpers.ts";
 
 /**
  * The app updating itself: what makes it eligible, what a check finds, and the update's three
@@ -108,17 +116,11 @@ const settled = async (): Promise<JournalRecord> => {
 const settledFailing = async <A>(
   start: () => Promise<A>,
 ): Promise<{ started: A; record: JournalRecord; logged: readonly string[] }> => {
-  const original = console.error;
-  const logged: string[] = [];
-  console.error = (...args: unknown[]) => void logged.push(args.join(" "));
-  try {
-    const started = await start();
-    const record = await settled();
-    await waitFor("the run to report its failure", async () => logged.length > 0);
-    return { started, record, logged };
-  } finally {
-    console.error = original;
-  }
+  using errors = captureErrors();
+  const started = await start();
+  const record = await settled();
+  await waitFor("the run to report its failure", async () => errors.lines.length > 0);
+  return { started, record, logged: errors.lines };
 };
 
 afterAll(async () => {
