@@ -42,6 +42,10 @@
  * run's last line is its result (`scripts/test-run.ts: passed`, or `FAILED (exit <code>)`), after
  * the cleanup's one line, so the end of the output is the answer.
  *
+ * It runs from the repository root only, and exits 2 anywhere else: discovery and git's answers are
+ * relative to the current directory, so a subdirectory would select the wrong files. It does not
+ * change directory itself, because the paths among its arguments are the caller's.
+ *
  * A named mode whose group matched no test files exits 3 with a message on stderr; it never falls
  * through to `bun test` with an empty argument list, which would run the whole suite instead. A
  * Bun older than package.json's `engines.bun` exits 4 before anything runs. A checkout that is not
@@ -64,7 +68,7 @@
  * has one home and the test pins the partition rather than restating it.
  */
 import { existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { PANE_VARIABLES, isolatedEnv } from "@corvi/test-support/isolation";
 import { claimRunPidFile, testTempBase } from "@corvi/test-support/temp";
 import { budget } from "@corvi/test-support/wait";
@@ -382,6 +386,19 @@ const readSetupFacts = async (files: readonly string[], groups: Groups): Promise
     browserFiles === 0 ||
     (await import("@corvi/test-support/browser").then(({ browserAvailable }) => browserAvailable()));
   return { nodeModules: true, ...(electron === undefined ? {} : { electron }), chromium, browserFiles };
+};
+
+/** Why the suite cannot run from `dir`, or undefined when it can: the repository root is the
+ * directory whose `package.json` declares the workspaces. Judged by what is there rather than by
+ * where this script is, so the runner also works on a fixture repository. */
+const rootProblem = (dir: string): string | undefined => {
+  const path = join(dir, "package.json");
+  const manifest = existsSync(path)
+    ? (JSON.parse(readFileSync(path, "utf8")) as { workspaces?: unknown })
+    : undefined;
+  return manifest?.workspaces === undefined
+    ? `${dir} is not the repository root; run it from ${dirname(import.meta.dir)}`
+    : undefined;
 };
 
 const requiredBun = (): string | undefined =>
@@ -876,6 +893,12 @@ const runAll = async (passes: readonly Pass[], passthrough: readonly string[]): 
 
 const main = async (): Promise<number> => {
   const args = process.argv.slice(2);
+
+  const misplaced = rootProblem(process.cwd());
+  if (misplaced !== undefined) {
+    console.error(`scripts/test-run.ts: ${misplaced}`);
+    return 2;
+  }
 
   if (args[0] === "--list") return list(args[1], args.slice(2));
 

@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { testTempDir } from "../helpers.ts";
 import {
   affectedBaseOf,
@@ -755,6 +755,27 @@ test("--affected refuses a file filter, and a base git cannot resolve is an erro
   expect(unknown.code).not.toBe(0);
   expect(unknown.stderr).toContain("git merge-base");
   expect(unknown.stdout).toBe("");
+});
+
+test("the runner refuses to start outside the repository root, where it would select wrongly", async () => {
+  const { root, base } = await affectedRepo();
+  await Bun.write(join(root, "packages", "a", "src", "a.ts"), "export const a = 2;\n");
+  // A workspace has a package.json of its own; the other directories have none.
+  for (const dir of ["packages/a", "packages", "test"]) {
+    for (const args of [["--list", "unit"], ["--list", "unit", `--affected=${base}`], ["unit"]]) {
+      const refused = runner(join(root, dir), args);
+      expect({ dir, args, code: refused.code, stdout: refused.stdout }).toEqual({
+        dir,
+        args,
+        code: 2,
+        stdout: "",
+      });
+      expect(refused.stderr).toContain(
+        `is not the repository root; run it from ${dirname(dirname(RUNNER))}\n`,
+      );
+    }
+  }
+  expect(listAffected(root, base)).toEqual(testsOf("a"));
 });
 
 test("a workspace nested in another's directory owns its own files", () => {
