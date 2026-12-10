@@ -363,14 +363,19 @@ const main = async (): Promise<void> => {
       { forward: (text) => void process.stdout.write(text) },
     );
 
-    const kept = !args.empty && (await isSeeded(url));
+    const kept = await isSeeded(url);
     if (!args.empty && !kept) await seed(url, root);
+    const change = kept
+      ? `change: ${SEEDED} (kept from an earlier run)`
+      : args.empty
+        ? "no change seeded (--empty)"
+        : `change: ${SEEDED} (feature workflow, out of Ideation)`;
     await seedAgents(url, socket, args.agents);
 
     console.log(`
 sandbox:server: ${url}
   root:    ${root}${owned && !args.keep ? " (removed on exit)" : ""}
-  ${args.empty ? "no change seeded (--empty)" : `change: ${SEEDED} (${kept ? "kept from an earlier run" : "feature workflow, out of Ideation"})`}${args.agents.length === 0 ? "" : `\n  agents:  ${args.agents.join(", ")} (shells reported as agents)`}
+  ${change}${args.agents.length === 0 ? "" : `\n  agents:  ${args.agents.join(", ")} (shells reported as agents)`}
   capture: CORVI_URL=${url} bun run shot [surface…] [--click <selector>]
   stop:    Ctrl+C, or from elsewhere: bun run sandbox:server --stop ${root}`);
 
