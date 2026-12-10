@@ -61,7 +61,7 @@ test("the tabs route lists the included tab for the workspace that has it, and h
       createChange({ id: "PROJ-TAB-OFF", checkouts: checkoutsOf([repo]), workspace: "without-tab" }),
     );
     expect(await tabsOf(enabled.id)).toEqual([
-      { id: "review", title: "Changes", extension: "review", layout: "full" },
+      { id: "review", title: "Files", extension: "review", layout: "full" },
     ]);
     // A workspace that dropped review has no tab for it, not an empty one.
     expect(await tabsOf(disabled.id)).toEqual([]);

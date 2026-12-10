@@ -15,7 +15,14 @@ import { WindowTabs } from "../../terminals/client/WindowTabs.tsx";
 import type { Page } from "../../app-root/Sidebar.tsx";
 import { NO_VIEW, changeNav, panelLayout, resolveChangePage, toggledPage } from "./changeTabs.ts";
 import { PanelHeader, PanelResizeHandle, ToolStrip, usePanelWidth } from "./ChangePanel.tsx";
-import { seeBrowserTab, seeView, shownBrowserTabOf } from "../../app-root/remember.ts";
+import {
+  lastOpenedViewOf,
+  maximizedOf,
+  seeBrowserTab,
+  seeMaximized,
+  seeView,
+  shownBrowserTabOf,
+} from "../../app-root/remember.ts";
 import { BrowserPane, type BrowserNavigation } from "../../browser/client/BrowserPane.tsx";
 import { useBrowserTabs } from "../../browser/client/useBrowserTabs.ts";
 import { useLinkTabs } from "../../browser/client/links.ts";
@@ -40,7 +47,8 @@ import { useChangeRecord } from "./useChangeRecord.ts";
  * browser tab picked from the same row, in the terminal's place), with
  * one of its views — the plan, the workflow, the dashboard, an extension's tab — in a panel beside
  * it, opened and hidden from the strip down the page's right edge. A view that needs the width
- * takes the whole page instead, the terminal hidden while it shows. This is the composer: what the
+ * takes the whole page instead, the terminal hidden while it shows; so does a maximized one, and any
+ * view of a change with no terminal and no browser tab. This is the composer: what the
  * views are made of lives in `ChangeControls`, `ChangeDashboard` and `PlanPage`, the strip and the
  * panel's width in `ChangePanel`, and the two ways a change ends are `CompleteAnywayDialog` and
  * `CancelDialog`, asked for before anything runs.
@@ -170,11 +178,15 @@ export function ChangeView({
   // Which view of the change is open, and the one to come back to: opening a change lands where
   // you left it — its Plan until there is a memory. Remembered for the session and deliberately
   // forgotten by a restart (remember.ts). No view counts: coming back lands on the terminal alone,
-  // at the window that was active, which the server keeps per change.
+  // at the window that was active, which the server keeps per change. A page that reads as the plan
+  // only because the tabs or the change are still unread is not a view you opened: what is remembered
+  // stays until they say which it is.
+  const pagesKnown = tabs !== undefined && change !== undefined;
   useEffect(() => {
     const shown = resolveChangePage(page, tabs ?? [], { finished });
+    if (shown.kind === "plan" && page !== "plan" && !pagesKnown) return;
     seeView(key, shown.kind === "tab" ? shown.tab.id : shown.kind);
-  }, [id, page, tabs, finished]);
+  }, [key, page, tabs, finished, pagesKnown]);
 
   const actions = changeActions({
     completing,
@@ -235,13 +247,28 @@ export function ChangeView({
   // that has gone, a typo — resolves to the plan, so the page still renders.
   const hasWindows = windows.length > 0;
   const nav = changeNav(tabs ?? [], { finished });
-  const active = resolveChangePage(page, tabs ?? [], { finished });
+  // With no window and no browser tab there is nothing for a view to sit beside: it has the page, and
+  // with none open the last one that was shows. The URL stays, so a first terminal opened from there
+  // shows alone. A browser list still being read counts as empty unless one of its tabs is showing:
+  // most changes have none, and waiting for it would draw the split first on every visit.
+  const nothingOpen =
+    windowsKnown && !hasWindows && browser.tabs.length === 0 && shownBrowserTab === undefined;
+  const shownPage = nothingOpen && page === NO_VIEW ? lastOpenedViewOf(key) : page;
+  const active = resolveChangePage(shownPage, tabs ?? [], { finished });
   const activeId = active.kind === "tab" ? active.tab.id : active.kind;
   const activeTitle = nav.find((item) => item.id === activeId)?.title ?? "";
   const bodyRef = useRef<HTMLDivElement>(null);
   const panel = usePanelWidth(bodyRef);
   // A body too narrow for a panel beside the terminal opens every view on the whole page.
-  const layout = panelLayout(active, nav, { narrow: panel.narrow });
+  const ownLayout = panelLayout(active, nav, { narrow: panel.narrow });
+  // Whether the open view is maximized: kept from one view to the next, and over once the terminal
+  // is alone on the page, whichever way it got there.
+  const [maximized, setMaximized] = useState(() => maximizedOf(key));
+  useEffect(() => {
+    if (page === NO_VIEW) setMaximized(false);
+  }, [page]);
+  useEffect(() => seeMaximized(key, maximized), [key, maximized]);
+  const layout = panelLayout(active, nav, { narrow: panel.narrow, maximized, nothingOpen });
   // The terminal's place shows unless a view has the whole page: it is the page's own content. In
   // it is the terminal, or the browser tab picked instead.
   const mainShows = layout !== "full";
@@ -249,17 +276,23 @@ export function ChangeView({
   useEffect(() => {
     onTerminalShown(terminalShows && hasWindows);
   }, [terminalShows, hasWindows, onTerminalShown]);
-  /** A window chosen from the row is a terminal to look at: a full-page view gives the page back. */
+  /** Puts the terminal's place on screen: a maximized view goes back beside it, and one that cannot
+   * sit beside it closes. */
+  const showMain = (): void => {
+    setMaximized(false);
+    if (ownLayout === "full" && page !== NO_VIEW) onOpenPage(NO_VIEW);
+  };
+  /** A window chosen from the row is a terminal to look at. */
   const selectWindow = (windowId: string): void => {
     setChosenBrowserTab(undefined);
     onSelectWindow(windowId);
-    if (!mainShows) onOpenPage(NO_VIEW);
+    showMain();
   };
   /** A browser tab chosen from the row shows in the terminal's place, the same way. */
   const selectBrowserTab = (tabId: string): void => {
     setChosenBrowserTab(tabId);
     setVisitedTabs((visited) => (visited.has(tabId) ? visited : new Set([...visited, tabId])));
-    if (!mainShows) onOpenPage(NO_VIEW);
+    showMain();
   };
   const browserFailed = (e: unknown): void => setNotice(e instanceof Error ? e.message : String(e));
   const changeId = ChangeId.make(id);
@@ -534,10 +567,10 @@ export function ChangeView({
               />
             </div>
           )}
-          {/* Nothing to attach to, and the list that says so has been read: the terminal's place
-              says how to open one, with the "+" the way in. Left blank while the list is unread,
-              which is not the same claim as "none". */}
-          {windowsKnown && !hasWindows && shownBrowserTab === undefined && (
+          {/* No window, and browser tabs of which none is picked: the terminal's place says how to
+              open one, with the "+" the way in. Left blank while the window list is unread, which is
+              not the same claim as "none"; with no browser tab either, a view has the page. */}
+          {windowsKnown && !hasWindows && !nothingOpen && shownBrowserTab === undefined && (
             <div className="terminal-empty">
               <p className="hint">No terminal in this change yet — open one with +.</p>
             </div>
@@ -568,10 +601,23 @@ export function ChangeView({
           <section className="change-panel" key={activeId} aria-label={activeTitle}>
             <PanelHeader
               title={activeTitle}
-              onHide={() => {
-                onOpenPage(NO_VIEW);
-                refocusTerminal();
-              }}
+              maximized={maximized}
+              onToggleMaximized={
+                nothingOpen || ownLayout === "full"
+                  ? undefined
+                  : () => {
+                      setMaximized(!maximized);
+                      refocusTerminal();
+                    }
+              }
+              onHide={
+                nothingOpen
+                  ? undefined
+                  : () => {
+                      onOpenPage(NO_VIEW);
+                      refocusTerminal();
+                    }
+              }
             />
             <div className="view-slot">
               {active.kind === "dashboard" && (
@@ -631,6 +677,8 @@ export function ChangeView({
           nav={nav}
           activeId={layout === "none" ? null : activeId}
           onToggle={(view) => {
+            // Nothing is behind the open view to hide it for.
+            if (nothingOpen && view === activeId) return;
             onOpenPage(toggledPage(activeId, view));
             // A mouse click focuses the strip's button (the leader's key runs this same handler),
             // and a split panel leaves the terminal visible, so nothing else gives it back. Typing
@@ -668,9 +716,9 @@ export function ChangeView({
             // store has them before the page moves: there is no round trip in which the terminal
             // view would say the change has none.
             await onWindowsCreated(windows);
-            // A new window is a terminal to look at: a full-page view gives the page back.
+            // A new window is a terminal to look at.
             setChosenBrowserTab(undefined);
-            if (!mainShows) onOpenPage(NO_VIEW);
+            showMain();
             refocusTerminal();
           }}
           onBrowserOpened={(tab, tabs) => {

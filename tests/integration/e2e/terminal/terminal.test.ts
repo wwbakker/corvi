@@ -332,13 +332,13 @@ afterAll(async () => {
 const openTerminal = async (change: string): Promise<{ page: Page; dir: string }> => {
   const page = watchPage(await browser.newPage({ viewport: { width: 1200, height: 800 } }));
   await page.goto(`${url}/changes/${change}/terminals`);
-  // A window is opened, not implied. Wait for the view to know which it is — a window tab, or the
-  // empty view with its "+" — and open the change's first window when there is none; a change an
+  // A window is opened, not implied. Wait for the page to know which it is — a window tab, or a view
+  // with the whole page because the change has nothing open — and open the change's first window when there is none; a change an
   // earlier test left a window on attaches to that one.
   await page.waitForFunction(
     () =>
       document.querySelector(".change-tabs [data-window-index]") !== null ||
-      document.querySelector(".terminal-empty") !== null,
+      document.querySelector(".change-body.panel-full") !== null,
     null,
     { timeout: 20_000 },
   );
@@ -872,7 +872,7 @@ test.skipIf(!usable)(
     await page.waitForSelector(".change-tabs .window-tab");
     expect(held).toBeGreaterThan(0);
     expect(await page.locator(".terminal-screen").count()).toBe(0);
-    expect(await page.locator(".terminal-empty").count()).toBe(0);
+    expect(await page.locator(".change-panel").count()).toBe(0);
     expect(await page.locator(".terminal-gone").count()).toBe(0);
     // The list arrives and the strip appears without a reload; the pane attaches to the window the
     // change already had, with no loss message.
@@ -960,7 +960,7 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "exiting the only shell leaves no window, starts nothing, and says how to open one",
+  "exiting the only shell leaves no window, starts nothing, and gives a view the page",
   async () => {
     const { page } = await openTerminal(exits);
     await awaitAttached(page);
@@ -971,9 +971,9 @@ test.skipIf(!usable)(
     expect(await hostSessionsOf(exits)).toHaveLength(1);
 
     await page.keyboard.type("exit\n");
-    // The shell is gone, so the change has no window left: the terminal's place says so, with the
-    // "+" the way back in, and the page stays where it was.
-    await page.locator(".terminal-empty .hint").waitFor({ timeout: budget(20_000) });
+    // The shell is gone, so the change has no window left: its plan takes the terminal's place,
+    // with the "+" the way back in, and the URL stays where it was.
+    await page.locator(".change-body.panel-full .change-panel").waitFor({ timeout: budget(20_000) });
     expect(new URL(page.url()).pathname).toBe(`/changes/${exits}/terminals`);
     expect(await windowsOf(exits)).toEqual([]);
     // And no shell was started in its place. The list already said so; this is the pty count, which
@@ -1019,11 +1019,11 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "a change with no windows shows the + and says how to open one",
+  "a change with no windows shows the + and its plan over the whole page",
   async () => {
     const page = watchPage(await browser.newPage({ viewport: { width: 1200, height: 800 } }));
-    // The empty state is a claim about a read, so it waits for one: hold the window list, check
-    // that the view says nothing yet, then let it answer.
+    // Having no window is a claim about a read, so it waits for one: hold the window list, check
+    // that no view has taken the terminal's place yet, then let it answer.
     let release = (): void => undefined;
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -1034,19 +1034,19 @@ test.skipIf(!usable)(
     });
     await page.goto(`${url}/changes/${empty}/terminals`);
     await page.waitForSelector(".change-tabs .window-tab");
-    expect(await page.locator(".terminal-empty").count()).toBe(0);
+    expect(await page.locator(".change-panel").count()).toBe(0);
     expect(await page.locator(".terminal-screen").count()).toBe(0);
     release();
 
-    const hint = page.locator(".terminal-empty .hint");
-    await hint.waitFor({ timeout: budget(20_000) });
-    expect((await hint.textContent())?.trim()).toBe("No terminal in this change yet — open one with +.");
+    await page
+      .locator('.change-body.panel-full .change-panel[aria-label="Plan"]')
+      .waitFor({ timeout: budget(20_000) });
     // The window group is the "+" alone: nothing to switch to, and nothing to attach to.
     expect(await page.locator(".window-tab.new").count()).toBe(1);
     expect(await page.locator(".window-tab:not(.new)").count()).toBe(0);
     expect(await page.locator(".terminal-screen").count()).toBe(0);
 
-    // The "+" is the way in: it opens the first window, and the view becomes the terminal.
+    // The "+" is the way in: it opens the first window, and the terminal has the page.
     await page.locator(".window-tab.new").click();
     await page.waitForSelector(".new-terminal-dialog[open]");
     await page.keyboard.press("1");
@@ -1055,7 +1055,7 @@ test.skipIf(!usable)(
       .locator(".window-tab:not(.new)")
       .first()
       .waitFor({ timeout: budget(20_000) });
-    await page.locator(".terminal-empty").waitFor({ state: "detached", timeout: budget(20_000) });
+    await page.locator(".change-panel").waitFor({ state: "detached", timeout: budget(20_000) });
     await page.waitForSelector(".terminal-screen[data-attached]", { timeout: budget(30_000) });
     expect(await windowsOf(empty)).toHaveLength(1);
     await page.close();
@@ -1097,20 +1097,20 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "OK never shows the empty terminal view, even while the window list read is held",
+  "OK never shows the change as having no window, even while the window list read is held",
   async () => {
     const page = watchPage(await browser.newPage({ viewport: { width: 1200, height: 800 } }));
     await page.goto(`${url}/changes/${createOnly}/terminals`);
-    // The empty view proves the first read answered, which is what makes the claim live; then the
+    // The plan in the terminal's place proves the first read answered, which is what makes the claim live; then the
     // next read is held, so a create that only asks for a re-read leaves the page on that claim
     // for the whole round trip.
-    await page.locator(".terminal-empty .hint").waitFor({ timeout: 20_000 });
+    await page.locator(".change-body.panel-full .change-panel").waitFor({ timeout: 20_000 });
     await page.route("**/api/terminals", async (route) => {
       await Bun.sleep(1500);
       await route.continue();
     });
 
-    // The "+" dialog, over the empty view it is legitimately showing: the claim is true until OK.
+    // The "+" dialog, over the plan it is legitimately showing: the claim is true until OK.
     await page.locator(".change-tabs button.window-tab.new").click();
     await page.waitForSelector(".new-terminal-dialog[open]");
     // Every commit from here on is checked: once the dialog has closed on OK, the claim must never
@@ -1120,7 +1120,7 @@ test.skipIf(!usable)(
       (window as unknown as { __empty: boolean[] }).__empty = seen;
       const record = (): void => {
         const dialogOpen = document.querySelector(".new-terminal-dialog[open]") !== null;
-        seen.push(!dialogOpen && document.querySelector(".terminal-empty") !== null);
+        seen.push(!dialogOpen && document.querySelector(".change-panel") !== null);
       };
       new MutationObserver(record).observe(document.body, {
         subtree: true,

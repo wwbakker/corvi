@@ -106,7 +106,7 @@ test("a state becomes one class, lowercased with spaces as dashes", () => {
 });
 
 test("a change's page id resolves to the core, an offered tab, or the plan", () => {
-  const review = { id: "review", title: "Changes", extension: "review" };
+  const review = { id: "review", title: "Files", extension: "review" };
   const tab = { id: "ci", title: "CI", extension: "ci" };
   const tabs = [review, tab];
 
@@ -115,7 +115,7 @@ test("a change's page id resolves to the core, an offered tab, or the plan", () 
   expect(resolveChangePage("workflow", tabs)).toEqual({ kind: "workflow" });
   expect(resolveChangePage("terminals", tabs)).toEqual({ kind: "terminals" });
   expect(resolveChangePage("ci", tabs)).toEqual({ kind: "tab", tab });
-  // "Changes" is an extension tab now, so it resolves through the offered list.
+  // "Files" is an extension tab now, so it resolves through the offered list.
   expect(resolveChangePage("review", tabs)).toEqual({ kind: "tab", tab: review });
 
   // An id nobody offered — a stale URL, a tab the extension stopped declaring, `review` on a
@@ -137,7 +137,7 @@ test("the change nav is the plan, the workflow, the dashboard, and then the exte
   ]);
   expect(
     changeNav([
-      { id: "review", title: "Changes", extension: "review" },
+      { id: "review", title: "Files", extension: "review" },
       { id: "ci", title: "CI", extension: "ci" },
       { id: "jira", title: "Issues", extension: "jira" },
     ]),
@@ -145,7 +145,7 @@ test("the change nav is the plan, the workflow, the dashboard, and then the exte
     { id: "plan", title: "Plan", full: false },
     { id: "workflow", title: "Workflow", full: false },
     { id: "dashboard", title: "Dashboard", full: false },
-    { id: "review", title: "Changes", full: false },
+    { id: "review", title: "Files", full: false },
     { id: "ci", title: "CI", full: false },
     { id: "jira", title: "Issues", full: false },
   ]);
@@ -243,11 +243,11 @@ test("only an abort is an abort", () => {
 });
 
 test("a finished change's nav ends with its transcripts, and only a finished change resolves them", () => {
-  expect(changeNav([{ id: "review", title: "Changes", extension: "review" }], { finished: true })).toEqual([
+  expect(changeNav([{ id: "review", title: "Files", extension: "review" }], { finished: true })).toEqual([
     { id: "plan", title: "Plan", full: false },
     { id: "workflow", title: "Workflow", full: false },
     { id: "dashboard", title: "Dashboard", full: false },
-    { id: "review", title: "Changes", full: false },
+    { id: "review", title: "Files", full: false },
     { id: "transcripts", title: "Transcripts", full: false },
   ]);
   expect(resolveChangePage("transcripts", [], { finished: true })).toEqual({ kind: "transcripts" });
@@ -291,7 +291,7 @@ test("the route table reads both ways: each fixed view's path and aliases open i
 });
 
 test("a tab that asks for the width takes the whole page; the core's views split with the terminal", () => {
-  const review = { id: "review", title: "Changes", extension: "review", layout: "full" as const };
+  const review = { id: "review", title: "Files", extension: "review", layout: "full" as const };
   const ci = { id: "ci", title: "CI", extension: "ci" };
   const nav = changeNav([review, ci]);
   expect(nav.find((item) => item.id === "review")?.full).toBe(true);
@@ -303,6 +303,10 @@ test("a tab that asks for the width takes the whole page; the core's views split
   // A page too narrow to split gives every view the whole page; the terminal alone stays alone.
   expect(panelLayout(resolveChangePage("dashboard", [review, ci]), nav, { narrow: true })).toBe("full");
   expect(panelLayout(resolveChangePage("terminals", [review, ci]), nav, { narrow: true })).toBe("none");
+  // So does maximizing one, and a change with nothing open to show beside it.
+  expect(panelLayout(resolveChangePage("plan", [review, ci]), nav, { maximized: true })).toBe("full");
+  expect(panelLayout(resolveChangePage("terminals", [review, ci]), nav, { maximized: true })).toBe("none");
+  expect(panelLayout(resolveChangePage("plan", [review, ci]), nav, { nothingOpen: true })).toBe("full");
 });
 
 test("a page splits only when the narrowest panel and the terminal's minimum both fit", () => {

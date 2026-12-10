@@ -13,7 +13,7 @@ import { usePageHarness } from "./page/harness.ts";
 import { CHANGE, type FakeRequest } from "./page/server.ts";
 
 /**
- * The Changes tab's file browser in a real browser: the change folder and a checkout as trees,
+ * The Files tab's file browser in a real browser: the change folder and a checkout as trees,
  * a text file in the editor that saves against the revision it read, the change's record held
  * read-only, and an image shown as one. The routes behind it — confinement, git's view of the
  * checkout, the revision check — are the server's (`apps/server/test/reviewFiles.test.ts`).
@@ -144,7 +144,7 @@ const openTab = (shown: ChangeWireDto = withCheckout): Promise<Page> =>
       "/api/changes": [shown],
       [`/api/changes/${CHANGE.id}`]: shown,
       ...changePage(CHANGE.id, CHANGE.title),
-      [`/api/changes/${CHANGE.id}/tabs`]: { tabs: [{ id: "review", title: "Changes", extension: "review" }] },
+      [`/api/changes/${CHANGE.id}/tabs`]: { tabs: [{ id: "review", title: "Files", extension: "review" }] },
     },
     handle: review,
   });

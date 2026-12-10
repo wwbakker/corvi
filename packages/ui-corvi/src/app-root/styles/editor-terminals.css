@@ -293,7 +293,7 @@
   }
 }
 
-/* A view that needs the width has the page: the terminal is hidden and the panel takes its place. */
+/* A view that needs the width, is maximized or has nothing to sit beside has the page: the terminal is hidden and the panel takes its place. */
 .change-body.panel-full .change-panel {
   flex: 1;
   width: auto;
@@ -301,7 +301,7 @@
   max-width: none;
 }
 
-/* The panel's header: the open view's name, and the button that hides the panel. A div, not a
+/* The panel's header: the open view's name, and the buttons that maximize and hide it. A div, not a
    `header`: a page's header is its title bar (layout.css). */
 .change-panel-header {
   flex: none;
@@ -316,6 +316,8 @@
   min-width: 0;
   margin: 0;
   font-size: 12px;
+  /* The buttons' height: the header is as tall without them. */
+  line-height: 24px;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -325,8 +327,10 @@
   white-space: nowrap;
 }
 
-.change-panel-hide {
+.change-panel-button {
   flex: none;
+  display: grid;
+  place-items: center;
   width: 24px;
   height: 24px;
   padding: 0;
@@ -339,7 +343,7 @@
   cursor: pointer;
 }
 
-.change-panel-hide:hover {
+.change-panel-button:hover {
   background: var(--selection);
   color: var(--text);
 }

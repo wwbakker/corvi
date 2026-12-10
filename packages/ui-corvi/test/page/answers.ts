@@ -255,7 +255,7 @@ export const settings: SettingsView = {
     },
     {
       name: "review",
-      title: "Changes",
+      title: "Files",
       settings: [],
     },
     {
