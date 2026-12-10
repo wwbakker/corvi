@@ -679,7 +679,7 @@ test("in the change folder everything deleted is lost, and only the first of it 
   expect(await exists(folder)).toBe(false);
 });
 
-test("what is not the browser's to delete is refused, when asked about and when deleted", async () => {
+test("what is not the browser's to delete is refused, and the shelves and checkout links are not moved", async () => {
   const folder = join(worktree, "..");
   await mkdir(join(folder, "shelves", "browse"), { recursive: true });
   await mkdir(join(folder, "aliases"), { recursive: true });
@@ -707,6 +707,21 @@ test("what is not the browser's to delete is refused, when asked about and when 
     expect(await errorOf(asked)).toMatch(why);
     expect([name, (await remove(name, "any", root)).status]).toEqual([name, 400]);
   }
+  // Nor is it moved, and nothing is moved or made in among the shelves.
+  for (const name of ["shelves", "shelves/browse", "aliases/checkout"])
+    expect([name, (await move(name, "moved", null)).status]).toEqual([name, 400]);
+  await writeFile(join(folder, "stray.md"), "stray\n");
+  for (const to of ["shelves/stray.md", "shelves/browse/stray.md"])
+    expect([to, (await move("stray.md", to, null)).status]).toEqual([to, 400]);
+  expect((await create("shelves/stray.md", null)).status).toBe(400);
+  expect(await exists(join(folder, "shelves", "stray.md"))).toBe(false);
+  expect(await exists(join(folder, "stray.md"))).toBe(true);
+  expect(await exists(join(folder, "moved"))).toBe(false);
+  // A checkout's own folder of that name is just a folder.
+  await mkdir(join(worktree, "shelves"), { recursive: true });
+  await writeFile(join(worktree, "shelves", "a.ts"), "a\n");
+  expect((await move("shelves", "racks")).status).toBe(200);
+
   expect(await exists(join(worktree, "vendor", "own", ".git"))).toBe(true);
   expect(await exists(join(folder, "shelves", "browse"))).toBe(true);
   expect(await exists(join(folder, "aliases", "checkout"))).toBe(true);
