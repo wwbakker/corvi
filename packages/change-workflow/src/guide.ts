@@ -4,9 +4,9 @@
  *
  * `fill` fills the change's placeholders (`{id}`, `{plan}`, …); the caller owns the facts. */
 import { blocksAround } from "./blocks.ts";
-import type { ChangeWorkflow, WorkflowBlock, WorkflowStep } from "./model.ts";
+import type { ChangeWorkflow, WorkflowBlock, WorkflowStep, WorkflowSubagents } from "./model.ts";
 import { arrivalOf, stepOf, visitsOf } from "./transitions.ts";
-import { waysOf } from "./validate.ts";
+import { usesCorviSubagents, waysOf } from "./validate.ts";
 
 export type Fill = (text: string) => string;
 
@@ -38,6 +38,37 @@ const OFF_NOTICE = [
   "THIS WORKFLOW IS OFF: the user is working on this change without it. Do not follow it — do not",
   "finish or proceed steps — unless the user asks you to; it can be turned on with `workflow on`.",
 ];
+
+/** Where the agent delegates, in the overview. A pane keeps the tools it was opened with, so one
+ * opened under another setting may lack what this names: each line also says what works there. */
+const DELEGATION: Readonly<Record<WorkflowSubagents, readonly string[]>> = {
+  corvi: [
+    "Delegate work to Corvi's subagents (the `subagent` tool, or `corvi subagent` in a shell), not to",
+    "your harness's own.",
+  ],
+  harness: [
+    "Delegate work to your harness's own subagents, not to Corvi's. Only if yours are missing or refused",
+    "(this window was opened under another setting), use `corvi subagent` in a shell instead.",
+  ],
+  none: ["Do not delegate work to subagents, neither Corvi's nor your harness's own: do it yourself."],
+};
+
+/** What a step that names Corvi's subagents means in a workflow that does not use them. */
+const INSTEAD_OF_CORVI_SUBAGENTS: Readonly<Record<Exclude<WorkflowSubagents, "corvi">, readonly string[]>> = {
+  harness: [
+    "This workflow delegates to your harness's own subagents. Where the instructions below use a Corvi",
+    "subagent (`corvi subagent …`, its profiles), give the same task to one of your harness's own.",
+  ],
+  none: [
+    "This workflow uses no subagents. Where the instructions below hand work to one, do that part",
+    "yourself, even where they say not to; for a review, read the whole diff again with fresh eyes.",
+  ],
+};
+
+const insteadOfCorviSubagents = (workflow: ChangeWorkflow, step: WorkflowStep): readonly string[] =>
+  workflow.subagents === undefined || workflow.subagents === "corvi" || !usesCorviSubagents(step)
+    ? []
+    : ["", ...INSTEAD_OF_CORVI_SUBAGENTS[workflow.subagents]];
 
 const statusLine = (workflow: ChangeWorkflow): string => {
   const current = labelOf(workflow, workflow.current);
@@ -106,6 +137,7 @@ export const renderWorkflowOverview = (workflow: ChangeWorkflow, fill: Fill): st
           "the terminal: nobody is watching it. Give each question your recommendation and continue on it.",
         ]
       : []),
+    ...(workflow.subagents === undefined ? [] : DELEGATION[workflow.subagents]),
   );
   return lines.join("\n");
 };
@@ -143,6 +175,7 @@ export const renderWorkflowStep = (workflow: ChangeWorkflow, fill: Fill): string
     if (block.instructions === "") continue;
     lines.push("", `Instructions for every step of "${block.label}":`, indent(fill(block.instructions)));
   }
+  lines.push(...insteadOfCorviSubagents(workflow, step));
   lines.push("", "Instructions:", step.instructions === "" ? "  (none)" : indent(fill(step.instructions)));
   lines.push("", "Ways out:", ...waysOut(workflow, step).map((line) => `  ${line}`));
   lines.push(

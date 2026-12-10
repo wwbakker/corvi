@@ -11,6 +11,10 @@ inside Claude Code, not inside Corvi. Nothing is installed: every Corvi pane nam
 windows.ts`, through `@corvi/agents/node`'s `claudePluginDirs`), which Claude Code loads like a
 `--plugin-dir`.
 
+Two `PreToolUse` hooks are plain `sh` and not the reporter's: `bin/ask-user-question` denies Claude's
+own question tool where `CORVI_QUESTIONS=corvi`, and `bin/own-subagents` its own `Agent` (`Task`) and
+`Workflow` where `CORVI_SUBAGENTS` is `corvi` or `none`. Each says nothing in a subagent's pane.
+
 Claude Code has hooks, not an in-process API, so the reporter is two halves:
 
 - `src/node/hook.ts` (run by `bin/hook <HookEvent>` for every subscribed event): turns the event

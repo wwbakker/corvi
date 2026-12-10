@@ -12,12 +12,14 @@
 import { Effect } from "effect";
 
 import type { CommandFailure, NewWindowOptions } from "@corvi/terminals/model";
+import { SUBAGENTS_ENV } from "@corvi/contracts/change-workflow";
 import { QUESTIONS_ENV } from "@corvi/contracts/questions";
 import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
 import { announce } from "../../capabilities/bus.ts";
 import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
 import { ensureScreen } from "@corvi/terminals/node/session";
-import { paneQuestionsOf, QUESTIONS_METADATA } from "../../questions/server/mode.ts";
+import { paneSettingsOfId } from "../../change-workflow/server/paneSettings.ts";
+import { QUESTIONS_METADATA } from "../../questions/server/mode.ts";
 import { presentStatus, statusOf } from "./status.ts";
 import { describeOwner, ownerKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
 import { type PresentedWindow } from "./presenter.ts";
@@ -161,14 +163,18 @@ const openPane = async (
   options: HostWindowOptions = {},
 ): Promise<void> => {
   const client = await hostClient();
-  // Every pane of a change carries where its questions go, so a harness typed into a plain shell
-  // gets the inbox tool and notice too. A subagent's pane does not: its questions are its replies
-  // to its orchestrator.
-  const questions =
+  // Every pane of a change carries where its questions go and where it delegates, so a harness typed
+  // into a plain shell gets the same tools and notices. A subagent's pane does not: its questions
+  // are its replies to its orchestrator, and how it does its task is its own.
+  const settings =
     owner.role === "change" && options.metadata?.subagentId === undefined
-      ? await Effect.runPromise(paneQuestionsOf(owner.changeId))
+      ? await Effect.runPromise(paneSettingsOfId(owner.changeId))
       : undefined;
-  const own = questions === "corvi" ? { [QUESTIONS_ENV]: "corvi", ...options.env } : options.env;
+  const own = {
+    ...(settings?.questions === "corvi" ? { [QUESTIONS_ENV]: "corvi" } : {}),
+    ...(settings?.subagents === undefined ? {} : { [SUBAGENTS_ENV]: settings.subagents }),
+    ...options.env,
+  };
   const { incarnation } = await client.open(paneId, {
     cwd: options.cwd ?? dir,
     command: [...command],
@@ -182,7 +188,7 @@ const openPane = async (
       pane: paneId,
       ...(options.harness === undefined ? {} : { harness: options.harness }),
       ...(options.agent === undefined ? {} : { agent: options.agent }),
-      ...(questions === undefined ? {} : { [QUESTIONS_METADATA]: questions }),
+      ...(settings === undefined ? {} : { [QUESTIONS_METADATA]: settings.questions }),
       ...options.metadata,
     },
   });

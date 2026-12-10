@@ -201,8 +201,9 @@ it where it was started.
 
 An agent running in a Corvi terminal — pi, opencode, Claude Code or agy — has the change's operations
 as tools, served by `corvi mcp`: an MCP server over stdio that the harness starts as a child
-process and that ends with it. Eight tools, each with an `operation` field, and a ninth in a pane
-whose questions go through Corvi:
+process and that ends with it. Eight tools, each with an `operation` field (seven in a pane whose
+workflow [delegates elsewhere](changes.md#subagents)), and one more in a pane whose questions go
+through Corvi:
 
 - `change`: the change's record, phase and repositories.
 - `workflow`: the change's workflow — `show` once for the whole of it, `step` for the step it is
@@ -210,7 +211,9 @@ whose questions go through Corvi:
   says continue at a halt, and the edits (`add`, `remove`, `connect`, `halt`, …). Its description
   tells the agent how to follow it ([workflows](changes.md#workflows)).
 - `subagent`: create, send, await, read the result or the pane's `screen`, open and close; its description carries the
-  delegation recipe — await the turn you sent rather than polling.
+  delegation recipe — await the turn you sent rather than polling. Not offered in a pane of a change
+  whose workflow said `subagents: harness` or `subagents: none` when the pane opened
+  ([workflows](changes.md#subagents)), which the pane's environment records as `CORVI_SUBAGENTS`.
 - `action`: list the change's actions and run one.
 - `terminal`: the change's terminal windows, to read — `list` them, and `screen` for what one shows as
   text ([reading a pane](terminals.md#reading-a-pane-as-text)). It types nothing. Also

@@ -303,6 +303,38 @@ needs `--standalone` for that). The other harnesses keep
 theirs and are told by the tool's description to ask through Corvi. A subagent's window is not
 affected: its questions are its replies to the agent that delegated to it.
 
+### Subagents
+
+A workflow can also say where its agent delegates work: **Subagents** in the inspector when nothing
+is selected, `subagents` at the top of the file, carried by a template like `questions`.
+
+| `subagents` | Corvi's `subagent` tool | The harness's own subagents |
+| ----------- | ----------------------- | --------------------------- |
+| absent      | offered                 | offered                     |
+| `corvi`     | offered                 | taken away                  |
+| `harness`   | not offered             | offered                     |
+| `none`      | not offered             | taken away                  |
+
+Claude Code and opencode lose theirs. A harness window starts Claude Code without the tools that
+start subagents (`--disallowedTools Agent,Workflow`), and in a shell Corvi's Claude Code plugin
+refuses them. opencode is denied its `subagent` permission through the configuration every Corvi
+terminal gives it (an `opencode` typed into a shell needs `--standalone` for that); a rule of your own
+for one agent can still allow it. A skill or plugin that starts
+agents does not work there either. pi and agy keep theirs and get only Corvi's side of the setting;
+`workflow show` tells every agent where to delegate.
+The setting decides what an agent is offered, and is not a lock: `corvi subagent` in a shell works
+whatever it says.
+
+Like `questions`, it is read when a terminal of the change is opened (`CORVI_SUBAGENTS` in its
+environment) and applies to the windows you open afterwards. A subagent's own window is not affected.
+
+A step whose instructions use Corvi's subagents, such as the shipped **Agent review**, still works. With
+`harness` the agent is told, when it reads the step, to give the task to one of its harness's own
+subagents. With `none` it is told to do that part itself, and the workflow has a warning that names
+the step: such a review does not come from fresh eyes.
+
+### Following a workflow
+
 An agent reads the workflow through the `workflow` tool or `corvi workflow`: `show` once for the
 overview and the workflow's own instructions, `step` for the current step's instructions (with
 the note it arrived with), and `done [outcome] --note …` when it is finished. On a step without

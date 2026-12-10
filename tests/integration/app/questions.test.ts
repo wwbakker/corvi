@@ -313,12 +313,16 @@ test("the overview lists a workspace's active changes with whether each can ask 
       const plain = await runEffect(
         createChange({ id: "Q-HARNESS", workspace: "q-over", state: "Ideation" }),
       );
+      const broken = await runEffect(
+        createChange({ id: "Q-UNREADABLE", workspace: "q-over", state: "Ideation" }),
+      );
       await runEffect(createChange({ id: "Q-NONE", workspace: "q-over", state: "Ideation" }));
       await runEffect(createChange({ id: "Q-OTHER", workspace: "q-else", state: "Ideation" }));
       const workflow = (questions: string): string =>
         `label: Feature\n${questions}start: plan\nsteps:\n  - id: plan\n    label: Plan\nedges:\n  - from: plan\n`;
       await runEffect(writeSidecar(asking.id, "workflow.yaml", workflow("questions: corvi\n")));
       await runEffect(writeSidecar(plain.id, "workflow.yaml", workflow("")));
+      await runEffect(writeSidecar(broken.id, "workflow.yaml", workflow("questions: slack\n")));
       await run("inbox.ask", contextFor(asking.id), { questions: [STORE, NAME] });
       await client.questions.answer(ChangeId.make(asking.id), [
         { id: 1, kind: "option", label: "A database" },
@@ -326,9 +330,11 @@ test("the overview lists a workspace's active changes with whether each can ask 
 
       const overview = await client.questions.overview("q-over");
       const byId = new Map(overview.changes.map((one) => [one.id, one]));
-      expect([...byId.keys()].sort()).toEqual(["Q-CORVI", "Q-HARNESS", "Q-NONE"]);
+      expect([...byId.keys()].sort()).toEqual(["Q-CORVI", "Q-HARNESS", "Q-NONE", "Q-UNREADABLE"]);
       expect(byId.get("Q-CORVI")!.mode).toBe("corvi");
       expect(byId.get("Q-HARNESS")!.mode).toBe("harness");
+      // A workflow that does not parse says nothing, but it is there.
+      expect(byId.get("Q-UNREADABLE")!.mode).toBe("harness");
       expect(byId.get("Q-NONE")!.mode).toBe("no-workflow");
       expect(byId.get("Q-CORVI")!.questions).toHaveLength(2);
       // One of the two is still open: the sidebar's count.

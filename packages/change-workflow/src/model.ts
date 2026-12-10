@@ -22,6 +22,7 @@ import type {
   WorkflowStep,
   WorkflowStepKind,
   WorkflowStepPhase,
+  WorkflowSubagents,
 } from "@corvi/contracts/change-workflow";
 import { splitFrontmatter } from "@corvi/markdown/frontmatter";
 
@@ -37,6 +38,7 @@ export type {
   WorkflowStep,
   WorkflowStepKind,
   WorkflowStepPhase,
+  WorkflowSubagents,
 };
 
 /** Why a text is not a workflow (or a workflow step). Every reason names a field. */
@@ -121,6 +123,18 @@ const questionsField = (
 /** Where a workflow's agent asks its questions: what the file says, or the harness's own way. */
 export const questionsOf = (definition: Pick<WorkflowDefinition, "questions">): WorkflowQuestions =>
   definition.questions ?? "harness";
+
+/** Where work is delegated: absent leaves the agent both ways, so every value is kept. */
+const subagentsField = (
+  fields: Record<string, unknown>,
+  reasons: string[],
+): { subagents?: WorkflowSubagents } => {
+  const raw = fields["subagents"];
+  if (raw === undefined || raw === null || raw === "") return {};
+  if (raw === "corvi" || raw === "harness" || raw === "none") return { subagents: raw };
+  reasons.push("subagents: corvi, harness or none");
+  return {};
+};
 
 const STATUSES: readonly WorkflowStatus[] = ["running", "waiting", "finished"];
 const isStatus = (value: unknown): value is WorkflowStatus =>
@@ -326,6 +340,7 @@ const definitionOf = (
     label: textField(fields, "label", "", reasons, fallbackLabel).trim() || fallbackLabel,
     instructions: textField(fields, "instructions", "", reasons).trim(),
     ...questionsField(fields, reasons),
+    ...subagentsField(fields, reasons),
     start,
     steps,
     edges,
@@ -343,7 +358,9 @@ const yamlMapping = (text: string): Result.Result<Record<string, unknown>, Inval
     });
   }
   if (!isRecord(parsed))
-    return Result.fail({ reasons: ["a YAML mapping (label, instructions, questions, start, steps, edges)"] });
+    return Result.fail({
+      reasons: ["a YAML mapping (label, instructions, questions, subagents, start, steps, edges)"],
+    });
   return Result.succeed(parsed);
 };
 
@@ -487,6 +504,7 @@ const definitionDocument = (definition: WorkflowDefinition, role: FileRole): Rec
   label: definition.label,
   ...(definition.instructions === "" ? {} : { instructions: definition.instructions }),
   ...(questionsOf(definition) === "corvi" ? { questions: "corvi" } : {}),
+  ...(definition.subagents === undefined ? {} : { subagents: definition.subagents }),
   start: definition.start,
   steps: definition.steps.map((step) =>
     role === "template" && (step.step !== undefined || step.workflow !== undefined)
@@ -524,6 +542,7 @@ export const definitionOfWorkflow = (workflow: ChangeWorkflow): WorkflowDefiniti
   label: workflow.label,
   instructions: workflow.instructions,
   ...(workflow.questions === undefined ? {} : { questions: workflow.questions }),
+  ...(workflow.subagents === undefined ? {} : { subagents: workflow.subagents }),
   start: workflow.start,
   steps: workflow.steps,
   edges: workflow.edges,

@@ -722,6 +722,18 @@ test("the harness window route translates sentinels and runs the harness's own a
     );
     expect(opened[0]?.command).toBe(command);
   }
+  // Where it delegates is read from the same file.
+  await writeFile(
+    workflowFile,
+    (await readFile(workflowFile, "utf8")).replace("questions: corvi", "subagents: none"),
+  );
+  opened.length = 0;
+  await withEnv({ CLAUDE_CONFIG_DIR: join(own, "claude-asking") }, () =>
+    runEffect(
+      openHarnessWindow(change, { harnessProfile: "builtin:claude", directory: "change" }, fake as never),
+    ),
+  );
+  expect(opened[0]?.command).toBe("exec claude --disallowedTools Agent,Workflow");
   // Without the setting the change is left to its harness.
   await rm(workflowFile);
   opened.length = 0;
@@ -864,19 +876,39 @@ test("a harness window runs its agent, with opencode's private server and claude
 test("a pane whose questions go through Corvi starts claude without its own question tool", () => {
   const claude = { harness: "claude", fields: { model: "opus" } as never } as const;
   // The flag takes a list, so it stands last before the `--` that begins the first message.
-  expect(harnessWindowCommand(claude, undefined, "/w", "Start now", "corvi")).toBe(
+  expect(harnessWindowCommand(claude, undefined, "/w", "Start now", { questions: "corvi" })).toBe(
     "exec claude --model 'opus' --disallowedTools AskUserQuestion -- 'Start now'",
   );
-  expect(harnessWindowCommand(claude, undefined, "/w", undefined, "corvi")).toBe(
+  expect(harnessWindowCommand(claude, undefined, "/w", undefined, { questions: "corvi" })).toBe(
     "exec claude --model 'opus' --disallowedTools AskUserQuestion",
   );
-  expect(harnessWindowCommand(claude, undefined, "/w", undefined, "harness")).toBe(
+  expect(harnessWindowCommand(claude, undefined, "/w", undefined, { questions: "harness" })).toBe(
     "exec claude --model 'opus'",
   );
   // The other harnesses have no such tool to take away: they are told through the tool's guidance.
   expect(
-    harnessWindowCommand({ harness: "pi", fields: {} as never }, undefined, "/w", undefined, "corvi"),
+    harnessWindowCommand({ harness: "pi", fields: {} as never }, undefined, "/w", undefined, {
+      questions: "corvi",
+    }),
   ).toBe("exec pi");
+});
+
+test("claude starts without its own subagents where a workflow delegates to Corvi's or to none", () => {
+  const started = (
+    harness: "claude" | "pi",
+    subagents: "corvi" | "harness" | "none",
+    questions: "corvi" | "harness" = "harness",
+  ): string =>
+    harnessWindowCommand({ harness, fields: {} as never }, undefined, "/w", "Go", { questions, subagents });
+  expect(started("claude", "corvi")).toBe("exec claude --disallowedTools Agent,Workflow -- 'Go'");
+  expect(started("claude", "none")).toBe("exec claude --disallowedTools Agent,Workflow -- 'Go'");
+  expect(started("claude", "harness")).toBe("exec claude -- 'Go'");
+  // One flag carries both settings' tools.
+  expect(started("claude", "corvi", "corvi")).toBe(
+    "exec claude --disallowedTools AskUserQuestion,Agent,Workflow -- 'Go'",
+  );
+  // No flag for the others: opencode is denied its own in the pane's config, pi and agy are told.
+  expect(started("pi", "none")).toBe("exec pi -- 'Go'");
 });
 
 test("a harness window started on a prompt takes it on its command line, quoted as one word", () => {
@@ -1037,7 +1069,7 @@ test("a harness window resumes a session by its harness's own flag", () => {
       undefined,
       "/w",
       undefined,
-      "harness",
+      { questions: "harness" },
       "it's-1",
     );
   expect(resume("pi")).toBe("exec pi --session 'it'\\''s-1'");
@@ -1050,7 +1082,7 @@ test("a harness window resumes a session by its harness's own flag", () => {
       undefined,
       "/w",
       undefined,
-      "harness",
+      { questions: "harness" },
       "s",
     ),
   ).toBe(`exec agy '--settings' '{"trustedWorkspaces":["/w"]}'`);
@@ -1061,7 +1093,7 @@ test("a harness window resumes a session by its harness's own flag", () => {
       "a warning",
       "/w",
       "go on",
-      "harness",
+      { questions: "harness" },
       "s-1",
     ),
   ).toBe("printf '%s\\n' 'a warning'; exec pi --session 's-1' -- 'go on'");
@@ -1071,7 +1103,7 @@ test("a harness window resumes a session by its harness's own flag", () => {
       undefined,
       "/w",
       "go on",
-      "corvi",
+      { questions: "corvi" },
       "s-1",
     ),
   ).toBe("exec claude --disallowedTools AskUserQuestion --resume 's-1' -- 'go on'");
