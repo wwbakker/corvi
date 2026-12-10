@@ -30,6 +30,14 @@ code is its last command's: read the line, or the code of the run itself.
 The runner refuses to start outside the repository root (exit 2): from a subdirectory it would find
 and select the wrong files.
 
+Each unit file runs with its own globals and module registry, so a `mock.module` or a configuration
+held in memory does not reach another file. CI's `test` job runs the unit files in one process
+(`CORVI_TEST_SERIAL=1`) with the same isolation; `CORVI_TEST_SERIAL=1 bun run test:unit` is that form
+locally. The files of a browser pass share one registry, and so do those of a bare `bun test` and of
+`bun run test` given file filters or only flags (`-t <name>`), which runs as one pass; use
+`bun run test:unit <files>` to run several unit files isolated. Files on disk under the run's root are
+shared in every form.
+
 For a focused run, the wrapper's modes are available as scripts:
 
 ```sh

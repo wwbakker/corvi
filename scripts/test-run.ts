@@ -693,10 +693,12 @@ const USAGE =
  * own timeout (scripts/test-timeouts.ts). */
 const TEST_TIMEOUT_MS = 45_000;
 
-/** `bun test --timeout <ms> [--parallel] <timings flags> <files> <args>`. Only the
- * unit pass runs in parallel: `--parallel` is omitted
- * for the e2e modes (they contend for one machine) and when `CORVI_TEST_SERIAL=1` forces a single
- * process, where a stalled teardown cannot hang the run. */
+/** `bun test --timeout <ms> [--parallel | --isolate] <timings flags> <files> <args>`. Only the unit
+ * pass runs in parallel: the e2e modes contend for one machine. `CORVI_TEST_SERIAL=1` forces the unit
+ * pass into a single process, where a stalled worker teardown cannot hang the run. `--parallel` gives
+ * every file its own globals and module registry, so the single process asks for the same with
+ * `--isolate`: otherwise a module one file mocked or configured reaches the files after it, and a test
+ * passes in one form and fails in the other. */
 export const testArgs = (
   files: readonly string[],
   passthrough: readonly string[],
@@ -707,7 +709,7 @@ export const testArgs = (
   "test",
   "--timeout",
   String(budget(TEST_TIMEOUT_MS)),
-  ...(parallel && process.env.CORVI_TEST_SERIAL !== "1" ? ["--parallel"] : []),
+  ...(parallel ? [process.env.CORVI_TEST_SERIAL === "1" ? "--isolate" : "--parallel"] : []),
   ...timings,
   ...files,
   ...passthrough,

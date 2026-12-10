@@ -66,7 +66,8 @@ jobs:
     timeout-minutes: 10
     env:
       # One test process: a worker whose teardown stalls has hung this job, and a hang here is the
-      # job timeout, so the files run one at a time instead.
+      # job timeout, so the files run one at a time instead. Each file still gets its own module
+      # registry, as in a local run (`testArgs` in scripts/test-run.ts).
       CORVI_TEST_SERIAL: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
