@@ -157,9 +157,9 @@ when at least one new worktree was made, and a repository's own `onCreate` actio
 repository's worktree is one of them: a checkout used in place is yours, already set up, and a
 worktree that was already there is not set up again. When one checkout fails, the worktrees made
 beside it are still set up, and the failed one is when its retry makes its worktree; a global or
-workspace action runs both times. A worktree that was made but could not be brought up to date, or
-is on another branch, counts as failed and has no such retry: run the action from the **Actions**
-menu. It runs from the change's directory, like any action, in
+workspace action runs both times. A worktree that is there but whose checkout is
+reported as failed (it is on another branch, say) has no such retry: run the action from the
+**Actions** menu. It runs from the change's directory, like any action, in
 a window of its own, so creating the change does not wait for it; a repository's own action reaches
 its checkout with `{checkout}` (`cd {checkout} && …`), whatever the clone is called; `notify: true` tells you when it
 ends. One that is turned off, or not offered in the new change's phase, does not run, and one that
