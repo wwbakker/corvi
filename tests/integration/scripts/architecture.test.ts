@@ -487,6 +487,55 @@ test("a package test's join under a temp directory or a parameter is a fixture, 
   }
 });
 
+test("a string a package test passes to the code under test or to expect is data, not a reach", async () => {
+  const own = 'import { z } from "../src/index.ts";\n';
+  const bunTest = 'import { expect } from "bun:test";\n';
+  const shapes = {
+    argument: `${own}z("query", "packages/contracts/src/main.ts");\n`,
+    nested: `${own}z([{ path: "packages/contracts/src/main.ts" }]);\n`,
+    template: `${own}export const p = (app: string) => z(\`\${app} packages/contracts/src/main.ts\`);\n`,
+    conditional: `${own}export const p = (a: boolean) => z(a ? "packages/contracts/bin" : "");\n`,
+    concatenation: `${own}z("packages/contracts/bin" + "/tool");\n`,
+    parentheses: `${own}z(("packages/contracts/bin"));\n`,
+    asCast: `${own}z("packages/contracts/bin" as string);\n`,
+    angleCast: `${own}z(<string>"packages/contracts/bin");\n`,
+    satisfies: `${own}z("packages/contracts/bin" satisfies string);\n`,
+    spread: `${own}z(...["packages/contracts/bin"]);\n`,
+    namespace: 'import * as server from "../src/index.ts";\nserver.z("packages/contracts/src/main.ts");\n',
+    selfName: 'import { z } from "@corvi/server";\nz("packages/contracts/src/main.ts");\n',
+    matcher: `${bunTest}expect(1).toBe("packages/contracts/bin");\n`,
+    negated: `${bunTest}expect([]).not.toEqual(["/repo/packages/contracts/bin"]);\n`,
+  };
+  for (const [label, source] of Object.entries(shapes)) {
+    const root = await writeFixture(`runtime-data-${label}`, runtimeGraph(), testingServer(source));
+    expect(problemsOf(root)).not.toContain("runtime edge");
+  }
+});
+
+test("a string a package test hands to anything else still needs a runtime edge", async () => {
+  const own = 'import { z } from "../src/index.ts";\n';
+  const bunTest = 'import { expect } from "bun:test";\n';
+  const shapes = {
+    spawn: 'Bun.spawn(["bun", "packages/contracts/src/main.ts"]);\n',
+    read: 'import { readFileSync } from "node:fs";\nreadFileSync("packages/contracts/src/main.ts");\n',
+    // The nearest call decides, not the one around it.
+    readInsideExpect: `${bunTest}expect(Bun.file("packages/contracts/src/main.ts")).toBeDefined();\n`,
+    joinInsideOwn: `${own}import { join } from "node:path";\nz(join(process.cwd(), "packages", "contracts"));\n`,
+    shell: `${own}z(Bun.$\`bun packages/contracts/src/main.ts\`);\n`,
+    ownResult: `${own}z().read("packages/contracts/src/main.ts");\n`,
+    callback: `${own}z(() => "packages/contracts/src/main.ts");\n`,
+    localHelper:
+      'const run = (path: string) => Bun.spawn(["bun", path]);\nrun("packages/contracts/src/main.ts");\n',
+    testHelper: 'import { run } from "./helper.ts";\nrun("packages/contracts/src/main.ts");\n',
+    shadowed: `${own}export const p = (z: (path: string) => void) => z("packages/contracts/src/main.ts");\n`,
+  };
+  for (const [label, source] of Object.entries(shapes)) {
+    const root = await writeFixture(`runtime-reach-${label}`, runtimeGraph(), testingServer(source));
+    expect(problemsOf(root)).toContain("packages/server/test/fixture.test.ts:");
+    expect(problemsOf(root)).toContain("reaches @corvi/contracts by path without a runtime edge");
+  }
+});
+
 test("a package test's join from the repository root still needs a runtime edge", async () => {
   const shapes = {
     bound:
