@@ -344,6 +344,11 @@ card, so the filters and the detail panel stay in view.
 
 Selecting a row opens its detail panel, where every field — including auto-filled metadata
 (machine, change, harness, agent, session), the repositories and attached images — can be edited.
+**Save changes** writes only the fields you edited, and is off while there are none. What an agent
+or another window changes meanwhile shows in the open panel, except in a field you are editing:
+then the panel names the field, and you either save your version over the other one or take the
+other one with **Discard my edit**.
+
 Below the details sit the entry's **Comments**: people write theirs there (**Comment**, or
 `Ctrl+Enter`), agents with `corvi feedback comment`, which names the agent; `×` deletes one.
 `corvi feedback set-status <id> <status> --note "…"` changes the status and keeps the reason as a

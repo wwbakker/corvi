@@ -9,6 +9,7 @@
  * (`apps/server/test/helpers.ts`) and a spawned server (`serverEnv`): a name added here isolates
  * all of them.
  */
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** Every isolated location under `root`, by the variable that names it. */
@@ -40,6 +41,21 @@ export type IsolatedName = keyof ReturnType<typeof isolatedEnv>;
 /** The isolated names: exactly the ones whose "else" case is a real directory in someone's home.
  * Caches are the fixtures' job (`serverEnv`), as docs/guides/testing.md prescribes. */
 export const ISOLATED_NAMES = Object.keys(isolatedEnv("")) as readonly IsolatedName[];
+
+/** Write the git configuration of a test run into `root`, and return the variables that make git
+ * read it instead of the user's and the machine's. It holds no identity and forbids git to derive
+ * one from the user and host name, so a commit that names none fails on every machine, as it does
+ * in CI.
+ *
+ * Deliberately not part of `isolatedEnv`: a sandbox server gets that too, and an agent tried out
+ * there needs the user's own git configuration. A server a test spawns inherits these from the run. */
+export const isolateGit = (
+  root: string,
+): { readonly GIT_CONFIG_GLOBAL: string; readonly GIT_CONFIG_NOSYSTEM: string } => {
+  const path = join(root, "gitconfig");
+  writeFileSync(path, "[user]\n\tuseConfigOnly = true\n");
+  return { GIT_CONFIG_GLOBAL: path, GIT_CONFIG_NOSYSTEM: "1" };
+};
 
 /** What a Corvi pane exports to everything started in it: its identity, its role, its question
  * channel, its log and the server it belongs to. A suite run from a pane must behave as one run

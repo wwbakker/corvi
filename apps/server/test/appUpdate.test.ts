@@ -39,8 +39,7 @@ type Fixture = { tmp: string; remote: string; seed: string; app: string };
 const cleanups: string[] = [];
 
 const git = async (args: readonly string[], cwd?: string): Promise<void> => {
-  const result = await runSh(["git", ...args], cwd);
-  if (result.code !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
+  await runSh(["git", ...args], cwd);
 };
 
 /** A bare remote and the app's own checkout cloned from it — the smallest world the feature

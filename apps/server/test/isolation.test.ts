@@ -1,16 +1,16 @@
 import { expect, test } from "bun:test";
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 
 import { configPath } from "../src/workspace/server/index.ts";
 import { archiveRoot, root } from "../src/change/server/store.ts";
-import { isRunToken, testTempBase } from "@corvi/test-support/temp";
+import { isRunToken, testTempBase, testTempDir } from "@corvi/test-support/temp";
 import { Effect } from "effect";
 import { stateDir, workspacesDataDir } from "@corvi/configuration/node";
 import { claudeGlobalConfigFile } from "@corvi/agents/claude-trust";
 import { defaultExtensionDirs, opencodeDatabase, piSessionRoots } from "@corvi/agents/node";
-import { withEnv } from "./helpers.ts";
+import { commitIn, runSh, runShResult, withEnv } from "./helpers.ts";
 
 /**
  * The tripwire under the isolation itself.
@@ -56,6 +56,28 @@ test("the suite runs against its own tree, never the user's", async () => {
   // And the run is attributable: its token is the shape scripts/clean-test.ts reads, so a
   // crashed run's resources can be swept without touching a live one's.
   expect(isRunToken(process.env.CORVI_TEST_RUN ?? "")).toBe(true);
+});
+
+test("a commit without an identity fails here as it does in CI, and runSh says so", async () => {
+  const repo = join(await testTempDir("git-identity"), "repo");
+  await runSh(["git", "init", "-q", repo]);
+  await Bun.write(join(repo, "a.txt"), "a\n");
+  await runSh(["git", "add", "."], repo);
+
+  const bare = ["git", "commit", "-m", "nobody's"];
+  const thrown = await runSh(bare, repo).then(
+    () => "committed",
+    (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  );
+  // The command, where it ran and git's own words.
+  expect(thrown).toContain("git commit -m nobody's exited with code 128");
+  expect(thrown).toContain(repo);
+  expect(thrown).toContain("auto-detection is disabled");
+  // The same failure as an answer, for a test that expects one.
+  expect((await runShResult(bare, repo)).code).toBe(128);
+
+  await commitIn(repo, "with the test identity");
+  expect((await runSh(["git", "log", "--format=%an %s"], repo)).stdout).toBe("t with the test identity");
 });
 
 test("withEnv refuses to unset an agent store without a home of the test's own", async () => {

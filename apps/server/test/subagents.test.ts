@@ -19,7 +19,7 @@ import { configPath } from "../src/workspace/server/index.ts";
 import { profileNamed, profilesFor } from "../src/subagents/server/run.ts";
 import { copyBuiltins } from "../src/settings/server/builtinCopies.ts";
 import { builtinSubagentProfilesDir } from "@corvi/agents/node";
-import { checkoutsOf, runEffect, runSh, testTempDir } from "./helpers.ts";
+import { checkoutsOf, runEffect, testTempDir, gitRepo } from "./helpers.ts";
 
 const own = await testTempDir("subagents");
 process.env.CORVI_CONFIG = join(own, "config.json");
@@ -171,14 +171,7 @@ test("an id that is a path is refused rather than written outside the scope", as
 
 /** A real checkout, as the repository scope needs one: `checkoutFor` resolves the worktree on
  * the change's own branch, and a committed `git init -b <branch>` repo is its own worktree. */
-const repoFixture = async (name: string, branch: string): Promise<string> => {
-  const dir = join(own, name);
-  await runSh(["git", "init", "-b", branch, dir]);
-  await writeFile(join(dir, "README.md"), "hi\n");
-  await runSh(["git", "add", "."], dir);
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "init"], dir);
-  return dir;
-};
+const repoFixture = (name: string, branch: string): Promise<string> => gitRepo(own, name, { branch });
 
 test("a repository profile is listed, written and deleted through its checkout", async () => {
   const repo = await repoFixture("repo-sub", "PROJ-repo-sub");

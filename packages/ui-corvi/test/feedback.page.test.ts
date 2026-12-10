@@ -13,7 +13,7 @@ import type { FakeHandler } from "./page/server.ts";
  * The fake keeps one entry and an orchestrator that can be started and stopped. What the server
  * does with a mark and a start is its own (`tests/integration/app/orchestrator.test.ts`).
  */
-const { usable, open } = await usePageHarness("feedback");
+const { usable, open, fake } = await usePageHarness("feedback");
 
 const FEEDBACK = { id: "20261201-100000-demo", description: "Demo feedback" } as const;
 const WORKFLOW = { key: "global:feature", id: "feature", label: "Feature" } as const;
@@ -30,6 +30,8 @@ const feedbackApi = (): {
   readonly prompts: () => number;
   /** The bodies the page posted to convert the entry. */
   readonly converts: unknown[];
+  /** Rewrite the entry as someone else would: the page hears of it with the next event. */
+  readonly editElsewhere: (fields: Record<string, unknown>) => void;
   /** Put changes the orchestrator started into the status the fake answers. */
   readonly setChanges: (changes: readonly unknown[]) => void;
 } => {
@@ -76,7 +78,13 @@ const feedbackApi = (): {
     if (route === `PATCH /api/feedback/${FEEDBACK.id}`) {
       const edit = request.body as Record<string, unknown>;
       edits.push(edit);
-      const { pickup: _before, ...rest } = entry;
+      const { pickup: _before, ...unmarked } = entry;
+      const { pickup: _edited, metadata, ...fields } = edit;
+      const rest = {
+        ...unmarked,
+        ...fields,
+        metadata: { ...(entry["metadata"] as object), ...(metadata as object | undefined) },
+      };
       const pickup = "pickup" in edit ? edit["pickup"] : entry["pickup"];
       entry = pickup === null || pickup === undefined ? rest : { ...rest, pickup };
       return entry;
@@ -153,6 +161,9 @@ const feedbackApi = (): {
     settingsWrites,
     converts,
     prompts: () => prompts,
+    editElsewhere: (fields) => {
+      entry = { ...entry, ...fields };
+    },
     setChanges: (changes) => {
       started = changes;
     },
@@ -183,13 +194,86 @@ test.skipIf(!usable)(
     expect(await page.locator(".feedback-row").count()).toBe(1);
 
     // A save that leaves the mark as it is does not send it again; taking it off sends null.
+    await detail.getByLabel("Tags").fill("demo");
     await detail.getByRole("button", { name: "Save changes" }).click();
     await until(async () => api.edits.length, 2, budget(5_000), 50);
-    expect(api.edits[1]).not.toHaveProperty("pickup");
+    expect(api.edits[1]).toEqual({ tags: ["demo"] });
     await detail.getByLabel("Automated pickup").uncheck();
     await detail.getByRole("button", { name: "Save changes" }).click();
     await marked.waitFor({ state: "detached", timeout: budget(5_000) });
     expect(api.edits[2]).toMatchObject({ pickup: null });
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "edits made elsewhere reach the open panel, a save sends only the user's own, and a field changed on both sides is said",
+  async () => {
+    const api = feedbackApi();
+    const page = await open("/feedback", { handle: api.handle });
+    await page.locator(".feedback-row", { hasText: FEEDBACK.description }).click();
+    const detail = page.getByRole("region", { name: "Feedback details" });
+    const description = detail.getByLabel("Description");
+    const details = detail.getByLabel("Details / examples");
+    const save = detail.getByRole("button", { name: "Save changes" });
+    const notice = detail.locator(".feedback-conflict");
+    await description.waitFor({ timeout: budget(5_000) });
+    expect(await save.isDisabled()).toBe(true);
+
+    // Someone else rewrites fields the user is not editing, as a merge does with the details.
+    await detail.getByLabel("Tags").fill("mine");
+    await detail.getByLabel("New comment").fill("Half a thought");
+    api.editElsewhere({
+      description: "Theirs",
+      kind: "idea",
+      details: "Merged from another entry",
+      metadata: {
+        workspace: "default",
+        machine: "server",
+        repositories: [{ path: "/repos/demo", location: "new", branch: { kind: "change" } }],
+      },
+    });
+    fake().push("feedback");
+    await until(async () => description.inputValue(), "Theirs", budget(5_000), 50);
+    expect(await detail.getByLabel("Kind").inputValue()).toBe("idea");
+    expect(await details.inputValue()).toBe("Merged from another entry");
+    expect(await detail.getByLabel("Machine").inputValue()).toBe("server");
+    // What the user had typed is still there, and is all the save sends.
+    expect(await detail.getByLabel("New comment").inputValue()).toBe("Half a thought");
+    expect(await notice.count()).toBe(0);
+    await save.click();
+    await until(async () => api.edits.length, 1, budget(5_000), 50);
+    expect(api.edits[0]).toEqual({ tags: ["mine"] });
+    await until(async () => save.isDisabled(), true, budget(5_000), 50);
+
+    // A merge rewrites the details while a description is unsaved: both stand.
+    await description.fill("Mine");
+    api.editElsewhere({ details: "Merged from a third entry" });
+    fake().push("feedback");
+    await until(async () => details.inputValue(), "Merged from a third entry", budget(5_000), 50);
+    expect(await description.inputValue()).toBe("Mine");
+    expect(await notice.count()).toBe(0);
+
+    // The same field on both sides: the panel keeps the user's and says so; discarding takes theirs.
+    api.editElsewhere({ description: "Theirs again" });
+    fake().push("feedback");
+    await notice.waitFor({ timeout: budget(5_000) });
+    expect(await notice.textContent()).toContain("Description");
+    expect(await description.inputValue()).toBe("Mine");
+    await notice.getByRole("button", { name: "Discard my edit" }).click();
+    await notice.waitFor({ state: "detached", timeout: budget(5_000) });
+    expect(await description.inputValue()).toBe("Theirs again");
+    expect(await save.isDisabled()).toBe(true);
+
+    // Saving over it is the other way out.
+    await description.fill("Mine after all");
+    api.editElsewhere({ description: "Theirs once more" });
+    fake().push("feedback");
+    await notice.waitFor({ timeout: budget(5_000) });
+    await save.click();
+    await notice.waitFor({ state: "detached", timeout: budget(5_000) });
+    expect(api.edits[1]).toEqual({ description: "Mine after all" });
+    expect(await description.inputValue()).toBe("Mine after all");
   },
   60_000,
 );
