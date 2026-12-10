@@ -6,8 +6,10 @@ import {
   addComment,
   createFeedback,
   feedbackDirectory,
+  mergeFeedback,
   readFeedback,
   removeComment,
+  updateFeedback,
 } from "../src/feedback/server/store.ts";
 import "./helpers.ts";
 
@@ -80,4 +82,48 @@ test("comments are added in order, refused without text, and removed by id", asy
   expect(await failureOf(removeComment(workspace, entry.id, "no-such-comment"))).toMatchObject({
     _tag: "NotFoundError",
   });
+});
+
+test("a note is kept as a comment naming the status it came with, and is refused without one", async () => {
+  const workspace = "notes-ws";
+  const draft = { source: "user", metadata: { workspace, repositories: [] } } as const;
+  const entry = await run(createFeedback({ ...draft, description: "Already fixed" }));
+  const note = { text: " Fixed in #160 ", source: "agent", agent: "claude" } as const;
+
+  const dismissed = await run(updateFeedback(workspace, entry.id, { status: "dismissed", note }));
+  expect(dismissed.status).toBe("dismissed");
+  expect(dismissed.comments).toEqual([
+    {
+      id: expect.any(String),
+      source: "agent",
+      agent: "claude",
+      text: "Fixed in #160",
+      status: "dismissed",
+      createdAt: dismissed.updatedAt,
+    },
+  ]);
+  expect(await run(readFeedback(workspace, entry.id))).toEqual(dismissed);
+
+  // Refused whole: neither the status nor the other edits are written.
+  for (const patch of [
+    { tags: ["x"], note },
+    { status: "open", tags: ["x"], note: { ...note, text: " \n " } },
+  ] as const) {
+    expect(await failureOf(updateFeedback(workspace, entry.id, patch))).toMatchObject({
+      _tag: "BadRequestError",
+    });
+  }
+  expect(await run(readFeedback(workspace, entry.id))).toEqual(dismissed);
+
+  // A status change without a note adds no comment.
+  const reopened = await run(updateFeedback(workspace, entry.id, { status: "open" }));
+  expect(reopened.comments).toEqual(dismissed.comments!);
+
+  // Merged into another entry, the text goes along; the status was this entry's own.
+  const target = await run(createFeedback({ ...draft, description: "Keeps" }));
+  const merged = await run(mergeFeedback(workspace, target.id, [entry.id]));
+  expect(merged.entry.comments!.map((comment) => [comment.text, comment.status])).toEqual([
+    ["Fixed in #160", undefined],
+  ]);
+  expect((await run(readFeedback(workspace, entry.id))).comments).toEqual(dismissed.comments!);
 });

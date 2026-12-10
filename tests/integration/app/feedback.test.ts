@@ -346,6 +346,24 @@ test("CLI/MCP feedback operations work inside a change and refuse calls outside 
       prepare(statusOp, { id: entry.id, status: "done" }, MCP_SURFACE),
     );
     expect((doneRes.value as FeedbackEntryDto).status).toBe("done");
+    expect((doneRes.value as FeedbackEntryDto).comments).toEqual([]);
+
+    // A note goes with the status, names the agent by its pane, and reads back with both.
+    setStatus("sess-note", 1, { state: "working", name: "claude", at: new Date().toISOString() });
+    const inPane = { ...ctx, env: { CORVI_SESSION_ID: "sess-note", CORVI_SESSION_INCARNATION: "1" } };
+    const reopened = await perform(
+      statusOp,
+      inPane,
+      prepare(statusOp, { id: entry.id, status: "open", note: "One item is left" }, MCP_SURFACE),
+    );
+    const { status, comments } = reopened.value as FeedbackEntryDto;
+    expect(status).toBe("open");
+    expect(comments).toMatchObject([
+      { source: "agent", agent: "claude", status: "open", text: "One item is left" },
+    ]);
+    const getOp = operationNamed("feedback.get");
+    const shown = await perform(getOp, ctx, prepare(getOp, { id: entry.id }, MCP_SURFACE));
+    expect(shown.human).toContain(`claude, ${comments![0]!.createdAt}, marked open: One item is left`);
 
     const deleteOp = operationNamed("feedback.delete");
     await perform(deleteOp, ctx, prepare(deleteOp, { id: entry.id }, MCP_SURFACE));
@@ -493,6 +511,11 @@ test("comments: a person's and an agent's (named by its pane), listed oldest fir
       status: 404,
     });
 
+    await client.feedback.update(
+      entry.id,
+      { status: "open", note: { text: "Worth doing after all" } },
+      target,
+    );
     const converted = await client.feedback.convert(entry.id, {}, target);
     const plan = await readFile(
       join((await runEffect(currentDirOf(converted.changeId)))!, PLAN_FILE),
@@ -500,6 +523,7 @@ test("comments: a person's and an agent's (named by its pane), listed oldest fir
     );
     expect(plan).toContain("## Comments");
     expect(plan).toContain("Held back: waits on another change");
+    expect(plan).toContain(", marked open: Worth doing after all");
   });
 });
 

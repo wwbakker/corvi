@@ -392,6 +392,16 @@ const twoEntriesApi = (): {
       id: "20261201-090000-cccc",
       kind: "idea",
       description: "Dark mode for dialogs",
+      comments: [
+        {
+          id: "20261201-093000-note",
+          source: "agent",
+          agent: "claude",
+          text: "One dialog is left",
+          status: "open",
+          createdAt: "2026-12-01T09:30:00.000Z",
+        },
+      ],
       createdAt: "2026-12-01T09:00:00.000Z",
     },
   ];
@@ -486,6 +496,9 @@ test.skipIf(!usable)(
     await rows.filter({ hasText: "Dark mode for dialogs" }).click();
     const next = page.getByRole("region", { name: "Feedback details" });
     await next.locator("h3", { hasText: "20261201-090000-cccc" }).waitFor({ timeout: budget(5_000) });
+    // A note given with a status says which.
+    const noted = next.locator(".feedback-comment", { hasText: "One dialog is left" });
+    expect(await noted.locator(".feedback-comment-head").textContent()).toContain("marked open");
     await next.getByLabel("Automated pickup").check();
     expect(await next.getByLabel("Pickup workflow").inputValue()).toBe(WORKFLOW.key);
 
