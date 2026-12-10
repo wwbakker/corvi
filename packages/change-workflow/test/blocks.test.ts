@@ -65,7 +65,9 @@ const reasonsFor = (discovery: WorkflowDiscovery, id: string): readonly string[]
 const composed = (): WorkflowDefinition =>
   expanded(discover(template("feature", FEATURE), template("both", FEATURE_AND_COMPLETE)), "both");
 
-/** The templates of a discovery, as save-as looks a block's up. */
+/** The templates of a discovery by id: a simplified stand-in for save-as's lookup, which also keeps
+ * to the saved template's scope and refuses the saved one and any template that contains it,
+ * however deep (test/saveAs.test.ts). */
 const lookupIn = (discovery: WorkflowDiscovery) => (id: string) => {
   const found = discovery.templates.find((one) => one.id === id);
   return found === undefined ? undefined : { definition: found.definition };
