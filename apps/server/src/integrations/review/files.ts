@@ -19,18 +19,7 @@
  * change folder (`change.json` and the other `*.json` there) are read-only here: the store writes
  * them under its own lock and revision.
  */
-import {
-  link,
-  lstat,
-  mkdir,
-  open,
-  readdir,
-  realpath,
-  readFile,
-  rename,
-  stat,
-  unlink,
-} from "node:fs/promises";
+import { lstat, mkdir, open, readdir, realpath, readFile, rename, stat, unlink } from "node:fs/promises";
 import {
   basename,
   dirname,
@@ -489,6 +478,10 @@ const exclusive = <A>(what: string, work: () => Promise<A>): Effect.Effect<A, Fi
     ),
   );
 
+/** Give an existing file a second name, failing with `EEXIST` when the name is taken: `link` of
+ * `node:fs/promises`. The caller supplies it, since whether it works is up to the file system. */
+export type HardLink = (existing: string, created: string) => Promise<void>;
+
 /** Whether an errno says the file system cannot hard-link here, so a rename has to go without
  * the link's no-clobber guarantee. */
 const cannotLink = (cause: unknown): boolean =>
@@ -574,6 +567,7 @@ export const renamePath = (
   change: Change,
   root: Root,
   body: { readonly from: string; readonly to: string; readonly git?: boolean | undefined },
+  hardLink: HardLink,
 ): Effect.Effect<FilePlaced, FileError | ConflictError, Changes | Bus> =>
   Effect.gen(function* () {
     if (isFinished(change)) return yield* badRequest("this change is finished: its files are read-only");
@@ -634,7 +628,7 @@ export const renamePath = (
       const linked = isFolder
         ? false
         : yield* exclusive(to, () =>
-            link(source, target).then(
+            hardLink(source, target).then(
               () => true,
               (cause: unknown) => {
                 if (cannotLink(cause)) return false;

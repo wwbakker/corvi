@@ -1,3 +1,4 @@
+import { link } from "node:fs/promises";
 import { Effect, Schema } from "effect";
 import { BadRequestError, DecodeError, NotFoundError } from "@corvi/contracts/errors";
 import { Changes } from "../api/capabilities.ts";
@@ -166,7 +167,7 @@ export default {
         withChange(params.id!, (change) =>
           Effect.gen(function* () {
             const body = yield* bodyAs(req, FileRenameBodySchema);
-            return Response.json(yield* renamePath(change, rootOf(body.path), body));
+            return Response.json(yield* renamePath(change, rootOf(body.path), body, link));
           }),
         ),
     },

@@ -1,5 +1,5 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
-import { chmod, lstat, mkdir, readlink, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, link, lstat, mkdir, readlink, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { createChange } from "../src/change/server/index.ts";
@@ -16,6 +16,7 @@ import {
   renamePath,
   saveFile,
   TEXT_LIMIT,
+  type HardLink,
 } from "../src/integrations/review/files.ts";
 import type { Change } from "@corvi/changes/record";
 import type {
@@ -403,6 +404,59 @@ test("a file is renamed within its root, never over another, and only a file", a
   expect((await move("notes/todo.md", "notes/done.md", null)).status).toBe(200);
 });
 
+/** A rename where hard-linking goes as `hardLink` says: the new path, or the error's tag. */
+const moveLinking = (from: string, to: string, hardLink: HardLink): Promise<string> =>
+  runEffect(
+    renamePath(change, { kind: "repository", repo }, { from, to }, hardLink).pipe(
+      Effect.map((placed) => placed.file),
+      Effect.catch((error) => Effect.succeed(error._tag)),
+    ),
+  );
+const errno = (code: string): Error => Object.assign(new Error(`${code}: link`), { code });
+
+test.each(["EPERM", "ENOTSUP", "EOPNOTSUPP", "EXDEV", "EMLINK"])(
+  "where the file system cannot hard-link (%s), a file is still renamed as it is",
+  async (code) => {
+    const folder = join(worktree, "unlinkable", code);
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, "old.sh"), "echo hi\n");
+    await chmod(join(folder, "old.sh"), 0o755);
+    await symlink("new.sh", join(folder, "old-alias"));
+    const cannot: HardLink = () => Promise.reject(errno(code));
+
+    const inside = `unlinkable/${code}`;
+    expect(await moveLinking(`${inside}/old.sh`, `${inside}/new.sh`, cannot)).toBe(`${inside}/new.sh`);
+    expect(await exists(join(folder, "old.sh"))).toBe(false);
+    expect(await Bun.file(join(folder, "new.sh")).text()).toBe("echo hi\n");
+    expect((await stat(join(folder, "new.sh"))).mode & 0o777).toBe(0o755);
+
+    expect(await moveLinking(`${inside}/old-alias`, `${inside}/alias`, cannot)).toBe(`${inside}/alias`);
+    expect(await exists(join(folder, "old-alias"))).toBe(false);
+    expect(await readlink(join(folder, "alias"))).toBe("new.sh");
+  },
+);
+
+test("without hard links, a name taken since it was first checked is still not written over", async () => {
+  const source = join(worktree, "raced-from.txt");
+  const target = join(worktree, "raced-to.txt");
+  await writeFile(source, "mine\n");
+  const takenMeanwhile: HardLink = async () => {
+    await writeFile(target, "theirs\n");
+    throw errno("EPERM");
+  };
+  expect(await moveLinking("raced-from.txt", "raced-to.txt", takenMeanwhile)).toBe("ConflictError");
+  expect(await Bun.file(source).text()).toBe("mine\n");
+  expect(await Bun.file(target).text()).toBe("theirs\n");
+});
+
+test("a hard link that fails for another reason fails the rename, and moves nothing", async () => {
+  await writeFile(join(worktree, "stays.txt"), "mine\n");
+  const broken: HardLink = () => Promise.reject(errno("EIO"));
+  expect(await moveLinking("stays.txt", "gone.txt", broken)).toBe("InternalError");
+  expect(await Bun.file(join(worktree, "stays.txt")).text()).toBe("mine\n");
+  expect(await exists(join(worktree, "gone.txt"))).toBe(false);
+});
+
 test("a finished change makes and renames nothing", async () => {
   const finished = { ...change, completedAt: "2026-01-02T00:00:00Z" };
   const outcome = (effect: ReturnType<typeof createPath>): Promise<string> =>
@@ -417,7 +471,7 @@ test("a finished change makes and renames nothing", async () => {
   );
   expect(
     await outcome(
-      renamePath(finished, { kind: "repository", repo }, { from: "src/main.ts", to: "src/late.ts" }),
+      renamePath(finished, { kind: "repository", repo }, { from: "src/main.ts", to: "src/late.ts" }, link),
     ),
   ).toMatch(/finished/);
   expect(await exists(join(worktree, "late.ts"))).toBe(false);
