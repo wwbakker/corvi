@@ -27,13 +27,24 @@ import {
   KINDS,
   matchesSearch,
   NEW_CHANGE_BRANCH,
-  parseTags,
   pastedImagesFrom,
   rememberedPickupWorkflow,
   rememberPickupWorkflow,
-  selectionOf,
   STATUSES,
 } from "./model.ts";
+import {
+  conflictingFields,
+  discardEdits,
+  editField,
+  editsAfterSave,
+  type FeedbackEdits,
+  type FeedbackField,
+  type FeedbackFields,
+  formFields,
+  labelOf,
+  unsavedFields,
+  updateFrom,
+} from "./edits.ts";
 import { MergeFeedbackDialog } from "./MergeFeedbackDialog.tsx";
 import { NewFeedbackDialog } from "./NewFeedbackDialog.tsx";
 import { OrchestratorPanel } from "./OrchestratorPanel.tsx";
@@ -66,19 +77,6 @@ const relativeTime = (iso: string): string => {
   if (days < 30) return `${days}d ago`;
   return moment(iso);
 };
-
-/** What the detail panel is started over on: the entry, and the fields a merge (here or by anyone
- * else — the orchestrator, the CLI, another tab) rewrites. A save from fields read before such a
- * write would undo it. A comment or a status change rewrites none of these, so edits in progress
- * survive them. */
-const detailKey = (entry: FeedbackEntryDto): string =>
-  JSON.stringify([
-    entry.id,
-    entry.details ?? "",
-    entry.tags,
-    entry.metadata.repositories,
-    entry.pickup ?? null,
-  ]);
 
 const imageUrlFor = (source: string, workspace: string | undefined, id: string, name: string): string => {
   const base = sourceOf(source).baseUrl;
@@ -377,7 +375,7 @@ export function FeedbackPage({ workspace, changes, platform, onOpenChange }: Fee
 
         {selected && (
           <FeedbackDetail
-            key={detailKey(selected)}
+            key={selected.id}
             entry={selected}
             entries={entries ?? []}
             source={source}
@@ -444,21 +442,18 @@ function FeedbackDetail({
   const client = useWorkspaceClient();
   const target = useMemo(() => (workspace ? { workspace } : undefined), [workspace]);
 
-  const [description, setDescription] = useState(entry.description);
-  const [kind, setKind] = useState<FeedbackKind>(entry.kind);
+  const [edits, setEdits] = useState<FeedbackEdits>({});
+  const form = formFields(entry, edits);
+  const unsaved = unsavedFields(entry, edits);
+  const conflicts = conflictingFields(entry, edits);
+  const edit = <Field extends FeedbackField>(field: Field, value: FeedbackFields[Field]): void =>
+    setEdits((before) => editField(entry, before, field, value));
+  const editRepositories = (next: (repositories: readonly Selection[]) => Selection[]): void =>
+    setEdits((before) =>
+      editField(entry, before, "repositories", next(formFields(entry, before).repositories)),
+    );
+
   const [status, setStatus] = useState<FeedbackStatus>(entry.status);
-  const [details, setDetails] = useState(entry.details ?? "");
-  const [tags, setTags] = useState(entry.tags.join(", "));
-  const [machine, setMachine] = useState(entry.metadata.machine ?? "");
-  const [changeId, setChangeId] = useState(entry.metadata.changeId ?? "");
-  const [repositories, setRepositories] = useState<Selection[]>(() =>
-    entry.metadata.repositories.map(selectionOf),
-  );
-  const [harness, setHarness] = useState(entry.metadata.harness ?? "");
-  const [agent, setAgent] = useState(entry.metadata.agent ?? "");
-  const [sessionName, setSessionName] = useState(entry.metadata.sessionName ?? "");
-  const [pickup, setPickup] = useState(entry.pickup !== undefined);
-  const [pickupWorkflow, setPickupWorkflow] = useState(entry.pickup?.workflow ?? "");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -473,44 +468,23 @@ function FeedbackDetail({
   }, [entry.status]);
 
   const save = async (): Promise<void> => {
-    if (!description.trim()) {
+    if (!form.description.trim()) {
       setError("Description is required.");
       return;
     }
-    if (pickup && pickupWorkflow === "") {
+    if (form.pickup.marked && form.pickup.workflow === "") {
       setError("Automated pickup needs a workflow: pick the one the change should follow.");
       return;
     }
-    if (pickup && repositories.length === 0) {
+    if (form.pickup.marked && form.repositories.length === 0) {
       setError("Automated pickup needs a repository: the change's agent works in its checkout.");
       return;
     }
-    // Sent only when it differs from the entry's: an entry already turned into a change keeps the
-    // mark it was picked up with, and the server refuses to rewrite it.
-    const pickupChanged = pickup ? entry.pickup?.workflow !== pickupWorkflow : entry.pickup !== undefined;
     setBusy("save");
     setError(null);
     try {
-      const updated = await client.feedback.update(
-        entry.id,
-        {
-          ...(pickupChanged ? { pickup: pickup ? { workflow: pickupWorkflow } : null } : {}),
-          description: description.trim(),
-          kind,
-          status,
-          details: details.trim() ? details.trim() : null,
-          tags: parseTags(tags),
-          metadata: {
-            machine: machine.trim() || null,
-            changeId: changeId.trim() || null,
-            repositories,
-            harness: harness.trim() || null,
-            agent: agent.trim() || null,
-            sessionName: sessionName.trim() || null,
-          },
-        },
-        target,
-      );
+      const updated = await client.feedback.update(entry.id, updateFrom(entry, edits), target);
+      setEdits((now) => editsAfterSave(now, edits, updated));
       onUpdated(updated);
       if (updated.pickup !== undefined) rememberPickupWorkflow(workspace, updated.pickup.workflow);
     } catch (e) {
@@ -523,10 +497,9 @@ function FeedbackDetail({
   /** Turn automated pickup on or off. On, with no workflow chosen yet, it proposes the one last
    * saved with pickup in this workspace, while that one is still offered. */
   const togglePickup = (on: boolean): void => {
-    setPickup(on);
-    if (!on || pickupWorkflow !== "") return;
-    const remembered = rememberedPickupWorkflow(workspace);
-    if (remembered !== null && workflows.some((one) => one.key === remembered)) setPickupWorkflow(remembered);
+    const remembered = on && form.pickup.workflow === "" ? rememberedPickupWorkflow(workspace) : null;
+    const proposed = workflows.some((one) => one.key === remembered) ? remembered : null;
+    edit("pickup", { marked: on, workflow: proposed ?? form.pickup.workflow });
   };
 
   const addComment = async (): Promise<void> => {
@@ -568,6 +541,7 @@ function FeedbackDetail({
       const updated = await client.feedback.update(entry.id, { status: next }, target);
       onUpdated(updated);
     } catch (e) {
+      setStatus(entry.status);
       setError((e as Error).message);
     } finally {
       setBusy(null);
@@ -743,13 +717,13 @@ function FeedbackDetail({
       <div className="feedback-detail-fields">
         <label>
           <span>Description</span>
-          <input type="text" value={description} onChange={(e) => setDescription(e.target.value)} />
+          <input type="text" value={form.description} onChange={(e) => edit("description", e.target.value)} />
         </label>
 
         <div className="feedback-field-row">
           <label>
             <span>Kind</span>
-            <select value={kind} onChange={(e) => setKind(e.target.value as FeedbackKind)}>
+            <select value={form.kind} onChange={(e) => edit("kind", e.target.value as FeedbackKind)}>
               {KINDS.map((k) => (
                 <option key={k} value={k}>
                   {k}
@@ -762,42 +736,45 @@ function FeedbackDetail({
             <input
               type="text"
               placeholder="comma-separated"
-              value={tags}
-              onChange={(e) => setTags(e.target.value)}
+              value={form.tags}
+              onChange={(e) => edit("tags", e.target.value)}
             />
           </label>
         </div>
 
         <label>
           <span>Details / examples (Markdown)</span>
-          <textarea rows={5} value={details} onChange={(e) => setDetails(e.target.value)} />
+          <textarea rows={5} value={form.details} onChange={(e) => edit("details", e.target.value)} />
         </label>
 
         <div className="feedback-pickup">
           <label className="feedback-pickup-switch">
             <input
               type="checkbox"
-              checked={pickup}
-              disabled={entry.convertedTo !== undefined || (entry.mergedInto !== undefined && !pickup)}
+              checked={form.pickup.marked}
+              disabled={
+                entry.convertedTo !== undefined || (entry.mergedInto !== undefined && !form.pickup.marked)
+              }
               onChange={(e) => togglePickup(e.target.checked)}
             />
             <span>Automated pickup</span>
           </label>
-          {pickup && (
+          {form.pickup.marked && (
             <label>
               <span>Workflow (required)</span>
               <select
                 aria-label="Pickup workflow"
-                value={pickupWorkflow}
+                value={form.pickup.workflow}
                 disabled={entry.convertedTo !== undefined}
-                onChange={(e) => setPickupWorkflow(e.target.value)}
+                onChange={(e) => edit("pickup", { marked: true, workflow: e.target.value })}
               >
                 <option value="">Choose a workflow…</option>
                 {/* A workflow the entry names that is no longer offered stays selectable, so
                     opening the entry does not silently change it. */}
-                {pickupWorkflow !== "" && !workflows.some((one) => one.key === pickupWorkflow) && (
-                  <option value={pickupWorkflow}>{pickupWorkflow}</option>
-                )}
+                {form.pickup.workflow !== "" &&
+                  !workflows.some((one) => one.key === form.pickup.workflow) && (
+                    <option value={form.pickup.workflow}>{form.pickup.workflow}</option>
+                  )}
                 {workflows.map((one) => (
                   <option key={one.key} value={one.key}>
                     {one.label}
@@ -919,23 +896,27 @@ function FeedbackDetail({
             </label>
             <label>
               <span>Machine</span>
-              <input type="text" value={machine} onChange={(e) => setMachine(e.target.value)} />
+              <input type="text" value={form.machine} onChange={(e) => edit("machine", e.target.value)} />
             </label>
             <label>
               <span>Change</span>
-              <input type="text" value={changeId} onChange={(e) => setChangeId(e.target.value)} />
+              <input type="text" value={form.changeId} onChange={(e) => edit("changeId", e.target.value)} />
             </label>
             <label>
               <span>Harness</span>
-              <input type="text" value={harness} onChange={(e) => setHarness(e.target.value)} />
+              <input type="text" value={form.harness} onChange={(e) => edit("harness", e.target.value)} />
             </label>
             <label>
               <span>Agent</span>
-              <input type="text" value={agent} onChange={(e) => setAgent(e.target.value)} />
+              <input type="text" value={form.agent} onChange={(e) => edit("agent", e.target.value)} />
             </label>
             <label>
               <span>Session</span>
-              <input type="text" value={sessionName} onChange={(e) => setSessionName(e.target.value)} />
+              <input
+                type="text"
+                value={form.sessionName}
+                onChange={(e) => edit("sessionName", e.target.value)}
+              />
             </label>
           </div>
         </details>
@@ -945,16 +926,36 @@ function FeedbackDetail({
             workspace={workspace}
             client={client}
             branchLabel={NEW_CHANGE_BRANCH}
-            repos={repositories}
+            repos={[...form.repositories]}
             recent={recent}
-            onAdd={(path) => setRepositories((prev) => addRepository(prev, path))}
-            onRemove={(path) => setRepositories((prev) => removeRepository(prev, path))}
-            onChange={(path, patch) => setRepositories((prev) => patchRepository(prev, path, patch))}
+            onAdd={(path) => editRepositories((prev) => addRepository(prev, path))}
+            onRemove={(path) => editRepositories((prev) => removeRepository(prev, path))}
+            onChange={(path, patch) => editRepositories((prev) => patchRepository(prev, path, patch))}
           />
         </div>
 
+        {conflicts.length > 0 && (
+          <div className="feedback-conflict" role="status">
+            <span>
+              Changed elsewhere while you were editing: {conflicts.map(labelOf).join(", ")}. Saving replaces
+              that with your version.
+            </span>
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => setEdits((before) => discardEdits(before, conflicts))}
+            >
+              {conflicts.length === 1 ? "Discard my edit" : "Discard my edits"}
+            </button>
+          </div>
+        )}
         <div className="feedback-save-row">
-          <button type="button" className="primary" disabled={busy !== null} onClick={() => void save()}>
+          <button
+            type="button"
+            className="primary"
+            disabled={busy !== null || unsaved.length === 0}
+            onClick={() => void save()}
+          >
             {busy === "save" ? "Saving…" : "Save changes"}
           </button>
         </div>
