@@ -25,23 +25,15 @@ import {
 } from "@corvi/contracts/change-workflow";
 import { BadRequestError, ConflictError, InternalError } from "@corvi/contracts/errors";
 import { isFinished, type Change } from "@corvi/changes/record";
-import {
-  findByKeyOrId,
-  keyOf,
-  matchesStepFile,
-  type WorkflowDiscovery,
-} from "@corvi/change-workflow/discovery";
-import { collapseBlocks, type TemplateLookup } from "@corvi/change-workflow/blocks";
+import { findByKeyOrId, type WorkflowDiscovery } from "@corvi/change-workflow/discovery";
 import { renderWorkflowOverview, renderWorkflowStep } from "@corvi/change-workflow/guide";
 import {
-  definitionOfWorkflow,
   parseChangeWorkflow,
   serializeChangeWorkflow,
   serializeWorkflowDefinition,
   serializeWorkflowStepFile,
   WORKFLOW_FILE,
   type ChangeWorkflow,
-  type WorkflowStep,
   type WorkflowStepTemplate,
 } from "@corvi/change-workflow/model";
 import {
@@ -51,6 +43,12 @@ import {
   stepOf,
 } from "@corvi/change-workflow/transitions";
 import { validateChangeWorkflow } from "@corvi/change-workflow/validate";
+import {
+  savedKey,
+  stepFileExistsMessage,
+  stepFileOfStep,
+  templateOfWorkflow,
+} from "@corvi/change-workflow/save-as";
 import {
   discoverWorkflowFiles,
   WORKFLOW_STEPS_DIR,
@@ -371,48 +369,6 @@ export const attachOnCreate = (
     return attached._tag === "Failure" ? attached.failure.message : undefined;
   });
 
-/** The file of this id a template saved in the request's scope would read — a step file, or another
- * template — as far as this change's discovery kept it: a global template sees global files, a
- * workspace's that workspace's and global, a checkout's its own, its change's workspace's and global.
- * None is no reference. */
-const visibleFile = <T extends { readonly key: string }>(
-  files: readonly T[],
-  change: Change,
-  request: WorkflowSaveAsRequestDto,
-  id: string,
-): T | undefined => {
-  const keys =
-    request.scope === "global"
-      ? [keyOf("global", undefined, id)]
-      : request.scope === "workspace"
-        ? // Another workspace's files are not this change's to compare with: no references there.
-          (request.workspace ?? workspaceOf(change).id) !== workspaceOf(change).id
-          ? []
-          : [keyOf("workspace", workspaceOf(change).id, id), keyOf("global", undefined, id)]
-        : [
-            keyOf("repository", request.repository, id),
-            keyOf("workspace", workspaceOf(change).id, id),
-            keyOf("global", undefined, id),
-          ];
-  for (const key of keys) {
-    const found = files.find((one) => one.key === key);
-    if (found !== undefined) return found;
-  }
-  return undefined;
-};
-
-/** The templates a block of a template saved as `request.id` can point to: the ones its scope sees,
- * except that id itself and any template containing it — the saved one would contain itself. */
-const blockSources =
-  (discovery: WorkflowDiscovery, change: Change, request: WorkflowSaveAsRequestDto): TemplateLookup =>
-  (id) => {
-    const found = visibleFile(discovery.templates, change, request, id);
-    if (found === undefined || id === request.id) return undefined;
-    return found.definition.blocks?.some((block) => block.workflow === request.id) === true
-      ? undefined
-      : { definition: found.definition };
-  };
-
 /** Whether the scope a step is being saved to already has a step file of that id. */
 const stepFileExists = (change: Change, request: WorkflowSaveAsRequestDto): Effect.Effect<boolean> =>
   request.scope === "repository"
@@ -459,24 +415,15 @@ export const saveAsTemplate = (
 ): Effect.Effect<WorkflowSavedDto, BadRequestError | ConflictError | InternalError> =>
   Effect.gen(function* () {
     const workflow = yield* existing(change);
+    const target = { request, changeWorkspace: workspaceOf(change).id };
     if (request.step === undefined) {
-      // A step still saying what its step file says is saved as a reference to it; one edited
-      // since, made in the workflow, or whose file the template's scope does not see (a checkout's
-      // step in a global template) is saved as its own copy. A whole block goes the same way.
-      const discovery = yield* discoverFor(change);
-      const definition = collapseBlocks(
-        definitionOfWorkflow(workflow),
-        blockSources(discovery, change, request),
+      const definition = templateOfWorkflow(workflow, yield* discoverFor(change), target);
+      yield* writeWorkflowFile(
+        workflowTemplateFiles,
+        change,
+        request,
+        serializeWorkflowDefinition(definition),
       );
-      const steps = definition.steps.map((step): WorkflowStep => {
-        if (step.step === undefined) return step;
-        const file = visibleFile(discovery.steps, change, request, step.step)?.step;
-        if (file !== undefined && matchesStepFile(definition, step, file)) return step;
-        const { step: _from, ...copy } = step;
-        return copy;
-      });
-      const text = serializeWorkflowDefinition({ ...definition, steps });
-      yield* writeWorkflowFile(workflowTemplateFiles, change, request, text);
     } else {
       const step = stepOf(workflow, request.step);
       if (step === undefined) {
@@ -485,29 +432,13 @@ export const saveAsTemplate = (
       // A step file is what every template pointing to it reads: saving over one changes them
       // all, so it is done only when asked for.
       if (request.overwrite !== true && (yield* stepFileExists(change, request))) {
-        return yield* new ConflictError({
-          message: `a workflow step "${request.id}" already exists there: every template that points to it would change — overwrite it, or pick another id`,
-        });
+        return yield* new ConflictError({ message: stepFileExistsMessage(request.id) });
       }
-      const { label, kind, halt, phase, outcomes, instructions } = step;
-      const text = serializeWorkflowStepFile({
-        label,
-        kind,
-        halt,
-        ...(phase === undefined ? {} : { phase }),
-        ...(outcomes === undefined ? {} : { outcomes }),
-        instructions,
-      });
+      const text = serializeWorkflowStepFile(stepFileOfStep(step));
       yield* writeWorkflowFile(workflowStepFiles, change, request, text);
       yield* rememberStepFile(change, request.step, request.id);
     }
-    const key =
-      request.scope === "global"
-        ? keyOf("global", undefined, request.id)
-        : request.scope === "workspace"
-          ? keyOf("workspace", request.workspace ?? workspaceOf(change).id, request.id)
-          : keyOf("repository", request.repository, request.id);
-    return { key, library: yield* libraryFor(change) };
+    return { key: savedKey(target), library: yield* libraryFor(change) };
   });
 
 /** What an agent reads when the change has none. An agent can be told to follow the workflow

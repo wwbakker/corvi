@@ -10,6 +10,7 @@
     "./guide": "./src/guide.ts",
     "./blocks": "./src/blocks.ts",
     "./discovery": "./src/discovery.ts",
+    "./save-as": "./src/saveAs.ts",
     "./node": "./src/node/index.ts",
     "./fields": "./src/fields.ts"
   },

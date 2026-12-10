@@ -11,9 +11,10 @@ current step, the status and the append-only history), workflow templates
 serializing them, resolving a template's step references (`resolveTemplate`), writing out the
 templates inside a template (`expandBlocks`) and folding them back (`collapseBlocks`), the one structural
 validator, the moves and edits (`applyWorkflowOperation`),
-the text an agent reads (`renderWorkflowOverview`, `renderWorkflowStep`), and discovering the files
-across scopes (repository › workspace › global). The shipped templates and steps live under
-`builtins/`; the server copies them into the global folder once (`builtinsCopied`, in
+the text an agent reads (`renderWorkflowOverview`, `renderWorkflowStep`), discovering the files
+across scopes (repository › workspace › global), and what saving a change's workflow as a template,
+or one step as a step file, writes (which step files and templates the saved one points to).
+The shipped templates and steps live under `builtins/`; the server copies them into the global folder once (`builtinsCopied`, in
 `apps/server/src/settings/server/builtinCopies.ts`) and discovery never reads them from there.
 Changing a shipped file means appending its new hash to `SHIPPED_TEXTS`
 (`apps/server/src/settings/server/shippedTexts.ts`), so untouched copies are updated. A
@@ -40,6 +41,10 @@ the roots), HTTP, locking, or the canvas.
   references (`resolveTemplate`, `checkTemplateText` with lookups; `makeTemplateResolver` for
   templates inside templates, which also finds one that contains itself) and telling whether a
   workflow's step still matches its step file (`matchesStepFile`).
+- `@corvi/change-workflow/save-as`: what a save-as writes, for the server and the page tests' fake
+  alike — the template a change's workflow is saved as (`templateOfWorkflow`), a step's step file
+  (`stepFileOfStep`), the key of the file written (`savedKey`) and the refusal to save over a step
+  file (`stepFileExistsMessage`). Writing the file, and whether one is there, stay the caller's.
 - `@corvi/change-workflow/fields`: the workflow step file's field specs (`workflowStepFields`).
 - `@corvi/change-workflow/node`: the built-in directories and file discovery (`node:*` only here).
 
