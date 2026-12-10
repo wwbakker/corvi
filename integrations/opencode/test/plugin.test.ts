@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { budget, poll, waitFor } from "@corvi/test-support/wait";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -39,9 +40,13 @@ const calls = async (): Promise<readonly string[]> =>
   (await readFile(join(root, "calls"), "utf8")).split("\n").filter((line) => line !== "");
 
 const reaches = async (last: string): Promise<void> => {
-  const deadline = Date.now() + 5000;
-  while ((await calls()).at(-1) !== last && Date.now() < deadline) await Bun.sleep(10);
-  expect((await calls()).at(-1)).toBe(last);
+  const read = await poll(
+    async () => (await calls()).at(-1),
+    (call) => call === last,
+    budget(5_000),
+    10,
+  );
+  expect(read).toBe(last);
 };
 
 /** A fake opencode: `emit` reaches every subscription, as opencode's events reach every instance. */
@@ -165,8 +170,7 @@ test("a takeover waits for a slow last status, and a second cleanup changes noth
   expect(await calls()).not.toContain("status clear");
   await rm(join(root, "slow"));
   await first();
-  const deadline = Date.now() + 5000;
-  while ((await calls()).length < 3 && Date.now() < deadline) await Bun.sleep(10);
+  await waitFor("the successor's status", async () => (await calls()).length >= 3, budget(5_000));
   expect((await calls()).slice(1)).toEqual(["status clear", "status waiting --name opencode"]);
   await first();
   expect(opencode.listening()).toBe(1);
@@ -181,8 +185,7 @@ test("a stream that breaks off leaves no stale working, and is taken up again", 
   await reaches("status working --name opencode");
   opencode.breakOff();
   await reaches("status waiting --name opencode");
-  const deadline = Date.now() + 5000;
-  while (opencode.listening() === 0 && Date.now() < deadline) await Bun.sleep(10);
+  await waitFor("the stream to be taken up again", async () => opencode.listening() > 0, budget(5_000));
   // The run was still going: its next step says so.
   opencode.emit({ type: "session.step.started", data: { sessionID: "ses_1" } });
   await reaches("status working --name opencode");
