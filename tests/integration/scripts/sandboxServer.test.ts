@@ -8,8 +8,16 @@ import { pidAlive, testTempDir } from "@corvi/test-support/temp";
 const REPO = join(import.meta.dir, "..", "..", "..");
 const SCRIPT = join(REPO, "scripts", "sandbox-server.ts");
 
-const stopSandbox = async (root: string): Promise<{ code: number; output: string }> => {
-  const stop = Bun.spawn(["bun", SCRIPT, "--stop", root], { cwd: REPO, stdout: "pipe", stderr: "pipe" });
+const stopSandbox = async (
+  root: string,
+  env: Readonly<Record<string, string>> = {},
+): Promise<{ code: number; output: string }> => {
+  const stop = Bun.spawn(["bun", SCRIPT, "--stop", root], {
+    cwd: REPO,
+    env: { ...process.env, ...env },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   const [code, out, err] = await Promise.all([
     stop.exited,
     new Response(stop.stdout).text(),
@@ -21,6 +29,7 @@ const stopSandbox = async (root: string): Promise<{ code: number; output: string
 /** Start a sandbox and resolve once it is up, with what it printed, and the root and URL in it. */
 const startSandbox = async (
   args: readonly string[],
+  env: Readonly<Record<string, string>> = {},
 ): Promise<{
   sandbox: Bun.Subprocess<"ignore", "pipe", "pipe">;
   root: string;
@@ -29,7 +38,7 @@ const startSandbox = async (
 }> => {
   const sandbox = Bun.spawn(["bun", SCRIPT, ...args], {
     cwd: REPO,
-    env: withoutPaneVariables(process.env),
+    env: { ...withoutPaneVariables(process.env), ...env },
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
@@ -48,14 +57,15 @@ const startSandbox = async (
 
 /** An agent starts a sandbox in the background and must be able to stop it without finding its
  * process by name or port: `--stop <root>` signals the pid the sandbox recorded, and the sandbox's
- * own cleanup then takes its server, its terminal host and its root. */
+ * own cleanup then takes its server, its terminal host and its root. The shell that stops it need
+ * not have the time zone or locale of the one that started it. */
 test("a sandbox started in the background is stopped by --stop <root>, and cleans up", async () => {
-  const { sandbox, root } = await startSandbox(["--empty"]);
+  const { sandbox, root } = await startSandbox(["--empty"], { TZ: "Asia/Tokyo", LC_ALL: "en_US.UTF-8" });
   try {
     const [recordedPid] = (await Bun.file(join(root, "sandbox.pid")).text()).split("\n");
     expect(Number(recordedPid)).toBe(sandbox.pid);
 
-    const stopped = await stopSandbox(root);
+    const stopped = await stopSandbox(root, { TZ: "America/New_York", LC_ALL: "de_DE.UTF-8" });
     expect(stopped).toEqual({ code: 0, output: expect.stringContaining("stopped the sandbox") });
     // `--stop` returns once the sandbox has exited, its cleanup done: by its own SIGINT path.
     expect(await sandbox.exited).toBe(130);
@@ -186,8 +196,11 @@ test.each([
   expect(error).toContain(reason);
 });
 
+/** The start time as the script records it. */
 const startedAt = (pid: number): string =>
-  Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)])
+  Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)], {
+    env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
+  })
     .stdout.toString()
     .trim();
 
