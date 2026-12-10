@@ -166,11 +166,14 @@ export function PanelResizeHandle({ onStart }: { onStart: (event: ReactMouseEven
 export function PanelHeader({
   title,
   maximized,
+  maximizeRef,
   onToggleMaximized,
   onHide,
 }: {
   title: string;
   maximized: boolean;
+  /** The maximize button, while there is one: the leader mode's key sits on it. */
+  maximizeRef: RefObject<HTMLButtonElement | null>;
   onToggleMaximized?: () => void;
   onHide?: () => void;
 }): JSX.Element {
@@ -180,6 +183,7 @@ export function PanelHeader({
       <h2 className="change-panel-title">{title}</h2>
       {onToggleMaximized && (
         <button
+          ref={maximizeRef}
           type="button"
           className="change-panel-button"
           aria-label={`${resize} ${title}`}

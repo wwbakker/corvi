@@ -157,6 +157,29 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
+  "the leader's J maximizes the open view and restores it, and is not there when no view is open",
+  async () => {
+    const page = await open(`/changes/${CHANGE.id}/plan`);
+    await page.getByRole("button", { name: "Maximize Plan" }).waitFor({ timeout: budget(15_000) });
+    const key = page.locator(".leader-key", { hasText: /^J$/i });
+    for (const layout of ["full", "split"]) {
+      await page.keyboard.press("Control+Space");
+      await key.waitFor({ timeout: budget(5_000) });
+      await page.keyboard.press("j");
+      await page.locator(`.change-body.panel-${layout} .change-panel`).waitFor({ timeout: budget(5_000) });
+      await page.locator(".leader-layer").waitFor({ state: "detached", timeout: budget(5_000) });
+    }
+
+    await page.getByRole("button", { name: "Hide Plan" }).click();
+    await page.locator(".change-panel").waitFor({ state: "detached", timeout: budget(5_000) });
+    await page.keyboard.press("Control+Space");
+    await page.locator(".leader-key", { hasText: /^A$/i }).waitFor({ timeout: budget(5_000) });
+    expect(await key.count()).toBe(0);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
   "a change with nothing open shows the last opened view over the whole page",
   async () => {
     let windows = WINDOWS;

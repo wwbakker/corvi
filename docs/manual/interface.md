@@ -85,8 +85,9 @@ addresses. A digit `1`–`9` picks a row (`0` the tenth), the
 arrows walk the list, `Enter` opens the row they are on, and `Esc` closes it without moving.
 
 The title row's menus come after the row: `F` the workflow's current step, `G` the state, `H`
-**Actions**. A key whose control is not there — no windows to pick from, no workflow — does nothing,
-and the others keep their letters.
+**Actions**. `J` is the open view's **Maximize**, or **Restore** while it is maximized. A key whose
+control is not there — no windows to pick from, no workflow, no view open — does nothing, and the
+others keep their letters.
 
 `Escape` puts a layer away at a time — a number selection, then an open menu, then the keycaps
 themselves — and `Ctrl+Space` leaves the mode outright. `[` and `]` are Back and Forward while the

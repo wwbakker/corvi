@@ -13,16 +13,9 @@ import { CompleteAnywayDialog } from "./CompleteAnywayDialog.tsx";
 import { CancelDialog } from "./CancelDialog.tsx";
 import { WindowTabs } from "../../terminals/client/WindowTabs.tsx";
 import type { Page } from "../../app-root/Sidebar.tsx";
-import { NO_VIEW, changeNav, panelLayout, resolveChangePage, toggledPage } from "./changeTabs.ts";
-import { PanelHeader, PanelResizeHandle, ToolStrip, usePanelWidth } from "./ChangePanel.tsx";
-import {
-  lastOpenedViewOf,
-  maximizedOf,
-  seeBrowserTab,
-  seeMaximized,
-  seeView,
-  shownBrowserTabOf,
-} from "../../app-root/remember.ts";
+import { PanelHeader, PanelResizeHandle, ToolStrip } from "./ChangePanel.tsx";
+import { useViewPanel } from "./useViewPanel.ts";
+import { seeBrowserTab, shownBrowserTabOf } from "../../app-root/remember.ts";
 import { BrowserPane, type BrowserNavigation } from "../../browser/client/BrowserPane.tsx";
 import { useBrowserTabs } from "../../browser/client/useBrowserTabs.ts";
 import { useLinkTabs } from "../../browser/client/links.ts";
@@ -50,8 +43,8 @@ import { useChangeRecord } from "./useChangeRecord.ts";
  * takes the whole page instead, the terminal hidden while it shows; so does a maximized one, and any
  * view of a change with no terminal and no browser tab. This is the composer: what the
  * views are made of lives in `ChangeControls`, `ChangeDashboard` and `PlanPage`, the strip and the
- * panel's width in `ChangePanel`, and the two ways a change ends are `CompleteAnywayDialog` and
- * `CancelDialog`, asked for before anything runs.
+ * panel's parts in `ChangePanel`, which view shows and how in `useViewPanel`, and the two ways a
+ * change ends are `CompleteAnywayDialog` and `CancelDialog`, asked for before anything runs.
  */
 export function ChangeView({
   id,
@@ -175,18 +168,6 @@ export function ChangeView({
   const [focusRequest, setFocusRequest] = useState(0);
   /** Hands the keyboard back to the terminal after a control outside it took it. */
   const refocusTerminal = (): void => setFocusRequest((n) => n + 1);
-  // Which view of the change is open, and the one to come back to: opening a change lands where
-  // you left it — its Plan until there is a memory. Remembered for the session and deliberately
-  // forgotten by a restart (remember.ts). No view counts: coming back lands on the terminal alone,
-  // at the window that was active, which the server keeps per change. A page that reads as the plan
-  // only because the tabs or the change are still unread is not a view you opened: what is remembered
-  // stays until they say which it is.
-  const pagesKnown = tabs !== undefined && change !== undefined;
-  useEffect(() => {
-    const shown = resolveChangePage(page, tabs ?? [], { finished });
-    if (shown.kind === "plan" && page !== "plan" && !pagesKnown) return;
-    seeView(key, shown.kind === "tab" ? shown.tab.id : shown.kind);
-  }, [key, page, tabs, finished, pagesKnown]);
 
   const actions = changeActions({
     completing,
@@ -243,32 +224,25 @@ export function ChangeView({
     setChosenBrowserTab(undefined);
   }, [windowPick]);
 
-  // The views the strip shows, and which one is open. A URL naming an id nobody offers — a tab
-  // that has gone, a typo — resolves to the plan, so the page still renders.
   const hasWindows = windows.length > 0;
-  const nav = changeNav(tabs ?? [], { finished });
-  // With no window and no browser tab there is nothing for a view to sit beside: it has the page, and
-  // with none open the last one that was shows. The URL stays, so a first terminal opened from there
-  // shows alone. A browser list still being read counts as empty unless one of its tabs is showing:
-  // most changes have none, and waiting for it would draw the split first on every visit.
+  // With no window and no browser tab there is nothing for a view to sit beside: it has the page. A
+  // browser list still being read counts as empty unless one of its tabs is showing: most changes have
+  // none, and waiting for it would draw the split first on every visit.
   const nothingOpen =
     windowsKnown && !hasWindows && browser.tabs.length === 0 && shownBrowserTab === undefined;
-  const shownPage = nothingOpen && page === NO_VIEW ? lastOpenedViewOf(key) : page;
-  const active = resolveChangePage(shownPage, tabs ?? [], { finished });
-  const activeId = active.kind === "tab" ? active.tab.id : active.kind;
-  const activeTitle = nav.find((item) => item.id === activeId)?.title ?? "";
   const bodyRef = useRef<HTMLDivElement>(null);
-  const panel = usePanelWidth(bodyRef);
-  // A body too narrow for a panel beside the terminal opens every view on the whole page.
-  const ownLayout = panelLayout(active, nav, { narrow: panel.narrow });
-  // Whether the open view is maximized: kept from one view to the next, and over once the terminal
-  // is alone on the page, whichever way it got there.
-  const [maximized, setMaximized] = useState(() => maximizedOf(key));
-  useEffect(() => {
-    if (page === NO_VIEW) setMaximized(false);
-  }, [page]);
-  useEffect(() => seeMaximized(key, maximized), [key, maximized]);
-  const layout = panelLayout(active, nav, { narrow: panel.narrow, maximized, nothingOpen });
+  // The views the strip shows, which one is open, and how it sits on the page.
+  const panel = useViewPanel({
+    changeKey: key,
+    page,
+    tabs,
+    changeKnown: change !== undefined,
+    finished,
+    nothingOpen,
+    body: bodyRef,
+    onOpenPage,
+  });
+  const { nav, active, activeId, activeTitle, layout, showMain, toggleMaximized, hide } = panel;
   // The terminal's place shows unless a view has the whole page: it is the page's own content. In
   // it is the terminal, or the browser tab picked instead.
   const mainShows = layout !== "full";
@@ -276,12 +250,6 @@ export function ChangeView({
   useEffect(() => {
     onTerminalShown(terminalShows && hasWindows);
   }, [terminalShows, hasWindows, onTerminalShown]);
-  /** Puts the terminal's place on screen: a maximized view goes back beside it, and one that cannot
-   * sit beside it closes. */
-  const showMain = (): void => {
-    setMaximized(false);
-    if (ownLayout === "full" && page !== NO_VIEW) onOpenPage(NO_VIEW);
-  };
   /** A window chosen from the row is a terminal to look at. */
   const selectWindow = (windowId: string): void => {
     setChosenBrowserTab(undefined);
@@ -366,6 +334,7 @@ export function ChangeView({
   const workflowRef = useRef<HTMLButtonElement>(null);
   const statusRef = useRef<HTMLButtonElement>(null);
   const actionsRef = useRef<HTMLButtonElement>(null);
+  const maximizeRef = useRef<HTMLButtonElement>(null);
   /** The element the window list's key sits on: the row's last window, because the strip around it
    * is `display: contents` and has no box of its own to put a keycap on. With no windows there is
    * nothing to pick, so the entry has no element and takes no key — a key that would open an empty
@@ -378,10 +347,10 @@ export function ChangeView({
     );
     return tabs === null || tabs === undefined || tabs.length === 0 ? null : (tabs[tabs.length - 1] ?? null);
   };
-  // The page's keys, in the order the leader reads them: the views, "+", the window list, then
-  // the title row's three menus (which sit above the row but come last). The wizard registers the
-  // same letters under its own id: the two surfaces never mount together, so one row serves both
-  // and a key means the same position in each. The window row's caps sit above their control's
+  // The page's keys, in the order the leader reads them: the views, "+", the window list, the title
+  // row's three menus (which sit above the row but come after it), then the open view's Maximize.
+  // The wizard registers the same letters under its own id: the two surfaces never mount together, so
+  // one row serves both and a key means the same position in each. The window row's caps sit above their control's
   // trailing corner, where they cover no label; the views' numbers sit in their buttons' top
   // corner, since the strip is at the window's edge with no room beside it.
   useLeaderGroup("view", "asdfghjkl", () => [
@@ -407,6 +376,8 @@ export function ChangeView({
     { kind: "target", element: workflowRef.current, keep: true },
     { kind: "target", element: statusRef.current, keep: true },
     { kind: "target", element: actionsRef.current, keep: true },
+    // The open view's Maximize comes last, so a view without one moves no other key.
+    { kind: "target", element: maximizeRef.current },
   ]);
 
   /** The pane the terminal shows: the active window's focused pane, so the socket attaches to
@@ -601,22 +572,21 @@ export function ChangeView({
           <section className="change-panel" key={activeId} aria-label={activeTitle}>
             <PanelHeader
               title={activeTitle}
-              maximized={maximized}
+              maximized={panel.maximized}
+              maximizeRef={maximizeRef}
               onToggleMaximized={
-                nothingOpen || ownLayout === "full"
-                  ? undefined
-                  : () => {
-                      setMaximized(!maximized);
-                      refocusTerminal();
-                    }
+                toggleMaximized &&
+                (() => {
+                  toggleMaximized();
+                  refocusTerminal();
+                })
               }
               onHide={
-                nothingOpen
-                  ? undefined
-                  : () => {
-                      onOpenPage(NO_VIEW);
-                      refocusTerminal();
-                    }
+                hide &&
+                (() => {
+                  hide();
+                  refocusTerminal();
+                })
               }
             />
             <div className="view-slot">
@@ -677,9 +647,7 @@ export function ChangeView({
           nav={nav}
           activeId={layout === "none" ? null : activeId}
           onToggle={(view) => {
-            // Nothing is behind the open view to hide it for.
-            if (nothingOpen && view === activeId) return;
-            onOpenPage(toggledPage(activeId, view));
+            panel.toggleView(view);
             // A mouse click focuses the strip's button (the leader's key runs this same handler),
             // and a split panel leaves the terminal visible, so nothing else gives it back. Typing
             // in a view starts with a click into it. A full-page view hides the pane, which then
