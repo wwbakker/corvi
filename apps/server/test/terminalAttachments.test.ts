@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Fiber } from "effect";
+import { waitFor } from "@corvi/test-support/wait";
 import {
   ATTACHMENTS_DIR,
   attachmentName,
@@ -75,6 +76,20 @@ describe("terminal attachments on the server", () => {
     const failure = await Effect.runPromise(Effect.flip(storeAttachment(change, "empty.png", streamOf())));
     expect(failure._tag).toBe("BadRequestError");
     expect(await readdir(join(change, ATTACHMENTS_DIR))).toEqual([]);
+  });
+
+  test("an upload interrupted midway leaves no partial file", async () => {
+    const change = await testTempDir("attach-interrupted");
+    // One chunk, and then nothing more: a client that went away mid-upload.
+    const stalled = new ReadableStream<Uint8Array>({
+      start: (controller) => controller.enqueue(new TextEncoder().encode("partial")),
+    });
+    const fiber = Effect.runFork(storeAttachment(change, "half.bin", stalled));
+    const dir = join(change, ATTACHMENTS_DIR);
+    await waitFor("the upload's file", async () => (await readdir(dir).catch(() => [])).length > 0);
+    await Effect.runPromise(Fiber.interrupt(fiber));
+    // Interrupting aborts the upload's signal without waiting for the clean-up that follows it.
+    await waitFor("the partial file to go", async () => (await readdir(dir)).length === 0);
   });
 
   test("a request without a body is the caller's mistake", async () => {

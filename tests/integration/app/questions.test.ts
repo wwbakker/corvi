@@ -1,13 +1,12 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 
-import { makeCorviClient, type FetchLike } from "@corvi/client";
+import { makeCorviClient } from "@corvi/client";
 import { ChangeId } from "@corvi/contracts/changes";
 import type { InboxItemDto, QuestionDto } from "@corvi/contracts/questions";
 
 import { createChange, currentDirOf, writeSidecar } from "../../../apps/server/src/change/server/index.ts";
 import { questionsRoutes } from "../../../apps/server/src/questions/routes.ts";
-import { serverRequest } from "../../../apps/server/src/capabilities/request.ts";
 import { QUESTIONS_FILE } from "../../../apps/server/src/questions/server/store.ts";
 import { CLI_SURFACE } from "../../../apps/cli-and-mcp/src/command.ts";
 import {
@@ -24,7 +23,7 @@ import {
   type OperationContext,
 } from "../../../apps/cli-and-mcp/src/operations/index.ts";
 import { CliFailure, EXIT } from "../../../apps/cli-and-mcp/src/errors.ts";
-import { runEffect, useOwnChangeRoot, withRuntimeConfig } from "../helpers.ts";
+import { runEffect, useOwnChangeRoot, withRuntimeConfig, routeFetchOf } from "../helpers.ts";
 
 /**
  * A change's questions: asked by its agent through the `inbox` operations, answered by the user
@@ -32,45 +31,7 @@ import { runEffect, useOwnChangeRoot, withRuntimeConfig } from "../helpers.ts";
  * agent's inbox is only an answer that differs from what it was working on.
  */
 
-type RouteHandler = (req: Request & { params?: Record<string, string> }) => Promise<Response>;
-type RouteTable = Record<string, Record<string, RouteHandler>>;
-const routes = questionsRoutes as unknown as RouteTable;
-
-const matchRoute = (pathname: string): { pattern: string; params: Record<string, string> } | undefined => {
-  const segments = pathname.split("/").filter(Boolean);
-  for (const pattern of Object.keys(routes)) {
-    const expected = pattern.split("/").filter(Boolean);
-    if (expected.length !== segments.length) continue;
-    const params: Record<string, string> = {};
-    const matches = expected.every((part, index) => {
-      const actual = segments[index]!;
-      if (!part.startsWith(":")) return part === actual;
-      params[part.slice(1)] = decodeURIComponent(actual);
-      return true;
-    });
-    if (matches) return { pattern, params };
-  }
-  return undefined;
-};
-
-const routeFetch: FetchLike = async (input, init = {}) => {
-  const url = new URL(input, "http://127.0.0.1:4000");
-  const matched = matchRoute(url.pathname);
-  if (!matched) return new Response("not found", { status: 404 });
-  const method = (init.method ?? "GET").toUpperCase();
-  const handler = routes[matched.pattern]?.[method];
-  if (!handler) return new Response("method not allowed", { status: 405 });
-  const headers = new Headers(init.headers);
-  headers.set("sec-fetch-site", "same-origin");
-  const req = serverRequest(url.toString(), {
-    method,
-    headers,
-    ...(init.body === undefined ? {} : { body: init.body }),
-    ...(init.signal ? { signal: init.signal } : {}),
-  }) as Request & { params?: Record<string, string> };
-  req.params = matched.params;
-  return handler(req);
-};
+const routeFetch = routeFetchOf(questionsRoutes);
 
 const client = makeCorviClient({ baseUrl: "http://127.0.0.1:4000", fetch: routeFetch });
 

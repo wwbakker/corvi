@@ -32,6 +32,7 @@ import { CacheLive, ChangesLive, GitFactsLive, SettingsLive } from "../src/integ
 import type { CliError } from "@corvi/contracts/errors";
 import { toResponse } from "../src/capabilities/effect/http.ts";
 import { serverRequest } from "../src/capabilities/request.ts";
+import { attachParams, compileAll, match } from "../src/capabilities/routing.ts";
 import { workspaceById } from "../src/workspace/server/index.ts";
 import type { Change } from "@corvi/changes/record";
 import { cancelChange, changePairs } from "../src/change/server/index.ts";
@@ -540,6 +541,39 @@ export const callGuarded = (
   });
   Object.assign(req, { params: options.params ?? {} });
   return handler(req);
+};
+
+type RouteFetchHandler = (
+  req: Request,
+  server: { upgrade: () => boolean },
+) => Response | undefined | Promise<Response | undefined>;
+
+/** A `fetch` that answers from a route table in process, the way the listener would: the request
+ * built as the listener builds it (a bodyless POST has an empty body), matched by the listener's own
+ * matcher (most specific route first, path parameters raw, not decoded), a 405 with `allow` for a
+ * method the path lacks and a 404 for no route, and a same-origin request so `guard` lets it by.
+ * What a `@corvi/client` takes as its `fetch`, for tests that drive the routes through the client. */
+export const routeFetchOf = (table: unknown): ((input: string, init?: RequestInit) => Promise<Response>) => {
+  const routes = compileAll(table as Record<string, unknown>);
+  return async (input, init = {}) => {
+    const url = new URL(input, "http://127.0.0.1:4000");
+    const headers = new Headers(init.headers);
+    headers.set("sec-fetch-site", "same-origin");
+    const request = serverRequest(url.toString(), {
+      method: init.method ?? "GET",
+      headers,
+      ...(init.body === undefined ? {} : { body: init.body }),
+      ...(init.signal ? { signal: init.signal } : {}),
+    });
+    const found = match<RouteFetchHandler>(routes, request.method, url.pathname);
+    if (!found.handler) {
+      return found.allowed.length
+        ? new Response(null, { status: 405, headers: { allow: found.allowed.join(", ") } })
+        : new Response(null, { status: 404 });
+    }
+    const response = await found.handler(attachParams(request, found.params), { upgrade: () => false });
+    return response ?? new Response(null, { status: 404 });
+  };
 };
 
 /** A failed `Result`, or a thrown error when the test expected a failure and got a success. The
