@@ -814,6 +814,30 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
+  "what is typed after a press outside the terminal goes to the shell",
+  async () => {
+    const { page } = await openTerminal(id);
+    await awaitAttached(page);
+    const focusedClass = (): Promise<string> =>
+      page.evaluate(() => (document.activeElement as HTMLElement | null)?.className ?? "");
+    const typeInShell = async (marker: string): Promise<void> => {
+      await until(focusedClass, "xterm-helper-textarea", budget(5_000));
+      await page.keyboard.type(`echo ${marker}\n`);
+      await until(async () => (await terminalText(page)).includes(marker), true, budget(10_000));
+    };
+
+    // A button that stays on the page, and a part of the page that is no control at all.
+    await page.locator('.tool-strip .tool-tab[title="Dashboard"]').click();
+    await page.locator(".change-panel").waitFor({ timeout: budget(5_000) });
+    await typeInShell("AFTER_STRIP");
+    await page.locator(".change-bar .change-name").click();
+    await typeInShell("AFTER_BLANK");
+    await page.close();
+  },
+  90_000,
+);
+
+test.skipIf(!usable)(
   "rapid window switching keeps the screen the tab names",
   async () => {
     const { page } = await openTerminal(rapid);

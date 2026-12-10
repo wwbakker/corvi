@@ -93,6 +93,11 @@ API alike. Explicitly opening a terminal — a window tab, a
 notification, or a subagent entry — selects it. Keyboard focus stays with the terminal while
 switching windows.
 
+While a change's terminal is on screen, what you type goes to it, also after you click a button, the
+sidebar, an empty part of the page or the view beside it, or close a dialog. Something else keeps the
+keyboard only while you use it: an open dialog, a field or editor you type in, text you select with the
+mouse, and a button you reach with `Tab`.
+
 The terminal owns the screen: drag to select, the wheel or the scrollbar scrolls back, and the
 right-click menu holds Copy, Paste, Select all, Clear and Find, and — on a link or a selected
 address — **Open in Corvi tab** and **Open in external browser**. A click on a link opens it as

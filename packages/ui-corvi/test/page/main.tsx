@@ -1,7 +1,8 @@
 /**
  * The Corvi UI's test page: the whole UI, with a stub in its terminal slot. The stub draws no
  * terminal; it shows the props the change page handed it, so a test can read what the UI asked the
- * terminal for, and it records the cheat sheet the same way.
+ * terminal for, and a field takes the keyboard when the real pane would, so a test can type and see
+ * where it lands.
  */
 import { type JSX, StrictMode, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -9,6 +10,17 @@ import { CorviApp, preparePage } from "../../src/app-root/app.tsx";
 import type { CheatSheetProps, TerminalPaneProps, TerminalSlot } from "../../src/terminalSlot.ts";
 
 function StubPane(props: TerminalPaneProps): JSX.Element {
+  const { visible, url, focusRequest, takeFocus = true } = props;
+  const input = useRef<HTMLTextAreaElement>(null);
+  // The real pane's rule (`TerminalPane`): shown or asked, it takes the focus; asked while hidden, it
+  // waits.
+  const answered = useRef(focusRequest);
+  useEffect(() => {
+    if (!takeFocus && answered.current === focusRequest) return;
+    if (!visible) return;
+    answered.current = focusRequest;
+    input.current?.focus();
+  }, [visible, url, focusRequest, takeFocus]);
   return (
     <div
       className="terminal stub-terminal"
@@ -21,10 +33,10 @@ function StubPane(props: TerminalPaneProps): JSX.Element {
       data-platform={props.platform}
       data-font={props.page.fontFamily()}
       data-font-size={String(props.page.fontSize.read())}
-      data-focus-request={String(props.focusRequest ?? 0)}
-      data-take-focus={String(props.takeFocus ?? true)}
+      data-take-focus={String(takeFocus)}
     >
       stub terminal
+      <textarea ref={input} className="stub-terminal-input" aria-label="stub terminal input" />
     </div>
   );
 }
