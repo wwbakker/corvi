@@ -61,6 +61,8 @@ export const FeedbackCommentSchema = Schema.Struct({
   /** The agent's own name, as its reporter says it, when an agent wrote it. */
   agent: Schema.optional(Schema.String),
   text: Schema.String,
+  /** The status the entry was given together with this comment, which then says why. */
+  status: Schema.optional(FeedbackStatus),
   createdAt: Schema.String,
 });
 export type FeedbackCommentDto = typeof FeedbackCommentSchema.Type;
@@ -135,19 +137,6 @@ export const FeedbackMetadataPatchSchema = Schema.Struct({
 });
 export type FeedbackMetadataPatchDto = typeof FeedbackMetadataPatchSchema.Type;
 
-/** An edit: absent leaves a field alone; `null` clears an optional one. */
-export const FeedbackUpdateSchema = Schema.Struct({
-  description: Schema.optional(Schema.String),
-  kind: Schema.optional(FeedbackKind),
-  status: Schema.optional(FeedbackStatus),
-  details: Schema.optional(Schema.NullOr(Schema.String)),
-  tags: Schema.optional(Schema.Array(Schema.String)),
-  metadata: Schema.optional(FeedbackMetadataPatchSchema),
-  /** Mark the entry for automated pickup, or (`null`) take the mark off. */
-  pickup: Schema.optional(Schema.NullOr(FeedbackPickupSchema)),
-});
-export type FeedbackUpdateDto = typeof FeedbackUpdateSchema.Type;
-
 /** A new comment. Only the text is required; `session` is the agent's pane, which names the agent. */
 export const FeedbackCommentCreateSchema = Schema.Struct({
   text: Schema.String,
@@ -155,6 +144,21 @@ export const FeedbackCommentCreateSchema = Schema.Struct({
   session: Schema.optional(FeedbackSessionSchema),
 });
 export type FeedbackCommentCreateDto = typeof FeedbackCommentCreateSchema.Type;
+
+/** An edit: absent leaves a field alone; `null` clears an optional one. */
+export const FeedbackUpdateSchema = Schema.Struct({
+  description: Schema.optional(Schema.String),
+  kind: Schema.optional(FeedbackKind),
+  status: Schema.optional(FeedbackStatus),
+  /** Why the status changes: kept as a comment that names the new status. Refused without one. */
+  note: Schema.optional(FeedbackCommentCreateSchema),
+  details: Schema.optional(Schema.NullOr(Schema.String)),
+  tags: Schema.optional(Schema.Array(Schema.String)),
+  metadata: Schema.optional(FeedbackMetadataPatchSchema),
+  /** Mark the entry for automated pickup, or (`null`) take the mark off. */
+  pickup: Schema.optional(Schema.NullOr(FeedbackPickupSchema)),
+});
+export type FeedbackUpdateDto = typeof FeedbackUpdateSchema.Type;
 
 /** A merge request: the entries to merge into the one addressed, in the order they are taken in. */
 export const FeedbackMergeSchema = Schema.Struct({

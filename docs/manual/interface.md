@@ -333,8 +333,10 @@ card, so the filters and the detail panel stay in view.
 Selecting a row opens its detail panel, where every field — including auto-filled metadata
 (machine, change, harness, agent, session), the repositories and attached images — can be edited.
 Below the details sit the entry's **Comments**: people write theirs there (**Comment**, or
-`Ctrl+Enter`), agents with `corvi feedback comment`, which names the agent; `×` deletes one. A
-converted entry's comments are part of its change's `PLAN.md`.
+`Ctrl+Enter`), agents with `corvi feedback comment`, which names the agent; `×` deletes one.
+`corvi feedback set-status <id> <status> --note "…"` changes the status and keeps the reason as a
+comment that says which status it came with (**marked dismissed**). A converted entry's comments are
+part of its change's `PLAN.md`.
 
 **Merge into this…** merges other entries that report the same thing into the one open: pick them
 in the dialog (it lists the open entries; a search reaches the rest). The entry merged into keeps its

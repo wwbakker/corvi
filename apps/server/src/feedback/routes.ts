@@ -17,6 +17,7 @@ import {
   FeedbackSource,
   FeedbackStatus,
   FeedbackUpdateSchema,
+  type FeedbackCommentCreateDto,
   type FeedbackEntryDto,
 } from "@corvi/contracts/feedback";
 import { Schema } from "effect";
@@ -42,6 +43,7 @@ import {
   removeComment,
   removeImage,
   updateFeedback,
+  type FeedbackCommentDraft,
 } from "./server/store.ts";
 
 const IMAGE_TYPES: Readonly<Record<string, string>> = {
@@ -143,6 +145,17 @@ const decodeSegment = (raw: string): Effect.Effect<string, BadRequestError> => {
   }
 };
 
+/** A comment as the store takes it. The agent is named as its pane's reporter says it; a person's
+ * comment names no one. */
+const commentDraft = (workspace: string, body: FeedbackCommentCreateDto): FeedbackCommentDraft => {
+  const agent = body.session ? resolveMetadata({ workspace, session: body.session }).agent : undefined;
+  return {
+    text: body.text,
+    source: body.source ?? "user",
+    ...(agent === undefined ? {} : { agent }),
+  };
+};
+
 export const feedbackRoutes = guard({
   "/api/feedback": {
     GET: (req) =>
@@ -211,7 +224,11 @@ export const feedbackRoutes = guard({
         Effect.gen(function* () {
           const workspace = yield* resolveWorkspace(req);
           const body = yield* bodyAs(req, FeedbackUpdateSchema);
-          const entry = yield* updateFeedback(workspace, req.params.id, body);
+          const { note, ...edit } = body;
+          const entry = yield* updateFeedback(workspace, req.params.id, {
+            ...edit,
+            ...(note === undefined ? {} : { note: commentDraft(workspace, note) }),
+          });
           yield* Effect.sync(() => announce("feedback"));
           return json(entry);
         }),
@@ -271,15 +288,7 @@ export const feedbackRoutes = guard({
         Effect.gen(function* () {
           const workspace = yield* resolveWorkspace(req);
           const body = yield* bodyAs(req, FeedbackCommentCreateSchema);
-          // The agent's name, as its pane's reporter says it; a person's comment names no one.
-          const agent = body.session
-            ? resolveMetadata({ workspace, session: body.session }).agent
-            : undefined;
-          const entry = yield* addComment(workspace, req.params.id, {
-            text: body.text,
-            source: body.source ?? "user",
-            ...(agent === undefined ? {} : { agent }),
-          });
+          const entry = yield* addComment(workspace, req.params.id, commentDraft(workspace, body));
           yield* Effect.sync(() => announce("feedback"));
           return json(entry, 201);
         }),

@@ -82,7 +82,7 @@ export const planOf = (entry: FeedbackEntryDto): string => {
           "",
           ...(entry.comments ?? []).map(
             (comment) =>
-              `- ${comment.agent ?? comment.source}, ${comment.createdAt}: ${comment.text.replace(/\n/g, "\n  ")}`,
+              `- ${comment.agent ?? comment.source}, ${comment.createdAt}${comment.status ? `, marked ${comment.status}` : ""}: ${comment.text.replace(/\n/g, "\n  ")}`,
           ),
           "",
         ]

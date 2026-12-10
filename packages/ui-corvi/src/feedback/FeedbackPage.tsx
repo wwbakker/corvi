@@ -823,6 +823,7 @@ function FeedbackDetail({
                     <span className={`feedback-source feedback-source-${one.source}`}>
                       {one.agent ?? one.source}
                     </span>
+                    {one.status !== undefined && <span>marked {one.status}</span>}
                     <span className="feedback-time" title={moment(one.createdAt)}>
                       {relativeTime(one.createdAt)}
                     </span>

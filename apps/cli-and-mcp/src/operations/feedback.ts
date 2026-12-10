@@ -76,7 +76,10 @@ const formatEntry = (entry: FeedbackEntryDto): string => {
   if (comments.length) {
     lines.push("", "comments:");
     for (const comment of comments) {
-      lines.push(`- ${comment.id} ${comment.agent ?? comment.source}, ${comment.createdAt}: ${comment.text}`);
+      const marked = comment.status ? `, marked ${comment.status}` : "";
+      lines.push(
+        `- ${comment.id} ${comment.agent ?? comment.source}, ${comment.createdAt}${marked}: ${comment.text}`,
+      );
     }
   }
   return lines.join("\n");
@@ -272,16 +275,35 @@ export const feedbackSetStatus = operation({
   name: "feedback.set-status",
   cliPath: ["feedback", "set-status"],
   audience: { agent: "feedback" },
-  summary: "change a feedback entry's status (open, done or dismissed)",
+  summary: "change a feedback entry's status (open, done or dismissed), with an optional note saying why",
   scope: "change",
   parameters: Schema.Struct({
     id: Schema.NonEmptyString.annotate({ description: "the feedback entry's id" }),
     status: FeedbackStatus.annotate({ description: "the new status: open, done or dismissed" }),
+    note: Schema.optionalKey(Schema.NonEmptyString).annotate({
+      description: "why: kept as a comment on the entry that names the new status",
+    }),
   }),
   cli: { positionals: ["id", "status"] },
   run: async (context, params) => {
     const target = feedbackTarget(context);
-    const entry = await context.client.feedback.update(params.id, { status: params.status }, target);
+    const session = sessionFrom(context.env);
+    const entry = await context.client.feedback.update(
+      params.id,
+      {
+        status: params.status,
+        ...(params.note === undefined
+          ? {}
+          : {
+              note: {
+                text: params.note,
+                source: "agent" as const,
+                ...(session === undefined ? {} : { session }),
+              },
+            }),
+      },
+      target,
+    );
     return done(entry, `${entry.id}: ${entry.status}`);
   },
 });

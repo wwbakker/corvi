@@ -219,7 +219,7 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role) => string>> = {
       ? [
           "Issues, improvements and ideas for this workspace. Use it to read an entry in full before",
           "starting it, to search for entries that report the same thing and merge them into one before",
-          "starting it, to comment on an entry (why you held it back), to set one aside, or to log what",
+          "starting it, to comment on an entry (why you held it back), to set one aside (set-status, with a note saying why), or to log what",
           "did not work. An entry becomes a change only through the orchestrator tool's start.",
         ].join(" ")
       : [

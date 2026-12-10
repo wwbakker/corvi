@@ -221,8 +221,9 @@ whose questions go through Corvi:
   read or drive the page. Also `corvi browser <open|list|close>` on the command line.
 - `setup`: the action, subagent and harness profile files, the workflow template and workflow step
   files, the harnesses and the workspaces.
-- `feedback`: create, list, inspect, update, set status, delete and convert workspace feedback
-  entries (also on the command line as `corvi feedback <create|list|get|update|set-status|delete|convert>`).
+- `feedback`: create, list, inspect, update, comment on, set status (with an optional `note` saying
+  why), merge, delete and convert workspace feedback entries (also on the command line as
+  `corvi feedback <create|list|get|update|comment|set-status|merge|delete|convert>`).
   Requires a change context (`CORVI_CHANGE_ID`, `--change` or a `change.json`); context metadata
   (workspace, machine, change, repositories, harness, agent, session) is filled in by the server,
   and local image paths are copied into the entry.

@@ -27,6 +27,7 @@ import {
   type FeedbackMetadataDto,
   type FeedbackPickupDto,
   type FeedbackSource,
+  type FeedbackStatus,
   type FeedbackUpdateDto,
 } from "@corvi/contracts/feedback";
 import { messageOf } from "../../capabilities/effect/support.ts";
@@ -263,7 +264,7 @@ const optional = <K extends string>(
  * in), and an entry that already became a change cannot be marked: nothing would pick it up. */
 const pickupAfter = (
   entry: FeedbackEntryDto,
-  patch: FeedbackUpdateDto,
+  patch: Pick<FeedbackPatch, "pickup">,
   repositories: readonly CheckoutSpecDto[],
 ): Effect.Effect<FeedbackPickupDto | undefined, BadRequestError> =>
   Effect.gen(function* () {
@@ -295,11 +296,61 @@ const pickupAfter = (
     return { workflow };
   });
 
-/** Apply an edit. Only what the edit names changes; the workspace never does. */
+/** A new comment, before it has an id. */
+export type FeedbackCommentDraft = {
+  readonly text: string;
+  readonly source: FeedbackSource;
+  readonly agent?: string;
+};
+
+/** The comment a draft makes, written at `now`; `status` is the one the entry is given with it.
+ * Its text is required. */
+const commentFrom = (
+  draft: FeedbackCommentDraft,
+  now: Date,
+  status?: FeedbackStatus,
+): Effect.Effect<FeedbackCommentDto, BadRequestError> =>
+  Effect.gen(function* () {
+    const text = draft.text.trim();
+    if (text === "") {
+      return yield* new BadRequestError({
+        message: status === undefined ? "a comment needs text" : "a note needs text",
+      });
+    }
+    const agent = draft.agent?.trim();
+    return {
+      id: newFeedbackId(now),
+      source: draft.source,
+      ...(agent ? { agent } : {}),
+      text,
+      ...(status === undefined ? {} : { status }),
+      createdAt: now.toISOString(),
+    };
+  });
+
+/** An edit as the store takes it: the note's author is already known. */
+export type FeedbackPatch = Omit<FeedbackUpdateDto, "note"> & { readonly note?: FeedbackCommentDraft };
+
+/** The comments an edit's note adds: none without a note. A note says why the status changes, so
+ * it needs one. */
+const noteComments = (
+  patch: FeedbackPatch,
+  now: Date,
+): Effect.Effect<readonly FeedbackCommentDto[], BadRequestError> =>
+  Effect.gen(function* () {
+    if (patch.note === undefined) return [];
+    if (patch.status === undefined) {
+      return yield* new BadRequestError({ message: "a note needs the status it explains" });
+    }
+    return [yield* commentFrom(patch.note, now, patch.status)];
+  });
+
+/** Apply an edit. Only what the edit names changes; the workspace never does. A note is written
+ * with its status in one save, so neither is kept without the other. */
 export const updateFeedback = (
   workspace: string,
   id: string,
-  patch: FeedbackUpdateDto,
+  patch: FeedbackPatch,
   now: Date = new Date(),
 ): Effect.Effect<FeedbackEntryDto, BadRequestError | NotFoundError | InternalError> =>
   Effect.gen(function* () {
@@ -322,6 +373,7 @@ export const updateFeedback = (
       ...optional("sessionName", meta.sessionName, entry.metadata.sessionName),
     };
     const pickup = yield* pickupAfter(entry, patch, repositories);
+    const noted = yield* noteComments(patch, now);
     const { details: _details, pickup: _pickup, ...rest } = entry;
     const next: FeedbackEntryDto = {
       ...rest,
@@ -331,6 +383,7 @@ export const updateFeedback = (
       ...(patch.status ? { status: patch.status } : {}),
       ...optional("details", patch.details, entry.details),
       tags: patch.tags ? cleanTags(patch.tags) : [...entry.tags],
+      ...(noted.length ? { comments: [...(entry.comments ?? []), ...noted] } : {}),
       metadata,
       updatedAt: now.toISOString(),
     };
@@ -499,13 +552,6 @@ export const removeImage = (
     });
   });
 
-/** A new comment, before it has an id. */
-export type FeedbackCommentDraft = {
-  readonly text: string;
-  readonly source: FeedbackSource;
-  readonly agent?: string;
-};
-
 /** Add a comment to the entry, after the ones it has. Its text is required. */
 export const addComment = (
   workspace: string,
@@ -514,17 +560,8 @@ export const addComment = (
   now: Date = new Date(),
 ): Effect.Effect<FeedbackEntryDto, BadRequestError | NotFoundError | InternalError> =>
   Effect.gen(function* () {
-    const text = draft.text.trim();
-    if (text === "") return yield* new BadRequestError({ message: "a comment needs text" });
+    const comment = yield* commentFrom(draft, now);
     const entry = yield* readFeedback(workspace, id);
-    const agent = draft.agent?.trim();
-    const comment: FeedbackCommentDto = {
-      id: newFeedbackId(now),
-      source: draft.source,
-      ...(agent ? { agent } : {}),
-      text,
-      createdAt: now.toISOString(),
-    };
     return yield* save(yield* feedbackDirectory(workspace), {
       ...entry,
       comments: [...(entry.comments ?? []), comment],
@@ -569,6 +606,9 @@ const mergedSection = (source: FeedbackEntryDto): string =>
     source.description,
     ...(source.details ? ["", source.details] : []),
   ].join("\n");
+
+/** A source's comment as the target takes it in: the status it was given with was the source's. */
+const withoutStatus = ({ status: _status, ...comment }: FeedbackCommentDto): FeedbackCommentDto => comment;
 
 /** Merge `sources` into the entry `id`, in the order given. The target keeps its description, kind
  * and status, and takes in each source's statement and details (a "Merged from" section each), its
@@ -639,9 +679,10 @@ export const mergeFeedback = (
     const details = [target.details, ...sources.map(mergedSection)].filter(
       (part): part is string => part !== undefined && part !== "",
     );
-    const comments = [target, ...sources]
-      .flatMap((entry) => entry.comments ?? [])
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    const comments = [
+      ...(target.comments ?? []),
+      ...sources.flatMap((source) => (source.comments ?? []).map(withoutStatus)),
+    ].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
     const at = now.toISOString();
     const { pickup: _pickup, ...rest } = target;
     const merged = yield* save(directory, {
