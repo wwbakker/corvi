@@ -3,6 +3,7 @@
  * `?session=`. The page stands in for the app around the pane: its fonts are the browser's
  * monospace, its preferences live in localStorage, and a dropped file goes to the test server.
  */
+import { useState, type JSX, type MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
 import type { Platform } from "@corvi/terminals/model";
 import { TerminalPane } from "../../src/TerminalPane.tsx";
@@ -13,6 +14,8 @@ const query = new URL(location.href).searchParams;
 const session = query.get("session") ?? "main";
 /** `?beside=form`: the pane sits beside a field that has the keyboard, and must not take it. */
 const besideForm = query.get("beside") === "form";
+/** `?controls=1`: buttons that hide and show the pane, and ask it to take the focus. */
+const controls = query.get("controls") === "1";
 
 const page: TerminalPage = {
   fontFamily: () => "monospace",
@@ -38,18 +41,37 @@ const attach = async (upload: TerminalUpload): Promise<string> => {
   return body.path;
 };
 
-createRoot(document.getElementById("root")!).render(
-  <>
-    {besideForm && <input className="beside" aria-label="answer" autoFocus />}
-    <TerminalPane
-      owner={{ role: "change", changeId: "pane-test", attach }}
-      url="/terminal/socket"
-      sessionId={session}
-      error={null}
-      visible
-      takeFocus={!besideForm}
-      platform={platform}
-      page={page}
-    />
-  </>,
-);
+/** A control's click leaves the focus where it was, so a test sees only what the pane does with it. */
+const keepFocus = (event: MouseEvent): void => event.preventDefault();
+
+function TestPage(): JSX.Element {
+  const [visible, setVisible] = useState(true);
+  const [focusRequest, setFocusRequest] = useState(0);
+  return (
+    <>
+      {controls && (
+        <div onMouseDown={keepFocus}>
+          <button onClick={() => setVisible((shown) => !shown)}>{visible ? "Hide pane" : "Show pane"}</button>
+          <button onClick={() => setFocusRequest((n) => n + 1)}>Request focus</button>
+        </div>
+      )}
+      {besideForm && <input className="beside" aria-label="answer" autoFocus />}
+      {/* Hidden by the page around it, as the app's change page does. */}
+      <div hidden={!visible}>
+        <TerminalPane
+          owner={{ role: "change", changeId: "pane-test", attach }}
+          url="/terminal/socket"
+          sessionId={session}
+          error={null}
+          visible={visible}
+          focusRequest={focusRequest}
+          takeFocus={!besideForm}
+          platform={platform}
+          page={page}
+        />
+      </div>
+    </>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(<TestPage />);

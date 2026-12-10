@@ -609,20 +609,38 @@ afterAll(async () => {
 const started = new Set<string>();
 
 /** Open the page on `session`, starting its shell the first time: the server opens a host session
- * in its own directory, as a window's shell starts in its change's. */
-const openTerminal = async (session: string): Promise<{ page: Page; dir: string }> => {
+ * in its own directory, as a window's shell starts in its change's. `options` are the test page's
+ * own (`test/page/main.tsx`). */
+const openTerminal = async (
+  session: string,
+  options: Readonly<Record<string, string>> = {},
+): Promise<{ page: Page; dir: string }> => {
   if (!started.has(session)) {
     const response = await fetch(`${url}/sessions?name=${encodeURIComponent(session)}`, { method: "POST" });
     if (!response.ok) throw new Error(`the session did not start: ${await response.text()}`);
     started.add(session);
   }
   const page = watchPage(await browser.newPage({ viewport: { width: 1200, height: 800 } }));
-  await page.goto(`${url}/?session=${encodeURIComponent(session)}`);
+  await page.goto(`${url}/?${new URLSearchParams({ session, ...options }).toString()}`);
   await page.waitForSelector(".terminal-screen .xterm-screen", { timeout: 15_000 });
   await page.locator(".terminal-screen").click();
   await awaitAttached(page);
   return { page, dir: join(sessions, session) };
 };
+
+/** What has the keyboard: the terminal, or else the focused element's class (`beside` is the test
+ * page's field) or tag. */
+const focused = (page: Page): Promise<string> =>
+  page.evaluate(() => {
+    const element = document.activeElement;
+    if (element?.closest(".terminal-screen")) return "terminal";
+    if (element?.closest(".terminal-find")) return "find";
+    return element?.className || (element?.tagName.toLowerCase() ?? "");
+  });
+
+/** The test page's controls (`?controls=1`). Their clicks do not move the focus themselves. */
+const pressControl = (page: Page, name: "Hide pane" | "Show pane" | "Request focus"): Promise<void> =>
+  page.getByRole("button", { name, exact: true }).click();
 
 test.skipIf(!usable)(
   "a pane beside a form leaves the keyboard where it is until it is clicked",
@@ -632,18 +650,83 @@ test.skipIf(!usable)(
     await page.goto(`${url}/?session=${encodeURIComponent(MAIN)}&beside=form`);
     await page.waitForSelector(".terminal-screen .xterm-screen", { timeout: 15_000 });
     await awaitAttached(page);
-    const focused = (): Promise<string> =>
-      page.evaluate(() =>
-        document.activeElement?.closest(".terminal-screen")
-          ? "terminal"
-          : (document.activeElement?.className ?? ""),
-      );
-    expect(await focused()).toBe("beside");
+    expect(await focused(page)).toBe("beside");
     await page.keyboard.type("an answer");
     expect(await page.locator("input.beside").inputValue()).toBe("an answer");
     // A click is how it is typed in.
     await page.locator(".terminal-screen").click();
-    expect(await focused()).toBe("terminal");
+    expect(await focused(page)).toBe("terminal");
+    await page.close();
+  },
+  90_000,
+);
+
+test.skipIf(!usable)(
+  "a pane shown again takes the keyboard",
+  async () => {
+    const { page } = await openTerminal(MAIN, { controls: "1" });
+    await pressControl(page, "Hide pane");
+    await until(() => focused(page), "body", budget(5_000));
+    await pressControl(page, "Show pane");
+    await until(() => focused(page), "terminal", budget(5_000));
+    await page.close();
+  },
+  90_000,
+);
+
+test.skipIf(!usable)(
+  "a pane beside a form takes the keyboard only when asked, and a request made while it is hidden waits",
+  async () => {
+    const { page } = await openTerminal(MAIN, { beside: "form", controls: "1" });
+    const field = page.locator("input.beside");
+    await field.click();
+
+    // Shown again with no request: the field keeps the keyboard.
+    await pressControl(page, "Hide pane");
+    await pressControl(page, "Show pane");
+    await page.locator(".terminal-screen").waitFor({ state: "visible" });
+    expect(await focused(page)).toBe("beside");
+
+    // Asked while shown: at once.
+    await pressControl(page, "Request focus");
+    await until(() => focused(page), "terminal", budget(5_000));
+
+    // Asked while hidden: once it is shown.
+    await field.click();
+    await pressControl(page, "Hide pane");
+    await pressControl(page, "Request focus");
+    expect(await focused(page)).toBe("beside");
+    await pressControl(page, "Show pane");
+    await until(() => focused(page), "terminal", budget(5_000));
+
+    // The request was answered: showing the pane again does not answer it twice.
+    await field.click();
+    await pressControl(page, "Hide pane");
+    await pressControl(page, "Show pane");
+    await page.locator(".terminal-screen").waitFor({ state: "visible" });
+    expect(await focused(page)).toBe("beside");
+    await page.close();
+  },
+  90_000,
+);
+
+test.skipIf(!usable)(
+  "a focus request leaves an open find its keyboard, and is answered when find closes",
+  async () => {
+    const { page } = await openTerminal(MAIN, { beside: "form", controls: "1" });
+    await page.keyboard.press("Control+KeyF");
+    await until(() => focused(page), "find", budget(5_000));
+    await pressControl(page, "Request focus");
+    expect(await focused(page)).toBe("find");
+    await page.keyboard.press("Escape");
+    await until(() => focused(page), "terminal", budget(5_000));
+
+    // Answered by then: it does not come back when the pane is next shown.
+    await page.locator("input.beside").click();
+    await pressControl(page, "Hide pane");
+    await pressControl(page, "Show pane");
+    await page.locator(".terminal-screen").waitFor({ state: "visible" });
+    expect(await focused(page)).toBe("beside");
     await page.close();
   },
   90_000,
