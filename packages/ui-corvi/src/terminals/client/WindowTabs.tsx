@@ -71,7 +71,6 @@ export function WindowTabs({
   onMoveBrowserTab,
   onRenameBrowserTab,
   onCloseBrowserTab,
-  onRenameClosed,
   leaderNewRef,
 }: {
   /** Whether the terminal is the surface on screen: only then is a window tab the current one.
@@ -105,8 +104,6 @@ export function WindowTabs({
   /** Name a browser tab, or clear the name (blank) back to its page's title. */
   onRenameBrowserTab?: (tabId: string, title: string) => void;
   onCloseBrowserTab?: (tabId: string) => void;
-  /** The rename dialog has closed (committed or not): the keyboard belongs to the page again. */
-  onRenameClosed: () => void;
   /** The new-terminal tab, where the leader's keycap for it sits (app-root/keyboard/leader.tsx). */
   leaderNewRef?: RefObject<HTMLButtonElement | null>;
 }): JSX.Element {
@@ -164,8 +161,7 @@ export function WindowTabs({
   };
 
   // The form submits on OK and on Enter; `method="dialog"` closes it, and the close is where the
-  // commit happens: focus is back outside the dialog by then, so the page can hand it to the
-  // terminal after the rename. Escape and Cancel reach the same close without committing.
+  // commit happens. Escape and Cancel reach the same close without committing.
   const commitOnClose = useRef(false);
   const commitRename = (): void => {
     commitOnClose.current = true;
@@ -179,7 +175,6 @@ export function WindowTabs({
       if (target.kind === "window") onRenameWindow(target.id, draft);
       else onRenameBrowserTab?.(target.id, draft);
     }
-    onRenameClosed();
   };
 
   const startDrag = (e: ReactMouseEvent<HTMLButtonElement>, group: DragGroup, from: number): void => {

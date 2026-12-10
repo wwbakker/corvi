@@ -14,6 +14,7 @@ import { CancelDialog } from "./CancelDialog.tsx";
 import { WindowTabs } from "../../terminals/client/WindowTabs.tsx";
 import type { Page } from "../../app-root/Sidebar.tsx";
 import { PanelHeader, PanelResizeHandle, ToolStrip } from "./ChangePanel.tsx";
+import { useTerminalKeyboard } from "./useTerminalKeyboard.ts";
 import { useViewPanel } from "./useViewPanel.ts";
 import { seeBrowserTab, shownBrowserTabOf } from "../../app-root/remember.ts";
 import { BrowserPane, type BrowserNavigation } from "../../browser/client/BrowserPane.tsx";
@@ -162,12 +163,6 @@ export function ChangeView({
   const [selectTerminalOpen, setSelectTerminalOpen] = useState(false);
   const [harnessProfileDialogOpen, setHarnessDialogOpen] = useState(false);
   const [cheatSheet, setCheatSheet] = useState(false);
-  // Bumped whenever something outside the terminal took the keyboard and is done with it: a modal
-  // dialog closing (the browser moved the focus into it and nothing puts it back), a menu action,
-  // a click in the views strip. The terminal slot's pane takes the focus back (`terminalSlot.ts`).
-  const [focusRequest, setFocusRequest] = useState(0);
-  /** Hands the keyboard back to the terminal after a control outside it took it. */
-  const refocusTerminal = (): void => setFocusRequest((n) => n + 1);
 
   const actions = changeActions({
     completing,
@@ -180,24 +175,6 @@ export function ChangeView({
     onComplete: () => complete(),
     onCancel: () => cancel(),
   });
-
-  // The windows' actions are the change's menu's too: one menu, with the change's own endings at
-  // the top and the window's work under them (actions/terminalActions.ts).
-  const terminalActions = useTerminalActions({
-    changeId: id,
-    windows,
-    disabled: blocked,
-    onOpenCheatSheet: () => setCheatSheet(true),
-    onRan: refocusTerminal,
-    onNotice: setNotice,
-  });
-
-  // Read once per change — and again when an unavailable workspace comes back — so the workflow
-  // button's first entry is there before any menu opened. Not while unavailable: nothing answers.
-  const refreshTerminalActions = terminalActions.refresh;
-  useEffect(() => {
-    if (!blocked) refreshTerminalActions();
-  }, [refreshTerminalActions, blocked]);
 
   // The change's browser tabs, and which one shows in the terminal's place: none is the terminal.
   // Which one is this page's choice (the window on screen is the server's), remembered for the
@@ -250,6 +227,28 @@ export function ChangeView({
   useEffect(() => {
     onTerminalShown(terminalShows && hasWindows);
   }, [terminalShows, hasWindows, onTerminalShown]);
+  // The keyboard is the terminal's unless something else has a claim to it: a control on this page
+  // gives it back without asking.
+  const { focusRequest, giveTerminalKeyboard } = useTerminalKeyboard(terminalShows && hasWindows);
+
+  // The windows' actions are the change's menu's too: one menu, with the change's own endings at
+  // the top and the window's work under them (actions/terminalActions.ts).
+  const terminalActions = useTerminalActions({
+    changeId: id,
+    windows,
+    disabled: blocked,
+    onOpenCheatSheet: () => setCheatSheet(true),
+    onRan: giveTerminalKeyboard,
+    onNotice: setNotice,
+  });
+
+  // Read once per change — and again when an unavailable workspace comes back — so the workflow
+  // button's first entry is there before any menu opened. Not while unavailable: nothing answers.
+  const refreshTerminalActions = terminalActions.refresh;
+  useEffect(() => {
+    if (!blocked) refreshTerminalActions();
+  }, [refreshTerminalActions, blocked]);
+
   /** A window chosen from the row is a terminal to look at. */
   const selectWindow = (windowId: string): void => {
     setChosenBrowserTab(undefined);
@@ -281,10 +280,7 @@ export function ChangeView({
     client.browser.close(changeId, tabId).then((view) => {
       browser.apply(view.tabs);
       setVisitedTabs((visited) => new Set([...visited].filter((one) => one !== tabId)));
-      if (chosenBrowserTab === tabId) {
-        setChosenBrowserTab(undefined);
-        refocusTerminal();
-      }
+      if (chosenBrowserTab === tabId) setChosenBrowserTab(undefined);
     }, browserFailed);
   };
 
@@ -401,20 +397,11 @@ export function ChangeView({
         onNewWindow={openNewTerminal}
         onMoveWindow={onMoveWindow}
         onRenameWindow={onRenameWindow}
-        onCloseWindow={(windowId) => {
-          onCloseWindow(windowId);
-          // The menu's button took the keyboard; the terminal gets it back.
-          refocusTerminal();
-        }}
+        onCloseWindow={onCloseWindow}
         onSelectBrowserTab={selectBrowserTab}
         onMoveBrowserTab={moveBrowserTab}
         onRenameBrowserTab={renameBrowserTab}
         onCloseBrowserTab={closeBrowserTab}
-        onRenameClosed={() => {
-          // The dialog held the keyboard; once it has closed the terminal takes it back. The pane's
-          // refocus only runs while it is visible, so a full-page view is unaffected.
-          refocusTerminal();
-        }}
       />
     </div>
   );
@@ -463,14 +450,7 @@ export function ChangeView({
         />
         {changeTabs}
       </div>
-      <CheatSheet
-        open={cheatSheet}
-        onClose={() => {
-          setCheatSheet(false);
-          refocusTerminal();
-        }}
-        platform={platform}
-      />
+      <CheatSheet open={cheatSheet} onClose={() => setCheatSheet(false)} platform={platform} />
       {refusal && (
         <CompleteAnywayDialog
           changeId={id}
@@ -574,20 +554,8 @@ export function ChangeView({
               title={activeTitle}
               maximized={panel.maximized}
               maximizeRef={maximizeRef}
-              onToggleMaximized={
-                toggleMaximized &&
-                (() => {
-                  toggleMaximized();
-                  refocusTerminal();
-                })
-              }
-              onHide={
-                hide &&
-                (() => {
-                  hide();
-                  refocusTerminal();
-                })
-              }
+              onToggleMaximized={toggleMaximized}
+              onHide={hide}
             />
             <div className="view-slot">
               {active.kind === "dashboard" && (
@@ -646,14 +614,7 @@ export function ChangeView({
         <ToolStrip
           nav={nav}
           activeId={layout === "none" ? null : activeId}
-          onToggle={(view) => {
-            panel.toggleView(view);
-            // A mouse click focuses the strip's button (the leader's key runs this same handler),
-            // and a split panel leaves the terminal visible, so nothing else gives it back. Typing
-            // in a view starts with a click into it. A full-page view hides the pane, which then
-            // ignores this until it shows again.
-            refocusTerminal();
-          }}
+          onToggle={panel.toggleView}
           buttonRef={(view, element) => {
             if (element === null) tabRefs.current.delete(view);
             else tabRefs.current.set(view, element);
@@ -687,7 +648,7 @@ export function ChangeView({
             // A new window is a terminal to look at.
             setChosenBrowserTab(undefined);
             showMain();
-            refocusTerminal();
+            giveTerminalKeyboard();
           }}
           onBrowserOpened={(tab, tabs) => {
             // The page opened here is the one to look at.
