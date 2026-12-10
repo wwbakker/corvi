@@ -4,13 +4,13 @@
  * The list is explicit rather than derived from the routes: a page's states — the leader layer,
  * a dialog over the list, the narrow window's drawer, the same dashboard in another theme — are
  * surfaces a route walk cannot see. What keeps the list complete is the run itself
- * (`scripts/screens.ts` asks the server it started for its pages and change tabs and fatals on
+ * (`scripts/screens/screens.ts` asks the server it started for its pages and change tabs and fatals on
  * anything without an entry) plus `tests/integration/scripts/screenCatalog.test.ts` for the cheap half: unique names,
  * every route a distinct view, every core change view covered.
  *
  * Plain data: no browser, no server, no fixture. `setup` runs against an already arrived page and
  * puts it in the state the entry is about; it is written for both the fixture walk
- * (`scripts/screens.ts`) and the live walk (`scripts/shot.ts`), so it may only use what the page
+ * (`scripts/screens/screens.ts`) and the live walk (`scripts/screens/shot.ts`), so it may only use what the page
  * offers — no fixture ids beyond the change the runner hands it, and no direct HTTP. The theme is
  * not a setup step: it is a property, so the runner writes it before every navigation and no
  * entry can leave the browser changed for the next one.
@@ -21,7 +21,7 @@ import { budget } from "@corvi/test-support/wait";
 import type { ThemeId } from "../../packages/ui-corvi/src/domain/theme.ts";
 
 /** Where the capture is running, and which change it is showing: the fixture's own in
- * `scripts/screens.ts`, the first change the instance lists for `scripts/shot.ts`. */
+ * `scripts/screens/screens.ts`, the first change the instance lists for `scripts/screens/shot.ts`. */
 export type SurfaceContext = {
   /** The change whose pages are captured: `change-plan`, `change-dashboard` and its themes,
    * `change-leader` and `change-review` are about this one. */
@@ -47,8 +47,8 @@ export type Surface = {
   /** The look the page wears, written into the theme cookie before the navigation. Defaults to
    * Dusk, the app's own default. */
   readonly theme?: ThemeId;
-  /** A surface only a real instance has: a shell, a live target. The live walk (`scripts/shot.ts`)
-   * captures it; the fixture walk (`scripts/screens.ts`) skips it and names it in its output, so
+  /** A surface only a real instance has: a shell, a live target. The live walk (`scripts/screens/shot.ts`)
+   * captures it; the fixture walk (`scripts/screens/screens.ts`) skips it and names it in its output, so
    * the skip is never silent. A `live` entry is never captured against a fixture, and therefore
    * never compared. */
   readonly live?: boolean;
@@ -389,7 +389,7 @@ export const SURFACES: readonly Surface[] = [
     // The deployments table. Arrival is the page's own refresh control, not its rows: a live
     // instance without `az` configured shows the page's error, and that is the honest picture of
     // that instance. The data wait is what says the read has answered, and the fixture answers
-    // it below (see `stubFixtureServices` in scripts/screens.ts), so the fixture's picture is the
+    // it below (see `stubFixtureServices` in scripts/screens/screens.ts), so the fixture's picture is the
     // table.
     name: "azure-devops",
     route: "/azure-devops",
@@ -434,6 +434,19 @@ export const SURFACES: readonly Surface[] = [
     name: "workflows-templates",
     route: "/workflows/templates",
     ready: ".workflow-templates-page .widget",
+  },
+  {
+    // A template in the editor: its graph on the canvas, with the steps it can add beside it.
+    name: "workflow-template-editor",
+    route: "/workflows/templates",
+    ready: ".workflow-templates-page",
+    setup: async (page: Page, context: SurfaceContext): Promise<void> => {
+      await listLoaded(page, context, ".workflow-templates-page", "/api/workflow-templates/files");
+      const edits = page.locator(".workflow-templates-page .widget").getByRole("button", { name: "Edit" });
+      if ((await edits.count()) === 0) throw new Error("the Templates tab lists no template to edit");
+      await edits.first().click();
+      await page.waitForSelector(".workflow-templates-page.editing .workflow-node");
+    },
   },
   {
     name: "workflows-steps",

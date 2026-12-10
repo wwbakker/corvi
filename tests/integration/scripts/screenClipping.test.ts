@@ -4,7 +4,7 @@ import { clippingOf, describeClipping, type ClippingBox } from "../../../scripts
 /**
  * The clipping rule: whether an element that hides its own content is hiding some of it.
  *
- * Geometry only — no browser, no page. `scripts/screen-capture.ts` collects one descriptor per
+ * Geometry only — no browser, no page. `scripts/screens/screen-capture.ts` collects one descriptor per
  * element whose content is larger than its box, and this decides which descriptors are findings.
  */
 
