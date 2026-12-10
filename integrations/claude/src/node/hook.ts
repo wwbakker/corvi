@@ -34,8 +34,9 @@ import {
   type SettledTurn,
   type StateChange,
 } from "../agent-state.ts";
+import { childrenOf } from "./children.ts";
 import { logLine } from "./log.ts";
-import { childrenOf, hookOwner } from "./processes.ts";
+import { hookOwner } from "./processes.ts";
 import { reporterDir, reporterFiles, reporterHolder, updateState } from "./state.ts";
 import { deliverTurn, outboxDir, relayBudgetMs, stopNonce } from "./turn-outbox.ts";
 

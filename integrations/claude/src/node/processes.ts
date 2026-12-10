@@ -1,22 +1,25 @@
 /**
- * The processes the plugin reasons about: which process is the Claude a hook runs for, whether a
- * pid is still the reporter that wrote it, and which children Claude has. Where `/proc` exists
- * (Linux) everything is read from there: no process is started, so a lookup does not fail when the
- * machine is short of processes or memory the way `ps` can. Elsewhere `ps` answers (the same
- * columns on Linux and macOS).
+ * The processes the plugin reasons about: which process is the agent a hook runs for, and whether a
+ * pid is still the reporter that wrote it. Where `/proc` exists (Linux) both are read from there:
+ * no process is started, so a lookup does not fail when the machine is short of processes or
+ * memory the way `ps` can. Elsewhere `ps` answers (the same columns on Linux and macOS).
+ *
+ * This file is duplicated byte for byte in the Claude and antigravity integrations
+ * (`tests/integration/app/relayParity.test.ts` pins them equal): each is loaded outside Corvi's module graph.
+ * Some exports are used only by Claude's `children.ts`.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 
 type ProcessRow = { readonly pid: number; readonly ppid: number; readonly name: string };
 
 /** The shells (and wrappers) a hook can be run through. They are skipped on the way up to the
- * process that ran the hook: today Claude runs a hook through a shell that replaces itself, but a
- * shell that stays around must not be mistaken for Claude. */
+ * process that ran the hook: a shell that stays around must not be mistaken for the agent. */
 const WRAPPERS: ReadonlySet<string> = new Set(["sh", "bash", "dash", "zsh", "ksh", "fish", "env", "timeout"]);
 
-const ps = (args: readonly string[]): string | undefined => {
+/** What `ps` prints, or undefined when it fails. */
+export const ps = (args: readonly string[]): string | undefined => {
   try {
     return execFileSync("ps", [...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   } catch {
@@ -24,19 +27,21 @@ const ps = (args: readonly string[]): string | undefined => {
   }
 };
 
-const rowsOf = (text: string): readonly ProcessRow[] =>
+/** The rows of a `ps` listing of `pid=,ppid=,comm=`. */
+export const rowsOf = (text: string): readonly ProcessRow[] =>
   text.split("\n").flatMap((line) => {
     const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
     if (match === null) return [];
     return [{ pid: Number(match[1]), ppid: Number(match[2]), name: basename((match[3] ?? "").trim()) }];
   });
 
-const hasProc = (): boolean => existsSync("/proc/self/stat");
+/** Whether processes can be read from `/proc` (Linux). */
+export const hasProc = (): boolean => existsSync("/proc/self/stat");
 
 /** One process's row from `/proc/<pid>/stat`, or undefined when it is gone. The name sits in
  * parentheses and may itself hold spaces and parentheses, so the fields are read after the last
  * `)`: state, then the parent's pid. */
-const procRow = (pid: number): ProcessRow | undefined => {
+export const procRow = (pid: number): ProcessRow | undefined => {
   let stat: string;
   try {
     stat = readFileSync(`/proc/${pid}/stat`, "utf8");
@@ -74,31 +79,6 @@ export const hookOwner = (parent: number): number | undefined => {
     pid = row.ppid;
   }
   return pid;
-};
-
-/** The pids whose parent is `pid`, or undefined when they cannot be listed. An empty listing from
- * a lookup that failed would read as "no children": as the baseline of a prompt, every child
- * already there would then look new. */
-export const childrenOf = (pid: number): readonly number[] | undefined => {
-  if (hasProc()) {
-    let entries: readonly string[];
-    try {
-      entries = readdirSync("/proc");
-    } catch {
-      return undefined;
-    }
-    return entries.flatMap((entry) => {
-      if (!/^\d+$/.test(entry)) return [];
-      const row = procRow(Number(entry));
-      return row?.ppid === pid ? [row.pid] : [];
-    });
-  }
-  const text = ps(["-A", "-o", "pid=,ppid=,comm="]);
-  return text === undefined
-    ? undefined
-    : rowsOf(text)
-        .filter((row) => row.ppid === pid)
-        .map((row) => row.pid);
 };
 
 /** A process's command line, or undefined when it cannot be read: the process is gone, or the

@@ -41,8 +41,8 @@ import {
   type ReportedState,
   type ReporterMemory,
 } from "../agent-state.ts";
+import { childrenOf } from "./children.ts";
 import { logLine } from "./log.ts";
-import { childrenOf } from "./processes.ts";
 import {
   claimPidFile,
   isAlive,
