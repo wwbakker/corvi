@@ -4,7 +4,7 @@
  * selections are a draft until "Send answers", which sends them together so the agent is told
  * once. The drafts are kept outside the list (`drafts.ts`), so leaving the page does not lose
  * them. An answered question folds to one line, question and answer, and opens again to change
- * it. Shared by the Questions page and the change's dashboard card.
+ * it.
  */
 import { type JSX, useId, useMemo, useState } from "react";
 

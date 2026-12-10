@@ -42,7 +42,7 @@ import type {
   HarnessProfileListResponseDto,
 } from "@corvi/contracts/harness-profiles";
 import type { SubagentFilesResponseDto, SubagentListResponseDto } from "@corvi/contracts/subagents";
-import type { ChangeQuestionsDto, QuestionsOverviewDto } from "@corvi/contracts/questions";
+import type { QuestionsOverviewDto } from "@corvi/contracts/questions";
 import type { ChangeBrowserTabsDto } from "@corvi/contracts/browser";
 import type { RemoteAvailabilitySnapshotDto } from "@corvi/contracts/availability";
 import type { DeviceSessionResponseDto } from "@corvi/contracts/devices";
@@ -305,7 +305,6 @@ export const changePage = (id: string, title: string): Record<string, unknown> =
   [`/api/changes/${id}/checkouts`]: [],
   [`/api/changes/${id}/repos`]: [] satisfies RepoStateDto[],
   [`/api/changes/${id}/subagents`]: { instances: [] } satisfies SubagentListResponseDto,
-  [`/api/changes/${id}/questions`]: { questions: [], unread: 0 } satisfies ChangeQuestionsDto,
   // No web page has been opened in the change.
   [`/api/changes/${id}/browser`]: { tabs: [] } satisfies ChangeBrowserTabsDto,
   [`/api/changes/${id}/workflow`]: {

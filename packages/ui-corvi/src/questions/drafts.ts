@@ -1,9 +1,8 @@
 /**
  * What the user selected or typed for a change's questions and has not sent yet. Module state on
  * purpose, as `app-root/remember.ts` is: it lives as long as the page does, so leaving the
- * Questions page for a dashboard and coming back finds the answers as they were left, and the
- * Questions page and the change's dashboard card show one draft per question, not one each. A
- * reload forgets them.
+ * Questions page for a dashboard and coming back finds the answers as they were left. A reload
+ * forgets them.
  */
 import { useCallback, useSyncExternalStore } from "react";
 
