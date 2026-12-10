@@ -148,7 +148,7 @@ const closeAndWait = async (own: Change, id: string): Promise<void> => {
   await waitFor(
     "the subagent's host session to die",
     async () => !(await Effect.runPromise(liveSubagents(changeOwner(own.id)))).has(id),
-    15_000,
+    budget(15_000),
   );
 };
 
@@ -382,7 +382,7 @@ test("an interrupted turn says how its window ended, in await and the view", asy
   await waitFor(
     "the subagent's host session to end",
     async () => !(await Effect.runPromise(liveSubagents(changeOwner(own.id)))).has(created.id),
-    15_000,
+    budget(15_000),
   );
   const awaited = await run(awaitReady(own, { ids: [created.id], mode: "any" }));
   expect(awaited.outcomes).toEqual([{ id: created.id, status: "interrupted", turn: 1 }]);
@@ -852,7 +852,7 @@ test("await --turn waits for an unsettled turn and wakes on its reply", async ()
     // The horizon has to outlast the write below by a wide margin, not by a factor of two: both
     // tests using it park an await while a concurrent append is in flight, and a loaded machine
     // can take a hundred milliseconds to get to it.
-    await withEnv({ CORVI_SUBAGENT_POLL_MS: "1000" }, async () => {
+    await withEnv({ CORVI_SUBAGENT_POLL_MS: String(budget(1_000)) }, async () => {
       // Turn 3 has not settled: the explicit target waits to the horizon, then wakes on its reply.
       const held = await run(awaitReady(own, { ids: [created.id], mode: "any", turn: 3 }));
       expect(held.status).toBe("timeout");
@@ -1020,11 +1020,11 @@ test("await --all parks every target concurrently", async () => {
   const b = { id: await liveBusy(own, "b") };
   try {
     // A horizon with room to sample: both targets are far from settled, so both must park.
-    await withEnv({ CORVI_SUBAGENT_POLL_MS: "2000" }, async () => {
+    await withEnv({ CORVI_SUBAGENT_POLL_MS: String(budget(2_000)) }, async () => {
       const awaited = Effect.runPromise(awaitReady(own, { ids: [a.id, b.id], mode: "all" }));
       // Reading the waiter registry while they wait shows two registrations: `all` started every
       // target rather than running them in sequence (which would have only the first parked).
-      await waitFor("both targets to park", async () => waiterCount() === 2, 1_000);
+      await waitFor("both targets to park", async () => waiterCount() === 2, budget(1_000));
       const settled = await awaited;
       expect(settled.status).toBe("timeout");
       expect(settled.outcomes).toEqual([]);
@@ -1098,12 +1098,7 @@ test("closing and reopening a subagent resumes the same pinned harness session",
   );
 
   // Close it: the host session dies and discovery forgets it.
-  await run(closeSubagent(own, created.id));
-  await waitFor(
-    "the subagent's host session to die",
-    async () => !(await Effect.runPromise(liveSubagents(changeOwner(own.id)))).has(created.id),
-    15_000,
-  );
+  await closeAndWait(own, created.id);
 
   // Reopen: the same id, the same launch, and a live session in the subagent's directory.
   const reopened = await run(openSubagent(own, created.id, hostLauncher));
@@ -1193,12 +1188,7 @@ test("a subagent on a host session is discovered, presented, relays, and closes"
   ]);
 
   // Close kills the host session and drops it from discovery.
-  await run(closeSubagent(own, created.id));
-  await waitFor(
-    "the subagent's host session to die",
-    async () => !(await Effect.runPromise(liveSubagents(changeOwner(own.id)))).has(created.id),
-    15_000,
-  );
+  await closeAndWait(own, created.id);
 }, 30_000);
 
 test("an attributed reply for turn 1 does not settle the claimed turn 3", async () => {
@@ -1211,7 +1201,7 @@ test("an attributed reply for turn 1 does not settle the claimed turn 3", async 
     await run(recordTurn(own, created.id, { text: "first answer", inReplyTo: 1 })); // reply #2
     await run(sendToSubagent(own, created.id, "More detail", "orchestrator", undefined, fakeLauncher)); // inbound #3
     await run(nextForSubagent(own, created.id)); // claim #3, live window attached
-    await withEnv({ CORVI_SUBAGENT_POLL_MS: "1000" }, async () => {
+    await withEnv({ CORVI_SUBAGENT_POLL_MS: String(budget(1_000)) }, async () => {
       // Turn 1's reply is older than the claimed turn 3: the await holds to the horizon.
       const held = await run(awaitReady(own, { ids: [created.id], mode: "any" }));
       expect(held.status).toBe("timeout");
@@ -1232,12 +1222,7 @@ test("an attributed reply for turn 1 does not settle the claimed turn 3", async 
       ]);
     });
   } finally {
-    await run(closeSubagent(own, created.id));
-    await waitFor(
-      "the subagent's host session to die",
-      async () => !(await Effect.runPromise(liveSubagents(changeOwner(own.id)))).has(created.id),
-      15_000,
-    );
+    await closeAndWait(own, created.id);
   }
 }, 30_000);
 
@@ -1273,12 +1258,7 @@ test("await times out, never ready, while a claimed turn's reporter is still wai
     });
   } finally {
     // A regression (a false ready) must not leave the `sleep 30` host session behind.
-    await run(closeSubagent(own, created.id));
-    await waitFor(
-      "the subagent's host session to die",
-      async () => !(await Effect.runPromise(liveSubagents(changeOwner(own.id)))).has(created.id),
-      15_000,
-    );
+    await closeAndWait(own, created.id);
   }
 }, 30_000);
 
@@ -1318,12 +1298,7 @@ test("a turn whose pane has long been waiting without a reply is named overdue b
       expect(settled?.replyOverdue).toBeUndefined();
     });
   } finally {
-    await run(closeSubagent(own, created.id));
-    await waitFor(
-      "the subagent's host session to die",
-      async () => !(await Effect.runPromise(liveSubagents(changeOwner(own.id)))).has(created.id),
-      15_000,
-    );
+    await closeAndWait(own, created.id);
   }
 }, 30_000);
 
@@ -1385,12 +1360,7 @@ test("a silent agy turn names its plugin's problem as the cause, in await and th
       });
     });
   } finally {
-    await run(closeSubagent(own, created.id));
-    await waitFor(
-      "the subagent's host session to die",
-      async () => !(await Effect.runPromise(liveSubagents(changeOwner(own.id)))).has(created.id),
-      15_000,
-    );
+    await closeAndWait(own, created.id);
   }
 }, 30_000);
 
@@ -1718,9 +1688,9 @@ const parkThenHangUp = async (
     () => "answered",
     () => "interrupted",
   );
-  await waitFor(`${path} to park`, async () => waiterCount() === 1, 5_000);
+  await waitFor(`${path} to park`, async () => waiterCount() === 1, budget(5_000));
   client.abort();
-  await waitFor(`${path} to let go of its waiter`, async () => waiterCount() === 0, 2_000);
+  await waitFor(`${path} to let go of its waiter`, async () => waiterCount() === 0, budget(2_000));
   expect(await ended).toBe("interrupted");
 };
 
@@ -1738,7 +1708,7 @@ test("a parked next or await whose client hangs up is interrupted, freeing its w
   const busy = await liveBusy(own);
   try {
     // A horizon far beyond the waits below: only the hang-up can end these parks in time.
-    await withEnv({ CORVI_SUBAGENT_POLL_MS: "60000" }, async () => {
+    await withEnv({ CORVI_SUBAGENT_POLL_MS: String(budget(60_000)) }, async () => {
       await parkThenHangUp(
         "/api/changes/:id/subagents/:subagent/next",
         `/api/changes/${own.id}/subagents/${settled}/next`,
