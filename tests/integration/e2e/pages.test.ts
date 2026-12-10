@@ -1,6 +1,5 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { rm } from "node:fs/promises";
-import { join } from "node:path";
 import { type Browser, type Locator, type Page } from "playwright";
 import {
   budget,
@@ -8,7 +7,6 @@ import {
   checkoutsOf,
   closePages,
   openBrowser,
-  runSh,
   settleLayout,
   stopRunHost,
   testTempDir,
@@ -16,6 +14,7 @@ import {
   VIEWPORT,
   waitFor,
   withPage,
+  gitRepo,
 } from "../helpers.ts";
 import { editorText, fillEditor } from "../../../packages/ui-corvi/test/page/editor.ts";
 import { TITLE_BAR_HEIGHT, TRAFFIC_LIGHTS } from "@corvi/web/chrome";
@@ -51,12 +50,8 @@ const other = "PROJ-PAGES-2";
 beforeAll(async () => {
   if (!usable) return;
   tmp = await testTempDir("pages");
-  const repo = join(tmp, "example-api");
+  const repo = await gitRepo(tmp, "example-api");
   repoDir = repo;
-  await runSh(["git", "init", "-b", "main", repo]);
-  await Bun.write(join(repo, "README.md"), "example-api\n");
-  await runSh(["git", "add", "."], repo);
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "init"], repo);
 
   // serverEnv gives the file its own changes, config, page build and cache, and
   // port 0: the OS picks a free one, so parallel workers never collide. Readiness is the

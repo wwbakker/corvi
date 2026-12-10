@@ -47,6 +47,8 @@ import {
   startTestServer,
   stopTestServer,
   rememberEnv,
+  commitIn,
+  gitRepo,
 } from "../helpers.ts";
 
 const CHANGE_ID = "CLI-1";
@@ -259,11 +261,7 @@ beforeAll(async () => {
   // `git init -b <branch>` repo is its own worktree.
   const dir = join(tmp, "changes", CHANGE_ID);
   await mkdir(dir, { recursive: true });
-  repo = join(tmp, "repo");
-  await runSh(["git", "init", "-b", CHANGE_ID, repo]);
-  await writeFile(join(repo, "README.md"), "hi\n");
-  await runSh(["git", "add", "."], repo);
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "init"], repo);
+  repo = await gitRepo(tmp, "repo", { branch: CHANGE_ID });
   await writeFile(
     join(dir, "change.json"),
     JSON.stringify({
@@ -603,11 +601,7 @@ test("change repository list shows the seeded checkout", async () => {
 
 test("change repository add then list shows it, and remove by name drops it", async () => {
   // A second real repository: `add` resolves the path and the server creates a worktree for it.
-  const second = join(tmp, "repository-two");
-  await runSh(["git", "init", "-b", "main", second]);
-  await writeFile(join(second, "README.md"), "two\n");
-  await runSh(["git", "add", "."], second);
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "init"], second);
+  const second = await gitRepo(tmp, "repository-two");
 
   const added = capture();
   expect(
@@ -688,11 +682,7 @@ test("change repository remove refuses an unknown name (4)", async () => {
 });
 
 test("change repository remove asks to force when the worktree has unpushed work (4)", async () => {
-  const third = join(tmp, "repository-three");
-  await runSh(["git", "init", "-b", "main", third]);
-  await writeFile(join(third, "README.md"), "three\n");
-  await runSh(["git", "add", "."], third);
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "init"], third);
+  const third = await gitRepo(tmp, "repository-three");
 
   expect(
     await run(
@@ -705,7 +695,7 @@ test("change repository remove asks to force when the worktree has unpushed work
   const worktree = join(tmp, "changes", CHANGE_ID, basename(third));
   await writeFile(join(worktree, "work.txt"), "only here\n");
   await runSh(["git", "add", "."], worktree);
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "work"], worktree);
+  await commitIn(worktree, "work");
 
   const refused = capture();
   expect(
@@ -782,11 +772,7 @@ test("change repository flag rules are usage errors before any probe", async () 
 });
 
 test("change repository add upserts a path, and list prints the five fields", async () => {
-  const upsert = join(tmp, "repository-upsert");
-  await runSh(["git", "init", "-b", "main", upsert]);
-  await writeFile(join(upsert, "README.md"), "upsert\n");
-  await runSh(["git", "add", "."], upsert);
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "init"], upsert);
+  const upsert = await gitRepo(tmp, "repository-upsert");
 
   expect(
     await run(
@@ -829,11 +815,7 @@ test("change repository add upserts a path, and list prints the five fields", as
 });
 
 test("change repository list prints name, location, branch, base and target", async () => {
-  const existing = join(tmp, "repository-existing");
-  await runSh(["git", "init", "-b", "main", existing]);
-  await writeFile(join(existing, "README.md"), "existing\n");
-  await runSh(["git", "add", "."], existing);
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "init"], existing);
+  const existing = await gitRepo(tmp, "repository-existing");
   await runSh(["git", "branch", "feature"], existing);
 
   expect(

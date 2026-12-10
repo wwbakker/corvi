@@ -141,6 +141,10 @@ test("one map names every isolated location, and a spawned server gets it withou
     expect(PANE_VARIABLES.filter((name) => env[name] !== undefined)).toEqual(["CORVI_CHANGE_ID"]);
     expect(env.CORVI_CHANGE_ID).toBe("asked-for");
     for (const name of ISOLATED_NAMES) expect(env[name]).toBe(isolatedEnv("/run/root")[name]);
+    // The run's git configuration reaches the server too.
+    expect(env.GIT_CONFIG_GLOBAL).toEndWith("/gitconfig");
+    expect(env.GIT_CONFIG_GLOBAL).toBe(process.env.GIT_CONFIG_GLOBAL);
+    expect(env.GIT_CONFIG_NOSYSTEM).toBe("1");
   } finally {
     for (const [name, value] of saved) {
       if (value === undefined) delete process.env[name];

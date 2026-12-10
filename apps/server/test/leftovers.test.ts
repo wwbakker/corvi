@@ -7,7 +7,7 @@ import { checkoutFor } from "../src/change/checkouts.ts";
 import { provisionRepositories } from "../src/change/provisioning.ts";
 import { dispatchIntegrationRoute } from "../src/integrations/index.ts";
 import type { Leftover } from "@corvi/contracts/integrations/leftovers";
-import { archiveViaStore, checkoutsOf, runEffect, runSh, useOwnChangeRoot } from "./helpers.ts";
+import { archiveViaStore, checkoutsOf, runEffect, runSh, useOwnChangeRoot, gitRepo } from "./helpers.ts";
 /**
  * The leftovers extension, through the dispatcher the server uses: `/api/ext/leftovers/…` is
  * the only door to it now, so the list and the guarded removal are exercised here rather than
@@ -17,11 +17,7 @@ let tmp: string;
 let repo: string;
 beforeAll(async () => {
   tmp = await useOwnChangeRoot("leftovers");
-  repo = join(tmp, "myrepo");
-  await runSh(["git", "init", "-b", "main", repo]);
-  await Bun.write(join(repo, "README.md"), "hi\n");
-  await runSh(["git", "add", "."], repo);
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "init"], repo);
+  repo = await gitRepo(tmp, "myrepo");
 });
 afterAll(async () => {
   await rm(tmp, { recursive: true, force: true });

@@ -552,7 +552,8 @@ export const failureOf = <A, E>(
 };
 
 /** One CLI call that has to succeed, Promise-shaped for the tests: a non-zero exit throws with what
- * the command printed, so failed set-up stops the test at the line that ran it. */
+ * the command printed, so failed set-up stops the test at the line that ran it. A condition a wait
+ * polls uses `runShResult`: a throw ends the wait. */
 export const runSh = async (cmd: readonly string[], cwd?: string): Promise<ShellResult> => {
   const result = await runShResult(cmd, cwd);
   if (result.code === 0) return result;

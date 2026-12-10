@@ -26,7 +26,7 @@ import {
   type OperationContext,
 } from "../../../apps/cli-and-mcp/src/operations/index.ts";
 import { CliFailure, EXIT } from "../../../apps/cli-and-mcp/src/errors.ts";
-import { checkoutsOf, runEffect, runSh, useOwnChangeRoot, withRuntimeConfig } from "../helpers.ts";
+import { checkoutsOf, runEffect, useOwnChangeRoot, withRuntimeConfig, gitRepo } from "../helpers.ts";
 
 /**
  * Feedback: per-workspace storage, auto-filled context metadata from changes and terminal
@@ -86,11 +86,7 @@ const previousData = process.env.CORVI_WORKSPACES_DATA;
 beforeAll(async () => {
   tmp = await useOwnChangeRoot("feedback");
   process.env.CORVI_WORKSPACES_DATA = join(tmp, "workspaces-data");
-  repo = join(tmp, "sample-repo");
-  await runSh(["git", "init", "-b", "main", repo]);
-  await Bun.write(join(repo, "README.md"), "hello\n");
-  await runSh(["git", "add", "."], repo);
-  await runSh(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "init"], repo);
+  repo = await gitRepo(tmp, "sample-repo");
 
   const imgDir = join(tmp, "shots");
   await mkdir(imgDir, { recursive: true });
