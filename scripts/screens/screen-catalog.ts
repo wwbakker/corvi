@@ -52,7 +52,8 @@ export type Surface = {
    * the skip is never silent. A `live` entry is never captured against a fixture, and therefore
    * never compared. */
   readonly live?: boolean;
-  /** Containers this page legitimately scrolls. Content clipped inside one is not a finding. */
+  /** Containers this page legitimately scrolls: one that hides its own content is not a finding.
+   * The shell's (`SHELL_SCROLL`) and the canvases (`PANNED_CANVASES`) hold on every surface. */
   readonly scroll?: readonly string[];
   /** Defaults to 1280x900. */
   readonly viewport?: { readonly width: number; readonly height: number };
@@ -92,6 +93,12 @@ const DASHBOARD_READY = ".column.documents .md-editor .cm-content";
 /** The shell's own scroll containers, on every surface: the navigation column and the content
  * between the window's rows. An entry's `scroll` adds what its own page scrolls. */
 export const SHELL_SCROLL: readonly string[] = [".sidebar", ".content", ".app-body"];
+
+/** The roots of the canvases a person pans and zooms, on every surface. A canvas's layers are as
+ * large as its pane and moved by the view's transform, so they reach past its edge while every node
+ * is in view. Only the root is exempt: text a node cuts itself is still a finding, but a node the
+ * view leaves past the canvas's edge is not. A canvas from another library adds its root here. */
+export const PANNED_CANVASES: readonly string[] = [".react-flow"];
 
 /** Where the page keeps the look it wears (`app-root/prefs.ts`): the runner writes each entry's
  * `theme` there before its navigation, in one place. */
@@ -421,9 +428,6 @@ export const SURFACES: readonly Surface[] = [
     name: "change-workflow",
     route: changeRoute("workflow"),
     ready: ".workflow-page .workflow-node.current",
-    // The canvas is a viewport you pan and zoom: its layers are as wide as the pane and moved by
-    // the view's transform, so they reach past its edge while every step is in view.
-    scroll: [".workflow-canvas .react-flow"],
   },
   {
     // The Workflows page's Templates tab: the scopes a template can be written to.

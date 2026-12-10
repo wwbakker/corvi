@@ -34,6 +34,7 @@ import { clippingOf, describeClipping, type ClippingBox } from "./screen-clippin
 import {
   LOADING_PLACEHOLDERS,
   LOADING_TEXTS,
+  PANNED_CANVASES,
   SHELL_SCROLL,
   THEME_COOKIE,
   VIEWPORT,
@@ -130,9 +131,13 @@ const pendingPlaceholdersInPage = (arg: {
 /** One element's box as the page reports it, with the path that names it in a finding. */
 type ClippingProbe = ClippingBox & { readonly selector: string };
 
-/** Every selector an entry may legitimately clip inside: the shell's own scroll containers plus
- * the ones the entry names. */
-const exemptionsOf = (surface: Surface): string[] => [...SHELL_SCROLL, ...(surface.scroll ?? [])];
+/** Every selector that may legitimately hide its own content: the shell's scroll containers and
+ * the canvases, plus the ones the entry names. */
+const exemptionsOf = (surface: Surface): string[] => [
+  ...SHELL_SCROLL,
+  ...PANNED_CANVASES,
+  ...(surface.scroll ?? []),
+];
 
 /** One descriptor per element whose content is larger than its box, with the selectors that are
  * allowed to. The geometry is decided in Node (`scripts/screen-clipping.ts`), which a browser is
