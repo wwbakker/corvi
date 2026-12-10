@@ -20,6 +20,7 @@ function StubPane(props: TerminalPaneProps): JSX.Element {
       data-visible={String(props.visible)}
       data-platform={props.platform}
       data-font={props.page.fontFamily()}
+      data-font-size={String(props.page.fontSize.read())}
       data-focus-request={String(props.focusRequest ?? 0)}
       data-take-focus={String(props.takeFocus ?? true)}
     >

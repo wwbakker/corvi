@@ -4,6 +4,8 @@
  * import, so they are tested as they are (test/desktopWebview.test.ts).
  */
 
+import { textSizeChord, type TextSizeChange } from "@corvi/web/text-size";
+
 /** The one profile every browser tab uses: sign-ins survive a restart, and none of it is Corvi's. */
 export const BROWSER_PARTITION = "persist:corvi-browser";
 
@@ -16,6 +18,32 @@ export const isBrowserTabUrl = (url: string): boolean => {
     return false;
   }
 };
+
+/** The parts of Electron's `Input` a chord is read from. */
+export type GuestInput = {
+  readonly type: string;
+  readonly key: string;
+  readonly code: string;
+  readonly control: boolean;
+  readonly meta: boolean;
+  readonly alt: boolean;
+  readonly shift: boolean;
+  readonly isComposing: boolean;
+};
+
+/** The text size a key pressed in a guest asks for, or undefined when it is the guest's own. */
+export const guestTextSize = (input: GuestInput): TextSizeChange | undefined =>
+  input.type === "keyDown"
+    ? textSizeChord({
+        key: input.key,
+        code: input.code,
+        ctrlKey: input.control,
+        metaKey: input.meta,
+        altKey: input.alt,
+        shiftKey: input.shift,
+        isComposing: input.isComposing,
+      })
+    : undefined;
 
 /** The parts of `will-attach-webview`'s values the guard reads and writes. */
 export type GuestPreferences = {

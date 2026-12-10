@@ -41,10 +41,11 @@ import { guardFileDrops } from "./dropGuard.ts";
 import type { TerminalSlot } from "../terminalSlot.ts";
 import { TerminalSlotProvider } from "./terminalSlotContext.ts";
 import { SessionGate } from "./SessionGate.tsx";
-import { TITLE_BAR_HEIGHT, TRAFFIC_LIGHTS } from "../domain/chrome.ts";
+import { TITLE_BAR_HEIGHT, trafficLightInset } from "../domain/chrome.ts";
 import { coloursOf, CORVI_COLOURS } from "../domain/theme.ts";
 import { applyChangeColours, applyStoredTheme } from "./theme.ts";
 import { applyStoredMonoFont, loadSymbolsFont } from "./monoFont.ts";
+import { applyInterfaceSize, interfaceSize, useInterfaceSizeChords, useSteppedSize } from "./textSize.ts";
 import { ActionsPage } from "../actions/ActionsPage.tsx";
 import { SubagentsPage } from "../subagents/SubagentsPage.tsx";
 import { WorkflowsPage } from "../workflow/WorkflowFilesPages.tsx";
@@ -531,9 +532,11 @@ function App(): JSX.Element {
   // The terminal host this server is not running, and the restart it offers instead of taking
   // (packages/ui-corvi/src/terminals/client/hostRestart.ts).
   const hostRestart = useHostRestart();
+  const zoom = useSteppedSize(interfaceSize) / 100;
+  useInterfaceSizeChords();
   const chrome = {
     "--titlebar-height": `${TITLE_BAR_HEIGHT}px`,
-    "--traffic-inset": bridge?.platform === "darwin" ? `${TRAFFIC_LIGHTS.inset}px` : "0px",
+    "--traffic-inset": bridge?.platform === "darwin" ? `${trafficLightInset(zoom)}px` : "0px",
   } as CSSProperties;
 
   // Leader mode's keys sit on the column, so on a window narrow enough to have it as a drawer,
@@ -916,6 +919,8 @@ export async function preparePage(): Promise<void> {
   applyStoredTheme();
   // The monospace face this device chose, likewise before anything monospace is drawn.
   applyStoredMonoFont();
+  // The interface size this device chose, where the window can be scaled.
+  applyInterfaceSize();
   // The icon font, before the first render rather than when the first icon needs it. Chromium keeps
   // the boxes it drew for text laid out while the font was still loading (seen in the editor), and a
   // font that lands after the render makes CodeMirror re-measure, so the page shifts under the

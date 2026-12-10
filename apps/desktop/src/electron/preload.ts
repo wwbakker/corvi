@@ -8,6 +8,7 @@
  */
 import { contextBridge, ipcRenderer } from "electron";
 import type { HostPlatform, CorviHost } from "@corvi/web/host";
+import type { TextSizeChange } from "@corvi/web/text-size";
 import { ID } from "@corvi/configuration/node";
 
 // A click can arrive before the page has mounted its handler — a fresh launch, a reload — so the
@@ -20,6 +21,9 @@ ipcRenderer.on(`${ID}:open-window`, (_event, change: string, window: string, sou
   if (open) open(change, window, source);
   else pending = [change, window, source];
 });
+
+let textSize: ((change: TextSizeChange) => void) | null = null;
+ipcRenderer.on(`${ID}:text-size`, (_event, change: TextSizeChange) => textSize?.(change));
 
 /** The window's platform for the page's chrome, which only tells macOS apart from the rest
  * (@corvi/web/chrome). Anything else lays out the same way, so it has one name here. */
@@ -54,6 +58,12 @@ const host: CorviHost = {
   },
   setThemeColor: (hex) => {
     ipcRenderer.send(`${ID}:theme-color`, hex);
+  },
+  setZoom: (factor) => {
+    ipcRenderer.send(`${ID}:zoom`, factor);
+  },
+  onTextSize: (callback) => {
+    textSize = callback;
   },
   // The main process turns on `webviewTag` for this window and guards every guest it attaches.
   webview: true,

@@ -1,12 +1,12 @@
 /**
  * The app as the terminal pane sees it: the monospace stack Settings → Appearance chooses, the
- * bundled icon font, the cookie jar this device's preferences live in (`prefs.ts`), and where a
- * link goes (`browser/client/links.ts`, by the terminal's link setting).
+ * bundled icon font, this device's terminal text size (`textSize.ts`), and where a link goes
+ * (`browser/client/links.ts`, by the terminal's link setting).
  */
 import type { TerminalPaneHost } from "../terminalSlot.ts";
 import { canOpenInTab, followLink, linkClicks, openExternal, openInTab } from "../browser/client/links.ts";
 import { loadSymbolsFont, monoFontStack } from "./monoFont.ts";
-import { getPref, setPref } from "./prefs.ts";
+import { terminalFontSize } from "./textSize.ts";
 
 /** What a left click on a terminal link does, in the tooltip's words. */
 export const terminalClickHint = (): string | undefined => {
@@ -18,8 +18,7 @@ export const terminalClickHint = (): string | undefined => {
 export const terminalPage: TerminalPaneHost = {
   fontFamily: monoFontStack,
   loadSymbolsFont,
-  getPref,
-  setPref,
+  fontSize: terminalFontSize,
   links: {
     click: (url) => followLink(url, linkClicks().terminal),
     clickHint: terminalClickHint,

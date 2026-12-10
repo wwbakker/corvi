@@ -18,20 +18,30 @@ type Open = (change: string, window: string, source?: string) => void;
 type Listener = (event: unknown, change: string, window: string, source?: string) => void;
 
 let listener: Listener | undefined;
-let exposed: { onOpenWindow: (callback: Open) => void } | undefined;
+let textSizeListener: ((event: unknown, change: string) => void) | undefined;
+type Exposed = {
+  onTextSize: (callback: (change: string) => void) => void;
+  onOpenWindow: (callback: Open) => void;
+  setZoom: (factor: number) => void;
+};
+let exposed: Exposed | undefined;
+const sent: unknown[][] = [];
 
 mock.module("electron", () => ({
   contextBridge: {
     exposeInMainWorld: (_name: string, value: unknown) => {
-      exposed = value as { onOpenWindow: (callback: Open) => void };
+      exposed = value as Exposed;
     },
   },
   ipcRenderer: {
-    on: (_channel: string, callback: Listener) => {
-      listener = callback;
+    on: (channel: string, callback: never) => {
+      if (channel === "corvi:text-size") textSizeListener = callback;
+      else listener = callback;
     },
     invoke: () => Promise.resolve(undefined),
-    send: () => {},
+    send: (...message: unknown[]) => {
+      sent.push(message);
+    },
   },
 }));
 
@@ -61,6 +71,21 @@ test("a click-back carries the source the notice came from", () => {
   // A local notice has no source, and still opens.
   listener!(null, "NOTIF-1", "w-2");
   expect(seen[1]).toEqual(["NOTIF-1", "w-2", undefined]);
+});
+
+test("a text-size chord from a browser tab reaches the page once, however often it registers", () => {
+  // Before the page listens there is nothing to resize.
+  textSizeListener!(null, "larger");
+  const seen: string[] = [];
+  exposed!.onTextSize((change) => seen.push(change));
+  exposed!.onTextSize((change) => seen.push(change));
+  textSizeListener!(null, "smaller");
+  expect(seen).toEqual(["smaller"]);
+});
+
+test("the page's zoom is sent to the main process", () => {
+  exposed!.setZoom(1.25);
+  expect(sent).toContainEqual(["corvi:zoom", 1.25]);
 });
 
 test("cold-launch theme background persists valid hex and falls back to Dusk otherwise", async () => {
