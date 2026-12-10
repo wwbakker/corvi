@@ -90,9 +90,9 @@ export const json = (data: unknown, status = 200, headers?: HeadersInit): Respon
 export const workspaceParam = (req: Request): string | undefined =>
   new URL(req.url).searchParams.get("workspace") ?? undefined;
 
-// The body readers live in ./effect/body.ts so integration modules can use them without
+// The body readers live in @corvi/contracts/body so integration modules can use them without
 // importing this module back into their graph.
-export { bodyAs, bodyOf, bodyOrEmpty, optionalBodyAs } from "@corvi/contracts/body";
+export { bodyAs, bodyOf, optionalBodyAs } from "@corvi/contracts/body";
 
 /** A query string decoded as the route's schema. The one rule for the file routes' `?scope=…&id=…`
  * refs: a missing or malformed field is the caller's 400 with the named sentence, never a cast. */

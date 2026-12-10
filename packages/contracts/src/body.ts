@@ -15,10 +15,6 @@ export const bodyOf = (req: Request): Effect.Effect<unknown, BadRequestError> =>
     catch: (e) => new BadRequestError({ message: e instanceof Error ? e.message : String(e) }),
   });
 
-/** A body that is allowed to be absent or broken, read as `{}` — what `.catch(() => ({}))` did. */
-export const bodyOrEmpty = (req: Request): Effect.Effect<unknown> =>
-  Effect.promise(() => req.json().catch(() => ({})));
-
 /** Whether a value is a plain object: an object literal or a `null`-prototype object. Class
  * instances (such as `Schema.Class` decoded values) are excluded so spreading them cannot drop
  * their prototype. */
@@ -83,6 +79,17 @@ export const formatIssues = (error: Schema.SchemaError): string =>
     })
     .join("; ");
 
+/** Decode a parsed request body with the route's schema: unknown properties survive, and a body
+ * that does not fit is a DecodeError naming the field, which the status-code mapping turns into a
+ * 400. The one rule `bodyAs` and `optionalBodyAs` share. */
+const decodeBody = <S extends Schema.Constraint>(
+  schema: S,
+  body: unknown,
+): Effect.Effect<Schema.Schema.Type<S>, DecodeError, S["DecodingServices"]> =>
+  decodePreserving(schema, body).pipe(
+    Effect.mapError((error) => new DecodeError({ source: "request-body", message: formatIssues(error) })),
+  );
+
 /** Read a request body as JSON and decode it with the route's schema. The schema is the boundary
  * contract: a body that does not fit is the caller's 400 naming the field, never a cast. Unknown
  * properties survive, so a newer page can send a field this core does not know yet. */
@@ -90,13 +97,7 @@ export const bodyAs = <S extends Schema.Constraint>(
   req: Request,
   schema: S,
 ): Effect.Effect<Schema.Schema.Type<S>, CorviError, S["DecodingServices"]> =>
-  bodyOf(req).pipe(
-    Effect.flatMap((body) =>
-      decodePreserving(schema, body).pipe(
-        Effect.mapError((error) => new DecodeError({ source: "request-body", message: formatIssues(error) })),
-      ),
-    ),
-  );
+  bodyOf(req).pipe(Effect.flatMap((body) => decodeBody(schema, body)));
 
 /** As `bodyAs`, for a route whose body may be left out: an empty body (an older client's POST
  * with none) decodes as `{}`. A body that is there must still parse and fit. */
@@ -116,9 +117,5 @@ export const optionalBodyAs = <S extends Schema.Constraint>(
             catch: (e) => new BadRequestError({ message: e instanceof Error ? e.message : String(e) }),
           }),
     ),
-    Effect.flatMap((body) =>
-      decodePreserving(schema, body).pipe(
-        Effect.mapError((error) => new DecodeError({ source: "request-body", message: formatIssues(error) })),
-      ),
-    ),
+    Effect.flatMap((body) => decodeBody(schema, body)),
   );
