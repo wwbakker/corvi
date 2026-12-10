@@ -96,7 +96,7 @@ test("a repository's diffs are asked for a few at a time, and come back in order
 });
 
 test("quick open matches a query's characters in order, case ignored", () => {
-  expect(fuzzyMatch("rvfl", "server/review/files.ts")).toBeDefined();
+  expect(fuzzyMatch("rvfl", "apps/server/src/integrations/review/files.ts")).toBeDefined();
   expect(fuzzyMatch("MAIN", "src/main.ts")?.positions).toEqual([4, 5, 6, 7]);
   expect(fuzzyMatch("ts main", "src/main.ts")).toBeUndefined();
   expect(fuzzyMatch("xyz", "src/main.ts")).toBeUndefined();

@@ -143,8 +143,9 @@ mechanical, not a guess about what a change might touch:
   belongs with the integration tests (`tests/integration/`). A test may still name a path its own
   sources produce (a PATH the server builds); what it does with the path is for review, since
   `bun run boundaries` cannot tell naming from running. Boundaries checks both kinds of edge, a
-  test's path references included (an edge only a test names is stale); `bun run graph` draws them
-  ([the actual graph](architecture.md#the-actual-graph)).
+  test's path references included (an edge only a test names is stale), except a string in
+  the arguments of a call to the workspace's own sources or to `expect`, which is data;
+  `bun run graph` draws them ([the actual graph](architecture.md#the-actual-graph)).
 - A test file runs when its own workspace is selected. The integration tests
   (`tests/integration/`) declare every application and integration, so they run whenever any
   of those, or anything they import, is selected.

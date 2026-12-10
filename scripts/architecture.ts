@@ -11,7 +11,8 @@
  * every declared runtime edge must still have a reference in its sources, so the graph
  * `bun run graph` draws cannot drift. Runtime edges may form cycles (two processes that start each
  * other); only the import graph must be acyclic. A test's fixture that mimics a checkout under a
- * temp directory (`join(tmp, "integrations", "x")`) reaches nothing and is not read.
+ * temp directory (`join(tmp, "integrations", "x")`) reaches nothing and is not read, nor is a string
+ * it passes to the code under test or to `expect`.
  *
  * `--affected` does not follow runtime edges. A test may still name a path its own sources produce
  * (`apps/cli-and-mcp/bin` on a PATH the server builds); a test that *runs* what lies there exercises
@@ -292,6 +293,68 @@ const repoRooted = (): ((node: ts.Node) => boolean) => {
   return rooted;
 };
 
+/** Whether a string in a test of `pkg` is data rather than a path the test reaches: the nearest call
+ * it is an argument of, directly or nested in a larger value (an array, an object, a template, a
+ * concatenation, a conditional, a cast), is to a function imported from the workspace's own sources
+ * (the code under test), or to `expect` or a matcher on it. Any other call may open or start what it
+ * is handed, and a string outside a call may be used for anything: neither is data. */
+const testData = (sourceFile: ts.SourceFile, pkg: WorkspacePackage): ((node: ts.Node) => boolean) => {
+  const ownNames = new Set<string>();
+  const expectNames = new Set<string>();
+  for (const statement of sourceFile.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    const specifier = statement.moduleSpecifier.text;
+    const own = specifier.startsWith(".")
+      ? pkg.sources.includes(resolve(dirname(sourceFile.fileName), specifier))
+      : specifier === pkg.name || specifier.startsWith(`${pkg.name}/`);
+    const clause = statement.importClause;
+    if (own && clause?.name !== undefined) ownNames.add(clause.name.text);
+    const bindings = clause?.namedBindings;
+    if (bindings === undefined) continue;
+    if (ts.isNamespaceImport(bindings)) {
+      if (own) ownNames.add(bindings.name.text);
+      continue;
+    }
+    for (const element of bindings.elements)
+      if (own) ownNames.add(element.name.text);
+      else if (specifier === "bun:test" && (element.propertyName ?? element.name).text === "expect")
+        expectNames.add(element.name.text);
+  }
+  return (node) => {
+    let value = node;
+    while (
+      ts.isArrayLiteralExpression(value.parent) ||
+      ts.isObjectLiteralExpression(value.parent) ||
+      ts.isPropertyAssignment(value.parent) ||
+      ts.isSpreadElement(value.parent) ||
+      ts.isTemplateSpan(value.parent) ||
+      ts.isTemplateExpression(value.parent) ||
+      ts.isConditionalExpression(value.parent) ||
+      ts.isBinaryExpression(value.parent) ||
+      ts.isParenthesizedExpression(value.parent) ||
+      ts.isAsExpression(value.parent) ||
+      ts.isTypeAssertionExpression(value.parent) ||
+      ts.isSatisfiesExpression(value.parent)
+    )
+      value = value.parent;
+    const call = value.parent;
+    if (!ts.isCallExpression(call) || call.expression === value) return false;
+    // `module.match` is called on an imported name, `expect(x).not.toBe` on what `expect` returns.
+    // What any other call returns is not known to be the code under test.
+    let callee: ts.Expression = call.expression;
+    let names = ownNames;
+    while (ts.isPropertyAccessExpression(callee) || ts.isCallExpression(callee)) {
+      if (ts.isCallExpression(callee)) names = expectNames;
+      callee = callee.expression;
+    }
+    return (
+      ts.isIdentifier(callee) &&
+      (names.has(callee.text) || expectNames.has(callee.text)) &&
+      declarationOf(callee) === undefined
+    );
+  };
+};
+
 /** The paths a file names that lie in another workspace. Three shapes, the ones the repository
  * uses: a string naming `apps|packages|integrations/<name>` (alone or inside a command line); a
  * `join`/`resolve` call whose consecutive string arguments spell such a path
@@ -302,15 +365,19 @@ const repoRooted = (): ((node: ts.Node) => boolean) => {
  * In a test, a `join`/`resolve` call builds a fixture, not a reach, when the argument before its
  * strings is not the repository root as far as the file shows (`join(tmp, "integrations", "x")`
  * under a temp directory): those strings are not read. In a source, a root the code is handed
- * (`join(checkout, "apps", "server")`) is how the application reaches a checkout, and counts. */
+ * (`join(checkout, "apps", "server")`) is how the application reaches a checkout, and counts.
+ *
+ * `testOf` is the workspace whose test the file is, or nothing for a source. A test's strings that
+ * are data (`testData`) are not read either. */
 const collectPathReferences = (
   file: string,
   root: string,
   packages: readonly WorkspacePackage[],
-  test: boolean,
+  testOf: WorkspacePackage | undefined,
 ): readonly { readonly dir: string; readonly line: number; readonly path: string }[] => {
   const sourceFile = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
   const isRepoRooted = repoRooted();
+  const isData = testOf === undefined ? () => false : testData(sourceFile, testOf);
   const found: { dir: string; line: number; path: string }[] = [];
   const lineOf = (node: ts.Node): number =>
     sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
@@ -343,10 +410,13 @@ const collectPathReferences = (
     )
       return;
     const text = ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) ? node.text : undefined;
-    if (text !== undefined) named(node, text);
-    else if (ts.isTemplateExpression(node)) {
-      named(node, node.head.text);
-      for (const span of node.templateSpans) named(node, span.literal.text);
+    if (text !== undefined) {
+      if (!isData(node)) named(node, text);
+    } else if (ts.isTemplateExpression(node)) {
+      if (!isData(node)) {
+        named(node, node.head.text);
+        for (const span of node.templateSpans) named(node, span.literal.text);
+      }
     } else if (
       ts.isNewExpression(node) &&
       ts.isIdentifier(node.expression) &&
@@ -377,7 +447,7 @@ const collectPathReferences = (
           const literal = ts.isStringLiteral(argument) ? argument.text : undefined;
           if (literal === undefined) {
             flush();
-            fixture = test && !isRepoRooted(argument);
+            fixture = testOf !== undefined && !isRepoRooted(argument);
           } else {
             run.push(literal);
             if (fixture) skipped.add(argument);
@@ -495,7 +565,7 @@ export const checkArchitecture = (root: string): readonly string[] => {
     }
     const used = new Set<string>();
     for (const file of pkg.sources) {
-      for (const reference of collectPathReferences(file, root, packages, false)) {
+      for (const reference of collectPathReferences(file, root, packages, undefined)) {
         const target = byDir.get(reference.dir);
         if (target === undefined || target === pkg) continue;
         used.add(target.name);
@@ -506,7 +576,7 @@ export const checkArchitecture = (root: string): readonly string[] => {
       }
     }
     for (const file of pkg.tests) {
-      for (const reference of collectPathReferences(file, root, packages, true)) {
+      for (const reference of collectPathReferences(file, root, packages, pkg)) {
         const target = byDir.get(reference.dir);
         if (target === undefined || target === pkg) continue;
         if (rule.integration !== true) {
