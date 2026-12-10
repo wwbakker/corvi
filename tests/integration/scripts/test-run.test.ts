@@ -2,7 +2,7 @@ import { test, expect } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { testTempDir } from "../helpers.ts";
+import { testTempDir, withEnv } from "../helpers.ts";
 import {
   affectedBaseOf,
   bunVersionProblem,
@@ -955,5 +955,61 @@ test("the default test timeout is scaled like a wait deadline: by CORVI_TEST_WAI
   } finally {
     if (previous === undefined) delete process.env.CORVI_TEST_WAIT_SCALE;
     else process.env.CORVI_TEST_WAIT_SCALE = previous;
+  }
+});
+
+/** `testArgs` as a run with `CORVI_TEST_SERIAL` set to `serial` builds them. */
+const argsWithSerial = (
+  serial: string | undefined,
+  files: readonly string[],
+  parallel: boolean,
+): Promise<string[]> => withEnv({ CORVI_TEST_SERIAL: serial }, () => testArgs(files, [], parallel, []));
+
+test("the unit pass isolates its files across workers and in one process; the browser passes do neither", async () => {
+  const flagsOf = async (serial: string | undefined, parallel: boolean): Promise<readonly string[]> =>
+    (await argsWithSerial(serial, ["a.test.ts"], parallel)).filter((arg) =>
+      ["--parallel", "--isolate"].includes(arg),
+    );
+  // `--parallel` implies `--isolate`.
+  expect(await flagsOf(undefined, true)).toEqual(["--parallel"]);
+  expect(await flagsOf("1", true)).toEqual(["--isolate"]);
+  expect(await flagsOf(undefined, false)).toEqual([]);
+  expect(await flagsOf("1", false)).toEqual([]);
+});
+
+test("two unit files may mock the same module with different exports, in one process too", async () => {
+  const dir = await testTempDir("serial-mocks");
+  try {
+    const write = (path: string, text: string): void => {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    };
+    write("package.json", JSON.stringify({ name: "serial-mocks" }));
+    write("node_modules/host/package.json", JSON.stringify({ name: "host", main: "index.js" }));
+    write("node_modules/host/index.js", 'module.exports = "/path/to/binary";\n');
+    for (const name of ["first", "second"]) {
+      write(`${name}.ts`, `import { ${name} } from "host";\nexport const value = ${name};\n`);
+      write(
+        `${name}.test.ts`,
+        [
+          'import { expect, mock, test } from "bun:test";',
+          `mock.module("host", () => ({ ${name}: "${name}" }));`,
+          `const { value } = await import("./${name}.ts");`,
+          `test("${name}", () => expect(value).toBe("${name}"));`,
+        ].join("\n"),
+      );
+    }
+    for (const serial of [undefined, "1"]) {
+      const args = await argsWithSerial(serial, ["./first.test.ts", "./second.test.ts"], true);
+      const run = Bun.spawnSync(args, { cwd: dir, env: process.env });
+      const output = run.stderr.toString();
+      expect({ serial, code: run.exitCode, output }).toEqual({
+        serial,
+        code: 0,
+        output: expect.stringContaining("2 pass"),
+      });
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
