@@ -18,12 +18,12 @@ import { clientProbe, resolveServer, serverCandidates } from "../discovery.ts";
 import { CliFailure } from "../errors.ts";
 import {
   OPERATIONS,
+  ORCHESTRATOR_TOOL_GROUPS,
   inboxNoticeFor,
   parameterSpecs,
   perform,
   prepare,
   type AnyOperation,
-  type OrchestratorToolGroup,
   type ParameterSpec,
   type Surface,
   type ToolGroup,
@@ -40,14 +40,6 @@ export const CHANGE_TOOL_GROUPS: readonly ToolGroup[] = [
   "browser",
   "setup",
   "feedback",
-];
-
-/** The tools the orchestrator's pane is offered: its own, the workspace's feedback, and a look at
- * the changes. */
-export const ORCHESTRATOR_TOOL_GROUPS: readonly OrchestratorToolGroup[] = [
-  "orchestrator",
-  "feedback",
-  "change",
 ];
 
 /** What a pane was set up with, beyond whose it is. */
@@ -101,8 +93,9 @@ export type ToolResult = {
 };
 
 /** The guidance each tool carries. Every harness shows a tool's description to the model (pi
- * does not show server instructions for tools it declares directly), so the workflow lives here. */
-const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role) => string>> = {
+ * does not show server instructions for tools it declares directly), so the workflow lives here.
+ * It names another tool only in a pane that is offered it. */
+const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role, setup: PaneSetup) => string>> = {
   change: (role) => {
     switch (role.role) {
       case "orchestrator":
@@ -174,13 +167,15 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role) => string>> = {
       "not here.",
     ].join(" "),
   action: () => "The actions this change may run: list them, then run one by its key.",
-  terminal: () =>
+  terminal: (role, setup) =>
     [
       "This change's terminal windows, to read: list them, then screen with a window's id for what it shows",
       "as text, with lines for the scrollback above it. Use it to see how a command or an action's window",
       "is doing. It only looks: nothing is typed, and the user's view does not change. Without a window it",
-      "reads the active one, which may be your own. A subagent's pane is easier by its id: the subagent",
-      "tool's screen.",
+      "reads the active one, which may be your own.",
+      ...(offersSubagents(role, setup)
+        ? ["A subagent's pane is easier by its id: the subagent tool's screen."]
+        : []),
     ].join(" "),
   browser: () =>
     [
@@ -335,7 +330,7 @@ export const toolDefinitions = (role: Role, setup: PaneSetup = {}): readonly Too
     return {
       name: group,
       description: [
-        GROUP_GUIDANCE[group](role),
+        GROUP_GUIDANCE[group](role, setup),
         "",
         "Operations (required fields in parentheses):",
         ...ops.map((op) => operationLine(group, op)),

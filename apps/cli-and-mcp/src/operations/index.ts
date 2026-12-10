@@ -26,7 +26,6 @@ export type {
   Audience,
   Operation,
   OperationContext,
-  OrchestratorToolGroup,
   Outcome,
   CliShape,
   InvocationValue,
@@ -34,6 +33,7 @@ export type {
   Surface,
   ToolGroup,
 } from "./types.ts";
+export { ORCHESTRATOR_TOOL_GROUPS } from "./types.ts";
 export { parameterSpecs, type ParameterSpec, type ParameterType } from "./parameters.ts";
 export { inboxNoticeFor } from "./inbox.ts";
 

@@ -29,7 +29,13 @@ export type ToolGroup =
 
 /** The tool groups the orchestrator's pane has: its own, the workspace's feedback, and a look at
  * the changes. */
-export type OrchestratorToolGroup = Extract<ToolGroup, "orchestrator" | "feedback" | "change">;
+export const ORCHESTRATOR_TOOL_GROUPS = [
+  "orchestrator",
+  "feedback",
+  "change",
+] as const satisfies readonly ToolGroup[];
+
+export type OrchestratorToolGroup = (typeof ORCHESTRATOR_TOOL_GROUPS)[number];
 
 /** The tool groups the orchestrator's pane never has. */
 export type NonOrchestratorToolGroup = Exclude<ToolGroup, OrchestratorToolGroup>;

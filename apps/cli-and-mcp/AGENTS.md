@@ -8,7 +8,7 @@ lacks:
 
 - `src/operations/`: the operation table. Each operation is defined once — its name and CLI path,
   its audience (an agent tool group, or `integration` for the extensions' protocol: `status`,
-  `subagent next`, `subagent turn`; in a group the orchestrator's pane has, also whether that pane
+  `inbox next`, `subagent next`, `subagent turn`; in a group the orchestrator's pane has, also whether that pane
   is offered it), its parameters as an Effect Schema with a `description` on
   every one, its `check` (the rules a schema cannot state, worded through a `ParameterName` so
   each surface names parameters its own way), its `run` against `@corvi/client` returning an
@@ -18,8 +18,8 @@ lacks:
   tree, flag parsing and coercion, the usage text. `src/main.ts` is the entrypoint: parse, decode
   and check (usage failures, exit 2, before any server is asked), discover the server, perform,
   print.
-- `src/mcp/`: `tools.ts` turns the table into five tools (`change`, `workflow`, `subagent`,
-  `action`, `setup`), each a flat object with an `operation` enum (Claude refuses a tool schema that is not a
+- `src/mcp/`: `tools.ts` turns the table into one tool per group (`ToolGroup`), those the pane's
+  role and setup call for, each a flat object with an `operation` enum (Claude refuses a tool schema that is not a
   plain object, so no union) and runs a call; `server.ts` serves them over stdio with
   `effect/ai`'s `McpServer`, with progress while a call runs and abort on cancellation.
 - `src/discovery.ts`, `src/change-context.ts`, `src/errors.ts`: finding the server (`--server`,

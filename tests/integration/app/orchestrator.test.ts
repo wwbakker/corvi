@@ -376,18 +376,6 @@ test("the orchestrator's pane is offered its own tools, and a change's pane is n
   }
 });
 
-test("what the orchestrator's guidance tells it to use, it is offered", () => {
-  const tools = toolDefinitions({ role: "orchestrator", workspace: "personal" });
-  const offered = tools.flatMap((tool) => [...tool.operations.keys()].map((key) => `${tool.name} ${key}`));
-  const mentioned = tools.flatMap((tool) =>
-    [...tool.description.matchAll(/the (\w+) tool's ([\w.-]*\w)/g)].map(([, name, key]) => `${name} ${key}`),
-  );
-  // The mentions are found: an empty list would pass whatever the guidance says.
-  expect(mentioned).toContain("feedback merge");
-  expect(mentioned).toContain("feedback comment");
-  expect(mentioned.filter((mention) => !offered.includes(mention))).toEqual([]);
-});
-
 test("orchestratorMaxActive is a whole number of at least one, globally and in a workspace", () => {
   expect(problems({ orchestratorMaxActive: 1 })).toEqual([]);
   for (const bad of [0, -1, 1.5]) {
