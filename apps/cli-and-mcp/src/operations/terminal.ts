@@ -5,7 +5,7 @@ import { Schema } from "effect";
 import type { TerminalScreenDto, TerminalWindowDto } from "@corvi/contracts/api";
 import { SCREEN_MAX_LINES } from "@corvi/contracts/terminal";
 
-import { done, inChange } from "./shared.ts";
+import { done, endCause, inChange } from "./shared.ts";
 import { operation } from "./types.ts";
 
 /** How many rows above the screen a read includes: the same parameter wherever a pane is read. */
@@ -15,15 +15,8 @@ export const LinesParameter = Schema.optionalKey(
   description: `how many rows of scrollback to print above the screen, 0 to ${SCREEN_MAX_LINES} (default 0: the screen alone)`,
 });
 
-const endedText = (ended: NonNullable<TerminalScreenDto["ended"]>): string => {
-  const cause =
-    ended.signal !== undefined && ended.signal !== 0
-      ? ` (signal ${ended.signal})`
-      : ended.exitCode !== undefined
-        ? ` (exit code ${ended.exitCode})`
-        : "";
-  return `, ended${ended.at === undefined ? "" : ` at ${ended.at}`}${cause}: its last screen`;
-};
+const endedText = (ended: NonNullable<TerminalScreenDto["ended"]>): string =>
+  `, ended${ended.at === undefined ? "" : ` at ${ended.at}`}${endCause(ended)}: its last screen`;
 
 /** A pane's screen for reading: a line that says which pane it is, its size and how much is above,
  * then the rows as they are drawn. */

@@ -167,10 +167,12 @@ unreachable app does not lose it.
 
 A turn whose pane says it waits on a prompt of its own (Claude Code's permission prompt) is named
 at once, and as what it is: `<id>: turn <n> is blocked on a prompt in its pane since <time>`.
-Nothing is lost; the turn goes on once the prompt is answered in the pane.
+Nothing is lost; the turn goes on once the prompt is answered in the pane. The line names the `screen`
+call that shows the prompt.
 
 An `interrupted` subagent says how its window ended while the terminal host still knows:
-`interrupted <id> (turn <n>): its window ended at <time> (exit code 1)`, also in `show`. The host
+`interrupted <id> (turn <n>): its window ended at <time> (exit code 1)`, also in `show`, and names the
+`screen` call for its last screen, which Corvi keeps until it restarts. The host
 keeps the last ended sessions, and none across its own restart, so after a reboot the line is the
 bare `interrupted <id> (turn <n>)`.
 
