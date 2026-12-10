@@ -84,6 +84,9 @@ and fix the UI when it does not read. A screenshot that contradicts the page is 
 problem first: a window other windows cover stops painting, and the shot then serves an old
 frame. Check the live DOM before distrusting it.
 
+To try a real claude or pi inside Corvi, use a kept sandbox root the user has logged in to; never copy
+credentials into one ([live agent trials](docs/guides/testing.md#live-agent-trials)).
+
 ## Safety
 
 - Tests must use isolated change/config/cache paths and a private tmux socket.

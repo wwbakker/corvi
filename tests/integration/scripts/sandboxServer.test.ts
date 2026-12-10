@@ -18,10 +18,15 @@ const stopSandbox = async (root: string): Promise<{ code: number; output: string
   return { code, output: out + err };
 };
 
-/** Start a sandbox and resolve once it is up, with the root and URL it printed. */
+/** Start a sandbox and resolve once it is up, with what it printed, and the root and URL in it. */
 const startSandbox = async (
   args: readonly string[],
-): Promise<{ sandbox: Bun.Subprocess<"ignore", "pipe", "pipe">; root: string; url: string }> => {
+): Promise<{
+  sandbox: Bun.Subprocess<"ignore", "pipe", "pipe">;
+  root: string;
+  url: string;
+  output: string;
+}> => {
   const sandbox = Bun.spawn(["bun", SCRIPT, ...args], {
     cwd: REPO,
     env: withoutPaneVariables(process.env),
@@ -36,7 +41,7 @@ const startSandbox = async (
     // The stop line is the last the sandbox prints once it is up, and it names the root.
     const root = /--stop (\S+)/.exec(output)?.[1];
     const url = /sandbox:server: (http:\S+)/.exec(output)?.[1];
-    if (root !== undefined && url !== undefined) return { sandbox, root, url };
+    if (root !== undefined && url !== undefined) return { sandbox, root, url, output };
   }
   throw new Error(`the sandbox never came up:\n${output}\n${await new Response(sandbox.stderr).text()}`);
 };
@@ -62,6 +67,75 @@ test("a sandbox started in the background is stopped by --stop <root>, and clean
   } finally {
     if (pidAlive(sandbox.pid)) sandbox.kill("SIGINT");
     await sandbox.exited;
+  }
+}, 120_000);
+
+/** A live agent trial logs its agents in to a root once and starts that root again later. */
+test("a kept --root starts again with its change and what was written to it", async () => {
+  const root = await testTempDir("sandbox-kept");
+  const title = "Renamed in the first run";
+  try {
+    const first = await startSandbox(["--root", root]);
+    try {
+      const renamed = await fetch(`${first.url}/api/changes/sandbox`, {
+        method: "PATCH",
+        body: JSON.stringify({ title }),
+      });
+      expect(renamed.status).toBe(200);
+      // Where claude keeps its login in a sandbox.
+      await Bun.write(join(root, "claude", "kept"), "kept");
+      expect((await stopSandbox(root)).code).toBe(0);
+    } finally {
+      if (pidAlive(first.sandbox.pid)) first.sandbox.kill("SIGINT");
+      await first.sandbox.exited;
+    }
+
+    // `--empty` seeds nothing, and does not hide or deny the change the root has.
+    const second = await startSandbox(["--root", root, "--empty"]);
+    try {
+      expect(second.output).toContain("change: sandbox (kept from an earlier run)");
+      expect((await stopSandbox(root)).code).toBe(0);
+    } finally {
+      if (pidAlive(second.sandbox.pid)) second.sandbox.kill("SIGINT");
+      await second.sandbox.exited;
+    }
+
+    const third = await startSandbox(["--root", root]);
+    try {
+      const change: unknown = await (await fetch(`${third.url}/api/changes/sandbox`)).json();
+      expect(change).toMatchObject({ id: "sandbox", title });
+      expect(await Bun.file(join(root, "claude", "kept")).text()).toBe("kept");
+    } finally {
+      if (pidAlive(third.sandbox.pid)) third.sandbox.kill("SIGINT");
+      await third.sandbox.exited;
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 180_000);
+
+test("a kept --root whose seeding stopped after the repository's commit is seeded on the next start", async () => {
+  const root = await testTempDir("sandbox-half-seeded");
+  try {
+    const repo = join(root, "repositories", "example");
+    // What the seed commits, so that its own commit finds nothing to add.
+    await Bun.write(join(repo, "README.md"), "example\n\nA repository for the sandbox's change.\n");
+    for (const args of [
+      ["init", "-q", "-b", "main"],
+      ["add", "."],
+      ["-c", "user.name=test", "-c", "user.email=test@corvi.test", "commit", "-q", "-m", "init"],
+    ])
+      expect(Bun.spawnSync(["git", ...args], { cwd: repo }).exitCode).toBe(0);
+
+    const { sandbox, url } = await startSandbox(["--root", root]);
+    try {
+      expect((await fetch(`${url}/api/changes/sandbox`)).status).toBe(200);
+    } finally {
+      if (pidAlive(sandbox.pid)) sandbox.kill("SIGINT");
+      await sandbox.exited;
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 }, 120_000);
 
