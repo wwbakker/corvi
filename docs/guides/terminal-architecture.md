@@ -53,6 +53,7 @@ folder, because the host never imports it.
   server does not change it.
 - `host/jobs.ts` — the foreground job sampler; `osc.ts` — OSC-1337 status parsing;
   `../protocol.ts` (`@corvi/terminals/protocol`) — the request grammar and shared shapes.
+- `GET /api/orchestrator/pane/screen?workspace&lines` — what the orchestrator's pane shows, as text.
 - `GET /api/orchestrator/:workspace/terminal/socket?cols&rows&session`
   (`apps/server/src/orchestrator/routes.ts`) — the same socket for the orchestrator's pane, beside
   `GET|POST|DELETE /api/orchestrator/pane?workspace=` (read, start, stop).
@@ -92,7 +93,12 @@ composes them). So this half can be tested against a real host without the Corvi
 - `screen.ts` — the headless screen: a `@xterm/headless` terminal per `(sessionId, incarnation)`
   at the page's grid with 5,000 rows of scrollback, the serialize addon, a monotonic applied host
   offset, `seed(data, offset)` for a stored screen, and a 1 MiB serialization trim.
-- `snapshots.ts` — the persisted server screens, keyed by `(sessionId, incarnation)`, 1 MiB each,
+- `readScreen` (`session.ts`) — a screen as text, for a caller that is not a page. It reads the warm
+  screen without subscribing, resizing or reprinting. A live session with no screen yet (no page since
+  a server restart) gets one at the grid stored with its snapshot: the host does not report a grid.
+- `ended-screens.ts` — the last text of the 64 sessions that ended last, in memory only. It is taken
+  after the final bytes have been parsed, and the screen is disposed then.
+- `snapshots.ts` — the persisted server screens and their grid, keyed by `(sessionId, incarnation)`, 1 MiB each,
   loaded on start and pruned to live + kept incarnations.
 - `hub.ts`, `hub-stats.ts`, `screen-persistence.ts`, `session-log.ts`, `terminal-socket.ts` — the
   hub's state and counters, the persistence sweep, the trace log, and the socket protocol.
@@ -101,6 +107,8 @@ composes them). So this half can be tested against a real host without the Corvi
 
 - `window-session.ts` — a page's socket for a window: resolves the pane the page named (or the
   active window's active pane) and opens the bridge's session on it.
+- `pane-screen.ts` — which session a text read means: a window, a pane or a subagent of the owner, the
+  live one or else the one that ended last.
 - `hostStatus.ts` — what the running host is versus what this server would have started, read from
   the owner record (`GET /api/terminals/host`); it asks the host how many sessions it holds only
   while the answer is `stale`, because that count is what the restart warning is about.
@@ -144,6 +152,8 @@ composes them). So this half can be tested against a real host without the Corvi
 - `GET /api/changes/:id/terminal/windows`, `POST` actions `new`/`select`/`move`/`split`/`close`/`close-pane`/
   `focus-pane`/`rename`, `GET /api/terminals`. `select` names its window by id; `move` is the one
   positional action, because a dragged tab is a position.
+- `GET /api/changes/:id/terminal/screen?window|pane&lines` and
+  `GET /api/changes/:id/subagents/:subagent/screen?lines` — what a pane shows, as text.
 - `POST /api/terminals/status` — the agent-status channel.
 
 ## The pane — `packages/ui-terminal/src/`

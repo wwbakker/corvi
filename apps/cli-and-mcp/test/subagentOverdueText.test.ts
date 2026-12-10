@@ -67,9 +67,10 @@ const afterHeadline = (text: string): RegExp =>
     `^${timedOutAfterNothing}${text === "" ? "" : `\n${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`}$`,
   );
 
+const readPane = 'Read its pane (subagent {"operation":"screen","id":"rev-1"})';
 const overdueText =
   `rev-1: turn 2 has been waiting since ${waitingSince} with no recorded reply — ` +
-  "its reply may not have reached Corvi, or it is asking a question. Read its pane before you spawn another.";
+  `its reply may not have reached Corvi, or it is asking a question. ${readPane} before you spawn another.`;
 
 test("an await that times out names the subagents whose reply looks overdue", async () => {
   const outcome = await subagentAwait.run(
@@ -118,7 +119,7 @@ test("an await that times out on a silent turn says the agent reports nothing, a
     afterHeadline(
       `rev-1: turn 1 was sent at ${silentSince} and its agent has reported nothing since — ` +
         `Corvi's extension is likely not loaded in it, so its reply will never arrive (${cause}). ` +
-        "Read its pane, then close it and create a new subagent once the extension is fixed.",
+        `${readPane}, then close it and create a new subagent once the extension is fixed.`,
     ),
   );
   const result = await subagentResult.run(contextAnswering({ read: view({ turn: 1, silentSince }) }), {
@@ -129,7 +130,7 @@ test("an await that times out on a silent turn says the agent reports nothing, a
   const shown = await subagentShow.run(contextAnswering({ read: view({ turn: 1, silentSince, cause }) }), {
     id: "rev-1",
   });
-  expect(shown.human).toContain(`(${cause}). Read its pane`);
+  expect(shown.human).toContain(`(${cause}). ${readPane}`);
 });
 
 test("a turn blocked on a prompt in its pane is named as that, not as a lost reply", async () => {

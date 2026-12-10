@@ -68,6 +68,7 @@ const screenSnapshot = (hub: Hub): ScreenWrite | undefined => {
       incarnation: hub.incarnation,
       data: snapshot.data,
       highWater: snapshot.offset,
+      grid: { cols: hub.screen.cols, rows: hub.screen.rows },
     },
     current,
   };

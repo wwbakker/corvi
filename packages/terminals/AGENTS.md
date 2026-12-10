@@ -19,7 +19,8 @@ terminal host process that owns the ptys, and the session bridge a page's socket
 - `./node/host-connection`, `./node/session`, `./node/screen`, `./node/snapshots`,
   `./node/terminal-socket`, `./node/hub-stats`: the session bridge. One host connection per state
   directory, a headless screen per session fed from the host, persisted on a cadence, and served to
-  a page as a snapshot and then the live bytes.
+  a page as a snapshot and then the live bytes, or to any other reader as text (`readScreen`), which
+  also answers for a session that ended recently.
 
 ## Does not own
 

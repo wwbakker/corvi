@@ -22,6 +22,7 @@ import {
   type SubagentSendRequestDto,
   type SubagentTurnRequestDto,
 } from "@corvi/contracts/subagents";
+import { TerminalScreenSchema, type TerminalScreenDto } from "@corvi/contracts/api";
 import type { ChangeId } from "@corvi/contracts/changes";
 
 import { makeFileOperations, type FileOperations } from "./files.ts";
@@ -57,6 +58,14 @@ export interface SubagentsApi extends FileOperations<
     query?: { readonly turn?: number },
     options?: RequestOptions,
   ) => Promise<SubagentMessageDto | null>;
+  /** What the subagent's pane shows, or last showed when its window ended, as text; `lines` is how
+   * many rows above the screen to include (default 0). */
+  readonly screen: (
+    changeId: ChangeId,
+    id: string,
+    query?: { readonly lines?: number },
+    options?: RequestOptions,
+  ) => Promise<TerminalScreenDto>;
   /** Block until one of the subagents (all of them when `ids` is empty) can be processed, or until
    * the horizon answers `timeout`. Each target answers with its own outcome, carrying the turn it
    * concerns and, when a reply settled it, that reply's number. `turn` waits for one explicit
@@ -132,6 +141,14 @@ export const makeSubagentsApi = (send: Send): SubagentsApi => {
         "GET",
         `${instance(changeId, id)}/result${turnSuffix(query?.turn)}`,
         Schema.NullOr(SubagentMessageSchema),
+        options,
+      ),
+    screen: async (changeId, id, query, options) =>
+      request(
+        send,
+        "GET",
+        `${instance(changeId, id)}/screen${query?.lines === undefined ? "" : `?lines=${query.lines}`}`,
+        TerminalScreenSchema,
         options,
       ),
     await: async (changeId, query, options) => {

@@ -18,6 +18,8 @@ import {
 } from "@corvi/contracts/subagents";
 import { bodyAs, guard, json, queryAs, withChange } from "../capabilities/web.ts";
 import { runRoute } from "../capabilities/effect/run.ts";
+import { changeOwner } from "../terminals/server/index.ts";
+import { paneScreen, screenLinesOf } from "../terminals/server/pane-screen.ts";
 import {
   deleteSubagentFile,
   deleteRepositorySubagentFile,
@@ -140,6 +142,18 @@ export const subagentsRoutes = guard({
   "/api/changes/:id/subagents/:subagent/close": {
     POST: (req) =>
       withChange(req.params.id, (change) => Effect.map(closeSubagent(change, req.params.subagent), json)),
+  },
+
+  // What the subagent's pane shows, or last showed when its window ended.
+  "/api/changes/:id/subagents/:subagent/screen": {
+    GET: (req) =>
+      withChange(req.params.id, (change) =>
+        Effect.gen(function* () {
+          const lines = yield* screenLinesOf(req.url);
+          const { id } = yield* showSubagent(change, req.params.subagent);
+          return json(yield* paneScreen(changeOwner(change.id), { subagent: id }, lines));
+        }),
+      ),
   },
 
   "/api/changes/:id/subagents/:subagent/messages": {

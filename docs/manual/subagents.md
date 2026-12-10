@@ -160,7 +160,8 @@ consume a reply, and repeated calls return the same answer.
 A turn whose pane has said it is waiting for more than a minute, with no reply recorded, looks
 overdue. A `timeout` and a `result` with no reply then name it: `<id>: turn <n> has been waiting
 since <time> with no recorded reply`. Most often the agent finished and its reply has not reached
-Corvi yet; it can also be asking a question. Read its pane before you spawn another. The agents'
+Corvi yet; it can also be asking a question. Read its pane (`subagent screen <id>`) before you spawn
+another. The agents'
 own plugins keep a reply Corvi did not take and send it again once Corvi answers, so a briefly
 unreachable app does not lose it.
 
@@ -177,6 +178,11 @@ bare `interrupted <id> (turn <n>)`.
 about itself, when it has reported anything: `its pane reported working 3m ago: <its message>`. A
 working agent reports every few seconds, so a recent report means it is alive and busy; a
 subagent that is `working` with no such line has stopped reporting.
+
+`subagent screen <id>` prints what the pane shows as text, with `--lines <n>` for the scrollback above
+it: a question it asks, a prompt it is stuck on, or the error a crashed one ended with. It only reads.
+After its window ended it prints the last screen, while Corvi still has it
+([reading a pane](terminals.md#reading-a-pane-as-text)).
 
 A turn whose pane has reported nothing at all for two minutes since the turn was sent is
 *silent*: `<id>: turn <n> was sent at <time> and its agent has reported nothing since`. The agent

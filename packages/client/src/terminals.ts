@@ -5,9 +5,11 @@ import {
   TerminalStatusResponseSchema,
   HostStatusSchema,
   TerminalAttachmentSchema,
+  TerminalScreenSchema,
   UrlSchema,
   type HostStatusDto,
   type TerminalAttachmentDto,
+  type TerminalScreenDto,
   type TerminalWindowDto,
   type TerminalStatusDto,
   type TerminalStatusResponseDto,
@@ -23,6 +25,15 @@ export interface TerminalsApi {
   readonly list: (options?: RequestOptions) => Promise<TerminalsResponseDto>;
   readonly url: (changeId: ChangeId, options?: RequestOptions) => Promise<UrlDto>;
   readonly windowAction: (changeId: ChangeId, action: WindowActionBodyDto) => Promise<TerminalWindowDto[]>;
+  /** One change's windows, in the order of its tab row. */
+  readonly windows: (changeId: ChangeId, options?: RequestOptions) => Promise<TerminalWindowDto[]>;
+  /** What a pane shows, as text: the focused one of `window`, or exactly `pane` (default: the active
+   * window), with `lines` rows of what is above the screen (default 0). An open page is not disturbed. */
+  readonly screen: (
+    changeId: ChangeId,
+    query?: { readonly window?: string; readonly pane?: string; readonly lines?: number },
+    options?: RequestOptions,
+  ) => Promise<TerminalScreenDto>;
   /** Store a file dropped or pasted into the change's terminal on the server that runs its ptys,
    * under `name` (a clash is renamed, not overwritten). The answer is where it was stored. */
   readonly attach: (
@@ -50,6 +61,28 @@ export const makeTerminalsApi = (send: Send): TerminalsApi => {
       request(send, "POST", `${change(changeId)}/terminal/windows`, mutableArray(TerminalWindowSchema), {
         body: action,
       }),
+    windows: async (changeId, options) =>
+      request(
+        send,
+        "GET",
+        `${change(changeId)}/terminal/windows`,
+        mutableArray(TerminalWindowSchema),
+        options,
+      ),
+    screen: async (changeId, query, options) => {
+      const params = new URLSearchParams();
+      if (query?.window !== undefined) params.set("window", query.window);
+      if (query?.pane !== undefined) params.set("pane", query.pane);
+      if (query?.lines !== undefined) params.set("lines", String(query.lines));
+      const suffix = params.size > 0 ? `?${params.toString()}` : "";
+      return request(
+        send,
+        "GET",
+        `${change(changeId)}/terminal/screen${suffix}`,
+        TerminalScreenSchema,
+        options,
+      );
+    },
     attach: async (changeId, name, file, options) =>
       request(
         send,

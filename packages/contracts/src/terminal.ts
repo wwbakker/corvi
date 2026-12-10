@@ -2,6 +2,10 @@
  * the page's field all cap at it. */
 export const WINDOW_TITLE_MAX = 120;
 
+/** The most rows above the screen one read of a pane can ask for, and what is kept of a pane whose
+ * session ended. */
+export const SCREEN_MAX_LINES = 1000;
+
 /** The raw facts about one window — synthesized from the host session that backs it — before
  * anyone says what to call it. */
 export type RawWindow = {

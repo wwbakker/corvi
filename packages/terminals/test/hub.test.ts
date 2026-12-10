@@ -8,6 +8,8 @@ import {
   closeAttachments,
   flushScreens,
   openSession as openHostSession,
+  readScreen,
+  type ScreenText,
 } from "../src/node/server/session.ts";
 import { hubs, type Hub } from "../src/node/server/hub.ts";
 import { hubStats, screenForTest } from "../src/node/server/hub-stats.ts";
@@ -369,4 +371,106 @@ test("a screen that has not drawn its bytes yet is not mistaken for an empty one
   flushScreens();
   expect(snapshotOf(session.sessionId, session.incarnation)?.data).toContain("UNDRAWN_MARK");
   expect(hub.dirty).toBe(false);
+}, 60_000);
+
+/** What a read of the session answers, as the application asks for it. */
+const read = async (
+  session: { sessionId: string; incarnation: number },
+  scrollback = 0,
+): Promise<ScreenText | undefined> => {
+  const info = (await (await hostClient()).list()).find((entry) => entry.id === session.sessionId)!;
+  return readScreen(info, scrollback, () => false);
+};
+
+test("a read answers the rows as drawn, with the scrollback asked for, and leaves the page attached", async () => {
+  const session = await openShell("HUB-READ", { cols: 20, rows: 4 }, ["sleep", "60"]);
+  const page = collector();
+  session.attach(page.send, page.snapshot, page.onStop);
+  await waitFor("the snapshot", async () => page.snapshots.length > 0, 25_000);
+  const hub = await hubOf(session);
+  // A line that wraps at 20 columns, wide characters, colour, and trailing spaces.
+  receive(hub, "one\r\ntwo\r\nabcdefghijklmnopqrstuvwxyz\r\n\x1b[31m日本\x1b[0m ok   \r\n");
+
+  // Not waited for: the read itself waits until what was received is applied.
+  expect(await read(session)).toEqual({
+    cols: 20,
+    rows: 4,
+    scrollback: [],
+    screen: ["abcdefghijklmnopqrst", "uvwxyz", "日本 ok"],
+    scrollbackRows: 2,
+  });
+  expect((await read(session, 1))?.scrollback).toEqual(["two"]);
+  expect((await read(session, 100))?.scrollback).toEqual(["one", "two"]);
+
+  // A full-screen program's screen is the one on show, and it has no scrollback.
+  receive(hub, "\x1b[?1049h\x1b[Hfull screen");
+  expect(await read(session, 100)).toMatchObject({ scrollback: [], screen: ["full screen"] });
+
+  expect(page.stops).toEqual([]);
+  expect(hub.subscribers.size).toBe(1);
+  expect(hubStats().serves).toBe(1);
+}, 60_000);
+
+test("a session that ended still reads as what it last showed", async () => {
+  const session = await openShell("HUB-READ-ENDED", { cols: 40, rows: 5 }, [
+    "sh",
+    "-c",
+    "read line; seq 1 10; echo LAST_WORDS; exit 3",
+  ]);
+  const page = collector();
+  session.attach(page.send, page.snapshot, page.onStop);
+  await waitFor("the snapshot", async () => page.snapshots.length > 0, 25_000);
+  session.write("\r");
+  await waitFor("the session to end", async () => page.stops.length > 0, 25_000);
+  expect(hubStats().hubs).toBe(0);
+  // The output that came with the exit reached the page too.
+  expect(saw(page, "LAST_WORDS")).toBe(true);
+
+  const last = await read(session, 2);
+  expect(last).toMatchObject({ cols: 40, rows: 5, screen: ["8", "9", "10", "LAST_WORDS"] });
+  expect(last?.scrollback).toEqual(["6", "7"]);
+  // Reading it brought no screen back.
+  expect(hubStats().hubs).toBe(0);
+
+  // A server that restarted has nothing to show for it, and says so rather than an empty screen.
+  closeAttachments();
+  expect(await read(session)).toBeUndefined();
+}, 60_000);
+
+test("a read after a restart rebuilds the screen at the grid it was stored with", async () => {
+  const session = await openShell("HUB-READ-GRID", { cols: 33, rows: 7 }, [
+    "sh",
+    "-c",
+    "echo GRID_MARK; sleep 60",
+  ]);
+  const key = { sessionId: session.sessionId, incarnation: session.incarnation };
+  await waitFor(
+    "the output",
+    async () => (screenForTest(key.sessionId, key.incarnation) ?? "").includes("GRID_MARK"),
+    25_000,
+  );
+  flushScreens();
+  closeAttachments();
+  expect(hubStats().hubs).toBe(0);
+  expect(await read(key)).toMatchObject({ cols: 33, rows: 7, screen: ["GRID_MARK"] });
+  expect(hubStats().reprints).toBe(0);
+}, 60_000);
+
+test("a hub that lost its host is not read as an ended session", async () => {
+  const session = await openShell("HUB-READ-LOST", { cols: 80, rows: 24 }, [
+    "sh",
+    "-c",
+    "echo BEFORE; read line; echo AFTER; sleep 60",
+  ]);
+  await hubOf(session);
+  // Only the connection goes; the host and its shell live on.
+  const client = await hostClient();
+  client.close();
+  await waitFor("the hub to be reaped", async () => hubStats().hubs === 0, 15_000);
+  await (await hostClient()).write(session.sessionId, "\r");
+  await waitFor(
+    "the later output",
+    async () => (await read(session))?.screen.includes("AFTER") === true,
+    25_000,
+  );
 }, 60_000);

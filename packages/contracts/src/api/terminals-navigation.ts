@@ -42,6 +42,31 @@ export const TerminalsResponseSchema = Schema.Record(
 );
 export type TerminalsResponseDto = typeof TerminalsResponseSchema.Type;
 
+/** What a pane shows, as text: one string a row, without trailing spaces or the blank rows below
+ * the last one drawn. For an ended pane, what it last showed. */
+export const TerminalScreenSchema = Schema.Struct({
+  /** The pane's session id. */
+  pane: Schema.String,
+  /** The window the pane is (or was) in. */
+  window: Schema.String,
+  cols: Schema.Number,
+  rows: Schema.Number,
+  /** The rows just above the screen, oldest first: at most as many as were asked for. */
+  scrollback: Schema.Array(Schema.String),
+  screen: Schema.Array(Schema.String),
+  /** How many rows there are above the screen, read or not. */
+  scrollbackRows: Schema.Number,
+  /** How the pane's session ended, when it has. */
+  ended: Schema.optionalKey(
+    Schema.Struct({
+      at: Schema.optionalKey(Schema.String),
+      exitCode: Schema.optionalKey(Schema.Number),
+      signal: Schema.optionalKey(Schema.Number),
+    }),
+  ),
+});
+export type TerminalScreenDto = typeof TerminalScreenSchema.Type;
+
 export const UrlSchema = Schema.Struct({ url: Schema.String });
 export type UrlDto = typeof UrlSchema.Type;
 

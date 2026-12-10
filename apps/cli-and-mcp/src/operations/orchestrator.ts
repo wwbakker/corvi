@@ -10,6 +10,7 @@ import type { OrchestratorStatusDto } from "@corvi/contracts/orchestrator";
 
 import { EXIT } from "../errors.ts";
 import { done } from "./shared.ts";
+import { LinesParameter, screenText } from "./terminal.ts";
 import { operation, type OperationContext } from "./types.ts";
 
 const WorkspaceParameter = Schema.optionalKey(Schema.String).annotate({
@@ -134,9 +135,28 @@ export const orchestratorAwait = operation({
   },
 });
 
+/** For whoever checks on the orchestrator from outside: its own pane is not offered this as a tool
+ * (`../mcp/tools.ts`). */
+export const orchestratorScreen = operation({
+  name: "orchestrator.screen",
+  cliPath: ["orchestrator", "screen"],
+  audience: { agent: "orchestrator" },
+  summary: "what the orchestrator's own pane shows now, as text",
+  scope: "global",
+  parameters: Schema.Struct({ lines: LinesParameter, workspace: WorkspaceParameter }),
+  run: async (context, params) => {
+    const value = await context.client.orchestrator.screen(
+      params.lines,
+      workspaceOf(context, params.workspace),
+    );
+    return done(value, screenText(value));
+  },
+});
+
 export const ORCHESTRATOR_OPERATIONS = [
   orchestratorQueue,
   orchestratorStatus,
   orchestratorStart,
   orchestratorAwait,
+  orchestratorScreen,
 ] as const;

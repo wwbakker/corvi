@@ -201,7 +201,7 @@ it where it was started.
 
 An agent running in a Corvi terminal — pi, opencode, Claude Code or agy — has the change's operations
 as tools, served by `corvi mcp`: an MCP server over stdio that the harness starts as a child
-process and that ends with it. Seven tools, each with an `operation` field, and an eighth in a pane
+process and that ends with it. Eight tools, each with an `operation` field, and a ninth in a pane
 whose questions go through Corvi:
 
 - `change`: the change's record, phase and repositories.
@@ -209,9 +209,12 @@ whose questions go through Corvi:
   at, `done` (with an outcome and a note) when that step is finished, `proceed` after the user
   says continue at a halt, and the edits (`add`, `remove`, `connect`, `halt`, …). Its description
   tells the agent how to follow it ([workflows](changes.md#workflows)).
-- `subagent`: create, send, await, read the result, open and close; its description carries the
+- `subagent`: create, send, await, read the result or the pane's `screen`, open and close; its description carries the
   delegation recipe — await the turn you sent rather than polling.
 - `action`: list the change's actions and run one.
+- `terminal`: the change's terminal windows, to read — `list` them, and `screen` for what one shows as
+  text ([reading a pane](terminals.md#reading-a-pane-as-text)). It types nothing. Also
+  `corvi terminal <list|screen>` on the command line.
 - `browser`: the change's [browser tabs](interface.md#browser-tabs) — `open` a web page as a tab for
   the user to see (its dev server, a pull request), `list` them with their ids, and `close` one. A
   tab an agent opens lands at the end of the tab row without taking the screen; the agent cannot
@@ -241,7 +244,7 @@ change's, and is offered a different, smaller set: `orchestrator` (`queue`, `sta
 `await`; its description carries the loop), `feedback` for its workspace without `convert` and
 `delete`, and `change` with `list` and `show` only. The pane's environment says which it is:
 `CORVI_ORCHESTRATOR_WORKSPACE` there, `CORVI_CHANGE_ID` in a change's pane. On the command line
-`corvi orchestrator <queue|status|start|await>` works from any shell (`--workspace <id>` names the
+`corvi orchestrator <queue|status|start|await|screen>` works from any shell (`--workspace <id>` names the
 workspace); `start` exits `4` when no slot is free, and `await` exits `6` at its five-minute horizon.
 
 They are the command line's operations, generated from the same table, with the same checks: a

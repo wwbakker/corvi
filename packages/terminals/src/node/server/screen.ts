@@ -57,6 +57,19 @@ export type ScreenSnapshot = {
   readonly truncated: boolean;
 };
 
+/** A screen as plain text, one string a row as drawn: a long line the terminal wrapped is several
+ * rows. Trailing spaces are dropped, and so are the blank rows under the last one drawn. */
+export type ScreenText = {
+  readonly cols: number;
+  readonly rows: number;
+  /** The rows just above the screen, oldest first: at most as many as were asked for. */
+  readonly scrollback: readonly string[];
+  /** The rows on the screen. */
+  readonly screen: readonly string[];
+  /** How many rows there are above the screen, read or not. */
+  readonly scrollbackRows: number;
+};
+
 export type Screen = {
   readonly cols: number;
   readonly rows: number;
@@ -70,11 +83,14 @@ export type Screen = {
    * replay, not host bytes; the offset is the host offset they represent, so a host attach can
    * resume from it. */
   seed(data: string, offset: number): void;
-  /** Resolve once the parser has applied every byte before `seq`. */
+  /** Resolve once the parser has applied every byte before `seq`, or the screen is disposed. */
   whenApplied(seq: number): Promise<void>;
   /** The parsed screen, its offset, and the corrections a fresh xterm needs to show it. */
   serialize(): ScreenSnapshot;
+  /** The parsed screen as text, with up to `scrollback` rows above it. Changes nothing. */
+  text(scrollback: number): ScreenText;
   resize(cols: number, rows: number): void;
+  /** Let the screen go. `whenApplied` no longer waits, then or later: nothing more will apply. */
   dispose(): void;
 };
 
@@ -113,6 +129,7 @@ export const makeScreen = (size: { readonly cols: number; readonly rows: number 
    * behind an earlier (seeded) offset must not pull it back, or the regressed high-water would be
    * persisted and the next resume would replay bytes already covered. */
   let applied = 0;
+  let disposed = false;
   let waiters: { readonly atLeast: number; readonly resolve: () => void }[] = [];
 
   /** Wake the attach waits whose bytes have now parsed. */
@@ -156,7 +173,7 @@ export const makeScreen = (size: { readonly cols: number; readonly rows: number 
       });
     },
     whenApplied: (seq) => {
-      if (applied >= seq) return Promise.resolve();
+      if (disposed || applied >= seq) return Promise.resolve();
       return new Promise((resolve) => {
         waiters.push({ atLeast: seq, resolve });
       });
@@ -189,7 +206,28 @@ export const makeScreen = (size: { readonly cols: number; readonly rows: number 
       }
       return { data, offset: applied, truncated };
     },
+    text: (scrollback) => {
+      const buffer = term.buffer.active;
+      const rowsBetween = (from: number, to: number): string[] =>
+        Array.from({ length: to - from }, (_, index) =>
+          (buffer.getLine(from + index)?.translateToString(true) ?? "").trimEnd(),
+        );
+      const drawn = rowsBetween(buffer.baseY, buffer.baseY + term.rows);
+      return {
+        cols: term.cols,
+        rows: term.rows,
+        scrollback: rowsBetween(Math.max(0, buffer.baseY - scrollback), buffer.baseY),
+        screen: drawn.slice(0, drawn.findLastIndex((row) => row !== "") + 1),
+        scrollbackRows: buffer.baseY,
+      };
+    },
     resize: (cols, rows) => term.resize(cols, rows),
-    dispose: () => term.dispose(),
+    dispose: () => {
+      disposed = true;
+      term.dispose();
+      const waiting = waiters;
+      waiters = [];
+      for (const waiter of waiting) waiter.resolve();
+    },
   };
 };

@@ -17,6 +17,7 @@ import {
 
 import { EXIT } from "../errors.ts";
 import { done, inChange } from "./shared.ts";
+import { LinesParameter, screenText } from "./terminal.ts";
 import { operation, type Surface } from "./types.ts";
 
 const MessageNumber = Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0)));
@@ -178,17 +179,19 @@ const pause = (ms: number, signal: AbortSignal | undefined): Promise<void> =>
 
 /** What to say about a subagent whose turn looks finished without a recorded reply, or whose
  * pane has reported nothing at all since the turn was sent. */
-const overdueLine = (id: string, overdue: SubagentReplyOverdueDto): string =>
-  "silentSince" in overdue
+const overdueLine = (surface: Surface, id: string, overdue: SubagentReplyOverdueDto): string => {
+  const readPane = `Read its pane (${surface.invocation(subagentScreen, { id })})`;
+  return "silentSince" in overdue
     ? `${id}: turn ${overdue.turn} was sent at ${overdue.silentSince} and its agent has reported nothing ` +
-      "since — Corvi's extension is likely not loaded in it, so its reply will never arrive" +
-      (overdue.cause === undefined ? "" : ` (${overdue.cause})`) +
-      ". Read its pane, then close it and create a new subagent once the extension is fixed."
+        "since — Corvi's extension is likely not loaded in it, so its reply will never arrive" +
+        (overdue.cause === undefined ? "" : ` (${overdue.cause})`) +
+        `. ${readPane}, then close it and create a new subagent once the extension is fixed.`
     : overdue.blocked === true
       ? `${id}: turn ${overdue.turn} is blocked on a prompt in its pane since ${overdue.waitingSince} — ` +
         "it goes on once the prompt is answered there. Ask the user to answer it; do not spawn another."
       : `${id}: turn ${overdue.turn} has been waiting since ${overdue.waitingSince} with no recorded reply — ` +
-        "its reply may not have reached Corvi, or it is asking a question. Read its pane before you spawn another.";
+        `its reply may not have reached Corvi, or it is asking a question. ${readPane} before you spawn another.`;
+};
 
 export const subagentList = operation({
   name: "subagent.list",
@@ -232,9 +235,29 @@ export const subagentShow = operation({
             }`,
         ...(value.pane === undefined ? [] : [paneLine(value.pane)]),
         ...(value.windowEnded === undefined ? [] : [windowEndedText(value.windowEnded)]),
-        ...(value.replyOverdue === undefined ? [] : [overdueLine(value.id, value.replyOverdue)]),
+        ...(value.replyOverdue === undefined
+          ? []
+          : [overdueLine(context.surface, value.id, value.replyOverdue)]),
       ].join("\n"),
     );
+  },
+});
+
+export const subagentScreen = operation({
+  name: "subagent.screen",
+  cliPath: ["subagent", "screen"],
+  audience: { agent: "subagent" },
+  summary: "what a subagent's pane shows now, as text, or last showed when its window ended",
+  scope: "change",
+  parameters: Schema.Struct({ id: SubagentId, lines: LinesParameter }),
+  cli: BY_ID,
+  run: async (context, params) => {
+    const value = await context.client.subagents.screen(
+      inChange(context),
+      params.id,
+      params.lines === undefined ? {} : { lines: params.lines },
+    );
+    return done(value, screenText(value));
   },
 });
 
@@ -402,7 +425,7 @@ export const subagentAwait = operation({
                 )
               : result.status,
             ...(result.subagents ?? []).map(statusLine),
-            ...(result.overdue ?? []).map((late) => overdueLine(late.id, late)),
+            ...(result.overdue ?? []).map((late) => overdueLine(context.surface, late.id, late)),
           ].join("\n")
         : result.outcomes.map(awaitOutcomeLine(context.surface, result.subagents ?? [])).join("\n"),
       result.status === "lost" || result.status === "interrupted"
@@ -450,7 +473,7 @@ export const subagentResult = operation({
       message,
       message === null
         ? `${turn === undefined ? "(no reply yet)" : `(no reply for turn ${turn} yet)`}${
-            overdue === undefined ? "" : `\n${overdueLine(params.id, overdue)}`
+            overdue === undefined ? "" : `\n${overdueLine(context.surface, params.id, overdue)}`
           }`
         : `${
             message.inReplyTo === undefined
@@ -509,6 +532,7 @@ export const subagentTurn = operation({
 export const SUBAGENT_OPERATIONS = [
   subagentList,
   subagentShow,
+  subagentScreen,
   subagentCreate,
   subagentOpen,
   subagentClose,

@@ -111,6 +111,22 @@ To close a window, right-click its tab and pick **Close**. It closes at once, ev
 window included, and ends whatever still runs in it. The tab's menu follows the `contextMenu` setting: with
 right-click menus turned off it does not open, and neither does the terminal's own menu.
 
+## Reading a pane as text
+
+`corvi terminal list` prints the change's windows with their ids, and `corvi terminal screen` prints what
+one shows, as plain text: the rows as they are drawn, under a line that says which window it is and its
+size. Agents have the same two as their `terminal` tool ([agent tools](install.md#agent-tools)).
+
+- `--window <id>` names the window; without it, the active one. A split window is read at its focused
+  pane; `--pane <id>` reads another.
+- `--lines <n>` adds up to 1000 rows of scrollback above the screen. A full-screen program has none.
+- `corvi subagent screen <id>` reads a subagent's pane, and `corvi orchestrator screen` the feedback
+  orchestrator's.
+
+Reading changes nothing: nothing is typed, resized or selected, and an open terminal tab stays
+attached. A window that has ended still prints what it last showed, with when and how it ended. Corvi keeps
+that for the 64 windows that ended last, until it restarts; after that the read says it is gone.
+
 ## Agent status and the reporter protocol
 
 An agent can say what it is doing in its session: **working** or **waiting** for you (a subagent
