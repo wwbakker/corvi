@@ -8,6 +8,7 @@ import { textRevision } from "../src/capabilities/files.ts";
 import { checkoutFor } from "../src/change/checkouts.ts";
 import { Bus } from "../src/integrations/api/capabilities.ts";
 import { dispatchIntegrationRoute } from "../src/integrations/index.ts";
+import { serverRequest } from "../src/capabilities/request.ts";
 import { provisionRepositories } from "../src/change/provisioning.ts";
 import {
   createPath,
@@ -44,7 +45,7 @@ let worktree: string;
 
 const ext = async (path: string, method = "GET", body?: unknown): Promise<Response> => {
   const response = dispatchIntegrationRoute(
-    new Request(`http://localhost/api/ext/review/${path}`, {
+    serverRequest(`http://localhost/api/ext/review/${path}`, {
       method,
       ...(body === undefined
         ? {}

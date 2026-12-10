@@ -10,6 +10,7 @@ import {
   writeSidecar,
 } from "../src/change/server/index.ts";
 import { dispatchIntegrationRoute, widgetsFor } from "../src/integrations/index.ts";
+import { serverRequest } from "../src/capabilities/request.ts";
 import { Changes } from "../src/integrations/api/capabilities.ts";
 import { runtimeConfig } from "../src/workspace/server/index.ts";
 import type { Change } from "@corvi/changes/record";
@@ -32,7 +33,7 @@ const changeFor = (id: string): Promise<Change> =>
 /** Call the extension's own namespace (the path after `/api/ext/notes/`), as the page does. */
 const ext = async (path: string, method = "GET", body?: unknown): Promise<Response> => {
   const response = dispatchIntegrationRoute(
-    new Request(`http://localhost/api/ext/notes/${path}`, {
+    serverRequest(`http://localhost/api/ext/notes/${path}`, {
       method,
       ...(body === undefined
         ? {}
