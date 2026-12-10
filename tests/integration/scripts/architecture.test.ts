@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { checkArchitecture } from "../../../scripts/architecture.ts";
-import { runSh, testTempDir } from "../helpers.ts";
+import { runShResult, testTempDir } from "../helpers.ts";
 
 interface FixturePackage {
   readonly dir: string;
@@ -357,7 +357,7 @@ test("type-only and dynamic imports count as dependencies", async () => {
 });
 
 test("the CLI exits zero on this repository", async () => {
-  const result = await runSh(["bun", "scripts/architecture.ts"]);
+  const result = await runShResult(["bun", "scripts/architecture.ts"]);
   expect(result.code).toBe(0);
   expect(result.stdout).toContain("no violations");
 });
@@ -367,7 +367,7 @@ test("the CLI exits nonzero with violations", async () => {
     contractsPackage({ "changes.ts": "export const x = 1;\n" }),
     changesPackage({ "index.ts": 'import { x } from "@corvi/contracts/changes";\n' }, { dependencies: {} }),
   ]);
-  const result = await runSh(["bun", "scripts/architecture.ts", root]);
+  const result = await runShResult(["bun", "scripts/architecture.ts", root]);
   expect(result.code).toBe(1);
   expect(result.stderr).toContain("undeclared workspace dependency");
 });

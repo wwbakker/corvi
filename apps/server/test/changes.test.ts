@@ -39,6 +39,7 @@ import {
   runSetRepos,
   until,
   runSh,
+  runShResult,
   withRuntime,
   withRuntimeConfig,
   useOwnChangeRoot,
@@ -231,7 +232,7 @@ test("a worktree branch does not track the branch it started from", async () => 
   // The same checkouts a creation makes.
   await Effect.runPromise(provisionRepositories(change));
   const worktree = (await runEffect(checkoutFor(change, clone)))!;
-  const upstream = await runSh(
+  const upstream = await runShResult(
     ["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
     worktree,
   );
@@ -1048,7 +1049,7 @@ test("the Local changes card offers Fast-forward only for a clean checkout with 
   // Uncommitted work: a fast-forward could clobber it, so no action.
   await Bun.write(join(worktree, "scratch.txt"), "half a thought\n");
   expect((await Effect.runPromise(repoItem(change, repo))).actions ?? []).toEqual([]);
-  await runSh(["git", "clean", "-q", "-f", "scratch.txt"]);
+  await runSh(["git", "clean", "-q", "-f", "scratch.txt"], worktree);
 
   // A commit of its own: the branch diverged, and reconciling that is the user's.
   await Bun.write(join(worktree, "wip.txt"), "my work\n");

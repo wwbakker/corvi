@@ -69,7 +69,7 @@
  */
 import { existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
-import { PANE_VARIABLES, isolatedEnv } from "@corvi/test-support/isolation";
+import { PANE_VARIABLES, isolateGit, isolatedEnv } from "@corvi/test-support/isolation";
 import { claimRunPidFile, testTempBase } from "@corvi/test-support/temp";
 import { budget } from "@corvi/test-support/wait";
 import { affectedBy, discoverWorkspaces, workspaceOf, type Affected, type Workspace } from "./graph.ts";
@@ -960,7 +960,7 @@ const main = async (): Promise<number> => {
   // `--run=<token>` is exact and never consults it.
   claimRunPidFile(tmp, token, process.pid);
   const root = mkdtempSync(join(tmp, `corvi-${token}-root-`));
-  Object.assign(process.env, isolatedEnv(root));
+  Object.assign(process.env, isolatedEnv(root), isolateGit(root));
 
   installCleanup(token);
 
