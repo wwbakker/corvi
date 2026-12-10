@@ -8,7 +8,8 @@ lacks:
 
 - `src/operations/`: the operation table. Each operation is defined once — its name and CLI path,
   its audience (an agent tool group, or `integration` for the extensions' protocol: `status`,
-  `subagent next`, `subagent turn`), its parameters as an Effect Schema with a `description` on
+  `subagent next`, `subagent turn`; in a group the orchestrator's pane has, also whether that pane
+  is offered it), its parameters as an Effect Schema with a `description` on
   every one, its `check` (the rules a schema cannot state, worded through a `ParameterName` so
   each surface names parameters its own way), its `run` against `@corvi/client` returning an
   `Outcome` (value, human text, exit code), and its CLI shape (positionals, aliases, a text

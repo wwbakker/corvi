@@ -27,9 +27,25 @@ export type ToolGroup =
   | "inbox"
   | "orchestrator";
 
+/** The tool groups the orchestrator's pane has: its own, the workspace's feedback, and a look at
+ * the changes. */
+export type OrchestratorToolGroup = Extract<ToolGroup, "orchestrator" | "feedback" | "change">;
+
+/** The tool groups the orchestrator's pane never has. */
+export type NonOrchestratorToolGroup = Exclude<ToolGroup, OrchestratorToolGroup>;
+
 /** Who calls an operation. `integration` operations (agent status, the subagent relay) are the
- * harness integrations' own protocol: on the CLI, never offered to a model as a tool. */
-export type Audience = { readonly agent: ToolGroup } | "integration";
+ * harness integrations' own protocol: on the CLI, never offered to a model as a tool.
+ *
+ * In a group the orchestrator's pane has, every operation says whether that pane is offered it
+ * (`orchestrator`). It starts changes and watches them; it does not work inside one, so a change's
+ * workflow, subagents, actions, repositories and lifecycle are not its to drive, and an entry becomes
+ * a change only through `orchestrator.start` (which also holds the cap), never through
+ * `feedback.convert`. */
+export type Audience =
+  | { readonly agent: OrchestratorToolGroup; readonly orchestrator: boolean }
+  | { readonly agent: NonOrchestratorToolGroup }
+  | "integration";
 
 /** What an operation runs with. The surface resolves the server and the change before it runs
  * one, so an operation never discovers anything itself. */

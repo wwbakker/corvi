@@ -19,7 +19,7 @@ export const MANUAL_PHASES = ["Ideation", "Implementation", "Verification", "Blo
 export const changeList = operation({
   name: "change.list",
   cliPath: ["change", "list"],
-  audience: { agent: "change" },
+  audience: { agent: "change", orchestrator: true },
   summary: "every change",
   scope: "global",
   parameters: NoParameters,
@@ -35,7 +35,7 @@ export const changeList = operation({
 export const changeCreate = operation({
   name: "change.create",
   cliPath: ["change", "create"],
-  audience: { agent: "change" },
+  audience: { agent: "change", orchestrator: false },
   summary: "make a new idea, then print the next steps",
   scope: "global",
   parameters: Schema.Struct({
@@ -98,7 +98,7 @@ export const changeCreate = operation({
 export const changeShow = operation({
   name: "change.show",
   cliPath: ["change", "show"],
-  audience: { agent: "change" },
+  audience: { agent: "change", orchestrator: true },
   summary: "this change's record",
   scope: "change",
   parameters: NoParameters,
@@ -131,7 +131,7 @@ export const changeShow = operation({
 export const changeComplete = operation({
   name: "change.complete",
   cliPath: ["change", "complete"],
-  audience: { agent: "change" },
+  audience: { agent: "change", orchestrator: false },
   summary: "merge and close it",
   scope: "change",
   parameters: Schema.Struct({ force: Force }),
@@ -145,7 +145,7 @@ export const changeComplete = operation({
 export const changeCancel = operation({
   name: "change.cancel",
   cliPath: ["change", "cancel"],
-  audience: { agent: "change" },
+  audience: { agent: "change", orchestrator: false },
   summary: "abandon it, keeping what others can see",
   scope: "change",
   parameters: Schema.Struct({ force: Force }),
@@ -163,7 +163,7 @@ export const changeCancel = operation({
 export const changePhase = operation({
   name: "change.phase",
   cliPath: ["change", "phase"],
-  audience: { agent: "change" },
+  audience: { agent: "change", orchestrator: false },
   summary: "move it to Ideation, Implementation, Verification or Blocked",
   scope: "change",
   parameters: Schema.Struct({
@@ -187,7 +187,7 @@ const repositoryLine = (state: RepoStateDto): string => {
 export const changeRepositoryList = operation({
   name: "change.repository.list",
   cliPath: ["change", "repository", "list"],
-  audience: { agent: "change" },
+  audience: { agent: "change", orchestrator: false },
   summary: "the change's repositories, with the names remove takes",
   scope: "change",
   parameters: NoParameters,
@@ -234,7 +234,7 @@ const setRepositories = async (
 export const changeRepositoryAdd = operation({
   name: "change.repository.add",
   cliPath: ["change", "repository", "add"],
-  audience: { agent: "change" },
+  audience: { agent: "change", orchestrator: false },
   summary: "add a repository, or set a changed one up again",
   scope: "change",
   parameters: Schema.Struct({
@@ -298,7 +298,7 @@ export const changeRepositoryAdd = operation({
 export const changeRepositoryRemove = operation({
   name: "change.repository.remove",
   cliPath: ["change", "repository", "remove"],
-  audience: { agent: "change" },
+  audience: { agent: "change", orchestrator: false },
   summary: "drop a repository by the name repository list prints",
   scope: "change",
   parameters: Schema.Struct({

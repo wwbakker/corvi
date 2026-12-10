@@ -26,6 +26,7 @@ export type {
   Audience,
   Operation,
   OperationContext,
+  OrchestratorToolGroup,
   Outcome,
   CliShape,
   InvocationValue,
