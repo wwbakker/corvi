@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 import { ClientError, makeCorviClient } from "@corvi/client";
 import { boolFlag, isKnownFlag, parseArgs, stringFlag } from "./args.ts";
 import { resolveRole } from "./change-context.ts";
-import { CLI_SURFACE, commandFor, textCheck, TEXT_FLAG, withText } from "./command.ts";
+import { CLI_SURFACE, commandFor, textCheck, TEXT_FLAG, unknownFlag, withText } from "./command.ts";
 import { clientProbe, resolveServer, serverCandidates } from "./discovery.ts";
 import { CliFailure, EXIT } from "./errors.ts";
 import { COMMANDS, GROUP_HELP, USAGE, needsChange } from "./help.ts";
@@ -81,7 +81,7 @@ export const run = async (
       return EXIT.ok;
     }
     for (const name of args.flags.keys()) {
-      if (!isKnownFlag(name)) throw new CliFailure(`unknown flag: --${name}`, EXIT.usage);
+      if (!isKnownFlag(name)) throw unknownFlag(args, name);
     }
     // The flags every command reads before its operation: one given without its value would
     // otherwise fall back to the default (the pane's change, discovery, stdin) unseen.

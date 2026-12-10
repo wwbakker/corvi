@@ -3,6 +3,8 @@
  * positionals and flags, then its summary), grouped, with each group's own notes. Nothing here
  * restates a command, so the help cannot drift from what the CLI accepts.
  */
+import { QUESTION_HEADER_LENGTH } from "@corvi/contracts/questions";
+
 import { commandsUnder, operationAt, TEXT_FLAG } from "./command.ts";
 import { OPERATIONS, parameterSpecs, type AnyOperation } from "./operations/index.ts";
 
@@ -118,9 +120,10 @@ and claude and antigravity the model and effort.`,
     notes: `Read 'workflow show' once for the whole workflow and 'workflow step' for the step you are at;
 finish a step with 'workflow done [outcome] --note "…"', which moves on (or halts, if the next step
 waits for a person) and answers with the step it leads to, as 'workflow proceed' does: no need to
-call 'workflow step' after them. Edits to the graph (add, remove, connect, disconnect, instructions) apply to
-this change's own copy, never to the template it came from. 'workflow off' sets it aside while the
-user works by hand — it keeps its place and history — and 'workflow on' picks it up again.`,
+call 'workflow step' after them. On a step without named outcomes, 'workflow done "…"' takes the text
+as the note. Edits to the graph (add, remove, connect, disconnect, instructions) apply to this
+change's own copy, never to the template it came from. 'workflow off' sets it aside while the user
+works by hand — it keeps its place and history — and 'workflow on' picks it up again.`,
   },
   { name: "workspace", title: "configured local and remote workspaces" },
   { name: "setup", title: "the reusable workflow template and workflow step files" },
@@ -135,9 +138,10 @@ working on your recommendations. The questions are JSON, from --from <file> or s
      "options": [{ "label": "SQLite", "description": "One file.", "recommended": true },
                  { "label": "Postgres", "description": "A server to run." }] }]
 
-One to four questions, two to four options each, exactly one recommended. The user answers on
-Corvi's Questions page. An answer that differs from your recommendation is announced after a later
-command's output; 'inbox read' prints the unread answers and marks them read.`,
+One to four questions, two to four options each, exactly one recommended. A header is a short label,
+at most ${QUESTION_HEADER_LENGTH} characters. The user answers on Corvi's Questions page. An answer that differs from
+your recommendation is announced after a later command's output; 'inbox read' prints the unread
+answers and marks them read.`,
   },
   {
     name: "orchestrator",

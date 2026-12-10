@@ -11,6 +11,7 @@ import { ChangeId } from "@corvi/contracts/changes";
 import { paneRoleOf } from "@corvi/contracts/pane-role";
 import {
   effectiveAnswer,
+  QUESTION_HEADER_LENGTH,
   QuestionAskSchema,
   questionsThroughCorvi,
   recommendedOption,
@@ -119,8 +120,7 @@ export const inboxAsk = operation({
   scope: "change",
   parameters: Schema.Struct({
     questions: Schema.Union([Schema.Array(QuestionAskSchema), Schema.String]).annotate({
-      description:
-        "the questions, 1 to 4: each { question, header (a label of at most 12 characters), options: 2 to 4 of { label, description, recommended } }, with recommended: true on exactly one option; do not add an 'other' option, the user can always answer in their own words (on the command line: the list as JSON)",
+      description: `the questions, 1 to 4: each { question, header (a label of at most ${QUESTION_HEADER_LENGTH} characters), options: 2 to 4 of { label, description, recommended } }, with recommended: true on exactly one option; do not add an 'other' option, the user can always answer in their own words (on the command line: the list as JSON)`,
     }),
   }),
   cli: { text: "questions" },

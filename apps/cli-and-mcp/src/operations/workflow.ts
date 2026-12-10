@@ -6,7 +6,11 @@
 import { Schema } from "effect";
 
 import { ClientError } from "@corvi/client";
-import { WorkflowRefusalSchema, type ChangeWorkflow } from "@corvi/contracts/change-workflow";
+import {
+  WorkflowRefusalSchema,
+  type ChangeWorkflow,
+  type ChangeWorkflowResponseDto,
+} from "@corvi/contracts/change-workflow";
 import { paneRoleOf } from "@corvi/contracts/pane-role";
 import { questionsThroughCorvi } from "@corvi/contracts/questions";
 
@@ -57,6 +61,18 @@ const noteHint = (
     `${error.message} — if "${outcome}" was meant as a note, pass it as ${note}`,
     EXIT.refused,
   );
+};
+
+/** The text of a `done` that can only be a note: given as the outcome, with no note, and refused
+ * because the step has no named outcomes and no other step has one by that name. The refusal
+ * changed nothing, so the step can be finished with the text as its note. */
+const noteInOutcome = (
+  error: unknown,
+  params: { readonly outcome?: string; readonly note?: string },
+): string | undefined => {
+  if (!(error instanceof ClientError) || !isRefusal(error.body)) return undefined;
+  if (error.body.reason !== "no-outcomes" || params.note !== undefined) return undefined;
+  return params.outcome === undefined || params.outcome.trim() === "" ? undefined : params.outcome;
 };
 
 /** After a move, what the agent needs next is the step it is at now: print it at once rather than
@@ -147,20 +163,27 @@ export const workflowDone = operation({
   }),
   cli: { positionals: ["outcome"] },
   run: async (context, params) => {
-    const answer = await context.client.workflow
-      .operate(
-        inChange(context),
-        {
-          op: "done",
-          ...(params.outcome === undefined ? {} : { outcome: params.outcome }),
-          ...(params.note === undefined ? {} : { note: params.note }),
-        },
-        "agent",
-      )
-      .catch((error: unknown) => {
-        throw noteHint(context, error, params) ?? error;
-      });
-    return stepAfter(context, finished(answer.workflow), answer.workflow);
+    const finish = (given: {
+      readonly outcome?: string;
+      readonly note?: string;
+    }): Promise<ChangeWorkflowResponseDto> =>
+      context.client.workflow.operate(inChange(context), { op: "done", ...given }, "agent");
+    let takenAsNote = false;
+    const answer = await finish({
+      ...(params.outcome === undefined ? {} : { outcome: params.outcome }),
+      ...(params.note === undefined ? {} : { note: params.note }),
+    }).catch((error: unknown) => {
+      const note = noteInOutcome(error, params);
+      if (note === undefined) throw noteHint(context, error, params) ?? error;
+      takenAsNote = true;
+      return finish({ note });
+    });
+    const said = finished(answer.workflow);
+    return stepAfter(
+      context,
+      takenAsNote ? `${said} The step has no named outcomes: your text was taken as the note.` : said,
+      answer.workflow,
+    );
   },
 });
 

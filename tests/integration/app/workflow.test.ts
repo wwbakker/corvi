@@ -126,11 +126,16 @@ test("an agent follows the attached workflow through the CLI; the user finishes 
   expect(planned.out).toStartWith('Finished "Plan" (plan) → now at "Implement" (implement).');
   expect(planned.out).toContain('Current step: "Implement"');
   expect(await phase()).toBe("Implementation");
-  // A note typed where the outcome goes is refused, and the refusal says where a note goes.
-  const misplaced = await cli("workflow", "done", "did it");
+  // Another step's outcome is refused, and the refusal says where a note goes.
+  const misplaced = await cli("workflow", "done", "approved");
   expect(misplaced.code).not.toBe(0);
-  expect(misplaced.err).toContain('if "did it" was meant as a note, pass it as --note');
-  expect((await cli("workflow", "done")).out).toContain('Current step: "Agent review"');
+  expect(misplaced.err).toContain('if "approved" was meant as a note, pass it as --note');
+  // Any other text on a step without named outcomes is its note.
+  const noted = await cli("workflow", "done", "did it");
+  expect(noted.code).toBe(0);
+  expect(noted.out).toContain("your text was taken as the note");
+  expect(noted.out).toContain('Current step: "Agent review"');
+  expect((await client.workflow.read(changeId)).workflow?.history.at(-1)?.note).toBe("did it");
   expect(await phase()).toBe("Verification");
   // A phase set by hand stays until the workflow next arrives somewhere.
   await client.changes.rename(changeId, { state: "Blocked" });

@@ -5,6 +5,8 @@
  */
 import { expect, test } from "bun:test";
 
+import { QUESTION_HEADER_LENGTH } from "@corvi/contracts/questions";
+
 import { parseArgs } from "../src/args.ts";
 import {
   CLI_SURFACE,
@@ -16,7 +18,8 @@ import {
 } from "../src/command.ts";
 import { EXIT } from "../src/errors.ts";
 import { MCP_SURFACE } from "../src/mcp/tools.ts";
-import { COMMANDS } from "../src/help.ts";
+import { COMMANDS, GROUP_HELP } from "../src/help.ts";
+import { run } from "../src/main.ts";
 import { OPERATIONS, operationNamed, parameterSpecs, prepare } from "../src/operations/index.ts";
 
 test("operation names and CLI paths are unique", () => {
@@ -133,4 +136,35 @@ test("flags read one way: a value or a switch, never a global's name, never the 
     if (op.cli?.text !== undefined)
       expect({ op: op.name, from: keys.includes(TEXT_FLAG) }).toEqual({ op: op.name, from: false });
   }
+});
+
+test("a refused flag's message names the flags the command takes", async () => {
+  const refused = async (...argv: readonly string[]): Promise<string> => {
+    const err: string[] = [];
+    const code = await run(argv, { out: () => {}, err: (line) => err.push(line) }, { cwd: "/", env: {} });
+    expect(code).toBe(EXIT.usage);
+    return err.join("\n");
+  };
+  const everywhere = "every command takes --change, --server, --json, --help";
+  const awaitTakes = `subagent await takes --ids, --all, --any, --turn, --wait-seconds, --subagent; ${everywhere}`;
+  // A flag no command has, and one only another command has.
+  expect(await refused("subagent", "await", "rev-1", "--timeout", "600")).toBe(
+    `unknown flag: --timeout — ${awaitTakes}`,
+  );
+  expect(await refused("subagent", "await", "rev-1", "--note", "x")).toBe(
+    `subagent await does not take --note — ${awaitTakes}`,
+  );
+  // The text flag is one of a command's own; a command without any says so.
+  expect(await refused("inbox", "ask", "--file", "q.json")).toBe(
+    `unknown flag: --file — inbox ask takes --from; ${everywhere}`,
+  );
+  expect(await refused("workflow", "show", "--timeout", "1")).toBe(
+    `unknown flag: --timeout — workflow show takes no flags of its own; ${everywhere}`,
+  );
+  // Words that name no command have no flags to list.
+  expect(await refused("subagent", "--timeout", "1")).toBe("unknown flag: --timeout");
+});
+
+test("the inbox help states the header's limit", () => {
+  expect(GROUP_HELP.inbox).toContain(`at most ${QUESTION_HEADER_LENGTH} characters`);
 });

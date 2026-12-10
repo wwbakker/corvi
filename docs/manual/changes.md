@@ -305,7 +305,9 @@ affected: its questions are its replies to the agent that delegated to it.
 
 An agent reads the workflow through the `workflow` tool or `corvi workflow`: `show` once for the
 overview and the workflow's own instructions, `step` for the current step's instructions (with
-the note it arrived with), and `done [outcome] --note …` when it is finished. `corvi change show`
+the note it arrived with), and `done [outcome] --note …` when it is finished. On a step without
+named outcomes, `done "<text>"` takes the text as the note, unless it is another step's outcome.
+`corvi change show`
 says which workflow a change has. The save button saves a change's graph as a workflow template
 (`corvi workflow save-as`; with `--step <id>`, one step as a workflow step, which the step then
 remembers as its origin) — a step still matching the step file it came from is saved as a pointer

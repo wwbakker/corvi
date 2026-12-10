@@ -128,6 +128,24 @@ const flagsOf = (op: AnyOperation): ReadonlyMap<string, string> => {
   return flags;
 };
 
+/** What a refused flag's message ends with: the flags the command does take, so the next call can
+ * be right without reading the help. */
+const acceptedFlags = (op: AnyOperation): string => {
+  const list = (flags: readonly string[]): string => flags.map((flag) => `--${flag}`).join(", ");
+  const own = [...flagsOf(op).keys(), ...(op.cli?.text === undefined ? [] : [TEXT_FLAG])];
+  return `${op.cliPath.join(" ")} takes ${own.length === 0 ? "no flags of its own" : list(own)}; every command takes ${list([...GLOBAL_VALUE_FLAGS, ...GLOBAL_SWITCHES])}`;
+};
+
+/** The refusal of a flag no command takes. The words may name no command (a typo, a group): then
+ * there are no flags to list. */
+export const unknownFlag = (args: ParsedArgs, flag: string): CliFailure => {
+  const found = operationAt(args.positionals);
+  return new CliFailure(
+    `unknown flag: --${flag}${found === undefined ? "" : ` — ${acceptedFlags(found.operation)}`}`,
+    EXIT.usage,
+  );
+};
+
 /** The flags that take a value and the switches, over every operation: what the tokenizer
  * needs to tell `--json change list` from `--change list`. */
 export const flagNames = (): {
@@ -193,7 +211,9 @@ export const commandFor = (args: ParsedArgs): Command => {
     if (GLOBAL_VALUE_FLAGS.includes(flag) || GLOBAL_SWITCHES.includes(flag)) continue;
     if (flag === TEXT_FLAG && op.cli?.text !== undefined) continue;
     const key = flags.get(flag);
-    if (key === undefined) throw new CliFailure(`${command} does not take --${flag}`, EXIT.usage);
+    if (key === undefined) {
+      throw new CliFailure(`${command} does not take --${flag} — ${acceptedFlags(op)}`, EXIT.usage);
+    }
     const spec = specs.get(key)!;
     // A value flag with no value (`--turn` last, or before `-3`): say what it needs now, before
     // a stray word reads as a positional.

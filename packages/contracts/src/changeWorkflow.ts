@@ -207,8 +207,10 @@ export const WorkflowOperationRequestSchema = Schema.Struct({
 export type WorkflowOperationRequestDto = typeof WorkflowOperationRequestSchema.Type;
 
 /** Why an operation was not applied, for a surface that acts on the reason (the CLI adds where a
- * note goes to an `unknown-outcome`): the words are in the message beside it. `invalid` is an edit
- * that would leave a workflow nobody can follow, and whatever has no reason of its own. */
+ * note goes to an `unknown-outcome`): the words are in the message beside it. `no-outcomes` is an
+ * outcome given to a step that has none by name, and that no other step has either: the text can
+ * only have been meant as a note. `invalid` is an edit that would leave a workflow nobody can
+ * follow, and whatever has no reason of its own. */
 export const WorkflowRefusalReason = Schema.Literals([
   "finished",
   "off",
@@ -216,6 +218,7 @@ export const WorkflowRefusalReason = Schema.Literals([
   "user-step",
   "needs-outcome",
   "unknown-outcome",
+  "no-outcomes",
   "not-halted",
   "unknown-step",
   "invalid",

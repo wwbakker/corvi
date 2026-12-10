@@ -229,7 +229,7 @@ whose questions go through Corvi:
   and local image paths are copied into the entry.
 - `inbox`: only in a pane of a change whose workflow said `questions: corvi` when the pane opened
   ([workflows](changes.md#questions)), which the pane's environment records as
-  `CORVI_QUESTIONS=corvi`. `ask` posts one to four questions, each with a short `header`, two to
+  `CORVI_QUESTIONS=corvi`. `ask` posts one to four questions, each with a short `header` (at most 12 characters), two to
   four `options` (`label`, `description`) and `recommended: true` on exactly one of them, and
   returns at once: the agent goes on working on its recommendations. `read` returns the user's
   answers that differ from what the agent was working on and marks them read, and ends with how the
