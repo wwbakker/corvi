@@ -3,7 +3,9 @@ import type { Extension } from "@codemirror/state";
 
 import { fencedCodeLanguages, languageForFile, markdownSource } from "../src/editor/client/languages.ts";
 import { documentKey, forgetChange, openFoldersOf, seeOpenFolders } from "../src/app-root/remember.ts";
-import { foldersOf, holdsChange, movedPath, newFileStart } from "../src/integrations/review/FileTree.tsx";
+import { holdsChange } from "../src/integrations/review/FileTree.tsx";
+import { foldersOf, movedPath } from "../src/integrations/review/treePaths.ts";
+import { newFileStart } from "../src/integrations/review/usePathNaming.ts";
 import { nameSelection } from "../src/integrations/review/NameField.tsx";
 import { fuzzyMatch, rankPaths } from "../src/integrations/review/quickOpen.ts";
 import { inBatches, isStoreRecord } from "../src/integrations/review/FocusPane.tsx";

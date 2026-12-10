@@ -50,20 +50,34 @@ const files: Readonly<Record<string, FileContent>> = {
 
 const status: LocalStatus = { repo: REPO, name: "api", files: [], unpushed: 0, tracked: true };
 
-/** A tree listing the fake holds back until the test lets it go, to see what is shown meanwhile. */
-let held: { readonly dir: string; readonly response: Response; readonly release: () => void } | null = null;
-const hold = (dir: string, listing: TreeListing): void => {
+/** An answer the fake holds back until the test lets it go, to see what is shown meanwhile. */
+const heldAnswer = (body: unknown): { readonly response: Response; readonly release: () => void } => {
   let release = (): void => {};
-  const body = new ReadableStream<Uint8Array>({
+  const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       release = () => {
-        controller.enqueue(new TextEncoder().encode(JSON.stringify(listing)));
+        controller.enqueue(new TextEncoder().encode(JSON.stringify(body)));
         controller.close();
       };
     },
   });
-  held = { dir, response: new Response(body, { headers: { "content-type": "application/json" } }), release };
+  return { response: new Response(stream, { headers: { "content-type": "application/json" } }), release };
 };
+
+/** The tree listing held back, by its folder. */
+let held: { readonly dir: string; readonly response: Response; readonly release: () => void } | null = null;
+const hold = (dir: string, listing: TreeListing): void => {
+  held = { dir, ...heldAnswer(listing) };
+};
+
+/** The answer to a create or a rename, when a test holds it back. */
+let heldChange: ReturnType<typeof heldAnswer> | null = null;
+
+/** The checkout's root as a test has it now, in place of the one in `trees`. */
+let checkoutRoot: TreeListing | null = null;
+const rootOf = (...folders: readonly string[]): TreeListing => ({
+  entries: folders.map((name) => ({ name, path: name, kind: "directory" })),
+});
 
 /** The review extension's routes, as the fake server answers them. */
 const review = (request: FakeRequest): unknown => {
@@ -74,6 +88,8 @@ const review = (request: FakeRequest): unknown => {
   if (route === "shelves") return [];
   if (route === "local") return status;
   if (route === "tree" && held !== null && request.search.get("dir") === held.dir) return held.response;
+  if (route === "tree" && root === REPO && request.search.get("dir") === "" && checkoutRoot !== null)
+    return checkoutRoot;
   if (route === "tree") return trees[`${root}:${request.search.get("dir") ?? ""}`] ?? { entries: [] };
   if (route === "file" && request.method === "GET") {
     // A file the test made or renamed is there, empty.
@@ -87,6 +103,8 @@ const review = (request: FakeRequest): unknown => {
     );
   }
   if (route === "file" && request.method === "PUT") return { revision: "saved-1" };
+  if (request.method === "POST" && route.startsWith("file") && heldChange !== null)
+    return heldChange.response;
   if (route === "file" && request.method === "POST") {
     const file = (request.body as { file: string }).file;
     // What is there already is a conflict, in the server's words.
@@ -184,6 +202,66 @@ test.skipIf(!usable)(
       expect(await checkout.locator(".tree .hint", { hasText: "loading…" }).count()).toBe(0);
     } finally {
       held = null;
+    }
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a folder opened while a new one is being made stays open, and the new one is listed",
+  async () => {
+    const answer = (heldChange = heldAnswer({ file: "assets" }));
+    try {
+      const page = await openTab();
+      const checkout = page.locator(".local .group:not(.change-folder)");
+      await checkout.locator(".tree-toggle").click();
+      const src = checkout.locator(".tree-row.folder", { hasText: "src" });
+      await src.waitFor();
+      await checkout.locator(".tree-new", { hasText: "New folder…" }).click();
+      const field = checkout.locator('.name-field input[aria-label="New folder\'s path"]');
+      await field.pressSequentially("assets");
+      await field.press("Enter");
+      await src.click();
+      await checkout.locator(".tree-row", { hasText: "main.ts" }).waitFor();
+      checkoutRoot = rootOf("assets", "src");
+      answer.release();
+      await checkout.locator(".tree-row.folder", { hasText: "assets" }).waitFor();
+      expect(await src.getAttribute("aria-expanded")).toBe("true");
+      expect(await checkout.locator(".tree-row", { hasText: "main.ts" }).count()).toBe(1);
+    } finally {
+      heldChange = null;
+      checkoutRoot = null;
+    }
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a folder opened while another is being renamed stays open, and the renamed one is listed",
+  async () => {
+    const answer = (heldChange = heldAnswer({ file: "lib" }));
+    checkoutRoot = rootOf("docs", "src");
+    try {
+      const page = await openTab();
+      const checkout = page.locator(".local .group:not(.change-folder)");
+      await checkout.locator(".tree-toggle").click();
+      const docs = checkout.locator(".tree-row.folder", { hasText: "docs" });
+      await docs.waitFor();
+      await checkout.locator(".tree-line", { hasText: "src" }).hover();
+      await checkout.locator('.tree-action[aria-label="Rename src"]').click();
+      const field = checkout.locator('.name-field input[aria-label="New path for src"]');
+      await field.fill("lib");
+      await field.press("Enter");
+      await docs.click();
+      await until(async () => await docs.getAttribute("aria-expanded"), "true", budget(10_000));
+      checkoutRoot = rootOf("docs", "lib");
+      answer.release();
+      await checkout.locator(".tree-row.folder", { hasText: "lib" }).waitFor();
+      expect(await docs.getAttribute("aria-expanded")).toBe("true");
+      expect(await checkout.locator(".tree-row.folder", { hasText: "src" }).count()).toBe(0);
+    } finally {
+      heldChange = null;
+      checkoutRoot = null;
     }
   },
   60_000,
