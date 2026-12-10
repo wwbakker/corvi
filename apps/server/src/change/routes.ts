@@ -125,9 +125,9 @@ export const changeRoutes = guard({
             workflowProblem === undefined
               ? []
               : [{ integration: "workflow", ok: false, error: workflowProblem }];
-          // What a new worktree needs before it is used (`onCreate` actions), once the checkouts
-          // all exist.
-          const actions = yield* runCreateActionsFor(change, run.provision);
+          // What a new worktree needs before it is used (`onCreate` actions), in the ones that
+          // were made: a checkout that failed is set up by its retry.
+          const actions = yield* runCreateActionsFor(change, run.checkedOut);
           // The agent the user asked for, once the change is set up and its workflow attached.
           // One that cannot start is reported with the rest, and leaves the change as it is.
           const agentProblem = body.startAgent === true ? yield* startRequestedAgent(change) : undefined;
@@ -227,11 +227,7 @@ export const changeRoutes = guard({
             return json({ needsForce: result.needsForce, reasons: result.reasons }, 409);
           // A worktree this edit made is as fresh as one made at creation, and is set up the
           // same way; the change's other worktrees already were.
-          const actions = yield* runCreateActionsFor(
-            result.change,
-            result.setUp.provision,
-            result.setUp.paths,
-          );
+          const actions = yield* runCreateActionsFor(result.change, result.checkedOut);
           // The same shape a create gives: the change, and what its checkouts reported.
           return json({
             change: result.change,
@@ -277,10 +273,10 @@ export const changeRoutes = guard({
     POST: (req) =>
       withChange(req.params.id, (c) =>
         Effect.gen(function* () {
-          const reopened = yield* reopenChange(c);
+          const { checkedOut, ...reopened } = yield* reopenChange(c);
           // Cancelling removed the worktrees, so the ones reopening made are new: set up as at
           // creation, once the shelved work is back on them.
-          const actions = yield* runCreateActionsFor(reopened.change, reopened.provision);
+          const actions = yield* runCreateActionsFor(reopened.change, checkedOut);
           yield* Effect.sync(() => announce("changes"));
           return json({ ...reopened, provision: [...reopened.provision, ...actions] });
         }),

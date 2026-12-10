@@ -312,7 +312,8 @@ const newChange = async (id: string): Promise<Change> => {
   await mkdir(join(process.env.CORVI_ROOT ?? "", created.id), { recursive: true });
   return created;
 };
-const provisioned = [{ integration: "git", ok: true }] as const;
+/** The checkout `newChange` has, reported as made. */
+const checkedOut = [join(own, "absent-repo")];
 const writeGlobal = (id: string, text: string): Promise<void> =>
   Effect.runPromise(Effect.asVoid(writeActionFile({ scope: "global", id, text })));
 /** Take this file's global action files away again, so one test's onCreate files do not run in
@@ -342,7 +343,7 @@ test("a new change's onCreate actions each run once in a window of their own, an
     `---\nlabel: Later\nkind: command\ntarget: new\nonCreate: true\nphases: [Implementation]\n---\necho later > ${elsewhere}\n`,
   );
   try {
-    expect(await Effect.runPromise(runCreateActionsFor(created, provisioned))).toEqual([]);
+    expect(await Effect.runPromise(runCreateActionsFor(created, checkedOut))).toEqual([]);
     await waitFor(
       "the onCreate action to run",
       async () => (await fileText(stamp)).trim() === "set-up",
@@ -360,7 +361,7 @@ test("a new change's onCreate actions each run once in a window of their own, an
   }
 }, 30_000);
 
-test("onCreate actions do not run after a failed checkout, or without a new worktree", async () => {
+test("onCreate actions do not run when no checkout was made, or without a new worktree", async () => {
   const stamp = join(own, "on-create-gated.txt");
   await writeGlobal(
     "gated",
@@ -368,13 +369,12 @@ test("onCreate actions do not run after a failed checkout, or without a new work
   );
   try {
     const failed = await newChange("PROJ-action-on-create-failed");
-    const failedCheckout = [{ integration: "git", ok: false, error: "absent-repo: no such repository" }];
-    expect(await Effect.runPromise(runCreateActionsFor(failed, failedCheckout))).toEqual([]);
+    expect(await Effect.runPromise(runCreateActionsFor(failed, []))).toEqual([]);
     const inPlace: Change = {
       ...(await newChange("PROJ-action-on-create-in-place")),
       checkouts: [{ path: join(own, "absent-repo"), location: "original", branch: { kind: "current" } }],
     };
-    expect(await Effect.runPromise(runCreateActionsFor(inPlace, provisioned))).toEqual([]);
+    expect(await Effect.runPromise(runCreateActionsFor(inPlace, checkedOut))).toEqual([]);
     expect(await listWindowsAsync(changeOwner(failed.id))).toHaveLength(0);
     expect(await listWindowsAsync(changeOwner(inPlace.id))).toHaveLength(0);
     expect(await Bun.file(stamp).exists()).toBe(false);
@@ -398,7 +398,7 @@ test("an onCreate action that cannot start is reported by its label, and the oth
     `---\nlabel: Still runs\nkind: command\ntarget: new\nonCreate: true\n---\necho ran > ${stamp}\n`,
   );
   try {
-    const failures = await Effect.runPromise(runCreateActionsFor(created, provisioned));
+    const failures = await Effect.runPromise(runCreateActionsFor(created, checkedOut));
     expect(failures).toEqual([
       {
         integration: "actions",
@@ -588,6 +588,77 @@ test("a worktree the card's retry makes is set up, as one made at creation is", 
   expect(existsSync(join(worktree, ".git"))).toBe(true);
 }, 60_000);
 
+/** Make a repository's next checkout fail: it gets an `origin` that is not there, so the fetch every
+ * checkout starts with does not answer. Returns the repair, after which a retry succeeds. */
+const breakCheckout = async (repo: string): Promise<() => Promise<unknown>> => {
+  await runSh(["git", "remote", "add", "origin", join(own, "no-such-origin.git")], repo);
+  return () => runSh(["git", "remote", "remove", "origin"], repo);
+};
+
+test("a worktree made beside a checkout that failed at creation is set up, and the retry sets up only its own", async () => {
+  const { changeRoutes } = await import("../src/change/routes.ts");
+  const { default: git } = await import("../src/integrations/git/index.ts");
+  const madeStamp = join(own, "beside-made.txt");
+  const failedStamp = join(own, "beside-failed.txt");
+  const made = await repositoryWithSetUp("beside-made-repo", madeStamp);
+  const failed = await repositoryWithSetUp("beside-failed-repo", failedStamp);
+  const repair = await breakCheckout(failed);
+
+  // The failing one first: it must not stop what comes after it either.
+  const response = await callGuarded(changeRoutes, "POST", "/api/changes", {
+    body: {
+      id: "PROJ-action-on-create-beside",
+      state: "Ideation",
+      checkouts: [newSpec(failed), newSpec(made)],
+    },
+  });
+  expect(response.status).toBe(201);
+  const body = (await response.json()) as {
+    change: Change;
+    provision: readonly { ok: boolean; error?: string }[];
+  };
+  const problems = body.provision.filter((result) => !result.ok);
+  expect(problems).toHaveLength(1);
+  expect(problems[0]?.error).toStartWith("beside-failed-repo: fetch failed");
+  await waitFor("the made worktree's set-up", async () => (await runsIn(madeStamp)) === 1, 20_000);
+  // Creation answers after its actions have their windows: only the made worktree's is there.
+  expect(await listWindowsAsync(changeOwner(body.change.id))).toHaveLength(1);
+  expect(await runsIn(failedStamp)).toBe(0);
+
+  await repair();
+  const card = git.cards[0];
+  if (card?.run === undefined) throw new Error("the git card has no actions");
+  await Effect.runPromise(card.run(body.change, "add", failed));
+  await waitFor("the retried worktree's set-up", async () => (await runsIn(failedStamp)) === 1, 20_000);
+  expect(await listWindowsAsync(changeOwner(body.change.id))).toHaveLength(2);
+  expect(await runsIn(madeStamp)).toBe(1);
+}, 60_000);
+
+test("a repository added beside one whose checkout fails is set up", async () => {
+  const { changeRoutes } = await import("../src/change/routes.ts");
+  const firstStamp = join(own, "edit-first.txt");
+  const madeStamp = join(own, "edit-made.txt");
+  const failedStamp = join(own, "edit-failed.txt");
+  const first = await repositoryWithSetUp("edit-first-repo", firstStamp);
+  const made = await repositoryWithSetUp("edit-made-repo", madeStamp);
+  const failed = await repositoryWithSetUp("edit-failed-repo", failedStamp);
+  await breakCheckout(failed);
+  const created = await createThrough("PROJ-action-on-create-edit-beside", [newSpec(first)]);
+  await waitFor("the first worktree's set-up", async () => (await runsIn(firstStamp)) === 1, 20_000);
+
+  const response = await callGuarded(changeRoutes, "POST", "/api/changes/:id/repos", {
+    params: { id: created.id },
+    body: { checkouts: [newSpec(first), newSpec(failed), newSpec(made)] },
+  });
+  expect(response.status).toBe(200);
+  const body = (await response.json()) as { provision: readonly { ok: boolean }[] };
+  expect(body.provision.filter((result) => !result.ok)).toHaveLength(1);
+  await waitFor("the added worktree's set-up", async () => (await runsIn(madeStamp)) === 1, 20_000);
+  expect(await listWindowsAsync(changeOwner(created.id))).toHaveLength(2);
+  expect(await runsIn(firstStamp)).toBe(1);
+  expect(await runsIn(failedStamp)).toBe(0);
+}, 60_000);
+
 test("reopening a cancelled change sets its worktrees up again", async () => {
   const { changeRoutes } = await import("../src/change/routes.ts");
   const stamp = join(own, "reopened.txt");
@@ -608,6 +679,47 @@ test("reopening a cancelled change sets its worktrees up again", async () => {
   const body = (await reopened.json()) as { provision: readonly { ok: boolean }[] };
   expect(body.provision.filter((result) => !result.ok)).toEqual([]);
   await waitFor("the reopened worktree's set-up", async () => (await runsIn(stamp)) === 2, 20_000);
+}, 60_000);
+
+test("reopening sets up the worktree it made beside a checkout that failed", async () => {
+  const { changeRoutes } = await import("../src/change/routes.ts");
+  const madeStamp = join(own, "reopen-made.txt");
+  const failedStamp = join(own, "reopen-failed.txt");
+  const made = await repositoryWithSetUp("reopen-made-repo", madeStamp);
+  const failed = await repositoryWithSetUp("reopen-failed-repo", failedStamp);
+  const created = await createThrough("PROJ-action-on-create-reopen-beside", [
+    newSpec(failed),
+    newSpec(made),
+  ]);
+  await waitFor(
+    "the creation's set-ups",
+    async () => (await runsIn(madeStamp)) === 1 && (await runsIn(failedStamp)) === 1,
+    20_000,
+  );
+  // Work in both worktrees, so cancelling shelves it and reopening has a shelf for the one that fails.
+  for (const name of ["reopen-made-repo", "reopen-failed-repo"]) {
+    await writeFile(join(process.env.CORVI_ROOT ?? "", created.id, name, "README.md"), "unfinished\n");
+  }
+  const cancelled = await callGuarded(changeRoutes, "POST", "/api/changes/:id/cancel", {
+    params: { id: created.id },
+    body: { force: true },
+  });
+  expect(cancelled.status).toBe(200);
+  await breakCheckout(failed);
+
+  const reopened = await callGuarded(changeRoutes, "POST", "/api/changes/:id/reopen", {
+    params: { id: created.id },
+    body: {},
+  });
+  expect(reopened.status).toBe(200);
+  const body = (await reopened.json()) as { provision: readonly { ok: boolean }[] };
+  expect(body.provision.filter((result) => !result.ok)).toHaveLength(1);
+  // Which repositories were checked out is the server's own: the answer keeps its shape.
+  expect(body).not.toHaveProperty("checkedOut");
+  await waitFor("the reopened worktree's set-up", async () => (await runsIn(madeStamp)) === 2, 20_000);
+  // Cancelling ended the creation's windows: the made worktree's is the only one.
+  expect(await listWindowsAsync(changeOwner(created.id))).toHaveLength(1);
+  expect(await runsIn(failedStamp)).toBe(1);
 }, 60_000);
 
 test("the repository's own setup action parses, and runs when a change is created", async () => {

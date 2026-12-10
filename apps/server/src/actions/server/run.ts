@@ -169,27 +169,24 @@ export const runActionFor = (
   }).pipe(Effect.mapError((failure) => asBadRequest(failure)));
 
 /** Run a change's `onCreate` actions, each once in a window of its own, in discovery order: what a
- * freshly made worktree needs before it is used (its dependencies, say). `repositories` names the
- * repository paths provisioning just set up — a repository added to the change, a checkout
- * retried — and is every repository of the change when left out, as at creation and on reopen.
- * They run only when provisioning made every checkout it was asked for (`provision` is what it
- * reported) and at least one of those is a new worktree; a repository's own action runs only when
- * that repository's checkout is one of them — never in a checkout used in place, which is the
- * user's own, nor again in a worktree that was already there. An action that is turned off or not
+ * freshly made worktree needs before it is used (its dependencies, say). `checkedOut` names the
+ * repository paths whose checkouts were just made: what a checkout run reported, or the one the
+ * card retried. They run only when at least one of those is a new worktree, and a repository's own
+ * action only when its checkout is one of them — never in a checkout used in place, which is the
+ * user's own, nor again in a worktree that was already there. A checkout that failed holds back
+ * only its own repository's actions; its retry runs them. An action that is turned off or not
  * offered in the change's phase does not run. Nothing here undoes the change: an action that
  * cannot start is reported by its label, and the others still run. The caller does not wait for
  * the commands themselves — they run in their windows. */
 export const runCreateActionsFor = (
   change: Change,
-  provision: readonly ProvisionResult[],
-  repositories?: readonly string[],
+  checkedOut: readonly string[],
 ): Effect.Effect<readonly ProvisionResult[]> =>
   Effect.gen(function* () {
-    if (!provision.every((result) => result.ok)) return [];
-    const setUp = repositories === undefined ? undefined : new Set(repositories);
+    const made = new Set(checkedOut);
     const newRepositories = new Set(
       (change.checkouts ?? [])
-        .filter((spec) => spec.location === "new" && (setUp === undefined || setUp.has(spec.path)))
+        .filter((spec) => spec.location === "new" && made.has(spec.path))
         .map((spec) => basename(spec.path)),
     );
     if (newRepositories.size === 0) return [];
