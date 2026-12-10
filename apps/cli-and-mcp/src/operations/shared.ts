@@ -3,6 +3,12 @@
 import { Schema } from "effect";
 
 import { ClientError } from "@corvi/client";
+import type { FileOperations } from "@corvi/client/files";
+import type {
+  WorkflowFileDto,
+  WorkflowFilesResponseDto,
+  WorkflowRepositoryFilesResponseDto,
+} from "@corvi/contracts/change-workflow";
 import { ChangeId } from "@corvi/contracts/changes";
 
 import { CliFailure, EXIT } from "../errors.ts";
@@ -77,38 +83,13 @@ export const fileKey = (file: {
 
 // --- Profile files: write and delete, for actions, subagents and harnesses ----------------------
 
-type ProfileFileAt = {
-  readonly scope: "global" | "workspace";
-  readonly workspace?: string;
-  readonly id: string;
-};
-
-/** The part of a client namespace the profile-file operations use. */
-export type ProfileFileApi = {
-  readonly writeFile: (file: ProfileFileAt & { readonly text: string }) => Promise<{
-    files: readonly {
-      id: string;
-      scope: string;
-      workspace?: string;
-      label?: string;
-      warnings?: readonly string[];
-    }[];
-  }>;
-  readonly deleteFile: (ref: ProfileFileAt) => Promise<unknown>;
-  readonly writeRepositoryFile: (
-    changeId: ChangeId,
-    file: { readonly repository: string; readonly id: string; readonly text: string },
-  ) => Promise<{
-    repositories: readonly {
-      repository: string;
-      files: readonly { id: string; warnings?: readonly string[] }[];
-    }[];
-  }>;
-  readonly deleteRepositoryFile: (
-    changeId: ChangeId,
-    ref: { readonly repository: string; readonly id: string },
-  ) => Promise<unknown>;
-};
+/** The part of a client namespace the profile-file operations use. The answers are the workflow
+ * files' because those have every field a write reports; the other families' answers fit them, with
+ * `warnings` absent. */
+export type ProfileFileApi = Pick<
+  FileOperations<WorkflowFilesResponseDto, WorkflowRepositoryFilesResponseDto>,
+  "writeFile" | "deleteFile" | "writeRepositoryFile" | "deleteRepositoryFile"
+>;
 
 const fileId = (extension: string): Schema.NonEmptyString =>
   Schema.NonEmptyString.annotate({ description: `the file's id (its name without ${extension})` });
@@ -202,28 +183,32 @@ export const profileFileOperations = (options: {
     run: async (context, params) => {
       const api = options.api(context);
       const at = located(params);
-      // What the written file is worth a look for, where the kind has such a notion (a workflow
-      // template): said now, not when a change copies it.
-      const wrote = (
-        value: FileLocation & { readonly label?: string },
-        warnings: readonly string[],
-      ): Outcome =>
-        done(
-          warnings.length === 0 ? value : { ...value, warnings },
+      // The file as the server lists it after the write, reported the same for every scope. Its
+      // warnings (a workflow template has them) are said now, not when a change copies it.
+      const wrote = (written: WorkflowFileDto | undefined): Outcome => {
+        const warnings = written?.warnings ?? [];
+        return done(
+          {
+            ...at,
+            ...(written?.label === undefined ? {} : { label: written.label }),
+            ...(warnings.length === 0 ? {} : { warnings }),
+          },
           warnings.length === 0
-            ? `wrote ${fileKey(value)}`
-            : `wrote ${fileKey(value)}\nwarnings:\n  ${warnings.join("\n  ")}`,
+            ? `wrote ${fileKey(at)}`
+            : `wrote ${fileKey(at)}\nwarnings:\n  ${warnings.join("\n  ")}`,
         );
+      };
       if (params.scope === "repository") {
         const answer = await api.writeRepositoryFile(inChange(context), {
           repository: params.repository!,
           id: params.id,
           text: params.content,
         });
-        const written = answer.repositories
-          .find((block) => block.repository === params.repository)
-          ?.files.find((file) => file.id === params.id);
-        return wrote(at, written?.warnings ?? []);
+        return wrote(
+          answer.repositories
+            .find((block) => block.repository === params.repository)
+            ?.files.find((file) => file.id === params.id),
+        );
       }
       const answer = await api.writeFile({
         scope: params.scope,
@@ -231,12 +216,11 @@ export const profileFileOperations = (options: {
         id: params.id,
         text: params.content,
       });
-      const written = answer.files.find(
-        (file) => file.id === params.id && file.scope === params.scope && file.workspace === params.workspace,
-      );
       return wrote(
-        { ...at, ...(written?.label === undefined ? {} : { label: written.label }) },
-        written?.warnings ?? [],
+        answer.files.find(
+          (file) =>
+            file.id === params.id && file.scope === params.scope && file.workspace === params.workspace,
+        ),
       );
     },
   });
