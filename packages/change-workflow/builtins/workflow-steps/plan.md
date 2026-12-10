@@ -9,6 +9,9 @@ plan under a "Approach" heading, and ask the user about anything you cannot deci
 When you have Corvi's `inbox` tool, ask through it: give each question a recommendation, write the
 approach on your recommendations, and go on without waiting for the answers.
 
+For each part, say in the approach what shows that it is done: the behaviour to see, or the test that
+proves it. A review judges the work against this. One line is enough for a small part.
+
 When the plan comes from a report (a feedback entry gives its "Reported at"), check what has landed
 since: read the log of the files it names from that date on. Part of it may already be done; say
 so in the plan and plan only what is left.
@@ -22,5 +25,6 @@ option or an export), find it in the installed source before writing it down, an
 where you found it. Install the dependencies first if the checkout has none. Do not name it from
 memory.
 
-This step is done when the plan says how the change will be made and nothing in it is still a
-question: each one is answered, or asked through the inbox with the recommendation the plan follows.
+This step is done when the plan says how the change will be made and what shows each part is done, and
+nothing in it is still a question: each one is answered, or asked through the inbox with the
+recommendation the plan follows.
