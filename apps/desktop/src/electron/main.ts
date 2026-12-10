@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { TRAFFIC_LIGHTS } from "@corvi/web/chrome";
+import { TRAFFIC_LIGHTS, trafficLightPosition } from "@corvi/web/chrome";
 import type { HostNotice } from "@corvi/web/host";
 import { ID, PRODUCT, dataDir, env } from "@corvi/configuration/node";
 import { isOursUrl, opensExternally } from "./links.ts";
@@ -18,6 +18,7 @@ import { buildMenu, menuFor } from "./menu.ts";
 import { answers, createOwnedServer, logPath, pickFreePort } from "./server-launch.ts";
 import { readThemeBackground, writeThemeBackground } from "./theme-bg.ts";
 import { installWebviewGuard, isBrowserTabUrl } from "./webview.ts";
+import { validZoom } from "./zoom.ts";
 
 const DEFAULT_TITLE = PRODUCT;
 /** The sound theme events a notice plays: an agent that needs your input asks for you; one whose
@@ -240,6 +241,14 @@ const run = async (): Promise<void> => {
 
   ipcMain.on(`${ID}:theme-color`, (_event, hex) => {
     writeThemeBackground(hex);
+  });
+
+  ipcMain.on(`${ID}:zoom`, (event, value) => {
+    const factor = validZoom(value);
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (factor === undefined || !win) return;
+    win.webContents.setZoomFactor(factor);
+    if (isMac) win.setWindowButtonPosition(trafficLightPosition(factor));
   });
 
   ipcMain.on(`${ID}:restart`, () => {

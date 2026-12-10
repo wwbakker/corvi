@@ -66,6 +66,9 @@ export type CorviHost = {
   /** Report the active theme's base background colour (`#rrggbb`) so the native window's next
    * cold launch starts in the user's chosen theme without flashing Dusk. */
   setThemeColor?: (hex: string) => void;
+  /** Scale the whole window, as a browser's zoom does: 1 is 100%. Absent in a real browser, which
+   * has a zoom of its own. */
+  setZoom?: (factor: number) => void;
   /** The window can show a change's browser tabs in an Electron `<webview>`, which loads any site
    * in a profile of its own (apps/desktop/src/electron/webview.ts). Absent — a real browser — the
    * page frames them in an iframe, which a site may refuse. */

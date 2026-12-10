@@ -11,8 +11,6 @@ import type { ComponentType } from "react";
 import type { RemoteAvailabilityReasonDto } from "@corvi/contracts/availability";
 import type { Platform } from "@corvi/terminals/model";
 
-/** What the pane reads from the page around it: the monospace stack, the icon font and this
- * device's preferences. The Corvi UI owns all three, so it builds this value (`terminalPage.ts`). */
 /** Where the pane sends a web link; the page decides. */
 export type TerminalPaneLinks = {
   /** A left click on a link. */
@@ -27,14 +25,23 @@ export type TerminalPaneLinks = {
   readonly openExternal: (url: string) => void;
 };
 
+/** This device's terminal text size, in CSS pixels, with its limits. */
+export type TerminalPaneFontSize = {
+  readonly min: number;
+  readonly max: number;
+  readonly initial: number;
+  readonly read: () => number;
+  readonly save: (size: number) => void;
+};
+
+/** What the pane reads from the page around it: the monospace stack, the icon font, the text size
+ * and where links go. The Corvi UI owns them, so it builds this value (`terminalPage.ts`). */
 export type TerminalPaneHost = {
   /** The page's monospace stack as one CSS font-family string. */
   readonly fontFamily: () => string;
   /** Load the icon font and say whether it loaded. */
   readonly loadSymbolsFont: () => Promise<boolean>;
-  /** This device's preference under `key`, or null when none was set. */
-  readonly getPref: (key: string) => string | null;
-  readonly setPref: (key: string, value: string) => void;
+  readonly fontSize: TerminalPaneFontSize;
   /** Where links go. */
   readonly links?: TerminalPaneLinks;
 };

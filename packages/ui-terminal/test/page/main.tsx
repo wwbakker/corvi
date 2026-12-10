@@ -1,7 +1,7 @@
 /**
  * The pane's test page: one `TerminalPane` on a host session the test server opened, named by
  * `?session=`. The page stands in for the app around the pane: its fonts are the browser's
- * monospace, its preferences live in localStorage, and a dropped file goes to the test server.
+ * monospace, its text size lives in localStorage, and a dropped file goes to the test server.
  */
 import { useState, type JSX, type MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
@@ -20,8 +20,13 @@ const controls = query.get("controls") === "1";
 const page: TerminalPage = {
   fontFamily: () => "monospace",
   loadSymbolsFont: async () => false,
-  getPref: (key) => localStorage.getItem(key),
-  setPref: (key, value) => localStorage.setItem(key, value),
+  fontSize: {
+    min: 8,
+    max: 32,
+    initial: 13,
+    read: () => Number(localStorage.getItem("corvi:terminal-font-size") ?? 13),
+    save: (size) => localStorage.setItem("corvi:terminal-font-size", String(size)),
+  },
 };
 
 const platform: Platform = /mac/i.test(navigator.platform)

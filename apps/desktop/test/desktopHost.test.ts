@@ -18,12 +18,14 @@ type Open = (change: string, window: string, source?: string) => void;
 type Listener = (event: unknown, change: string, window: string, source?: string) => void;
 
 let listener: Listener | undefined;
-let exposed: { onOpenWindow: (callback: Open) => void } | undefined;
+type Exposed = { onOpenWindow: (callback: Open) => void; setZoom: (factor: number) => void };
+let exposed: Exposed | undefined;
+const sent: unknown[][] = [];
 
 mock.module("electron", () => ({
   contextBridge: {
     exposeInMainWorld: (_name: string, value: unknown) => {
-      exposed = value as { onOpenWindow: (callback: Open) => void };
+      exposed = value as Exposed;
     },
   },
   ipcRenderer: {
@@ -31,7 +33,9 @@ mock.module("electron", () => ({
       listener = callback;
     },
     invoke: () => Promise.resolve(undefined),
-    send: () => {},
+    send: (...message: unknown[]) => {
+      sent.push(message);
+    },
   },
 }));
 
@@ -61,6 +65,11 @@ test("a click-back carries the source the notice came from", () => {
   // A local notice has no source, and still opens.
   listener!(null, "NOTIF-1", "w-2");
   expect(seen[1]).toEqual(["NOTIF-1", "w-2", undefined]);
+});
+
+test("the page's zoom is sent to the main process", () => {
+  exposed!.setZoom(1.25);
+  expect(sent).toContainEqual(["corvi:zoom", 1.25]);
 });
 
 test("cold-launch theme background persists valid hex and falls back to Dusk otherwise", async () => {

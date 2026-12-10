@@ -4,6 +4,7 @@
  */
 import type { JSX, RefObject } from "react";
 import type { RemoteAvailabilityReasonDto } from "@corvi/contracts/availability";
+import type { TextSizeChange } from "@corvi/terminals/model";
 import { LargeUploadDialog } from "./LargeUploadDialog.tsx";
 import type { PendingUpload, UploadNotice } from "./useTerminalUploads.ts";
 
@@ -150,6 +151,10 @@ export function TerminalPostScreenOverlays({
   onSelectAll,
   onClear,
   onFind,
+  canEnlarge,
+  canShrink,
+  canResetSize,
+  onTextSize,
   onOpenInTab,
   onOpenExternal,
 }: {
@@ -168,6 +173,11 @@ export function TerminalPostScreenOverlays({
   readonly onSelectAll: () => void;
   readonly onClear: () => void;
   readonly onFind: () => void;
+  readonly canEnlarge: boolean;
+  readonly canShrink: boolean;
+  readonly canResetSize: boolean;
+  /** Leaves the menu open, so several steps are several clicks. */
+  readonly onTextSize: (change: TextSizeChange) => void;
   readonly onOpenInTab: () => void;
   readonly onOpenExternal: () => void;
 }): JSX.Element {
@@ -207,6 +217,15 @@ export function TerminalPostScreenOverlays({
           </button>
           <button role="menuitem" onClick={onFind}>
             Find
+          </button>
+          <button role="menuitem" disabled={!canEnlarge} onClick={() => onTextSize("larger")}>
+            Larger text
+          </button>
+          <button role="menuitem" disabled={!canShrink} onClick={() => onTextSize("smaller")}>
+            Smaller text
+          </button>
+          <button role="menuitem" disabled={!canResetSize} onClick={() => onTextSize("reset")}>
+            Reset text size
           </button>
           {canOpenInTab && (
             <button role="menuitem" disabled={menuLink === null} onClick={onOpenInTab}>

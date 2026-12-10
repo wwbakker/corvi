@@ -325,7 +325,8 @@ extensions fall back to stderr. The agent's own output is never touched.
   that drew them is resized by one column and back, and pi answers by placing them again — the
   brief wiggle you may see. A reload or taking a terminal over starts without them, as do other
   image kinds, until the program draws them again.
-- Cmd/Ctrl-F finds in the terminal, Cmd/Ctrl +/-/0 changes the font size, and a click on a link
+- Cmd/Ctrl-F finds in the terminal, Cmd/Ctrl +/-/0 changes the
+  [text size](interface.md#text-size), as does the right-click menu, and a click on a link
   opens it as Settings → Window says ([Links](interface.md#links)). The font itself, and the Nerd Fonts icons programs print, are described under
   [Monospace font](interface.md#monospace-font).
 

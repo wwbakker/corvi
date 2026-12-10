@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type JSX,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import { Terminal } from "@xterm/xterm";
@@ -14,16 +15,13 @@ import { ImageAddon } from "@xterm/addon-image";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { csiuFor, type Platform } from "@corvi/terminals/model";
+import { csiuFor, textSizeChord, type Platform, type TextSizeChange } from "@corvi/terminals/model";
 import type { RemoteAvailabilityReasonDto } from "@corvi/contracts/availability";
 import { shouldKeepSocket } from "./socketTarget.ts";
 import type { TerminalLinks, TerminalPage } from "./page.ts";
 import type { TerminalUpload } from "./payload.ts";
 import { KittyImageShelf, KittyImageShelfContext } from "./kittyImages.ts";
 import {
-  FONT_SIZE_DEFAULT,
-  FONT_SIZE_MAX,
-  FONT_SIZE_MIN,
   QuietClipboardProvider,
   REDRAW_NUDGE_MS,
   SCROLLBACK,
@@ -31,8 +29,6 @@ import {
   clampSelectionEnd,
   copySelection,
   fitTerminal,
-  readFontSize,
-  saveFontSize,
   terminalTheme,
 } from "./xtermHelpers.ts";
 import { useTerminalUploads } from "./useTerminalUploads.ts";
@@ -173,7 +169,10 @@ export function TerminalPane({
   /** Bumped when the terminal instance is recreated, so the socket effect reconnects after its
    * cleanup closed the old connection (a platform change, if one ever comes). */
   const [generation, setGeneration] = useState(0);
-  const [fontSize, setFontSize] = useState<number>(() => readFontSize(page));
+  const [fontSize, setFontSize] = useState<number>(() => page.fontSize.read());
+  /** This pane's size, ahead of the render. The page's preference may be another pane's newer one,
+   * and a step from that could go the wrong way. */
+  const fontSizeRef = useRef(fontSize);
   const [findOpen, setFindOpen] = useState(false);
   const [findText, setFindText] = useState("");
   /** The page's menu, where it was opened, and the link it was opened on (or the selected URL). */
@@ -239,7 +238,7 @@ export function TerminalPane({
     const term = new Terminal({
       // xterm owns the screen now: the scrollback is real, and the scrollbar comes with it.
       scrollback: SCROLLBACK,
-      fontSize: readFontSize(pageRef.current),
+      fontSize: fontSizeRef.current,
       // The page's monospace stack, resolved: xterm takes a string rather than CSS. A face chosen
       // in Settings → Appearance is in it, since that page unmounts every terminal.
       fontFamily: pageRef.current.fontFamily(),
@@ -413,8 +412,33 @@ export function TerminalPane({
       // the pty directly or the shell keeps wrapping at the old width.
       if (term.cols !== before.cols || term.rows !== before.rows) sendSize(term);
     }
-    saveFontSize(pageRef.current, fontSize);
   }, [fontSize, sendSize]);
+
+  const changeFontSize = useCallback((change: TextSizeChange): void => {
+    const { min, max, initial, save } = pageRef.current.fontSize;
+    const size =
+      change === "reset"
+        ? initial
+        : change === "larger"
+          ? Math.min(max, fontSizeRef.current + 1)
+          : Math.max(min, fontSizeRef.current - 1);
+    fontSizeRef.current = size;
+    save(size);
+    setFontSize(size);
+  }, []);
+
+  // Taken for the whole pane, not only the screen: the find field and the menu are beside it, and a
+  // chord pressed there would otherwise go on to the page and resize something else.
+  const onTextSizeKey = useCallback(
+    (e: ReactKeyboardEvent): void => {
+      const change = textSizeChord(e.nativeEvent);
+      if (change === undefined) return;
+      e.preventDefault();
+      e.stopPropagation();
+      changeFontSize(change);
+    },
+    [changeFontSize],
+  );
 
   // One socket, when the terminal is first shown and the URL is known. The fit happens before
   // the connect: the first size the shell sees is the right one, so switching to the terminal
@@ -634,8 +658,8 @@ export function TerminalPane({
     };
   }, [pasteClipboard]);
 
-  // The keys xterm cannot encode are sent by the page itself, and the clipboard, find and
-  // font-size chords are the page's too. Capture phase, ahead of xterm's own textarea handler,
+  // The keys xterm cannot encode are sent by the page itself, and the clipboard and
+  // find chords are the page's too. Capture phase, ahead of xterm's own textarea handler,
   // which would send a plain carriage return for the one and a control byte for the other.
   useEffect(() => {
     const element = host.current;
@@ -668,18 +692,6 @@ export function TerminalPane({
         e.preventDefault();
         e.stopImmediatePropagation();
         setFindOpen(true);
-        return;
-      }
-      if (
-        (e.metaKey || e.ctrlKey) &&
-        !e.shiftKey &&
-        (e.code === "Minus" || e.code === "Equal" || e.code === "Digit0")
-      ) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        if (e.code === "Digit0") setFontSize(FONT_SIZE_DEFAULT);
-        else if (e.code === "Minus") setFontSize((n) => Math.max(FONT_SIZE_MIN, n - 1));
-        else setFontSize((n) => Math.min(FONT_SIZE_MAX, n + 1));
         return;
       }
       const sequence = csiuFor(e);
@@ -788,7 +800,13 @@ export function TerminalPane({
   const menuLink = menu?.link ?? null;
 
   return (
-    <div className="terminal" onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+    <div
+      className="terminal"
+      onKeyDownCapture={onTextSizeKey}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+    >
       <TerminalPreScreenOverlays
         dragging={dragging}
         uploading={uploading}
@@ -846,6 +864,14 @@ export function TerminalPane({
             setFindText("");
           })
         }
+        canEnlarge={fontSize < page.fontSize.max}
+        canShrink={fontSize > page.fontSize.min}
+        canResetSize={fontSize !== page.fontSize.initial}
+        onTextSize={(change) => {
+          changeFontSize(change);
+          // An item that reaches its limit is disabled, which would drop the keyboard to the page.
+          terminal.current?.focus();
+        }}
         onOpenInTab={() => runFromMenu(() => menuLink !== null && links().openInTab?.(menuLink))}
         onOpenExternal={() => runFromMenu(() => menuLink !== null && links().openExternal(menuLink))}
       />

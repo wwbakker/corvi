@@ -1017,7 +1017,17 @@ test.skipIf(!usable)(
     await menu.waitFor({ timeout: 10_000 });
     const items = await menu.locator("button").allInnerTexts();
     // A page that opens no tabs (this one) offers only the system's browser for a link.
-    expect(items).toEqual(["Copy", "Paste", "Select all", "Clear", "Find", "Open in external browser"]);
+    expect(items).toEqual([
+      "Copy",
+      "Paste",
+      "Select all",
+      "Clear",
+      "Find",
+      "Larger text",
+      "Smaller text",
+      "Reset text size",
+      "Open in external browser",
+    ]);
 
     await menu.locator("button", { hasText: "Find" }).click();
     const find = page.locator(".terminal-find input");
@@ -1609,6 +1619,37 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
+  "the find field's text-size chords are the pane's, and a step starts from the pane's own size",
+  async () => {
+    const { page } = await openTerminal(MAIN);
+    await page.locator(".terminal-screen").click();
+    await page.keyboard.press("Control+Digit0");
+    await until(() => terminalFontSize(page), 13, budget(5_000));
+    // The app around the pane resizes its window on a chord that gets this far.
+    await page.evaluate(() => {
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "-") document.body.dataset.leaked = "1";
+      });
+    });
+    await page.keyboard.press("Control+f");
+    const find = page.getByLabel("Find in terminal");
+    await find.focus();
+    // Another pane on the page has saved a larger size: smaller is still smaller here.
+    await page.evaluate(() => localStorage.setItem("corvi:terminal-font-size", "20"));
+    await page.keyboard.press("Control+Minus");
+    await until(() => terminalFontSize(page), 12, budget(5_000));
+    expect(await page.evaluate(() => document.body.dataset.leaked)).toBeUndefined();
+    // Typing a - is still typing.
+    await page.keyboard.press("Minus");
+    expect(await find.inputValue()).toBe("-");
+    await page.keyboard.press("Control+Digit0");
+    await until(() => terminalFontSize(page), 13, budget(5_000));
+    await page.close();
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
   "the font-size chords change and reset the terminal",
   async () => {
     const { page } = await openTerminal(MAIN);
@@ -1622,6 +1663,25 @@ test.skipIf(!usable)(
     await page.keyboard.press("Control+Minus");
     await page.keyboard.press("Control+Digit0");
     await until(() => terminalFontSize(page), 13, budget(5_000));
+    // A typed +, which needs Shift on a US keyboard.
+    await page.keyboard.press("Control+Shift+Equal");
+    await until(() => terminalFontSize(page), 14, budget(5_000));
+
+    // The menu changes it too, and stays open for the next step.
+    await page.locator(".terminal-screen").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Larger text" }).click();
+    await page.getByRole("menuitem", { name: "Larger text" }).click();
+    await until(() => terminalFontSize(page), 16, budget(5_000));
+    await page.getByRole("menuitem", { name: "Reset text size" }).click();
+    await until(() => terminalFontSize(page), 13, budget(5_000));
+    expect(await page.getByRole("menuitem", { name: "Reset text size" }).isDisabled()).toBe(true);
+    // The item it was clicked on is disabled now, and the keys still go to the terminal.
+    await page.keyboard.press("Control+Equal");
+    await until(() => terminalFontSize(page), 14, budget(5_000));
+    await page.keyboard.press("Control+Digit0");
+    await until(() => terminalFontSize(page), 13, budget(5_000));
+    await page.locator(".terminal-screen").click({ position: { x: 5, y: 5 } });
+    await page.locator(".terminal-menu").waitFor({ state: "detached" });
 
     // The size is this device's, kept through the page's preferences: a reload keeps it.
     await page.keyboard.press("Control+Minus");

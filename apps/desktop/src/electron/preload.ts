@@ -55,6 +55,9 @@ const host: CorviHost = {
   setThemeColor: (hex) => {
     ipcRenderer.send(`${ID}:theme-color`, hex);
   },
+  setZoom: (factor) => {
+    ipcRenderer.send(`${ID}:zoom`, factor);
+  },
   // The main process turns on `webviewTag` for this window and guards every guest it attaches.
   webview: true,
   openExternal: (url) => {

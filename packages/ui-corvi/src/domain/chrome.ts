@@ -27,3 +27,13 @@ export const TRAFFIC_LIGHTS = {
   /** What the row has to keep clear: the three buttons from `x` (66px), plus breathing room. */
   inset: 78,
 } as const;
+
+/** Where the lights sit while the page is zoomed: macOS does not scale them, so they keep their
+ * distance from the left edge and stay in the middle of the scaled row. */
+export const trafficLightPosition = (zoom: number): { readonly x: number; readonly y: number } => ({
+  x: TRAFFIC_LIGHTS.position.x,
+  y: Math.round((TITLE_BAR_HEIGHT * zoom - 12) / 2),
+});
+
+/** `TRAFFIC_LIGHTS.inset` in the zoomed page's own pixels. */
+export const trafficLightInset = (zoom: number): number => Math.ceil(TRAFFIC_LIGHTS.inset / zoom);

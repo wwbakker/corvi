@@ -16,6 +16,16 @@ export type TerminalLinks = {
   readonly openExternal: (url: string) => void;
 };
 
+/** This device's terminal text size, in CSS pixels. The page keeps it and sets its limits. */
+export type TerminalFontSize = {
+  readonly min: number;
+  readonly max: number;
+  readonly initial: number;
+  /** The size in use: a whole number within the limits. */
+  readonly read: () => number;
+  readonly save: (size: number) => void;
+};
+
 export type TerminalPage = {
   /** The page's monospace stack as one CSS font-family string: xterm takes a string, not `var()`.
    * Read when a terminal is created. */
@@ -23,9 +33,7 @@ export type TerminalPage = {
   /** Load the page's icon font and say whether it loaded. The WebGL renderer caches a glyph drawn
    * before the font arrived as a box, so the pane redraws once this answers true. */
   readonly loadSymbolsFont: () => Promise<boolean>;
-  /** This device's preference under `key`, or null when none was set. */
-  readonly getPref: (key: string) => string | null;
-  readonly setPref: (key: string, value: string) => void;
+  readonly fontSize: TerminalFontSize;
   /** Where links go. Absent: a click opens a link in a new browser window. */
   readonly links?: TerminalLinks;
 };
