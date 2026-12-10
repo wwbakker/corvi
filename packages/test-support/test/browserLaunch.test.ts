@@ -3,7 +3,7 @@
  * environment so the rule is pinned here rather than by starting a browser: a headed run cannot be
  * asserted in CI, where there is no display, and it must not become a silent skip either.
  *
- * `CORVI_HEADED` is read as `scripts/shot.ts` reads it — any value but the empty string — so the two
+ * `CORVI_HEADED` is read as `scripts/screens/shot.ts` reads it — any value but the empty string — so the two
  * ways of looking at the app agree on what "headed" means.
  */
 import { test, expect } from "bun:test";

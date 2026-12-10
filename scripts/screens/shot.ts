@@ -26,13 +26,13 @@
  * `-failed.png`: both were asked for by name. A filtered run still clears `shots/live`, and leaves
  * the catalog-coverage check to the full walk.
  *
- * Two shots cannot race on `shots/live`: the walk holds `shots/live.lock` (`scripts/screen-lock.ts`).
+ * Two shots cannot race on `shots/live`: the walk holds `shots/live.lock` (`scripts/screens/screen-lock.ts`).
  *
  * What it is not: a comparison and not a fixture. It starts no server, builds nothing, stubs
  * nothing and compares nothing — the pictures are the instance's own data, including the answers
  * a machine without `az` or `gh` gives, because a `shot` of stub data would be a picture of
- * nothing. The comparison against an earlier revision is `bun run screens` (`scripts/screens.ts`),
- * which shares this walk's capture (`scripts/screen-capture.ts`) and skips this walk's `live`
+ * nothing. The comparison against an earlier revision is `bun run screens` (`scripts/screens/screens.ts`),
+ * which shares this walk's capture (`scripts/screens/screen-capture.ts`) and skips this walk's `live`
  * entries (the terminal page and the Appearance section, which need a real shell or the settings
  * tree's own state).
  *
@@ -213,7 +213,7 @@ const walk = async (): Promise<void> => {
 
 /** Drift, reported rather than failed: a page or change tab this instance offers without a
  * catalog entry is exactly the gap this tool exists to close, and a live instance is where it
- * shows first. The comparison run (`scripts/screens.ts`) treats the same finding as fatal. */
+ * shows first. The comparison run (`scripts/screens/screens.ts`) treats the same finding as fatal. */
 const checkCoverage = async (changeId: string | undefined, findings: Finding[]): Promise<void> => {
   const routes = new Set(SURFACES.map((surface) => surface.route));
   const drift = (surface: string, detail: string): void => {
