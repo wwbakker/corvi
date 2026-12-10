@@ -498,7 +498,8 @@
   gap: 8px;
 }
 
-.theme-choice {
+/* Under `.form`, so it outranks `.form label`, whose one column would put the text on the preview. */
+.form .theme-choice {
   display: grid;
   grid-template-columns: 120px 1fr;
   grid-template-areas:
@@ -623,6 +624,32 @@
 
 .mono-font small.warn {
   color: var(--warn);
+}
+
+/* A text size: smaller, the value, larger, and back to the default. */
+.size-stepper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.size-stepper output {
+  min-width: 52px;
+  text-align: center;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.terminal-size-sample {
+  justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--well);
+  color: var(--text);
+  font-family: var(--font-mono);
+  white-space: nowrap;
 }
 
 /* Several controls under one heading. A <label> would name only the first of them — and would

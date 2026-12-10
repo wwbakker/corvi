@@ -94,7 +94,7 @@ keys are showing. A key that has nothing mapped does nothing. The mode does not 
 is: that dialog's own keys are the whole surface then. On a narrow window the column opens as the
 drawer while the keys are up.
 
-The terminal's own chords — find, font size, copy and paste — are on its cheat sheet, which
+The terminal's own chords — find, text size, copy and paste — are on its cheat sheet, which
 carries this section's keys too (see [terminals](terminals.md)). A new terminal is opened with
 **+** or its leader key, and the change's windows with the key over their tabs; the terminal has no
 new-window chord of its own.
@@ -198,6 +198,18 @@ Nerd Fonts symbols font (`Symbols Nerd Font Mono`) after the text faces, whateve
 `bun install` fetches it, pinned by version and checksum, into `apps/web/fonts` with its licences.
 When that fetch failed (no network during install) the page works as before, the icons show as
 boxes, and the Appearance section says so; `bun run fonts` then `bun run build:web` fixes it.
+
+## Text size
+
+**Settings → Appearance & Behavior → Appearance** has two sizes, kept for this device like the theme
+and applied at once:
+
+- **Terminal text size**: the text in every terminal, from 8 to 32 pixels (13 by default). In a
+  terminal, Cmd/Ctrl `+`, `-` and `0` make it larger, smaller and the default again, and so do
+  **Larger text**, **Smaller text** and **Reset text size** in its right-click menu.
+- **Interface size**: the whole app window, terminals and browser tabs included, from 80% to 200%.
+  Outside a terminal the same keys change it, in a browser tab too. A large size in a small window gives the narrow layout, with the
+  navigation column as a drawer. In a browser the setting is not there: use the browser's own zoom.
 
 ## Change views
 

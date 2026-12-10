@@ -10,6 +10,7 @@
  * This file is the vocabulary both sides speak; the transport is the preload's
  * `contextBridge` (`window.corviHost`, apps/desktop/src/electron/preload.ts), and nothing here runs.
  */
+import type { TextSizeChange } from "@corvi/terminals/model";
 import type { AttentionReason } from "./terminal.ts";
 
 /** One window that has started wanting the user, in the shape the host shows it. */
@@ -66,6 +67,13 @@ export type CorviHost = {
   /** Report the active theme's base background colour (`#rrggbb`) so the native window's next
    * cold launch starts in the user's chosen theme without flashing Dusk. */
   setThemeColor?: (hex: string) => void;
+  /** Scale the whole window, as a browser's zoom does: 1 is 100%. Absent in a real browser, which
+   * has a zoom of its own. */
+  setZoom?: (factor: number) => void;
+  /** Register what a text-size chord does when a browser tab's page has the keyboard: its keys never
+   * reach this page, so the window reads the chord there and passes it on. One
+   * pressed before the page registers is dropped. */
+  onTextSize?: (callback: (change: TextSizeChange) => void) => void;
   /** The window can show a change's browser tabs in an Electron `<webview>`, which loads any site
    * in a profile of its own (apps/desktop/src/electron/webview.ts). Absent — a real browser — the
    * page frames them in an iframe, which a site may refuse. */

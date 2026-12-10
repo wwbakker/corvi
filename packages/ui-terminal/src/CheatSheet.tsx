@@ -6,7 +6,7 @@ import type { Platform } from "@corvi/terminals/model";
 const KEYS: [string, string][] = [
   ["drag", "select; double and triple click select a word and a line"],
   ["wheel / scrollbar", "scroll back through the history"],
-  ["right-click", "copy, paste, select all, clear, find, open a link"],
+  ["right-click", "copy, paste, select all, clear, find, text size, open a link"],
   ["middle-click", "paste the system clipboard"],
   ["drop files", "upload them and paste their paths; dropped text is pasted as text"],
 ];
@@ -22,7 +22,7 @@ const APP_CHORDS: [string, string][] = [
 /** Chords the page takes, which differ by platform the way the rest of the app's do. */
 const CHORDS_MAC: [string, string][] = [
   ["⌘F", "find in the terminal (Enter next, ⇧Enter previous, Esc closes)"],
-  ["⌘+ / ⌘- / ⌘0", "font size up / down / reset"],
+  ["⌘+ / ⌘- / ⌘0", "terminal text size up / down / reset"],
   ["⌥-drag", "select text while a mouse-aware program (pi) is running"],
   ["⌘-click", "open a link"],
   ["⌘C", "copy the selection"],
@@ -32,7 +32,7 @@ const CHORDS_MAC: [string, string][] = [
 
 const CHORDS_LINUX: [string, string][] = [
   ["ctrl+f", "find in the terminal (Enter next, shift+Enter previous, Esc closes)"],
-  ["ctrl+ / ctrl- / ctrl0", "font size up / down / reset"],
+  ["ctrl+ / ctrl- / ctrl0", "terminal text size up / down / reset"],
   ["shift-drag", "select text while a mouse-aware program (pi) is running"],
   ["ctrl-click", "open a link"],
   ["ctrl+shift+c", "copy the selection"],

@@ -40,6 +40,29 @@ export const csiuFor = (e: Keyish): string | undefined => {
   return CSI_U[held];
 };
 
+/** What a text-size chord asks for. */
+export type TextSizeChange = "larger" | "smaller" | "reset";
+
+/** The text size a Cmd/Ctrl chord asks for, or undefined when the event is not one.
+ *
+ * The typed character decides, so the numpad and layouts that keep `+` or `-` elsewhere work. The
+ * US positions count where the layout types no ASCII character there (AZERTY's `0` needs Shift, and
+ * the key alone types `à`); one that does may be the shell's, as Dvorak's Ctrl+[ is Escape. Shift is part of a chord only where it types the `+`: Ctrl+Shift+- is Ctrl+_, readline's
+ * undo, and belongs to the shell. Alt never is: Ctrl+Alt is AltGr. */
+export const textSizeChord = (e: Keyish & { readonly code: string }): TextSizeChange | undefined => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.isComposing) return undefined;
+  if (e.key === "+") return "larger";
+  if (e.shiftKey) return undefined;
+  if (e.key === "=") return "larger";
+  if (e.key === "-") return "smaller";
+  if (e.key === "0") return "reset";
+  if (/^[ -~]$/.test(e.key)) return undefined;
+  if (e.code === "Equal") return "larger";
+  if (e.code === "Minus") return "smaller";
+  if (e.code === "Digit0") return "reset";
+  return undefined;
+};
+
 /** The window facts a window set by Corvi's command wrapper carries: what it is running, how it
  * ended, and whether its ending wants the user. This vocabulary is the terminal package's own —
  * as `@agent_status` is the agents package's — so the wrapper that writes it and the presenter

@@ -1,13 +1,21 @@
-import { type JSX, useEffect, useState } from "react";
+import { type JSX, type ReactNode, useEffect, useState } from "react";
+import type { TextSizeChange } from "@corvi/terminals/model";
 import { DEFAULT_THEME, THEMES, type ThemeId } from "../../domain/theme.ts";
 import { chooseTheme, themeInUse } from "../../app-root/theme.ts";
 import { chooseMonoFont, monoFontInUse, loadSymbolsFont } from "../../app-root/monoFont.ts";
+import {
+  canResizeInterface,
+  interfaceSize,
+  terminalFontSize,
+  useSteppedSize,
+  type SteppedSize,
+} from "../../app-root/textSize.ts";
 import { InfoIcon } from "../../app-root/ui/icons.tsx";
 
 /**
- * The theme picker and the monospace font.
+ * The theme picker, the monospace font and the text sizes.
  *
- * Both are per device, not part of the config file: the choice is the browser's cookie and it
+ * All are per device, not part of the config file: each choice is a browser cookie and
  * applies the moment it is made, so this section sits outside the page's draft and has no save
  * of its own. The swatches are painted from each theme's tokens (`styles.css`), not from colours
  * repeated here.
@@ -23,8 +31,8 @@ export function AppearanceSection(): JSX.Element {
   return (
     <div className="form">
       <p className="hint">
-        The theme and the font belong to this device: the browser keeps them, and a choice applies at once.
-        There is nothing to save here.
+        The theme, the font and the text sizes belong to this device: the browser keeps them, and a choice
+        applies at once. There is nothing to save here.
       </p>
       <div className="theme-choices" role="radiogroup" aria-label="Theme">
         {THEMES.map((choice) => (
@@ -46,7 +54,75 @@ export function AppearanceSection(): JSX.Element {
         ))}
       </div>
       <MonoFontField />
+      <TerminalSizeField />
+      {canResizeInterface() && <InterfaceSizeField />}
     </div>
+  );
+}
+
+/** A size with a button either way and a way back. `children` go under it. */
+function SizeField({
+  name,
+  size,
+  unit,
+  children,
+}: {
+  readonly name: string;
+  readonly size: SteppedSize;
+  readonly unit: string;
+  readonly children: ReactNode;
+}): JSX.Element {
+  const value = useSteppedSize(size);
+  const button = (change: TextSizeChange, verb: string, label: string): JSX.Element => (
+    <button
+      type="button"
+      aria-label={`${verb} ${name.toLowerCase()}`}
+      disabled={!size.can(change)}
+      onClick={() => size.change(change)}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div className="field">
+      <span className="label">{name}</span>
+      <div className="size-stepper" role="group" aria-label={name}>
+        {button("smaller", "Smaller", "−")}
+        <output>
+          {value}
+          {unit}
+        </output>
+        {button("larger", "Larger", "+")}
+        {button("reset", "Reset", "Reset")}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function TerminalSizeField(): JSX.Element {
+  const fontSize = useSteppedSize(terminalFontSize);
+  return (
+    <SizeField name="Terminal text size" size={terminalFontSize} unit=" px">
+      <code className="terminal-size-sample" style={{ fontSize }} aria-hidden="true">
+        $ git status
+      </code>
+      <small>
+        In a terminal, Ctrl or ⌘ with <code>+</code>, <code>-</code> and <code>0</code> changes it too, and so
+        does the right-click menu.
+      </small>
+    </SizeField>
+  );
+}
+
+function InterfaceSizeField(): JSX.Element {
+  return (
+    <SizeField name="Interface size" size={interfaceSize} unit="%">
+      <small>
+        Scales the whole window, terminals included. Outside a terminal, Ctrl or ⌘ with <code>+</code>,{" "}
+        <code>-</code> and <code>0</code> changes it too.
+      </small>
+    </SizeField>
   );
 }
 

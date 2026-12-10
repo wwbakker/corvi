@@ -7,9 +7,10 @@ import { AgentIcon, CiIcon, HaltIcon, TerminalIcon } from "./ui/icons.tsx";
 import type { TerminalWindow } from "../domain/terminal.ts";
 import type { WorkflowPointerDto } from "@corvi/contracts/change-workflow";
 import { type ChangeSummary } from "../domain/change.ts";
-import { TRAFFIC_LIGHTS } from "../domain/chrome.ts";
+import { trafficLightInset } from "../domain/chrome.ts";
 import { getPref } from "./prefs.ts";
 import { hostOf } from "./host.ts";
+import { interfaceSize } from "./textSize.ts";
 
 /** How wide the column is, remembered between visits: it is furniture, and moving it back every
  * morning would be its own small annoyance. A cookie rather than localStorage: the app serves
@@ -24,7 +25,8 @@ export const MAX = 480;
  * the switcher sits to their right: there the column cannot be narrower than the space they take
  * plus a switcher you can read. Truncating that control is not a narrower column, it is a broken
  * one. A browser has no lights and keeps the column's own minimum. */
-export const minWidth = (): number => (hostOf()?.platform === "darwin" ? MIN + TRAFFIC_LIGHTS.inset : MIN);
+export const minWidth = (): number =>
+  hostOf()?.platform === "darwin" ? MIN + trafficLightInset(interfaceSize.read() / 100) : MIN;
 
 export const storedWidth = (): number => {
   const stored = Number(getPref(WIDTH_KEY));

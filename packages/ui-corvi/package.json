@@ -8,6 +8,7 @@
     "./terminal-slot": "./src/terminalSlot.ts",
     "./host": "./src/domain/host.ts",
     "./chrome": "./src/domain/chrome.ts",
+    "./text-size": "./src/domain/textSize.ts",
     "./styles.css": "./src/app-root/styles.css"
   },
   "dependencies": {

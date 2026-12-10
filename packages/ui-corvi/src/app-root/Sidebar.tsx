@@ -33,6 +33,7 @@ import { PowerDialog } from "../power/PowerDialog.tsx";
 import { usePower } from "../power/state.ts";
 import { useLeaderGroup, type LeaderTarget } from "./keyboard/leader.tsx";
 import { WIDTH_KEY, MAX, minWidth, storedWidth, Icons, Activity, StepBadge } from "./SidebarParts.tsx";
+import { interfaceSize, useSteppedSize } from "./textSize.ts";
 import { useWorkflowPointers } from "../workflow/usePointers.ts";
 
 /** Which page of a change is open. The dashboard is what selecting a change opens; terminals is
@@ -173,6 +174,9 @@ export function Sidebar({
   const ideas = live.filter(isIdeation);
   const active = live.filter((c) => !isIdeation(c));
   const [width, setWidth] = useState(storedWidth);
+  // The minimum grows as the interface shrinks, so it is applied again when that size changes.
+  useSteppedSize(interfaceSize);
+  const shownWidth = Math.max(width, minWidth());
   const dragging = useRef(false);
   const [summaries, setSummaries] = useState<Record<string, ChangeSummary>>({});
   const pointers = useWorkflowPointers(live.map((c) => c.source ?? ""));
@@ -372,7 +376,7 @@ export function Sidebar({
   ]);
 
   return (
-    <nav className={open ? "sidebar open" : "sidebar"} style={{ width }}>
+    <nav className={open ? "sidebar open" : "sidebar"} style={{ width: shownWidth }}>
       {/* The brand row: the raven and the app's name. In the app window it is the top of the
           window — the lights sit in it on macOS, and the whole row is what you drag the window by
           (packages/ui-corvi/src/domain/chrome.ts) — so it clears them and lines up with the page's title
