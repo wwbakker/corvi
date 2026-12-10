@@ -13,11 +13,12 @@ import {
   type LocalStatus,
 } from "@corvi/contracts/integrations/review";
 import { FileRow, applied } from "./LocalRows.tsx";
-import { FileTree, movedPath } from "./FileTree.tsx";
+import { FileTree } from "./FileTree.tsx";
 import { FocusPane, fingerprintOf, type Focus } from "./FocusPane.tsx";
 import { QuickOpenDialog } from "./QuickOpenDialog.tsx";
 import { reviewUrl } from "./reviewUrl.ts";
 import { ShelvesList } from "./ShelvesList.tsx";
+import { movedPath } from "./treePaths.ts";
 
 /** The letter a file's row and its place in the tree carry: what happened to it in the working
  * tree, else in the index. */
