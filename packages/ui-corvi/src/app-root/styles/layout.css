@@ -519,7 +519,7 @@ body.resizing {
   background: var(--nav-current);
 }
 
-/* Yellow when a new version is waiting; its resting grey when there is none. */
+/* Yellow when a new version, or the restart into one, is waiting; its resting grey otherwise. */
 .sidebar .bottom-row .icon-entry.update.available {
   color: var(--warn);
 }

@@ -298,7 +298,9 @@ plan while it runs. Uncommitted changes or unpushed commits in the checkout refu
 the update with the reason in place of the button: Corvi never merges or rebases its own
 checkout. A run that stops half way says where it stopped, and **Try again** picks up what is
 left. When the steps are done, **Restart now** restarts the app to use the new version — the
-terminals (host sessions) survive the restart. The host itself keeps running the code it started
+terminals (host sessions) survive the restart. Until then the server runs the old code, also for
+the changes it creates, so the update icon stays yellow and opens the dialog with
+**Restart now** again. The host itself keeps running the code it started
 with; when that is no longer what the server runs, the restart icon in the bottom row offers to
 replace it, and asks first (see [terminals](terminals.md#sessions-and-attachment)). The pi and
 opencode extensions are symlinks into the

@@ -269,6 +269,37 @@ test.skipIf(!usable)(
   60_000,
 );
 
+for (const [from, status] of [
+  ["an update", updated()],
+  [
+    "an install from another worktree",
+    {
+      ...updated(),
+      eligible: false,
+      reason: "not on the main branch",
+      worktrees: [{ path: "/repo/changes/feat/corvi", branch: "feat", main: false, current: true }],
+    },
+  ],
+] as const satisfies readonly (readonly [string, Status])[])
+  test.skipIf(!usable)(
+    `the icon stays yellow until the restart after ${from}, also once the dialog is closed`,
+    async () => {
+      const page = await openWith(updateApi(status));
+      const icon = page.locator(".sidebar .icon-entry.update.available");
+      await icon.waitFor();
+      expect(await icon.getAttribute("title")).toBe("Restart Corvi to use the new version");
+      await icon.click();
+      const dialog = page.locator("dialog");
+      await dialog.getByRole("button", { name: "Restart now" }).waitFor();
+      await dialog.getByRole("button", { name: "Close" }).click();
+      await dialog.waitFor({ state: "detached" });
+
+      expect(await icon.evaluate((el) => getComputedStyle(el).color)).toBe(await resolved(page, "--warn"));
+      expect(await icon.getAttribute("title")).toBe("Restart Corvi to use the new version");
+    },
+    60_000,
+  );
+
 test.skipIf(!usable)(
   "a running worktree shows the update icon and lets the user switch back to main with extensions",
   async () => {
