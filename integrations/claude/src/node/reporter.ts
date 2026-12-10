@@ -41,19 +41,18 @@ import {
   type ReportedState,
   type ReporterMemory,
 } from "../agent-state.ts";
+import { childrenOf } from "./children.ts";
 import { logLine } from "./log.ts";
-import { childrenOf } from "./processes.ts";
 import {
   claimPidFile,
   isAlive,
   pidFileOwner,
-  readState,
   releaseFiles,
-  reporterDir,
   reporterFiles,
   sweepLeftovers,
   updateState,
-} from "./state.ts";
+} from "./reporter-files.ts";
+import { readState, reporterDir } from "./state.ts";
 import { createOutboxDrain, outboxDir, relayGraceMs, retryDelayMs, sweepOutboxes } from "./turn-outbox.ts";
 
 /** How often the reporter looks at the state file: a stat-sized read, so a quick tick is cheap

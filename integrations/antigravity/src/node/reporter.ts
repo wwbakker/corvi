@@ -33,12 +33,11 @@ import {
   claimPidFile,
   isAlive,
   pidFileOwner,
-  readState,
   releaseFiles,
-  reporterDir,
   reporterFiles,
   sweepLeftovers,
-} from "./state.ts";
+} from "./reporter-files.ts";
+import { readState, reporterDir } from "./state.ts";
 import { createOutboxDrain, outboxDir, relayGraceMs, retryDelayMs, sweepOutboxes } from "./turn-outbox.ts";
 
 /** How often the reporter looks at the state file: a stat-sized read, so a quick tick is cheap
