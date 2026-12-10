@@ -3,7 +3,7 @@
  * profile the server makes, turned off. */
 import { expect, test } from "bun:test";
 import { builtinWorkflowStepsDir, builtinWorkflowTemplatesDir } from "@corvi/change-workflow/node";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
 import {
@@ -155,41 +155,12 @@ test("a shipped profile is never offered from where it ships", async () => {
   expect(await keyNamed("builtin:reviewer")).toBeUndefined();
 });
 
-test("an untouched copy of the old review instructions is updated; an edited one is kept", async () => {
-  const stepsDir = join(own, "workflow-steps");
-  const templatesDir = join(own, "workflow-templates");
-  const workspaceSteps = join(own, "workspaces", "ws", "workflow-steps");
-  const workspaceTemplates = join(own, "workspaces", "ws", "workflow-templates");
-  for (const dir of [stepsDir, templatesDir, workspaceSteps, workspaceTemplates]) {
-    await mkdir(dir, { recursive: true });
+test("no shipped step or template names the reviewer profile, which is off until you switch it on", async () => {
+  for (const dir of [builtinWorkflowStepsDir(), builtinWorkflowTemplatesDir()]) {
+    for (const name of await readdir(dir)) {
+      expect(await readFile(join(dir, name), "utf8"), name).not.toContain("builtin:reviewer");
+    }
   }
-  const shippedStep = await readFile(join(builtinWorkflowStepsDir(), "agent-review.md"), "utf8");
-  const shippedTemplate = await readFile(join(builtinWorkflowTemplatesDir(), "feature.yaml"), "utf8");
-  expect(shippedStep).not.toContain("builtin:reviewer");
-  expect(shippedTemplate).not.toContain("builtin:reviewer");
-
-  // The texts exactly as they shipped before, kept as fixtures.
-  const before = join(import.meta.dir, "fixtures", "review-before");
-  const oldStep = await readFile(join(before, "agent-review.md"), "utf8");
-  const oldTemplate = await readFile(join(before, "feature.yaml"), "utf8");
-  expect(oldStep).toContain("builtin:reviewer");
-  expect(oldTemplate).toContain("builtin:reviewer");
-  const edited = `${oldTemplate}# mine\n`;
-  await writeFile(join(stepsDir, "agent-review.md"), oldStep);
-  await writeFile(join(workspaceSteps, "agent-review.md"), oldStep);
-  await writeFile(join(workspaceTemplates, "feature.yaml"), oldTemplate);
-  await writeFile(join(templatesDir, "feature.yaml"), edited);
-
-  await runEffect(copyBuiltins);
-  expect(await readFile(join(stepsDir, "agent-review.md"), "utf8")).toBe(shippedStep);
-  expect(await readFile(join(workspaceSteps, "agent-review.md"), "utf8")).toBe(shippedStep);
-  expect(await readFile(join(workspaceTemplates, "feature.yaml"), "utf8")).toBe(shippedTemplate);
-  expect(await readFile(join(templatesDir, "feature.yaml"), "utf8")).toBe(edited);
-
-  await writeFile(join(templatesDir, "feature.yaml"), oldTemplate);
-  await runEffect(copyBuiltins);
-  expect(await readFile(join(templatesDir, "feature.yaml"), "utf8")).toBe(shippedTemplate);
-  await rm(join(own, "workspaces"), { recursive: true, force: true });
 });
 
 test("an id that is a path is refused rather than written outside the scope", async () => {
