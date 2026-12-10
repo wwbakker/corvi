@@ -39,7 +39,7 @@ export const usePathNaming = ({
   readonly workspace: string | undefined;
   /** The repository, as the change names it; undefined for the change's own folder. */
   readonly repo: string | undefined;
-  readonly listing: Pick<TreeListingState, "created" | "folderMoved">;
+  readonly listing: Pick<TreeListingState, "folderCreated" | "folderMoved">;
   readonly onCreated: (placed: FilePlaced, kind: "file" | "folder") => void;
   readonly onFolderRenamed: (from: string, to: string, placed: FilePlaced) => void;
 }): PathNaming => {
@@ -65,7 +65,7 @@ export const usePathNaming = ({
         setNaming(
           kind === "folder" && repo !== undefined ? { kind: "file", start: `${placed.file}/` } : null,
         );
-        listing.created(placed.file, kind);
+        if (kind === "folder") listing.folderCreated(placed.file);
         onCreated(placed, kind);
       });
 

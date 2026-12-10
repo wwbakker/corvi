@@ -50,8 +50,8 @@ export function FileTree({
   repo: string | undefined;
   /** Path → git's letter, for the files that have uncommitted changes. */
   changed: ReadonlyMap<string, string>;
-  /** Changes whenever the repository's status does: a new file may have appeared, so the open
-   * folders are read again. */
+  /** Changes whenever the repository's status does, and after `onCreated` and `onFolderRenamed`: a
+   * new file may have appeared, so the open folders are read again. */
   generation: string;
   /** The file the pane is showing, when it is one of this repository's: the tree opens the
    * folders it is in, so a file opened from elsewhere is found where it is. */

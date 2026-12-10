@@ -18,10 +18,9 @@ export type TreeListingState = {
   readonly error: string | null;
   /** Open a folder, or fold it with everything inside it. */
   readonly toggle: (dir: string) => void;
-  /** A file or folder was made: the folders around it are read again, and a new folder opens. */
-  readonly created: (path: string, kind: "file" | "folder") => void;
-  /** A folder moved: what was open inside it is open where it is now, and both places are read
-   * again. */
+  /** A folder was made: it opens, with the folders it is in. */
+  readonly folderCreated: (path: string) => void;
+  /** A folder moved: what was open inside it is open where it is now. */
   readonly folderMoved: (from: string, to: string) => void;
 };
 
@@ -36,7 +35,8 @@ export const useTreeListing = ({
   readonly workspace: string | undefined;
   /** The repository, as the change names it; undefined for the change's own folder. */
   readonly repo: string | undefined;
-  /** The open folders are read again whenever this changes. */
+  /** The open folders are read again whenever this changes: the caller moves it when the files may
+   * have changed, after a create or a rename included. */
   readonly generation: string;
   /** The file to reveal, when the one being looked at is in this tree. */
   readonly selected: string | null;
@@ -47,10 +47,12 @@ export const useTreeListing = ({
   const [open, setOpen] = useState<ReadonlySet<string>>(() => openFoldersOf(memory));
   const [levels, setLevels] = useState<Readonly<Record<string, readonly TreeEntry[]>>>({});
   const [error, setError] = useState<string | null>(null);
-  // Moves when this tree itself changed a folder, which no generation will say until the next poll.
-  const [rereads, setRereads] = useState(0);
+  // The open folders as they are now, for a caller that answers later than the render it is from: a
+  // folder toggled while a create or a rename was on its way stays as the user left it.
+  const latest = useRef(open);
 
   const show = (next: ReadonlySet<string>): void => {
+    latest.current = next;
     setOpen(next);
     seeOpenFolders(memory, next);
   };
@@ -101,23 +103,17 @@ export const useTreeListing = ({
           if (mounted.current && asked.current === round) setError(e.message);
         });
     }
-  }, [openKey, generation, wire, rereads]);
+  }, [openKey, generation, wire]);
 
   // A file opened from quick open, made, or renamed is shown where it is: its folders open.
   useEffect(() => {
     if (selected === null) return;
-    const missing = foldersOf(selected).filter((dir) => !open.has(dir));
-    if (missing.length > 0) show(new Set([...open, ...missing]));
+    const missing = foldersOf(selected).filter((dir) => !latest.current.has(dir));
+    if (missing.length > 0) show(new Set([...latest.current, ...missing]));
   }, [selected]);
 
-  /** A folder this tree changed is read again, with every folder above it. */
-  const reread = (paths: readonly string[]): void => {
-    for (const path of paths) for (const dir of [...foldersOf(path), path]) asked.current.folders.delete(dir);
-    setRereads((n) => n + 1);
-  };
-
   const toggle = (dir: string): void => {
-    const next = new Set(open);
+    const next = new Set(latest.current);
     if (next.has(dir)) {
       // Folding a folder folds what is inside it too, so opening it again starts tidy — and reads
       // it again, since what was in it may have changed while it was shut.
@@ -130,22 +126,18 @@ export const useTreeListing = ({
     show(next);
   };
 
-  const created = (path: string, kind: "file" | "folder"): void => {
-    reread([path]);
-    if (kind === "folder") show(new Set([...open, ...foldersOf(path), path]));
-  };
+  const folderCreated = (path: string): void => show(new Set([...latest.current, ...foldersOf(path), path]));
 
   const folderMoved = (from: string, to: string): void => {
     // The open folders inside it are open where they are now, and the folder itself is shown.
-    show(new Set([...[...open].map((dir) => movedPath(dir, from, to)), ...foldersOf(to)]));
+    show(new Set([...[...latest.current].map((dir) => movedPath(dir, from, to)), ...foldersOf(to)]));
     setLevels((all) => {
       const rest: Record<string, readonly TreeEntry[]> = {};
       for (const [dir, entries] of Object.entries(all))
         if (movedPath(dir, from, "") === dir) rest[dir] = entries;
       return rest;
     });
-    reread([from, to]);
   };
 
-  return { open, levels, error, toggle, created, folderMoved };
+  return { open, levels, error, toggle, folderCreated, folderMoved };
 };
