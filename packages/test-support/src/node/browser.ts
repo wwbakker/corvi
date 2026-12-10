@@ -185,7 +185,7 @@ export const browserAvailable = async (): Promise<boolean> => {
 };
 
 /** Whether a run shows the browser window, read from the environment it is given. `CORVI_HEADED`
- * set to anything opens it — `bun run test:e2e:headed`, and `scripts/shot.ts`, which reads the same
+ * set to anything opens it — `bun run test:e2e:headed`, and `scripts/screens/shot.ts`, which reads the same
  * name the same way. Headless otherwise, because CI has no display and that is the run the suite is
  * judged in. Pure and exported so a unit test can pin the switch without starting a browser. */
 export const headlessFor = (environ: Readonly<Record<string, string | undefined>>): boolean =>

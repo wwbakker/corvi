@@ -13,7 +13,7 @@
  * it, builds and serves the base revision's page bundle, captures each surface from both sides,
  * compares the two images and writes the gallery that puts them side by side. What it is not:
  * the capture itself — the browser, the environment, the readiness wait, the setup, the data
- * wait and the no-baseline findings live in `scripts/screen-capture.ts`, shared with
+ * wait and the no-baseline findings live in `scripts/screens/screen-capture.ts`, shared with
  * `bun run shot` — and not the live walk: a running instance's pages are `bun run shot`'s
  * business, and that command compares nothing. The catalog's `live` entries (the terminal page,
  * the Appearance section) are skipped here and named in the output, because a picture of them
@@ -42,7 +42,7 @@
  * until then, a removed page is a gap the gallery cannot show.
  *
  * What a live instance shows is not seen either, by design: the fixture's answers stand in for
- * Azure DevOps, GitHub and the shell. `scripts/shot.ts` is the walk that looks at a real
+ * Azure DevOps, GitHub and the shell. `scripts/screens/shot.ts` is the walk that looks at a real
  * instance.
  *
  * One run at a time: `shots/screens.lock` names the run that holds the fixed fixture and output.

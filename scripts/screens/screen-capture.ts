@@ -2,9 +2,9 @@
  * One surface, captured: a browser and the environment that decides its pixels, the page's
  * arrival, its state, its data, and the findings that need no earlier revision to be wrong.
  *
- * Both walks share this module and nothing else about capturing. `scripts/screens.ts` calls it
+ * Both walks share this module and nothing else about capturing. `scripts/screens/screens.ts` calls it
  * twice per surface — once against the base revision's page bundle, once against this one — and
- * `scripts/shot.ts` once against a running instance. What differs between them is a parameter:
+ * `scripts/screens/shot.ts` once against a running instance. What differs between them is a parameter:
  * where the page is served from, which change the surface is about, where the image goes, and
  * whether the fixture's stubbed answers (Azure DevOps's services, the dashboard's two cards) are
  * answered on the page at all. Those stubs are not part of the walk: a live capture must show the
@@ -23,7 +23,7 @@
  *
  * Whether the base revision has a surface at all, what the two captures look like side by side,
  * and what the server offers with no catalog entry are the fixture walk's questions
- * (`scripts/screens.ts`): a capture knows only its surface. Nor does a capture decide what a
+ * (`scripts/screens/screens.ts`): a capture knows only its surface. Nor does a capture decide what a
  * failure means beyond its own pass — the caller reads `fatal` and decides.
  */
 import { join } from "node:path";
@@ -34,6 +34,7 @@ import { clippingOf, describeClipping, type ClippingBox } from "./screen-clippin
 import {
   LOADING_PLACEHOLDERS,
   LOADING_TEXTS,
+  PANNED_CANVASES,
   SHELL_SCROLL,
   THEME_COOKIE,
   VIEWPORT,
@@ -130,12 +131,16 @@ const pendingPlaceholdersInPage = (arg: {
 /** One element's box as the page reports it, with the path that names it in a finding. */
 type ClippingProbe = ClippingBox & { readonly selector: string };
 
-/** Every selector an entry may legitimately clip inside: the shell's own scroll containers plus
- * the ones the entry names. */
-const exemptionsOf = (surface: Surface): string[] => [...SHELL_SCROLL, ...(surface.scroll ?? [])];
+/** Every selector that may legitimately hide its own content: the shell's scroll containers and
+ * the canvases, plus the ones the entry names. */
+const exemptionsOf = (surface: Surface): string[] => [
+  ...SHELL_SCROLL,
+  ...PANNED_CANVASES,
+  ...(surface.scroll ?? []),
+];
 
 /** One descriptor per element whose content is larger than its box, with the selectors that are
- * allowed to. The geometry is decided in Node (`scripts/screen-clipping.ts`), which a browser is
+ * allowed to. The geometry is decided in Node (`scripts/screens/screen-clipping.ts`), which a browser is
  * not needed to test. */
 const clippingProbesInPage = (exempt: readonly string[]): ClippingProbe[] => {
   const selectorOf = (element: Element): string => {

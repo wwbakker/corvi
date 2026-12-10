@@ -15,7 +15,7 @@ import {
  * What it pins is that the list is well formed and that it reaches every view the app offers —
  * a name per image, a readiness selector per entry, one view per route, and a change view for
  * each of the core's tabs. What it cannot see is what the server offers at runtime (a page an
- * extension adds); `scripts/screens.ts` asks the server it started and fails on a route that has
+ * extension adds); `scripts/screens/screens.ts` asks the server it started and fails on a route that has
  * no entry.
  */
 
@@ -38,7 +38,7 @@ const TOP_LEVEL_VIEWS: ReadonlyArray<{ readonly view: View["name"]; readonly rou
 
 /** The change views that need a real instance rather than the fixture: the terminal's panes come
  * from a shell, and a finished change's transcripts from an archived change. The live walk
- * (`scripts/shot.ts`) is where they are captured. */
+ * (`scripts/screens/shot.ts`) is where they are captured. */
 const LIVE_ONLY_CHANGE_VIEWS: ReadonlySet<string> = new Set(["terminals", "transcripts"]);
 
 test("every surface has a unique, kebab-case name", () => {

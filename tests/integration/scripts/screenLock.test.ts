@@ -14,7 +14,7 @@ import {
 /**
  * The lock's pure half: what a file's contents mean, and whether the run it names is in the way.
  *
- * `scripts/screens.ts` owns the file — reading, writing with `wx`, removing it — and the decide
+ * `scripts/screens/screens.ts` owns the file — reading, writing with `wx`, removing it — and the decide
  * step is here, so a take-over rule that stops a second run cannot rot untested. `isLive` stands
  * in for the process probe, which is the only part that needs the system.
  */
