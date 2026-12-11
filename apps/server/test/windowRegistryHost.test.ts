@@ -522,10 +522,12 @@ test("a window holds panes: split adds and focuses one, focus-pane moves, close-
     window.id,
   );
 
-  // Closing the split pane leaves the window with its first pane.
+  // Closing the split pane leaves the window with its first pane, and still the current one: only a
+  // window that goes hands the active flag on.
   await closePaneAsync(changeOwner(changeId), window.id, pane);
   record = registry.records(keyOf(changeId)).find((entry) => entry.id === window.id)!;
   expect(record.panes).toEqual([window.id]);
+  expect(record.active).toBe(true);
 
   // Closing the last pane drops the window.
   await closePaneAsync(changeOwner(changeId), window.id, window.id);
@@ -550,6 +552,32 @@ test("closing a window ends every pane in it and leaves the others; closing it a
   await closeWindowAsync(changeOwner(changeId), window.id);
   expect((await listWindowsAsync(changeOwner(changeId))).map((entry) => entry.id)).toContain(other.id);
   await closeWindowAsync(changeOwner(changeId), other.id);
+}, 60_000);
+
+test("closing the active window selects its neighbour, not the row's first", async () => {
+  const neighbourChange = "REG-NEIGHBOUR";
+  const owner = changeOwner(neighbourChange);
+  const activeId = (): string | undefined =>
+    registry.records(keyOf(neighbourChange)).find((record) => record.active)?.id;
+  // Each window you open leads the row: the row reads third, second, first.
+  const first = await newWindowAsync(owner, dir);
+  const second = await newWindowAsync(owner, dir);
+  const third = await newWindowAsync(owner, dir);
+  expect(registry.records(keyOf(neighbourChange)).map((record) => record.id)).toEqual([
+    third.id,
+    second.id,
+    first.id,
+  ]);
+  await selectWindowByIdAsync(owner, second.id);
+  await closeWindowAsync(owner, second.id);
+  expect(activeId()).toBe(first.id);
+  // A read rebuilds against the live host and keeps that choice.
+  await listWindowsAsync(owner);
+  expect(activeId()).toBe(first.id);
+  // The last of the row closes: the one to its left takes over.
+  await closeWindowAsync(owner, first.id);
+  expect(activeId()).toBe(third.id);
+  await stopHostTerminals(owner);
 }, 60_000);
 
 test("closing the last pane does not resurrect the window while its pty lingers", async () => {

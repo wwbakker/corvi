@@ -3,6 +3,7 @@ import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
 import {
   mergeRecords,
   parseRecords,
+  withSuccessorActive,
   type LiveWindow,
   type PaneAgentSession,
   type WindowRecord,
@@ -63,6 +64,39 @@ describe("window registry merge", () => {
     const again = mergeRecords([record({ id: "b", active: true })], [host("a"), host("b")]);
     expect(again.find((entry) => entry.id === "b")?.active).toBe(true);
     expect(again.find((entry) => entry.id === "a")?.active).toBe(false);
+  });
+
+  test("the active window's neighbour takes over when it goes: the one after it, else before it", () => {
+    const row = [record({ id: "a" }), record({ id: "b", active: true }), record({ id: "c" })];
+    const activeOf = (records: readonly WindowRecord[]): string[] =>
+      records.filter((entry) => entry.active).map((entry) => entry.id);
+    // Its shell exited: the window to its right is current, not the row's first.
+    expect(activeOf(mergeRecords(row, [host("a"), host("c")]))).toEqual(["c"]);
+    // The last of the row went: the one to its left.
+    const last = [record({ id: "a" }), record({ id: "b" }), record({ id: "c", active: true })];
+    expect(activeOf(mergeRecords(last, [host("a"), host("b")]))).toEqual(["b"]);
+    // Its right neighbour went with it: the next survivor to the right still comes first.
+    const wider = [...row, record({ id: "d" })];
+    expect(activeOf(mergeRecords(wider, [host("a"), host("d")]))).toEqual(["d"]);
+    // A background window appended in the same rebuild is not a neighbour.
+    expect(activeOf(mergeRecords(last, [host("a"), host("new")]))).toEqual(["a"]);
+    // Nothing of the row survives: the first window is.
+    expect(activeOf(mergeRecords(row, [host("new"), host("other")]))).toEqual(["new"]);
+  });
+
+  test("a close that drops the active window hands the flag to its neighbour; any other close keeps it", () => {
+    const row = [record({ id: "a" }), record({ id: "b", active: true }), record({ id: "c" })];
+    const closing = (id: string): WindowRecord[] =>
+      withSuccessorActive(
+        row,
+        row.filter((entry) => entry.id !== id),
+      );
+    expect(closing("b").map((entry) => entry.active)).toEqual([false, true]);
+    expect(closing("a").map((entry) => [entry.id, entry.active])).toEqual([
+      ["b", true],
+      ["c", false],
+    ]);
+    expect(withSuccessorActive(row, [])).toEqual([]);
   });
 
   test("keeps a user-given title across a rebuild and a live relabel", () => {

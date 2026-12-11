@@ -23,7 +23,14 @@ import { QUESTIONS_METADATA } from "../../questions/server/mode.ts";
 import { presentStatus, statusOf } from "./status.ts";
 import { describeOwner, ownerKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
 import { type PresentedWindow } from "./presenter.ts";
-import { rebuild, remove as removeRecords, save, withRegistryLock, type WindowRecord } from "./registry.ts";
+import {
+  rebuild,
+  remove as removeRecords,
+  save,
+  withRegistryLock,
+  withSuccessorActive,
+  type WindowRecord,
+} from "./registry.ts";
 import {
   paneEnv,
   dirOf,
@@ -629,9 +636,13 @@ const closePaneUnlocked = async (
   if (record === undefined) return;
   const panes = record.panes.filter((pane) => pane !== paneSessionId);
   if (panes.length === 0) {
+    // The window goes: its neighbour takes over when it was the active one.
     save(
       ownerKey(owner),
-      records.filter((entry) => entry.id !== windowId),
+      withSuccessorActive(
+        records,
+        records.filter((entry) => entry.id !== windowId),
+      ),
     );
     return;
   }
