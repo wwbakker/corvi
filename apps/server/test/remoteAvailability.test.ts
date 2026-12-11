@@ -12,7 +12,7 @@ import { serve, type Serving } from "../src/capabilities/serve.ts";
 import type { RemoteFetch } from "../src/remote-events/model.ts";
 import { availabilityRoutes } from "../src/remote-events/routes.ts";
 import { makeRemoteEvents, type RemoteEvents } from "../src/remote-events/server.ts";
-import { captureErrors, runEffect, until, withRuntime, writeTestWorkspaces } from "./helpers.ts";
+import { budget, captureErrors, runEffect, until, withRuntime, writeTestWorkspaces } from "./helpers.ts";
 
 /**
  * The availability owner: a scripted transport drives the bounded checks, so state transitions,
@@ -101,8 +101,11 @@ const scriptedTransport = (steps: () => Step, options: { cooperative?: boolean }
       cancelled += 1;
     });
     remotes.push(remote);
-    if (step.kind === "deferred")
+    if (step.kind === "deferred") {
+      // The owner giving up is counted, but the connect ignores it, and so does its body.
+      init.signal.addEventListener("abort", () => (gaveUp += 1), { once: true });
       return new Promise((resolve) => deferredResolvers.push(() => resolve(remote.response)));
+    }
     init.signal.addEventListener(
       "abort",
       () => {
@@ -143,6 +146,15 @@ const deadlines = STABLE;
 
 /** A poll step finer than the smallest bound a test is watching. */
 const STEP = 20;
+
+/** A backoff base for the tests that show a loop has ended: one that had not would call again
+ * within a backoff (the base doubled per failed attempt), so a short base makes a short window. */
+const BACKOFF = 10;
+
+/** Wait out the window in which a loop that should have ended would have called again: past the
+ * backoff of several failed attempts. Nothing marks the absence of a call, so this one wait is a
+ * duration on purpose, derived from `BACKOFF` rather than guessed. */
+const outlastBackoff = (): Promise<void> => Bun.sleep(budget(BACKOFF * 2 ** 3 * 2));
 
 const statusOf = (snapshot: RemoteAvailabilitySnapshotDto, source = "remote-client"): string =>
   snapshot.availability.find((entry) => entry.source === source)?.status._tag ?? "missing";
@@ -332,7 +344,7 @@ test("a stream that answers and then sends nothing is bounded with factual copy"
 test("an abort cancels the owned reader even when the body ignores the signal", async () => {
   const script = scriptedTransport(always({ kind: "stream" }), { cooperative: false });
   writeTestWorkspaces([remoteWorkspace("remote-client", "http://remote.test", "first-token", "first")]);
-  const owner = newOwner({ transport: script.transport });
+  const owner = newOwner({ transport: script.transport, backoffMs: BACKOFF });
   await runEffect(owner.reconcile());
   await until(async () => script.remotes.length >= 1, true, 2000, STEP);
 
@@ -343,7 +355,7 @@ test("an abort cancels the owned reader even when the body ignores the signal", 
   expect(script.cancelled()).toBeGreaterThanOrEqual(1);
   // The loop is gone: no further call and no further publish.
   const calls = script.calls();
-  await Bun.sleep(60);
+  await outlastBackoff();
   expect(script.calls()).toBe(calls);
   expect(script.remotes.length).toBe(1);
 });
@@ -358,18 +370,28 @@ test("a late result for a replaced target neither publishes nor announces", asyn
     await until(async () => script.remotes.length >= 1, true, 2000, STEP);
     const firstGeneration = entryOf(owner.snapshot())!.generation;
 
-    // Retarget while the old transport is still pending, then let the old target answer.
+    // Retarget while the old transport is still pending, then let the old target answer, with an
+    // event of its own waiting in its body.
     writeTestWorkspaces([remoteWorkspace("remote-client", "http://remote.test", "second-token", "first")]);
     await runEffect(owner.reconcile());
+    script.remotes[0]!.push("event: changes\ndata: retired\n\n");
     script.resolveDeferred(0);
-    await Bun.sleep(60);
+    // The owner cancels the body of an answer that arrives for a retired target: that is the late
+    // answer handled, and nothing of it read.
+    await until(async () => script.cancelled() >= 1, true, budget(2_000), STEP);
 
     const after = entryOf(owner.snapshot())!;
     expect(after.generation).not.toBe(firstGeneration);
     expect(after.status).toEqual({ _tag: "checking" });
     expect(after.revision).toBe(0);
-    // The retired target's answer never reached the bus either.
-    expect(await bus.next("source", 150)).toBeUndefined();
+    // The retired target's answer never reached the bus either. The new target's event is the
+    // mark: the bus delivers in order, so it is the first one there.
+    await until(async () => script.remotes.length >= 2, true, budget(2_000), STEP);
+    script.resolveDeferred(1);
+    script.remotes[1]!.push("event: changes\ndata: current\n\n");
+    const first = await bus.next("source", budget(2_000));
+    expect(first).toBeDefined();
+    expect(JSON.parse(first!)).toMatchObject({ data: "current" });
   } finally {
     bus.close();
   }
@@ -436,8 +458,9 @@ test("a connect that answers just after its deadline is still classified as a ti
   const owner = newOwner({ transport: script.transport });
   await runEffect(owner.reconcile());
   await until(async () => script.remotes.length >= 1, true, 2000, STEP);
-  // The deadline fires first; the non-cooperative connect then resolves anyway.
-  await Bun.sleep(80);
+  // The deadline fires first, aborting the connect's signal; the non-cooperative connect then
+  // resolves anyway.
+  await until(async () => script.gaveUp() >= 1, true, budget(2_000), STEP);
   script.resolveDeferred(0);
   await until(async () => statusOf(owner.snapshot()), "unavailable", 2000, STEP);
   expect(entryOf(owner.snapshot())!.status).toEqual({
@@ -498,14 +521,27 @@ test("a scheduled reconnect stays unavailable until it is proven healthy", async
   expect(statusOf(owner.snapshot())).toBe("unavailable");
 });
 
+test("a loop left running calls again within the window the absence tests wait out", async () => {
+  // The control for the two tests that show a loop has ended: with the same short backoff, a loop
+  // nobody stopped makes its next call inside `outlastBackoff`.
+  const script = scriptedTransport(always({ kind: "status", status: 500 }));
+  writeTestWorkspaces([remoteWorkspace("remote-client", "http://remote.test")]);
+  const owner = newOwner({ transport: script.transport, backoffMs: BACKOFF });
+  await runEffect(owner.reconcile());
+  await until(async () => script.calls() >= 1, true, 2000, STEP);
+  const calls = script.calls();
+  await outlastBackoff();
+  expect(script.calls()).toBeGreaterThan(calls);
+});
+
 test("stopping the owner ends a waiting loop without another check", async () => {
   const script = scriptedTransport(always({ kind: "status", status: 500 }));
   writeTestWorkspaces([remoteWorkspace("remote-client", "http://remote.test")]);
-  const owner = newOwner({ transport: script.transport });
+  const owner = newOwner({ transport: script.transport, backoffMs: BACKOFF });
   await runEffect(owner.reconcile());
   await until(async () => script.calls() >= 1, true, 2000, STEP);
   owner.stop();
-  await Bun.sleep(1200);
+  await outlastBackoff();
   expect(script.calls()).toBe(1);
 });
 
@@ -537,10 +573,12 @@ test("repeated retries while a check is in flight share one more attempt, not a 
   await runEffect(owner.retry("remote-client"));
   await runEffect(owner.retry("remote-client"));
   await runEffect(owner.retry("remote-client"));
-  await until(async () => script.calls() >= 2, true, 2000);
-  await Bun.sleep(150);
-  // One in-flight check plus at most one queued — never one loop per retry.
-  expect(script.calls()).toBeLessThanOrEqual(3);
+  // One in-flight check plus one queued: the queued one is the stream, which stays healthy, so no
+  // check follows it. A loop per retry would have made a fourth call before that.
+  await until(async () => script.calls() >= 3, true, budget(2_000), STEP);
+  script.remotes.at(-1)!.push(": open\n\n");
+  await until(async () => statusOf(owner.snapshot()), "available", budget(2_000), STEP);
+  expect(script.calls()).toBe(3);
 });
 
 test("an observation on an unhealthy source asks for one recheck and classifies nothing itself", async () => {
@@ -569,8 +607,9 @@ test("an observation never disturbs a healthy stream", async () => {
   await until(async () => statusOf(owner.snapshot()), "available", 2000, STEP);
   const before = entryOf(owner.snapshot())!;
 
+  // An observation on an available source returns before doing anything, synchronously: there is
+  // nothing later to wait for.
   owner.observe("remote-client", "authentication");
-  await Bun.sleep(50);
   expect(script.calls()).toBe(1);
   expect(script.gaveUp()).toBe(0);
   expect(entryOf(owner.snapshot())!.revision).toBe(before.revision);

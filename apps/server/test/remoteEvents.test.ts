@@ -198,8 +198,10 @@ test("a local-only config opens no remote subscriptions", async () => {
   writeTestWorkspaces([{ id: "local", name: "Local" }]);
   const controller = newController();
 
+  // Reconcile is synchronous, and every connection is made by an entry it starts: with none
+  // started, none will ever connect.
   await runEffect(controller.reconcile());
-  await Bun.sleep(100);
+  expect(controller.snapshot().availability).toEqual([]);
   expect(fake.connections()).toBe(0);
 });
 

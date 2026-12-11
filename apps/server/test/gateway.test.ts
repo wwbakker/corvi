@@ -7,7 +7,7 @@ import { gatewayRoutes } from "../src/gateway/routes.ts";
 import { gatewaySockets, isGatewaySocket, proxyRequest } from "../src/gateway/server/index.ts";
 import { serve, type ServerWebSocket, type Serving } from "../src/capabilities/serve.ts";
 import { guard } from "../src/capabilities/web.ts";
-import { reservePort, until, withRuntime, writeTestConfig } from "./helpers.ts";
+import { budget, reservePort, until, withRuntime, writeTestConfig } from "./helpers.ts";
 
 /**
  * The gateway's transport, against a fake upstream rather than a real Corvi: the prefix is
@@ -27,6 +27,8 @@ let local: Serving;
 let seen: Seen[];
 let socketHeaders: IncomingHttpHeaders[];
 let upstreamSockets: number;
+/** Every upstream socket the remote ever accepted, closed or not. */
+let upstreamOpened: number;
 /** A TCP server that accepts and never completes an HTTP/WebSocket handshake, for the bound. */
 let hangServer: ReturnType<typeof createRawServer>;
 let hangPort: number;
@@ -56,6 +58,7 @@ beforeAll(async () => {
   seen = [];
   socketHeaders = [];
   upstreamSockets = 0;
+  upstreamOpened = 0;
   redirectHits = 0;
   observations = [];
 
@@ -146,6 +149,7 @@ beforeAll(async () => {
   const wss = new WebSocketServer({ server: upstream });
   wss.on("connection", (socket, req) => {
     upstreamSockets += 1;
+    upstreamOpened += 1;
     socket.on("close", () => {
       upstreamSockets -= 1;
     });
@@ -542,6 +546,7 @@ test("a bad local handshake tears down the upstream socket it opened", async () 
   // `Upgrade: websocket` without a `Sec-WebSocket-Key`: the layer opens the upstream before the
   // local handshake, and `handleUpgrade` never calls back — the raw close must clean it up.
   const before = upstreamSockets;
+  const openedBefore = upstreamOpened;
   const socket = connect(local.port, "127.0.0.1", () => {
     socket.write(
       [
@@ -563,9 +568,14 @@ test("a bad local handshake tears down the upstream socket it opened", async () 
     setTimeout(resolve, 2000);
   });
   socket.destroy();
-  // The upstream that was opened for the aborted handshake is not left behind.
-  await Bun.sleep(200);
-  expect(upstreamSockets).toBe(before);
+  // The upstream was opened for the aborted handshake (the bridge opens it first), and it is not
+  // left behind: one more was opened, and as many are live as before.
+  await until(
+    async () => upstreamOpened > openedBefore && upstreamSockets === before,
+    true,
+    budget(5_000),
+    20,
+  );
 });
 
 test("an unknown, local, or non-http(s) source does not proxy", async () => {
