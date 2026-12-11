@@ -1,7 +1,15 @@
 import { expect, test } from "bun:test";
 import { Result } from "effect";
 
-import { blocksAround, collapseBlocks, endingsOf, qualifiedLabelOf } from "../src/blocks.ts";
+import {
+  blocksAround,
+  collapseBlocks,
+  endingsOf,
+  expandBlocks,
+  extractBlock,
+  qualifiedLabelOf,
+  writeOutBlock,
+} from "../src/blocks.ts";
 import { mergeWorkflowFiles, type WorkflowDiscovery, type WorkflowFileInput } from "../src/discovery.ts";
 import { renderWorkflowOverview, renderWorkflowStep } from "../src/guide.ts";
 import {
@@ -471,4 +479,210 @@ test("the outer template says where work is delegated, also once saved back as a
   const saved = collapseBlocks(definitionOfWorkflow(workflow), lookupIn(discovery));
   expect(saved.steps.map((step) => step.id)).toEqual(["feature", "complete"]);
   expect(serializeWorkflowDefinition(saved)).toContain("subagents: corvi\n");
+});
+
+/** A template read as the editor has it: its own text, references left as they are. */
+const read = (text: string): WorkflowDefinition => {
+  const parsed = parseWorkflowDefinition(text);
+  if (Result.isFailure(parsed)) throw new Error(parsed.failure.reasons.join("; "));
+  return parsed.success;
+};
+
+const LONG = `
+label: Long
+start: plan
+steps:
+  - { id: plan, step: plan, position: { x: 0, y: 0 } }
+  - { id: build, label: Build, instructions: Build it., position: { x: 0, y: 100 } }
+  - { id: review, label: Review, instructions: Review it., outcomes: [approved, changes-requested], position: { x: 0, y: 200 } }
+  - { id: ship, label: Ship, instructions: Ship it., position: { x: 0, y: 300 } }
+edges:
+  - { from: plan, to: build }
+  - { from: build, to: review }
+  - { from: review, to: build, outcome: changes-requested }
+  - { from: review, to: ship, outcome: approved }
+`;
+
+const names = { block: "work", workflow: "work", label: "Work" };
+
+test("chosen steps become a template of their own, and a block pointing to it takes their place", () => {
+  const long = read(LONG);
+  const made = extractBlock(long, ["build", "review"], names);
+  if ("reasons" in made) throw new Error(made.reasons.join("; "));
+  expect(made.template.start).toBe("build");
+  expect(made.template.steps.map((step) => [step.id, step.position])).toEqual([
+    ["build", { x: 0, y: 0 }],
+    ["review", { x: 0, y: 100 }],
+  ]);
+  expect(made.template.edges).toEqual([
+    { from: "build", to: "review" },
+    { from: "review", to: "build", outcome: "changes-requested" },
+    { from: "review", outcome: "approved" },
+  ]);
+  expect(made.definition.steps.map((step) => [step.id, step.workflow, step.step])).toEqual([
+    ["plan", undefined, "plan"],
+    ["work", "work", undefined],
+    ["ship", undefined, undefined],
+  ]);
+  expect(made.definition.edges).toEqual([
+    { from: "plan", to: "work" },
+    { from: "work", to: "ship" },
+  ]);
+  expect(made.definition.blocks).toBeUndefined();
+  // The block stands where the chosen steps began, and the step under them moves up by what they took.
+  expect(made.definition.steps.map((step) => step.position)).toEqual([
+    { x: 0, y: 0 },
+    { x: 0, y: 100 },
+    { x: 0, y: 200 },
+  ]);
+  // Written in the template's file, the block is only a pointer.
+  expect(serializeWorkflowDefinition(made.definition)).toContain("workflow: work");
+  // Written out again, it is the same graph, framed.
+  const again = expandBlocks(made.definition, () => ({ definition: made.template }));
+  expect(again.value.edges).toEqual([
+    { from: "plan", to: "work.build" },
+    { from: "work.build", to: "work.review" },
+    { from: "work.review", to: "work.build", outcome: "changes-requested" },
+    { from: "work.review", to: "ship", outcome: "approved" },
+  ]);
+});
+
+test("the start can be chosen, and named ways out to different steps stay apart", () => {
+  const long = read(LONG);
+  const first = extractBlock(long, ["plan", "build", "review"], names);
+  if ("reasons" in first) throw new Error(first.reasons.join("; "));
+  expect(first.definition.start).toBe("work");
+  expect(first.template.start).toBe("plan");
+  expect(first.definition.edges).toEqual([{ from: "work", to: "ship" }]);
+  // The review alone: its two outcomes lead to two different steps.
+  const review = extractBlock(long, ["review"], names);
+  if ("reasons" in review) throw new Error(review.reasons.join("; "));
+  expect(review.definition.edges).toEqual([
+    { from: "plan", to: "build" },
+    { from: "build", to: "work" },
+    { from: "work", to: "build", outcome: "changes-requested" },
+    { from: "work", to: "ship", outcome: "approved" },
+  ]);
+  const routed = read(`
+start: triage
+steps:
+  - { id: triage, label: Triage, instructions: Sort it., outcomes: [bug, question], position: { x: 0, y: 0 } }
+  - { id: fix, label: Fix, instructions: Fix it., position: { x: 0, y: 100 } }
+  - { id: answer, label: Answer, instructions: Answer it., position: { x: 200, y: 100 } }
+edges:
+  - { from: triage, to: fix, outcome: bug }
+  - { from: triage, to: answer, outcome: question }
+`);
+  const made = extractBlock(routed, ["triage"], names);
+  if ("reasons" in made) throw new Error(made.reasons.join("; "));
+  expect(made.definition.edges).toEqual([
+    { from: "work", to: "fix", outcome: "bug" },
+    { from: "work", to: "answer", outcome: "question" },
+  ]);
+});
+
+test("steps that would not work as one block are refused, with why", () => {
+  const long = read(LONG);
+  const reasons = (ids: readonly string[], as = names): string => {
+    const made = extractBlock(long, ids, as);
+    return "reasons" in made ? made.reasons.join("; ") : "made";
+  };
+  expect(reasons([])).toContain("choose the steps");
+  expect(reasons(["build", "ship"])).toContain("one way in");
+  // The loop back from review enters at build, while the start enters at plan.
+  expect(reasons(["plan", "build"])).toContain("one way in");
+  expect(reasons(["build"], { ...names, block: "plan" })).toContain("another step");
+  // Build and the step without a way out: build's way out goes on to review, ship's ends the
+  // workflow, and a block's one unnamed way out cannot do both.
+  const ending = read(`
+start: a
+steps:
+  - { id: a, label: A, instructions: A., position: { x: 0, y: 0 } }
+  - { id: b, label: B, instructions: B., position: { x: 0, y: 100 } }
+  - { id: c, label: C, instructions: C., position: { x: 0, y: 200 } }
+  - { id: d, label: D, instructions: D., position: { x: 0, y: 300 } }
+edges:
+  - { from: a, to: b, outcome: one }
+  - { from: a, to: c, outcome: two }
+  - { from: b, to: d }
+`);
+  const made = extractBlock(ending, ["a", "b", "c"], names);
+  expect("reasons" in made && made.reasons).toEqual([
+    '"c" ends the workflow while "b" goes on to "d": inside a block it would go on too',
+  ]);
+  // Two steps end with the same outcome, but lead to different places: a block's "done" leads one way.
+  const clash = read(`
+start: a
+steps:
+  - { id: a, label: A, instructions: A., outcomes: [left, right], position: { x: 0, y: 0 } }
+  - { id: b, label: B, instructions: B., position: { x: 0, y: 100 } }
+  - { id: c, label: C, instructions: C., position: { x: 200, y: 100 } }
+  - { id: x, label: X, instructions: X., position: { x: 0, y: 200 } }
+  - { id: y, label: Y, instructions: Y., position: { x: 200, y: 200 } }
+edges:
+  - { from: a, to: b, outcome: left }
+  - { from: a, to: c, outcome: right }
+  - { from: b, to: x, outcome: done }
+  - { from: c, to: y, outcome: done }
+`);
+  const clashed = extractBlock(clash, ["a", "b", "c"], names);
+  expect("reasons" in clashed && clashed.reasons).toEqual([
+    '"done" leads to "x" and to "y", and a block\'s outcome leads one way',
+  ]);
+});
+
+test("a block written out here goes along whole into the new template, or is refused", () => {
+  const both = read(`
+label: Both
+start: feature.plan
+steps:
+  - { id: feature.plan, step: plan, block: feature, position: { x: 0, y: 40 } }
+  - { id: feature.review, block: feature, label: Review, instructions: Review it., position: { x: 0, y: 190 } }
+  - { id: complete, label: Complete, instructions: Complete it., position: { x: 0, y: 300 } }
+edges:
+  - { from: feature.plan, to: feature.review }
+  - { from: feature.review, to: complete }
+blocks:
+  - { id: feature, workflow: feature, label: Feature }
+`);
+  expect(extractBlock(both, ["feature.plan"], names)).toEqual({
+    reasons: ['choose all the steps of the block "Feature", or none of them'],
+  });
+  const made = extractBlock(both, ["feature.plan", "feature.review"], names);
+  if ("reasons" in made) throw new Error(made.reasons.join("; "));
+  expect(made.template.blocks).toEqual([
+    { id: "feature", workflow: "feature", label: "Feature", instructions: "" },
+  ]);
+  expect(made.definition.blocks).toBeUndefined();
+  expect(made.definition.steps.map((step) => step.id)).toEqual(["work", "complete"]);
+});
+
+test("a block written out in place is framed, and another block on the same template stays a pointer", () => {
+  const discovery = discover(template("feature", FEATURE));
+  const twice = read(`
+label: Twice
+start: first
+steps:
+  - { id: first, workflow: feature, position: { x: 0, y: 0 } }
+  - { id: second, workflow: feature, position: { x: 0, y: 100 } }
+edges:
+  - { from: first, to: second }
+`);
+  const written = writeOutBlock(twice, "first", lookupIn(discovery));
+  expect(written.reasons).toEqual([]);
+  expect(written.value.start).toBe("first.plan");
+  expect(written.value.steps.map((step) => [step.id, step.workflow, step.block])).toEqual([
+    ["first.plan", undefined, "first"],
+    ["first.review", undefined, "first"],
+    ["second", "feature", undefined],
+  ]);
+  expect(written.value.edges).toContainEqual({ from: "first.review", to: "second", outcome: "approved" });
+  expect(written.value.blocks).toEqual([
+    { id: "first", workflow: "feature", label: "Feature", instructions: "Commit between steps." },
+  ]);
+  // The written-out step still points to its step file.
+  expect(serializeWorkflowDefinition(written.value)).toContain("step: plan");
+  expect(writeOutBlock(twice, "first", () => undefined).reasons).toEqual([
+    'the workflow template "feature" cannot be read here',
+  ]);
 });

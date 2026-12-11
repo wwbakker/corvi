@@ -278,10 +278,33 @@ export const mergeRecords = (
       createdAt: new Date().toISOString(),
     });
   }
-  if (ordered.length > 0 && !ordered.some((record) => record.active)) {
-    ordered[0] = { ...ordered[0]!, active: true };
-  }
-  return ordered;
+  return withSuccessorActive(previous, ordered);
+};
+
+/** `next` with one window made active when it has windows and none of them is; an active one
+ * already there is left as it is.
+ * When the active window of `previous` is gone, its neighbour in `previous`'s row takes over, as a
+ * browser selects the tab beside the one you close: the first survivor after it, else the nearest
+ * survivor before it. Only windows of `previous` qualify, so a background window appended in the
+ * same rebuild is never chosen over one the user arranged. With no survivor (or no active window
+ * before), the first window is active. Pure. */
+export const withSuccessorActive = (
+  previous: readonly WindowRecord[],
+  next: readonly WindowRecord[],
+): WindowRecord[] => {
+  if (next.length === 0 || next.some((record) => record.active)) return [...next];
+  const ids = new Set(next.map((record) => record.id));
+  const closed = previous.findIndex((record) => record.active);
+  const successor =
+    closed < 0
+      ? undefined
+      : (previous.slice(closed + 1).find((record) => ids.has(record.id)) ??
+        previous
+          .slice(0, closed)
+          .reverse()
+          .find((record) => ids.has(record.id)));
+  const chosen = successor?.id ?? next[0]!.id;
+  return next.map((record) => (record.id === chosen ? { ...record, active: true } : record));
 };
 
 /** The owner's records, rebuilt against the live windows and persisted when they changed. */

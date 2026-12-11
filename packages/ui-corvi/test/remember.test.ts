@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { StateEffect } from "@codemirror/state";
 
 import {
   documentKey,
@@ -17,25 +18,30 @@ import {
  * all with one prefix. A generation in the change part of the key would defeat it — the plan's
  * scroll is keyed by `(source, id)` and the source generation belongs in the document name.
  */
+// What the editor remembers is opaque here: any effect stands in for its scroll snapshot.
+const place = StateEffect.define<number>();
+
 test("a change's remembered plan is forgotten with the change", () => {
   const change = "local\nPROJ-1";
   const plan = documentKey("plan@generation-1", change);
   const other = documentKey("plan@generation-1", "local\nPROJ-2");
 
-  seeScroll(plan, 420);
-  seeScroll(other, 10);
+  const planPlace = place.of(420);
+  const otherPlace = place.of(10);
+  seeScroll(plan, planPlace);
+  seeScroll(other, otherPlace);
   seeView(change, "review");
 
   expect(plan.startsWith(`${change}\u0000`)).toBe(true);
   expect(lastViewOf(change)).toBe("review");
-  expect(scrollOf(plan)).toBe(420);
+  expect(scrollOf(plan)).toBe(planPlace);
 
   forgetChange(change);
 
   expect(scrollOf(plan)).toBeUndefined();
   expect(lastViewOf(change)).toBe("plan");
   // Another change's document with the same name and generation is untouched.
-  expect(scrollOf(other)).toBe(10);
+  expect(scrollOf(other)).toBe(otherPlace);
 });
 
 test("hiding a view keeps it as the last one opened, until the change is forgotten", () => {
