@@ -1,4 +1,4 @@
-/** The change's terminal windows, and after them its browser tabs, as one list to pick from: the
+/** The change's terminal windows and browser tabs, in the tab row's order, as one list to pick from: the
  * window list's leader key opens it, a digit or the arrows pick a row, and the page switches to the
  * terminal on that window, or to that web page.
  *
@@ -8,6 +8,7 @@ import { type JSX, useEffect, useRef, useState } from "react";
 import { digitOf } from "../../app-root/keyboard/leader.tsx";
 import { browserTabLabel, type BrowserTabDto } from "@corvi/contracts/browser";
 import { AgentIcon, GlobeIcon, TerminalIcon } from "../../app-root/ui/icons.tsx";
+import { tabRow } from "../../browser/model.ts";
 import type { TerminalWindow } from "../../domain/terminal.ts";
 
 /** One row of the list: a window, or a browser tab, in the shape the list draws and picks. */
@@ -46,9 +47,10 @@ export function SelectTerminalDialog({
   onClose,
 }: {
   open: boolean;
-  /** The change's windows, in the row's order: the number beside a row is its position here. */
+  /** The change's windows, in their own order; the browser tabs go among them as the tab row has
+   * them, so the number beside a row is its place in the tab row. */
   windows: readonly TerminalWindow[];
-  /** The change's browser tabs, listed after the windows. */
+  /** The change's browser tabs, listed among the windows as the tab row has them. */
   browserTabs?: readonly BrowserTabDto[];
   /** The browser tab on screen, if one is: then no window is. */
   shownBrowserTab?: string;
@@ -58,17 +60,22 @@ export function SelectTerminalDialog({
   onPickBrowserTab?: (tabId: string) => void;
   onClose: () => void;
 }): JSX.Element {
-  const windows: readonly Row[] = [
-    ...terminalWindows.map((window): Row => ({
-      id: window.id,
-      active: window.active && shownBrowserTab === undefined,
-      label: window.title ?? window.label,
-      where: window.where ?? "",
-      icon: window.icon === "agent" ? "agent" : "terminal",
-      pick: () => onPick(window.id),
-      data: { "data-window-index": window.index, "data-window-id": window.id },
-    })),
-    ...browserTabs.map((tab): Row => ({
+  // In the tab row's order, so the number beside a row is the tab's place there.
+  const windows: readonly Row[] = tabRow(terminalWindows, browserTabs).map((item): Row => {
+    if (item.kind === "window") {
+      const window = item.window;
+      return {
+        id: window.id,
+        active: window.active && shownBrowserTab === undefined,
+        label: window.title ?? window.label,
+        where: window.where ?? "",
+        icon: window.icon === "agent" ? "agent" : "terminal",
+        pick: () => onPick(window.id),
+        data: { "data-window-index": window.index, "data-window-id": window.id },
+      };
+    }
+    const tab = item.tab;
+    return {
       id: `browser:${tab.id}`,
       active: shownBrowserTab === tab.id,
       label: browserTabLabel(tab),
@@ -76,8 +83,8 @@ export function SelectTerminalDialog({
       icon: "browser",
       pick: () => onPickBrowserTab?.(tab.id),
       data: { "data-browser-id": tab.id },
-    })),
-  ];
+    };
+  });
   const dialog = useRef<HTMLDialogElement>(null);
   // The window the arrows have moved to, or null while they have not moved at all. Null is what
   // makes the dialog open on the window you are looking at without an effect that would also run

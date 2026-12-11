@@ -7,7 +7,13 @@ import {
   type RefObject,
 } from "react";
 import { PointerMenu } from "../../app-root/ui/PointerMenu.tsx";
-import { browserTabLabel, BROWSER_TITLE_MAX, type BrowserTabDto } from "@corvi/contracts/browser";
+import {
+  browserTabLabel,
+  BROWSER_TITLE_MAX,
+  type BrowserPlacementDto,
+  type BrowserTabDto,
+} from "@corvi/contracts/browser";
+import { placementsChange, placementsOf, tabRow, type RowTab } from "../../browser/model.ts";
 import { AgentIcon, GlobeIcon, PlusIcon, TerminalIcon } from "../../app-root/ui/icons.tsx";
 import { WINDOW_TITLE_MAX, type TerminalWindow } from "../../domain/terminal.ts";
 import type { NewTerminalOpener } from "./NewTerminalDialog.tsx";
@@ -36,19 +42,47 @@ const namedBrowserTab = (tab: BrowserTabDto): Named => ({
 const windowStateClass = (w: Pick<TerminalWindow, "state" | "attention" | "attentionReason">): string =>
   w.state === "ok" ? "state-ok" : w.attention && w.attentionReason === "input" ? "state-warn" : "state-idle";
 
-/** Which group of the row a drag moves within. */
-type DragGroup = "window" | "browser";
-
 /** A tab's marks while a drag is on: faded when it is the one carried, outlined when the carried
- * one would land on it. Only within the drag's own group. */
+ * one would land on it. By the tab's place in the whole row. */
 const dragClasses = (
-  drag: { readonly group: DragGroup; readonly from: number; readonly over: number | null } | null,
-  group: DragGroup,
+  drag: { readonly from: number; readonly over: number | null } | null,
   index: number,
 ): string[] => {
-  if (drag === null || drag.group !== group) return [];
+  if (drag === null) return [];
   if (drag.from === index) return ["dragging"];
   return drag.over === index ? ["drop-target"] : [];
+};
+
+/** What a drop asks for: the tab at `from` takes the place of the one at `to`, in the whole row.
+ * A window that moved among the windows is a window move (by the windows' own positions); the browser
+ * tabs are placed again by the row as it now stands, so each lands exactly where it was dropped, and
+ * a window dropped between two browser tabs splits them. Either is absent when it changes nothing. */
+const dropOf = (
+  row: readonly RowTab<TerminalWindow>[],
+  tabs: readonly BrowserTabDto[],
+  from: number,
+  to: number,
+): {
+  readonly window?: { readonly from: number; readonly to: number };
+  readonly placements?: readonly BrowserPlacementDto[];
+} => {
+  const next = [...row];
+  const [carried] = next.splice(from, 1);
+  if (carried === undefined) return {};
+  next.splice(to, 0, carried);
+  const windowsBefore = row.flatMap((item) => (item.kind === "window" ? [item.window] : []));
+  const windowsAfter = next.flatMap((item) => (item.kind === "window" ? [item.window] : []));
+  // The window now at the carried one's new place among the windows is the one it takes the place of.
+  const there = carried.kind === "window" ? windowsBefore[windowsAfter.indexOf(carried.window)] : undefined;
+  const windowMove =
+    carried.kind === "window" && there !== undefined && there !== carried.window
+      ? { from: carried.window.index, to: there.index }
+      : undefined;
+  const placements = placementsOf(next);
+  return {
+    ...(windowMove === undefined ? {} : { window: windowMove }),
+    ...(placementsChange(tabs, placements) ? { placements } : {}),
+  };
 };
 
 /** The change's terminal windows as tabs, under the change's views: the same icon in the same
@@ -68,7 +102,7 @@ export function WindowTabs({
   onRenameWindow,
   onCloseWindow,
   onSelectBrowserTab,
-  onMoveBrowserTab,
+  onPlaceBrowserTabs,
   onRenameBrowserTab,
   onCloseBrowserTab,
   leaderNewRef,
@@ -78,7 +112,7 @@ export function WindowTabs({
   terminals: boolean;
   /** This change's terminal windows: what the terminal page's tabs are. */
   windows: TerminalWindow[];
-  /** This change's browser tabs: a group after the windows, shown in the terminal's place. */
+  /** This change's browser tabs, each after the window it follows, shown in the terminal's place. */
   browserTabs?: readonly BrowserTabDto[];
   /** The browser tab on screen, by id; undefined while the terminal (or a full-page view) is. */
   shownBrowserTab?: string;
@@ -99,18 +133,19 @@ export function WindowTabs({
   onCloseWindow: (windowId: string) => void;
   /** Show a browser tab in the terminal's place. */
   onSelectBrowserTab?: (tabId: string) => void;
-  /** A dragged browser tab landed: the tab at `from` takes the place of the one at `to`. */
-  onMoveBrowserTab?: (from: number, to: number) => void;
+  /** A drop moved browser tabs among the windows: the tabs in their new order and places. */
+  onPlaceBrowserTabs?: (order: readonly BrowserPlacementDto[]) => void;
   /** Name a browser tab, or clear the name (blank) back to its page's title. */
   onRenameBrowserTab?: (tabId: string, title: string) => void;
   onCloseBrowserTab?: (tabId: string) => void;
   /** The new-terminal tab, where the leader's keycap for it sits (app-root/keyboard/leader.tsx). */
   leaderNewRef?: RefObject<HTMLButtonElement | null>;
 }): JSX.Element {
-  // Which tab a drag is carrying, and which one it is over, within its own group: "new" is not a
-  // window and takes no part in either, whichever end of the row it sits at, and a window never
-  // lands among the browser tabs (or one of those among the windows).
-  const [drag, setDrag] = useState<{ group: DragGroup; from: number; over: number | null } | null>(null);
+  // The row as it shows: windows and browser tabs mixed, each browser tab after its window.
+  const row = tabRow(windows, browserTabs);
+  // Which tab a drag is carrying, and which one it is over, by place in the row: "new" is not a
+  // tab and takes no part in either. A window and a browser tab drag past each other.
+  const [drag, setDrag] = useState<{ from: number; over: number | null } | null>(null);
   // The tab's own menu: where it was opened, and for which window or browser tab. The "new" tab is
   // neither, so it never gets one.
   const [menu, setMenu] = useState<{ x: number; y: number; target: Named } | null>(null);
@@ -177,7 +212,7 @@ export function WindowTabs({
     }
   };
 
-  const startDrag = (e: ReactMouseEvent<HTMLButtonElement>, group: DragGroup, from: number): void => {
+  const startDrag = (e: ReactMouseEvent<HTMLButtonElement>, from: number): void => {
     // The drag needs the mousedown that keeps the keyboard in the terminal after a plain click,
     // so it is tracked by hand: mousedown, the window's mouse moves, mouseup. HTML5 drag events
     // would not start at all once the default is prevented.
@@ -186,11 +221,10 @@ export function WindowTabs({
     const strip = e.currentTarget.closest(".window-tabs");
     if (!strip) return;
     const under = (x: number, y: number): number | null => {
-      const attribute = group === "window" ? "data-window-index" : "data-browser-index";
-      for (const tab of strip.querySelectorAll<HTMLElement>(`[${attribute}]`)) {
+      for (const tab of strip.querySelectorAll<HTMLElement>("[data-row-index]")) {
         const box = tab.getBoundingClientRect();
         if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) {
-          return Number(tab.getAttribute(attribute));
+          return Number(tab.getAttribute("data-row-index"));
         }
       }
       return null;
@@ -203,7 +237,7 @@ export function WindowTabs({
       // near-vertical drag down to a wrapped second row is a drag, not a wobble.
       if (!dragging && Math.abs(ev.clientX - startedAt) < 4 && Math.abs(ev.clientY - startedAtY) < 4) return;
       dragging = true;
-      setDrag({ group, from, over: under(ev.clientX, ev.clientY) });
+      setDrag({ from, over: under(ev.clientX, ev.clientY) });
     };
     const up = (ev: MouseEvent): void => {
       window.removeEventListener("mousemove", move);
@@ -211,8 +245,9 @@ export function WindowTabs({
       setDrag(null);
       const to = dragging ? under(ev.clientX, ev.clientY) : null;
       if (to === null || to === from) return;
-      if (group === "window") onMoveWindow(from, to);
-      else onMoveBrowserTab?.(from, to);
+      const drop = dropOf(row, browserTabs, from, to);
+      if (drop.window !== undefined) onMoveWindow(drop.window.from, drop.window.to);
+      if (drop.placements !== undefined) onPlaceBrowserTabs?.(drop.placements);
     };
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up);
@@ -234,50 +269,54 @@ export function WindowTabs({
       >
         <PlusIcon title="new terminal" />
       </button>
-      {windows.map((w) => {
-        const classes = ["window-tab"];
-        if (w.active && terminals) classes.push("current");
-        classes.push(...dragClasses(drag, "window", w.index));
-        return (
-          <button
-            key={w.index}
-            data-window-index={w.index}
-            data-window-id={w.id}
-            disabled={disabled}
-            className={classes.join(" ")}
-            title={w.detail}
-            // Focus is what a mousedown moves, and a terminal you cannot type in after clicking
-            // a tab is useless; the drag rides the same mousedown (see startDrag).
-            onMouseDown={(e) => startDrag(e, "window", w.index)}
-            onClick={() => onSelectWindow(w.id)}
-            onContextMenu={(e) => openMenu(e, namedWindow(w))}
-          >
-            <span className={windowStateClass(w)}>
-              {w.icon === "agent" ? <AgentIcon title={w.label} /> : <TerminalIcon title={w.label} />}
-            </span>
-            <span className="label">{w.label}</span>
-            {/* Not for the window you are looking at: you see its output already. */}
-            {w.activity && !(w.active && terminals) && <span className="bell" title="new output" />}
-          </button>
-        );
-      })}
-      {/* The browser tabs: web pages kept with the change, after its windows. They show in the
-          terminal's place, so picking one is the same gesture as picking a window. */}
-      {browserTabs.map((tab, index) => {
+      {/* The windows and the browser tabs — web pages kept with the change — in one row, each browser
+          tab where it was dragged. A browser tab shows in the terminal's place, so picking one is the
+          same gesture as picking a window. */}
+      {row.map((item, at) => {
+        if (item.kind === "window") {
+          const w = item.window;
+          const classes = ["window-tab"];
+          if (w.active && terminals) classes.push("current");
+          classes.push(...dragClasses(drag, at));
+          return (
+            <button
+              key={`window:${w.id}`}
+              data-row-index={at}
+              data-window-index={w.index}
+              data-window-id={w.id}
+              disabled={disabled}
+              className={classes.join(" ")}
+              title={w.detail}
+              // Focus is what a mousedown moves, and a terminal you cannot type in after clicking
+              // a tab is useless; the drag rides the same mousedown (see startDrag).
+              onMouseDown={(e) => startDrag(e, at)}
+              onClick={() => onSelectWindow(w.id)}
+              onContextMenu={(e) => openMenu(e, namedWindow(w))}
+            >
+              <span className={windowStateClass(w)}>
+                {w.icon === "agent" ? <AgentIcon title={w.label} /> : <TerminalIcon title={w.label} />}
+              </span>
+              <span className="label">{w.label}</span>
+              {/* Not for the window you are looking at: you see its output already. */}
+              {w.activity && !(w.active && terminals) && <span className="bell" title="new output" />}
+            </button>
+          );
+        }
+        const tab = item.tab;
         const label = browserTabLabel(tab);
         const classes = ["window-tab", "browser-tab"];
         if (shownBrowserTab === tab.id) classes.push("current");
-        classes.push(...dragClasses(drag, "browser", index));
+        classes.push(...dragClasses(drag, at));
         return (
           <button
-            key={tab.id}
-            data-browser-index={index}
+            key={`browser:${tab.id}`}
+            data-row-index={at}
             data-browser-id={tab.id}
             disabled={disabled}
             className={classes.join(" ")}
             // The whole title: the row cuts a long one short.
             title={label === tab.url ? tab.url : `${label}\n${tab.url}`}
-            onMouseDown={(e) => startDrag(e, "browser", index)}
+            onMouseDown={(e) => startDrag(e, at)}
             onClick={() => onSelectBrowserTab?.(tab.id)}
             onContextMenu={(e) => openMenu(e, namedBrowserTab(tab))}
           >

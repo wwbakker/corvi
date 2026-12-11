@@ -4,7 +4,7 @@
  * A browser tab is not a host session: it is a remembered address the page renders (an Electron
  * `<webview>` in the app, an iframe in a browser). The tabs belong to a change and live in its
  * directory (`browser-tabs.json`), so every device and a restart see the same ones. The page, the
- * CLI and an agent's `browser` tool open, rename, move and close them through the same routes. */
+ * CLI and an agent's `browser` tool open, rename, place and close them through the same routes. */
 import { Schema } from "effect";
 
 import { WINDOW_TITLE_MAX } from "./terminal.ts";
@@ -23,6 +23,10 @@ export const BrowserTabSchema = Schema.Struct({
   title: Schema.optionalKey(Schema.String),
   /** The title the page itself reported, as it was last shown. */
   pageTitle: Schema.optionalKey(Schema.String),
+  /** Where the tab sits among the change's terminal windows: right after the window with this id,
+   * or before the first window (`null`). Absent: after every window, where a tab opens. A tab whose
+   * window has closed sits there too. */
+  after: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type BrowserTabDto = typeof BrowserTabSchema.Type;
 
@@ -50,9 +54,17 @@ export const BrowserUpdateRequestSchema = Schema.Struct({
 });
 export type BrowserUpdateRequestDto = typeof BrowserUpdateRequestSchema.Type;
 
-/** Move a tab: the one at position `from` takes the place of the one at `to`. */
-export const BrowserMoveRequestSchema = Schema.Struct({ from: Schema.Number, to: Schema.Number });
-export type BrowserMoveRequestDto = typeof BrowserMoveRequestSchema.Type;
+/** One tab's place in the row: which window it follows (see `BrowserTabSchema.after`). */
+export const BrowserPlacementSchema = Schema.Struct({
+  id: Schema.String,
+  after: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+export type BrowserPlacementDto = typeof BrowserPlacementSchema.Type;
+
+/** Place tabs in the row: the listed tabs in this order, each after the window it names. A tab not
+ * listed (one opened meanwhile) keeps its own place, after the listed ones. */
+export const BrowserPlaceRequestSchema = Schema.Struct({ order: Schema.Array(BrowserPlacementSchema) });
+export type BrowserPlaceRequestDto = typeof BrowserPlaceRequestSchema.Type;
 
 /** An address as typed, made into one a tab can open, or why it cannot be. A bare host
  * (`localhost:3000`, `example.com/docs`) is completed with `http://` for a local host and

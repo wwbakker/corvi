@@ -1,5 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import type { BrowserOpenedDto, BrowserTabDto } from "@corvi/contracts/browser";
+import type { TerminalWindow } from "@corvi/contracts/terminal";
+import type { Page } from "playwright";
 import { until } from "@corvi/test-support/wait";
 import { CHANGE, WINDOW, WINDOWS } from "./page/answers.ts";
 import { usePageHarness } from "./page/harness.ts";
@@ -202,4 +204,151 @@ test.skipIf(!usable)("a tab is called by its page's title, whole in the tooltip"
   const shown = page.locator('.window-tab[data-browser-id="b2"]');
   expect(await shown.locator(".label").textContent()).toBe(pageTitle);
   expect(await shown.getAttribute("title")).toBe(`${pageTitle}\n${siteUrl}`);
+});
+
+const [shell] = WINDOWS;
+if (shell === undefined) throw new Error("the fake change has no window");
+const second: TerminalWindow = {
+  ...shell,
+  index: 1,
+  id: "@2",
+  label: "second",
+  active: false,
+  panes: ["%8"],
+  activePane: "%8",
+};
+
+/** The row's tabs by name, a window's id or a browser tab's, joined: `until` compares by value. */
+const rowOrder = (page: Page): Promise<string> =>
+  page
+    .locator("nav.window-tabs [data-row-index]")
+    .evaluateAll((tabs) =>
+      tabs
+        .map((tab) => tab.getAttribute("data-window-id") ?? tab.getAttribute("data-browser-id") ?? "")
+        .join(","),
+    );
+
+/** Drag one tab of the row onto another, by hand: the strip tracks mousedown, moves and mouseup. */
+const dragOnto = async (page: Page, from: string, to: string): Promise<void> => {
+  const start = (await page.locator(from).boundingBox())!;
+  const end = (await page.locator(to).boundingBox())!;
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 8 });
+  await page.mouse.up();
+};
+
+test.skipIf(!usable)(
+  "windows and browser tabs share one order: a browser tab drags between windows, a window past a browser tab",
+  async () => {
+    let tabs: readonly BrowserTabDto[] = [
+      { id: "b1", url: siteUrl, title: "Dev server" },
+      { id: "b2", url: "https://example.com/pr/1", title: "Pull request", after: shell.id },
+    ];
+    const placed: FakeRequest[] = [];
+    const moved: FakeRequest[] = [];
+    const page = await open(`/changes/${CHANGE.id}`, {
+      handle: (request) => {
+        if (request.method === "GET" && request.path === "/api/terminals")
+          return { [CHANGE.id]: [shell, second] };
+        if (request.method === "GET" && request.path === tabsPath) return { tabs };
+        if (request.method === "POST" && request.path === `${tabsPath}/place`) {
+          placed.push(request);
+          const order = (request.body as { order: { id: string; after?: string | null }[] }).order;
+          tabs = order.map(({ id, after }) => {
+            const { after: _old, ...rest } = tabs.find((tab) => tab.id === id)!;
+            return after === undefined ? rest : { ...rest, after };
+          });
+          return { tabs };
+        }
+        if (request.method === "POST" && request.path === `/api/changes/${CHANGE.id}/terminal/windows`) {
+          moved.push(request);
+          return [shell, second];
+        }
+        return undefined;
+      },
+    });
+    await page.locator('.window-tab[data-browser-id="b1"]').waitFor();
+    // A tab placed after a window sits right after it; one never placed, after every window.
+    await until(() => rowOrder(page), [shell.id, "b2", second.id, "b1"].join(","));
+
+    // The browser tab at the end dragged onto the first window: it now leads the row.
+    await dragOnto(page, '.window-tab[data-browser-id="b1"]', `.window-tab[data-window-id="${shell.id}"]`);
+    await until(async () => placed.length, 1);
+    expect(placed[0]!.body).toEqual({
+      order: [
+        { id: "b1", after: null },
+        { id: "b2", after: shell.id },
+      ],
+    });
+    await until(() => rowOrder(page), ["b1", shell.id, "b2", second.id].join(","));
+    expect(moved).toEqual([]);
+
+    // The second window dragged onto b2: it takes b2's place, and b2, now after the last window, is
+    // at the row's end, with no window to follow: a window opened later lands before it.
+    await dragOnto(page, `.window-tab[data-window-id="${second.id}"]`, '.window-tab[data-browser-id="b2"]');
+    await until(async () => placed.length, 2);
+    expect(placed[1]!.body).toEqual({ order: [{ id: "b1", after: null }, { id: "b2" }] });
+    // Among the windows it did not move: only the browser tab was placed again.
+    expect(moved).toEqual([]);
+    await until(() => rowOrder(page), ["b1", shell.id, second.id, "b2"].join(","));
+
+    // The first window dragged onto the last tab: a window move past the second, and b2, now between
+    // them, follows the second window.
+    await dragOnto(page, `.window-tab[data-window-id="${shell.id}"]`, '.window-tab[data-browser-id="b2"]');
+    await until(async () => moved.length, 1);
+    expect(moved[0]!.body).toMatchObject({ action: "move", from: 0, to: 1 });
+    await until(async () => placed.length, 3);
+    expect(placed[2]!.body).toEqual({
+      order: [
+        { id: "b1", after: null },
+        { id: "b2", after: second.id },
+      ],
+    });
+  },
+);
+
+test.skipIf(!usable)("Select terminal lists the tabs in the row's order", async () => {
+  const tabs: readonly BrowserTabDto[] = [{ id: "b1", url: siteUrl, title: "Dev server", after: null }];
+  const page = await open(`/changes/${CHANGE.id}`, { answers: { [tabsPath]: { tabs } } });
+  await page.locator('.window-tab[data-browser-id="b1"]').waitFor();
+  await until(() => rowOrder(page), ["b1", shell.id].join(","));
+  // The leader's third key is the window list: its rows are numbered by their place in the row.
+  await page.keyboard.press("Control+Space");
+  await page.keyboard.press("d");
+  const dialog = page.getByRole("dialog", { name: "select terminal" });
+  await dialog.waitFor();
+  const listed = await dialog
+    .locator("[data-window-id], [data-browser-id]")
+    .evaluateAll((rows) =>
+      rows.map((row) => row.getAttribute("data-window-id") ?? row.getAttribute("data-browser-id")),
+    );
+  expect(listed).toEqual(["b1", shell.id]);
+});
+
+test.skipIf(!usable)("a refused drop reads the tabs again: one closed elsewhere leaves the row", async () => {
+  let tabs: readonly BrowserTabDto[] = [
+    { id: "b1", url: siteUrl, title: "Dev server" },
+    { id: "b2", url: "https://example.com/pr/1", title: "Pull request" },
+  ];
+  let reads = 0;
+  const page = await open(`/changes/${CHANGE.id}`, {
+    handle: (request) => {
+      if (request.method === "GET" && request.path === tabsPath) {
+        reads++;
+        return { tabs };
+      }
+      if (request.method === "POST" && request.path === `${tabsPath}/place`) {
+        // Another device closed b2 just before the drop arrived.
+        tabs = tabs.filter((tab) => tab.id !== "b2");
+        return Response.json({ message: "no browser tab b2 in this change" }, { status: 404 });
+      }
+      return undefined;
+    },
+  });
+  await page.locator('.window-tab[data-browser-id="b2"]').waitFor();
+  const before = reads;
+  await dragOnto(page, '.window-tab[data-browser-id="b2"]', `.window-tab[data-window-id="${shell.id}"]`);
+  await until(async () => reads > before, true);
+  await until(() => rowOrder(page), [shell.id, "b1"].join(","));
 });
