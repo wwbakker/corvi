@@ -16,7 +16,7 @@
 import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import { errorDetail } from "../capabilities/effect/support.ts";
-import { Effect, Exit, Schedule, Schema } from "effect";
+import { Effect, Exit, Schedule, Schema, Semaphore } from "effect";
 
 import { AbsolutePath } from "@corvi/contracts/paths";
 import type { CliError } from "@corvi/contracts/errors";
@@ -83,20 +83,34 @@ const CHECK_INTERVAL_MS = 2 * 60 * 60 * 1000;
 let announcedTip: string | undefined;
 let lastChecked: string | undefined;
 /** One run at a time, across requests: taken before anything reads or writes, and held until
- * the background run ends — whatever way it ends, its `ensuring` lets the next one in. */
-let running = false;
+ * the background run ends. The holder is a token, so a late release from a run that already let
+ * go can never free the next run's guard. The lock makes a run's last journal write and its
+ * release one step, so no start is refused for a run whose journal already reads finished. */
+let running: symbol | undefined;
+const guardLock = Semaphore.makeUnsafe(1);
 
-const takeGuard = (): Effect.Effect<boolean> =>
+type RunToken = symbol;
+
+/** The guard for a new run, or undefined while another run holds it. */
+const takeGuard = (): Effect.Effect<RunToken | undefined> =>
+  guardLock.withPermit(
+    Effect.sync(() => {
+      if (running !== undefined) return undefined;
+      const token = Symbol("app-update run");
+      running = token;
+      return token;
+    }),
+  );
+
+/** Let go of the guard, if this token still holds it. */
+const releaseGuard = (token: RunToken): Effect.Effect<void> =>
   Effect.sync(() => {
-    if (running) return false;
-    running = true;
-    return true;
+    if (running === token) running = undefined;
   });
 
-const releaseGuard = (): Effect.Effect<void> =>
-  Effect.sync(() => {
-    running = false;
-  });
+/** A run's last journal write — finished, or failed — and the release of its guard, together. */
+const closeRun = (token: RunToken, record: UpdateJournalRecord): Effect.Effect<void, UpdateJournalError> =>
+  guardLock.withPermit(writeJournal(record).pipe(Effect.ensuring(releaseGuard(token))));
 
 /** The forge's web home for a remote URL — `github.com/owner/repo` in any spelling git accepts.
  * Undefined for anything else: the app links to commits and compares where it can prove the page
@@ -449,7 +463,8 @@ export const closeInterruptedUpdate = (): Effect.Effect<void, UpdateJournalError
  * pushed, a remote that cannot be reached) names why in place of the button, and otherwise the
  * plan is journaled and the steps run in the background — a minute of Bun is no request's to
  * hold open. The journal is where a page watches the run, so closing the dialog or reloading
- * costs nothing. A second start while one runs is refused, never raced.
+ * costs nothing. A second start while one runs is refused, never raced; a run that the journal
+ * says has finished no longer holds the guard.
  */
 export type UpdateStart =
   | { readonly _tag: "Started"; readonly status: AppUpdateStatusDto }
@@ -459,24 +474,26 @@ export const startUpdate = (
   options: AppUpdateOptions,
 ): Effect.Effect<UpdateStart, UpdateRefused | UpdateBusy | UpdateJournalError, Repositories> =>
   Effect.gen(function* () {
-    if (!(yield* takeGuard())) return yield* new UpdateBusy({ reason: "an update is already running" });
+    const token = yield* takeGuard();
+    if (token === undefined) return yield* new UpdateBusy({ reason: "an update is already running" });
     // An opening that fails has taken its last step: release at once, so a refusal costs the
     // next start nothing.
     const opened = yield* openUpdate(options).pipe(
-      Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : releaseGuard())),
+      Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : releaseGuard(token))),
     );
     const { opening } = opened;
     if (opening._tag === "AlreadyUpToDate") {
-      yield* releaseGuard();
+      yield* releaseGuard(token);
       return opening;
     }
-    // The run owns the guard from here to its own end, and says so in the journal as it goes.
+    // The run owns the guard from here to its own end, and lets go of it with its last journal
+    // write; the `ensuring` covers a run that ends without one (interrupted, or a defect).
     yield* Effect.forkDetach(
-      runSteps(options, AbsolutePath.make(options.root), opened.plan, opened.extensions).pipe(
+      runSteps(options, token, AbsolutePath.make(options.root), opened.plan, opened.extensions).pipe(
         Effect.catch((error) =>
           Effect.sync(() => console.error("the update stopped:", errorDetail(error, "the update failed"))),
         ),
-        Effect.ensuring(releaseGuard()),
+        Effect.ensuring(releaseGuard(token)),
       ),
     );
     return opening;
@@ -493,16 +510,17 @@ export const startWorktreeInstall = (
   request: InstallWorktreeRequestDto,
 ): Effect.Effect<AppUpdateStatusDto, UpdateRefused | UpdateBusy | UpdateJournalError, Repositories> =>
   Effect.gen(function* () {
-    if (!(yield* takeGuard())) return yield* new UpdateBusy({ reason: "an update is already running" });
+    const token = yield* takeGuard();
+    if (token === undefined) return yield* new UpdateBusy({ reason: "an update is already running" });
     const opened = yield* openWorktreeInstall(options, request).pipe(
-      Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : releaseGuard())),
+      Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : releaseGuard(token))),
     );
     yield* Effect.forkDetach(
-      runSteps(options, opened.targetRoot, opened.plan, opened.extensions).pipe(
+      runSteps(options, token, opened.targetRoot, opened.plan, opened.extensions).pipe(
         Effect.catch((error) =>
           Effect.sync(() => console.error("the install stopped:", errorDetail(error, "the install failed"))),
         ),
-        Effect.ensuring(releaseGuard()),
+        Effect.ensuring(releaseGuard(token)),
       ),
     );
     return opened.status;
@@ -635,9 +653,11 @@ const openUpdate = (
 
 /** The run itself: every step the opening plan has not recorded as done, in order, journaled as
  * it goes. A failed step is recorded before the run stops, so a reload reads what happened
- * rather than a plan that is still "running" for ever. */
+ * rather than a plan that is still "running" for ever. The record that ends the run, finished or
+ * failed, is written together with the guard's release (`closeRun`). */
 const runSteps = (
   options: AppUpdateOptions,
+  token: RunToken,
   root: AbsolutePath,
   plan: readonly StepDef[],
   extensions: readonly GlobalExtensionName[],
@@ -658,12 +678,11 @@ const runSteps = (
           finishedAt: new Date().toISOString(),
           error: message,
         };
-        yield* writeJournal(progress);
+        yield* closeRun(token, progress);
         return yield* outcome.failure;
       }
       progress = withStep(progress, { ...step, state: "done" });
       yield* writeJournal(progress);
     }
-    progress = { ...progress, finishedAt: new Date().toISOString() };
-    yield* writeJournal(progress);
+    yield* closeRun(token, { ...progress, finishedAt: new Date().toISOString() });
   });
