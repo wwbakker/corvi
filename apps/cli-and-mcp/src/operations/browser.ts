@@ -1,6 +1,8 @@
 /** A change's browser tabs: the web pages its user sees beside the terminal windows. An agent opens
  * one to put a page in front of the user (its dev server, the pull request); it lands at the end of
- * the change's row without taking the screen. */
+ * the change's row without taking the screen. It can read one back, a screenshot or its text, to
+ * check what its dev server shows: through a Corvi app window that shows the change, and only for a
+ * page on this machine's loopback. */
 import { Schema } from "effect";
 
 import { browserTabLabel, type BrowserTabDto } from "@corvi/contracts/browser";
@@ -57,4 +59,43 @@ export const browserClose = operation({
   },
 });
 
-export const BROWSER_OPERATIONS = [browserList, browserOpen, browserClose] as const;
+const tabId = Schema.NonEmptyString.annotate({ description: "the tab's id, as browser list prints it" });
+
+export const browserScreenshot = operation({
+  name: "browser.screenshot",
+  cliPath: ["browser", "screenshot"],
+  audience: { agent: "browser" },
+  summary:
+    "save a picture of a tab's page and print the PNG's path (the Corvi app must show this change; localhost pages only)",
+  scope: "change",
+  parameters: Schema.Struct({ id: tabId }),
+  cli: { positionals: ["id"] },
+  run: async (context, params) => {
+    const result = await context.client.browser.read(inChange(context), params.id, "screenshot");
+    return done(result, result.kind === "screenshot" ? result.path : "");
+  },
+});
+
+export const browserText = operation({
+  name: "browser.text",
+  cliPath: ["browser", "text"],
+  audience: { agent: "browser" },
+  summary: "print a tab's page as text (the Corvi app must show this change; localhost pages only)",
+  scope: "change",
+  parameters: Schema.Struct({ id: tabId }),
+  cli: { positionals: ["id"] },
+  run: async (context, params) => {
+    const result = await context.client.browser.read(inChange(context), params.id, "text");
+    if (result.kind !== "text") return done(result, "");
+    const more = result.truncated ? "\n[the page has more text than this]" : "";
+    return done(result, `${result.url}\n${result.title}\n\n${result.text}${more}`);
+  },
+});
+
+export const BROWSER_OPERATIONS = [
+  browserList,
+  browserOpen,
+  browserClose,
+  browserScreenshot,
+  browserText,
+] as const;

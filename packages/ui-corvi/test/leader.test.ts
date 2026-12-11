@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
-import { characterOf, digitOf, isLeaderChord, keysFor } from "../src/app-root/keyboard/leader.tsx";
+import { characterOf, digitOf, keysFor } from "../src/app-root/keyboard/leader.tsx";
+import { isLeaderChord } from "../src/domain/leaderChord.ts";
 
 const chord = (over: Partial<Parameters<typeof isLeaderChord>[0]>): Parameters<typeof isLeaderChord>[0] => ({
   code: "Space",

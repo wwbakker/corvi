@@ -10,6 +10,7 @@
  * This file is the vocabulary both sides speak; the transport is the preload's
  * `contextBridge` (`window.corviHost`, apps/desktop/src/electron/preload.ts), and nothing here runs.
  */
+import type { BrowserReadKind, BrowserReadReplyDto } from "@corvi/contracts/browser";
 import type { TextSizeChange } from "@corvi/terminals/model";
 import type { AttentionReason } from "./terminal.ts";
 
@@ -74,6 +75,13 @@ export type CorviHost = {
    * reach this page, so the window reads the chord there and passes it on. One
    * pressed before the page registers is dropped. */
   onTextSize?: (callback: (change: TextSizeChange) => void) => void;
+  /** Read a browser tab's page for an agent: `guestId` is its `<webview>`'s `getWebContentsId()`.
+   * The window reads only a page on this machine's loopback, and answers why when it does not.
+   * Absent in a real browser, whose frames cannot be read. */
+  readBrowserTab?: (guestId: number, kind: BrowserReadKind) => Promise<BrowserReadReplyDto>;
+  /** Register what the leader chord does when a browser tab's page has the keyboard: as with
+   * `onTextSize`, the window reads it there and passes it on. The callback replaces any earlier one. */
+  onLeader?: (callback: () => void) => void;
   /** The window can show a change's browser tabs in an Electron `<webview>`, which loads any site
    * in a profile of its own (apps/desktop/src/electron/webview.ts). Absent — a real browser — the
    * page frames them in an iframe, which a site may refuse. */

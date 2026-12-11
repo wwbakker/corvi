@@ -1,6 +1,7 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { networkInterfaces } from "node:os";
 import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { Readable } from "node:stream";
@@ -8,7 +9,7 @@ import { _electron, type ElectronApplication, type Page } from "playwright";
 import { buildApp } from "@corvi/desktop/build";
 import { electronBinaryVersion, electronPackageVersion, installedElectron } from "@corvi/desktop/binary";
 import { env } from "@corvi/configuration/node";
-import type { BrowserOpenedDto, ChangeBrowserTabsDto } from "@corvi/contracts/browser";
+import type { BrowserOpenedDto, BrowserReadResultDto, ChangeBrowserTabsDto } from "@corvi/contracts/browser";
 import { until } from "@corvi/test-support/wait";
 import {
   openFirstWindow,
@@ -34,6 +35,10 @@ import {
  * `visibility` and never `display: none`; the address and the tab's title follow the guest's own
  * navigation, and the server keeps them; a popup goes to the system's browser (a stub `xdg-open`
  * here, which records the address); and the right-click menu is the guest's, with its link entry.
+ * Then the keyboard and agents: the leader chord pressed in the guest opens the page's leader mode,
+ * whose keys are then the page's, and closing it gives the guest its keyboard back; an agent reads
+ * a tab's text and a screenshot (out of sight too, and a tab never shown), and a page off the
+ * loopback is refused.
  */
 const CHANGE_ID = "WEBVIEW-1";
 
@@ -79,13 +84,32 @@ const site = Bun.serve({
       return html(
         `<title>Second page</title><h1>second</h1>` +
           `<a id="away" href="/third" style="display:block;padding:20px">away</a>` +
-          `<button id="pop" onclick="window.open('/popup')">popup</button>`,
+          `<button id="pop" onclick="window.open('/popup')">popup</button>` +
+          `<input id="field" aria-label="field">`,
       );
+    }
+    if (path === "/framing") {
+      const inner = new URL(request.url).searchParams.get("src") ?? "about:blank";
+      return html(`<title>Framing</title><p>framing</p><iframe src="${inner}"></iframe>`);
     }
     return html(`<title>Elsewhere</title><p>${path}</p>`);
   },
 });
 const siteUrl = `http://127.0.0.1:${site.port}/`;
+
+/** The same kind of page on every address of this machine, to reach it off the loopback; and that
+ * address, when the machine has one. */
+const lan = Bun.serve({
+  port: 0,
+  hostname: "0.0.0.0",
+  fetch: () =>
+    new Response("<!doctype html><title>Signed in</title><p>private</p>", {
+      headers: { "content-type": "text/html" },
+    }),
+});
+const lanAddress = Object.values(networkInterfaces())
+  .flat()
+  .find((one) => one !== undefined && one.family === "IPv4" && !one.internal)?.address;
 
 let tmp: string | undefined;
 let url: string;
@@ -193,6 +217,7 @@ afterAll(async () => {
     await display.exited;
   }
   site.stop(true);
+  lan.stop(true);
   if (tmp === undefined) return;
   await stopTestServer(server, tmp);
   await rm(tmp, { recursive: true, force: true });
@@ -323,6 +348,140 @@ test.skipIf(!usable)(
     expect(guest.url()).toBe(`${siteUrl}second`);
     // And the system's browser was asked for those two addresses, nothing else.
     expect(openedAddresses()).toEqual([`${siteUrl}popup`, `${siteUrl}third`]);
+  },
+  180_000,
+);
+
+/** Press Ctrl+Space in the guest as a person would: through the window's own input, which the main
+ * process sees (`before-input-event`). Playwright's keys go to the page over the debugging protocol,
+ * past that. */
+const leaderInGuest = (): Promise<void> =>
+  app!.evaluate(({ webContents }) => {
+    const guest = webContents.getAllWebContents().find((one) => one.getType() === "webview");
+    if (guest === undefined) throw new Error("no browser tab's guest");
+    guest.sendInputEvent({ type: "keyDown", keyCode: "Space", modifiers: ["control"] });
+    guest.sendInputEvent({ type: "keyUp", keyCode: "Space", modifiers: ["control"] });
+  });
+
+/** What an agent's read of a tab answers: as `corvi browser text` / `screenshot` asks it. */
+const readTab = async (
+  tab: string,
+  kind: "screenshot" | "text",
+): Promise<{ readonly status: number; readonly body: BrowserReadResultDto & { error?: string } }> => {
+  const response = await fetch(`${url}/api/changes/${CHANGE_ID}/browser/${tab}/read`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ kind }),
+  });
+  return {
+    status: response.status,
+    body: (await response.json()) as BrowserReadResultDto & { error?: string },
+  };
+};
+
+const openTab = async (address: string): Promise<string> => {
+  const response = await fetch(`${url}/api/changes/${CHANGE_ID}/browser`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ url: address }),
+  });
+  expect(response.status).toBe(201);
+  return ((await response.json()) as BrowserOpenedDto).tab.id;
+};
+
+test.skipIf(!usable)(
+  "the leader chord works inside a tab, and an agent reads a tab on the loopback, and no other",
+  async () => {
+    // The first test left the window on the change, its tab showing the site's second page.
+    const page = await app!.firstWindow();
+    const guest = await guestPage();
+    const field = guest.locator("#field");
+    await field.click();
+    await until(() => page.evaluate(() => document.activeElement?.localName), "webview");
+
+    // Ctrl+Space in the guest is the page's: the keycaps come up, and the keyboard is the page's.
+    await leaderInGuest();
+    await page.locator(".leader-layer").waitFor();
+    await until(() => page.evaluate(() => document.activeElement?.localName), "body");
+    // A key the mode has nothing for is still the mode's: taken, and never the guest's.
+    await page.keyboard.press("1");
+    expect(await field.inputValue()).toBe("");
+    expect(await page.locator(".leader-layer").count()).toBe(1);
+    // Escape leaves the mode, and the guest has the keyboard again where it was.
+    await page.keyboard.press("Escape");
+    await until(() => page.locator(".leader-layer").count(), 0);
+    await until(() => page.evaluate(() => document.activeElement?.localName), "webview");
+    await guest.keyboard.type("ok");
+    expect(await field.inputValue()).toBe("ok");
+
+    // A letter acts on its control (H opens the change's actions menu, which the mode numbers), and
+    // the chord again, now pressed on the page that has the keyboard, leaves the mode and closes the
+    // menu, with the guest's keyboard back too.
+    await leaderInGuest();
+    await page.locator(".leader-layer").waitFor();
+    await page.keyboard.press("h");
+    await page.locator("[data-leader-menu]").waitFor();
+    await page.locator(".leader-key.number").first().waitFor();
+    await page.keyboard.press("Control+Space");
+    await until(() => page.locator(".leader-layer").count(), 0);
+    await until(() => page.locator("[data-leader-menu]").count(), 0);
+    await until(() => page.evaluate(() => document.activeElement?.localName), "webview");
+    await guest.keyboard.type("!");
+    expect(await field.inputValue()).toBe("ok!");
+
+    const shown = (await (
+      await fetch(`${url}/api/changes/${CHANGE_ID}/browser`)
+    ).json()) as ChangeBrowserTabsDto;
+    const tab = shown.tabs[0]!.id;
+
+    // The page's text, as the agent reads it.
+    const text = await readTab(tab, "text");
+    expect(text.status).toBe(200);
+    expect(text.body).toMatchObject({ kind: "text", url: `${siteUrl}second`, title: "Second page" });
+    expect(text.body.kind === "text" && text.body.text).toContain("second");
+
+    // A screenshot while the tab shows, and while a terminal window is in its place.
+    const shot = async (): Promise<number> => {
+      const read = await readTab(tab, "screenshot");
+      expect(read.status).toBe(200);
+      if (read.body.kind !== "screenshot") throw new Error(JSON.stringify(read.body));
+      return statSync(read.body.path).size;
+    };
+    expect(await shot()).toBeGreaterThan(100);
+    await page.locator(".change-tabs [data-window-index]").first().click();
+    await until(() => page.locator(".terminal-host").isVisible(), true);
+    expect(await shot()).toBeGreaterThan(100);
+
+    // A tab an agent opened and nobody looked at yet: the read loads it out of sight.
+    const unseen = await openTab(`${siteUrl}fresh`);
+    const fresh = await readTab(unseen, "text");
+    expect(fresh.status).toBe(200);
+    expect(fresh.body.kind === "text" && fresh.body.text).toContain("/fresh");
+    expect(await page.locator(".terminal-host").isVisible()).toBe(true);
+
+    // Its screenshot while another browser tab shows over it: out of sight, in a host that is not.
+    await page.locator(`.window-tab[data-browser-id="${tab}"]`).click();
+    await until(() => page.locator(".terminal-host").isHidden(), true);
+    const behind = await readTab(unseen, "screenshot");
+    expect(behind.status).toBe(200);
+    if (behind.body.kind !== "screenshot") throw new Error(JSON.stringify(behind.body));
+    expect(statSync(behind.body.path).size).toBeGreaterThan(100);
+
+    // A page off the loopback is not read, whatever it shows. (A machine with no address but its
+    // loopback has nothing to try; the rule itself is apps/desktop/test/desktopWebview.test.ts's.)
+    if (lanAddress !== undefined) {
+      const away = await openTab(`http://${lanAddress}:${lan.port}/`);
+      const refused = await readTab(away, "text");
+      expect(refused.status).toBe(400);
+      expect(refused.body.error).toContain("is not a page on this machine's loopback");
+      // Nor is a loopback page that frames one: its screenshot would show the frame.
+      const inner = `http://${lanAddress}:${lan.port}/`;
+      const framing = await openTab(`${siteUrl}framing?src=${encodeURIComponent(inner)}`);
+      // The frame may come in after the page: asked until it is there and the read refused.
+      await until(async () => (await readTab(framing, "screenshot")).status, 400);
+      const framed = await readTab(framing, "screenshot");
+      expect(framed.body.error).toContain(`frames ${inner}`);
+    }
   },
   180_000,
 );

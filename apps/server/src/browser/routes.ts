@@ -1,4 +1,5 @@
-/** A change's browser tabs: list, open, follow or rename, move, close.
+/** A change's browser tabs: list, open, follow or rename, move, close; and an agent reading one,
+ * which a window showing the change answers (`./server/reads.ts`).
  *
  * The routes only decode, call and encode: the rules are `./model.ts`, the file is `./server/store.ts`.
  * Every write that changed something says `browser` on the stream, so the tab row on every page
@@ -8,11 +9,16 @@ import { Effect } from "effect";
 import {
   BrowserMoveRequestSchema,
   BrowserOpenRequestSchema,
+  BrowserReadReplySchema,
+  BrowserReadRequestSchema,
   BrowserUpdateRequestSchema,
   type BrowserOpenedDto,
 } from "@corvi/contracts/browser";
 
+import { InternalError, NotFoundError } from "@corvi/contracts/errors";
+
 import { announce } from "../capabilities/bus.ts";
+import { currentDirOf } from "../change/server/index.ts";
 import { bodyAs, guard, json, withChange } from "../capabilities/web.ts";
 import {
   browserTabsOf,
@@ -21,6 +27,7 @@ import {
   openBrowserTab,
   updateBrowserTab,
 } from "./server/store.ts";
+import { answerBrowserRead, pendingBrowserReads, readBrowserTab } from "./server/reads.ts";
 
 const announced = <A>(value: A): A => {
   announce("browser");
@@ -48,6 +55,51 @@ export const browserRoutes = guard({
         Effect.gen(function* () {
           const body = yield* bodyAs(req, BrowserMoveRequestSchema);
           return json(announced(yield* moveBrowserTab(change, body.from, body.to)));
+        }),
+      ),
+  },
+
+  // The reads waiting for a window, and a window's answer to one. A literal segment wins over a
+  // parameter, so `reads` is never taken for a tab's id; only `reads/:request` against `:tab/read`
+  // (a request id of `read`) would tie, and the order settles that one.
+  "/api/changes/:id/browser/reads": {
+    GET: (req) =>
+      withChange(req.params.id, (change) => Effect.succeed(json({ reads: pendingBrowserReads(change.id) }))),
+  },
+
+  "/api/changes/:id/browser/reads/:request": {
+    POST: (req) =>
+      withChange(req.params.id, (change) =>
+        Effect.gen(function* () {
+          const reply = yield* bodyAs(req, BrowserReadReplySchema);
+          const taken = yield* answerBrowserRead(change.id, req.params.request, reply);
+          return json({ taken });
+        }),
+      ),
+  },
+
+  // An agent reads a tab: a screenshot saved in the change's directory, or the page's text.
+  "/api/changes/:id/browser/:tab/read": {
+    POST: (req) =>
+      withChange(req.params.id, (change) =>
+        Effect.gen(function* () {
+          const body = yield* bodyAs(req, BrowserReadRequestSchema);
+          const { tabs } = yield* browserTabsOf(change);
+          if (!tabs.some((tab) => tab.id === req.params.tab)) {
+            return yield* new NotFoundError({ message: `${change.id} has no browser tab ${req.params.tab}` });
+          }
+          const directory = yield* currentDirOf(change.id);
+          if (directory === null) {
+            return yield* new InternalError({ message: `${change.id}: its directory was not found` });
+          }
+          const result = yield* readBrowserTab({
+            changeId: change.id,
+            directory,
+            tab: req.params.tab,
+            kind: body.kind,
+            announce: () => announce("browser-reads"),
+          });
+          return json(result);
         }),
       ),
   },

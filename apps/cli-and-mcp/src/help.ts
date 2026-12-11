@@ -73,7 +73,11 @@ for the feedback orchestrator's: corvi orchestrator screen.`,
     notes: `A tab opened here lands at the end of the change's tab row and does not take the screen. Only
 http and https pages open; a bare host is completed (localhost:3000 opens http://localhost:3000).
 In the app a tab shows any site; in a browser, a site that refuses to be framed shows an error,
-and the tab's "open in your browser" is the way to it.`,
+and the tab's "open in your browser" is the way to it.
+screenshot and text read a tab back, to check what a dev server shows: the Corvi app reads it, so
+a window of the app must show this change (a browser cannot read its tabs), and only a page on this
+machine's loopback (localhost, 127.0.0.1, [::1]) is read, never a site signed in to in the tabs'
+profile. screenshot saves a PNG in the change's directory and prints its path.`,
   },
   {
     name: "subagent",

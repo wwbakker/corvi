@@ -1,10 +1,17 @@
 /** A change's browser tabs: the web pages kept beside its terminal windows. */
 import type { ChangeId } from "@corvi/contracts/changes";
+import { Schema } from "effect";
 import {
   BrowserOpenedSchema,
+  BrowserPendingReadsSchema,
+  BrowserReadResultSchema,
   BrowserTabSchema,
   ChangeBrowserTabsSchema,
   type BrowserOpenedDto,
+  type BrowserPendingReadsDto,
+  type BrowserReadKind,
+  type BrowserReadReplyDto,
+  type BrowserReadResultDto,
   type BrowserTabDto,
   type BrowserUpdateRequestDto,
   type ChangeBrowserTabsDto,
@@ -35,7 +42,26 @@ export interface BrowserApi {
     tab: string,
     options?: RequestOptions,
   ) => Promise<ChangeBrowserTabsDto>;
+  /** Read a tab's page through a Corvi app window that shows the change: a screenshot saved in the
+   * change's directory, or its text. Only pages on this machine's loopback are read. */
+  readonly read: (
+    changeId: ChangeId,
+    tab: string,
+    kind: BrowserReadKind,
+    options?: RequestOptions,
+  ) => Promise<BrowserReadResultDto>;
+  /** The reads waiting for a window to answer, for the page. */
+  readonly pendingReads: (changeId: ChangeId, options?: RequestOptions) => Promise<BrowserPendingReadsDto>;
+  /** A window's answer to one read; whether it was the one taken. */
+  readonly answerRead: (
+    changeId: ChangeId,
+    request: string,
+    reply: BrowserReadReplyDto,
+    options?: RequestOptions,
+  ) => Promise<{ readonly taken: boolean }>;
 }
+
+const AnsweredSchema = Schema.Struct({ taken: Schema.Boolean });
 
 const tabPath = (changeId: ChangeId, tab: string): string =>
   `${changePath(changeId)}/browser/${encodeURIComponent(tab)}`;
@@ -57,4 +83,19 @@ export const makeBrowserApi = (send: Send): BrowserApi => ({
     }),
   close: (changeId, tab, options) =>
     request(send, "DELETE", tabPath(changeId, tab), ChangeBrowserTabsSchema, options),
+  read: (changeId, tab, kind, options) =>
+    request(send, "POST", `${tabPath(changeId, tab)}/read`, BrowserReadResultSchema, {
+      ...options,
+      body: { kind },
+    }),
+  pendingReads: (changeId, options) =>
+    request(send, "GET", `${changePath(changeId)}/browser/reads`, BrowserPendingReadsSchema, options),
+  answerRead: (changeId, requestId, reply, options) =>
+    request(
+      send,
+      "POST",
+      `${changePath(changeId)}/browser/reads/${encodeURIComponent(requestId)}`,
+      AnsweredSchema,
+      { ...options, body: reply },
+    ),
 });

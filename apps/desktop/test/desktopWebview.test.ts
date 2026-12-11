@@ -1,9 +1,12 @@
 import { expect, test } from "bun:test";
 
 import {
+  agentMayRead,
+  unreadableFrame,
   BROWSER_PARTITION,
   chromeUserAgent,
   guardGuest,
+  guestLeader,
   guestTextSize,
   isBrowserTabUrl,
   type GuestInput,
@@ -87,4 +90,61 @@ test("a text-size chord in a guest is read from its key press; other keys stay t
   expect(guestTextSize(input({ type: "keyUp" }))).toBeUndefined();
   expect(guestTextSize(input({ control: false }))).toBeUndefined();
   expect(guestTextSize(input({ key: "c", code: "KeyC" }))).toBeUndefined();
+});
+
+test("the leader chord pressed in a guest is the page's: Ctrl+Space going down, nothing else", () => {
+  const key = (over: Partial<GuestInput>): GuestInput => ({
+    type: "keyDown",
+    key: " ",
+    code: "Space",
+    control: true,
+    meta: false,
+    alt: false,
+    shift: false,
+    isComposing: false,
+    ...over,
+  });
+  expect(guestLeader(key({}))).toBe(true);
+  // Its release, another modifier, or a composition in progress stay the guest's.
+  expect(guestLeader(key({ type: "keyUp" }))).toBe(false);
+  expect(guestLeader(key({ shift: true }))).toBe(false);
+  expect(guestLeader(key({ alt: true }))).toBe(false);
+  expect(guestLeader(key({ meta: true }))).toBe(false);
+  expect(guestLeader(key({ control: false }))).toBe(false);
+  expect(guestLeader(key({ isComposing: true }))).toBe(false);
+  expect(guestLeader(key({ code: "KeyK", key: "k" }))).toBe(false);
+});
+
+test("an agent reads only a page this machine serves on its loopback", () => {
+  for (const url of [
+    "http://localhost:3000/",
+    "https://localhost/",
+    "http://app.localhost:5173/x",
+    "http://127.0.0.1:8080/",
+    "http://127.1.2.3/",
+    "http://[::1]:3000/",
+  ]) {
+    expect([url, agentMayRead(url)]).toEqual([url, true]);
+  }
+  for (const url of [
+    "https://example.com/",
+    "https://mail.google.com/",
+    "http://192.168.1.10:3000/",
+    "http://10.0.0.2/",
+    "http://localhost.example.com/",
+    "http://127.0.0.1.example.com/",
+    "file:///etc/passwd",
+    "not a url",
+  ]) {
+    expect([url, agentMayRead(url)]).toEqual([url, false]);
+  }
+});
+
+test("a page framing anything off the loopback is not read: a screenshot would show the frame", () => {
+  expect(unreadableFrame([])).toBeUndefined();
+  expect(unreadableFrame(["http://localhost:3000/a", "about:blank", "about:srcdoc", ""])).toBeUndefined();
+  expect(unreadableFrame(["http://localhost:3000/a", "https://mail.example.com/inbox"])).toBe(
+    "https://mail.example.com/inbox",
+  );
+  expect(unreadableFrame(["data:text/html,hi"])).toBe("data:text/html,hi");
 });
