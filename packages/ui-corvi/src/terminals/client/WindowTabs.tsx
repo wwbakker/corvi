@@ -72,11 +72,13 @@ const dropOf = (
   next.splice(to, 0, carried);
   const windowsBefore = row.flatMap((item) => (item.kind === "window" ? [item.window] : []));
   const windowsAfter = next.flatMap((item) => (item.kind === "window" ? [item.window] : []));
-  // The window now at the carried one's new place among the windows is the one it takes the place of.
-  const there = carried.kind === "window" ? windowsBefore[windowsAfter.indexOf(carried.window)] : undefined;
+  // The registry moves a window by position: the carried one takes the place of the window that is
+  // now at its new position among the windows, named by that window's own index.
+  const newPosition = carried.kind === "window" ? windowsAfter.indexOf(carried.window) : -1;
+  const displaced = windowsBefore[newPosition];
   const windowMove =
-    carried.kind === "window" && there !== undefined && there !== carried.window
-      ? { from: carried.window.index, to: there.index }
+    carried.kind === "window" && displaced !== undefined && displaced !== carried.window
+      ? { from: carried.window.index, to: displaced.index }
       : undefined;
   const placements = placementsOf(next);
   return {

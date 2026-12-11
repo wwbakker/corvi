@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { ClientError } from "@corvi/client";
 import { ChangeId } from "@corvi/contracts/changes";
 import { type ProvisionResult } from "../../app-root/api.ts";
 import type { TerminalWindow } from "../../domain/terminal.ts";
@@ -291,9 +292,13 @@ export function ChangeView({
   const placeBrowserTabs = (order: readonly BrowserPlacementDto[]): void => {
     client.browser.place(changeId, order).then(
       (view) => browser.apply(view.tabs),
-      // Refused, most likely for a tab closed elsewhere since the drop: the row read again shows
-      // where the tabs are, and the drag can be made again on it.
-      () => browser.reload(),
+      (e: unknown) => {
+        // The row read again shows where the tabs are, and the drag can be made again on it. A tab
+        // closed elsewhere since the drop (404) is that race and needs no word; any other refusal
+        // (a finished change, the server out of reach) says why.
+        browser.reload();
+        if (!(e instanceof ClientError && e.status === 404)) browserFailed(e);
+      },
     );
   };
   const closeBrowserTab = (tabId: string): void => {

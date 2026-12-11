@@ -35,6 +35,16 @@ test("a wait that is met resolves with the value and logs nothing", async () => 
   expect(written).toEqual([]);
 });
 
+test("a wait compares by value: an array is met by an equal one, and a wrong one shows both", async () => {
+  let reads = 0;
+  expect(await until(async () => ["a", String(++reads)], ["a", "2"], 1_000, 5)).toEqual(["a", "2"]);
+  const failure = await until(async () => ["a", "1"], ["a", "2"], 30, 5).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  expect((failure as Error).message).toContain('wanted ["a","2"], last read ["a","1"]');
+});
+
 test("a wait through waitFor names what never happened and the test line, not waitFor", async () => {
   const failure = await waitFor("a fact", async () => false, 30).then(
     () => undefined,

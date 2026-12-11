@@ -218,14 +218,12 @@ const second: TerminalWindow = {
   activePane: "%8",
 };
 
-/** The row's tabs by name, a window's id or a browser tab's, joined: `until` compares by value. */
-const rowOrder = (page: Page): Promise<string> =>
+/** The row's tabs by name: a window's id, or a browser tab's. */
+const rowOrder = (page: Page): Promise<string[]> =>
   page
     .locator("nav.window-tabs [data-row-index]")
     .evaluateAll((tabs) =>
-      tabs
-        .map((tab) => tab.getAttribute("data-window-id") ?? tab.getAttribute("data-browser-id") ?? "")
-        .join(","),
+      tabs.map((tab) => tab.getAttribute("data-window-id") ?? tab.getAttribute("data-browser-id") ?? ""),
     );
 
 /** Drag one tab of the row onto another, by hand: the strip tracks mousedown, moves and mouseup. */
@@ -270,7 +268,7 @@ test.skipIf(!usable)(
     });
     await page.locator('.window-tab[data-browser-id="b1"]').waitFor();
     // A tab placed after a window sits right after it; one never placed, after every window.
-    await until(() => rowOrder(page), [shell.id, "b2", second.id, "b1"].join(","));
+    await until(() => rowOrder(page), [shell.id, "b2", second.id, "b1"]);
 
     // The browser tab at the end dragged onto the first window: it now leads the row.
     await dragOnto(page, '.window-tab[data-browser-id="b1"]', `.window-tab[data-window-id="${shell.id}"]`);
@@ -281,7 +279,7 @@ test.skipIf(!usable)(
         { id: "b2", after: shell.id },
       ],
     });
-    await until(() => rowOrder(page), ["b1", shell.id, "b2", second.id].join(","));
+    await until(() => rowOrder(page), ["b1", shell.id, "b2", second.id]);
     expect(moved).toEqual([]);
 
     // The second window dragged onto b2: it takes b2's place, and b2, now after the last window, is
@@ -291,7 +289,7 @@ test.skipIf(!usable)(
     expect(placed[1]!.body).toEqual({ order: [{ id: "b1", after: null }, { id: "b2" }] });
     // Among the windows it did not move: only the browser tab was placed again.
     expect(moved).toEqual([]);
-    await until(() => rowOrder(page), ["b1", shell.id, second.id, "b2"].join(","));
+    await until(() => rowOrder(page), ["b1", shell.id, second.id, "b2"]);
 
     // The first window dragged onto the last tab: a window move past the second, and b2, now between
     // them, follows the second window.
@@ -312,7 +310,7 @@ test.skipIf(!usable)("Select terminal lists the tabs in the row's order", async 
   const tabs: readonly BrowserTabDto[] = [{ id: "b1", url: siteUrl, title: "Dev server", after: null }];
   const page = await open(`/changes/${CHANGE.id}`, { answers: { [tabsPath]: { tabs } } });
   await page.locator('.window-tab[data-browser-id="b1"]').waitFor();
-  await until(() => rowOrder(page), ["b1", shell.id].join(","));
+  await until(() => rowOrder(page), ["b1", shell.id]);
   // The leader's third key is the window list: its rows are numbered by their place in the row.
   await page.keyboard.press("Control+Space");
   await page.keyboard.press("d");
@@ -341,7 +339,7 @@ test.skipIf(!usable)("a refused drop reads the tabs again: one closed elsewhere 
       if (request.method === "POST" && request.path === `${tabsPath}/place`) {
         // Another device closed b2 just before the drop arrived.
         tabs = tabs.filter((tab) => tab.id !== "b2");
-        return Response.json({ message: "no browser tab b2 in this change" }, { status: 404 });
+        return Response.json({ error: "no browser tab b2 in this change" }, { status: 404 });
       }
       return undefined;
     },
@@ -350,5 +348,30 @@ test.skipIf(!usable)("a refused drop reads the tabs again: one closed elsewhere 
   const before = reads;
   await dragOnto(page, '.window-tab[data-browser-id="b2"]', `.window-tab[data-window-id="${shell.id}"]`);
   await until(async () => reads > before, true);
-  await until(() => rowOrder(page), [shell.id, "b1"].join(","));
+  await until(() => rowOrder(page), [shell.id, "b1"]);
+  // The race needs no word: nothing went wrong that the row does not show.
+  expect(await page.locator(".notice").count()).toBe(0);
+});
+
+test.skipIf(!usable)("a drop refused for another reason says why, and the row is read again", async () => {
+  const tabs: readonly BrowserTabDto[] = [{ id: "b1", url: siteUrl, title: "Dev server" }];
+  let reads = 0;
+  const page = await open(`/changes/${CHANGE.id}`, {
+    handle: (request) => {
+      if (request.method === "GET" && request.path === tabsPath) {
+        reads++;
+        return { tabs };
+      }
+      if (request.method === "POST" && request.path === `${tabsPath}/place`) {
+        return Response.json({ error: "its browser tabs are a record" }, { status: 400 });
+      }
+      return undefined;
+    },
+  });
+  await page.locator('.window-tab[data-browser-id="b1"]').waitFor();
+  const before = reads;
+  await dragOnto(page, '.window-tab[data-browser-id="b1"]', `.window-tab[data-window-id="${shell.id}"]`);
+  await page.locator(".notice", { hasText: "its browser tabs are a record" }).waitFor();
+  await until(async () => reads > before, true);
+  await until(() => rowOrder(page), [shell.id, "b1"]);
 });
