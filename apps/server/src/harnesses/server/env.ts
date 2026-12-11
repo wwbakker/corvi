@@ -4,6 +4,7 @@
  * and hands the pane `PI_CODING_AGENT_DIR`. A pane that starts Pi automatically also gets the
  * warnings as its first line, printed before Pi draws anything.
  */
+import { randomBytes } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
@@ -23,7 +24,12 @@ import {
   resolveOverlayPaths,
 } from "@corvi/agents/environment-generation";
 import { isWithin } from "@corvi/agents/transcripts";
-import { antigravityArgs, isClaudeEffort, OPENCODE_PANE_FLAGS } from "@corvi/agents/harness";
+import {
+  antigravityArgs,
+  isClaudeEffort,
+  OPENCODE_PANE_FLAGS,
+  opencodeWindowLaunch,
+} from "@corvi/agents/harness";
 import {
   describeExtensionProblem,
   discoverHarnessProfiles,
@@ -58,6 +64,7 @@ import {
   type SubagentHarnessProfileDecision,
 } from "./selection.ts";
 import { changeOwner, type TerminalOwner } from "../../terminals/server/owner.ts";
+import { runtimeAgentExtensions } from "../../capabilities/runtime.ts";
 
 /** One pane's generated environment. A non-Pi harness has no generated directory and an empty
  * environment, except for opencode's model: they run as they are, with only their flags applied. */
@@ -335,17 +342,57 @@ export type HarnessWindowCommandOptions = {
   /** A session of this harness to resume instead of starting a new one: pi's and opencode's
    * `--session`, claude's `--resume`. agy has no way to resume a session by id. */
   readonly resumeSessionId?: string;
+  /** opencode only: the session a new window that starts on a prompt is opened in, made first with
+   * the profile's model, and who submits the prompt: Corvi's plugin, when it is installed, or
+   * opencode's own `--prompt` (`opencodeWindowLaunch`). */
+  readonly newSession?: { readonly id: string; readonly submittedBy: "plugin" | "opencode" };
 };
 
+/** A new opencode session id, in the form opencode takes: `ses_` and 32 hex digits. */
+const newOpencodeSessionId = (): string => `ses_${randomBytes(16).toString("hex")}`;
+
+/** Who submits a new opencode window's first prompt: Corvi's plugin when it is installed in `dirs`,
+ * else opencode's own `--prompt`. */
+const firstPromptSubmitter = (dirs: ExtensionDirs | undefined): Effect.Effect<"plugin" | "opencode"> =>
+  dirs === undefined
+    ? Effect.succeed("opencode")
+    : Effect.map(inspectGlobalExtension("opencode", dirs), (inspection) =>
+        inspection._tag === "Installed" ? "plugin" : "opencode",
+      );
+
 /** The command a harness window runs: the profile's program, with the flags it applies — opencode
- * its own private server (its model is in the pane's environment), claude its model and effort, agy
+ * its own private server (its model is in the pane's environment, and a prompted window's session is
+ * made with it first, see `newSession`), claude its model and effort, agy
  * its model, effort and the pane's directory trusted for the session, pi none — and the warning line
  * before it. Claude's Corvi plugin comes from the pane's environment (`CLAUDE_CODE_PLUGIN_DIRS`),
  * agy's from the plugin `bun run extension:install:antigravity` links; neither is a flag here. */
 export const harnessWindowCommand = (
   harnessProfile: Pick<ResolvedHarnessProfile, "harness" | "fields">,
-  { directory, warningsLine, prompt, settings = UNSET_PANE, resumeSessionId }: HarnessWindowCommandOptions,
+  {
+    directory,
+    warningsLine,
+    prompt,
+    settings = UNSET_PANE,
+    resumeSessionId,
+    newSession,
+  }: HarnessWindowCommandOptions,
 ): string => {
+  const warnings = warningsLine === undefined ? [] : [`printf '%s\\n' ${shellWord(warningsLine)};`];
+  const pinned =
+    harnessProfile.harness !== "opencode" ||
+    prompt === undefined ||
+    resumeSessionId !== undefined ||
+    newSession === undefined
+      ? undefined
+      : opencodeWindowLaunch({
+          sessionId: newSession.id,
+          cwd: directory,
+          ...(harnessProfile.fields.model === undefined ? {} : { model: harnessProfile.fields.model }),
+          prompt,
+          submittedBy: newSession.submittedBy,
+        });
+  if (pinned !== undefined)
+    return [...warnings, `exec ${[pinned.command, ...pinned.args].map(shellWord).join(" ")}`].join(" ");
   // agy cannot resume by id: a resume is never asked of it (the session list has none of its).
   const resume =
     resumeSessionId === undefined || harnessProfile.harness === "antigravity"
@@ -380,13 +427,7 @@ export const harnessWindowCommand = (
         : harnessProfile.harness === "antigravity"
           ? ["-i", firstMessageWord(prompt)]
           : ["--prompt", firstMessageWord(prompt)];
-  return [
-    ...(warningsLine === undefined ? [] : [`printf '%s\\n' ${shellWord(warningsLine)};`]),
-    `exec ${program}`,
-    ...flags,
-    ...resume,
-    ...firstMessage,
-  ].join(" ");
+  return [...warnings, `exec ${program}`, ...flags, ...resume, ...firstMessage].join(" ");
 };
 
 /** Claude Code's own tool for asking the user, which blocks the turn until they answer. */
@@ -507,12 +548,20 @@ export const openHarnessWindow = (
           : resolve(input.directory);
     // Read when the pane is launched: the pane's tools and flags are fixed from here on.
     const settings = yield* paneSettingsOf(change);
+    const newSession =
+      harnessProfile.harness === "opencode" && start.prompt !== undefined && input.resume === undefined
+        ? {
+            id: newOpencodeSessionId(),
+            submittedBy: yield* firstPromptSubmitter(start.reporterDirs ?? runtimeAgentExtensions()?.dirs),
+          }
+        : undefined;
     const command = harnessWindowCommand(harnessProfile, {
       directory,
       warningsLine: launch.warningsLine,
       prompt: start.prompt,
       settings,
       resumeSessionId: input.resume?.sessionId,
+      ...(newSession === undefined ? {} : { newSession }),
     });
     if (harnessProfile.harness === "claude") yield* trustClaudeLaunch(change, directory, launch.env);
     const window = yield* Effect.tryPromise({

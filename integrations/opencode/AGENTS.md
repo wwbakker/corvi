@@ -16,6 +16,11 @@ form opencode 2 loads; opencode 1 is not supported.
   while a child session or a background shell of its own runs, and until that work wakes it.
 - `src/agent-state.ts`: publishes Corvi's agent protocol (the status facts of
   docs/manual/terminals.md, via `corvi status`) from those sessions.
+- `src/first-prompt.ts`: a window's first prompt. Corvi opens an opencode window that starts on a
+  prompt in a session it made with the profile's model, and names the session and the prompt in
+  `CORVI_OPENCODE_SESSION_ID` and `CORVI_OPENCODE_FIRST_PROMPT` (`@corvi/agents/harness`'s
+  `opencodeWindowLaunch`). The plugin submits the prompt once, through opencode's server: opencode's
+  own `--prompt` can run on another model, or stay unsent.
 - `src/turns.ts`, `src/inbox.ts`: the wiring of the two loops below. The relay prompts the session
   `CORVI_OPENCODE_SESSION_ID` names, which the launch sets (`@corvi/agents/harness`).
 - `src/node/corvi.ts`: runs the Corvi CLI.
