@@ -75,11 +75,15 @@ export type { ScreenText };
 let sweepTimer: ReturnType<typeof setInterval> | undefined;
 
 /** A hub whose host is gone: its connection closed, or the host it reaches now does not have its
- * session. Nothing can feed its screen again. Persist what it has, end any page (the pty's owner
- * is unreachable), and drop the hub unless a kept-open window still wants the frozen screen. An
- * attach serializing the screen finishes first, and ends the hub itself. This is the small
- * stopgap until host-death adoption is designed. */
-const onHostLost = (hub: Hub): void => {
+ * session. Nothing can feed its screen again, and the pty's owner is unreachable, so it ends as
+ * if its session had. This is the small stopgap until host-death adoption is designed. */
+const onHostLost = (hub: Hub): void => endHub(hub);
+
+/** End a hub whose session can emit nothing more, however that was learned. Its last screen is
+ * worth keeping before the hub lets go: a kept-open window's frozen output survives a restart through
+ * it, and an ordinary screen simply gets its last state. An attach serializing the last screen is
+ * allowed to finish first, so it serves what the session left; `serve` then finishes the hub. */
+const endHub = (hub: Hub): void => {
   hub.exited = true;
   detachHost(hub);
   persistScreen(hub);
@@ -192,25 +196,9 @@ const onSessionExit =
     // The last output can arrive in the same turn as the exit: feed it now, or it is lost to the
     // page and to the screen's last text.
     flushHub(hub);
-    hub.exited = true;
+    // Before the end: whether the screen is kept depends on how the session ended.
     hub.end = { exitCode, signal };
-    // A dead session emits nothing: stop listening now. An attach serializing the last screen is
-    // allowed to finish first, so it serves what the session left.
-    detachHost(hub);
-    const kept = hub.keptOpen(hub.end);
-    // The session's last screen is worth keeping before the hub lets go: a kept-open window's frozen
-    // output survives a restart through it, and an ordinary screen simply gets its last state.
-    persistScreen(hub);
-    if (hub.attachingPage) return;
-    if (hub.subscribers.size > 0) {
-      finish(hub);
-      return;
-    }
-    // No page: the screen may still be wanted, but only a kept-open window froze its output on
-    // purpose. P2 owns the full eviction policy; this is the cheap stopgap for the rest.
-    if (!kept) {
-      dropHub(hub);
-    }
+    endHub(hub);
   };
 
 /** Tie the hub to `client`, listening for the session's exit there. A hub tied to another
