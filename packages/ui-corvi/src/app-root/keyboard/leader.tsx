@@ -11,7 +11,9 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { isConfirmChord, modalOpen, type Keyish } from "./confirmShortcut.ts";
+import { isConfirmChord, modalOpen } from "./confirmShortcut.ts";
+import { isLeaderChord } from "../../domain/leaderChord.ts";
+import { hostOf } from "../host.ts";
 
 /**
  * Leader mode: `Ctrl+Space` lays a keycap on every control the current page offers, and the next
@@ -37,13 +39,6 @@ import { isConfirmChord, modalOpen, type Keyish } from "./confirmShortcut.ts";
  * narrow window's drawer) closes itself only after that gesture has finished; the mode tells no
  * one how to do that, and no control has to opt out of it.
  */
-
-/** The chord's key, as one constant rather than a setting: Ctrl plus this, and nothing else. */
-const LEADER_CODE = "Space";
-
-/** `Ctrl+Space` exactly: any other modifier held leaves the chord to whoever else wants it. */
-export const isLeaderChord = (event: Keyish): boolean =>
-  event.code === LEADER_CODE && event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey;
 
 /** The character of a printable key, matched on `code` so a keyboard layout's composition under a
  * modifier (macOS reports one for Option+letter) never changes which position was pressed. The
@@ -656,6 +651,26 @@ export function LeaderProvider({ children }: { readonly children: ReactNode }): 
       window.removeEventListener("blur", onBlur);
     };
   }, [activate, choose, chooseCurrent, finish, itemsOf, resolve, start, step, stop]);
+
+  // The chord pressed in a browser tab: the tab's page has the keyboard, so the window reads the
+  // chord there and passes it on (apps/desktop/src/electron/webview.ts). The mode remembers the tab as
+  // where the keyboard was, and takes the keyboard from it: the keys that follow are the mode's, and
+  // they only reach this page once the tab's page no longer has the focus.
+  useEffect(() => {
+    hostOf()?.onLeader?.(() => {
+      if (modalOpen()) {
+        if (activeRef.current) stop();
+        return;
+      }
+      if (activeRef.current) {
+        stop();
+        return;
+      }
+      const tab = document.activeElement;
+      start();
+      if (tab instanceof HTMLElement && tab.localName === "webview") tab.blur();
+    });
+  }, [start, stop]);
 
   // Clicking away is the pointer's way out: the click still goes where it was aimed, and a press
   // on a control hands the keyboard to that control. A press on empty space hands it back to where

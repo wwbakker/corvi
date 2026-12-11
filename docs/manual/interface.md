@@ -100,7 +100,7 @@ carries this section's keys too (see [terminals](terminals.md)). A new terminal 
 **+** or its leader key, and the change's windows with the key over their tabs; the terminal has no
 new-window chord of its own.
 
-`Ctrl+Space` is the whole app's, terminals included, so it never reaches a shell. An input method
+`Ctrl+Space` is the whole app's, terminals included, so it never reaches a shell — nor, in the desktop app, a browser tab's page. An input method
 may claim it first: on macOS the system offers it for **Select the previous input source** when
 more than one input source is installed (turn it off in System Settings → Keyboard → Keyboard
 Shortcuts → Input Sources), and on Linux fcitx5 and IBus commonly use it to switch the input
@@ -308,7 +308,8 @@ The tabs belong to the change, kept in its directory (`browser-tabs.json`): ever
 the change sees the same ones, a restart keeps them, and they follow the page as you navigate — the
 address and title it was last at. Which tab is showing is the page's own, remembered while the app
 runs, as the open view is. A tab you have looked at stays loaded while you switch away, so coming
-back finds the page as you left it; one you have not opened loads nothing.
+back finds the page as you left it; one you have not opened loads nothing until you, or an agent's
+read (below), open it.
 
 In the desktop app a tab is a browser of its own: any site loads, and sign-ins persist, in a
 profile shared by every change's tabs and kept apart from Corvi itself — and from your own browser,
@@ -317,11 +318,25 @@ sites as Chrome, so sign-in pages that turn away embedded browsers let it in. Th
 (camera, location, notifications), and a link that opens a new window opens in your system's
 browser. In a browser, a tab is a frame inside Corvi's page: a site that refuses to be framed —
 many do — shows an error there, and **open in your browser** is the way to it; back and forward
-are not offered, and only what you type in the address is kept. Corvi's own pages are not framed.
+are not offered, and only what you type in the address is kept: a frame's own navigation cannot be
+seen from Corvi's page. Corvi's own pages are not framed.
 
-The keyboard goes to the page while you work in it, so Corvi's leader key and shortcuts wait until
-you click outside it. A tab in a remote workspace's change opens on the machine you are on:
+The keyboard goes to the page while you work in it. In the desktop app `Ctrl+Space` still opens
+[leader mode](#keyboard) there, and the interface-size keys still work: the keys that follow are
+Corvi's, and leaving the mode gives the page its keyboard back. In a browser they wait until you
+click outside the frame. A tab in a remote workspace's change opens on the machine you are on:
 `localhost` there is yours, not the remote's.
+
+An agent can read a tab back, to check what its dev server shows: `corvi browser screenshot <id>`
+saves a picture of the page in the change's directory (`browser-captures/`, the newest 20 kept) and
+prints its path, and `corvi browser text <id>` prints the page's address, title and text. The
+desktop app reads the page, so it works while a window of the app has the change open — a tab
+never opened there is loaded out of sight for it — and not from a browser. Only a page on the
+machine's own loopback (`localhost`, `*.localhost`, `127.0.0.1`, `[::1]`) or on a private network
+address (`10.x`, `172.16–31.x`, `192.168.x`, IPv6 `fc00::/7`, written as the address, not a name) is
+read, and only when every frame in it is too, and it stayed where it was while it was read: a site
+on the internet you are signed in to in the tabs' profile never is, and the agent is told why. A
+private address can also be a router's or a NAS's admin page; a tab showing one can be read.
 
 ## Feedback
 

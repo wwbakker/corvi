@@ -596,6 +596,14 @@
   pointer-events: none;
 }
 
+/* An agent's screenshot of a tab out of sight: Chromium paints nothing under `visibility: hidden`,
+   so for the moment of the capture the page is drawn, unseen (BrowserPane's `reading`). */
+.browser-pane.offstage.reading,
+.change-main .browser-host.offstage:has(> .browser-pane.reading) {
+  visibility: visible;
+  opacity: 0;
+}
+
 .browser-toolbar {
   flex: none;
   display: flex;

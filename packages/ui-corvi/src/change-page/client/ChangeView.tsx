@@ -1,4 +1,12 @@
-import { type CSSProperties, type JSX, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type JSX,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { ChangeId } from "@corvi/contracts/changes";
 import { type ProvisionResult } from "../../app-root/api.ts";
 import type { TerminalWindow } from "../../domain/terminal.ts";
@@ -19,6 +27,7 @@ import { useViewPanel } from "./useViewPanel.ts";
 import { seeBrowserTab, shownBrowserTabOf } from "../../app-root/remember.ts";
 import { BrowserPane, type BrowserNavigation } from "../../browser/client/BrowserPane.tsx";
 import { useBrowserTabs } from "../../browser/client/useBrowserTabs.ts";
+import { useBrowserReads } from "../../browser/client/useBrowserReads.ts";
 import { useLinkTabs } from "../../browser/client/links.ts";
 import { shownBrowserTab as resolveShownBrowserTab } from "../../browser/model.ts";
 import { changeActions } from "./changeActions.ts";
@@ -191,6 +200,11 @@ export function ChangeView({
   const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<string>>(() =>
     chosenBrowserTab === undefined ? new Set() : new Set([chosenBrowserTab]),
   );
+  const visitBrowserTab = useCallback((tabId: string): void => {
+    setVisitedTabs((visited) => (visited.has(tabId) ? visited : new Set([...visited, tabId])));
+  }, []);
+  // An agent reading a tab: one never shown is mounted out of sight to be read.
+  const browserReads = useBrowserReads({ changeId: id, source, client, blocked, mount: visitBrowserTab });
   // A window picked from outside the page — a notification, the navigation column — is a terminal
   // to look at: the browser tab steps aside. The app counts those picks (and forgets the remembered
   // tab itself, for a page that mounts with the pick); a pick of the window already active counts too.
@@ -258,7 +272,7 @@ export function ChangeView({
   /** A browser tab chosen from the row shows in the terminal's place, the same way. */
   const selectBrowserTab = (tabId: string): void => {
     setChosenBrowserTab(tabId);
-    setVisitedTabs((visited) => (visited.has(tabId) ? visited : new Set([...visited, tabId])));
+    visitBrowserTab(tabId);
     showMain();
   };
   const browserFailed = (e: unknown): void => setNotice(e instanceof Error ? e.message : String(e));
@@ -539,6 +553,7 @@ export function ChangeView({
                     visible={mainShows && shownBrowserTab === tab.id}
                     disabled={blocked}
                     onNavigated={(navigation) => followBrowserTab(tab.id, navigation)}
+                    onReadable={(reader) => browserReads.register(tab.id, reader)}
                   />
                 ))}
             </div>

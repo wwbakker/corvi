@@ -45,8 +45,18 @@ const EVENT_NAMES = new Set([
   "feedback",
   "questions",
   "browser",
+  "browser-reads",
 ]);
-type Forwarded = "changes" | "windows" | "notify" | "update" | "power" | "feedback" | "questions" | "browser";
+type Forwarded =
+  | "changes"
+  | "windows"
+  | "notify"
+  | "update"
+  | "power"
+  | "feedback"
+  | "questions"
+  | "browser"
+  | "browser-reads";
 
 export type RemoteEvents = {
   /** Start, stop or restart subscriptions to match `runtimeConfig().workspaces`. */
