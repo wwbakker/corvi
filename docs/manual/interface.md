@@ -254,7 +254,7 @@ instead). The text follows the file when it changes outside Corvi — an agent o
 it — and when edits are in flight it asks before either version goes away. How far into the plan
 you were is remembered as you move around, within the running app. The dashboard is one list
 of cards at every panel width: the notes first, at the top, then the status cards, scrolling inside
-the panel; a wrapped tab row, a notice or an error banner takes its height from the cards rather
+the panel. A wrapped tab row, a notice or an error banner takes its height from the cards rather
 than pushing them past the window. The **Workflow** view puts its
 steps and inspector under the canvas when the panel is narrow. Status cards load independently, so one slow integration does not block the whole page.
 The dashboard's **Subagents** card lists the change's subagent sessions, attached or not: each row

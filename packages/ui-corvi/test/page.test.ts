@@ -427,3 +427,80 @@ test.skipIf(!usable)(
   },
   60_000,
 );
+
+test.skipIf(!usable)(
+  "the notes editor grows with its text from 6 rows to 20, then scrolls",
+  async () => {
+    // At the top of the dashboard the notes decide where the status cards start: an empty note is
+    // short, and a long one stops growing at its cap and scrolls inside.
+    const page = await open(`/changes/${CHANGE.id}/dashboard`, {
+      answers: {
+        [`/api/changes/${CHANGE.id}/widgets`]: {
+          widgets: [{ id: "notes", title: "Notes", extension: "notes", column: "left" }],
+        },
+        [`/api/ext/notes/changes/${CHANGE.id}/notes`]: { text: "" },
+      },
+      // The server answers a save with the text it wrote.
+      handle: (request) => (request.method === "PUT" ? request.body : undefined),
+    });
+    const editor = page.locator(".column.documents .md-editor");
+    await editor.locator(".cm-content").waitFor({ timeout: budget(15_000) });
+    const measure = (): Promise<{ height: number; least: number; most: number; scrolls: boolean }> =>
+      editor.evaluate((box) => {
+        const style = getComputedStyle(box);
+        const scroller = box.querySelector(".cm-scroller");
+        return {
+          height: box.getBoundingClientRect().height,
+          least: Number.parseFloat(style.minHeight),
+          most: Number.parseFloat(style.maxHeight),
+          scrolls: scroller !== null && scroller.scrollHeight > scroller.clientHeight + 1,
+        };
+      });
+    const near = (a: number, b: number): boolean => Math.abs(a - b) <= 1;
+
+    // The load has landed (the placeholder shows) and the layout has settled before the first
+    // measurement.
+    await editor.locator(".cm-placeholder").waitFor({ timeout: budget(5_000) });
+    await until(async () => near((await measure()).height, (await measure()).least), true, budget(5_000));
+    const empty = await measure();
+    expect(empty.most).toBeGreaterThan(empty.least);
+    expect(near(empty.height, empty.least)).toBe(true);
+    expect(empty.scrolls).toBe(false);
+
+    await editor.locator(".cm-content").click();
+    for (let line = 0; line < 10; line++) await page.keyboard.press("Enter");
+    const ten = await measure();
+    expect(ten.height).toBeGreaterThan(empty.height + 1);
+    expect(ten.height).toBeLessThan(ten.most);
+    expect(ten.scrolls).toBe(false);
+
+    for (let line = 0; line < 30; line++) await page.keyboard.press("Enter");
+    const forty = await measure();
+    expect(near(forty.height, forty.most)).toBe(true);
+    expect(forty.scrolls).toBe(true);
+
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("Backspace");
+    await until(async () => near((await measure()).height, empty.least), true, budget(5_000));
+
+    // The corner still drags it, and past the cap: a height set by hand stays.
+    const box = await editor.boundingBox();
+    if (!box) throw new Error("the notes editor went away");
+    await page.mouse.move(box.x + box.width - 1, box.y + box.height - 1);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 1, box.y + forty.most + 120, { steps: 10 });
+    await page.mouse.up();
+    const dragged = await measure();
+    expect(dragged.height).toBeGreaterThan(forty.most + 40);
+    // Typing again neither snaps it back to the text's height nor to the cap.
+    await editor.locator(".cm-content").click();
+    await page.keyboard.type("more");
+    await page.keyboard.press("Enter");
+    expect(near((await measure()).height, dragged.height)).toBe(true);
+    // And the saves went through: the server's answer is one the page accepts.
+    await page
+      .locator(".widget h3 .summary", { hasText: "unsaved" })
+      .waitFor({ state: "detached", timeout: budget(5_000) });
+  },
+  60_000,
+);

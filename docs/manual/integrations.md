@@ -145,7 +145,9 @@ shelves are listed but not applied or deleted; reopen the change first.
 The dashboard's **Notes** card saves shortly after typing stops, on blur, and when navigating
 away. Current storage is `extensions/notes/notes.md` under the change directory, so notes travel
 with the archive. A root-level `notes.md` remains a fallback for existing data; new saves use the
-namespaced file. Notes occupy the document column, separate from status cards.
+namespaced file. The Notes card heads the dashboard, above the status cards. Its editor is as tall
+as its text, from six lines up to twenty, and scrolls inside past that; its corner still drags it
+taller, and a height set that way stays.
 
 ## Azure DevOps
 

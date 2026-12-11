@@ -82,6 +82,7 @@ export function CodeEditor({
   readOnly = false,
   placeholder,
   rows = 16,
+  minRows,
   fill = false,
   onBlur,
   onCaret,
@@ -101,8 +102,12 @@ export function CodeEditor({
   readOnly?: boolean;
   placeholder?: string;
   /** The height the editor opens at, in text lines; long documents scroll inside it. The box's
-   * corner drags it taller. */
+   * corner drags it taller. With `minRows`, the most it grows to. */
   rows?: number;
+  /** Size the box to the document instead: at least this many text lines (at most `rows`),
+   * growing with each line up to `rows`, then scrolling inside. The corner still drags it, past
+   * `rows` too: a height you set by hand stays. `fill` overrides it. */
+  minRows?: number;
   /** Take the container's height instead of a rows-sized one: a tab that hands the editor its
    * whole frame. */
   fill?: boolean;
@@ -125,6 +130,8 @@ export function CodeEditor({
   extensions?: readonly Extension[];
 }): JSX.Element {
   const host = useRef<HTMLDivElement | null>(null);
+  /** Sized to the document (`minRows`), unless the container hands it its height (`fill`). */
+  const grows = minRows !== undefined && !fill;
   const editor = useRef<EditorView | null>(null);
   // Read by the view's long-lived callbacks, which must not close over a stale render's handlers.
   const events = useRef({ onChange, onBlur, onCaret });
@@ -173,7 +180,10 @@ export function CodeEditor({
           highlightTrailingWhitespace(),
           rectangularSelection(),
           crosshairCursor(),
-          scrollPastEnd(),
+          // Padding as tall as the editor under the last line, so any line can scroll to the top.
+          // Not in a box sized to its text: the padding would grow the box, and the box the
+          // padding, up to the cap (@codemirror/view's own note on `scrollPastEnd`).
+          ...(grows ? [] : [scrollPastEnd()]),
           // Tab inserts a literal tab character (a selection indents by the same unit), and the
           // keystroke is consumed — Escape-then-Tab is what moves focus out.
           indentUnit.of("\t"),
@@ -307,11 +317,32 @@ export function CodeEditor({
     view.focus();
   }, [initialFocus]);
 
+  // The resize corner is the only thing that sets the grown box's `height`: once it has, the
+  // height is yours, and the cap goes so the drag can carry on past it. React leaves the inline
+  // max-height alone after that, because the prop it renders from does not change.
+  useEffect(() => {
+    const box = host.current;
+    if (!grows || box === null) return;
+    const watch = new MutationObserver(() => {
+      if (box.style.height !== "" && box.style.maxHeight !== "none") box.style.maxHeight = "none";
+    });
+    watch.observe(box, { attributes: true, attributeFilter: ["style"] });
+    return () => watch.disconnect();
+  }, [grows]);
+
+  const linesHigh = (lines: number): string => `calc(${lines} * 1.5em + 18px)`;
+  const sizing = fill ? "fill" : grows ? "grow" : "rows";
   return (
     <div
-      className={fill ? "md-editor fill" : "md-editor"}
+      className={sizing === "rows" ? "md-editor" : `md-editor ${sizing}`}
       ref={host}
-      style={fill ? undefined : { height: `calc(${rows} * 1.5em + 18px)` }}
+      style={
+        sizing === "fill"
+          ? undefined
+          : sizing === "grow"
+            ? { minHeight: linesHigh(Math.min(minRows ?? rows, rows)), maxHeight: linesHigh(rows) }
+            : { height: linesHigh(rows) }
+      }
     />
   );
 }

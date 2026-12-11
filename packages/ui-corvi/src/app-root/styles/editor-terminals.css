@@ -16,6 +16,27 @@
   resize: none;
 }
 
+/* A box sized to its document between a least and a most height (set inline): the editor is the
+   column's one item, as tall as its text, and shrinks to the cap. The corner still drags it. */
+.md-editor.grow {
+  display: flex;
+  flex-direction: column;
+}
+
+.md-editor.grow > .cm-editor {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+}
+
+/* CodeMirror's scroller is `height: 100%`, which an auto-height box does not resolve: here it is
+   the editor's flex item instead, so it shrinks to the cap and scrolls. */
+.md-editor.grow .cm-scroller {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+}
+
 /* The plan is the view's content rather than a card on it, and the content is all editor: it
    fills the panel it opens in (or the page, full) and sits in the same inset frame as the
    terminal beside it. */
