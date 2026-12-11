@@ -8,7 +8,12 @@
  * write would then replace. A finished change's tabs stay readable and refuse every write. */
 import { Effect, Schema, Semaphore } from "effect";
 
-import type { BrowserTabDto, BrowserUpdateRequestDto, ChangeBrowserTabsDto } from "@corvi/contracts/browser";
+import type {
+  BrowserPlacementDto,
+  BrowserTabDto,
+  BrowserUpdateRequestDto,
+  ChangeBrowserTabsDto,
+} from "@corvi/contracts/browser";
 import { BadRequestError, InternalError, NotFoundError } from "@corvi/contracts/errors";
 import { isFinished, type Change } from "@corvi/changes/record";
 
@@ -18,8 +23,8 @@ import { BrowserTabsFileSchema, type BrowserTabsFile } from "../file.ts";
 import {
   closeTab,
   EMPTY_BROWSER_TABS,
-  moveTab,
   openTab,
+  placeTabs,
   updateTab,
   type BrowserTabsRefusal,
   type Ruled,
@@ -119,13 +124,13 @@ export const updateBrowserTab = (
     (applied) => ({ tab: applied.tab, changed: applied.changed }),
   );
 
-export const moveBrowserTab = (
+/** Place tabs among the change's windows, in the order given (see `placeTabs`). */
+export const placeBrowserTabs = (
   change: Change,
-  from: number,
-  to: number,
+  order: readonly BrowserPlacementDto[],
 ): Effect.Effect<ChangeBrowserTabsDto, BrowserTabsFailure> =>
   Effect.map(
-    update(change, (file) => moveTab(file, from, to)),
+    update(change, (file) => placeTabs(file, order)),
     (applied) => viewOf(applied.file),
   );
 

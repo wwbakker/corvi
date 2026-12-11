@@ -7,11 +7,13 @@ import {
   useRef,
   useState,
 } from "react";
+import { ClientError } from "@corvi/client";
 import { ChangeId } from "@corvi/contracts/changes";
 import { type ProvisionResult } from "../../app-root/api.ts";
 import type { TerminalWindow } from "../../domain/terminal.ts";
 import { FORMAT_VERSION, isFinished } from "../../domain/change.ts";
 import type { RemoteAvailabilityReasonDto } from "@corvi/contracts/availability";
+import type { BrowserPlacementDto } from "@corvi/contracts/browser";
 import { useChangeClient } from "../../app-root/sources/sources.ts";
 import { LifecycleFailures } from "../../app-root/ui/LifecycleFailures.tsx";
 import { useTerminalSlot } from "../../app-root/terminalSlotContext.ts";
@@ -287,8 +289,17 @@ export function ChangeView({
   const renameBrowserTab = (tabId: string, title: string): void => {
     client.browser.update(changeId, tabId, { title }).then(browser.replace, browserFailed);
   };
-  const moveBrowserTab = (from: number, to: number): void => {
-    client.browser.move(changeId, from, to).then((view) => browser.apply(view.tabs), browserFailed);
+  const placeBrowserTabs = (order: readonly BrowserPlacementDto[]): void => {
+    client.browser.place(changeId, order).then(
+      (view) => browser.apply(view.tabs),
+      (e: unknown) => {
+        // The row read again shows where the tabs are, and the drag can be made again on it. A tab
+        // closed elsewhere since the drop (404) is that race and needs no word; any other refusal
+        // (a finished change, the server out of reach) says why.
+        browser.reload();
+        if (!(e instanceof ClientError && e.status === 404)) browserFailed(e);
+      },
+    );
   };
   const closeBrowserTab = (tabId: string): void => {
     client.browser.close(changeId, tabId).then((view) => {
@@ -352,9 +363,7 @@ export function ChangeView({
    * from the render that registered the group: the group's factory runs when the keys come up, and
    * the windows are whatever is there then. */
   const windowListTarget = (): HTMLElement | null => {
-    const tabs = tabRowRef.current?.querySelectorAll<HTMLElement>(
-      "nav.window-tabs [data-window-index], nav.window-tabs [data-browser-index]",
-    );
+    const tabs = tabRowRef.current?.querySelectorAll<HTMLElement>("nav.window-tabs [data-row-index]");
     return tabs === null || tabs === undefined || tabs.length === 0 ? null : (tabs[tabs.length - 1] ?? null);
   };
   // The page's keys, in the order the leader reads them: the views, "+", the window list, the title
@@ -413,7 +422,7 @@ export function ChangeView({
         onRenameWindow={onRenameWindow}
         onCloseWindow={onCloseWindow}
         onSelectBrowserTab={selectBrowserTab}
-        onMoveBrowserTab={moveBrowserTab}
+        onPlaceBrowserTabs={placeBrowserTabs}
         onRenameBrowserTab={renameBrowserTab}
         onCloseBrowserTab={closeBrowserTab}
       />

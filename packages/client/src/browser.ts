@@ -9,6 +9,7 @@ import {
   ChangeBrowserTabsSchema,
   type BrowserOpenedDto,
   type BrowserPendingReadsDto,
+  type BrowserPlacementDto,
   type BrowserReadKind,
   type BrowserReadReplyDto,
   type BrowserReadResultDto,
@@ -30,11 +31,12 @@ export interface BrowserApi {
     change: BrowserUpdateRequestDto,
     options?: RequestOptions,
   ) => Promise<BrowserTabDto>;
-  /** The tab at position `from` takes the place of the one at `to`. */
-  readonly move: (
+  /** Place tabs among the change's windows: the listed ones in this order, each after the window it
+   * names (`null`: before the first; absent: after every window). Tabs not listed keep their place
+   * after them. */
+  readonly place: (
     changeId: ChangeId,
-    from: number,
-    to: number,
+    order: readonly BrowserPlacementDto[],
     options?: RequestOptions,
   ) => Promise<ChangeBrowserTabsDto>;
   readonly close: (
@@ -76,10 +78,10 @@ export const makeBrowserApi = (send: Send): BrowserApi => ({
     }),
   update: (changeId, tab, change, options) =>
     request(send, "PATCH", tabPath(changeId, tab), BrowserTabSchema, { ...options, body: change }),
-  move: (changeId, from, to, options) =>
-    request(send, "POST", `${changePath(changeId)}/browser/move`, ChangeBrowserTabsSchema, {
+  place: (changeId, order, options) =>
+    request(send, "POST", `${changePath(changeId)}/browser/place`, ChangeBrowserTabsSchema, {
       ...options,
-      body: { from, to },
+      body: { order },
     }),
   close: (changeId, tab, options) =>
     request(send, "DELETE", tabPath(changeId, tab), ChangeBrowserTabsSchema, options),
