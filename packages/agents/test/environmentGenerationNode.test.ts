@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { lstat, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { existsSync, writeFileSync } from "node:fs";
+import { lstat, mkdir, readFile, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect, Result } from "effect";
 
@@ -343,17 +344,81 @@ test("optional base files are linked only when the base has them", async () => {
     await writeHarness(f, "---\nlabel: Review\nbasedOnHarnessProfile: pi-bare\n---\n");
     const harness = await resolve(f, "global:review");
     const generated = await Effect.runPromise(generateEnvironment(optionsFor(f, harness)));
-    for (const name of [
-      "keybindings.json",
-      "SYSTEM.md",
-      "APPEND_SYSTEM.md",
-      "AGENTS.override.md",
-      "auth.json",
-    ]) {
+    for (const name of ["keybindings.json", "SYSTEM.md", "APPEND_SYSTEM.md", "AGENTS.override.md"]) {
       expect(await lstat(join(generated.dir, name)).catch(() => undefined)).toBeUndefined();
     }
-    // auth.json and the shared dirs are still created/linked, so credentials keep working.
+    // The shared dirs are still created and linked.
     expect((await lstat(join(generated.dir, "sessions"))).isSymbolicLink()).toBe(true);
+  } finally {
+    await cleanup(f);
+  }
+});
+
+test("state files Pi writes are linked before the base has them, so a first login is shared", async () => {
+  const f = await fixture("agents-first-login");
+  try {
+    await rm(f.agentDir, { recursive: true, force: true });
+
+    await writeHarness(f, "---\nlabel: Review\nbasedOnHarnessProfile: pi-bare\n---\n");
+    await writeHarness(f, "---\nlabel: Other\nbasedOnHarnessProfile: pi-bare\n---\n", "other");
+    const review = await Effect.runPromise(
+      generateEnvironment(optionsFor(f, await resolve(f, "global:review"))),
+    );
+    const other = await Effect.runPromise(
+      generateEnvironment({ ...optionsFor(f, await resolve(f, "global:other")), changeId: "change-2" }),
+    );
+    for (const name of ["auth.json", "mcp-auth.json", "models-store.json", "trust.json"]) {
+      expect((await lstat(join(review.dir, name))).isSymbolicLink()).toBe(true);
+      expect(await readlink(join(review.dir, name))).toBe(join(f.agentDir, name));
+    }
+
+    // What Pi does on /login with no auth.json: existsSync is false, then writeFileSync on the path.
+    const paneAuth = join(review.dir, "auth.json");
+    expect(existsSync(paneAuth)).toBe(false);
+    writeFileSync(paneAuth, '{"provider":{}}', { encoding: "utf-8", mode: 0o600 });
+
+    expect((await lstat(paneAuth)).isSymbolicLink()).toBe(true);
+    expect(await readFile(join(f.agentDir, "auth.json"), "utf8")).toBe('{"provider":{}}');
+    expect(await readFile(join(other.dir, "auth.json"), "utf8")).toBe('{"provider":{}}');
+  } finally {
+    await cleanup(f);
+  }
+});
+
+test("a login left in a generated directory is adopted into a base that has none", async () => {
+  const f = await fixture("agents-adopt-login");
+  try {
+    await rm(join(f.agentDir, "auth.json"), { force: true });
+    await writeHarness(f, "---\nlabel: Review\nbasedOnHarnessProfile: pi-bare\n---\n");
+    const options = optionsFor(f, await resolve(f, "global:review"));
+    const first = await Effect.runPromise(generateEnvironment(options));
+    // A pane whose auth.json is a real file Pi wrote there, not a link.
+    await rm(join(first.dir, "auth.json"));
+    await writeFile(join(first.dir, "auth.json"), '{"pane":{}}', { encoding: "utf8", mode: 0o600 });
+
+    const again = await Effect.runPromise(generateEnvironment(options));
+
+    expect((await lstat(join(again.dir, "auth.json"))).isSymbolicLink()).toBe(true);
+    expect(await readFile(join(f.agentDir, "auth.json"), "utf8")).toBe('{"pane":{}}');
+    expect((await stat(join(f.agentDir, "auth.json"))).mode & 0o777).toBe(0o600);
+  } finally {
+    await cleanup(f);
+  }
+});
+
+test("a login left in a generated directory gives way to the base's own", async () => {
+  const f = await fixture("agents-base-login-wins");
+  try {
+    await writeHarness(f, "---\nlabel: Review\nbasedOnHarnessProfile: pi-bare\n---\n");
+    const options = optionsFor(f, await resolve(f, "global:review"));
+    const first = await Effect.runPromise(generateEnvironment(options));
+    await rm(join(first.dir, "auth.json"));
+    await writeFile(join(first.dir, "auth.json"), '{"pane":{}}', "utf8");
+
+    const again = await Effect.runPromise(generateEnvironment(options));
+
+    expect((await lstat(join(again.dir, "auth.json"))).isSymbolicLink()).toBe(true);
+    expect(await readFile(join(f.agentDir, "auth.json"), "utf8")).toBe("{}\n");
   } finally {
     await cleanup(f);
   }

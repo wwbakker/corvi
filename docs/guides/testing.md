@@ -218,9 +218,9 @@ bun run sandbox:server --root ~/corvi-trial
 - Never copy credentials from your own configuration into the root, and never point a sandbox at
   your own directories. A copied login is a second holder of the same tokens, and Corvi writes to
   the directories it is given.
-- Log pi in with the command above, not with `/login` in a Corvi pane. A pane's agent directory is
-  generated and links `auth.json` only when `<root>/pi-agent` has one, so a first login made in a
-  pane stays in that pane's directory.
+- A `/login` made in a pi pane of the sandbox lands in `<root>/pi-agent` too: a pane's generated
+  agent directory links `auth.json` there even before it exists. The command above is still the
+  simplest way, since it needs no running sandbox.
 - Starting the same root again keeps the logins and the `sandbox` change. Keep the root outside any
   repository and the temp directory. When you are done with it, stop the sandbox, log out with
   `claude auth logout` and `pi auth logout <provider>` (the same variables set), and delete the root.
@@ -366,8 +366,8 @@ on the macOS spawn helper. A successful install alone is not a native-runtime te
 `tests/integration/app/node-runtime.test.ts` checks spawn, output, resize, exit, and shutdown on a
 terminal host under Node and on the one the server starts under Electron's Node. CI runs it on
 Linux x64 (`test`) and on Apple silicon macOS (`test-macos`, the only job that uses the spawn helper).
-No job runs the Intel macOS prebuild, which has a spawn helper of its own, so before changing the pin,
-also run that test on an Intel Mac.
+Intel Macs are not supported, so no job runs the Intel macOS prebuild and its own spawn helper,
+and moving the pin needs no run on one.
 
 `bun run effect:lint` is available for Effect diagnostics. Do not suppress a diagnostic to hide
 an incorrect dependency or error type. Record any existing blockers separately from new failures.
