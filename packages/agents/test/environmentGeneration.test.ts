@@ -138,6 +138,17 @@ test("mode all inherits the base directories, packages and MCP servers, and adds
   ]);
 });
 
+test("the state files Pi writes are planned as state files, the user's own files as files", () => {
+  const kinds = new Map(plan(harnessProfileOf({})).sharedState.map((state) => [state.name, state.kind]));
+  for (const name of ["auth.json", "mcp-auth.json", "models-store.json", "trust.json"]) {
+    expect(kinds.get(name)).toBe("state-file");
+  }
+  for (const name of ["models.json", "keybindings.json", "SYSTEM.md", "APPEND_SYSTEM.md"]) {
+    expect(kinds.get(name)).toBe("file");
+  }
+  expect(kinds.get("sessions")).toBe("directory");
+});
+
 test("base settings resource entries are inherited, and builtin entries survive mode none", () => {
   const base: EnvironmentBase = {
     ...BASE,
