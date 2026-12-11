@@ -1,6 +1,7 @@
 /** Persistent subagents for a change: the orchestrator's operations, and the relay's two. */
 import { Schema } from "effect";
 
+import { ClientError } from "@corvi/client";
 import { ago, duration } from "@corvi/contracts/display";
 import {
   SUBAGENT_AWAIT_DEFAULT_WAIT_SECONDS,
@@ -15,7 +16,7 @@ import {
   type SubagentWindowEndedDto,
 } from "@corvi/contracts/subagents";
 
-import { EXIT } from "../errors.ts";
+import { CliFailure, EXIT } from "../errors.ts";
 import { done, endCause, inChange } from "./shared.ts";
 import { LinesParameter, screenText } from "./terminal.ts";
 import { operation, type Surface } from "./types.ts";
@@ -171,6 +172,24 @@ const timeoutHeadline = (
  * not asked again at all. */
 const REISSUE_FLOOR_MS = 1000;
 
+/** The pauses between the requests of a wait while the server cannot be reached: quick at first,
+ * for a server that is restarting, then every few seconds. */
+const UNREACHABLE_PAUSES_MS = [500, 1000, 2000, 5000] as const;
+
+/** How a wait ends when the server stayed out of reach until its deadline: not a refusal, and
+ * nothing happened to the subagents that Corvi knows of. */
+const unreachableFailure = (
+  surface: Surface,
+  params: Parameters<typeof awaitAgain>[1],
+  unreachableMs: number,
+): CliFailure =>
+  new CliFailure(
+    `the server could not be reached for ${duration(Math.max(1, Math.round(unreachableMs / 1000)))}, ` +
+      "so Corvi could not tell how the subagents stand; they may well still be working. " +
+      `Call ${awaitAgain(surface, params)} again once the server answers.`,
+    EXIT.noServer,
+  );
+
 /** Sleep `ms`, or less when `signal` aborts first. */
 const pause = (ms: number, signal: AbortSignal | undefined): Promise<void> =>
   new Promise((resolve) => {
@@ -189,6 +208,13 @@ const pause = (ms: number, signal: AbortSignal | undefined): Promise<void> =>
 const overdueLine = (surface: Surface, id: string, overdue: SubagentReplyOverdueDto): string => {
   const screen = surface.invocation(subagentScreen, { id });
   const readPane = `Read its pane (${screen})`;
+  if ("quietSince" in overdue) {
+    return (
+      `${id}: turn ${overdue.turn} reported working until ${overdue.quietSince} and has reported nothing since — ` +
+      "it may be busy in one long call, or its reports stopped reaching Corvi. " +
+      `${readPane}: it shows whether it is still at work. Do not spawn another while it is.`
+    );
+  }
   return "silentSince" in overdue
     ? `${id}: turn ${overdue.turn} was sent at ${overdue.silentSince} and its agent has reported nothing ` +
         "since — Corvi's extension is likely not loaded in it, so its reply will never arrive" +
@@ -200,6 +226,14 @@ const overdueLine = (surface: Surface, id: string, overdue: SubagentReplyOverdue
       : `${id}: turn ${overdue.turn} has been waiting since ${overdue.waitingSince} with no recorded reply — ` +
         `its reply may not have reached Corvi, or it is asking a question. ${readPane} before you spawn another.`;
 };
+
+/** The call that waits for the reply to the message just appended, as the caller's surface spells
+ * it: `; await its reply with corvi subagent await rev-1 --turn 3`. The turn to await is that
+ * message's number, not a count of turns. Nothing without a number. */
+const awaitReplyHint = (surface: Surface, id: string, message: number | undefined): string =>
+  message === undefined
+    ? ""
+    : `; await its reply with ${surface.invocation(subagentAwait, { ids: [id], turn: message })}`;
 
 /** What a subagent is doing, in one word. */
 const stateWord = (
@@ -301,7 +335,11 @@ export const subagentCreate = operation({
       { profile: params.profile, ...(params.prompt === undefined ? {} : { prompt: params.prompt }) },
       params.idempotencyKey,
     );
-    return done(instance, `created ${instance.id} (message ${instance.messages[0]?.number ?? "?"})`);
+    const first = instance.messages[0]?.number;
+    return done(
+      instance,
+      `created ${instance.id} (message ${first ?? "?"})${awaitReplyHint(context.surface, instance.id, first)}`,
+    );
   },
 });
 
@@ -344,7 +382,8 @@ export const subagentSend = operation({
     text: Schema.NonEmptyString.annotate({ description: "the message to deliver" }),
     idempotencyKey: IdempotencyKey,
   }),
-  cli: { positionals: ["id", "text"], aliases: { subagent: "id" } },
+  // `--prompt`, as `create` spells its message, is the same text here.
+  cli: { positionals: ["id", "text"], aliases: { subagent: "id", prompt: "text" } },
   run: async (context, params) => {
     const message = await context.client.subagents.send(
       inChange(context),
@@ -352,7 +391,10 @@ export const subagentSend = operation({
       { text: params.text },
       params.idempotencyKey,
     );
-    return done(message, `sent to ${params.id} (message ${message.number})`);
+    return done(
+      message,
+      `sent to ${params.id} (message ${message.number})${awaitReplyHint(context.surface, params.id, message.number)}`,
+    );
   },
 });
 
@@ -406,15 +448,36 @@ export const subagentAwait = operation({
     // the whole seconds left, rounded, so the wait ends within half a second of its deadline, and
     // what is left after the last park is a check-in (0).
     const cancelled = (): boolean => context.signal?.aborted === true;
+    // An await only reads, so a request that cannot reach the server (a restart, a moment of
+    // overload) is asked again after a pause, until the deadline: the subagents go on working
+    // meanwhile, and ending the wait would read as if something had happened to them.
+    let unreachableSince: number | undefined;
+    let tries = 0;
     let result: SubagentAwaitResponseDto;
     for (; ; started = performance.now()) {
       const ask = Math.min(Math.max(0, Math.round((deadline - started) / 1000)), SUBAGENT_LONG_POLL_SECONDS);
-      result = await context.client.subagents.await(inChange(context), {
-        ids: params.ids ?? [],
-        ...(params.all === true ? { all: true } : {}),
-        ...(params.turn === undefined ? {} : { turn: params.turn }),
-        waitSeconds: ask,
-      });
+      try {
+        result = await context.client.subagents.await(inChange(context), {
+          ids: params.ids ?? [],
+          ...(params.all === true ? { all: true } : {}),
+          ...(params.turn === undefined ? {} : { turn: params.turn }),
+          waitSeconds: ask,
+        });
+      } catch (error) {
+        // A refusal is an answer, and a cancelled call is the caller's own doing: neither is retried,
+        // and a cancelled one ends on the request's own error rather than the unreachable verdict.
+        if (!(error instanceof ClientError) || error.status !== undefined || cancelled()) throw error;
+        unreachableSince ??= started;
+        const left = deadline - performance.now();
+        if (left <= 0)
+          throw unreachableFailure(context.surface, params, performance.now() - unreachableSince);
+        const wait = UNREACHABLE_PAUSES_MS[Math.min(tries++, UNREACHABLE_PAUSES_MS.length - 1)] ?? 0;
+        await pause(Math.min(wait, left), context.signal);
+        if (cancelled()) throw error;
+        continue;
+      }
+      unreachableSince = undefined;
+      tries = 0;
       // Settled; nothing to wait for (no subagents, or a server that reports no status); the last
       // check-in made; or given up.
       if (result.status !== "timeout" || (result.subagents ?? []).length === 0) break;

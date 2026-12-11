@@ -419,6 +419,10 @@ export type LiveSubagent = {
   /** The pane waits on a prompt of its own (a permission prompt): whatever is typed into it
    * answers that prompt. Only set with `waiting`, and only by a reporter that knows. */
   readonly agentBlocked?: boolean;
+  /** When the reporter last reported anything, even a status no longer presented (a `working`
+   * whose heartbeat stopped arriving): the difference between a reporter that never spoke and one
+   * that went quiet. */
+  readonly agentReportedAt?: string;
 };
 
 /** The live subagent host sessions of a change, keyed by subagent id. A host that is not running
@@ -441,6 +445,7 @@ const liveSubagentsAsync = async (owner: TerminalOwner): Promise<Map<string, Liv
     if (!subagentId) continue;
     const stored = statusOf(session.id, session.incarnation);
     const status = presentStatus(stored, session.status);
+    const reportedAt = (stored === undefined ? session.status : (stored ?? undefined))?.at;
     const state = status?.state;
     const windowId = session.metadata?.window ?? session.id;
     const index = indexOf.get(windowId);
@@ -448,6 +453,7 @@ const liveSubagentsAsync = async (owner: TerminalOwner): Promise<Map<string, Liv
       window: session.id,
       windowId,
       ...(index === undefined ? {} : { index }),
+      ...(reportedAt === undefined ? {} : { agentReportedAt: reportedAt }),
       ...(state === "working" || state === "waiting"
         ? {
             agentStatus: state,

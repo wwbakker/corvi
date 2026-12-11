@@ -38,6 +38,7 @@ export const SHIPPED_TEXTS: Readonly<
       "f0e8214cee1afa71c666aec77f75ec0ffc8ae5efdc92ff5bc34e200afd4a2c00",
       "d322a8b37a8ea429d17923a9710d1074ed448db7ac23de60ee7456d1b321f760",
       "806525e46d872a4d28f233c8829b83e8412bf75cca5d5aa4756757044c3ee85a",
+      "1195c485d6962b7ff60aeade06fe76aa23b535441a9a7f14b6792c5456482647",
     ],
     "commit-pr-checks": [
       "f9c6d79f987cada79880e6fac5b7956cfb20efabd38c372572e0c1b8c8b52cb0",

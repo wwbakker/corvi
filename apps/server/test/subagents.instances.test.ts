@@ -898,6 +898,10 @@ test("await --turn refuses several targets or an unknown inbound", async () => {
   await expect(run(awaitReady(change, { ids: [id], mode: "any", turn: 99 }))).rejects.toThrow(
     /no inbound message 99/,
   );
+  // ...and it names the numbers that do: the one create printed.
+  await expect(run(awaitReady(change, { ids: [id], mode: "any", turn: 99 }))).rejects.toThrow(
+    `subagent ${id} has no inbound message 99 — a turn is the message number create or send printed: 1`,
+  );
 });
 
 test("await --turn keeps waiting for an earlier turn while the default answers the latest", async () => {
@@ -1049,7 +1053,10 @@ test("result names the reply for an explicit turn, or null when none has landed"
   expect((await run(resultOfSubagent(change, id, 2)))?.number).toBe(reply.number);
   // A known inbound turn with no reply yet is null; a turn that is no inbound message is refused.
   expect(await run(resultOfSubagent(change, id, 1))).toBeNull();
-  await expect(run(resultOfSubagent(change, id, 9))).rejects.toThrow(/no inbound message 9/);
+  // The refusal lists the inbound numbers, not the reply's: 1 and 2, never 3.
+  await expect(run(resultOfSubagent(change, id, 3))).rejects.toThrow(
+    `subagent ${id} has no inbound message 3 — a turn is the message number create or send printed: 1 and 2`,
+  );
 });
 
 test("await and result are read-only: repeated calls leave the record unchanged", async () => {

@@ -123,6 +123,12 @@ test("a positional parameter may be given as its flag, as the MCP tools name it"
   );
 });
 
+test("send takes --prompt as its text, as create spells its message", () => {
+  const sent = commandFor(parseArgs(["subagent", "send", "rev-1", "--prompt", "Look again"]));
+  expect(sent.operation.name).toBe("subagent.send");
+  expect(sent.raw).toEqual({ id: "rev-1", text: "Look again" });
+});
+
 test("flags read one way: a value or a switch, never a global's name, never the text flag's", () => {
   const { values, switches } = flagNames();
   expect([...values].filter((flag) => switches.has(flag))).toEqual([]);
