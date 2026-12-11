@@ -38,6 +38,7 @@ const { Terminal } = require("@xterm/headless") as {
     readonly scrollback?: number;
     /** The serialize addon reads `buffer.normal`, a proposed API. */
     readonly allowProposedApi?: boolean;
+    readonly logLevel?: "off";
   }) => XTerm;
 };
 
@@ -77,8 +78,10 @@ export type Screen = {
   readonly bufferRows: number;
   /** Of `bufferRows`, the rows above the viewport. */
   readonly scrollbackRows: number;
-  /** Feed host bytes at the offset they start at. Bytes must arrive in order. */
-  write(bytes: Uint8Array, seq: number): void;
+  /** Feed host bytes at the offset they start at. Bytes must arrive in order. The parser queues what
+   * it has not reached, and throws once 50 MB wait: `onApplied` is called when these bytes have
+   * parsed, so the caller can bound what it feeds. Not called for bytes still queued at `dispose`. */
+  write(bytes: Uint8Array, seq: number, onApplied?: () => void): void;
   /** Load a stored serialized screen and set the host offset it covers. The bytes are the store's
    * replay, not host bytes; the offset is the host offset they represent, so a host attach can
    * resume from it. */
@@ -121,6 +124,9 @@ export const makeScreen = (size: { readonly cols: number; readonly rows: number 
     rows: size.rows,
     scrollback: SCREEN_SCROLLBACK,
     allowProposedApi: true,
+    // xterm logs its whole parser state for every invalid sequence. A binary printed to the terminal
+    // has hundreds of thousands, and writing them out is far slower than parsing.
+    logLevel: "off",
   });
   const addon = new SerializeAddon();
   term.loadAddon(addon);
@@ -154,13 +160,14 @@ export const makeScreen = (size: { readonly cols: number; readonly rows: number 
     get scrollbackRows(): number {
       return term.buffer.active.baseY;
     },
-    write: (bytes, seq) => {
+    write: (bytes, seq, onApplied) => {
       // The parser is asynchronous; the callback is where the offset and the attach waits move.
       // Monotonic: the gap policy can land ring bytes behind a seeded offset, and those must not
       // pull the applied offset back (the screen still draws them, the offset just stays ahead).
       term.write(bytes, () => {
         applied = Math.max(applied, seq + bytes.length);
         settle();
+        onApplied?.();
       });
     },
     seed: (data, offset) => {

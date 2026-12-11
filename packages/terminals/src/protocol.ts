@@ -8,6 +8,9 @@
  */
 export const PROTOCOL = 1;
 
+/** The `code` of the error a host answers for a session it does not have. */
+export const NO_SUCH_SESSION = "no-such-session";
+
 /** Why an agent waits: `done` — its turn settled; `input` — it wants you to act (a permission
  * prompt, a question, a failed turn). Wider than `blocked`, which says only that a prompt is open
  * and would take typed keys as its answer: a failed turn needs you but is not blocked. */

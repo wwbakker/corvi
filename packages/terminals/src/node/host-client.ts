@@ -20,7 +20,7 @@ import { dirname } from "node:path";
 import { connect, type Socket } from "node:net";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { PROTOCOL, type Owner, type SessionInfo } from "../protocol.ts";
+import { NO_SUCH_SESSION, PROTOCOL, type Owner, type SessionInfo } from "../protocol.ts";
 import { identityOf, mismatches, type HostIdentity, type HostMismatch } from "./host-identity.ts";
 
 export { PROTOCOL };
@@ -83,6 +83,18 @@ const expectOk = (reply: Record<string, unknown>, what: string): Record<string, 
   return reply;
 };
 
+/** The host answered that it does not have the session: it ended long ago, or this is another
+ * host than the one that ran it. */
+export class SessionNotFoundError extends Error {
+  readonly sessionId: string;
+
+  constructor(sessionId: string) {
+    super(`no such session: ${sessionId}`);
+    this.sessionId = sessionId;
+    this.name = "SessionNotFoundError";
+  }
+}
+
 export class HostClient {
   private readonly socket: Socket;
   private nextId = 0;
@@ -106,6 +118,8 @@ export class HostClient {
   private readonly activeIncarnation = new Map<string, number>();
   private buffer = "";
   private closed = false;
+  /** Who is behind on what this connection delivered; it is not read while anyone is. */
+  private readonly readingPausedBy = new Set<string>();
 
   private constructor(socket: Socket) {
     this.socket = socket;
@@ -149,14 +163,18 @@ export class HostClient {
       const incarnation = typeof message.incarnation === "number" ? message.incarnation : 0;
       const key = receivedKey(message.id, incarnation);
       this.received.set(key, Math.max(this.received.get(key) ?? 0, seq + data.length));
-      for (const listener of this.dataListeners.get(message.id) ?? []) listener(data, incarnation, seq);
+      // A copy: a listener may remove itself, and that must not skip the next one.
+      for (const listener of [...(this.dataListeners.get(message.id) ?? [])])
+        listener(data, incarnation, seq);
       return;
     }
     if (message.type === "exit" && typeof message.id === "string") {
       const code = typeof message.exitCode === "number" ? message.exitCode : 0;
       const signal = typeof message.signal === "number" ? message.signal : 0;
       const incarnation = typeof message.incarnation === "number" ? message.incarnation : 0;
-      for (const listener of this.exitListeners.get(message.id) ?? []) listener(code, signal, incarnation);
+      // A copy: a hub's exit listener removes itself, and that must not skip the next one.
+      for (const listener of [...(this.exitListeners.get(message.id) ?? [])])
+        listener(code, signal, incarnation);
       return;
     }
     if (typeof message.requestId === "number") {
@@ -241,7 +259,9 @@ export class HostClient {
   async attach(id: string, since?: number): Promise<AttachResult> {
     const active = this.activeIncarnation.get(id);
     const from = since ?? (active !== undefined ? (this.received.get(receivedKey(id, active)) ?? 0) : 0);
-    const reply = expectOk(await this.call({ type: "session.attach", id, since: from }), `attach ${id}`);
+    const answer = await this.call({ type: "session.attach", id, since: from });
+    if (answer.type === "error" && answer.code === NO_SUCH_SESSION) throw new SessionNotFoundError(id);
+    const reply = expectOk(answer, `attach ${id}`);
     const incarnation = typeof reply.incarnation === "number" ? reply.incarnation : 0;
     this.activeIncarnation.set(id, incarnation);
     return {
@@ -323,6 +343,18 @@ export class HostClient {
     if (listeners === undefined) return;
     const at = listeners.indexOf(listener);
     if (at !== -1) listeners.splice(at, 1);
+  }
+
+  /** Stop reading from the host until `holder` (and every other holder) resumes. Replies and other
+   * sessions' output wait as well, so hold it only while working through what already arrived. */
+  pauseReading(holder: string): void {
+    this.readingPausedBy.add(holder);
+    this.socket.pause();
+  }
+
+  /** Let go of a pause. Does nothing for a holder that has none. */
+  resumeReading(holder: string): void {
+    if (this.readingPausedBy.delete(holder) && this.readingPausedBy.size === 0) this.socket.resume();
   }
 
   /** Errors the host sent that do not answer a pending call; never dropped. */

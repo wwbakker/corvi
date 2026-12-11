@@ -13,6 +13,9 @@
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
+    // The server and the host run under Node, which strips types and refuses syntax it would have to
+    // transform (parameter properties, enums, namespaces).
+    "erasableSyntaxOnly": true,
     "noEmit": true,
 
     // Best practices
