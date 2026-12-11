@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { launchOf, typedTurn } from "../src/harness.ts";
+import { launchOf, opencodeWindowLaunch, typedTurn } from "../src/harness.ts";
 
 test("pi is launched with the session id, name, model and thinking level", () => {
   const launch = launchOf({
@@ -50,7 +50,7 @@ test("an opencode session is made with its model, then opened, without a thinkin
   expect(launch().command).toBe("sh");
   expect(launch().args[1]).toContain("opencode api --standalone session.create");
   expect(launch().args[1]).toContain(
-    'CORVI_OPENCODE_SESSION_ID=$1 exec opencode --standalone --session "$1"',
+    'CORVI_OPENCODE_SESSION_ID=$id exec opencode --standalone --session "$id" "$@"',
   );
   expect(launch().args[3]).toBe("ses_1");
   expect(made()).toEqual(session);
@@ -162,6 +162,50 @@ test("an opencode session that cannot be made ends the launch with opencode's ow
     expect(ran.exitCode).toBe(3);
     expect(ran.stderr.toString()).toContain("reason");
     expect(ran.stdout.toString()).toBe("");
+  } finally {
+    await rm(bin, { recursive: true, force: true });
+  }
+});
+
+test("a prompted opencode window opens a session made with its model, and its prompt is the plugin's", async () => {
+  const launch = (model: string | undefined, submittedBy: "plugin" | "opencode"): readonly string[] => {
+    const { command, args } = opencodeWindowLaunch({
+      sessionId: "ses_w",
+      cwd: "/c",
+      ...(model === undefined ? {} : { model }),
+      prompt: "-fix\r\nit\u001b[2J",
+      submittedBy,
+    });
+    return [command, ...args];
+  };
+  expect(JSON.parse(launch("zai/glm-5.3#high", "plugin")[5] ?? "")).toEqual({
+    id: "ses_w",
+    model: { providerID: "zai", id: "glm-5.3", variant: "high" },
+    location: { directory: "/c" },
+  });
+  // A name without a provider names no opencode model: the session is opencode's default.
+  expect(JSON.parse(launch("glm-5.3", "plugin")[5] ?? "")).toEqual({
+    id: "ses_w",
+    location: { directory: "/c" },
+  });
+  const bin = await mkdtemp(join(tmpdir(), "opencode-launch-test-"));
+  try {
+    // A stand-in opencode that records how it was opened, and the plugin's variables.
+    await writeFile(
+      join(bin, "opencode"),
+      `#!/bin/sh\nprintf '%s|' "$@" "session=$CORVI_OPENCODE_SESSION_ID" "first=$CORVI_OPENCODE_FIRST_PROMPT"; echo\n`,
+    );
+    await chmod(join(bin, "opencode"), 0o755);
+    const run = (submittedBy: "plugin" | "opencode"): string => {
+      const ran = Bun.spawnSync([...launch(undefined, submittedBy)], {
+        env: { PATH: `${bin}:${process.env.PATH ?? ""}` },
+      });
+      expect(ran.exitCode).toBe(0);
+      return ran.stdout.toString();
+    };
+    expect(run("plugin")).toBe("--standalone|--session|ses_w|session=ses_w|first=-fix\nit[2J|\n");
+    // Without the plugin, opencode submits it, and nothing names the session to a relay.
+    expect(run("opencode")).toBe("--standalone|--session|ses_w|--prompt|-fix\nit[2J|session=|first=|\n");
   } finally {
     await rm(bin, { recursive: true, force: true });
   }

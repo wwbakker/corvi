@@ -4,13 +4,14 @@
  * where opencode is not installed.
  *
  * opencode runs with its own home, configuration and database, on a model this test serves and a
- * `corvi` that records its calls.
+ * `corvi` that records its calls. Only that model's provider is enabled: a run that falls back to
+ * another model fails here, rather than reaching opencode's hosted one.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chmod, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-import { launchOf, OPENCODE_PANE_FLAGS } from "@corvi/agents/harness";
+import { launchOf, opencodeWindowLaunch } from "@corvi/agents/harness";
 import { opencodeConfigContent, opencodeModelEnvironment } from "@corvi/agents/node";
 import { budget, waitFor } from "@corvi/test-support/wait";
 import { testTempDir } from "../helpers.ts";
@@ -77,7 +78,12 @@ beforeAll(async () => {
     port: 0,
     hostname: "127.0.0.1",
     fetch: async (request) => {
-      const asked = (await request.json()) as ModelRequest;
+      // Only chat completions are served; opencode may also list the models.
+      const asked =
+        request.method === "POST"
+          ? ((await request.json().catch(() => undefined)) as ModelRequest | undefined)
+          : undefined;
+      if (asked?.messages === undefined) return new Response("not served here", { status: 404 });
       requests.push(asked);
       // The notice's run fails, so the test sees a failed run as well.
       return JSON.stringify(asked.messages.at(-1)?.content).includes(NOTICE)
@@ -93,6 +99,7 @@ beforeAll(async () => {
     join(root, "config/opencode/opencode.json"),
     JSON.stringify({
       autoupdate: false,
+      enabled_providers: ["fake"],
       provider: {
         fake: {
           npm: "@ai-sdk/openai-compatible",
@@ -207,7 +214,18 @@ withOpencode(
     requests.length = 0;
     await inPane(
       "window",
-      () => ["opencode", ...OPENCODE_PANE_FLAGS, "--prompt", "Fix the login"],
+      (cwd) => {
+        // As Corvi opens a window that starts on a prompt (`harnessWindowCommand`).
+        const launch = opencodeWindowLaunch({
+          sessionId: "ses_corvicontractwindow",
+          cwd,
+          model: "fake/other",
+          prompt: "Fix the login",
+          // The plugin is linked here, as `bun run extension:install:opencode` links it.
+          submittedBy: "plugin",
+        });
+        return [launch.command, ...launch.args];
+      },
       {
         ...questions,
         OPENCODE_CONFIG_CONTENT: opencodeConfigContent(layer, questions, { ownSubagents: false }) ?? "",
@@ -223,6 +241,9 @@ withOpencode(
         );
       },
     );
+    // The user's own prompt runs on the pane's model too, not on one opencode picked while loading.
+    const first = requests.find((asked) => JSON.stringify(asked.messages.at(-1)).includes("Fix the login"));
+    expect(first?.model).toBe("other");
     const notice = requests.find((asked) => JSON.stringify(asked.messages.at(-1)).includes(NOTICE));
     expect(notice?.model).toBe("other");
     // In the session of the user's own prompt, so the agent that asked reads the answers.

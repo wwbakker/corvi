@@ -1,8 +1,10 @@
 /**
  * Corvi's work in one opencode process: one event subscription feeding the reporter
- * (`agent-state.ts`), the subagent relay (`turns.ts`) and the inbox loop (`inbox.ts`).
+ * (`agent-state.ts`), the subagent relay (`turns.ts`) and the inbox loop (`inbox.ts`), and a
+ * window's first prompt (`first-prompt.ts`).
  */
 import { startReporter } from "./agent-state.ts";
+import { submitFirstPrompt, takeFirstPrompt } from "./first-prompt.ts";
 import { HOST_EVENT_TYPES, sessionOfEvent, type HostEvent, type PluginContext } from "./host.ts";
 import { inboxOfSession } from "./inbox-core.ts";
 import { startInbox } from "./inbox.ts";
@@ -88,6 +90,8 @@ export const startPane = (
   } else if (subagentId !== undefined) {
     log("no CORVI_OPENCODE_SESSION_ID in this subagent's pane: its turns are not relayed");
   }
+  const first = subagentId === undefined ? takeFirstPrompt() : undefined;
+  if (first !== undefined) void submitFirstPrompt(context, first, log);
   if (inboxOfSession()) startInbox({ context, sessions, exec, signal, log });
 
   return {

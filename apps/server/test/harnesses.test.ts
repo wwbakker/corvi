@@ -1,7 +1,7 @@
 /** The harness server wiring against isolated config and state: the files, the resolved views,
  * the change's selectors, regeneration on save, and cleanup. */
 import { afterAll, expect, test } from "bun:test";
-import { lstat, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import type { Change } from "@corvi/changes/record";
@@ -856,6 +856,54 @@ test("a window that must report is refused on agy or opencode without its plugin
   expect(opened).toHaveLength(1);
 });
 
+test("a prompted opencode window's first prompt is the plugin's when it is installed, else opencode's", async () => {
+  reloadConfigSync();
+  await runEffect(
+    writeHarnessProfileFile({
+      scope: "global",
+      id: "oc-first",
+      text: "---\nlabel: First prompt\nbasedOnHarnessProfile: opencode\nmodel: zai/glm-5.3\n---\n",
+    }),
+  );
+  const dirs = { opencode: join(own, "first-prompt-opencode"), antigravity: join(own, "first-prompt-agy") };
+  await mkdir(dirs.opencode, { recursive: true });
+  await mkdir(dirs.antigravity, { recursive: true });
+  const entry = join(own, "first-prompt-plugin.ts");
+  await writeFile(entry, "export default {};\n");
+  await symlink(entry, join(dirs.opencode, "corvi.ts"));
+  const opened: string[] = [];
+  const fake = async (_owner: unknown, _directory: string, command: string): Promise<string> => {
+    opened.push(command);
+    return "w-test";
+  };
+  const open = (start: Parameters<typeof openHarnessWindow>[3]): Promise<unknown> =>
+    runEffect(
+      openHarnessWindow(
+        change,
+        { harnessProfile: "global:oc-first", directory: "change" },
+        fake as never,
+        start,
+      ),
+    );
+
+  await open({ intent: "background", prompt: "Follow the workflow.", reporterDirs: dirs });
+  // The plugin submits it: the script takes it as its last argument, and opencode gets no `--prompt`.
+  expect(opened[0]).toEndWith(` 'Follow the workflow.'`);
+  expect(opened[0]).not.toContain("--prompt");
+  const session = /'opencode' '(ses_[^']*)' '(\{[^']*\})'/.exec(opened[0] ?? "");
+  expect(session?.[1]).toMatch(/^ses_[0-9a-f]{32}$/);
+  expect(JSON.parse(session?.[2] ?? "{}")).toMatchObject({
+    id: session?.[1],
+    model: { providerID: "zai", id: "glm-5.3" },
+  });
+
+  // No extension directories to look in (none in tests): opencode's own `--prompt` submits it.
+  await open({ intent: "activate", prompt: "Follow the workflow." });
+  expect(opened[1]).toEndWith(` '--prompt' 'Follow the workflow.'`);
+  // Each window gets a session of its own.
+  expect(opened[1]).not.toContain(session?.[1] ?? "no session");
+});
+
 test("a harness window runs its agent, with opencode's private server and claude's model and effort", () => {
   const dir = "/work/change";
   expect(harnessWindowCommand({ harness: "pi", fields: {} as never }, { directory: dir })).toBe("exec pi");
@@ -950,6 +998,40 @@ test("a harness window started on a prompt takes it on its command line, quoted 
   );
   expect(opencode.startsWith("exec opencode ")).toBe(true);
   expect(opencode.endsWith(` --prompt ${word}`)).toBe(true);
+});
+
+test("a prompted opencode window opens a session made with its model first", () => {
+  const oc = { harness: "opencode" as const, fields: { model: "zai/glm-5.3" } as never };
+  const viaPlugin = harnessWindowCommand(oc, {
+    directory: "/w",
+    prompt: "Fix it",
+    newSession: { id: "ses_new", submittedBy: "plugin" },
+    warningsLine: "careful",
+  });
+  expect(viaPlugin.startsWith(`printf '%s\\n' 'careful'; exec 'sh' '-c' `)).toBe(true);
+  expect(viaPlugin).toContain("opencode api --standalone session.create");
+  expect(viaPlugin).toEndWith(
+    ` 'opencode' 'ses_new' '{"id":"ses_new","model":{"providerID":"zai","id":"glm-5.3"},"location":{"directory":"/w"}}' 'Fix it'`,
+  );
+  // Without the plugin, opencode's own `--prompt` submits it.
+  expect(
+    harnessWindowCommand(oc, {
+      directory: "/w",
+      prompt: "Fix it",
+      newSession: { id: "ses_new", submittedBy: "opencode" },
+    }),
+  ).toEndWith(` '--prompt' 'Fix it'`);
+  // Without a prompt, or when resuming, it opens as before.
+  const plain = (options: object): string =>
+    harnessWindowCommand(oc, {
+      directory: "/w",
+      newSession: { id: "ses_new", submittedBy: "plugin" },
+      ...options,
+    });
+  expect(plain({})).toBe("exec opencode --standalone");
+  expect(plain({ prompt: "Fix it", resumeSessionId: "ses_old" })).toBe(
+    "exec opencode --standalone --session 'ses_old' --prompt 'Fix it'",
+  );
 });
 
 test("an antigravity window runs agy with the window's directory trusted for the session", () => {
