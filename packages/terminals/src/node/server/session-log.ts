@@ -4,6 +4,11 @@ import { envNumber } from "../env.ts";
 
 export const SNAPSHOT_CADENCE_MS = 5000;
 export const MAX_BATCH_BYTES = 256 * 1024;
+/** A hub pauses the host connection when more than this waits for its screen's parser, and resumes it
+ * at the lower bound. Every session shares the connection, so the bounds are small: what waits is
+ * also how long the others' output and replies wait. */
+export const PAUSE_UNAPPLIED_BYTES = 1024 * 1024;
+export const RESUME_UNAPPLIED_BYTES = 256 * 1024;
 export const SWEEP_TICK_MS = 250;
 const TRACE_PERIOD_MS = 5000;
 

@@ -8,6 +8,7 @@ import {
   ensureHost,
   HostClient,
   restartHost,
+  SessionNotFoundError,
   type EnsureOptions,
   type SessionInfo,
 } from "../src/node/host-client.ts";
@@ -619,6 +620,162 @@ const rawExchange = async (
 };
 
 describe.skipIf(!usable)("terminal host under Node", () => {
+  test("a client that stops reading makes the program wait, and gets all of it when it reads on", async () => {
+    const fixture = await openHost();
+    const other = await HostClient.connect(fixture.options.socket);
+    try {
+      const total = 40_000_000;
+      const emitted = async (): Promise<number> => session(await other.list(), "flood")?.lastSeq ?? 0;
+      let received = 0;
+      let contiguous = true;
+      let exited = false;
+      fixture.client.onData("flood", (data, _incarnation, seq) => {
+        contiguous &&= seq === received;
+        received += data.length;
+      });
+      fixture.client.onExit("flood", () => {
+        exited = true;
+      });
+      await fixture.client.open("flood", {
+        cwd: fixture.dir,
+        // `stty` so the pty does not turn each newline into two bytes.
+        command: ["sh", "-c", `stty -opost; read go; yes 0123456789abcdef | head -c ${total}`],
+      });
+      await fixture.client.attach("flood");
+      fixture.client.pauseReading("test");
+      await other.write("flood", "go\n");
+
+      // The program is held up far short of its end, and stays there.
+      await waitFor("the flood to start", async () => (await emitted()) > 500_000);
+      let held = -1;
+      await waitFor("the flood to be held up", async () => {
+        const before = held;
+        await Bun.sleep(300);
+        held = await emitted();
+        return held === before;
+      });
+      expect(held).toBeLessThan(total / 4);
+
+      // A session nobody is slow on is not held up with it.
+      const seen: string[] = [];
+      other.onData("calm", (data) => seen.push(data.toString("utf8")));
+      await other.open("calm", { cwd: fixture.dir, command: ["sh", "-c", "echo CALM; read wait"] });
+      await other.attach("calm");
+      await waitFor("the other session's output", async () => seen.join("").includes("CALM"));
+
+      fixture.client.resumeReading("test");
+      await waitFor("the flood to end", async () => exited);
+      expect(contiguous).toBe(true);
+      expect(received).toBeGreaterThanOrEqual(total);
+    } finally {
+      other.close();
+      await closeHost(fixture);
+    }
+  }, 60_000);
+
+  test("with two clients on one session, the program waits for the slow one and both get all of it", async () => {
+    const fixture = await openHost();
+    const fast = await HostClient.connect(fixture.options.socket);
+    try {
+      const total = 40_000_000;
+      const emitted = async (): Promise<number> => session(await fast.list(), "flood")?.lastSeq ?? 0;
+      const reader = (client: HostClient): { received: () => number; contiguous: () => boolean } => {
+        let received = 0;
+        let contiguous = true;
+        client.onData("flood", (data, _incarnation, seq) => {
+          contiguous &&= seq === received;
+          received += data.length;
+        });
+        return { received: () => received, contiguous: () => contiguous };
+      };
+      const slowReader = reader(fixture.client);
+      const fastReader = reader(fast);
+      await fixture.client.open("flood", {
+        cwd: fixture.dir,
+        command: ["sh", "-c", `stty -opost; read go; yes 0123456789abcdef | head -c ${total}`],
+      });
+      await fixture.client.attach("flood");
+      await fast.attach("flood");
+      fixture.client.pauseReading("test");
+      await fast.write("flood", "go\n");
+
+      await waitFor("the flood to start", async () => (await emitted()) > 500_000);
+      let held = -1;
+      await waitFor("the flood to be held up", async () => {
+        const before = held;
+        await Bun.sleep(300);
+        held = await emitted();
+        return held === before;
+      });
+      expect(held).toBeLessThan(total / 4);
+      // The client that reads has everything the program printed so far.
+      await waitFor("the fast client to catch up", async () => fastReader.received() >= held);
+
+      fixture.client.resumeReading("test");
+      await waitFor("both clients to get the whole flood", async () =>
+        [slowReader, fastReader].every((entry) => entry.received() >= total),
+      );
+      expect(slowReader.contiguous()).toBe(true);
+      expect(fastReader.contiguous()).toBe(true);
+    } finally {
+      fast.close();
+      await closeHost(fixture);
+    }
+  }, 60_000);
+
+  test("an attach to a session the host does not have says so, and a listener leaving skips no other", async () => {
+    const fixture = await openHost();
+    try {
+      await expect(fixture.client.attach("never-opened")).rejects.toBeInstanceOf(SessionNotFoundError);
+
+      const heard: string[] = [];
+      const first = (): void => {
+        heard.push("first");
+        fixture.client.offExit("s", first);
+      };
+      fixture.client.onExit("s", first);
+      fixture.client.onExit("s", () => heard.push("second"));
+      await fixture.client.open("s", { cwd: fixture.dir, command: ["sh", "-c", "exit 0"] });
+      await fixture.client.attach("s");
+      await waitFor("the exit", async () => heard.length === 2);
+      expect(heard).toEqual(["first", "second"]);
+    } finally {
+      await closeHost(fixture);
+    }
+  }, 30_000);
+
+  test("a program waiting for a client goes on when that client leaves", async () => {
+    const fixture = await openHost();
+    const other = await HostClient.connect(fixture.options.socket);
+    try {
+      const entry = async (): Promise<SessionInfo | undefined> => session(await other.list(), "flood");
+      for (const leave of ["detach", "close"] as const) {
+        const slow = await HostClient.connect(fixture.options.socket);
+        await slow.open("flood", {
+          cwd: fixture.dir,
+          command: ["sh", "-c", "read go; yes 0123456789abcdef | head -c 40000000"],
+        });
+        await slow.attach("flood");
+        slow.pauseReading("test");
+        await other.write("flood", "go\n");
+        await waitFor("the flood to start", async () => ((await entry())?.lastSeq ?? 0) > 500_000);
+        await Bun.sleep(300);
+        expect((await entry())?.alive).toBe(true);
+        // The detach's reply waits behind the output this client does not read.
+        if (leave === "detach") void slow.detach("flood").catch(() => undefined);
+        else slow.close();
+        await waitFor(
+          `the program to finish after the ${leave}`,
+          async () => (await entry())?.alive === false,
+        );
+        slow.close();
+      }
+    } finally {
+      other.close();
+      await closeHost(fixture);
+    }
+  }, 60_000);
+
   test("opens a shell, attaches, runs a command, and records metadata", async () => {
     const fixture = await openHost();
     try {

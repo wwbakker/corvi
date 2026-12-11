@@ -1,9 +1,11 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import { captureErrors } from "@corvi/test-support/console";
 import { testTempDir } from "@corvi/test-support/temp";
 import { waitFor, writeOnceQuiet } from "@corvi/test-support/wait";
 import { hostClient, closeHostClient } from "../src/node/server/host-connection.ts";
+import { SessionNotFoundError } from "../src/node/host-client.ts";
 import {
   closeAttachments,
   flushScreens,
@@ -12,6 +14,7 @@ import {
   type ScreenText,
 } from "../src/node/server/session.ts";
 import { hubs, type Hub } from "../src/node/server/hub.ts";
+import { PAUSE_UNAPPLIED_BYTES, SWEEP_TICK_MS } from "../src/node/server/session-log.ts";
 import { hubStats, screenForTest } from "../src/node/server/hub-stats.ts";
 import { clearSnapshots, setSnapshot, snapshotOf } from "../src/node/server/snapshots.ts";
 
@@ -169,6 +172,100 @@ test("the screen is fed with no page attached", async () => {
   expect(saw(first, "ONE_1_MARK")).toBe(false);
 }, 60_000);
 
+test("a flood of binary output is parsed whole, with a bounded backlog and nothing logged", async () => {
+  // Invalid escape sequences (a DEL inside one), as a printed binary is full of: each one is a
+  // parsing error to xterm. More of them than its 50 MB queue takes.
+  const garbage = join(dir, "garbage.bin");
+  await Bun.write(garbage, "\x1b[\x7f\x1b(\x7fbinary\x00\xff\r\n".repeat(500_000));
+  const copies = Array.from({ length: 8 }, () => garbage).join(" ");
+  using errors = captureErrors();
+  const session = await openShell("HUB-FLOOD", undefined, [
+    "sh",
+    "-c",
+    `stty -opost -echo; read go; cat ${copies}; printf '\\030\\033cEND_MARK'; read wait`,
+  ]);
+  const hub = [...hubs.values()].find((candidate) => candidate.id === session.sessionId)!;
+  let backlog = 0;
+  const sample = setInterval(() => {
+    backlog = Math.max(backlog, hub.unapplied);
+  }, 1);
+  session.write("go\n");
+  await waitFor(
+    "the end of the flood",
+    async () => hub.screen.text(0).screen.join("").includes("END_MARK"),
+    60_000,
+  );
+  clearInterval(sample);
+
+  expect(hub.received).toBeGreaterThan(8 * Bun.file(garbage).size);
+  expect(hub.unapplied).toBe(0);
+  // The bound, and what one read of the socket can still deliver after the pause.
+  expect(backlog).toBeGreaterThan(0);
+  expect(backlog).toBeLessThan(4 * 1024 * 1024);
+  expect(errors.lines).toEqual([]);
+}, 90_000);
+
+test("an attach retried on a new connection moves the hub there whole, unpaused", async () => {
+  const id = "hub-retry-shell";
+  const size = { cols: 80, rows: 24 };
+  const first = await hostClient();
+  await first.open(id, {
+    cwd: dir,
+    command: ["sh", "-c", "yes 0123456789abcdef | head -c 3000000; read wait"],
+    ...size,
+  });
+  await waitFor("the output to be in the host's replay", async () => (await lastSeq(id)) >= 3_000_000);
+
+  // The connection is lost during the attach, and the retry comes before the sweep notices.
+  first.attach = async () => {
+    first.close();
+    while (!first.isClosed()) await Bun.sleep(1);
+    throw new Error("the host connection closed");
+  };
+  await expect(openHostSession(id, size, () => false)).rejects.toThrow("the host connection closed");
+  const hub = [...hubs.values()].find((candidate) => candidate.id === id)!;
+  // The sweep leaves a hub alone while a page attaches: here, the retry comes before it looks.
+  hub.attachingPage = true;
+
+  // A parser that is behind: nothing counts as applied until the replay has gone over the bound.
+  const write = hub.screen.write;
+  let behind: (() => void)[] | undefined = [];
+  hub.screen.write = (bytes, seq, onApplied) =>
+    write(bytes, seq, () => {
+      if (behind === undefined) onApplied?.();
+      else if (onApplied !== undefined) behind.push(onApplied);
+    });
+  const retried = openHostSession(id, size, () => false);
+  await waitFor("the hub to pause the connection", async () => hub.unapplied > PAUSE_UNAPPLIED_BYTES);
+  // What was read before the pause is still on its way through the parser.
+  await hub.screen.whenApplied(hub.received);
+  const caughtUp = behind;
+  behind = undefined;
+  for (const applied of caughtUp) applied();
+
+  // The attach's own reply waits behind the replay, so it answers only once the connection is read.
+  await retried;
+  const second = await hostClient();
+  expect(second).not.toBe(first);
+  expect((await second.list()).some((entry) => entry.id === id && entry.alive)).toBe(true);
+
+  // The hub moved to the new connection whole: the sweep finds it live, and it hears the exit there.
+  hub.attachingPage = false;
+  await Bun.sleep(3 * SWEEP_TICK_MS);
+  expect(hubs.get(hub.key)).toBe(hub);
+  expect(hub.attachment?.client).toBe(second);
+  await second.write(id, "\n");
+  await waitFor("the hub to hear the session's exit", async () => !hubs.has(hub.key));
+  expect(hub.end).toEqual({ exitCode: 0, signal: 0 });
+}, 60_000);
+
+test("a screen for a session the host does not have ends at once, instead of waiting forever", async () => {
+  // As after the host was replaced: the window still names the session, the host has never seen it.
+  const session = { id: "hub-missing-shell", incarnation: 1, alive: true };
+  await expect(readScreen(session, 0, () => false)).rejects.toBeInstanceOf(SessionNotFoundError);
+  expect(hubs.has(`${session.id}#${session.incarnation}`)).toBe(false);
+}, 30_000);
+
 test("detaching never kills the shell or the screen, and re-attaching resumes from it", async () => {
   const session = await openShell("HUB-2");
   const first = collector();
@@ -307,14 +404,18 @@ test("a hub whose host connection closed is reaped and its page told the session
 /** The live hub behind a session, once its host listener is in place. */
 const hubOf = async (session: { sessionId: string; incarnation: number }): Promise<Hub> => {
   const key = `${session.sessionId}#${session.incarnation}`;
-  await waitFor("the hub to attach the host", async () => hubs.get(key)?.dataListener !== undefined, 15_000);
+  await waitFor(
+    "the hub to attach the host",
+    async () => hubs.get(key)?.attachment?.onData !== undefined,
+    15_000,
+  );
   return hubs.get(key)!;
 };
 
 /** Deliver a chunk at the received offset through the hub's own data listener, as the host would.
  * The screen applies it on a later turn, so the caller can flush in between. */
 const receive = (hub: Hub, data: string): void => {
-  hub.dataListener!(Buffer.from(data), hub.incarnation, hub.received);
+  hub.attachment!.onData!(Buffer.from(data), hub.incarnation, hub.received);
 };
 
 test("a flush of a screen still applying its bytes stores what it has and stays dirty", async () => {
