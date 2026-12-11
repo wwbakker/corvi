@@ -14,13 +14,15 @@ export const commandWindowPresenter: TerminalPresenter = {
     // An exit code is a small number; anything else (absent, half-written) is "still running".
     const exit =
       rawExit !== undefined && rawExit !== "" && /^\d+$/.test(rawExit) ? Number(rawExit) : undefined;
-    const wants = window.options[COMMAND_NOTIFY_OPTION] === "1";
+    // "1": any end wants you; "failure": only an end with a nonzero exit code.
+    const notify = window.options[COMMAND_NOTIFY_OPTION];
+    const wants = notify === "1" || (notify === "failure" && exit !== undefined && exit !== 0);
     return {
       label,
       running: exit === undefined ? label : "finished",
       state: exit === undefined ? "ok" : "idle",
       busy: exit === undefined,
-      // A notified run wants you once — when it ends. The core only sees the edge into it.
+      // A notified run wants you once — when it ends (or fails). The core only sees the edge into it.
       attention: wants && exit !== undefined,
       note: exit === undefined ? undefined : `finished with exit code ${exit}`,
     };

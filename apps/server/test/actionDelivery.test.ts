@@ -14,7 +14,7 @@ import type { Change } from "@corvi/changes/record";
 import { closeHostClient, hostClient } from "@corvi/terminals/node/host-connection";
 import * as registry from "../src/terminals/server/registry.ts";
 import { setStatus } from "../src/terminals/server/status.ts";
-import { listWindowsAsync } from "../src/terminals/server/window-reads.ts";
+import { endedRunsAsync, listWindowsAsync } from "../src/terminals/server/window-reads.ts";
 import { newWindowAsync } from "../src/terminals/server/windows.ts";
 import { configPath, DEFAULT_WORKSPACE } from "../src/workspace/server/index.ts";
 import { callGuarded, commitIn, gitRepo, rememberEnv, runSh, testTempDir, waitFor } from "./helpers.ts";
@@ -218,8 +218,45 @@ test("a notified run with keepOpen: false closes its window on success and keeps
     async () => (await listed(good)) === undefined,
     20_000,
   );
+  // Its end is still news: the watcher announces it from the ended session.
+  expect((await endedRunsAsync()).some((ended) => ended.label === "close-good")).toBe(true);
 
   const bad = await run("close-bad", "sleep 1; exit 3");
+  await waitFor("the failed run to finish", async () => (await listed(bad))?.busy === false, 20_000);
+  const failed = await listed(bad);
+  expect(failed?.attention).toBe(true);
+  expect(failed?.note).toContain("exit code 3");
+}, 60_000);
+
+test("a run notified on failure closes silently on success, and keeps and announces a failure", async () => {
+  const run = async (id: string, body: string): Promise<string> => {
+    await Effect.runPromise(
+      writeActionFile({
+        scope: "global",
+        id,
+        text: `---\nlabel: ${id}\nkind: command\ntarget: new\nnotify: on-failure\n---\n${body}\n`,
+      }),
+    );
+    const window = (await Effect.runPromise(runActionFor(change, `global:${id}`))).window?.id;
+    if (window === undefined) throw new Error(`${id} started no window`);
+    return window;
+  };
+  const listed = async (
+    id: string,
+  ): Promise<Awaited<ReturnType<typeof listWindowsAsync>>[number] | undefined> =>
+    (await listWindowsAsync(changeOwner(change.id))).find((window) => window.id === id);
+
+  const good = await run("quiet-good", "sleep 1");
+  expect((await listed(good))?.busy).toBe(true);
+  await waitFor(
+    "the successful run's window to close",
+    async () => (await listed(good)) === undefined,
+    20_000,
+  );
+  // Nothing to announce: the ended session does not name it.
+  expect((await endedRunsAsync()).some((ended) => ended.label === "quiet-good")).toBe(false);
+
+  const bad = await run("quiet-bad", "sleep 1; exit 3");
   await waitFor("the failed run to finish", async () => (await listed(bad))?.busy === false, 20_000);
   const failed = await listed(bad);
   expect(failed?.attention).toBe(true);
@@ -728,6 +765,8 @@ test("the repository's own setup action parses, and runs when a change is create
   if (Result.isFailure(parsed))
     throw new Error(`setup.md is not an action: ${parsed.failure.reasons.join("; ")}`);
   expect(parsed.success).toMatchObject({ kind: "command", target: "new", onCreate: true, enabled: true });
+  // A setup that worked is not news; one that failed keeps its window and calls you.
+  expect(parsed.success).toMatchObject({ notify: "on-failure", keepOpen: false });
   // It names its checkout by placeholder: a clone under another name is set up all the same.
   expect(parsed.success.body.trim()).toBe("cd {checkout} && bun run setup");
 });

@@ -124,6 +124,8 @@ test("the documented defaults are what an absent field means", () => {
   expect(command("notify: true")).toBe(true);
   expect(command("notify: true\nkeepOpen: false")).toBe(false);
   expect(command("notify: false\nkeepOpen: true")).toBe(true);
+  expect(command("notify: on-failure")).toBe(false);
+  expect(command("notify: on-failure\nkeepOpen: true")).toBe(true);
   expect(docsOf("onCreate").defaultValue).toBe(String(plain.onCreate));
   expect(docsOf("enabled").defaultValue).toBe(String(plain.enabled));
 });

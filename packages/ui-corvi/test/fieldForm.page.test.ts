@@ -205,7 +205,7 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "keepOpen follows notify in the form, and turning it off is written",
+  "keepOpen follows notify in the form, and notify's choice is written as the file has it",
   async () => {
     const { page } = await openList();
     await checkRow(page).getByRole("button", { name: "Edit" }).click();
@@ -213,8 +213,23 @@ test.skipIf(!usable)(
     await page.getByRole("button", { name: "Form", exact: true }).click();
     const form = page.locator(".field-form");
     const keepOpen = form.locator("#field-keepOpen");
+    const notify = form.locator("#field-notify");
     expect(await keepOpen.isChecked()).toBe(false);
-    await form.locator("#field-notify").check();
+    // Called only on failure, a success's window is not kept: keepOpen stays off.
+    await notify.selectOption("on-failure");
+    expect(await keepOpen.isChecked()).toBe(false);
+    await page.getByRole("button", { name: "Text", exact: true }).click();
+    expect(await editorText(page.locator(".action-editor > .md-editor"))).toContain("notify: on-failure\n");
+    await page.getByRole("button", { name: "Form", exact: true }).click();
+
+    // `false` picked (rather than the default entry) is written, as the YAML boolean.
+    await notify.selectOption("false");
+    await page.getByRole("button", { name: "Text", exact: true }).click();
+    expect(await editorText(page.locator(".action-editor > .md-editor"))).toContain("notify: false\n");
+    await page.getByRole("button", { name: "Form", exact: true }).click();
+
+    // `true` is the YAML boolean, not a quoted string, and keepOpen follows it.
+    await notify.selectOption("true");
     expect(await keepOpen.isChecked()).toBe(true);
     await keepOpen.uncheck();
 

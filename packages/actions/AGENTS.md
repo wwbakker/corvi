@@ -8,6 +8,9 @@ their delivery.
 - `./model`: the action file vocabulary — Markdown with YAML frontmatter (`label`, `kind`,
   `target`, `start`, `submit`, `phases`, `notify`, `keepOpen`, `onCreate`, `enabled`) and the
   body — parsed pure and total: a file is one `Action` or a list of reasons it is not.
+  `notify` is `true`, `false` or `on-failure` (only a failed run calls you, and its window stays;
+  a success closes without a word — Corvi's own `.corvi/actions/setup.md` uses it); an absent
+  `keepOpen` follows `notify: true` only.
 - `./fields`: that vocabulary's field specs (`@corvi/markdown/fields`) — what each field is for,
   the input it takes, what an absent one means — read by the docs panel, the form and the text
   editor's completion and lint (its entries are keyed by `./model`'s `Action` fields and its
@@ -34,7 +37,7 @@ ones included, is the server's (`apps/server/src/actions/server/files.ts`).
 
 ## Public entrypoints
 
-- `@corvi/actions/model`: `Action`, `parseActionFile`, `splitFrontmatter`, `InvalidActionFile`
+- `@corvi/actions/model`: `Action`, `ActionNotify`, `parseActionFile`, `splitFrontmatter`, `InvalidActionFile`
 - `@corvi/actions/fields`: `actionFields`
 - `@corvi/actions/render`: `renderActionBody`, `shellQuote`, `ActionFacts`, `RenderMode`
 - `@corvi/actions/discovery`: `mergeActionFiles`, `keyOf`, the file and discovery types

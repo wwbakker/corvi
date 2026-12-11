@@ -52,6 +52,20 @@ test("a notified run wants you when it ends, and says how it ended", () => {
   });
 });
 
+test("a run that calls you on failure wants you only when it failed", () => {
+  const ended = (exit: string): ReturnType<typeof commandWindowPresenter.present> =>
+    commandWindowPresenter.present(
+      window({
+        [COMMAND_ACTION_OPTION]: "Set up",
+        [COMMAND_EXIT_OPTION]: exit,
+        [COMMAND_NOTIFY_OPTION]: "failure",
+      }),
+    );
+  expect(ended("3")?.attention).toBe(true);
+  expect(ended("0")?.attention).toBe(false);
+  expect(ended("0")?.note).toBe("finished with exit code 0");
+});
+
 test("keeping a window is not calling you", () => {
   const said = commandWindowPresenter.present(
     window({ [COMMAND_ACTION_OPTION]: "Peek", [COMMAND_EXIT_OPTION]: "0" }),

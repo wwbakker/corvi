@@ -59,6 +59,7 @@ export type FieldValues =
   | { readonly kind: "text"; readonly note: string };
 
 const TOGGLE: readonly string[] = ["true", "false"];
+const BOOLEAN_WORDS = TOGGLE;
 
 export const fieldValues = (input: FieldInput): FieldValues => {
   switch (input.kind) {
@@ -248,7 +249,10 @@ export const fieldProblems = (text: string, specs: readonly FieldSpec[]): readon
       if (typeof node.value !== "boolean") warn(node.range, `true or false, unquoted`);
       continue;
     }
-    if (!choices.includes(scalarText(node.value)))
+    // A closed set's `true` and `false` are the YAML booleans too (`notify: true`), not the quoted words.
+    if (typeof node.value === "string" && BOOLEAN_WORDS.includes(node.value) && choices.includes(node.value))
+      warn(node.range, `${node.value}, unquoted`);
+    else if (!choices.includes(scalarText(node.value)))
       warn(node.range, `${scalarText(node.value)} is not one of ${choices.join(", ")}`);
   }
   for (const spec of specs)

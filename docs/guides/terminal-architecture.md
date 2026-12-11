@@ -225,7 +225,10 @@ so an open page refetches `GET /api/power`.
 running the action command, the prompt is a bracketed write, submit is Enter, and `keepOpen`/
 `notify` ride on the window record so a finished command freezes over its output. A run with
 `notify: true` and `keepOpen: false` is kept only when it fails (`"on-failure"`); a successful one
-leaves the list, and the watcher announces its end from the dead session the host retains.
+leaves the list, and the watcher announces its end from the dead session the host retains. A run
+with `notify: "on-failure"` is kept the same way, but its success is not announced (the session
+carries no `announceEnd`), and its kept window wants you only for a nonzero exit code
+(`@corvi_notify` is `failure`).
 
 ## Invariants
 
