@@ -98,7 +98,7 @@ const questionLine = (question: QuestionDto): string => {
       return `${question.id}\tanswered\t${question.header}\t${question.question}\n\tthe user's answer: ${answerText(question)}${
         confirmsRecommendation(question)
           ? ` (${question.wait === true ? "what you proposed" : "your recommendation"}, confirmed)`
-          : ` (you recommended: ${recommended})`
+          : ` (you ${question.wait === true ? "proposed" : "recommended"}: ${recommended})`
       }`;
     case "withdrawn":
       return `${question.id}\twithdrawn\t${question.header}\t${question.question}`;

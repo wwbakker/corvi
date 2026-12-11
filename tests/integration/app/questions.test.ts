@@ -227,6 +227,11 @@ test("a question to wait for stops the agent, and even a confirming answer reach
     expect((await run("inbox.questions", context)).human).toContain(
       "A file per change (what you proposed, confirmed)",
     );
+    // Answered otherwise later: still what the agent proposed, not recommended.
+    await client.questions.answer(id, [{ id: 1, kind: "option", label: "A database" }]);
+    expect((await run("inbox.questions", context)).human).toContain(
+      "the user's answer: A database (you proposed: A file per change)",
+    );
   });
 });
 
