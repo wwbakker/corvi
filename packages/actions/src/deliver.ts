@@ -181,10 +181,10 @@ export const deliverAction = (
     if (action.target === "new") {
       // A notified run that is not kept still keeps a failure: a notification that something went
       // wrong needs the output behind it.
-      const keepOpen = action.keepOpen || (action.notify && "on-failure");
+      const keepOpen = action.keepOpen || (action.notify !== false && "on-failure");
       const options: NewWindowOptions = {
         keepOpen,
-        ...(action.keepOpen || action.notify
+        ...(action.keepOpen || action.notify !== false
           ? { announce: { label: action.label, notify: action.notify } }
           : {}),
         ...(request.env === undefined ? {} : { env: request.env }),

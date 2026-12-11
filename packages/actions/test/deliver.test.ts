@@ -188,6 +188,19 @@ test("a command window runs the body; a kept one freezes and announces the endin
     keepOpen: "on-failure",
     announce: { label: "Run the tests", notify: true },
   });
+
+  // Called only on failure: the window stays only for a failure, and only that is announced.
+  const onFailure = recording();
+  Effect.runSync(
+    deliverAction(
+      onFailure.sessions,
+      request({ action: { ...command, notify: "on-failure", keepOpen: false }, text: "bun test" }),
+    ).pipe(Effect.orElseSucceed(() => ({ submitted: false, started: false }))),
+  );
+  expect(onFailure.started[0]?.options).toEqual({
+    keepOpen: "on-failure",
+    announce: { label: "Run the tests", notify: "on-failure" },
+  });
 });
 
 test("a command in the shell you are on is pasted and submitted; nowhere is a refusal", () => {

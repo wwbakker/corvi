@@ -139,3 +139,21 @@ test("problems: a toggle takes a YAML boolean, and a closed set takes scalars", 
     "kind: one of prompt, command",
   ]);
 });
+
+test("problems: a closed set's true and false are YAML booleans, not quoted words", () => {
+  const mixed = fieldSpecs({
+    notify: {
+      required: false,
+      about: "Call you.",
+      input: { kind: "choice", choices: ["false", "true", "on-failure"] },
+    },
+  });
+  const messages = (line: string): string[] =>
+    fieldProblems(`---\n${line}\n---\n`, mixed).map((one) => one.message);
+  expect(messages("notify: true")).toEqual([]);
+  expect(messages("notify: false")).toEqual([]);
+  expect(messages("notify: on-failure")).toEqual([]);
+  expect(messages('notify: "true"')).toEqual(["notify: true, unquoted"]);
+  expect(messages("notify: 'false'")).toEqual(["notify: false, unquoted"]);
+  expect(messages("notify: maybe")).toEqual(["notify: maybe is not one of false, true, on-failure"]);
+});

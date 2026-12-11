@@ -3,8 +3,8 @@
  * field — comments, key order, keys the kind does not know and the body stay as written — so the
  * two views can be switched between at any time.
  *
- * A value equal to the field's default, or emptied, removes the key: the file says only what
- * differs. When the frontmatter is not YAML there is no field to change without guessing at the
+ * A toggle set to its default, or a field emptied (a choice's default entry), removes the key: the
+ * file says only what differs. A choice picked by name is written, even when it names the default. When the frontmatter is not YAML there is no field to change without guessing at the
  * rest, and the form steps aside for the Text view. */
 import { type JSX, useEffect, useState } from "react";
 import { splitFrontmatter } from "@corvi/markdown/frontmatter";
@@ -43,6 +43,11 @@ const strings = (value: unknown): string[] =>
 
 const textOf = (value: unknown): string =>
   value === undefined || value === null ? "" : typeof value === "string" ? value : String(value);
+
+/** What a picked choice writes: nothing for the default, and `true` or `false` as the YAML booleans
+ * a hand-written file has (`notify: true`), not as quoted strings. */
+const choiceValue = (picked: string): unknown =>
+  picked === "" ? undefined : picked === "true" ? true : picked === "false" ? false : picked;
 
 /** A list of free strings, one row each. */
 function ListRows({
@@ -176,7 +181,7 @@ function Control({
           id={id}
           value={current}
           onFocus={onFocus}
-          onChange={(e) => onValue(e.target.value || undefined)}
+          onChange={(e) => onValue(choiceValue(e.target.value))}
         >
           <option value="">
             {spec.defaultValue === undefined ? "(none)" : `Default (${spec.defaultValue})`}

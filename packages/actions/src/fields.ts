@@ -64,16 +64,16 @@ const documented = {
   notify: {
     required: false,
     about:
-      "Command only: let the command call you when it ends. Also keeps its window, unless keepOpen is false.",
-    input: { kind: "toggle" },
+      "Command only: let the command call you when it ends, or with on-failure only when it fails. A failed run keeps its window; true also keeps a successful one's, unless keepOpen is false.",
+    input: { kind: "choice", choices: ["false", "true", "on-failure"] },
     defaultValue: "false",
   },
   keepOpen: {
     required: false,
     about:
-      "Command only: freeze the pane over its output instead of closing the window at the end. Turned off with notify on, the window closes when the command succeeds and stays when it fails.",
+      "Command only: freeze the pane over its output instead of closing the window at the end. Turned off with notify on (or on-failure), the window closes when the command succeeds and stays when it fails.",
     input: { kind: "toggle", follows: "notify" },
-    defaultValue: "same as notify",
+    defaultValue: "on when notify is true",
   },
   onCreate: {
     required: false,
