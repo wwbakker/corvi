@@ -32,7 +32,7 @@
  * The socket protocol is `./terminal-socket.ts`'s; persistence is `./screen-persistence.ts`'s.
  */
 import type { SessionEnd } from "../../model.ts";
-import type { HostClient } from "../host-client.ts";
+import { SessionNotFoundError, type HostClient } from "../host-client.ts";
 import { hostClient } from "./host-connection.ts";
 import { makeScreen, type ScreenText } from "./screen.ts";
 import {
@@ -74,16 +74,16 @@ export type { ScreenText };
  * a process alive on its own. */
 let sweepTimer: ReturnType<typeof setInterval> | undefined;
 
-/** A hub whose host connection is gone: nothing can feed its screen again, and `ensureAttached`
- * would see the old listener and never retry. Persist what it has, end any page (the pty's owner
- * is unreachable), and drop the hub unless a kept-open window still wants the frozen screen. This
- * is the small stopgap until host-death adoption is designed. */
+/** A hub whose host is gone: its connection closed, or the host it reaches now does not have its
+ * session. Nothing can feed its screen again. Persist what it has, end any page (the pty's owner
+ * is unreachable), and drop the hub unless a kept-open window still wants the frozen screen. An
+ * attach serializing the screen finishes first, and ends the hub itself. This is the small
+ * stopgap until host-death adoption is designed. */
 const onHostLost = (hub: Hub): void => {
   hub.exited = true;
-  watchExitOff(hub);
+  detachHost(hub);
   persistScreen(hub);
-  finish(hub);
-  hub.client = undefined;
+  if (!hub.attachingPage) finish(hub);
 };
 
 const addHub = (hub: Hub): void => {
@@ -194,14 +194,13 @@ const onSessionExit =
     flushHub(hub);
     hub.exited = true;
     hub.end = { exitCode, signal };
-    watchExitOff(hub);
+    // A dead session emits nothing: stop listening now. An attach serializing the last screen is
+    // allowed to finish first, so it serves what the session left.
+    detachHost(hub);
     const kept = hub.keptOpen(hub.end);
     // The session's last screen is worth keeping before the hub lets go: a kept-open window's frozen
     // output survives a restart through it, and an ordinary screen simply gets its last state.
     persistScreen(hub);
-    // A dead session emits nothing: stop listening now. An attach serializing the last screen is
-    // allowed to finish first, so it serves what the session left.
-    release(hub);
     if (hub.attachingPage) return;
     if (hub.subscribers.size > 0) {
       finish(hub);
@@ -214,34 +213,45 @@ const onSessionExit =
     }
   };
 
+/** Tie the hub to `client`, listening for the session's exit there. A hub tied to another
+ * connection (an attach retried after the old one was lost) moves whole: listening on the old one
+ * would leave the sweep asking about a dead connection and the session's exit unheard. */
 const watchExit = (hub: Hub, client: HostClient): void => {
-  if (hub.exitListener !== undefined) return;
-  hub.client = client;
-  hub.exitListener = onSessionExit(hub);
-  client.onExit(hub.id, hub.exitListener);
+  if (hub.attachment?.client === client) return;
+  detachHost(hub);
+  const onExit = onSessionExit(hub);
+  hub.attachment = { client, onExit };
+  client.onExit(hub.id, onExit);
 };
 
-const watchExitOff = (hub: Hub): void => {
-  if (hub.client === undefined || hub.exitListener === undefined) return;
-  hub.client.offExit(hub.id, hub.exitListener);
-  hub.exitListener = undefined;
-};
-
-/** Remove the host data listener. Called on exit and on the tests' reset; never on detach, because
- * the screen exists whether or not a page is attached. */
+/** Remove the host data listener, and stop holding the connection for it. Called on a failed
+ * attach; never on a page's detach, because the screen exists whether or not a page is attached. */
 const release = (hub: Hub): void => {
-  if (hub.dataListener !== undefined) hub.dataClient?.offData(hub.id, hub.dataListener);
+  const attachment = hub.attachment;
+  if (attachment?.onData === undefined) return;
+  attachment.client.offData(hub.id, attachment.onData);
+  attachment.onData = undefined;
   // Nothing more arrives for this hub, so it must not keep the other sessions waiting.
-  hub.dataClient?.resumeReading(hub.key);
-  hub.dataListener = undefined;
-  hub.dataClient = undefined;
+  attachment.client.resumeReading(hub.key);
+};
+
+/** Untie the hub from its connection: on exit, host loss, a move to another connection, and the
+ * tests' reset. */
+const detachHost = (hub: Hub): void => {
+  const attachment = hub.attachment;
+  if (attachment === undefined) return;
+  release(hub);
+  attachment.client.offExit(hub.id, attachment.onExit);
+  hub.attachment = undefined;
 };
 
 /** Feed received host bytes to the screen, and read on from the host once the parser caught up. */
 const feedScreen = (hub: Hub, bytes: Uint8Array, seq: number): void => {
   hub.screen.write(bytes, seq, () => {
     hub.unapplied -= bytes.length;
-    if (hub.unapplied <= RESUME_UNAPPLIED_BYTES) hub.dataClient?.resumeReading(hub.key);
+    // The current connection, not the one these bytes came on: `unapplied` counts across both,
+    // and a retried attach's connection may be waiting on bytes the old one delivered.
+    if (hub.unapplied <= RESUME_UNAPPLIED_BYTES) hub.attachment?.client.resumeReading(hub.key);
   });
 };
 
@@ -333,11 +343,12 @@ const issueReprint = (hub: Hub): void => {
  * the ring still holds; the first chunk's `seq` anchors the screen's offset. A failed attach
  * releases the listener and rethrows, so the hub stays retryable. */
 const ensureAttached = async (hub: Hub): Promise<void> => {
-  if (hub.dataListener !== undefined) return;
+  if (hub.attachment?.onData !== undefined) return;
   if (hub.attaching !== undefined) return hub.attaching;
   const promise = (async (): Promise<void> => {
     const client = await hostClient();
-    if (!hub.exited) watchExit(hub, client);
+    watchExit(hub, client);
+    const attachment = hub.attachment!;
     const listener: DataListener = (data, _incarnation, seq) => {
       hub.received = Math.max(hub.received, seq + data.length);
       hub.dirty = true;
@@ -352,8 +363,7 @@ const ensureAttached = async (hub: Hub): Promise<void> => {
       // A turn already large enough is fed now rather than waiting: the batch stays bounded.
       if (hub.pendingBytes >= MAX_BATCH_BYTES) flushHub(hub);
     };
-    hub.dataListener = listener;
-    hub.dataClient = client;
+    attachment.onData = listener;
     client.onData(hub.id, listener);
     const startedAt = Date.now();
     try {
@@ -371,6 +381,8 @@ const ensureAttached = async (hub: Hub): Promise<void> => {
     } catch (error) {
       // Do not stay half-attached: a later connect retries this from the same offset.
       release(hub);
+      // Unless the host does not have the session: no retry can attach it, so the hub ends.
+      if (error instanceof SessionNotFoundError && hub.attachment?.client === client) onHostLost(hub);
       throw error;
     }
   })();
@@ -608,8 +620,7 @@ export const openSession = async (
 /** Drop every hub and screen. The host and its shells live on; the tests reset with this. */
 export const closeAttachments = (): void => {
   for (const hub of hubs.values()) {
-    release(hub);
-    watchExitOff(hub);
+    detachHost(hub);
     hub.subscribers.clear();
     hub.disposed = true;
     hub.screen.dispose();

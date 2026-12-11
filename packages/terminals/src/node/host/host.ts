@@ -57,6 +57,7 @@ import {
   requestIdFrom,
   requestTypeOf,
   PROTOCOL,
+  NO_SUCH_SESSION,
   type HostRequest,
   type Owner,
   type SessionInfo,
@@ -209,8 +210,15 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
     request: HostRequest | undefined,
     type: string,
     message: string,
+    code?: string,
   ): void => {
-    send(connection.socket, { type: "error", request: type, requestId: request?.requestId, message });
+    send(connection.socket, {
+      type: "error",
+      request: type,
+      requestId: request?.requestId,
+      message,
+      ...(code !== undefined ? { code } : {}),
+    });
   };
 
   const trimBuffer = (session: Session): void => {
@@ -519,7 +527,7 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
         return;
       case "session.attach": {
         if (!sessions.has(request.id)) {
-          fail(connection, request, request.type, `no such session: ${request.id}`);
+          fail(connection, request, request.type, `no such session: ${request.id}`, NO_SUCH_SESSION);
           return;
         }
         const result = attach(connection, request.id, request.since ?? 0);

@@ -23,6 +23,15 @@ export type Subscriber = {
 export type DataListener = (data: Buffer, incarnation: number, seq: number) => void;
 export type ExitListener = (exitCode: number, signal: number, incarnation: number) => void;
 
+/** A hub's listeners on one host connection. */
+export type Attachment = {
+  readonly client: HostClient;
+  /** Kept from open until the session exits or the hub moves to another connection. */
+  readonly onExit: ExitListener;
+  /** Kept while the screen is fed, so it stays fed with no page; the one this hub pauses for. */
+  onData?: DataListener;
+};
+
 /** A host chunk held while a page attach serializes. */
 export type Held = { readonly seq: number; readonly data: Buffer };
 
@@ -45,15 +54,9 @@ export type Hub = {
   exited: boolean;
   /** How the session ended, once the host said so. */
   end?: SessionEnd;
-  /** Registered at open and kept while the screen exists, so the screen stays fed with no page. */
-  dataListener?: DataListener;
-  /** The client `dataListener` is on, and so the one this hub pauses. Not always `client`: after a
-   * failed attach, the retry can be on a new connection. */
-  dataClient?: HostClient;
-  /** Registered at open and kept until the session exits. */
-  exitListener?: ExitListener;
-  /** The client the listeners belong to, for removal. */
-  client?: HostClient;
+  /** The hub's tie to the host: one connection and the listeners on it, moved whole when an attach
+   * is retried on a new connection. */
+  attachment?: Attachment;
   attaching?: Promise<void>;
   /** While a page is attaching: the bytes after its cutoff, held until the snapshot is sent and
    * the subscriber registered. Set synchronously with `attachingPage`, which is the claim. */

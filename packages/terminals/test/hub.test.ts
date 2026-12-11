@@ -5,6 +5,7 @@ import { captureErrors } from "@corvi/test-support/console";
 import { testTempDir } from "@corvi/test-support/temp";
 import { waitFor, writeOnceQuiet } from "@corvi/test-support/wait";
 import { hostClient, closeHostClient } from "../src/node/server/host-connection.ts";
+import { SessionNotFoundError } from "../src/node/host-client.ts";
 import {
   closeAttachments,
   flushScreens,
@@ -13,7 +14,7 @@ import {
   type ScreenText,
 } from "../src/node/server/session.ts";
 import { hubs, type Hub } from "../src/node/server/hub.ts";
-import { PAUSE_UNAPPLIED_BYTES } from "../src/node/server/session-log.ts";
+import { PAUSE_UNAPPLIED_BYTES, SWEEP_TICK_MS } from "../src/node/server/session-log.ts";
 import { hubStats, screenForTest } from "../src/node/server/hub-stats.ts";
 import { clearSnapshots, setSnapshot, snapshotOf } from "../src/node/server/snapshots.ts";
 
@@ -204,7 +205,7 @@ test("a flood of binary output is parsed whole, with a bounded backlog and nothi
   expect(errors.lines).toEqual([]);
 }, 90_000);
 
-test("an attach retried on a new connection does not leave that connection paused", async () => {
+test("an attach retried on a new connection moves the hub there whole, unpaused", async () => {
   const id = "hub-retry-shell";
   const size = { cols: 80, rows: 24 };
   const first = await hostClient();
@@ -223,7 +224,7 @@ test("an attach retried on a new connection does not leave that connection pause
   };
   await expect(openHostSession(id, size, () => false)).rejects.toThrow("the host connection closed");
   const hub = [...hubs.values()].find((candidate) => candidate.id === id)!;
-  // The sweep leaves a hub alone while a page attaches.
+  // The sweep leaves a hub alone while a page attaches: here, the retry comes before it looks.
   hub.attachingPage = true;
 
   // A parser that is behind: nothing counts as applied until the replay has gone over the bound.
@@ -247,8 +248,23 @@ test("an attach retried on a new connection does not leave that connection pause
   const second = await hostClient();
   expect(second).not.toBe(first);
   expect((await second.list()).some((entry) => entry.id === id && entry.alive)).toBe(true);
+
+  // The hub moved to the new connection whole: the sweep finds it live, and it hears the exit there.
   hub.attachingPage = false;
+  await Bun.sleep(3 * SWEEP_TICK_MS);
+  expect(hubs.get(hub.key)).toBe(hub);
+  expect(hub.attachment?.client).toBe(second);
+  await second.write(id, "\n");
+  await waitFor("the hub to hear the session's exit", async () => !hubs.has(hub.key));
+  expect(hub.end).toEqual({ exitCode: 0, signal: 0 });
 }, 60_000);
+
+test("a screen for a session the host does not have ends at once, instead of waiting forever", async () => {
+  // As after the host was replaced: the window still names the session, the host has never seen it.
+  const session = { id: "hub-missing-shell", incarnation: 1, alive: true };
+  await expect(readScreen(session, 0, () => false)).rejects.toBeInstanceOf(SessionNotFoundError);
+  expect(hubs.has(`${session.id}#${session.incarnation}`)).toBe(false);
+}, 30_000);
 
 test("detaching never kills the shell or the screen, and re-attaching resumes from it", async () => {
   const session = await openShell("HUB-2");
@@ -388,14 +404,18 @@ test("a hub whose host connection closed is reaped and its page told the session
 /** The live hub behind a session, once its host listener is in place. */
 const hubOf = async (session: { sessionId: string; incarnation: number }): Promise<Hub> => {
   const key = `${session.sessionId}#${session.incarnation}`;
-  await waitFor("the hub to attach the host", async () => hubs.get(key)?.dataListener !== undefined, 15_000);
+  await waitFor(
+    "the hub to attach the host",
+    async () => hubs.get(key)?.attachment?.onData !== undefined,
+    15_000,
+  );
   return hubs.get(key)!;
 };
 
 /** Deliver a chunk at the received offset through the hub's own data listener, as the host would.
  * The screen applies it on a later turn, so the caller can flush in between. */
 const receive = (hub: Hub, data: string): void => {
-  hub.dataListener!(Buffer.from(data), hub.incarnation, hub.received);
+  hub.attachment!.onData!(Buffer.from(data), hub.incarnation, hub.received);
 };
 
 test("a flush of a screen still applying its bytes stores what it has and stays dirty", async () => {

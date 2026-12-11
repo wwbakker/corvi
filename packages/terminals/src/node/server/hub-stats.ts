@@ -47,7 +47,7 @@ export const hubStats = (): HubStats => {
   let subscribers = 0;
   const screens: HubScreenStats[] = [];
   for (const hub of hubs.values()) {
-    const isAttached = hub.dataListener !== undefined;
+    const isAttached = hub.attachment?.onData !== undefined;
     if (isAttached) attached++;
     subscribers += hub.subscribers.size;
     screens.push({

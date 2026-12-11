@@ -150,7 +150,7 @@ export const sweepScreens = (onHostLost: (hub: Hub) => void): void => {
   const empty: Hub[] = [];
   for (const hub of hubs.values()) {
     if (hub.attachingPage) continue; // an in-flight attach owns the screen right now
-    if (!hub.exited && hub.client?.isClosed() === true) {
+    if (!hub.exited && hub.attachment?.client.isClosed() === true) {
       // The host connection is gone: nothing can feed this screen again, and `ensureAttached`
       // would see the old listener and never retry. Persist what it has, end any page (the pty's
       // owner is unreachable), and drop the hub unless a kept-open window still wants the frozen
@@ -169,7 +169,7 @@ export const sweepScreens = (onHostLost: (hub: Hub) => void): void => {
   if (traceDue) {
     for (const hub of hubs.values()) {
       logLine(
-        `[terminals] screen ${hub.key} grid=${hub.screen.cols}x${hub.screen.rows} bufferRows=${hub.screen.bufferRows} scrollbackRows=${hub.screen.scrollbackRows} estBytes=${estimateScreenBytes(hub)} attached=${hub.dataListener !== undefined ? 1 : 0} subscribers=${hub.subscribers.size} serializedBytes=${hub.serializedBytes} persists=${hub.persists} lastPersistMs=${hub.lastPersistMs} reprinting=${hub.reprintInFlight ? 1 : 0}`,
+        `[terminals] screen ${hub.key} grid=${hub.screen.cols}x${hub.screen.rows} bufferRows=${hub.screen.bufferRows} scrollbackRows=${hub.screen.scrollbackRows} estBytes=${estimateScreenBytes(hub)} attached=${hub.attachment?.onData !== undefined ? 1 : 0} subscribers=${hub.subscribers.size} serializedBytes=${hub.serializedBytes} persists=${hub.persists} lastPersistMs=${hub.lastPersistMs} reprinting=${hub.reprintInFlight ? 1 : 0}`,
       );
     }
   }
