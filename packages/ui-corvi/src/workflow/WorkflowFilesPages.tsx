@@ -32,7 +32,9 @@ import { FieldDocs } from "../app-root/ui/FieldDocs.tsx";
 import type { LeaveGuard, WorkflowsTab } from "../app-root/navigation.ts";
 import { MarkdownEditor } from "../editor/client/CodeEditor.tsx";
 import { documentKey } from "../app-root/remember.ts";
-import { WorkflowCanvas, type UnresolvedReference, type WorkflowTool } from "./WorkflowCanvas.tsx";
+import { type UnresolvedReference } from "./StepInspector.tsx";
+import { WorkflowCanvas } from "./WorkflowCanvas.tsx";
+import { type WorkflowTool } from "./WorkflowInspectors.tsx";
 import { SaveAsDialog, StepFileDialog, useExistingWorkflowFiles } from "./WorkflowDialogs.tsx";
 import { EditorChrome } from "../app-root/ui/EditorChrome.tsx";
 
