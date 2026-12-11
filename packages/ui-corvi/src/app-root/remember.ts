@@ -12,6 +12,7 @@
  * `forgetChange` drops everything remembered of a change: a created one inherits nothing an old
  * record of its id left behind, and a change that is over keeps nothing after itself.
  */
+import type { StateEffect } from "@codemirror/state";
 import { forgetDrafts } from "../questions/drafts.ts";
 
 /** One remembered document: its change's id and its own name, opaque to whoever holds it. The
@@ -67,17 +68,23 @@ export const seeBrowserTab = (changeId: string, tab: string | undefined): void =
   else browserTabs.set(changeId, tab);
 };
 
-/** Document key → how far down its document the reader was. */
-const scrolls = new Map<DocumentKey, number>();
+/** Where a reader was in a document: the line at the top of the view and how far past its top
+ * the view was scrolled — the editor's own scroll snapshot (`EditorView.scrollSnapshot`), which
+ * the editor applies once that line is measured. A pixel offset would not do: written into a
+ * rebuilt view whose line heights are still estimates, it lands lines off, or clamps to the end
+ * of a document estimated shorter than it is — and a view at its end is kept there. */
+export type ScrollPlace = StateEffect<unknown>;
 
-/** Where a remembered document was left scrolled to; undefined when nothing is remembered of
- * it yet — which is not the same as "the top", and must not overwrite a reader who got there
- * first. */
-export const scrollOf = (key: DocumentKey): number | undefined => scrolls.get(key);
+/** Document key → where in its document the reader was. */
+const scrolls = new Map<DocumentKey, ScrollPlace>();
 
-/** Note how far down a remembered document is now. */
-export const seeScroll = (key: DocumentKey, top: number): void => {
-  scrolls.set(key, top);
+/** Where a remembered document was left; undefined when nothing is remembered of it yet —
+ * which is not the same as "the top", and must not overwrite a reader who got there first. */
+export const scrollOf = (key: DocumentKey): ScrollPlace | undefined => scrolls.get(key);
+
+/** Note where in a remembered document the reader is now. */
+export const seeScroll = (key: DocumentKey, place: ScrollPlace): void => {
+  scrolls.set(key, place);
 };
 
 /** Document key → which folders of a file tree are open, by their path ("" is the tree itself). */
