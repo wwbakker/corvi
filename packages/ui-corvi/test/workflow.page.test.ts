@@ -562,8 +562,15 @@ test.skipIf(!usable)(
     // Two outcomes to the same step, picked from the ones without an arrow.
     await addOutcome("unclear");
     await addOutcome("too-big");
+    // The server's answer adds a notice above the canvas for each outcome without an arrow, which moves
+    // the canvas down: a drag made while it lands drops beside the handle. The last answer is in once
+    // its notice is.
+    await page
+      .locator(".notice", { hasText: 'the outcome "too-big" of "review" is not connected' })
+      .waitFor();
     await review.locator(".react-flow__handle-bottom").dragTo(implement.locator(".react-flow__handle-top"));
     const dialog = page.locator("dialog[open]");
+    await dialog.locator("select").waitFor();
     expect(await dialog.locator("select option").allTextContents()).toEqual(["unclear", "too-big"]);
     await shot(page, "outcome-dialog");
     await dialog.locator("select").selectOption("too-big");
@@ -640,6 +647,7 @@ test.skipIf(!usable)(
     // question.
     await triage.locator(".react-flow__handle-bottom").dragTo(feature.locator(".react-flow__handle-top"));
     const dialog = page.locator("dialog[open]");
+    await dialog.locator("select").waitFor();
     expect(await dialog.locator("select option").allTextContents()).toEqual([
       "bug",
       "question",
