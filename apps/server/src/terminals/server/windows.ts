@@ -20,7 +20,7 @@ import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
 import { ensureScreen } from "@corvi/terminals/node/session";
 import { paneSettingsOfId } from "../../change-workflow/server/paneSettings.ts";
 import { QUESTIONS_METADATA } from "../../questions/server/mode.ts";
-import { presentStatus, statusOf } from "./status.ts";
+import { liveStatusOf, reportedAtOf, statusOf } from "./status.ts";
 import { describeOwner, ownerKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
 import { type PresentedWindow } from "./presenter.ts";
 import {
@@ -426,6 +426,10 @@ export type LiveSubagent = {
   /** The pane waits on a prompt of its own (a permission prompt): whatever is typed into it
    * answers that prompt. Only set with `waiting`, and only by a reporter that knows. */
   readonly agentBlocked?: boolean;
+  /** When the reporter last reported anything, even a status no longer presented (a `working`
+   * whose heartbeat stopped arriving): the difference between a reporter that never spoke and one
+   * that went quiet. */
+  readonly agentReportedAt?: string;
 };
 
 /** The live subagent host sessions of a change, keyed by subagent id. A host that is not running
@@ -446,23 +450,18 @@ const liveSubagentsAsync = async (owner: TerminalOwner): Promise<Map<string, Liv
     if (isClosedSession(session.id)) continue;
     const subagentId = session.metadata?.subagentId?.trim();
     if (!subagentId) continue;
-    const stored = statusOf(session.id, session.incarnation);
-    const status = presentStatus(stored, session.status);
-    const state = status?.state;
+    const status = liveStatusOf(
+      statusOf(session.id, session.incarnation),
+      session.status,
+      reportedAtOf(session.id, session.incarnation),
+    );
     const windowId = session.metadata?.window ?? session.id;
     const index = indexOf.get(windowId);
     map.set(subagentId, {
       window: session.id,
       windowId,
       ...(index === undefined ? {} : { index }),
-      ...(state === "working" || state === "waiting"
-        ? {
-            agentStatus: state,
-            agentStatusAt: status?.at,
-            ...(status?.message === undefined ? {} : { agentMessage: status.message }),
-            ...(state === "waiting" && status?.blocked === true ? { agentBlocked: true } : {}),
-          }
-        : {}),
+      ...status,
     });
   }
   return map;

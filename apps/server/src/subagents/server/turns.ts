@@ -199,6 +199,21 @@ export const recordTurn = (
     return message;
   });
 
+/** The refusal of a turn number that names no inbound message, with the numbers that do: a turn
+ * is the message number create or send printed, not a count of turns. */
+const noInboundMessage = (
+  id: string,
+  messages: readonly { readonly number: number; readonly role: string }[],
+  turn: number,
+): string => {
+  const inbound = messages.filter((message) => message.role !== "subagent").map((message) => message.number);
+  const listed =
+    inbound.length <= 1 ? inbound.join("") : `${inbound.slice(0, -1).join(", ")} and ${inbound.at(-1)}`;
+  return inbound.length === 0
+    ? `subagent ${id} has no inbound message ${turn}: none was sent to it yet`
+    : `subagent ${id} has no inbound message ${turn} — a turn is the message number create or send printed: ${listed}`;
+};
+
 /** The latest subagent message: the current deliverable. With `turn`, the reply that answers that
  * inbound turn instead — null when it has not landed. A turn that names no inbound message is a
  * bad request, exactly as `await --turn` treats it; both are read-only. */
@@ -214,9 +229,7 @@ export const resultOfSubagent = (
       return reply ?? null;
     }
     const known = record.messages.some((message) => message.role !== "subagent" && message.number === turn);
-    if (!known) {
-      return yield* new BadRequestError({ message: `subagent ${id} has no inbound message ${turn}` });
-    }
+    if (!known) return yield* new BadRequestError({ message: noInboundMessage(id, record.messages, turn) });
     return replyForTurn(record.messages, turn, record.deliveredThrough ?? 0) ?? null;
   });
 
@@ -353,7 +366,7 @@ export const awaitReady = (
       );
       if (known !== true) {
         return yield* new BadRequestError({
-          message: `subagent ${targets[0]} has no inbound message ${input.turn}`,
+          message: noInboundMessage(targets[0] ?? "", target?.messages ?? [], input.turn),
         });
       }
     }

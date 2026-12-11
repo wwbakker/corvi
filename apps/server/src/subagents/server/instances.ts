@@ -149,6 +149,9 @@ export const replyOverdueFor = (
       ...viewInputOf(live),
       ...(live?.agentStatusAt === undefined ? {} : { agentStatusAt: live.agentStatusAt }),
       ...(live?.agentBlocked === true ? { agentBlocked: true } : {}),
+      ...(live?.agentReportedAt === undefined ? {} : { agentReportedAt: live.agentReportedAt }),
+      // Statuses are kept in this process's memory: none from before it started is known.
+      reportsSince: performance.timeOrigin,
     },
     Date.now(),
     envNumber("CORVI_REPLY_OVERDUE_MS", REPLY_OVERDUE_MS, 0),

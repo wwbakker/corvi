@@ -145,11 +145,13 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role, setup: PaneSetup) 
     [
       "Persistent subagents for this change: delegate work and collect the replies.",
       "To delegate: setup subagent.profile.list for the profile keys; create (answers the first message number);",
-      "send (answers the message number n, the turn to await); await with ids [id] and turn n, until that turn",
-      "is settled; result with id and turn n for the reply. Await the turn you sent rather than polling",
+      "send (answers the message number n, the turn to await: a message number, not a count of turns); await with",
+      "ids [id] and turn n, until that turn is settled; result with id and turn n for the reply. Await the turn you sent rather than polling",
       "show or result. await waits up to waitSeconds (30 minutes when not given; 0 reports how they stand now),",
       "then answers timeout with how each subagent stands: one still working (a long review) is normal, so await",
       "again, or pass a shorter waitSeconds to check in sooner. It is no reason to spawn another.",
+      "await keeps waiting through a server that is briefly out of reach; if it ends saying the server could not be",
+      "reached, the subagents may still be working: await again.",
       "screen shows a subagent's pane as text: read it when one seems stuck, asks something or has ended.",
       "Your client may move a long await to the background and hand you its answer later as a notification:",
       "that await is still running, so do not call await again for the same turn while you wait for it.",
@@ -444,6 +446,9 @@ export const callTool = async (
     };
   } catch (error) {
     if (error instanceof CliFailure) return failure(error.message);
+    // No status: no server answered, which is not a refusal of the call.
+    if (error instanceof ClientError && error.status === undefined)
+      return failure(`${command} could not reach the server: ${error.message}`);
     if (error instanceof ClientError) return failure(`${command} was refused: ${error.message}`);
     return failure(`${command} failed: ${error instanceof Error ? error.message : String(error)}`);
   }

@@ -89,11 +89,14 @@ To delegate work:
 
   corvi subagent profile list
   corvi subagent create global:reviewer --prompt "Review the plan and the diff"  # prints (message n)
-  corvi subagent send <id> "…"          # prints (message n): the turn to await
+  corvi subagent send <id> "…"          # or --prompt "…"; prints (message n): the turn to await
   corvi subagent await <id> --turn <n>  # until turn n is settled (or its window is lost)
   corvi subagent result <id> --turn <n> # the reply that answers turn n
 
-  Await the turn you sent; do not poll show/result with sleeps.
+  Await the turn you sent: n is the message number create or send printed (and the await call
+  they print), not a count of turns. await <id> without --turn waits for the latest message sent.
+  Do not poll show/result with sleeps. An await keeps waiting through a server that is briefly
+  out of reach.
   failed (exit 5) is a turn that gave no answer, with the harness's reason (a usage limit, an API
   error): use another profile, or send again once the cause is gone.
 

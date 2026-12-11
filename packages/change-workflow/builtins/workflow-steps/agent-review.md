@@ -15,7 +15,9 @@ than from the agent that wrote it. Do not review it yourself.
    guidelines. Tell it which checks already passed (the note this step arrived with names them),
    and to run only the tests it wants to probe, not the whole suite again.
 2. Wait for its reply with `corvi subagent await <id> --turn <n>`, then read it with
-   `corvi subagent result <id> --turn <n>`. A review often takes longer than a foreground shell
+   `corvi subagent result <id> --turn <n>`: `<n>` is the message number `create` (or `send`)
+   printed, not a count of turns, and their answer spells out that await (`corvi subagent await
+   <id>` without `--turn` waits for the latest message sent). A review often takes longer than a foreground shell
    command may run: await with Corvi's `subagent` tool when you have it, or run the command in a
    background shell with `--wait-seconds 1800`. A `timeout` only means the reviewer is still
    working: await again, and do not start a second reviewer. `failed` means there is no review: the
@@ -24,7 +26,7 @@ than from the agent that wrote it. Do not review it yourself.
 3. Judge its findings: keep the ones that need a fix, and drop the ones that do not hold up.
 
 When you are back here after `changes-requested`, send the fixes to the same reviewer
-(`corvi subagent send <id>`, with what changed and what to look at again) rather than start a new
+(`corvi subagent send <id> "…"`, with what changed and what to look at again) rather than start a new
 one: it already knows the change.
 
 Finish with `approved` when nothing needs fixing, or with `changes-requested` and a note that

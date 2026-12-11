@@ -1024,7 +1024,9 @@ test("subagent commands drive an instance over the HTTP API", async () => {
       sent.io,
     ),
   ).toBe(0);
-  expect(sent.out.join("\n")).toBe("sent to seed-1 (message 2)");
+  expect(sent.out.join("\n")).toBe(
+    "sent to seed-1 (message 2); await its reply with corvi subagent await seed-1 --turn 2",
+  );
 
   const turned = capture();
   expect(
@@ -1108,6 +1110,16 @@ test("subagent commands drive an instance over the HTTP API", async () => {
       unknown.io,
     ),
   ).toBe(EXIT.refused);
+
+  // `--prompt`, as create spells its message, is send's text too.
+  const prompted = capture();
+  expect(
+    await run(
+      ["--server", baseUrl, "--change", CHANGE_ID, "subagent", "send", "seed-1", "--prompt", "And the docs"],
+      prompted.io,
+    ),
+  ).toBe(0);
+  expect(prompted.out.join("\n")).toMatch(/^sent to seed-1 \(message \d+\); await its reply with /);
 });
 
 test("subagent create prints the first message number it sent", async () => {
@@ -1154,7 +1166,9 @@ test("subagent create prints the first message number it sent", async () => {
       created.io,
     ),
   ).toBe(0);
-  expect(created.out.join("\n")).toBe("created seed-created (message 1)");
+  expect(created.out.join("\n")).toBe(
+    "created seed-created (message 1); await its reply with corvi subagent await seed-created --turn 1",
+  );
 });
 
 test("subagent await prints one line per outcome, with the turn and reply", async () => {
