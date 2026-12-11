@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { CorviClient } from "@corvi/client";
 import { apiClient } from "../../app-root/api.ts";
 import { getPref, setPref } from "../../app-root/prefs.ts";
+import { makeRereader, type Rereader } from "../../app-root/sources/reread.ts";
 import type { Platform } from "@corvi/terminals/model";
 import { DEFAULT_WORKSPACE, type WorkspaceDto } from "@corvi/contracts/config";
 
@@ -52,21 +53,28 @@ export function useWorkspaces(): {
   // should assume. "other" until then, which reads as the macOS bindings the UI always had.
   const [platform, setPlatform] = useState<Platform>("other");
 
-  // Read again after the settings page writes them: a context that has just been renamed should
-  // not still be in the switcher under its old name.
-  const reload = (): Promise<void> =>
-    apiClient.workspaces
-      .list()
-      .then(({ workspaces: next, platform: told }) => {
+  // Read on mount, and again after the settings page writes them: a context that has just been
+  // renamed should not still be in the switcher under its old name. A failed read is read again
+  // (no workspaces meanwhile is the same as one: everything); nothing else would ask for it. Made
+  // in the effect, so StrictMode's cleanup-and-rerun drives a fresh rereader.
+  const rereader = useRef<Rereader | undefined>(undefined);
+  useEffect(() => {
+    const workspaceList = makeRereader({
+      read: () => apiClient.workspaces.list(),
+      onAnswer: ({ workspaces: next, platform: told }) => {
         setWorkspaces(next);
         setPlatform(told);
-      })
-      .catch(() => {}) // no workspaces is the same as one: everything
-      .finally(() => setReady(true));
-
-  useEffect(() => {
-    void reload();
+      },
+      onSettled: () => setReady(true),
+    });
+    rereader.current = workspaceList;
+    workspaceList.start();
+    return () => {
+      workspaceList.dispose();
+      if (rereader.current === workspaceList) rereader.current = undefined;
+    };
   }, []);
+  const reload = useCallback((): void => rereader.current?.start(), []);
 
   const choose = (id: string): void => {
     setPref(CHOSEN, id);
@@ -83,7 +91,7 @@ export function useWorkspaces(): {
     current,
     ready,
     platform,
-    reload: () => void reload(),
+    reload,
   };
 }
 
