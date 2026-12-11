@@ -32,15 +32,22 @@ import type { HarnessProfileWarning, ResolvedHarnessProfile } from "./harnessPro
 /** Corvi's extension, by the name a profile file excludes it with. */
 export const CORVI_EXTENSION_NAME = "corvi";
 
+/** How a shared name is linked. A `file` is the user's own (configuration Pi only reads), linked
+ * only while the base has it. A `state-file` is one Pi writes itself (credentials, the model
+ * store, trust), linked even before the base has it: Pi writes through the link, so the file it
+ * creates lands in the base and is shared from the first write. A `directory` is created in the
+ * base and always linked. */
+export type SharedStateKind = "file" | "state-file" | "directory";
+
 /** The files and directories a generated agent directory links to the base agent directory, so
  * credentials, model configuration, trust, sessions and packages stay shared with every other
  * profile. */
-export const SHARED_STATE_NAMES: readonly { readonly name: string; readonly kind: "file" | "directory" }[] = [
-  { name: "auth.json", kind: "file" },
-  { name: "mcp-auth.json", kind: "file" },
+export const SHARED_STATE_NAMES: readonly { readonly name: string; readonly kind: SharedStateKind }[] = [
+  { name: "auth.json", kind: "state-file" },
+  { name: "mcp-auth.json", kind: "state-file" },
   { name: "models.json", kind: "file" },
-  { name: "models-store.json", kind: "file" },
-  { name: "trust.json", kind: "file" },
+  { name: "models-store.json", kind: "state-file" },
+  { name: "trust.json", kind: "state-file" },
   { name: "keybindings.json", kind: "file" },
   { name: "SYSTEM.md", kind: "file" },
   { name: "APPEND_SYSTEM.md", kind: "file" },
@@ -181,7 +188,7 @@ export type EnvironmentView = {
 export type EnvironmentSharedState = {
   readonly name: string;
   readonly target: string;
-  readonly kind: "file" | "directory";
+  readonly kind: SharedStateKind;
 };
 
 /** Everything the writer needs, and the view the page shows. */

@@ -347,8 +347,11 @@ Scalars are the child's when set and inherited otherwise; a section `mode: all|n
 section while `include`/`exclude` add to its parent's lists. `instructions` replaces the base
 `AGENTS.md`; `enabledModels` is the model cycle. Everything else in the base agent directory —
 credentials, models, trust, sessions, packages, themes, prompts, keybindings, `SYSTEM.md`,
-`APPEND_SYSTEM.md` and `bin/` — is shared into every generated environment. Optional files are
-linked only when the base has them. `AGENTS.override.md` is linked only while the profile sets no
+`APPEND_SYSTEM.md` and `bin/` — is shared into every generated environment. Your own optional
+files (`models.json`, keybindings, `SYSTEM.md`, `APPEND_SYSTEM.md`) are linked only when the base
+has them. The files Pi writes itself (`auth.json`, `mcp-auth.json`, `models-store.json`,
+`trust.json`) are linked even before the base has them, so a first `/login` in a pane lands in the
+base agent directory and every profile, change and plain `pi` shares it. `AGENTS.override.md` is linked only while the profile sets no
 instructions: it replaces the base `AGENTS.md`, so inheriting it would otherwise defeat an explicit
 `instructions:`. Corvi adds its own Pi extension unless a profile excludes `corvi`. That extension
 registers Corvi's tools (see [agent tools](install.md#agent-tools)), which run through pi's

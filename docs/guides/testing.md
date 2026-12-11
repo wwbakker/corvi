@@ -218,9 +218,9 @@ bun run sandbox:server --root ~/corvi-trial
 - Never copy credentials from your own configuration into the root, and never point a sandbox at
   your own directories. A copied login is a second holder of the same tokens, and Corvi writes to
   the directories it is given.
-- Log pi in with the command above, not with `/login` in a Corvi pane. A pane's agent directory is
-  generated and links `auth.json` only when `<root>/pi-agent` has one, so a first login made in a
-  pane stays in that pane's directory.
+- A `/login` made in a pi pane of the sandbox lands in `<root>/pi-agent` too: a pane's generated
+  agent directory links `auth.json` there even before it exists. The command above is still the
+  simplest way, since it needs no running sandbox.
 - Starting the same root again keeps the logins and the `sandbox` change. Keep the root outside any
   repository and the temp directory. When you are done with it, stop the sandbox, log out with
   `claude auth logout` and `pi auth logout <provider>` (the same variables set), and delete the root.
