@@ -27,6 +27,12 @@ through.
    `gh run view <id> --json status,conclusion`): the list can show a finished job as in progress, and
    `gh pr checks --watch` then never ends. The run's conclusion counts. When a check fails, read its
    log:
+   - never started (no runner took the job, and it was cancelled or timed out before a step ran:
+     on GitHub, `gh run view <id> --json jobs` shows it with no steps, and the log says something
+     like "The job was not acquired by Runner"): it is no test result, and says nothing about the
+     change. Re-run it, up to three times for that job; these re-runs are not the one a flake
+     gets. Record them in its pull request. When it still has not started after three, ask the user
+     whether to keep re-running, as a question to wait for (`wait` on the question), and stop;
    - caused by the change: fix it, push, and watch again;
    - clearly unrelated (the runner, the network, a test known to be flaky): re-run it once, and
      record it as a flake in its pull request. If it fails again, treat it as caused by the
@@ -34,5 +40,5 @@ through.
 5. Do not merge a pull request.
 
 This step is done when every pull request is open, can be merged, and every check of the
-repository's CI passes. Finish with a note that gives each pull request's link and any check you
-re-ran as a flake.
+repository's CI passes. Finish with a note that gives each pull request's link, any check you
+re-ran as a flake, and any job you re-ran because it never started.

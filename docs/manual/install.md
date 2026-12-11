@@ -235,10 +235,13 @@ through Corvi:
   ([workflows](changes.md#questions)), which the pane's environment records as
   `CORVI_QUESTIONS=corvi`. `ask` posts one to four questions, each with a short `header` (at most 12 characters), two to
   four `options` (`label`, `description`) and `recommended: true` on exactly one of them, and
-  returns at once: the agent goes on working on its recommendations. `read` returns the user's
-  answers that differ from what the agent was working on and marks them read, and ends with how the
-  questions stand (how many are still open, answered as recommended, or answered differently): an
-  answer that confirms the recommendation is never unread. `questions` lists
+  returns at once: the agent goes on working on its recommendations. A question with `wait: true`
+  is one the agent cannot go on without, such as permission to go past a limit its step sets:
+  `ask` then tells it to stop until the user answers. `read` returns the user's
+  answers that differ from what the agent was working on, and the first answer to a question it
+  waits for, and marks them read, and ends with how the
+  questions stand (how many are still open, waited for, answered as recommended, or answered
+  differently): any other answer that confirms the recommendation is never unread. `questions` lists
   every question with what to work on, and `withdraw` takes one back. While there are unread
   answers, every other tool result (and every `corvi` command's output in that pane) ends with a
   line saying so. On the command line the questions are JSON: `corvi inbox ask --from <file>`, or

@@ -456,6 +456,11 @@ the line into a Claude Code or agy window; pi and opencode take it from Corvi's 
 waits for it (`corvi inbox next`). You can answer again later; the agent is told again if the answer moved. A question
 the agent took back reads **withdrawn** and cannot be answered.
 
+A few questions are ones the agent cannot go on without, such as permission to go past a limit its
+workflow step sets. It asks them to wait for, and stops: such a question reads **the agent has
+stopped and waits for your answer**, and its first answer, a confirmed recommendation too, is put in
+the agent's inbox, so it goes on from there.
+
 A change whose agent cannot ask through Corvi is listed too, with the reason: its workflow does
 not say `questions: corvi`, or it has no workflow. Such an agent asks in its own terminal, as
 before. Where a terminal's questions go is fixed when it opens: after you change the setting, a
