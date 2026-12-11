@@ -3,7 +3,8 @@
  * Small and pure, so the one place that differs per harness is data. `pi` pins the session with
  * `--session-id` (exact project session id, created if missing) and takes `--model` /
  * `--thinking`; `opencode` takes a `ses_…` id, and its session is made first, with the model,
- * through its API, then opened with `--session`; `effort` is ignored there. `antigravity` (agy) cannot be given an id — `--conversation` only
+ * through its API, then opened with `--session` (as a prompted window's is, `opencodeWindowLaunch`);
+ * `effort` is ignored there. `antigravity` (agy) cannot be given an id — `--conversation` only
  * resumes one that exists — so it runs `--continue`: the latest conversation of the working
  * directory, a new one the first time. `claude` takes a UUID (`sessionId`), and has no flag that
  * resumes a session or makes it when it is missing: `--resume` refuses one not yet made,
@@ -89,16 +90,26 @@ const pastable = (text: string): string =>
 const CLAUDE_RESUME_OR_START =
   'id=$1; shift; claude --resume "$id" "$@" || exec claude --session-id "$id" "$@"';
 
-/** The shell script an opencode subagent runs, given its session id and the session as JSON: make
- * the session, then open it. Making one that exists answers it unchanged, so a reopen resumes it.
- * It is made first because the interactive opencode, given an id that does not exist yet, stays on
- * its home screen while the relay's turns run unseen. The relay (`integrations/opencode`) reads the
- * session to prompt from `CORVI_OPENCODE_SESSION_ID`. */
-const OPENCODE_CREATE_AND_OPEN = [
-  // opencode says what was wrong on stdout: shown only then.
-  `made=$(opencode api ${OPENCODE_PANE_FLAGS.join(" ")} session.create --data "$2") || { code=$?; printf '%s\\n' "$made" >&2; exit "$code"; }`,
-  `CORVI_OPENCODE_SESSION_ID=$1 exec opencode ${OPENCODE_PANE_FLAGS.join(" ")} --session "$1"`,
-].join("; ");
+/** The shell script that makes an opencode session and then opens it, given the session id and
+ * the session as JSON, and then either the first prompt (`plugin`) or opencode's other arguments.
+ * Making one that exists answers it unchanged, so a reopen resumes it. A subagent's session is made
+ * first because the interactive opencode, given an id that does not exist yet, stays on its home
+ * screen while the relay's turns run unseen; a window's, to pin its model (`opencodeWindowLaunch`).
+ * Corvi's plugin (`integrations/opencode`) reads the session from `CORVI_OPENCODE_SESSION_ID`: a
+ * subagent's relay prompts it, and a window's first prompt (`CORVI_OPENCODE_FIRST_PROMPT`) goes to
+ * it. */
+const opencodeCreateAndOpen = (opens: "subagent" | "plugin" | "opencode"): string =>
+  [
+    // opencode says what was wrong on stdout: shown only then.
+    `made=$(opencode api ${OPENCODE_PANE_FLAGS.join(" ")} session.create --data "$2") || { code=$?; printf '%s\\n' "$made" >&2; exit "$code"; }`,
+    opens === "plugin" ? "id=$1; first=$3" : "id=$1; shift 2",
+    [
+      opens === "opencode" ? "" : "CORVI_OPENCODE_SESSION_ID=$id ",
+      opens === "plugin" ? "CORVI_OPENCODE_FIRST_PROMPT=$first " : "",
+      `exec opencode ${OPENCODE_PANE_FLAGS.join(" ")} --session "$id"`,
+      opens === "plugin" ? "" : ' "$@"',
+    ].join(""),
+  ].join("; ");
 
 /** A model as opencode's API takes it, from how a profile names it: `provider/model`, optionally
  * with `#variant`. A name without a provider names no opencode model: opencode's default is used. */
@@ -111,6 +122,40 @@ const opencodeModel = (
   return providerID === undefined || id === undefined
     ? {}
     : { model: { providerID, id, ...(variant === undefined ? {} : { variant }) } };
+};
+
+/** How a new opencode window that starts on `prompt` opens: in a session made first, with `model`
+ * when it names one (`provider/model`), and opened by id.
+ *
+ * Not opencode's own `--prompt` on its home screen: opencode (2.4.5) submits that once its model
+ * catalog has loaded, without waiting for the config layers, and so may run it on the catalog's first
+ * model, its own hosted one. Its submit is also tried once only, and a prompt it turns away (a
+ * dialog open, a model not loaded yet) stays in the input unsent. So `submittedBy: "plugin"` hands
+ * the prompt to Corvi's opencode plugin, which submits it through opencode's server; `"opencode"`,
+ * for an opencode without the plugin, still passes `--prompt`, on the session's pinned model. */
+export const opencodeWindowLaunch = (input: {
+  readonly sessionId: string;
+  readonly cwd: string;
+  readonly model?: string;
+  readonly prompt: string;
+  readonly submittedBy: "plugin" | "opencode";
+}): HarnessLaunch => {
+  const prompt = pastable(input.prompt);
+  return {
+    command: "sh",
+    args: [
+      "-c",
+      opencodeCreateAndOpen(input.submittedBy),
+      "opencode",
+      input.sessionId,
+      JSON.stringify({
+        id: input.sessionId,
+        ...opencodeModel(input.model),
+        location: { directory: input.cwd },
+      }),
+      ...(input.submittedBy === "plugin" ? [prompt] : ["--prompt", prompt]),
+    ],
+  };
 };
 
 /** The command and arguments that start (or resume) a subagent session. */
@@ -165,7 +210,7 @@ export const launchOf = (input: HarnessInput): HarnessLaunch => {
         command: "sh",
         args: [
           "-c",
-          OPENCODE_CREATE_AND_OPEN,
+          opencodeCreateAndOpen("subagent"),
           "opencode",
           input.sessionId,
           // opencode has no thinking level apart from a model's variant; `effort` is not passed.
