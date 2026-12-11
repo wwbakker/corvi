@@ -52,6 +52,11 @@ const statusText = (status: OrchestratorStatusDto): string =>
           : `${change.state} (cooling down until ${change.coolingUntil})`;
       return `${change.changeId}\t${state}\t${change.title}`;
     }),
+    ...status.others.map((change) => {
+      const state =
+        change.coolingUntil === undefined ? "working" : `working (cooling down until ${change.coolingUntil})`;
+      return `${change.changeId}\t${state}, not started by the orchestrator\t${change.title}`;
+    }),
   ].join("\n");
 
 export const orchestratorQueue = operation({

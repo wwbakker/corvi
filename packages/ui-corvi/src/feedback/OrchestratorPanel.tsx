@@ -178,6 +178,30 @@ export function OrchestratorPanel({
         </div>
       )}
 
+      {status !== null && status.others.length > 0 && (
+        <div className="feedback-orchestrated" aria-label="Your changes that hold a working slot">
+          {status.others.map((change) => (
+            <button
+              key={change.changeId}
+              type="button"
+              className="feedback-orchestrated-row"
+              title="You started this change's agent: while it works, it takes one of the orchestrator's slots"
+              onClick={() => onOpenChange(change.changeId)}
+            >
+              <span
+                className="tag feedback-orchestrated-working"
+                {...(change.coolingUntil === undefined ? {} : { title: coolingTitle(change.coolingUntil) })}
+              >
+                {change.coolingUntil === undefined ? "working" : "cooling down"}
+              </span>
+              <span className="tag">yours</span>
+              <span className="feedback-row-desc">{change.title}</span>
+              <span className="feedback-time">{change.changeId}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {running && socket !== undefined ? (
         <div className="terminal-host feedback-orchestrator-terminal">
           <TerminalPane

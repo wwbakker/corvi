@@ -308,8 +308,9 @@ without a workflow until you choose one.
 The [feedback orchestrator](interface.md#automated-pickup-and-the-orchestrator) has four settings
 (Settings › Ideation, global or per workspace; the Orchestrator tab edits the workspace's own):
 
-- `orchestratorMaxActive`: how many of the changes it started may have an agent working at the same
-  time. A whole number, 1 or more, 3 by default.
+- `orchestratorMaxActive`: how many changes of its workspace may have an agent working at the same
+  time: the ones it started, and the ones whose agent you started yourself. A whole number, 1 or
+  more, 3 by default.
 - `orchestratorMaxOpen`: how many of the changes it started may be open at once, working or waiting
   for you. A change frees its place when it is completed or cancelled. A whole number, 1 or more; no
   limit by default.

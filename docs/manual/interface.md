@@ -411,13 +411,16 @@ entries that duplicate a queued one into that one), so each becomes one change. 
 order, holds back entries that would edit the same code (saying why in a comment on the entry), and
 runs a large refactor alone.
 
-At most `orchestratorMaxActive` of those changes (3 unless set, see
+At most `orchestratorMaxActive` changes (3 unless set, see
 [configuration](configuration.md#workflow-templates-and-workflow-steps)) have an agent working at once,
-and, when `orchestratorMaxOpen` is set, at most that many are open, working or waiting; the server
+counting a change of the workspace whose agent you started yourself while it works (the tab lists it
+as `yours`), and, when `orchestratorMaxOpen` is set, at most that many are open, working or waiting; the server
 refuses a start beyond either. A change whose agent waits — for an answer, a permission, at a
 workflow halt, or with its work finished — holds no working slot, so the next entry can start, but
 only after a cooldown (`orchestratorCooldownSeconds`, 60 unless set): an answer you type straight
-away finds the slot still the change's own. The tab shows the count (`1 of 3 working · 4 of 5 open ·
+away finds the slot still the change's own. For a minute after the server starts, an agent it has
+not heard from yet counts as working: a restart forgets what the agents last said, and one in the
+middle of a turn says so again within that minute. The tab shows the count (`1 of 3 working · 4 of 5 open ·
 2 queued`, the open part only when capped) and the changes the orchestrator started with their
 state (`cooling down` while a slot is held only by the cooldown); selecting one opens it. The row
 above lets you change the caps, the cooldown and the harness profile for this workspace; an empty
