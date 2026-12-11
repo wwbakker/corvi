@@ -31,7 +31,8 @@ const questionsApi = (): { readonly handle: FakeHandler; readonly sent: unknown[
   const sent: unknown[] = [];
   let questions = [
     question(1, "Storage", "Where are they stored?"),
-    question(2, "Format", "In which format?"),
+    // One the agent stopped for.
+    { ...question(2, "Format", "In which format?"), wait: true },
   ];
   const handle: FakeHandler = (request) => {
     const route = `${request.method} ${request.path}`;
@@ -88,8 +89,15 @@ test.skipIf(!usable)(
 
     const storage = change.getByRole("group", { name: /Where are they stored\?/ });
     expect(await storage.getByRole("radio", { name: /A file per change/ }).isChecked()).toBe(true);
-    // Typing an own answer selects it.
     const format = change.getByRole("group", { name: /In which format\?/ });
+    // A question the agent waits for says it has stopped; the other one says it goes on.
+    await format.getByText("#2 · open · the agent has stopped and waits for your answer").waitFor({
+      timeout: budget(5_000),
+    });
+    await storage.getByText("#1 · open · the agent is working on its recommendation").waitFor({
+      timeout: budget(5_000),
+    });
+    // Typing an own answer selects it.
     await format.getByRole("textbox").fill("YAML, like the workflow");
     expect(await format.getByRole("radio", { name: "Your own answer" }).isChecked()).toBe(true);
 

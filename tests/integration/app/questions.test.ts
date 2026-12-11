@@ -192,6 +192,49 @@ test("an agent asks, goes on, and reads only the answers that differ from its re
   });
 });
 
+test("a question to wait for stops the agent, and even a confirming answer reaches it", async () => {
+  await withRuntimeConfig({ workspaces: [{ id: "q-ws", name: "Questions" }] }, async () => {
+    const change = await runEffect(createChange({ id: "Q-WAIT", workspace: "q-ws", state: "Ideation" }));
+    const context = contextFor(change.id);
+    const id = ChangeId.make(change.id);
+
+    const asked = await run("inbox.ask", context, { questions: [{ ...STORE, wait: true }, NAME] });
+    expect((asked.value as { questions: QuestionDto[] }).questions.map((one) => one.wait)).toEqual([
+      true,
+      undefined,
+    ]);
+    expect(asked.human).toContain("Question 1 waits for the user's answer");
+    expect(asked.human).toContain("Stop now: end your turn.");
+    expect(asked.human).not.toContain("continue now");
+
+    expect((await run("inbox.questions", context)).human).toContain(
+      "waiting for the user's answer; you proposed: A file per change",
+    );
+    expect((await run("inbox.read", context)).human).toContain(
+      "1 open (not answered yet: keep to your recommendation), 1 you wait for (not answered yet: stay stopped)",
+    );
+
+    // The user confirms both: only the waited one is something to tell the agent.
+    const view = await client.questions.answer(id, [
+      { id: 1, kind: "option", label: "A file per change" },
+      { id: 2, kind: "option", label: "question" },
+    ]);
+    expect(view.unread).toBe(1);
+    const read = await run("inbox.read", context);
+    expect(read.human).toContain("1 answer from the user. Go on from it");
+    expect(read.human).toContain("  you proposed: A file per change");
+    expect(read.human).toContain("the user's answer: A file per change (what you proposed: go on with it)");
+    expect((await run("inbox.questions", context)).human).toContain(
+      "A file per change (what you proposed, confirmed)",
+    );
+    // Answered otherwise later: still what the agent proposed, not recommended.
+    await client.questions.answer(id, [{ id: 1, kind: "option", label: "A database" }]);
+    expect((await run("inbox.questions", context)).human).toContain(
+      "the user's answer: A database (you proposed: A file per change)",
+    );
+  });
+});
+
 test("ask refuses a question without exactly one recommendation, and adds none of the call", async () => {
   await withRuntimeConfig({ workspaces: [{ id: "q-ws", name: "Questions" }] }, async () => {
     const change = await runEffect(createChange({ id: "Q-BAD", workspace: "q-ws", state: "Ideation" }));

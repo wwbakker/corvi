@@ -134,7 +134,8 @@ export const renderWorkflowOverview = (workflow: ChangeWorkflow, fill: Fill): st
     ...(workflow.questions === "corvi"
       ? [
           "Ask the user through Corvi's inbox (`inbox ask`, or `corvi inbox ask` in a shell), never in",
-          "the terminal: nobody is watching it. Give each question your recommendation and continue on it.",
+          "the terminal: nobody is watching it. Give each question your recommendation and continue on it,",
+          "unless the step says to stop for the user: then ask with `wait` on the question, and stop.",
         ]
       : []),
     ...(workflow.subagents === undefined ? [] : DELEGATION[workflow.subagents]),

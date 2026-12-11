@@ -477,7 +477,7 @@ export const serverInstructions = (role: Role, setup: PaneSetup = {}): string =>
     ...(role.role === "change" && setup.questionsThroughCorvi === true
       ? [
           "Ask the user through the inbox tool (`inbox ask`, or `corvi inbox ask` in a shell), never in the terminal: nobody is watching it.",
-          "Give each question your recommendation and continue on it.",
+          "Give each question your recommendation and continue on it, unless the step says to stop for the user: then ask with `wait` on the question, and stop.",
         ]
       : []),
   ].join(" ");
