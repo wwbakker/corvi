@@ -734,6 +734,95 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
+  "Back with an unsaved edit in the inner template asks first: declined it stays, accepted it saves",
+  async () => {
+    const { page, workflow } = await openWorkflow("/workflows/templates", (files) =>
+      files.templates.write({ scope: "global", id: "composed", text: COMPOSED }),
+    );
+    const asked: string[] = [];
+    page.on("dialog", (dialog) => {
+      asked.push(dialog.message());
+      void (asked.length === 1 ? dialog.dismiss() : dialog.accept());
+    });
+    await editTemplate(page, "Feature and complete");
+    const title = page.locator(".editor-chrome h2");
+    const inspector = page.locator(".workflow-inspector");
+    await page.locator('.workflow-node[data-step="feature"]').click();
+    await inspector.getByRole("button", { name: "Open template" }).click();
+    await waitFor("the inner template", async () => (await title.textContent()) === "Feature");
+    // The inner template's name, in its settings (nothing selected).
+    await page.locator(".react-flow__pane").click({ position: { x: 20, y: 20 } });
+    const name = inspector.getByLabel("workflow name");
+    await name.fill("Feature it");
+    await name.press("Enter");
+
+    const back = page.getByRole("button", { name: "Back to Feature and complete" });
+    await back.click();
+    await waitFor("the question", async () => asked.length === 1);
+    expect(asked[0]).toBe("Save the changes to feature.yaml and go back to composed.yaml?");
+    expect(await title.textContent()).toBe("Feature");
+    await back.click();
+    await waitFor("the outer template", async () => (await title.textContent()) === "Feature and complete");
+    expect(workflow.templates.file("global", "feature")?.text).toContain("label: Feature it");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a checkout's template opens its block's template too, and Back finds the checkout's file as saved",
+  async () => {
+    const workflow = fakeWorkflow(
+      fake,
+      CHANGE,
+      "feature",
+      [{ scope: "repository", change: CHANGE, repository: "repo", id: "checkout", text: COMPOSED }],
+      { [CHANGE]: ["repo"] },
+    );
+    const changes = fakeChanges([{ id: CHANGE, title: "Workflow page", state: "Implementation" }]);
+    const page = await open("/workflows/templates", {
+      handle: (request) => workflow.handle(request) ?? changes.handle(request),
+    });
+    page.on("dialog", (dialog) => void dialog.accept());
+    await page.locator('select[aria-label="change"]').selectOption({ label: "Workflow page" });
+    await page
+      .locator(".widget", { has: page.locator("h4", { hasText: "repo" }) })
+      .locator(".file-row", { hasText: "checkout.yaml" })
+      .getByRole("button", { name: "Edit" })
+      .click();
+    const title = page.locator(".editor-chrome h2");
+    await waitFor(
+      "the checkout's template",
+      async () => (await title.textContent()) === "Feature and complete",
+    );
+    const inspector = page.locator(".workflow-inspector");
+    await page.locator('.workflow-node[data-step="complete"]').click();
+    const name = inspector.getByLabel("step name");
+    await name.fill("Complete it");
+    await name.press("Enter");
+
+    // Saved on the way (the question is accepted), then opened; Back shows what was saved.
+    await page.locator('.workflow-node[data-step="feature"]').click();
+    await inspector.getByRole("button", { name: "Open template" }).click();
+    await waitFor("the inner template", async () => (await title.textContent()) === "Feature");
+    const saved = (): string =>
+      workflow.templates.file("repository", "checkout", { change: CHANGE, repository: "repo" })?.text ?? "";
+    expect(saved()).toContain("label: Complete it");
+    await page.getByRole("button", { name: "Back to Feature and complete" }).click();
+    await waitFor(
+      "the checkout's template again",
+      async () => (await title.textContent()) === "Feature and complete",
+    );
+    await page.locator('.workflow-node[data-step="complete"]').click();
+    expect(await inspector.getByLabel("step name").inputValue()).toBe("Complete it");
+    // Nothing is unsaved: Save writes what is already there, and the list comes back.
+    await page.locator(".page button.create", { hasText: "Save" }).click();
+    await page.waitForSelector(".workflow-templates-page:not(.editing)");
+    expect(saved()).toContain("label: Complete it");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
   "chosen steps become a template with a block in their place, and a block is written out in place",
   async () => {
     const { page, workflow } = await openWorkflow("/workflows/templates", (files) =>
@@ -754,6 +843,20 @@ test.skipIf(!usable)(
     await inspector.locator("h4", { hasText: "2 steps" }).waitFor();
     expect(await page.locator(".workflow-node.selected").count()).toBe(2);
     await shot(page, "template-chosen-steps");
+    // A box drawn with Shift held chooses the steps inside it, as the clicks did.
+    await page.locator(".react-flow__pane").click({ position: { x: 20, y: 20 } });
+    const boxOf = async (id: string): Promise<{ x: number; y: number; width: number; height: number }> =>
+      (await page.locator(`.workflow-node[data-step="${id}"]`).boundingBox())!;
+    const from = await boxOf("build");
+    const to = await boxOf("review");
+    await page.keyboard.down("Shift");
+    await page.mouse.move(from.x - 30, from.y - 15);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width + 30, to.y + to.height + 10, { steps: 8 });
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+    await inspector.locator("h4", { hasText: "2 steps" }).waitFor();
+    expect(await inspector.locator(".workflow-contents li").allTextContents()).toEqual(["Build", "Review"]);
     await inspector.getByRole("button", { name: "Make a template of these steps…" }).click();
     const dialog = page.locator("dialog[open]");
     await dialog.getByLabel("Template id").fill("work");

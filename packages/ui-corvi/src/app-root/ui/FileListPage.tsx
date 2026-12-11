@@ -30,6 +30,9 @@ type WriteTarget =
 
 type Editing<F> = { file: F; target: WriteTarget };
 
+/** What a write answered: the place it landed in, as listed now. */
+type Written<L, R> = { readonly listing?: L; readonly repositories?: R };
+
 type FileEditorProps<F extends ProfileFileDto> = {
   file: F;
   draft: string;
@@ -143,10 +146,9 @@ export function FileListPage<
       .catch((e: Error) => complain(e.message));
   };
 
-  /** Write the draft; resolves to the listing it lands in (undefined for a checkout's file), or
-   * `false` when it was refused. A failure keeps the draft and lands in the notice — whichever
-   * button started the save. */
-  const write = async (): Promise<L | undefined | false> => {
+  /** Write the draft; resolves to what the place it landed in lists now, or `false` when it was
+   * refused. A failure keeps the draft and lands in the notice — whichever button started the save. */
+  const write = async (): Promise<Written<L, R> | false> => {
     if (!editing) return false;
     const { file, target } = editing;
     setNotice(null);
@@ -158,21 +160,28 @@ export function FileListPage<
           text: draft,
         });
         setRepositories(fresh);
-        return undefined;
+        return { repositories: fresh };
       }
       const write: ProfileFileWriteDto = { ...target, id: file.id, text: draft };
       const fresh = await api.writeFile(write);
       setListing(fresh);
-      return fresh;
+      return { listing: fresh };
     } catch (e) {
       complain(e instanceof Error ? e.message : String(e));
       return false;
     }
   };
 
-  /** Edit a file, with its text as the listing has it now. */
-  const edit = (next: Editing<F>, files: readonly F[] = listing?.files ?? []): void => {
-    const { file } = next;
+  /** Edit a file, with its text as its place lists it now: a write just made, before its answer is
+   * in this render's state, counts. */
+  const edit = (next: Editing<F>, written: Written<L, R> = {}): void => {
+    const { file, target } = next;
+    const files =
+      target.scope === "repository"
+        ? ((written.repositories ?? repositories)?.repositories.find(
+            (block) => block.repository === target.repository,
+          )?.files ?? [])
+        : ((written.listing ?? listing)?.files ?? []);
     const fresh =
       files.find((f) => f.id === file.id && f.scope === file.scope && f.workspace === file.workspace) ?? file;
     setEditing({ ...next, file: fresh });
@@ -180,14 +189,14 @@ export function FileListPage<
   };
 
   /** Leave the file being edited: back to the one it was opened from, or to the list. */
-  const leave = (files?: readonly F[]): void => {
+  const leave = (written?: Written<L, R>): void => {
     const previous = trail.at(-1);
     if (previous === undefined) {
       setEditing(null);
       return;
     }
     setTrail(trail.slice(0, -1));
-    edit(previous, files);
+    edit(previous, written);
   };
 
   const save = useCallback(async (): Promise<boolean> => {
@@ -195,9 +204,9 @@ export function FileListPage<
     const written = await write();
     if (written === false) return false;
     say(`Saved ${editing.file.id}${extension}`);
-    leave(written?.files);
+    leave(written);
     return true;
-  }, [editing, draft, trail, listing]);
+  }, [editing, draft, trail, listing, repositories]);
 
   /** Unsaved edits are saved first, when the user says so; resolves to whether to go on. */
   const settled = async (going: string): Promise<boolean> => {

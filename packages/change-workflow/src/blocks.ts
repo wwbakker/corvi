@@ -378,6 +378,33 @@ export const writeOutBlock = (
   return expandBlocks(definition, lookup, stepId);
 };
 
+/** Why chosen steps' ways out cannot be one block's, as precisely as it can be said: an outcome that
+ * leads two ways, or a step that ends the workflow beside ways out that go on. */
+const clashOf = (definition: WorkflowDefinition, chosen: ReadonlySet<string>): string => {
+  const place = (to: string | undefined): string => (to === undefined ? "the end" : `"${to}"`);
+  const exits = definition.edges.filter(
+    (edge) => chosen.has(edge.from) && (edge.to === undefined || !chosen.has(edge.to)),
+  );
+  const byOutcome = new Map<string, Set<string | undefined>>();
+  for (const edge of exits) {
+    if (edge.outcome === undefined) continue;
+    const places = byOutcome.get(edge.outcome) ?? new Set<string | undefined>();
+    places.add(edge.to);
+    byOutcome.set(edge.outcome, places);
+  }
+  for (const [outcome, places] of byOutcome)
+    if (places.size > 1)
+      return `"${outcome}" leads to ${[...places].map(place).join(" and to ")}, and a block's outcome leads one way`;
+  const goesOn = exits.find((edge) => edge.to !== undefined);
+  const ending = definition.steps.find(
+    (step) =>
+      chosen.has(step.id) && step.outcomes === undefined && edgesFrom(definition, step.id).length === 0,
+  );
+  if (goesOn !== undefined && ending !== undefined)
+    return `"${ending.id}" ends the workflow while "${goesOn.from}" goes on to ${place(goesOn.to)}: inside a block it would go on too`;
+  return "the chosen steps' ways out cannot be one block's: each outcome of a block leads one way, and a step without a way out would follow the block's";
+};
+
 /** What `extractBlock` makes: the new template, and the definition with a block pointing to it in
  * place of the chosen steps. */
 export type ExtractedBlock = {
@@ -486,12 +513,7 @@ export const extractBlock = (
     ...again.reasons,
   ];
   if (errors.length > 0) return { reasons: errors };
-  if (contentOf(again.value) !== contentOf(marked))
-    return {
-      reasons: [
-        "the chosen steps' ways out cannot be one block's: each outcome of a block leads one way, and a step without a way out would follow the block's",
-      ],
-    };
+  if (contentOf(again.value) !== contentOf(marked)) return { reasons: [clashOf(definition, chosen)] };
   // Where the chosen steps began, without the frame's room a written-out block has; the steps under
   // them move up by what they took.
   const bottom = Math.max(...steps.map((step) => step.position.y));

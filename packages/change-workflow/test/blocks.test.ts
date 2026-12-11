@@ -607,7 +607,9 @@ edges:
   - { from: b, to: d }
 `);
   const made = extractBlock(ending, ["a", "b", "c"], names);
-  expect("reasons" in made && made.reasons.join("; ")).toContain("ways out");
+  expect("reasons" in made && made.reasons).toEqual([
+    '"c" ends the workflow while "b" goes on to "d": inside a block it would go on too',
+  ]);
   // Two steps end with the same outcome, but lead to different places: a block's "done" leads one way.
   const clash = read(`
 start: a
@@ -624,9 +626,9 @@ edges:
   - { from: c, to: y, outcome: done }
 `);
   const clashed = extractBlock(clash, ["a", "b", "c"], names);
-  expect("reasons" in clashed && clashed.reasons.join("; ")).toContain(
-    "each outcome of a block leads one way",
-  );
+  expect("reasons" in clashed && clashed.reasons).toEqual([
+    '"done" leads to "x" and to "y", and a block\'s outcome leads one way',
+  ]);
 });
 
 test("a block written out here goes along whole into the new template, or is refused", () => {
