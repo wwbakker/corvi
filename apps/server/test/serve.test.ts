@@ -1,10 +1,14 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { captureErrors } from "@corvi/test-support/console";
 import { connect } from "node:net";
+import { fileURLToPath } from "node:url";
 import { Effect } from "effect";
 import { serve, type Serving } from "../src/capabilities/serve.ts";
 import { runRoute } from "../src/capabilities/effect/run.ts";
 import { requestLine, stamped, type AnsweredRequest } from "../src/capabilities/serverLog.ts";
+
+/** The reset test's server, run on Node (`./fixtures/refused-reset.mts`). */
+const refusedReset = fileURLToPath(new URL("./fixtures/refused-reset.mts", import.meta.url));
 
 /**
  * The route matching `serve` owns now that Bun's router is gone.
@@ -109,64 +113,18 @@ test("request bodies stream through", async () => {
 
 test("a refused upgrade survives the client resetting before the answer is written", async () => {
   // A route that answers an upgrade request with a plain refusal (the terminal route's shape when
-  // a named pane is gone). The client resets while the answer is still coming; writing the
-  // refusal to the dead socket must not become an unhandled error that kills the server.
-  const routed = Promise.withResolvers<void>();
-  const bodyRead = Promise.withResolvers<void>();
-  const server = await serve({
-    port: 0,
-    routes: {
-      "/refused": async (req: Request) => {
-        routed.resolve();
-        // Answer only once the client is gone: `serve` aborts the request's signal when the
-        // socket closes.
-        if (!req.signal.aborted) {
-          await new Promise<void>((resolve) => req.signal.addEventListener("abort", () => resolve()));
-        }
-        // The mark is the body being pulled (Bun pulls a new stream at once): from there to
-        // `writeRaw` reading it and writing is promise jobs only.
-        const body = new ReadableStream<Uint8Array>({
-          pull: (controller) => {
-            controller.enqueue(new TextEncoder().encode("no"));
-            controller.close();
-            bodyRead.resolve();
-          },
-        });
-        return new Response(body, { status: 500 });
-      },
-      "/ping": () => new Response("pong"),
-    },
-  });
-  try {
-    const socket = connect(server.port, "127.0.0.1", () => {
-      socket.write(
-        [
-          "GET /refused HTTP/1.1",
-          "Host: 127.0.0.1",
-          "Connection: Upgrade",
-          "Upgrade: websocket",
-          "Sec-WebSocket-Version: 13",
-          "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
-          "",
-          "",
-        ].join("\r\n"),
-      );
-    });
-    socket.on("error", () => undefined);
-    await routed.promise;
-    // Reset the connection before the refusal can be written to it (RST, not a clean FIN).
-    socket.resetAndDestroy();
-    await bodyRead.promise;
-    // The writes follow the body's read once its promise settles; a turn of the event loop is
-    // past that, and past anything they report on the next tick.
-    await new Promise((resolve) => setImmediate(resolve));
-    // The server is still serving.
-    const response = await fetch(new URL("/ping", server.url));
-    expect(await response.text()).toBe("pong");
-  } finally {
-    server.stop();
-  }
-});
+  // a named pane is gone), and a client that resets before it is written. On Node, the runtime the
+  // app serves on, that write fails with `write ECONNRESET`, and without an error handler on the
+  // socket it would end the server. Bun's write fails silently, so the fixture runs on Node.
+  const child = Bun.spawn(["node", "--no-warnings", refusedReset], { stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  expect({ code, err }).toEqual({ code: 0, err: "" });
+  expect(JSON.parse(out)).toEqual({ uncaught: [], ping: "pong" });
+}, 30_000);
 
 test("an upgrade whose handshake never completes calls onAbort", async () => {
   // A client that sends `Upgrade` without valid WebSocket headers: `handleUpgrade` never calls
