@@ -1,4 +1,4 @@
-import { type JSX, type RefObject, useEffect, useRef } from "react";
+import { type JSX, type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentLess, insertTab } from "@codemirror/commands";
 import {
@@ -151,6 +151,20 @@ export function CodeEditor({
   const restored = useRef<{ view: EditorView; key: string } | null>(null);
   const settled = useRef<{ view: EditorView; key: string } | null>(null);
   const interacted = useRef(false);
+  // Record where the reader is in this key's document. A view still filling with text, or one
+  // already taken off the page, records nothing: only a settled, attached view's place is worth
+  // remembering.
+  const rememberScroll = (view: EditorView): void => {
+    const key = memory.current;
+    if (
+      key !== undefined &&
+      view.scrollDOM.isConnected &&
+      settled.current?.view === view &&
+      settled.current.key === key
+    ) {
+      seeScroll(key, view.scrollSnapshot());
+    }
+  };
   useEffect(() => {
     events.current = { onChange, onBlur, onCaret };
   });
@@ -228,24 +242,26 @@ export function CodeEditor({
     });
     editor.current = view;
     // Where the reader was, in the remembered document (remember.ts): recorded as the view
-    // scrolls, and restored on arrival below. A view still filling with text — or one already
-    // taken off the page, whose detached scroller reads zero again — records nothing: only a
-    // settled, attached view's position is worth remembering.
-    const saveScroll = (): void => {
-      const key = memory.current;
-      if (key !== undefined && settled.current?.view === view && settled.current.key === key) {
-        seeScroll(key, view.scrollDOM.scrollTop);
-      }
-    };
+    // scrolls and once more as it leaves (below), and restored on arrival.
+    const saveScroll = (): void => rememberScroll(view);
     view.scrollDOM.addEventListener("scroll", saveScroll);
     return () => {
-      if (view.scrollDOM.isConnected) saveScroll();
       view.scrollDOM.removeEventListener("scroll", saveScroll);
       view.destroy();
       editor.current = null;
     };
     // Mount once: prop changes are applied below, to the view that exists.
   }, []);
+
+  // The place the reader leaves from is where they are as the editor goes, not only what the last
+  // scroll event saw: a layout cleanup runs while the scroller is still on the page (a passive
+  // one finds it detached, reading zero).
+  useLayoutEffect(
+    () => () => {
+      if (editor.current) rememberScroll(editor.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     const view = editor.current;
@@ -255,19 +271,25 @@ export function CodeEditor({
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value } });
       applying.current = false;
     }
-    // Where this key's reader left it comes back once the view is next measured — the scroller
-    // has no height to scroll before it is laid out, and an earlier scrollTop would clamp to
-    // zero. A document nothing is remembered of keeps whatever scroll it has. That measurement
-    // is also when the view settles on the key and its scroll starts being recorded. Once per
-    // view and key: the key may follow the editor to another change while the view lives.
+    // Where this key's reader left it comes back as a scroll snapshot: the view scrolls to the
+    // remembered line once it has measured it, so heights still estimated elsewhere cannot move
+    // it. Not into an empty document — the text still loading — which would spend the place on
+    // nothing. A document nothing is remembered of keeps whatever scroll it has. The next
+    // measurement is when the view settles on the key and its scroll starts being recorded. Once
+    // per view and key: the key may follow the editor to another change while the view lives.
     const key = remember;
-    if (key !== undefined && (restored.current?.view !== view || restored.current.key !== key)) {
+    if (
+      key !== undefined &&
+      view.state.doc.length > 0 &&
+      (restored.current?.view !== view || restored.current.key !== key)
+    ) {
       restored.current = { view, key };
+      const place = scrollOf(key);
+      if (place !== undefined) view.dispatch({ effects: place });
       view.requestMeasure({
-        read: () => scrollOf(key),
-        write: (top) => {
+        read: () => undefined,
+        write: () => {
           settled.current = { view, key };
-          if (top !== undefined) view.scrollDOM.scrollTop = top;
         },
       });
     }

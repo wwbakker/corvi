@@ -19,13 +19,17 @@ type Listener = (event: unknown, change: string, window: string, source?: string
 
 let listener: Listener | undefined;
 let textSizeListener: ((event: unknown, change: string) => void) | undefined;
+let leaderListener: (() => void) | undefined;
 type Exposed = {
   onTextSize: (callback: (change: string) => void) => void;
+  onLeader: (callback: () => void) => void;
+  readBrowserTab: (guestId: number, kind: string) => Promise<unknown>;
   onOpenWindow: (callback: Open) => void;
   setZoom: (factor: number) => void;
 };
 let exposed: Exposed | undefined;
 const sent: unknown[][] = [];
+const invoked: unknown[][] = [];
 
 mock.module("electron", () => ({
   contextBridge: {
@@ -36,9 +40,13 @@ mock.module("electron", () => ({
   ipcRenderer: {
     on: (channel: string, callback: never) => {
       if (channel === "corvi:text-size") textSizeListener = callback;
-      else listener = callback;
+      else if (channel === "corvi:leader") leaderListener = callback;
+      else if (channel === "corvi:open-window") listener = callback;
     },
-    invoke: () => Promise.resolve(undefined),
+    invoke: (...message: unknown[]) => {
+      invoked.push(message);
+      return Promise.resolve(undefined);
+    },
     send: (...message: unknown[]) => {
       sent.push(message);
     },
@@ -81,6 +89,21 @@ test("a text-size chord from a browser tab reaches the page once, however often 
   exposed!.onTextSize((change) => seen.push(change));
   textSizeListener!(null, "smaller");
   expect(seen).toEqual(["smaller"]);
+});
+
+test("the leader chord from a browser tab reaches the page once, however often it registers", () => {
+  // Before the page listens there is no mode to open.
+  leaderListener!();
+  let seen = 0;
+  exposed!.onLeader(() => seen++);
+  exposed!.onLeader(() => seen++);
+  leaderListener!();
+  expect(seen).toBe(1);
+});
+
+test("a read of a browser tab asks the main process, naming the guest and what to read", async () => {
+  await exposed!.readBrowserTab(7, "text");
+  expect(invoked).toContainEqual(["corvi:read-tab", 7, "text"]);
 });
 
 test("the page's zoom is sent to the main process", () => {

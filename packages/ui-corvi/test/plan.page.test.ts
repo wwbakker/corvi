@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { budget } from "@corvi/test-support/wait";
-import { editorText, fillEditor } from "./page/editor.ts";
+import { editorLoaded, editorText, fillEditor } from "./page/editor.ts";
 import { fakeChanges } from "./page/changes.ts";
 import { usePageHarness } from "./page/harness.ts";
 import { fakePlans, type FakePlans } from "./page/plan.ts";
@@ -67,10 +67,8 @@ const openPlan = async (id: string): Promise<{ page: Page; plans: FakePlans }> =
   return { page, plans };
 };
 
-/** Wait for the editor to hold the document: CodeMirror draws the placeholder while it is
- * still empty. Resolves at once when the content was already there. */
-const loaded = (page: Page): Promise<unknown> =>
-  page.waitForSelector(".md-editor .cm-placeholder", { state: "detached" });
+/** Wait for the plan's editor to hold the document. */
+const loaded = (page: Page): Promise<void> => editorLoaded(page.locator(".plan-page .md-editor"));
 
 /** Every syntax span's text with the computed style the tokens below assert on. Adjacent
  * ranges wearing exactly the same style merge into one span (the quote's space and word), so a
@@ -113,7 +111,6 @@ test.skipIf(!usable)(
   "the plan tab shows the markup as source: every character visible, colored like an editor",
   async () => {
     const { page, plans } = await openPlan("PROJ-1");
-    await page.waitForSelector(".md-editor .cm-line");
     await loaded(page);
 
     // The editor is the tab's content, exactly: the document is a surface inset from the
@@ -224,7 +221,6 @@ test.skipIf(!usable)(
   "typing keeps the highlighting and saves through the debounce",
   async () => {
     const { page, plans } = await openPlan("PROJ-1");
-    await page.waitForSelector(".md-editor .cm-line");
     await loaded(page);
 
     // Type on the document's empty last line (the plan ends in a newline).
@@ -246,7 +242,6 @@ test.skipIf(!usable)(
   "the editor's affordances are there: a section folds and Ctrl-F finds",
   async () => {
     const { page } = await openPlan("PROJ-1");
-    await page.waitForSelector(".md-editor .cm-line");
     await loaded(page);
 
     // A heading folds its section at the gutter's mark — the fold ranges are the Markdown
@@ -277,7 +272,6 @@ test.skipIf(!usable)(
   async () => {
     // Finished the way an early change is: abandoned. Its plan is the record it left.
     const { page } = await openPlan("PROJ-DONE");
-    await page.waitForSelector(".md-editor .cm-line");
     await loaded(page);
 
     // The record is readable and uneditable: the markup is still all there.
@@ -349,7 +343,6 @@ test.skipIf(!usable)(
     // The agent scenario: PLAN.md is edited on disk while the plan is open on screen. With
     // nothing being typed the text simply follows; with edits in flight the banner asks.
     const { page, plans } = await openPlan("PROJ-3");
-    await page.waitForSelector(".plan-page .md-editor .cm-line");
     await loaded(page);
     expect(await editorText(page.locator(".plan-page .md-editor"))).toBe("start text");
 

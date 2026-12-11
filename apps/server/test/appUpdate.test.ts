@@ -18,8 +18,10 @@ import {
   type AppUpdateOptions,
 } from "../src/app-update/update.ts";
 import {
+  budget,
   captureErrors,
   fakeShell,
+  poll,
   runSh,
   runWithShell,
   testTempDir,
@@ -96,13 +98,9 @@ const clearJournal = async (): Promise<void> => {
 /** The run is done when the journal says so — condition-driven, never a guessed sleep. The run
  * lets go of its guard together with that last write, so a next start may follow at once. */
 const settled = async (): Promise<JournalRecord> => {
-  const deadline = Date.now() + 30_000;
-  for (;;) {
-    const record = await journal();
-    if (record?.finishedAt !== undefined) return record;
-    if (Date.now() > deadline) throw new Error("the update never settled");
-    await Bun.sleep(50);
-  }
+  const record = await poll(journal, (read) => read?.finishedAt !== undefined, budget(30_000), 50);
+  if (record?.finishedAt === undefined) throw new Error("the update never settled");
+  return record;
 };
 
 /** Read the journal back to back, with no pause, until it says the run finished: the earliest a
@@ -357,13 +355,11 @@ test("a second update while one runs is refused, not raced", async () => {
   // The start answers at once; the background run is held at the first Bun command.
   const started = await run(gated, startUpdate(options(f)));
   expect(started._tag).toBe("Started");
-  const deadline = Date.now() + 30_000;
-  for (;;) {
-    const record = await journal();
-    if (record?.steps.some((s) => s.id === "install" && s.state === "running")) break;
-    if (Date.now() > deadline) throw new Error("the update never reached the install step");
-    await Bun.sleep(50);
-  }
+  await waitFor(
+    "the update to reach the install step",
+    async () => (await journal())?.steps.some((s) => s.id === "install" && s.state === "running") === true,
+    budget(30_000),
+  );
   const second = await run(fakeShell(), Effect.result(startUpdate(options(f))));
   expect(second._tag).toBe("Failure");
   if (second._tag === "Failure") expect(second.failure._tag).toBe("UpdateBusy");

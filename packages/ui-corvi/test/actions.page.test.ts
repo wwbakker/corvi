@@ -4,7 +4,7 @@ import type { Page } from "playwright";
 import { parseActionFile } from "@corvi/actions/model";
 import { builtinActionsDir } from "@corvi/actions/node";
 import { VIEWPORT } from "@corvi/test-support/browser";
-import { editorText, fillEditor } from "./page/editor.ts";
+import { editorLoaded, editorText, fillEditor } from "./page/editor.ts";
 import { fakeChanges } from "./page/changes.ts";
 import { fakeFileStore, shippedFiles, type FakeFileStore, type ParsedFile } from "./page/files.ts";
 import { usePageHarness } from "./page/harness.ts";
@@ -94,8 +94,7 @@ const openActions = async (): Promise<{ page: Page; actions: FakeFileStore }> =>
 const editReview = async (page: Page): Promise<void> => {
   await page.locator(".widget p", { hasText: "look-over.md" }).getByRole("button", { name: "Edit" }).click();
   await page.waitForSelector(".actions-page.editing");
-  // CodeMirror draws the placeholder while the document is still empty.
-  await page.waitForSelector(".md-editor .cm-placeholder", { state: "detached" });
+  await editorLoaded(page.locator(".md-editor"));
 };
 
 /** Back to the list from wherever the page is, as a reload does. */
@@ -394,6 +393,7 @@ test.skipIf(!usable)(
       .getByRole("button", { name: "Edit" })
       .click();
     await page.waitForSelector(".actions-page.editing");
+    await editorLoaded(page.locator(".md-editor"));
     await fillEditor(page.locator(".md-editor"), typed);
     await page.getByRole("button", { name: "Save" }).click();
     await page.waitForSelector(".actions-page:not(.editing)");

@@ -113,12 +113,18 @@ export const fakeWorkflow = (
   change: string,
   template = "feature",
   written: readonly FakeFile[] = [],
+  /** Each change's checkouts by repository name, for templates a checkout carries. */
+  checkouts: Readonly<Record<string, readonly string[]>> = {},
 ): FakeWorkflow => {
   const templates = fakeFileStore(
     TEMPLATES_PATH,
     "workflow-templates",
     [...freshInstall(shippedFiles(builtinWorkflowTemplatesDir(), ".yaml")), ...written],
-    { parse: parseTemplate, extension: ".yaml" },
+    {
+      parse: parseTemplate,
+      extension: ".yaml",
+      repositories: { route: "workflow-template-files", checkouts },
+    },
   );
   const steps = fakeFileStore(
     STEPS_PATH,

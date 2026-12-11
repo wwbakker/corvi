@@ -419,16 +419,20 @@ test("the current pane's directory is what the harness window's current choice r
 test("a pane warning is written as an inert comment, never run", async () => {
   const warningChange = "REG-WARNING";
   const marker = join(dir, "executed.txt");
+  const alive = join(dir, "alive.txt");
   const window = await newWindowAsync(changeOwner(warningChange), dir);
   await writeToPane(window.activePane, `touch '${marker}'`);
   const client = await hostClient();
-  // End the comment and let the shell report itself; the warning's text must never run.
+  // End the comment and let the shell report itself; the warning's text must never run. The shell
+  // reads its input in order, so once it has run the line after the warning, a warning that ran
+  // would already have made its file.
   await client.write(window.activePane, "\n");
-  await client.write(window.activePane, "echo ALIVE\n");
-  await waitFor("the shell to answer", async () =>
-    (await client.list()).some((entry) => entry.id === window.activePane),
+  await client.write(window.activePane, `echo ALIVE > '${alive}'\n`);
+  await waitFor(
+    "the shell to run the line after the warning",
+    () => Bun.file(alive).exists(),
+    budget(30_000),
   );
-  await Bun.sleep(300);
   expect(await Bun.file(marker).exists()).toBe(false);
   await stopHostTerminals(changeOwner(warningChange));
 }, 60_000);
@@ -522,10 +526,12 @@ test("a window holds panes: split adds and focuses one, focus-pane moves, close-
     window.id,
   );
 
-  // Closing the split pane leaves the window with its first pane.
+  // Closing the split pane leaves the window with its first pane, and still the current one: only a
+  // window that goes hands the active flag on.
   await closePaneAsync(changeOwner(changeId), window.id, pane);
   record = registry.records(keyOf(changeId)).find((entry) => entry.id === window.id)!;
   expect(record.panes).toEqual([window.id]);
+  expect(record.active).toBe(true);
 
   // Closing the last pane drops the window.
   await closePaneAsync(changeOwner(changeId), window.id, window.id);
@@ -550,6 +556,32 @@ test("closing a window ends every pane in it and leaves the others; closing it a
   await closeWindowAsync(changeOwner(changeId), window.id);
   expect((await listWindowsAsync(changeOwner(changeId))).map((entry) => entry.id)).toContain(other.id);
   await closeWindowAsync(changeOwner(changeId), other.id);
+}, 60_000);
+
+test("closing the active window selects its neighbour, not the row's first", async () => {
+  const neighbourChange = "REG-NEIGHBOUR";
+  const owner = changeOwner(neighbourChange);
+  const activeId = (): string | undefined =>
+    registry.records(keyOf(neighbourChange)).find((record) => record.active)?.id;
+  // Each window you open leads the row: the row reads third, second, first.
+  const first = await newWindowAsync(owner, dir);
+  const second = await newWindowAsync(owner, dir);
+  const third = await newWindowAsync(owner, dir);
+  expect(registry.records(keyOf(neighbourChange)).map((record) => record.id)).toEqual([
+    third.id,
+    second.id,
+    first.id,
+  ]);
+  await selectWindowByIdAsync(owner, second.id);
+  await closeWindowAsync(owner, second.id);
+  expect(activeId()).toBe(first.id);
+  // A read rebuilds against the live host and keeps that choice.
+  await listWindowsAsync(owner);
+  expect(activeId()).toBe(first.id);
+  // The last of the row closes: the one to its left takes over.
+  await closeWindowAsync(owner, first.id);
+  expect(activeId()).toBe(third.id);
+  await stopHostTerminals(owner);
 }, 60_000);
 
 test("closing the last pane does not resurrect the window while its pty lingers", async () => {
@@ -743,8 +775,7 @@ test("a run whose window closes with it is announced once, and only when it ende
   const watcher = Effect.runFork(watch((entry) => news.push(entry)));
   try {
     await waitFor("the watcher's first look", async () => looks() > 0, budget(15_000));
-    // The first look has also seeded the runs that had already ended once a second look follows it.
-    await Bun.sleep(2_000);
+    // That look also read the runs that had already ended, and seeded them unannounced.
     const closed = await run("Closed", "sleep 60");
     await closePaneAsync(closing, closed, closed);
     await waitFor("the closed run to end", () => dead(closed), budget(15_000));

@@ -22,6 +22,9 @@ ipcRenderer.on(`${ID}:open-window`, (_event, change: string, window: string, sou
   else pending = [change, window, source];
 });
 
+let leader: (() => void) | null = null;
+ipcRenderer.on(`${ID}:leader`, () => leader?.());
+
 let textSize: ((change: TextSizeChange) => void) | null = null;
 ipcRenderer.on(`${ID}:text-size`, (_event, change: TextSizeChange) => textSize?.(change));
 
@@ -64,6 +67,10 @@ const host: CorviHost = {
   },
   onTextSize: (callback) => {
     textSize = callback;
+  },
+  readBrowserTab: (guestId, kind) => ipcRenderer.invoke(`${ID}:read-tab`, guestId, kind),
+  onLeader: (callback) => {
+    leader = callback;
   },
   // The main process turns on `webviewTag` for this window and guards every guest it attaches.
   webview: true,

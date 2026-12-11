@@ -17,7 +17,7 @@ import { isOursUrl, opensExternally } from "./links.ts";
 import { buildMenu, menuFor } from "./menu.ts";
 import { answers, createOwnedServer, logPath, pickFreePort } from "./server-launch.ts";
 import { readThemeBackground, writeThemeBackground } from "./theme-bg.ts";
-import { installWebviewGuard, isBrowserTabUrl } from "./webview.ts";
+import { installWebviewGuard, isBrowserTabUrl, readGuest } from "./webview.ts";
 import { validZoom } from "./zoom.ts";
 
 const DEFAULT_TITLE = PRODUCT;
@@ -168,6 +168,7 @@ const createWindow = (background: string): BrowserWindow => {
     contextMenu: () => contextMenu,
     inspect: !app.isPackaged,
     textSize: (change) => win.webContents.send(`${ID}:text-size`, change),
+    leader: () => win.webContents.send(`${ID}:leader`),
   });
 
   win.webContents.on("will-prevent-unload", (event) => {
@@ -270,6 +271,9 @@ const run = async (): Promise<void> => {
     app.relaunch();
     app.quit();
   });
+
+  // An agent reads a browser tab: the page names the guest it holds, and the guard decides.
+  ipcMain.handle(`${ID}:read-tab`, (event, guestId, kind) => readGuest(event.sender, guestId, kind));
 
   ipcMain.handle(`${ID}:notify`, (event, body) => {
     const win = BrowserWindow.fromWebContents(event.sender);

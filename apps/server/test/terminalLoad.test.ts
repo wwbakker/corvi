@@ -2,7 +2,15 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-import { checkoutsOf, runSh, testTempDir, startTestServer, stopTestServer } from "./helpers.ts";
+import {
+  budget,
+  checkoutsOf,
+  runSh,
+  testTempDir,
+  startTestServer,
+  stopTestServer,
+  waitFor,
+} from "./helpers.ts";
 
 /**
  * What a flood costs the rest of the server. A terminal screen is parsed and serialized on the
@@ -21,6 +29,17 @@ let server: ReturnType<typeof Bun.spawn>;
 let baseUrl: string;
 let savedStateHome: string | undefined;
 
+/** Count the painter's rows a socket's output carries, from now on. A row ends its line, which the
+ * echoed command line (`yes row | head`) does not. */
+const paintedRows = (socket: WebSocket): (() => number) => {
+  const decoder = new TextDecoder();
+  let text = "";
+  socket.addEventListener("message", (event: MessageEvent) => {
+    if (typeof event.data !== "string") text += decoder.decode(event.data as ArrayBuffer, { stream: true });
+  });
+  return () => text.split("row\r\n").length - 1;
+};
+
 /** A socket to one pane; resolves once the server's snapshot means the screen is attached. */
 const attach = (pane: string): Promise<WebSocket> =>
   new Promise((resolve, reject) => {
@@ -37,15 +56,23 @@ const attach = (pane: string): Promise<WebSocket> =>
     socket.onerror = () => reject(new Error("the terminal socket failed"));
   });
 
-/** Open a new window and return its pane session id. */
+/** Open a window and return its pane: the one pane the answer has that the list before it did not.
+ * Not a position: a new window leads the row, so the last one is the oldest. */
 const newPane = async (): Promise<string> => {
-  const response = await fetch(`${baseUrl}/api/changes/${CHANGE}/terminal/windows`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action: "new" }),
-  });
-  const windows = (await response.json()) as { activePane: string }[];
-  return windows[windows.length - 1]!.activePane;
+  const windowsUrl = `${baseUrl}/api/changes/${CHANGE}/terminal/windows`;
+  const panes = async (response: Response): Promise<string[]> =>
+    ((await response.json()) as { activePane: string }[]).map((window) => window.activePane);
+  const before = new Set(await panes(await fetch(windowsUrl)));
+  const after = await panes(
+    await fetch(windowsUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "new" }),
+    }),
+  );
+  const created = after.filter((pane) => !before.has(pane));
+  expect(created).toHaveLength(1);
+  return created[0]!;
 };
 
 beforeAll(async () => {
@@ -80,6 +107,7 @@ test("a flood on an attended screen leaves the read routes responsive", async ()
     const at = Date.now();
     await fetch(`${baseUrl}/api/workspaces`).then((r) => r.text());
     latencies.push(Date.now() - at);
+    // The sampling interval of a measurement over a fixed 1.5s, not a wait for anything.
     await Bun.sleep(20);
   }
   socket.close();
@@ -96,18 +124,24 @@ test("switching between windows stays responsive while their screens paint", asy
   const second = await newPane();
   // Both screens paint continuously, so a switch has a full screen to serialize.
   const painting = await attach(first);
+  const firstRows = paintedRows(painting);
   painting.send(
     Buffer.from(
       "while :; do printf '\\033[2J\\033[H'; yes row | head -24; sleep 0.05; done\n",
     ) as unknown as ArrayBuffer,
   );
   const other = await attach(second);
+  const secondRows = paintedRows(other);
   other.send(
     Buffer.from(
       "while :; do printf '\\033[2J\\033[H'; yes row | head -24; sleep 0.05; done\n",
     ) as unknown as ArrayBuffer,
   );
-  await Bun.sleep(500);
+  await waitFor(
+    "both windows to paint a full screen of rows",
+    async () => firstRows() >= 24 && secondRows() >= 24,
+    budget(15_000),
+  );
   painting.close();
   other.close();
 

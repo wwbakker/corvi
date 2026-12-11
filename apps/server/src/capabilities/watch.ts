@@ -21,7 +21,15 @@ import { runtimeConfig } from "../workspace/server/index.ts";
  * notification shows — it has no route to re-read.
  */
 export type EventName =
-  "changes" | "windows" | "notify" | "update" | "power" | "feedback" | "questions" | "browser";
+  | "changes"
+  | "windows"
+  | "notify"
+  | "update"
+  | "power"
+  | "feedback"
+  | "questions"
+  | "browser"
+  | "browser-reads";
 
 export type News = { event: EventName; data?: string };
 
