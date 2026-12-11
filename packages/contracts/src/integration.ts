@@ -16,8 +16,8 @@ import type { CorviError } from "./errors.ts";
  * carrying the error's message — fail with whatever typed error you like. */
 export type Card = {
   title: string;
-  /** Which dashboard column the card belongs to: the change's documents on the left, or the
-   * status widgets on the right (the default). */
+  /** Which group of the dashboard the card belongs to: the change's documents (`left`), listed
+   * first at the top, or the status widgets (`right`, the default) after them. */
   column?: "left" | "right";
   /** Whole-widget status; a card without it reports per repository. */
   status?: (change: ChangeWireDto) => Effect.Effect<WidgetDto, unknown, Capabilities>;
@@ -92,9 +92,9 @@ export type DashboardWidget = {
   id: string;
   /** What the widget's heading says, when the component does not draw its own. */
   title: string;
-  /** Which dashboard column the widget belongs to: the change's documents on the left, or the
-   * status widgets on the right (the default). A document is client state a server card cannot
-   * hold — a textarea's debounce and unsaved marker. */
+  /** Which group of the dashboard the widget belongs to: the change's documents (`left`), listed
+   * first at the top, or the status widgets (`right`, the default) after them. A document is
+   * client state a server card cannot hold — a textarea's debounce and unsaved marker. */
   column?: "left" | "right";
 };
 

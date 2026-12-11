@@ -74,6 +74,7 @@ export function NotesCard({ changeId, workspace }: { changeId: string; workspace
         </div>
       )}
       <MarkdownEditor
+        minRows={6}
         rows={20}
         value={text}
         readOnly={blocked}
