@@ -1,7 +1,6 @@
 /** Persistent subagents for a change: the orchestrator's operations, and the relay's two. */
 import { Schema } from "effect";
 
-import { ClientError } from "@corvi/client";
 import { ago, duration } from "@corvi/contracts/display";
 import {
   SUBAGENT_AWAIT_DEFAULT_WAIT_SECONDS,
@@ -17,7 +16,7 @@ import {
 } from "@corvi/contracts/subagents";
 
 import { CliFailure, EXIT } from "../errors.ts";
-import { done, endCause, inChange } from "./shared.ts";
+import { done, endCause, inChange, pause, untilAnswered } from "./shared.ts";
 import { LinesParameter, screenText } from "./terminal.ts";
 import { operation, type Surface } from "./types.ts";
 
@@ -172,10 +171,6 @@ const timeoutHeadline = (
  * not asked again at all. */
 const REISSUE_FLOOR_MS = 1000;
 
-/** The pauses between the requests of a wait while the server cannot be reached: quick at first,
- * for a server that is restarting, then every few seconds. */
-const UNREACHABLE_PAUSES_MS = [500, 1000, 2000, 5000] as const;
-
 /** How a wait ends when the server stayed out of reach until its deadline: not a refusal, and
  * nothing happened to the subagents that Corvi knows of. */
 const unreachableFailure = (
@@ -189,19 +184,6 @@ const unreachableFailure = (
       `Call ${awaitAgain(surface, params)} again once the server answers.`,
     EXIT.noServer,
   );
-
-/** Sleep `ms`, or less when `signal` aborts first. */
-const pause = (ms: number, signal: AbortSignal | undefined): Promise<void> =>
-  new Promise((resolve) => {
-    if (signal?.aborted === true) return resolve();
-    const timer = setTimeout(done, ms);
-    function done(): void {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", done);
-      resolve();
-    }
-    signal?.addEventListener("abort", done, { once: true });
-  });
 
 /** What to say about a subagent whose turn looks finished without a recorded reply, or whose
  * pane has reported nothing at all since the turn was sent. */
@@ -448,36 +430,30 @@ export const subagentAwait = operation({
     // the whole seconds left, rounded, so the wait ends within half a second of its deadline, and
     // what is left after the last park is a check-in (0).
     const cancelled = (): boolean => context.signal?.aborted === true;
-    // An await only reads, so a request that cannot reach the server (a restart, a moment of
-    // overload) is asked again after a pause, until the deadline: the subagents go on working
-    // meanwhile, and ending the wait would read as if something had happened to them.
-    let unreachableSince: number | undefined;
-    let tries = 0;
+    // Each request is asked again while it cannot reach the server, until the deadline
+    // (`untilAnswered`): an await only reads, and the subagents go on working meanwhile.
+    let ask = 0;
     let result: SubagentAwaitResponseDto;
     for (; ; started = performance.now()) {
-      const ask = Math.min(Math.max(0, Math.round((deadline - started) / 1000)), SUBAGENT_LONG_POLL_SECONDS);
-      try {
-        result = await context.client.subagents.await(inChange(context), {
-          ids: params.ids ?? [],
-          ...(params.all === true ? { all: true } : {}),
-          ...(params.turn === undefined ? {} : { turn: params.turn }),
-          waitSeconds: ask,
-        });
-      } catch (error) {
-        // A refusal is an answer, and a cancelled call is the caller's own doing: neither is retried,
-        // and a cancelled one ends on the request's own error rather than the unreachable verdict.
-        if (!(error instanceof ClientError) || error.status !== undefined || cancelled()) throw error;
-        unreachableSince ??= started;
-        const left = deadline - performance.now();
-        if (left <= 0)
-          throw unreachableFailure(context.surface, params, performance.now() - unreachableSince);
-        const wait = UNREACHABLE_PAUSES_MS[Math.min(tries++, UNREACHABLE_PAUSES_MS.length - 1)] ?? 0;
-        await pause(Math.min(wait, left), context.signal);
-        if (cancelled()) throw error;
-        continue;
-      }
-      unreachableSince = undefined;
-      tries = 0;
+      result = await untilAnswered(
+        context,
+        deadline,
+        () => {
+          // The request that answers is the one the re-ask floor counts from, not the first try.
+          started = performance.now();
+          ask = Math.min(
+            Math.max(0, Math.round((deadline - performance.now()) / 1000)),
+            SUBAGENT_LONG_POLL_SECONDS,
+          );
+          return context.client.subagents.await(inChange(context), {
+            ids: params.ids ?? [],
+            ...(params.all === true ? { all: true } : {}),
+            ...(params.turn === undefined ? {} : { turn: params.turn }),
+            waitSeconds: ask,
+          });
+        },
+        (unreachableMs) => unreachableFailure(context.surface, params, unreachableMs),
+      );
       // Settled; nothing to wait for (no subagents, or a server that reports no status); the last
       // check-in made; or given up.
       if (result.status !== "timeout" || (result.subagents ?? []).length === 0) break;

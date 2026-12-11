@@ -20,7 +20,7 @@ import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
 import { ensureScreen } from "@corvi/terminals/node/session";
 import { paneSettingsOfId } from "../../change-workflow/server/paneSettings.ts";
 import { QUESTIONS_METADATA } from "../../questions/server/mode.ts";
-import { presentStatus, statusOf } from "./status.ts";
+import { liveStatusOf, reportedAtOf, statusOf } from "./status.ts";
 import { describeOwner, ownerKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
 import { type PresentedWindow } from "./presenter.ts";
 import { rebuild, remove as removeRecords, save, withRegistryLock, type WindowRecord } from "./registry.ts";
@@ -443,25 +443,18 @@ const liveSubagentsAsync = async (owner: TerminalOwner): Promise<Map<string, Liv
     if (isClosedSession(session.id)) continue;
     const subagentId = session.metadata?.subagentId?.trim();
     if (!subagentId) continue;
-    const stored = statusOf(session.id, session.incarnation);
-    const status = presentStatus(stored, session.status);
-    const reportedAt = (stored === undefined ? session.status : (stored ?? undefined))?.at;
-    const state = status?.state;
+    const status = liveStatusOf(
+      statusOf(session.id, session.incarnation),
+      session.status,
+      reportedAtOf(session.id, session.incarnation),
+    );
     const windowId = session.metadata?.window ?? session.id;
     const index = indexOf.get(windowId);
     map.set(subagentId, {
       window: session.id,
       windowId,
       ...(index === undefined ? {} : { index }),
-      ...(reportedAt === undefined ? {} : { agentReportedAt: reportedAt }),
-      ...(state === "working" || state === "waiting"
-        ? {
-            agentStatus: state,
-            agentStatusAt: status?.at,
-            ...(status?.message === undefined ? {} : { agentMessage: status.message }),
-            ...(state === "waiting" && status?.blocked === true ? { agentBlocked: true } : {}),
-          }
-        : {}),
+      ...status,
     });
   }
   return map;
