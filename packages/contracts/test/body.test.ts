@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { Effect, Schema } from "effect";
 import { bodyAs, decodePreserving, formatIssues, optionalBodyAs } from "../src/body.ts";
 import { ChangeWireSchema } from "../src/api.ts";
-import { DecodeError } from "../src/errors.ts";
+import { BadRequestError, DecodeError } from "../src/errors.ts";
 
 /**
  * `decodePreserving` is the v4 replacement for the removed `onExcessProperty: "preserve"`. Its
@@ -104,5 +104,14 @@ test("bodyAs and optionalBodyAs fail a body that does not fit with the same requ
     expect(error).toBeInstanceOf(DecodeError);
     expect(error).toMatchObject({ source: "request-body" });
     expect(error.message).toContain("startAgent");
+  }
+});
+
+test("bodyAs fails an empty or broken body with a BadRequestError, the routes' 400", async () => {
+  const schema = Schema.Struct({ startAgent: Schema.optional(Schema.Boolean) });
+  for (const body of ["", "{"]) {
+    const req = new Request("http://x/", { method: "POST", body });
+    const error = await Effect.runPromise(Effect.flip(bodyAs(req, schema)));
+    expect(error).toBeInstanceOf(BadRequestError);
   }
 });

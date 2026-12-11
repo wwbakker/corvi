@@ -7,13 +7,21 @@ import { BadRequestError, DecodeError, type CorviError } from "./errors.ts";
  * module cycle (web → the change routes → the integration list → the integration).
  */
 
+/** A body that cannot be read or parsed is the caller's mistake: a BadRequestError, which the
+ * status-code mapping turns into a 400. */
+const badRequest = (e: unknown): BadRequestError =>
+  new BadRequestError({ message: e instanceof Error ? e.message : String(e) });
+
+const readText = (req: Request): Effect.Effect<string, BadRequestError> =>
+  Effect.tryPromise({ try: () => req.text(), catch: badRequest });
+
+const parseJson = (text: string): Effect.Effect<unknown, BadRequestError> =>
+  Effect.try({ try: (): unknown => JSON.parse(text), catch: badRequest });
+
 /** The request body as JSON. A body that will not parse is the caller's mistake, said as the
  * routes say it: a BadRequestError, which the status-code mapping turns into a 400. */
 export const bodyOf = (req: Request): Effect.Effect<unknown, BadRequestError> =>
-  Effect.tryPromise({
-    try: () => req.json(),
-    catch: (e) => new BadRequestError({ message: e instanceof Error ? e.message : String(e) }),
-  });
+  readText(req).pipe(Effect.flatMap(parseJson));
 
 /** Whether a value is a plain object: an object literal or a `null`-prototype object. Class
  * instances (such as `Schema.Class` decoded values) are excluded so spreading them cannot drop
@@ -105,17 +113,7 @@ export const optionalBodyAs = <S extends Schema.Constraint>(
   req: Request,
   schema: S,
 ): Effect.Effect<Schema.Schema.Type<S>, CorviError, S["DecodingServices"]> =>
-  Effect.tryPromise({
-    try: () => req.text(),
-    catch: (e) => new BadRequestError({ message: e instanceof Error ? e.message : String(e) }),
-  }).pipe(
-    Effect.flatMap((text) =>
-      text.trim() === ""
-        ? Effect.succeed<unknown>({})
-        : Effect.try({
-            try: (): unknown => JSON.parse(text),
-            catch: (e) => new BadRequestError({ message: e instanceof Error ? e.message : String(e) }),
-          }),
-    ),
+  readText(req).pipe(
+    Effect.flatMap((text) => (text.trim() === "" ? Effect.succeed<unknown>({}) : parseJson(text))),
     Effect.flatMap((body) => decodeBody(schema, body)),
   );
