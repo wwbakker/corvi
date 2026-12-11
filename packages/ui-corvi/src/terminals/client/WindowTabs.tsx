@@ -272,6 +272,8 @@ export function WindowTabs({
       {/* The windows and the browser tabs — web pages kept with the change — in one row, each browser
           tab where it was dragged. A browser tab shows in the terminal's place, so picking one is the
           same gesture as picking a window. */}
+      {/* Keyed by place, as the window tabs always were: the row's last button stays the last
+          element when windows reorder, so the leader's key for the list stays on the row's end. */}
       {row.map((item, at) => {
         if (item.kind === "window") {
           const w = item.window;
@@ -280,7 +282,7 @@ export function WindowTabs({
           classes.push(...dragClasses(drag, at));
           return (
             <button
-              key={`window:${w.id}`}
+              key={at}
               data-row-index={at}
               data-window-index={w.index}
               data-window-id={w.id}
@@ -309,7 +311,7 @@ export function WindowTabs({
         classes.push(...dragClasses(drag, at));
         return (
           <button
-            key={`browser:${tab.id}`}
+            key={at}
             data-row-index={at}
             data-browser-id={tab.id}
             disabled={disabled}
