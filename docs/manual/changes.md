@@ -172,11 +172,10 @@ A change's page is its title row — name, id, branch, state and actions — ove
 windows, its terminal, and a strip of its views down the right edge that open beside the terminal;
 [the interface](interface.md#change-views) describes them.
 
-The dashboard shows the notes beside independently loaded integration status cards: local
+The dashboard shows the notes above independently loaded integration status cards: local
 worktrees, Jira, GitHub pull requests/checks, and Azure pipeline runs where enabled.
-A narrow panel stacks documents before status cards. In two columns they reach the bottom of the
-panel and the last card in each grows into what is left, so a tall panel does not end in an empty
-band under the cards.
+At every panel width it is one list — the notes first, at the top, then the status cards — that
+scrolls inside the panel.
 
 A card that owns something editable carries a pencil in its header, the same way the Local
 changes card's repository editor does. The Jira and GitHub issues cards re-point their change at

@@ -9,9 +9,9 @@ import { CheckoutsCard } from "./CheckoutsCard.tsx";
 import { SubagentsCard } from "./SubagentsCard.tsx";
 
 /**
- * The dashboard's two regions: the change's documents on the left, the status on the right —
- * every card the full width of its column. An empty side is dropped rather than given half the
- * window by the grid.
+ * The dashboard's cards as one list at every width: the change's documents (the notes) first, at
+ * the top, then the status cards — every card the full width of the panel. The two groups are
+ * rows of the same column; an empty one takes no room.
  *
  * The cards are unmounted rather than hidden while you are in the terminal: their per-repository
  * CLI calls hold every connection the browser allows per origin for seconds at a time, and the

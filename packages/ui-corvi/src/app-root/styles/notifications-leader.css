@@ -151,8 +151,8 @@
   min-inline-size: 0;
 }
 
-/* The dashboard fills its panel. In one column — a panel narrower than two cards side by side —
-   the cards are one list the panel scrolls. */
+/* The dashboard fills its panel: the documents, then the status cards, one list the panel
+   scrolls at every width. */
 .change-panel .widgets-fieldset {
   flex: 1;
   min-height: 0;
@@ -161,46 +161,11 @@
   overscroll-behavior: contain;
 }
 
-/* One column may be narrower than a card's widest control: the track shrinks, and the card's own
+/* The column may be narrower than a card's widest control: the track shrinks, and the card's own
    rules wrap what is in it. */
 .change-panel .widgets,
 .change-panel .widgets > .column {
   grid-template-columns: minmax(0, 1fr);
-}
-
-/* In two columns the columns run to the bottom of the panel, and the last card in each takes what
-   is left, so a tall panel does not end in a band of empty space under the cards. The height is
-   the flex chain's: the fieldset and the grid each take what is left, and each column — not the
-   panel — scrolls when its cards need more room. */
-@container change-panel (min-width: 640px) {
-  .change-panel
-    .widgets-fieldset:has(> .widgets > .column.documents > *):has(> .widgets > .column.status > *) {
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-
-  .change-panel .widgets:has(> .column.documents > *):has(> .column.status > *) {
-    flex: 1;
-    min-height: 0;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: stretch;
-  }
-
-  .change-panel .widgets:has(> .column.documents > *):has(> .column.status > *) > .column {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    min-height: 0;
-    align-self: stretch;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-
-  /* The last card grows into the column's leftover height; it never shrinks below its content. */
-  .change-panel .widgets:has(> .column.documents > *):has(> .column.status > *) > .column > *:last-child {
-    flex: 1 0 auto;
-  }
 }
 
 /* A view arrives with a short fade. Only the view does: the chrome above it is where you already

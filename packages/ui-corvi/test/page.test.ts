@@ -371,10 +371,10 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "the dashboard is two columns in a wide panel and one scrolling column in a narrow one",
+  "the dashboard is one scrolling list at every width, the documents above the status cards",
   async () => {
-    // A card in the documents column: only a dashboard with something on both sides splits, and
-    // the status side always has the completion card.
+    // A card in the documents group: it heads the list in a wide panel as in a narrow one, and the
+    // status group — which always has the completion card — follows it in the same column.
     const page = await open(`/changes/${CHANGE.id}/dashboard`, {
       answers: {
         [`/api/changes/${CHANGE.id}/cards`]: [
@@ -390,24 +390,117 @@ test.skipIf(!usable)(
       },
     });
     await page.locator(".change-panel .widgets").waitFor({ timeout: budget(15_000) });
+    await page
+      .locator(".column.documents .widget")
+      .first()
+      .waitFor({ timeout: budget(15_000) });
+    await page
+      .locator(".column.status .widget")
+      .first()
+      .waitFor({ timeout: budget(15_000) });
     const columns = (): Promise<number> =>
       page
         .locator(".change-panel .widgets")
         .evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length);
+    const documentsAbove = (): Promise<boolean> =>
+      page.locator(".change-panel .widgets").evaluate((grid) => {
+        const documents = grid.querySelector(".column.documents")?.getBoundingClientRect();
+        const status = grid.querySelector(".column.status")?.getBoundingClientRect();
+        if (!documents || !status) return false;
+        return status.top >= documents.bottom - 1 && Math.abs(status.left - documents.left) <= 1;
+      });
     const setWidth = async (width: number): Promise<void> => {
       await page.locator(".change-body").evaluate((body, w) => {
         (body as HTMLElement).style.setProperty("--panel-width", `${String(w)}px`);
       }, width);
     };
-    await setWidth(720);
-    await until(columns, 2, budget(5_000));
-    await setWidth(400);
-    await until(columns, 1, budget(5_000));
-    expect(
-      await page
-        .locator(".change-panel .widgets-fieldset")
-        .evaluate((fieldset) => getComputedStyle(fieldset).overflowY),
-    ).toBe("auto");
+    for (const width of [720, 400]) {
+      await setWidth(width);
+      await until(columns, 1, budget(5_000));
+      await until(documentsAbove, true, budget(5_000));
+      expect(
+        await page
+          .locator(".change-panel .widgets-fieldset")
+          .evaluate((fieldset) => getComputedStyle(fieldset).overflowY),
+      ).toBe("auto");
+    }
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the notes editor grows with its text from 6 rows to 20, then scrolls",
+  async () => {
+    // At the top of the dashboard the notes decide where the status cards start: an empty note is
+    // short, and a long one stops growing at its cap and scrolls inside.
+    const page = await open(`/changes/${CHANGE.id}/dashboard`, {
+      answers: {
+        [`/api/changes/${CHANGE.id}/widgets`]: {
+          widgets: [{ id: "notes", title: "Notes", extension: "notes", column: "left" }],
+        },
+        [`/api/ext/notes/changes/${CHANGE.id}/notes`]: { text: "" },
+      },
+      // The server answers a save with the text it wrote.
+      handle: (request) => (request.method === "PUT" ? request.body : undefined),
+    });
+    const editor = page.locator(".column.documents .md-editor");
+    await editor.locator(".cm-content").waitFor({ timeout: budget(15_000) });
+    const measure = (): Promise<{ height: number; least: number; most: number; scrolls: boolean }> =>
+      editor.evaluate((box) => {
+        const style = getComputedStyle(box);
+        const scroller = box.querySelector(".cm-scroller");
+        return {
+          height: box.getBoundingClientRect().height,
+          least: Number.parseFloat(style.minHeight),
+          most: Number.parseFloat(style.maxHeight),
+          scrolls: scroller !== null && scroller.scrollHeight > scroller.clientHeight + 1,
+        };
+      });
+    const near = (a: number, b: number): boolean => Math.abs(a - b) <= 1;
+
+    // The load has landed (the placeholder shows) and the layout has settled before the first
+    // measurement.
+    await editor.locator(".cm-placeholder").waitFor({ timeout: budget(5_000) });
+    await until(async () => near((await measure()).height, (await measure()).least), true, budget(5_000));
+    const empty = await measure();
+    expect(empty.most).toBeGreaterThan(empty.least);
+    expect(near(empty.height, empty.least)).toBe(true);
+    expect(empty.scrolls).toBe(false);
+
+    await editor.locator(".cm-content").click();
+    for (let line = 0; line < 10; line++) await page.keyboard.press("Enter");
+    const ten = await measure();
+    expect(ten.height).toBeGreaterThan(empty.height + 1);
+    expect(ten.height).toBeLessThan(ten.most);
+    expect(ten.scrolls).toBe(false);
+
+    for (let line = 0; line < 30; line++) await page.keyboard.press("Enter");
+    const forty = await measure();
+    expect(near(forty.height, forty.most)).toBe(true);
+    expect(forty.scrolls).toBe(true);
+
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("Backspace");
+    await until(async () => near((await measure()).height, empty.least), true, budget(5_000));
+
+    // The corner still drags it, and past the cap: a height set by hand stays.
+    const box = await editor.boundingBox();
+    if (!box) throw new Error("the notes editor went away");
+    await page.mouse.move(box.x + box.width - 1, box.y + box.height - 1);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 1, box.y + forty.most + 120, { steps: 10 });
+    await page.mouse.up();
+    const dragged = await measure();
+    expect(dragged.height).toBeGreaterThan(forty.most + 40);
+    // Typing again neither snaps it back to the text's height nor to the cap.
+    await editor.locator(".cm-content").click();
+    await page.keyboard.type("more");
+    await page.keyboard.press("Enter");
+    expect(near((await measure()).height, dragged.height)).toBe(true);
+    // And the saves went through: the server's answer is one the page accepts.
+    await page
+      .locator(".widget h3 .summary", { hasText: "unsaved" })
+      .waitFor({ state: "detached", timeout: budget(5_000) });
   },
   60_000,
 );
