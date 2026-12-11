@@ -147,7 +147,9 @@ came from, and the change's directory for any other. A command gets them shell-q
 A command into a new window closes its window when it ends. `keepOpen: true` keeps the window with
 its output, and `notify: true` tells you when the command ends and keeps the window too. With
 `notify: true` and `keepOpen: false` the window closes when the command succeeds, and you are still
-told; when it fails, the window stays so you can read what went wrong.
+told; when it fails, the window stays so you can read what went wrong. `notify: on-failure` tells
+you only about a failure: a command that succeeds closes its window without a word, and one that
+fails keeps it and tells you.
 
 A command into a new window (`kind: command`, `target: new`) can also say `onCreate: true`: Corvi
 then runs it by itself, once, whenever a change gets a fresh worktree — when it is created (in the
@@ -161,8 +163,8 @@ workspace action runs both times. A worktree that is there but whose checkout is
 reported as failed (it is on another branch, say) has no such retry: run the action from the
 **Actions** menu. It runs from the change's directory, like any action, in
 a window of its own, so creating the change does not wait for it; a repository's own action reaches
-its checkout with `{checkout}` (`cd {checkout} && …`), whatever the clone is called; `notify: true` tells you when it
-ends. One that is turned off, or not offered in the new change's phase, does not run, and one that
+its checkout with `{checkout}` (`cd {checkout} && …`), whatever the clone is called; `notify: on-failure` tells you only when it
+fails, as Corvi's own setup action does (`notify: true` tells you either way). One that is turned off, or not offered in the new change's phase, does not run, and one that
 cannot start is reported with the change's other provisioning problems without undoing the
 change. A checkout used in place never runs it: run it from the **Actions** menu there.
 
@@ -272,7 +274,19 @@ written out in full is tagged **copy**; **Save to catalogue…** on it writes th
 the template point to it (a checkout's template saves its steps from the Workflows page's Steps tab).
 The toolbox's **Workflows** are the other templates: drag one onto the canvas to add it as a block,
 drawn as one step with its number of steps. The inspector lists the steps in it and the outcomes it
-ends with.
+ends with, and offers **Open template**, which opens the inner template in the same editor (asking
+first to save unsaved edits) with **Back to** the one it came from — Save and Cancel go back there
+too — and **Write out here**, which replaces the block with the inner template's steps, framed as a
+block (`feature.plan`, and an entry under `blocks`) and edited in this template without touching the
+other one.
+
+The other way round, Ctrl-, ⌘- or Shift-click steps of a global or workspace template (or draw a box
+around them with Shift held) and choose **Make a template of these steps…** in the inspector or on a
+right-click: the steps and the connections between them are saved as a new template, in the place
+the dialog says, and a block pointing to it takes their place. The connections into them become the
+block's way in, so they must all lead to one step; the ones out of them become its ways out, so each
+outcome must lead one way. Steps that cannot be one block are refused with why, before anything is
+saved. Steps that point to a file keep pointing to it in the new template.
 
 Attaching a template copies every step into the change's workflow, so editing the change's
 workflow, or a step file later, never changes the other. The copy remembers its step file, and
@@ -345,8 +359,11 @@ Scalars are the child's when set and inherited otherwise; a section `mode: all|n
 section while `include`/`exclude` add to its parent's lists. `instructions` replaces the base
 `AGENTS.md`; `enabledModels` is the model cycle. Everything else in the base agent directory —
 credentials, models, trust, sessions, packages, themes, prompts, keybindings, `SYSTEM.md`,
-`APPEND_SYSTEM.md` and `bin/` — is shared into every generated environment. Optional files are
-linked only when the base has them. `AGENTS.override.md` is linked only while the profile sets no
+`APPEND_SYSTEM.md` and `bin/` — is shared into every generated environment. Your own optional
+files (`models.json`, keybindings, `SYSTEM.md`, `APPEND_SYSTEM.md`) are linked only when the base
+has them. The files Pi writes itself (`auth.json`, `mcp-auth.json`, `models-store.json`,
+`trust.json`) are linked even before the base has them, so a first `/login` in a pane lands in the
+base agent directory and every profile, change and plain `pi` shares it. `AGENTS.override.md` is linked only while the profile sets no
 instructions: it replaces the base `AGENTS.md`, so inheriting it would otherwise defeat an explicit
 `instructions:`. Corvi adds its own Pi extension unless a profile excludes `corvi`. That extension
 registers Corvi's tools (see [agent tools](install.md#agent-tools)), which run through pi's
@@ -364,8 +381,10 @@ item's effective state and origin, and any warnings; the same plan writes the di
 starts with.
 
 Only pi generates an environment from a profile. opencode takes only `model`, written
-`provider/model` or `provider/model#variant` (in the pane's `OPENCODE_CONFIG_CONTENT`, and on a
-subagent's session; the provider is required: a subagent whose model has none runs on opencode's default), and
+`provider/model` or `provider/model#variant` (in the pane's `OPENCODE_CONFIG_CONTENT`, and on the session
+of a subagent or of a window that starts on a prompt, which is made with the model before opencode
+opens it, and whose prompt Corvi's opencode plugin submits when it is installed; the provider is
+required: a session whose model has none runs on opencode's default), and
 `claude` takes `model` and `effort` (`--model`, `--effort`, for the levels Claude Code accepts:
 `low`, `medium`, `high`, `xhigh`, `max`); every other field or level set on one of those profiles
 is shown as a warning and not passed. Claude Code keeps everything from `~/.claude` — your login,

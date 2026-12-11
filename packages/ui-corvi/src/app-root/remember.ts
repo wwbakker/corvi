@@ -12,6 +12,7 @@
  * `forgetChange` drops everything remembered of a change: a created one inherits nothing an old
  * record of its id left behind, and a change that is over keeps nothing after itself.
  */
+import type { StateEffect } from "@codemirror/state";
 import { forgetDrafts } from "../questions/drafts.ts";
 
 /** One remembered document: its change's id and its own name, opaque to whoever holds it. The
@@ -29,9 +30,29 @@ const views = new Map<string, string>();
 /** Where opening this change's overview lands: its last view, or its Plan the first time. */
 export const lastViewOf = (changeId: string): string => views.get(changeId) ?? "plan";
 
-/** Note which view of the change is showing now. */
+/** Change id → the last view that was open, which hiding it does not forget: what a change with no
+ * terminal and no browser tab shows in their place. */
+const openedViews = new Map<string, string>();
+
+/** The view last open in this change, hidden since or not; its Plan when none was. */
+export const lastOpenedViewOf = (changeId: string): string => openedViews.get(changeId) ?? "plan";
+
+/** Note which view of the change is showing now; `terminals` is none. */
 export const seeView = (changeId: string, page: string): void => {
   views.set(changeId, page);
+  if (page !== "terminals") openedViews.set(changeId, page);
+};
+
+/** The changes whose open view is maximized over the terminal. */
+const maximizedViews = new Set<string>();
+
+/** Whether this change's open view was left maximized. */
+export const maximizedOf = (changeId: string): boolean => maximizedViews.has(changeId);
+
+/** Note whether the change's open view is maximized now. */
+export const seeMaximized = (changeId: string, maximized: boolean): void => {
+  if (maximized) maximizedViews.add(changeId);
+  else maximizedViews.delete(changeId);
 };
 
 /** Change id → the browser tab showing in the terminal's place, by its id. Unset is the terminal:
@@ -47,17 +68,23 @@ export const seeBrowserTab = (changeId: string, tab: string | undefined): void =
   else browserTabs.set(changeId, tab);
 };
 
-/** Document key → how far down its document the reader was. */
-const scrolls = new Map<DocumentKey, number>();
+/** Where a reader was in a document: the line at the top of the view and how far past its top
+ * the view was scrolled — the editor's own scroll snapshot (`EditorView.scrollSnapshot`), which
+ * the editor applies once that line is measured. A pixel offset would not do: written into a
+ * rebuilt view whose line heights are still estimates, it lands lines off, or clamps to the end
+ * of a document estimated shorter than it is — and a view at its end is kept there. */
+export type ScrollPlace = StateEffect<unknown>;
 
-/** Where a remembered document was left scrolled to; undefined when nothing is remembered of
- * it yet — which is not the same as "the top", and must not overwrite a reader who got there
- * first. */
-export const scrollOf = (key: DocumentKey): number | undefined => scrolls.get(key);
+/** Document key → where in its document the reader was. */
+const scrolls = new Map<DocumentKey, ScrollPlace>();
 
-/** Note how far down a remembered document is now. */
-export const seeScroll = (key: DocumentKey, top: number): void => {
-  scrolls.set(key, top);
+/** Where a remembered document was left; undefined when nothing is remembered of it yet —
+ * which is not the same as "the top", and must not overwrite a reader who got there first. */
+export const scrollOf = (key: DocumentKey): ScrollPlace | undefined => scrolls.get(key);
+
+/** Note where in a remembered document the reader is now. */
+export const seeScroll = (key: DocumentKey, place: ScrollPlace): void => {
+  scrolls.set(key, place);
 };
 
 /** Document key → which folders of a file tree are open, by their path ("" is the tree itself). */
@@ -90,6 +117,8 @@ export const seeOpenQuestionsCard = (context: string, changeId: string | null): 
  * cancelled — leaves nothing running after itself. */
 export const forgetChange = (changeId: string): void => {
   views.delete(changeId);
+  openedViews.delete(changeId);
+  maximizedViews.delete(changeId);
   browserTabs.delete(changeId);
   forgetDrafts(changeId);
   for (const key of [...scrolls.keys()]) {

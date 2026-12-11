@@ -269,6 +269,68 @@ test.skipIf(!usable)(
   60_000,
 );
 
+for (const [from, status] of [
+  ["an update", updated()],
+  [
+    "an install from another worktree",
+    {
+      ...updated(),
+      eligible: false,
+      reason: "not on the main branch",
+      worktrees: [{ path: "/repo/changes/feat/corvi", branch: "feat", main: false, current: true }],
+    },
+  ],
+] as const satisfies readonly (readonly [string, Status])[])
+  test.skipIf(!usable)(
+    `the icon stays yellow until the restart after ${from}, also once the dialog is closed`,
+    async () => {
+      const page = await openWith(updateApi(status));
+      const icon = page.locator(".sidebar .icon-entry.update.available");
+      await icon.waitFor();
+      expect(await icon.getAttribute("title")).toBe("Restart Corvi to use the new version");
+      await icon.click();
+      const dialog = page.locator("dialog");
+      await dialog.getByRole("button", { name: "Restart now" }).waitFor();
+      await dialog.getByRole("button", { name: "Close" }).click();
+      await dialog.waitFor({ state: "detached" });
+
+      expect(await icon.evaluate((el) => getComputedStyle(el).color)).toBe(await resolved(page, "--warn"));
+      expect(await icon.getAttribute("title")).toBe("Restart Corvi to use the new version");
+    },
+    60_000,
+  );
+
+for (const [run, status] of [
+  ["a stopped update with newer commits waiting", stoppedRun()],
+  ["an update that stopped after its pull", { ...stoppedRun(), behind: 0, commits: [] }],
+  [
+    "a stopped install from another worktree",
+    {
+      ...stoppedRun(),
+      eligible: false,
+      reason: "not on the main branch",
+      behind: 0,
+      commits: [],
+      worktrees: [{ path: "/repo/changes/feat/corvi", branch: "feat", main: false, current: true }],
+      installingWorktree: "/repo/changes/feat/corvi",
+    },
+  ],
+] as const satisfies readonly (readonly [string, Status])[])
+  test.skipIf(!usable)(
+    `${run} keeps the icon yellow, and the dialog says it stopped and offers to try again`,
+    async () => {
+      const page = await openWith(updateApi(status));
+      const icon = page.locator(".sidebar .icon-entry.update.available");
+      await icon.waitFor();
+      expect(await icon.getAttribute("title")).toBe("The update stopped: try again");
+      await icon.click();
+      const dialog = page.locator("dialog");
+      await dialog.getByRole("button", { name: "Try again" }).waitFor();
+      expect(await dialog.locator("h3").textContent()).toBe("The update stopped");
+    },
+    60_000,
+  );
+
 test.skipIf(!usable)(
   "a running worktree shows the update icon and lets the user switch back to main with extensions",
   async () => {
@@ -289,7 +351,11 @@ test.skipIf(!usable)(
 
     const icon = page.locator(".sidebar .icon-entry.update");
     await icon.waitFor();
-    await icon.click();
+    // Through its leader key, the last of the bottom row: an icon that is shown has one, whether or
+    // not this run can update itself.
+    await page.keyboard.press("Control+Space");
+    await page.locator(".leader-key", { hasText: /^V$/ }).waitFor();
+    await page.keyboard.press("v");
 
     const dialog = page.locator("dialog");
     await dialog.waitFor();

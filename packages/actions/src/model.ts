@@ -12,8 +12,13 @@ import { Result, Schema } from "effect";
 import { ActionKind, ActionTarget } from "@corvi/contracts/actions";
 import { ChangePhase } from "@corvi/contracts/changes";
 import { splitFrontmatter } from "@corvi/markdown/frontmatter";
+import type { Notify } from "@corvi/terminals/model";
 
 export { splitFrontmatter };
+
+/** When a command's end calls you: always, never, or only when it fails — the terminals' own
+ * `Notify`, which delivery hands the window as is. */
+export type ActionNotify = Notify;
 
 /** One configured action: what to deliver, where, and how. */
 export type Action = {
@@ -31,8 +36,10 @@ export type Action = {
   readonly submit: boolean;
   /** When the action is offered; absent means every phase. */
   readonly phases?: readonly ChangePhase[];
-  /** Command only: let the finished command call you. Keeps the window unless `keepOpen` is false. */
-  readonly notify: boolean;
+  /** Command only: let the finished command call you — `true` whenever it ends, `"on-failure"` only
+   * when it fails. A failure keeps its window; `true` also keeps a success's unless `keepOpen` is
+   * false. */
+  readonly notify: ActionNotify;
   /** Command only: freeze the pane over its output instead of closing the window at the end. Absent,
    * it follows `notify`. */
   readonly keepOpen: boolean;
@@ -104,8 +111,13 @@ export const parseActionFile = (text: string): Result.Result<Action, InvalidActi
   }
 
   const rawNotify = fields["notify"];
-  const notify = rawNotify === undefined ? false : typeof rawNotify === "boolean" ? rawNotify : undefined;
-  if (notify === undefined) reasons.push("notify: a boolean");
+  const notify: ActionNotify | undefined =
+    rawNotify === undefined
+      ? false
+      : typeof rawNotify === "boolean" || rawNotify === "on-failure"
+        ? rawNotify
+        : undefined;
+  if (notify === undefined) reasons.push("notify: true, false or on-failure");
 
   const rawKeepOpen = fields["keepOpen"];
   const keepOpen =
@@ -139,7 +151,7 @@ export const parseActionFile = (text: string): Result.Result<Action, InvalidActi
     if (target === "agent") reasons.push("target: a command cannot target an agent window");
     if (submit) reasons.push("submit: applies to prompts; a command always submits");
   } else {
-    if (notify) reasons.push("notify: applies to commands");
+    if (notify !== false) reasons.push("notify: applies to commands");
     if (keepOpen) reasons.push("keepOpen: applies to commands");
     if (target === "new" && !start) reasons.push("start: required, or the prompt would land in a shell");
   }

@@ -254,3 +254,23 @@ test("an interrupted subagent says how its window ended", async () => {
   );
   expect(shown.human.split("\n").at(-1)).toBe(endedText);
 });
+
+test("a turn whose pane reported working and then went quiet is not blamed on the extension", async () => {
+  const quietSince = "2026-12-11T00:01:00.000Z";
+  const quietText =
+    `rev-1: turn 3 reported working until ${quietSince} and has reported nothing since — ` +
+    "it may be busy in one long call, or its reports stopped reaching Corvi. " +
+    `${readPane}: it shows whether it is still at work. Do not spawn another while it is.`;
+  const outcome = await subagentAwait.run(
+    contextAnswering({
+      await: { status: "timeout", outcomes: [], overdue: [{ id: "rev-1", turn: 3, quietSince }] },
+    }),
+    { ids: ["rev-1"] },
+  );
+  expect(outcome.human).toMatch(afterHeadline(quietText));
+  expect(outcome.human).not.toContain("extension is likely not loaded");
+  const result = await subagentResult.run(contextAnswering({ read: view({ turn: 3, quietSince }) }), {
+    id: "rev-1",
+  });
+  expect(result.human).toBe(`(no reply yet)\n${quietText}`);
+});

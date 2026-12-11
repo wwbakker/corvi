@@ -3,7 +3,7 @@ import { Result } from "effect";
 import type { Page } from "playwright";
 import { parseSubagentProfileFile } from "@corvi/agents/subagent-profile";
 import { builtinSubagentProfilesDir } from "@corvi/agents/node";
-import { editorText, fillEditor } from "./page/editor.ts";
+import { editorLoaded, editorText, fillEditor } from "./page/editor.ts";
 import { fakeChanges } from "./page/changes.ts";
 import { fakeFileStore, shippedFiles, type FakeFileStore, type ParsedFile } from "./page/files.ts";
 import { usePageHarness } from "./page/harness.ts";
@@ -84,7 +84,7 @@ const openSubagents = async (): Promise<{ page: Page; profiles: FakeFileStore }>
 const editMine = async (page: Page): Promise<void> => {
   await page.locator(".widget p", { hasText: "mine.md" }).getByRole("button", { name: "Edit" }).click();
   await page.waitForSelector(".subagents-page.editing");
-  await page.waitForSelector(".md-editor .cm-placeholder", { state: "detached" });
+  await editorLoaded(page.locator(".md-editor"));
 };
 
 test.skipIf(!usable)(
@@ -245,6 +245,7 @@ test.skipIf(!usable)(
       .getByRole("button", { name: "Edit" })
       .click();
     await page.waitForSelector(".subagents-page.editing");
+    await editorLoaded(page.locator(".md-editor"));
     await fillEditor(page.locator(".md-editor"), edited);
     await page.getByRole("button", { name: "Save" }).click();
     await page.waitForSelector(".subagents-page:not(.editing)");

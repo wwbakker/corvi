@@ -8,10 +8,12 @@ import { Schema } from "effect";
 import type { FeedbackEntryDto } from "@corvi/contracts/feedback";
 import type { OrchestratorStatusDto } from "@corvi/contracts/orchestrator";
 
-import { EXIT } from "../errors.ts";
-import { done } from "./shared.ts";
+import { duration } from "@corvi/contracts/display";
+
+import { CliFailure, EXIT } from "../errors.ts";
+import { done, untilAnswered } from "./shared.ts";
 import { LinesParameter, screenText } from "./terminal.ts";
-import { operation, type OperationContext } from "./types.ts";
+import { operation, type OperationContext, type Surface } from "./types.ts";
 
 const WorkspaceParameter = Schema.optionalKey(Schema.String).annotate({
   description: "the workspace's id (default: the orchestrator pane's own, else the default workspace)",
@@ -108,6 +110,28 @@ export const orchestratorStart = operation({
   },
 });
 
+/** How long `orchestrator await` asks again while it reaches no server: the server's own park. */
+const ORCHESTRATOR_AWAIT_RETRY_MS = 300_000;
+
+/** The retry window: the server's own park, which `CORVI_ORCHESTRATOR_AWAIT_MS` shortens for a
+ * test on both sides. */
+const retryWindowMs = (env: Readonly<Record<string, string | undefined>>): number =>
+  Number(env.CORVI_ORCHESTRATOR_AWAIT_MS) || ORCHESTRATOR_AWAIT_RETRY_MS;
+
+/** How `orchestrator await` ends when the server stayed out of reach: not a refusal, and the call
+ * that waits again, as the caller's surface spells it. */
+const orchestratorUnreachable = (
+  surface: Surface,
+  params: { readonly since?: string; readonly workspace?: string },
+  unreachableMs: number,
+): CliFailure =>
+  new CliFailure(
+    `the server could not be reached for ${duration(Math.max(1, Math.round(unreachableMs / 1000)))}, ` +
+      "so Corvi could not tell how the workspace stands. " +
+      `Call ${surface.invocation(orchestratorAwait, params)} again once the server answers.`,
+    EXIT.noServer,
+  );
+
 export const orchestratorAwait = operation({
   name: "orchestrator.await",
   cliPath: ["orchestrator", "await"],
@@ -123,9 +147,14 @@ export const orchestratorAwait = operation({
     workspace: WorkspaceParameter,
   }),
   run: async (context, params) => {
-    const result = await context.client.orchestrator.await(
-      params.since,
-      workspaceOf(context, params.workspace),
+    // One request the server parks for up to five minutes. While it reaches no server, it is
+    // asked again for as long as that park would have lasted: the await only reads.
+    const workspace = workspaceOf(context, params.workspace);
+    const result = await untilAnswered(
+      context,
+      performance.now() + retryWindowMs(context.env),
+      () => context.client.orchestrator.await(params.since, workspace),
+      (unreachableMs) => orchestratorUnreachable(context.surface, params, unreachableMs),
     );
     return done(
       result,

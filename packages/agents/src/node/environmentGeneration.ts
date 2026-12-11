@@ -9,12 +9,26 @@
  * Writes are atomic per file (temporary file, then rename) and symlinks are swapped the same way,
  * so two regenerations can run at once and a Pi that is already running sees either the old or
  * the new file, never a half-written one. Shared state (credentials, models, trust, sessions,
- * packages) is a symlink into the base agent directory, so it stays shared across harnesses.
+ * packages) is a symlink into the base agent directory, so it stays shared across harnesses. The
+ * state files Pi writes itself are linked before the base has them, so a first login made in a
+ * pane is written through the link into the base rather than into the generated directory.
  */
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readFile, readdir, rename, rm, stat, symlink } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import {
+  copyFile,
+  link as hardLink,
+  lstat,
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  stat,
+  symlink,
+} from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Effect } from "effect";
 
@@ -318,20 +332,49 @@ const writeGeneratedFile = (path: string, content: string): Effect.Effect<void, 
     ),
   );
 
+const errnoCode = (cause: unknown): string | undefined =>
+  cause instanceof Error ? (cause as NodeJS.ErrnoException).code : undefined;
+
+/** Move a real state file found in a generated directory (a login Pi wrote there while the name was
+ * not a link) into the base, when the base has none, so it is shared rather than lost. Never
+ * overwrites: a hard link, or where one cannot be made an exclusive copy, fails when the base
+ * already has the file (or a concurrent generation adopted one first), and then the base's file
+ * wins. The generated copy is removed by the caller, which links in its place. */
+const adoptStateFile = (path: string, target: string): Effect.Effect<void, EnvironmentGenerationError> =>
+  Effect.gen(function* () {
+    const linked = yield* Effect.tryPromise({
+      try: () => hardLink(path, target),
+      catch: (cause) => cause,
+    }).pipe(Effect.result);
+    if (linked._tag === "Success" || errnoCode(linked.failure) === "EEXIST") return;
+    // Another file system (EXDEV) or one without hard links (EPERM, EOPNOTSUPP): copy instead.
+    const copied = yield* Effect.tryPromise({
+      try: () => copyFile(path, target, fsConstants.COPYFILE_EXCL),
+      catch: (cause) => cause,
+    }).pipe(Effect.result);
+    if (copied._tag === "Success" || errnoCode(copied.failure) === "EEXIST") return;
+    return yield* writeFailure(target, `cannot copy ${path} to ${target}`, copied.failure);
+  });
+
 /** Point one shared-state name at the base agent directory. A real directory left there by an
- * older generation is replaced; the link itself is swapped by rename, so it is never absent. */
+ * older generation is replaced, and a real state file is first adopted into the base when the base
+ * has none; the link itself is swapped by rename, so it is never absent. */
 const ensureSharedState = (
   dir: string,
   state: EnvironmentSharedState,
 ): Effect.Effect<void, EnvironmentGenerationError> =>
   Effect.gen(function* () {
     if (state.kind === "directory") yield* ensureDirectory(state.target);
+    // A state file's link may point at a file the base does not have yet: Pi creates it through
+    // the link, which needs the base directory to exist.
+    if (state.kind === "state-file") yield* ensureDirectory(dirname(state.target));
     const link = join(dir, state.name);
     const existing = yield* Effect.tryPromise({
       try: () => lstat(link),
       catch: (cause) => cause,
     }).pipe(Effect.result);
     if (existing._tag === "Success" && !existing.success.isSymbolicLink()) {
+      if (state.kind === "state-file" && existing.success.isFile()) yield* adoptStateFile(link, state.target);
       yield* Effect.tryPromise({
         try: () => rm(link, { recursive: true, force: true }),
         catch: (cause) => writeFailure(link, `cannot replace ${link}`, cause),
@@ -388,8 +431,8 @@ const writeEnvironment = (plan: EnvironmentGenerationPlan): Effect.Effect<void, 
     }
     const kept = new Set<string>();
     for (const state of plan.sharedState) {
-      // Every file link points at a real file: a missing base file is absent, not a dangling
-      // path. Directory targets are created by ensureSharedState and always linked.
+      // A user's file link points at a real file: a missing base file is absent, not a dangling
+      // path. State files and directories are always linked (see SharedStateKind).
       if (state.kind === "file") {
         const present = yield* Effect.tryPromise({
           try: () => lstat(state.target),

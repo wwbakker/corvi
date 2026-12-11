@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { Effect, Schema } from "effect";
 import { bodyAs, decodePreserving, formatIssues, optionalBodyAs } from "../src/body.ts";
 import { ChangeWireSchema } from "../src/api.ts";
+import { BadRequestError, DecodeError } from "../src/errors.ts";
 
 /**
  * `decodePreserving` is the v4 replacement for the removed `onExcessProperty: "preserve"`. Its
@@ -93,4 +94,24 @@ test("an optional body left out decodes as {}, and one that is there must still 
   await expect(Effect.runPromise(optionalBodyAs(post('{"startAgent":"yes"}'), schema))).rejects.toThrow(
     "startAgent",
   );
+});
+
+test("bodyAs and optionalBodyAs fail a body that does not fit with the same request-body DecodeError", async () => {
+  const schema = Schema.Struct({ startAgent: Schema.optional(Schema.Boolean) });
+  const post = (body: string): Request => new Request("http://x/", { method: "POST", body });
+  for (const read of [bodyAs, optionalBodyAs]) {
+    const error = await Effect.runPromise(Effect.flip(read(post('{"startAgent":"yes"}'), schema)));
+    expect(error).toBeInstanceOf(DecodeError);
+    expect(error).toMatchObject({ source: "request-body" });
+    expect(error.message).toContain("startAgent");
+  }
+});
+
+test("bodyAs fails an empty or broken body with a BadRequestError, the routes' 400", async () => {
+  const schema = Schema.Struct({ startAgent: Schema.optional(Schema.Boolean) });
+  for (const body of ["", "{"]) {
+    const req = new Request("http://x/", { method: "POST", body });
+    const error = await Effect.runPromise(Effect.flip(bodyAs(req, schema)));
+    expect(error).toBeInstanceOf(BadRequestError);
+  }
 });

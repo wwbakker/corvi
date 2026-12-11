@@ -15,7 +15,15 @@ import {
   useState,
 } from "react";
 import { getPref, setPref } from "../../app-root/prefs.ts";
-import { DashboardIcon, PageIcon, PlanIcon, ReviewIcon, WorkflowIcon } from "../../app-root/ui/icons.tsx";
+import {
+  DashboardIcon,
+  MaximizeIcon,
+  PageIcon,
+  PlanIcon,
+  RestoreIcon,
+  ReviewIcon,
+  WorkflowIcon,
+} from "../../app-root/ui/icons.tsx";
 import type { ChangeNavItem } from "./changeTabs.ts";
 
 /** The panel's width, one for every view, remembered between visits like the sidebar's
@@ -152,21 +160,50 @@ export function PanelResizeHandle({ onStart }: { onStart: (event: ReactMouseEven
   );
 }
 
-/** The panel's header: the open view's name, and the button that hides the panel again (the
- * strip's button does the same). */
-export function PanelHeader({ title, onHide }: { title: string; onHide: () => void }): JSX.Element {
+/** The panel's header: the open view's name, the button that gives it the whole page (or the split
+ * back), and the one that hides it (the strip's button does the same). A button whose handler is
+ * left out would do nothing here, and is not drawn. */
+export function PanelHeader({
+  title,
+  maximized,
+  maximizeRef,
+  onToggleMaximized,
+  onHide,
+}: {
+  title: string;
+  maximized: boolean;
+  /** The maximize button, while there is one: the leader mode's key sits on it. */
+  maximizeRef: RefObject<HTMLButtonElement | null>;
+  onToggleMaximized?: () => void;
+  onHide?: () => void;
+}): JSX.Element {
+  const resize = maximized ? "Restore" : "Maximize";
   return (
     <div className="change-panel-header">
       <h2 className="change-panel-title">{title}</h2>
-      <button
-        type="button"
-        className="change-panel-hide"
-        aria-label={`Hide ${title}`}
-        title="Hide"
-        onClick={onHide}
-      >
-        ×
-      </button>
+      {onToggleMaximized && (
+        <button
+          ref={maximizeRef}
+          type="button"
+          className="change-panel-button"
+          aria-label={`${resize} ${title}`}
+          title={resize}
+          onClick={onToggleMaximized}
+        >
+          {maximized ? <RestoreIcon /> : <MaximizeIcon />}
+        </button>
+      )}
+      {onHide && (
+        <button
+          type="button"
+          className="change-panel-button"
+          aria-label={`Hide ${title}`}
+          title="Hide"
+          onClick={onHide}
+        >
+          ×
+        </button>
+      )}
     </div>
   );
 }

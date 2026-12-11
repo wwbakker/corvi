@@ -1479,8 +1479,9 @@ test.skipIf(!usable)(
           }, columns === "two");
 
         const check = async (width: number, columns: "two" | "one"): Promise<void> => {
-          await page.locator(".change-body").evaluate((body, w) => {
-            (body as HTMLElement).style.setProperty("--panel-width", `${String(w)}px`);
+          // This change has no terminal, so its view has the whole page: the panel is sized itself.
+          await page.locator(".change-panel").evaluate((panel, w) => {
+            Object.assign((panel as HTMLElement).style, { flex: "none", width: `${String(w)}px` });
           }, width);
           await waitForColumns(columns);
           const layout = await measure();
@@ -1699,7 +1700,7 @@ test.skipIf(!usable)(
               await page
                 .locator(".tool-strip .tool-tab")
                 .evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("title")))
-            ).join("|") === "Plan|Workflow|Dashboard|Changes",
+            ).join("|") === "Plan|Workflow|Dashboard|Files",
           budget(15_000),
         );
 
@@ -2769,11 +2770,12 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "the views run down the right edge: the plan first, and the diff takes the whole page",
+  "the views run down the right edge, and have the page while the change has nothing open",
   async () => {
     // The change's views are a strip down the page's right edge (the windows have the row under
-    // the title). A split view opens in a panel beside the terminal; the review extension's
-    // Changes needs the width, so it has the page and the terminal is hidden while it shows.
+    // the title). This change has no window and no browser tab, so there is nothing for a view to
+    // sit beside: whichever is open has the page, and it cannot be hidden. How a view sits beside a
+    // terminal is the UI's own page test (packages/ui-corvi/test/page.test.ts).
     await withPage(
       browser,
       async (page) => {
@@ -2788,27 +2790,25 @@ test.skipIf(!usable)(
               await page
                 .locator(".tool-strip .tool-tab")
                 .evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("title")))
-            ).join("|") === "Plan|Workflow|Dashboard|Changes",
+            ).join("|") === "Plan|Workflow|Dashboard|Files",
           budget(15_000),
         );
         expect(await page.locator(".tool-strip .tool-tab.current").getAttribute("title")).toBe("Plan");
-        // Plan splits: the panel and the terminal's side are both there.
-        expect(await page.locator(".change-panel").count()).toBe(1);
-        expect(await page.locator(".change-main").getAttribute("hidden")).toBeNull();
+        await page.locator(".change-body.panel-full .change-panel").waitFor({ timeout: budget(15_000) });
+        expect(await page.getByRole("button", { name: "Hide Plan" }).count()).toBe(0);
 
-        const review = page.locator('.tool-strip .tool-tab[title="Changes"]');
+        const review = page.locator('.tool-strip .tool-tab[title="Files"]');
         await review.click();
         await page.waitForURL(`**/changes/${id}/review`);
-        expect(await page.locator(".tool-strip .tool-tab.current").getAttribute("title")).toBe("Changes");
+        expect(await page.locator(".tool-strip .tool-tab.current").getAttribute("title")).toBe("Files");
         expect(await page.locator(".change-main").getAttribute("hidden")).not.toBeNull();
         // The terminal is hidden, so no window tab is current: there is one answer to "where am I".
         expect(await page.locator(".change-tabs .window-tab.current").count()).toBe(0);
 
-        // The open view's button again hides it: the terminal alone.
+        // The open view's button again leaves it open.
         await review.click();
-        await page.waitForURL(`**/changes/${id}/terminals`);
-        expect(await page.locator(".change-panel").count()).toBe(0);
-        expect(await page.locator(".tool-strip .tool-tab.current").count()).toBe(0);
+        expect(new URL(page.url()).pathname).toBe(`/changes/${id}/review`);
+        expect(await page.locator(".tool-strip .tool-tab.current").getAttribute("title")).toBe("Files");
       },
       VIEWPORT,
     );
@@ -2864,9 +2864,38 @@ test.skipIf(!usable)(
     expect(wrote.ok).toBe(true);
 
     await withPage(browser, async (page) => {
+      // Every move of the plan's scroller, in order — what a failure below reports, so it says
+      // what moved the scroll rather than only where it ended.
+      await page.addInitScript(() => {
+        const trace: string[] = [];
+        Object.assign(window, { planScrollTrace: trace });
+        const start = performance.now();
+        document.addEventListener(
+          "scroll",
+          (event) => {
+            const el = event.target;
+            if (el instanceof HTMLElement && el.matches(".plan-page .cm-scroller")) {
+              const at = Math.round(performance.now() - start);
+              trace.push(`${at}ms top=${el.scrollTop} height=${el.scrollHeight} view=${el.clientHeight}`);
+            }
+          },
+          true,
+        );
+      });
+      const failWithTrace = async (holds: boolean, what: string): Promise<void> => {
+        if (holds) return;
+        const trace = await page.evaluate(() =>
+          (window as unknown as { planScrollTrace: string[] }).planScrollTrace.join("\n"),
+        );
+        throw new Error(`${what}\nthe plan's scroll, event by event:\n${trace}`);
+      };
+
+      // The document itself, in the editor. Not "the placeholder is gone": that holds before the
+      // plan page is there at all, and a scroll then lands in the empty editor still loading.
+      const loaded = (): Promise<void> =>
+        page.locator(".plan-page .cm-line", { hasText: "paragraph 1" }).first().waitFor();
       await page.goto(`${url}/changes/${other}`, { waitUntil: "domcontentloaded" });
-      // The document, not the empty editor the placeholder stands in for.
-      await page.waitForSelector(".plan-page .md-editor .cm-placeholder", { state: "detached" });
+      await loaded();
 
       // Scroll the document well down…
       const scroller = page.locator(".plan-page .cm-scroller");
@@ -2875,9 +2904,9 @@ test.skipIf(!usable)(
         return el.scrollTop;
       });
       expect(scrolled).toBeGreaterThan(0);
-      // …and let it come to rest both times: the freshly filled editor measures its lines and the
-      // scroll settles with them, a line or so at a time. What is remembered — and what comes
-      // back — is where that leaves the reader.
+      // …and let it come to rest: the freshly filled editor measures its lines and the scroll
+      // settles with them, a line or so at a time — but it stays where the reader put it, give
+      // or take those lines. What is remembered is where that leaves the reader.
       const rested = async (): Promise<number> => {
         let top = await scroller.evaluate((el) => el.scrollTop);
         for (let i = 0; i < 30; i++) {
@@ -2889,23 +2918,49 @@ test.skipIf(!usable)(
         return top;
       };
       const left = await rested();
-
-      // …leave for the dashboard, and come back: the same place in the document.
-      await page.locator('.tool-strip .tool-tab[title="Dashboard"]').click();
-      await page.waitForURL(`**/changes/${other}/dashboard`);
-      await page.locator('.tool-strip .tool-tab[title="Plan"]').click();
-      await page.waitForURL(`**/changes/${other}`);
-      await page.waitForSelector(".plan-page .md-editor .cm-placeholder", { state: "detached" });
-      // The scroll comes back when the rebuilt editor is next measured, which is a frame or
-      // several after it is on the page: on a slow renderer that is later than "the scroll has
-      // stopped moving", which read the top of a document not yet restored (4977px off, with the
-      // page's CPU throttled). So wait for the place itself.
-      const restored = await poll(
-        () => scroller.evaluate((el) => el.scrollTop),
-        (top) => Math.abs(top - left) < 60,
-        budget(20_000),
+      await failWithTrace(
+        Math.abs(left - scrolled) < 70,
+        `scrolled to ${scrolled}, the plan came to rest at ${left}: the scroll did not stay put`,
       );
-      expect(Math.abs(restored - left)).toBeLessThan(60);
+
+      // Leave for the dashboard and come back: the same place in the document, to the pixel. It
+      // comes back as the rebuilt editor measures the remembered line, a frame or a few after it
+      // is on the page, so wait for the place itself.
+      const comeBack = async (): Promise<void> => {
+        await page.waitForURL(`**/changes/${other}/dashboard`);
+        await page.locator('.tool-strip .tool-tab[title="Plan"]').click();
+        await page.waitForURL(`**/changes/${other}`);
+        await loaded();
+      };
+      const cameBackTo = (place: number): Promise<number> =>
+        poll(
+          () => scroller.evaluate((el) => el.scrollTop),
+          (top) => Math.abs(top - place) < 2,
+          budget(5_000),
+        );
+      await page.locator('.tool-strip .tool-tab[title="Dashboard"]').click();
+      await comeBack();
+      const restored = await cameBackTo(left);
+      await failWithTrace(
+        Math.abs(restored - left) < 2,
+        `left the plan at ${left}, came back to ${restored}`,
+      );
+
+      // Leaving the moment the reader has scrolled — before the scroll is announced — keeps that
+      // place too: it is read as the editor goes. Within the lines already measured, so the place
+      // is where the reader sees it.
+      const moved = await scroller.evaluate((el) => {
+        el.scrollTop -= 200;
+        const top = el.scrollTop;
+        document.querySelector<HTMLElement>('.tool-strip .tool-tab[title="Dashboard"]')?.click();
+        return top;
+      });
+      await comeBack();
+      const again = await cameBackTo(moved);
+      await failWithTrace(
+        Math.abs(again - moved) < 2,
+        `left the plan at ${moved} at once, came back to ${again}`,
+      );
     });
   },
   45_000,

@@ -281,7 +281,7 @@ export function useChangeRecord({
             : outcome._tag === "Conflicts"
               ? `${repository}: the shelved work conflicts in ${outcome.files.join(", ")} — resolve it; the shelf is kept`
               : outcome._tag === "NotClean"
-                ? `${repository}: the checkout has changes, so the shelf was not applied; apply it from the Changes tab`
+                ? `${repository}: the checkout has changes, so the shelf was not applied; apply it from the Files tab`
                 : `${repository}: the shelf was not applied (${outcome.reason}); it is kept`,
         );
         setNotice(lines.length ? `Reopened. ${lines.join(" · ")}` : "Reopened.");

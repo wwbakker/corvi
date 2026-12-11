@@ -26,7 +26,16 @@ export type AgentStatus = SessionStatus;
  * the OSC value should be used. */
 const statuses = new Map<string, AgentStatus | null>();
 
+/** When each session's reporter last reported anything — a status or a clear — by the same key.
+ * Only `applyStatus` writes it: a server's own mark (`markState`) is not a report, so a pane whose
+ * only status is a mark has not been heard from. */
+const reports = new Map<string, string>();
+
 const key = (sessionId: string, incarnation: number): string => `${sessionId}#${incarnation}`;
+
+/** When the session's reporter last reported anything, if it has since this server started. */
+export const reportedAtOf = (sessionId: string, incarnation: number): string | undefined =>
+  reports.get(key(sessionId, incarnation));
 
 /** A validated status body, as the endpoint accepts it. */
 export type StatusInput = {
@@ -57,7 +66,9 @@ export const setStatus = (sessionId: string, incarnation: number, status: AgentS
  * about the rest (its name, its session's name, its last message). For a subagent whose turns the
  * server delivers (agy): the server starts each turn and sees it settle before the reporter's next
  * tick can say so, and a decision made in that gap must not read the old state. The reporter's
- * next report replaces the mark as usual. A session that is gone is left alone. */
+ * next report replaces the mark as usual. A session that is gone is left alone. It never writes
+ * `reports`: a mark is not a report, and counting it as one would call a pane with no reporter
+ * quiet instead of silent (`liveStatusOf`). */
 export const markState = async (sessionId: string, state: "working" | "waiting"): Promise<void> => {
   if (!hostRunning()) return;
   const session = (await (await hostClient()).list()).find((entry) => entry.id === sessionId && entry.alive);
@@ -166,9 +177,44 @@ export const presentStatus = (
   return isStale(status) ? undefined : status;
 };
 
+/** What a live pane's status says, as the views read it: the presented status (`presentStatus`)
+ * and when the pane was last heard from at all (`agentReportedAt`) — its reporter's last report,
+ * kept when that report's `working` has gone stale, or else the time of the status the host parsed
+ * from the agent's own output. A server's mark (`markState`) shows as the status but is no report,
+ * so a pane with nothing else has no `agentReportedAt`. Pure, so the rule is a unit test's own. */
+export const liveStatusOf = (
+  stored: AgentStatus | null | undefined,
+  fallback: AgentStatus | undefined,
+  reportedAt: string | undefined,
+  now: number = Date.now(),
+): {
+  readonly agentStatus?: "working" | "waiting";
+  readonly agentStatusAt?: string;
+  readonly agentMessage?: string;
+  readonly agentBlocked?: boolean;
+  readonly agentReportedAt?: string;
+} => {
+  // `presentStatus`'s rule, judged at `now`.
+  const status = stored === undefined ? fallback : (stored ?? undefined);
+  const shown = status !== undefined && !isStale(status, now) ? status : undefined;
+  const heard = reportedAt ?? (stored === undefined ? fallback?.at : undefined);
+  return {
+    ...(heard === undefined ? {} : { agentReportedAt: heard }),
+    ...(shown === undefined
+      ? {}
+      : {
+          agentStatus: shown.state,
+          agentStatusAt: shown.at,
+          ...(shown.message === undefined ? {} : { agentMessage: shown.message }),
+          ...(shown.state === "waiting" && shown.blocked === true ? { agentBlocked: true } : {}),
+        }),
+  };
+};
+
 /** Forget statuses whose session incarnation is gone. */
 export const pruneStatuses = (live: ReadonlySet<string>): void => {
   for (const existing of statuses.keys()) if (!live.has(existing)) statuses.delete(existing);
+  for (const existing of reports.keys()) if (!live.has(existing)) reports.delete(existing);
 };
 
 /** Keep the agent session a report names with the pane's window, and forget it on a clear. A report
@@ -206,11 +252,14 @@ export const applyStatus = async (input: StatusInput): Promise<void> => {
     throw new Error(`no such session incarnation: ${input.sessionId}#${input.incarnation}`);
   }
   if (input.status === "clear") {
+    reports.set(key(input.sessionId, input.incarnation), new Date().toISOString());
     clearStatus(input.sessionId, input.incarnation);
     await noteAgentSession(session, input);
     return;
   }
   if (!session.alive) throw new Error(`the session has ended: ${input.sessionId}#${input.incarnation}`);
+  const at = new Date().toISOString();
+  reports.set(key(input.sessionId, input.incarnation), at);
   setStatus(input.sessionId, input.incarnation, {
     state: input.status,
     ...(input.status === "waiting" && input.reason !== undefined ? { reason: input.reason } : {}),
@@ -218,7 +267,7 @@ export const applyStatus = async (input: StatusInput): Promise<void> => {
     ...(capped(input.sessionName, NAME_CAP) ? { sessionName: capped(input.sessionName, NAME_CAP) } : {}),
     ...(capped(input.message, MESSAGE_CAP) ? { message: capped(input.message, MESSAGE_CAP) } : {}),
     ...(input.status === "waiting" && input.blocked === true ? { blocked: true } : {}),
-    at: new Date().toISOString(),
+    at,
   });
   await noteAgentSession(session, input);
   if (input.status === "waiting") {

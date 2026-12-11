@@ -1,10 +1,14 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { captureErrors } from "@corvi/test-support/console";
 import { connect } from "node:net";
+import { fileURLToPath } from "node:url";
 import { Effect } from "effect";
 import { serve, type Serving } from "../src/capabilities/serve.ts";
 import { runRoute } from "../src/capabilities/effect/run.ts";
 import { requestLine, stamped, type AnsweredRequest } from "../src/capabilities/serverLog.ts";
+
+/** The reset test's server, run on Node (`./fixtures/refused-reset.mts`). */
+const refusedReset = fileURLToPath(new URL("./fixtures/refused-reset.mts", import.meta.url));
 
 /**
  * The route matching `serve` owns now that Bun's router is gone.
@@ -109,53 +113,23 @@ test("request bodies stream through", async () => {
 
 test("a refused upgrade survives the client resetting before the answer is written", async () => {
   // A route that answers an upgrade request with a plain refusal (the terminal route's shape when
-  // a named pane is gone). The client resets while the answer is still coming; writing the
-  // refusal to the dead socket must not become an unhandled error that kills the server.
-  let routed = false;
-  const server = await serve({
-    port: 0,
-    routes: {
-      "/refused": async () => {
-        routed = true;
-        await Bun.sleep(60);
-        return new Response("no", { status: 500 });
-      },
-      "/ping": () => new Response("pong"),
-    },
-  });
-  try {
-    const socket = connect(server.port, "127.0.0.1", () => {
-      socket.write(
-        [
-          "GET /refused HTTP/1.1",
-          "Host: 127.0.0.1",
-          "Connection: Upgrade",
-          "Upgrade: websocket",
-          "Sec-WebSocket-Version: 13",
-          "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
-          "",
-          "",
-        ].join("\r\n"),
-      );
-    });
-    socket.on("error", () => undefined);
-    for (let i = 0; i < 50 && !routed; i++) await Bun.sleep(10);
-    expect(routed).toBe(true);
-    // Reset the connection before the refusal can be written to it (RST, not a clean FIN).
-    socket.resetAndDestroy();
-    await Bun.sleep(150);
-    // The server is still serving.
-    const response = await fetch(new URL("/ping", server.url));
-    expect(await response.text()).toBe("pong");
-  } finally {
-    server.stop();
-  }
-});
+  // a named pane is gone), and a client that resets before it is written. On Node, the runtime the
+  // app serves on, that write fails with `write ECONNRESET`, and without an error handler on the
+  // socket it would end the server. Bun's write fails silently, so the fixture runs on Node.
+  const child = Bun.spawn(["node", "--no-warnings", refusedReset], { stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  expect({ code, err }).toEqual({ code: 0, err: "" });
+  expect(JSON.parse(out)).toEqual({ uncaught: [], ping: "pong" });
+}, 30_000);
 
 test("an upgrade whose handshake never completes calls onAbort", async () => {
   // A client that sends `Upgrade` without valid WebSocket headers: `handleUpgrade` never calls
   // back, so the raw socket's close is the only signal a route gets to clean up what it opened.
-  let aborted = false;
+  const aborted = Promise.withResolvers<void>();
   const server = await serve({
     port: 0,
     routes: {
@@ -164,9 +138,7 @@ test("an upgrade whose handshake never completes calls onAbort", async () => {
         srv: { upgrade: (req: Request, options?: { onAbort?: () => void }) => boolean },
       ) =>
         srv.upgrade(req, {
-          onAbort: () => {
-            aborted = true;
-          },
+          onAbort: () => aborted.resolve(),
         })
           ? undefined
           : new Response("no", { status: 400 }),
@@ -193,8 +165,8 @@ test("an upgrade whose handshake never completes calls onAbort", async () => {
       setTimeout(resolve, 2000);
     });
     socket.destroy();
-    await Bun.sleep(100);
-    expect(aborted).toBe(true);
+    // Resolved by `onAbort` alone: a route that is never told times the test out.
+    await aborted.promise;
   } finally {
     server.stop();
   }
@@ -204,24 +176,17 @@ test("a parked route run with the request's signal is interrupted when the clien
   // The long polls' wiring end to end: the client's socket closes, `serve` aborts the request's
   // signal, the route runtime interrupts the parked fiber (its finalizer runs), and the rejection
   // that follows is the normal end of an aborted request — no log, no 500 on a gone socket.
-  let entered = false;
-  let released = false;
+  const entered = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
   let run: Promise<Response> | undefined;
   const parked = await serve({
     port: 0,
     routes: {
       "/parked": (req: Request) => {
-        entered = true;
-        run = runRoute(
-          Effect.never.pipe(
-            Effect.ensuring(
-              Effect.sync(() => {
-                released = true;
-              }),
-            ),
-          ),
-          { signal: req.signal },
-        );
+        entered.resolve();
+        run = runRoute(Effect.never.pipe(Effect.ensuring(Effect.sync(() => released.resolve()))), {
+          signal: req.signal,
+        });
         return run;
       },
     },
@@ -232,13 +197,10 @@ test("a parked route run with the request's signal is interrupted when the clien
       socket.write(["GET /parked HTTP/1.1", "Host: 127.0.0.1", "", ""].join("\r\n"));
     });
     socket.on("error", () => {});
-    const started = Date.now();
-    while (!entered && Date.now() - started < 2_000) await Bun.sleep(10);
-    expect(entered).toBe(true);
+    await entered.promise;
     socket.destroy();
-    const hungUp = Date.now();
-    while (!released && Date.now() - hungUp < 2_000) await Bun.sleep(10);
-    expect(released).toBe(true);
+    // The finalizer runs only when the hang-up interrupts the fiber: `Effect.never` ends no other way.
+    await released.promise;
     // The run's rejection, then a turn of the event loop: by then `serve`'s request chain has
     // taken it to its catch (only promise jobs stand between them).
     await run?.catch(() => undefined);

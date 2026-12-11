@@ -8,7 +8,7 @@ import { summarise } from "../src/integrations/review/LocalPane.tsx";
 
 test("an extension's tab opens while it is offered, and its URL otherwise falls back to the plan", () => {
   // The tab the server offers a workspace with review enabled.
-  const review = { id: "review", title: "Changes", extension: "review" } as const;
+  const review = { id: "review", title: "Files", extension: "review" } as const;
   expect(resolveChangePage("review", [review])).toEqual({ kind: "tab", tab: review });
   // A workspace that dropped review has no tab for it, and /changes/:id/review is the plan,
   // where a change opens — not a blank page.

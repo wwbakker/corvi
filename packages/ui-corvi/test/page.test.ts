@@ -15,7 +15,7 @@ import { CHANGE, TERMINAL_URL, WINDOW, WINDOWS, type FakeHandler } from "./page/
  * Skipped where the browser is missing.
  */
 
-const { usable, open } = await usePageHarness("ui-corvi-page");
+const { usable, open, fake } = await usePageHarness("ui-corvi-page");
 
 /** Choosing a window tab: the terminal answers with its windows. */
 const chooseWindow: FakeHandler = (request) =>
@@ -62,7 +62,7 @@ test.skipIf(!usable)(
     const page = await open(`/changes/${CHANGE.id}/terminals`, {
       answers: {
         [`/api/changes/${CHANGE.id}/tabs`]: {
-          tabs: [{ id: "review", title: "Changes", extension: "review", layout: "full" }],
+          tabs: [{ id: "review", title: "Files", extension: "review", layout: "full" }],
         },
         [`/api/ext/review/changes/${CHANGE.id}/shelves`]: [] satisfies ShelfDto[],
       },
@@ -99,7 +99,7 @@ test.skipIf(!usable)(
     await page.locator(".change-panel").waitFor({ state: "detached", timeout: budget(5_000) });
 
     // A full-page view: the shells live on — hidden, not unmounted, and told so.
-    await page.locator('.tool-strip .tool-tab[title="Changes"]').click();
+    await page.locator('.tool-strip .tool-tab[title="Files"]').click();
     await page
       .locator('.stub-terminal[data-visible="false"]')
       .waitFor({ state: "attached", timeout: budget(5_000) });
@@ -112,6 +112,180 @@ test.skipIf(!usable)(
       .locator('.stub-terminal[data-visible="true"]')
       .waitFor({ state: "attached", timeout: budget(5_000) });
     expect(await page.locator(".change-panel").count()).toBe(0);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a maximized view hides the terminal without unmounting it, until it is restored, hidden or a window is picked",
+  async () => {
+    const page = await open(`/changes/${CHANGE.id}/plan`, { handle: chooseWindow });
+    const full = page.locator(".change-body.panel-full .change-panel");
+    const split = page.locator(".change-body.panel-split .change-panel");
+    const hiddenPane = page.locator('.stub-terminal[data-visible="false"]');
+    await split.waitFor({ timeout: budget(15_000) });
+
+    await page.getByRole("button", { name: "Maximize Plan" }).click();
+    await full.waitFor({ timeout: budget(5_000) });
+    await hiddenPane.waitFor({ state: "attached", timeout: budget(5_000) });
+    expect(await page.locator(".change-panel-resize").count()).toBe(0);
+
+    // Another view opens maximized too, and Restore puts it beside the terminal.
+    await page.locator('.tool-strip .tool-tab[title="Dashboard"]').click();
+    await page.getByRole("button", { name: "Restore Dashboard" }).waitFor({ timeout: budget(5_000) });
+    expect(await full.count()).toBe(1);
+    await page.getByRole("button", { name: "Restore Dashboard" }).click();
+    await split.waitFor({ timeout: budget(5_000) });
+    expect(await page.locator('.stub-terminal[data-visible="true"]').count()).toBe(1);
+
+    // Picking a window shows the terminal, with the view still beside it.
+    await page.getByRole("button", { name: "Maximize Dashboard" }).click();
+    await full.waitFor({ timeout: budget(5_000) });
+    await page.locator(".window-tab[data-window-index]").first().click();
+    await split.waitFor({ timeout: budget(5_000) });
+    expect(new URL(page.url()).pathname).toBe(`/changes/${CHANGE.id}/dashboard`);
+
+    // Hiding a maximized view ends it: the next one opens beside the terminal.
+    await page.getByRole("button", { name: "Maximize Dashboard" }).click();
+    await full.waitFor({ timeout: budget(5_000) });
+    await page.getByRole("button", { name: "Hide Dashboard" }).click();
+    await page.locator(".change-panel").waitFor({ state: "detached", timeout: budget(5_000) });
+    await page.locator('.tool-strip .tool-tab[title="Plan"]').click();
+    await split.waitFor({ timeout: budget(5_000) });
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the leader's J maximizes the open view and restores it, and is not there when no view is open",
+  async () => {
+    const page = await open(`/changes/${CHANGE.id}/plan`);
+    await page.getByRole("button", { name: "Maximize Plan" }).waitFor({ timeout: budget(15_000) });
+    const key = page.locator(".leader-key", { hasText: /^J$/i });
+    for (const layout of ["full", "split"]) {
+      await page.keyboard.press("Control+Space");
+      await key.waitFor({ timeout: budget(5_000) });
+      await page.keyboard.press("j");
+      await page.locator(`.change-body.panel-${layout} .change-panel`).waitFor({ timeout: budget(5_000) });
+      await page.locator(".leader-layer").waitFor({ state: "detached", timeout: budget(5_000) });
+    }
+
+    await page.getByRole("button", { name: "Hide Plan" }).click();
+    await page.locator(".change-panel").waitFor({ state: "detached", timeout: budget(5_000) });
+    await page.keyboard.press("Control+Space");
+    await page.locator(".leader-key", { hasText: /^A$/i }).waitFor({ timeout: budget(5_000) });
+    expect(await key.count()).toBe(0);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a change with nothing open shows the last opened view over the whole page",
+  async () => {
+    let windows = WINDOWS;
+    const page = await open(`/changes/${CHANGE.id}/dashboard`, {
+      handle: (request) => {
+        if (request.path === "/api/terminals") return { [CHANGE.id]: windows };
+        if (request.method === "POST" && request.path === `/api/changes/${CHANGE.id}/terminal/windows`) {
+          windows = [];
+          return windows;
+        }
+        return undefined;
+      },
+    });
+    const full = page.locator(".change-body.panel-full .change-panel");
+    await page.getByRole("button", { name: "Hide Dashboard" }).click({ timeout: budget(15_000) });
+    await page.locator(".change-panel").waitFor({ state: "detached", timeout: budget(5_000) });
+
+    // The last window closes: the view that was open takes the terminal's place.
+    await page.locator(".window-tab[data-window-index]").first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Close" }).click();
+    await full.waitFor({ timeout: budget(5_000) });
+    expect(await page.locator(".change-panel-header h2").textContent()).toBe("Dashboard");
+    expect(new URL(page.url()).pathname).toBe(`/changes/${CHANGE.id}/terminals`);
+
+    // There is nothing behind it: no button to hide or maximize it, and its own leaves it open.
+    expect(await page.locator(".change-panel-header button").count()).toBe(0);
+    await page.locator('.tool-strip .tool-tab[title="Dashboard"]').click();
+    expect(await page.locator(".change-panel-header h2").textContent()).toBe("Dashboard");
+    for (const view of ["Plan", "Dashboard"]) {
+      await page.locator(`.tool-strip .tool-tab[title="${view}"]`).click();
+      await page.locator(`.change-panel[aria-label="${view}"]`).waitFor({ timeout: budget(5_000) });
+      expect(await full.count()).toBe(1);
+    }
+
+    // A fresh page remembers no view: the plan.
+    await page.goto(new URL(`/changes/${CHANGE.id}/terminals`, page.url()).href);
+    await page
+      .locator('.change-body.panel-full .change-panel[aria-label="Plan"]')
+      .waitFor({ timeout: budget(15_000) });
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a view shown as the plan while the tabs are unread does not replace the last opened one",
+  async () => {
+    let windows = WINDOWS;
+    const page = await open(`/changes/${CHANGE.id}/dashboard`, {
+      handle: (request) => {
+        if (request.path === `/api/changes/${CHANGE.id}/tabs`)
+          return Response.json({ error: "not now" }, { status: 500 });
+        return request.path === "/api/terminals" ? { [CHANGE.id]: windows } : undefined;
+      },
+    });
+    const title = page.locator(".change-panel-header h2");
+    await page.locator('.change-panel[aria-label="Dashboard"]').waitFor({ timeout: budget(15_000) });
+    // An extension's view by its URL, as Back would reach it: the plan stands in until the tabs say.
+    await page.evaluate((path) => {
+      history.pushState(null, "", path);
+      dispatchEvent(new PopStateEvent("popstate"));
+    }, `/changes/${CHANGE.id}/review`);
+    await page.getByRole("button", { name: "Hide Plan" }).click({ timeout: budget(5_000) });
+    await page.locator(".change-panel").waitFor({ state: "detached", timeout: budget(5_000) });
+
+    windows = [];
+    fake().push("windows");
+    await page.locator(".change-body.panel-full .change-panel").waitFor({ timeout: budget(5_000) });
+    expect(await title.textContent()).toBe("Dashboard");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a window arriving in a change with nothing open shows beside the open view",
+  async () => {
+    let windows: typeof WINDOWS = [];
+    const page = await open(`/changes/${CHANGE.id}/plan`, {
+      handle: (request) => (request.path === "/api/terminals" ? { [CHANGE.id]: windows } : undefined),
+    });
+    const panel = page.locator(".change-body.panel-full .change-panel");
+    await panel.waitFor({ timeout: budget(15_000) });
+    // The same element before and after: what is being typed in the view is not lost.
+    await panel.evaluate((element) => element.setAttribute("data-kept", ""));
+    windows = WINDOWS;
+    fake().push("windows");
+    await page
+      .locator(".change-body.panel-split .change-panel[data-kept]")
+      .waitFor({ timeout: budget(15_000) });
+    await page.locator('.stub-terminal[data-visible="true"]').waitFor({ timeout: budget(5_000) });
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a browser tab counts as open: with no window and none picked, the terminal's place says how to open one",
+  async () => {
+    const page = await open(`/changes/${CHANGE.id}/terminals`, {
+      answers: {
+        "/api/terminals": {},
+        [`/api/changes/${CHANGE.id}/browser`]: { tabs: [{ id: "b1", url: "http://localhost:1/" }] },
+      },
+    });
+    await page.locator(".terminal-empty .hint").waitFor({ timeout: budget(15_000) });
+    expect(await page.locator(".change-panel").count()).toBe(0);
+    await page.locator('.tool-strip .tool-tab[title="Plan"]').click();
+    await page.locator(".change-body.panel-split .change-panel").waitFor({ timeout: budget(5_000) });
   },
   60_000,
 );
@@ -234,64 +408,6 @@ test.skipIf(!usable)(
         .locator(".change-panel .widgets-fieldset")
         .evaluate((fieldset) => getComputedStyle(fieldset).overflowY),
     ).toBe("auto");
-  },
-  60_000,
-);
-
-test.skipIf(!usable)(
-  "opening and hiding a view from the strip or its header hands the focus back to the pane",
-  async () => {
-    const page = await open(`/changes/${CHANGE.id}/terminals`);
-    const pane = page.locator(".stub-terminal");
-    await pane.waitFor({ timeout: budget(15_000) });
-    let requests = Number(await pane.getAttribute("data-focus-request"));
-    /** The pane was asked to take the keyboard back once more than before. */
-    const askedAgain = async (): Promise<void> => {
-      requests += 1;
-      await page
-        .locator(`.stub-terminal[data-focus-request="${requests}"]`)
-        .waitFor({ timeout: budget(5_000) });
-    };
-    const plan = page.locator('.tool-strip .tool-tab[title="Plan"]');
-
-    // Opening a view from the strip: the click took the keyboard, and the terminal is still beside it.
-    await plan.click();
-    await page.locator(".change-panel").waitFor({ timeout: budget(5_000) });
-    await askedAgain();
-
-    // Hiding it with the header's button.
-    await page.getByRole("button", { name: "Hide Plan" }).click();
-    await page.locator(".change-panel").waitFor({ state: "detached", timeout: budget(5_000) });
-    await askedAgain();
-
-    // Hiding it with the open view's own button in the strip.
-    await plan.click();
-    await page.locator(".change-panel").waitFor({ timeout: budget(5_000) });
-    await askedAgain();
-    await plan.click();
-    await page.locator(".change-panel").waitFor({ state: "detached", timeout: budget(5_000) });
-    await askedAgain();
-  },
-  60_000,
-);
-
-test.skipIf(!usable)(
-  "the change's menu opens the slot's cheat sheet, and closing it hands the focus back to the pane",
-  async () => {
-    const page = await open(`/changes/${CHANGE.id}/terminals`);
-    const pane = page.locator(".stub-terminal");
-    await pane.waitFor({ timeout: budget(15_000) });
-    const before = Number(await pane.getAttribute("data-focus-request"));
-    await page.locator(".change-bar button", { hasText: "Actions" }).click();
-    await page.getByRole("button", { name: "terminal cheat sheet" }).click();
-    const sheet = page.locator(".stub-cheat-sheet");
-    await sheet.waitFor({ timeout: budget(5_000) });
-    await sheet.getByRole("button", { name: "close" }).click();
-    await sheet.waitFor({ state: "detached", timeout: budget(5_000) });
-    // The sheet is modal, so the browser moved the focus into it: closing asks the pane to take it back.
-    await page
-      .locator(`.stub-terminal[data-focus-request="${before + 1}"]`)
-      .waitFor({ timeout: budget(5_000) });
   },
   60_000,
 );

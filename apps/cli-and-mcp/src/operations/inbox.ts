@@ -3,6 +3,7 @@
  * `ask` posts questions and returns at once: the agent goes on working on its recommendations,
  * and the user answers on Corvi's Questions page when they get to it. An answer that differs
  * from the recommendation arrives as an unread inbox item, which `read` returns and marks read.
+ * A question asked with `wait` is one the agent stops at instead: its first answer is an item.
  * Every other operation's output ends with a notice while there are unread items
  * (`inboxNoticeFor`), which is how an agent that is working hears of them. */
 import { Schema } from "effect";
@@ -71,12 +72,15 @@ const confirmsRecommendation = (question: QuestionDto): boolean =>
  * agreed. Undefined when no question is open or answered. `list` is how the surface spells the
  * call that lists each one. */
 const standingLine = (questions: readonly QuestionDto[], list: string): string | undefined => {
-  const open = questions.filter((one) => one.state === "open").length;
+  const unanswered = questions.filter((one) => one.state === "open");
+  const waiting = unanswered.filter((one) => one.wait === true).length;
+  const open = unanswered.length - waiting;
   const answered = questions.filter((one) => one.state === "answered");
   const confirmed = answered.filter(confirmsRecommendation).length;
   const differing = answered.length - confirmed;
   const parts = [
     ...(open === 0 ? [] : [`${open} open (not answered yet: keep to your recommendation)`]),
+    ...(waiting === 0 ? [] : [`${waiting} you wait for (not answered yet: stay stopped)`]),
     ...(confirmed === 0 ? [] : [`${confirmed} answered as you recommended`]),
     ...(differing === 0 ? [] : [`${differing} answered differently`]),
   ];
@@ -87,12 +91,14 @@ const questionLine = (question: QuestionDto): string => {
   const recommended = recommendedOption(question)?.label ?? "";
   switch (question.state) {
     case "open":
-      return `${question.id}\topen\t${question.header}\t${question.question}\n\tworking on your recommendation: ${recommended}`;
+      return question.wait === true
+        ? `${question.id}\topen\t${question.header}\t${question.question}\n\twaiting for the user's answer; you proposed: ${recommended}`
+        : `${question.id}\topen\t${question.header}\t${question.question}\n\tworking on your recommendation: ${recommended}`;
     case "answered":
       return `${question.id}\tanswered\t${question.header}\t${question.question}\n\tthe user's answer: ${answerText(question)}${
         confirmsRecommendation(question)
-          ? " (your recommendation, confirmed)"
-          : ` (you recommended: ${recommended})`
+          ? ` (${question.wait === true ? "what you proposed" : "your recommendation"}, confirmed)`
+          : ` (you ${question.wait === true ? "proposed" : "recommended"}: ${recommended})`
       }`;
     case "withdrawn":
       return `${question.id}\twithdrawn\t${question.header}\t${question.question}`;
@@ -102,9 +108,41 @@ const questionLine = (question: QuestionDto): string => {
 const itemText = (item: InboxItemDto): string =>
   [
     `Question ${item.question.id} (${item.question.header}): ${item.question.question}`,
-    `  you recommended: ${recommendedOption(item.question)?.label ?? ""}`,
-    `  the user's answer: ${answerText(item.question)}`,
+    `  you ${item.question.wait === true ? "proposed" : "recommended"}: ${recommendedOption(item.question)?.label ?? ""}`,
+    `  the user's answer: ${answerText(item.question)}${item.question.wait === true && confirmsRecommendation(item.question) ? " (what you proposed: go on with it)" : ""}`,
   ].join("\n");
+
+const numbered = (questions: readonly QuestionDto[]): string =>
+  questions.length === 1
+    ? `question ${questions[0]!.id}`
+    : `questions ${questions.map((one) => one.id).join(", ")}`;
+
+/** What `ask` tells the agent to do next: go on with its recommendations, unless a question is
+ * one to wait for, which stops it until the user answers. */
+const askedText = (questions: readonly QuestionDto[]): string => {
+  const waited = questions.filter((one) => one.wait === true);
+  if (waited.length === 0)
+    return [
+      `asked ${numbered(questions)}.`,
+      "Do not wait for the answers: continue now, on your recommendations. The user answers in Corvi when they get to it;",
+      "an answer that differs from your recommendation is announced at the end of a later Corvi tool result, and read with the read operation.",
+      "An answer that confirms your recommendation is not announced: the read operation says how many questions are still open and how many were confirmed.",
+    ].join(" ");
+  return [
+    `asked ${numbered(questions)}.`,
+    `${waited.length === 1 ? `Question ${waited[0]!.id} waits` : `Questions ${waited.map((one) => one.id).join(", ")} wait`} for the user's answer:`,
+    "do not act on your recommendation, and do not go on past it. Stop now: end your turn.",
+    "Corvi tells you when the user answers, even when they confirm what you proposed; read the answer with the read operation.",
+  ].join(" ");
+};
+
+/** The line above the unread items: answers that change what the agent worked on, and answers to
+ * questions it stopped for, which it now goes on from. */
+const unreadHeader = (items: readonly InboxItemDto[]): string => {
+  if (items.every((item) => item.question.wait !== true))
+    return `${items.length} ${items.length === 1 ? "answer differs" : "answers differ"} from what you were working on. Redo what ${items.length === 1 ? "it changes" : "they change"}:`;
+  return `${items.length} ${items.length === 1 ? "answer" : "answers"} from the user. Go on from ${items.length === 1 ? "it" : "them"}, and redo what an answer that differs from your recommendation changes:`;
+};
 
 /** Whether the pane is `changeId`'s own: a change's pane, naming that change. */
 const ownChange = (env: Readonly<Record<string, string | undefined>>, changeId: string): boolean => {
@@ -120,7 +158,7 @@ export const inboxAsk = operation({
   scope: "change",
   parameters: Schema.Struct({
     questions: Schema.Union([Schema.Array(QuestionAskSchema), Schema.String]).annotate({
-      description: `the questions, 1 to 4: each { question, header (a label of at most ${QUESTION_HEADER_LENGTH} characters), options: 2 to 4 of { label, description, recommended } }, with recommended: true on exactly one option; do not add an 'other' option, the user can always answer in their own words (on the command line: the list as JSON)`,
+      description: `the questions, 1 to 4: each { question, header (a label of at most ${QUESTION_HEADER_LENGTH} characters), options: 2 to 4 of { label, description, recommended }, wait }, with recommended: true on exactly one option; do not add an 'other' option, the user can always answer in their own words. wait: true only for a question you cannot go on without, such as permission to go past a limit your step sets: you then stop until it is answered, and the recommendation is what you propose (on the command line: the list as JSON)`,
     }),
   }),
   cli: { text: "questions" },
@@ -138,15 +176,7 @@ export const inboxAsk = operation({
       questions: asksOf(params.questions),
       ...(session === undefined ? {} : { session }),
     });
-    return done(
-      { questions },
-      [
-        `asked ${questions.length === 1 ? `question ${questions[0]!.id}` : `questions ${questions.map((one) => one.id).join(", ")}`}.`,
-        "Do not wait for the answers: continue now, on your recommendations. The user answers in Corvi when they get to it;",
-        "an answer that differs from your recommendation is announced at the end of a later Corvi tool result, and read with the read operation.",
-        "An answer that confirms your recommendation is not announced: the read operation says how many questions are still open and how many were confirmed.",
-      ].join(" "),
-    );
+    return done({ questions }, askedText(questions));
   },
 });
 
@@ -167,13 +197,7 @@ export const inboxRead = operation({
       .then((view) => standingLine(view.questions, context.surface.invocation(inboxQuestions, {})))
       .catch(() => undefined);
     const unread =
-      items.length === 0
-        ? "nothing unread"
-        : [
-            `${items.length} ${items.length === 1 ? "answer differs" : "answers differ"} from what you were working on. Redo what ${items.length === 1 ? "it changes" : "they change"}:`,
-            "",
-            ...items.map(itemText),
-          ].join("\n");
+      items.length === 0 ? "nothing unread" : [unreadHeader(items), "", ...items.map(itemText)].join("\n");
     return done(
       { items },
       standing === undefined ? unread : `${unread}${items.length === 0 ? "\n" : "\n\n"}${standing}`,

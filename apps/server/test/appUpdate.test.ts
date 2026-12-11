@@ -18,8 +18,10 @@ import {
   type AppUpdateOptions,
 } from "../src/app-update/update.ts";
 import {
+  budget,
   captureErrors,
   fakeShell,
+  poll,
   runSh,
   runWithShell,
   testTempDir,
@@ -93,19 +95,22 @@ const clearJournal = async (): Promise<void> => {
   await rm(journalPath(), { force: true });
 };
 
-/** The run is done when the journal says so — condition-driven, never a guessed sleep. The
- * drain after it is narrower than a wait: the fiber's finalizer releases the run guard just
- * after its last write, and a next start racing that release would read "busy". */
+/** The run is done when the journal says so — condition-driven, never a guessed sleep. The run
+ * lets go of its guard together with that last write, so a next start may follow at once. */
 const settled = async (): Promise<JournalRecord> => {
+  const record = await poll(journal, (read) => read?.finishedAt !== undefined, budget(30_000), 50);
+  if (record?.finishedAt === undefined) throw new Error("the update never settled");
+  return record;
+};
+
+/** Read the journal back to back, with no pause, until it says the run finished: the earliest a
+ * page could see it. */
+const finishedTheMomentItIs = async (): Promise<JournalRecord> => {
   const deadline = Date.now() + 30_000;
   for (;;) {
     const record = await journal();
-    if (record?.finishedAt !== undefined) {
-      await Bun.sleep(50);
-      return record;
-    }
+    if (record?.finishedAt !== undefined) return record;
     if (Date.now() > deadline) throw new Error("the update never settled");
-    await Bun.sleep(50);
   }
 };
 
@@ -350,13 +355,11 @@ test("a second update while one runs is refused, not raced", async () => {
   // The start answers at once; the background run is held at the first Bun command.
   const started = await run(gated, startUpdate(options(f)));
   expect(started._tag).toBe("Started");
-  const deadline = Date.now() + 30_000;
-  for (;;) {
-    const record = await journal();
-    if (record?.steps.some((s) => s.id === "install" && s.state === "running")) break;
-    if (Date.now() > deadline) throw new Error("the update never reached the install step");
-    await Bun.sleep(50);
-  }
+  await waitFor(
+    "the update to reach the install step",
+    async () => (await journal())?.steps.some((s) => s.id === "install" && s.state === "running") === true,
+    budget(30_000),
+  );
   const second = await run(fakeShell(), Effect.result(startUpdate(options(f))));
   expect(second._tag).toBe("Failure");
   if (second._tag === "Failure") expect(second.failure._tag).toBe("UpdateBusy");
@@ -584,6 +587,35 @@ test("Update now after a failed worktree install starts fresh instead of reusing
     ["bun", "install"],
     ["bun", "run", "app:install"],
   ]);
+});
+
+test("a start the moment the journal reads finished is not refused as busy", async () => {
+  await clearJournal();
+  const f = await fixture("start-after-finish");
+  const install = (): ReturnType<typeof startWorktreeInstall> =>
+    startWorktreeInstall(options(f), { path: f.app, extensions: false });
+
+  // A run that finishes: the next start, sent as soon as the journal says so, is let in. The gap
+  // this guards against is short, so the run and its follower go round a few times.
+  await run(fakeShell(), install());
+  for (let round = 0; round < 10; round++) {
+    expect((await finishedTheMomentItIs()).error).toBeUndefined();
+    const next = await run(fakeShell(), Effect.result(install()));
+    expect(next._tag).toBe("Success");
+  }
+
+  // A run whose step fails: the same holds for its failed ending.
+  await finishedTheMomentItIs();
+  const failing = fakeShell((cmd) =>
+    cmd.join(" ") === "bun run app:install" ? { code: 1, stderr: "boom" } : undefined,
+  );
+  const afterFailed = await settledFailing(async () => {
+    await run(failing, install());
+    expect((await finishedTheMomentItIs()).error).toContain("boom");
+    return await run(fakeShell(), Effect.result(install()));
+  });
+  expect(afterFailed.started._tag).toBe("Success");
+  expect(afterFailed.logged).toEqual(["the install stopped: bun run app:install failed: boom"]);
 });
 
 test("worktree install refuses paths outside the repository and resumes failed steps on retry", async () => {

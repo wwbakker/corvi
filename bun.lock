@@ -157,6 +157,9 @@
     "integrations/opencode": {
       "name": "@corvi/opencode",
       "version": "0.0.0",
+      "devDependencies": {
+        "@corvi/test-support": "workspace:*",
+      },
     },
     "integrations/pi": {
       "name": "@corvi/pi",

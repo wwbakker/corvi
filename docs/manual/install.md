@@ -22,7 +22,8 @@ page's sources and rebuilds as you edit. The server itself only serves the built
 
 Electron and node-pty are installed with the project, and `bun install` fetches the Nerd Fonts
 symbols the terminals draw icons with ([Monospace font](interface.md#monospace-font)). The pinned node-pty version includes
-prebuilds for supported macOS/Linux x64/arm64 platforms. Do not assume unsupported platforms can
+prebuilds for the supported platforms: Apple silicon macOS and Linux x64/arm64. Intel Macs are not
+supported: nothing tests node-pty's Intel macOS prebuild. Do not assume unsupported platforms can
 build it without additional tools. An installed Electron app runs its server on Electron's Node,
 not Bun.
 
@@ -220,8 +221,11 @@ through Corvi:
   `corvi terminal <list|screen>` on the command line.
 - `browser`: the change's [browser tabs](interface.md#browser-tabs) — `open` a web page as a tab for
   the user to see (its dev server, a pull request), `list` them with their ids, and `close` one. A
-  tab an agent opens lands at the end of the tab row without taking the screen; the agent cannot
-  read or drive the page. Also `corvi browser <open|list|close>` on the command line.
+  tab an agent opens lands at the end of the tab row without taking the screen. It can read a tab
+  back — `screenshot` saves a PNG and prints its path, `text` prints the page's text — through a
+  desktop app window that has the change open, and only for a page on the machine's loopback or a
+  private network address ([browser tabs](interface.md#browser-tabs)); it cannot drive the page. Also
+  `corvi browser <open|list|close|screenshot|text>` on the command line.
 - `setup`: the action, subagent and harness profile files, the workflow template and workflow step
   files, the harnesses and the workspaces.
 - `feedback`: create, list, inspect, update, comment on, set status (with an optional `note` saying
@@ -234,10 +238,13 @@ through Corvi:
   ([workflows](changes.md#questions)), which the pane's environment records as
   `CORVI_QUESTIONS=corvi`. `ask` posts one to four questions, each with a short `header` (at most 12 characters), two to
   four `options` (`label`, `description`) and `recommended: true` on exactly one of them, and
-  returns at once: the agent goes on working on its recommendations. `read` returns the user's
-  answers that differ from what the agent was working on and marks them read, and ends with how the
-  questions stand (how many are still open, answered as recommended, or answered differently): an
-  answer that confirms the recommendation is never unread. `questions` lists
+  returns at once: the agent goes on working on its recommendations. A question with `wait: true`
+  is one the agent cannot go on without, such as permission to go past a limit its step sets:
+  `ask` then tells it to stop until the user answers. `read` returns the user's
+  answers that differ from what the agent was working on, and the first answer to a question it
+  waits for, and marks them read, and ends with how the
+  questions stand (how many are still open, waited for, answered as recommended, or answered
+  differently): any other answer that confirms the recommendation is never unread. `questions` lists
   every question with what to work on, and `withdraw` takes one back. While there are unread
   answers, every other tool result (and every `corvi` command's output in that pane) ends with a
   line saying so. On the command line the questions are JSON: `corvi inbox ask --from <file>`, or
@@ -296,13 +303,15 @@ The dialog lists the commits since the current version, each linking to its page
 rebuilds the page and replaces the installed app bundle with the app still running — with a step
 plan while it runs. Uncommitted changes or unpushed commits in the checkout refuse
 the update with the reason in place of the button: Corvi never merges or rebases its own
-checkout. A run that stops half way says where it stopped, and **Try again** picks up what is
-left. When the steps are done, **Restart now** restarts the app to use the new version — the
-terminals (host sessions) survive the restart. The host itself keeps running the code it started
-with; when that is no longer what the server runs, the restart icon in the bottom row offers to
-replace it, and asks first (see [terminals](terminals.md#sessions-and-attachment)). The pi and
-opencode extensions are symlinks into the
-checkout and follow the update; see [the manual](terminals.md) for their protocols.
+checkout. A run that stops half way says where it stopped, and **Try again** picks up what is left;
+the update icon stays yellow until then. When the steps are done, **Restart now** restarts the app
+to use the new version — the terminals (host sessions) survive the restart. Until then the server
+runs the old code, also for the changes it creates, so the update icon stays yellow and opens the
+dialog with **Restart now** again. The host itself keeps running the code it started with; when that
+is no longer what the server runs, the restart icon in the bottom row offers to replace it, and asks
+first (see [terminals](terminals.md#sessions-and-attachment)). The pi and opencode extensions are
+symlinks into the checkout and follow the update; see [the manual](terminals.md) for their
+protocols.
 
 ### Installing from another worktree
 

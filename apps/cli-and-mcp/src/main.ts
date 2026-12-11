@@ -49,7 +49,9 @@ const report = (error: unknown, io: Io, json: boolean): number => {
   if (error instanceof CliFailure) return fail(io, json, error.message, error.exitCode);
   if (error instanceof ClientError) {
     const refused = error.status === 400 || error.status === 404 || error.status === 409;
-    return fail(io, json, error.message, refused ? EXIT.refused : EXIT.failure, error.status, error.body);
+    // No status: the request never reached a server that answered.
+    const code = error.status === undefined ? EXIT.noServer : refused ? EXIT.refused : EXIT.failure;
+    return fail(io, json, error.message, code, error.status, error.body);
   }
   return fail(io, json, error instanceof Error ? error.message : String(error), EXIT.failure);
 };

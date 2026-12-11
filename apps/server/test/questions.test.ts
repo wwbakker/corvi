@@ -105,6 +105,38 @@ test("confirming the recommendation tells the agent nothing; any other answer do
   ]);
 });
 
+test("a question the agent waits for is told on its first answer, even one that confirms", () => {
+  const waited = accepted(
+    askQuestions(
+      EMPTY_QUESTIONS,
+      [{ ...ask("re-runs", "three more", "stop"), wait: true }, ask("name", "a", "b")],
+      {
+        session: PANE,
+        at: AT,
+      },
+    ),
+  ).file;
+  expect(waited.questions.map((question) => question.wait)).toEqual([true, undefined]);
+  const confirmed = accepted(
+    answerQuestions(
+      waited,
+      [
+        { id: 1, kind: "option", label: "three more" },
+        { id: 2, kind: "option", label: "a" },
+      ],
+      LATER,
+    ),
+  );
+  // Only the waited one: the other confirms what the agent was already working on.
+  expect(confirmed.changed).toEqual([1]);
+  expect(askersToNotify(confirmed.file)).toEqual([{ session: PANE, items: [1] }]);
+  // Answered once, it no longer waits: the same answer again is nothing new.
+  const again = accepted(
+    answerQuestions(confirmed.file, [{ id: 1, kind: "option", label: "three more" }], LATER),
+  );
+  expect(again.changed).toEqual([]);
+});
+
 test("a later answer is told only when it differs from the one before it", () => {
   const first = accepted(
     answerQuestions(asked(), [{ id: 1, kind: "option", label: "database" }], LATER),

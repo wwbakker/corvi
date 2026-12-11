@@ -2,11 +2,12 @@ import { test, expect } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { testTempDir } from "../helpers.ts";
+import { testTempDir, withEnv } from "../helpers.ts";
 import {
   affectedBaseOf,
   bunVersionProblem,
   ELECTRON_RUNTIME_TEST,
+  ELECTRON_TESTS,
   classify,
   discoverGroups,
   discoverTestFiles,
@@ -98,6 +99,8 @@ test("classification is the line-oriented Playwright import or a shared launch h
   expect(importsBrowserAtRuntime('import {\n  chromium,\n} from "playwright";')).toBe(false);
   expect(importsBrowserAtRuntime('import type { Browser } from "playwright";')).toBe(false);
   expect(importsBrowserAtRuntime('import { chromium } from "playwright-core";')).toBe(false);
+  // Playwright's Electron drives a window too: the app's own, under an X server of the test's.
+  expect(importsBrowserAtRuntime('import { _electron, type Page } from "playwright";')).toBe(true);
   // The page tests launch through the shared helper, so that import is the browser signal now.
   expect(importsBrowserAtRuntime('import {\n  openBrowser,\n} from "./helpers.ts";')).toBe(true);
   // A file that launches the browser itself names the helper and no engine at all.
@@ -285,7 +288,7 @@ test("a checkout that is not set up is refused with what is missing, a browser t
     "the electron package is not installed",
   ]);
   expect(setupProblems({ ...ready, electron: { _tag: "Package", packageVersion: "45.6.1" } })).toEqual([
-    `the Electron binary is not downloaded (${ELECTRON_RUNTIME_TEST} needs it)`,
+    `the Electron binary is not downloaded (${ELECTRON_TESTS.join(" and ")} need it)`,
   ]);
   expect(
     setupProblems({
@@ -331,8 +334,8 @@ test("the setup check sees what a run hands bun test: the mode's list, or a filt
   expect(files("unit", ["e2e/r"])).toEqual(["tests/integration/e2e/r.test.ts"]);
 });
 
-test("the Electron runtime test the setup check names is a real test file", () => {
-  expect(discoverTestFiles()).toContain(ELECTRON_RUNTIME_TEST);
+test("the Electron tests the setup check names are real test files", () => {
+  expect(discoverTestFiles()).toEqual(expect.arrayContaining([...ELECTRON_TESTS]));
 });
 
 test(".tool-versions pins are read in asdf's and mise's spelling", () => {
@@ -955,5 +958,61 @@ test("the default test timeout is scaled like a wait deadline: by CORVI_TEST_WAI
   } finally {
     if (previous === undefined) delete process.env.CORVI_TEST_WAIT_SCALE;
     else process.env.CORVI_TEST_WAIT_SCALE = previous;
+  }
+});
+
+/** `testArgs` as a run with `CORVI_TEST_SERIAL` set to `serial` builds them. */
+const argsWithSerial = (
+  serial: string | undefined,
+  files: readonly string[],
+  parallel: boolean,
+): Promise<string[]> => withEnv({ CORVI_TEST_SERIAL: serial }, () => testArgs(files, [], parallel, []));
+
+test("the unit pass isolates its files across workers and in one process; the browser passes do neither", async () => {
+  const flagsOf = async (serial: string | undefined, parallel: boolean): Promise<readonly string[]> =>
+    (await argsWithSerial(serial, ["a.test.ts"], parallel)).filter((arg) =>
+      ["--parallel", "--isolate"].includes(arg),
+    );
+  // `--parallel` implies `--isolate`.
+  expect(await flagsOf(undefined, true)).toEqual(["--parallel"]);
+  expect(await flagsOf("1", true)).toEqual(["--isolate"]);
+  expect(await flagsOf(undefined, false)).toEqual([]);
+  expect(await flagsOf("1", false)).toEqual([]);
+});
+
+test("two unit files may mock the same module with different exports, in one process too", async () => {
+  const dir = await testTempDir("serial-mocks");
+  try {
+    const write = (path: string, text: string): void => {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    };
+    write("package.json", JSON.stringify({ name: "serial-mocks" }));
+    write("node_modules/host/package.json", JSON.stringify({ name: "host", main: "index.js" }));
+    write("node_modules/host/index.js", 'module.exports = "/path/to/binary";\n');
+    for (const name of ["first", "second"]) {
+      write(`${name}.ts`, `import { ${name} } from "host";\nexport const value = ${name};\n`);
+      write(
+        `${name}.test.ts`,
+        [
+          'import { expect, mock, test } from "bun:test";',
+          `mock.module("host", () => ({ ${name}: "${name}" }));`,
+          `const { value } = await import("./${name}.ts");`,
+          `test("${name}", () => expect(value).toBe("${name}"));`,
+        ].join("\n"),
+      );
+    }
+    for (const serial of [undefined, "1"]) {
+      const args = await argsWithSerial(serial, ["./first.test.ts", "./second.test.ts"], true);
+      const run = Bun.spawnSync(args, { cwd: dir, env: process.env });
+      const output = run.stderr.toString();
+      expect({ serial, code: run.exitCode, output }).toEqual({
+        serial,
+        code: 0,
+        output: expect.stringContaining("2 pass"),
+      });
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

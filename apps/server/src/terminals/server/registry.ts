@@ -16,7 +16,7 @@ import { stateDir } from "@corvi/configuration/node";
 import { writeAtomicSync } from "../../capabilities/files.ts";
 import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
 import { isTranscriptHarness, type TranscriptHarness } from "@corvi/contracts/transcripts";
-import type { KeepOpen } from "@corvi/terminals/model";
+import type { KeepOpen, Notify } from "@corvi/terminals/model";
 import { storedOwnerKey, type OwnerKey } from "./owner.ts";
 
 /** Which substrate owns a window. Every window is a host session now; the field remains in the
@@ -64,8 +64,9 @@ export type WindowRecord = {
   /** A command window that stays after it ends, always or only when it failed, so its frozen last
    * output and exit state are shown rather than the window vanishing. */
   readonly keepOpen?: KeepOpen;
-  /** Whether the end of a kept window wants the user (the notification edge). */
-  readonly notify?: boolean;
+  /** Whether the end of a kept window wants the user (the notification edge): any end, or only a
+   * failed one. */
+  readonly notify?: Notify;
   /** At most one per pane; absent when there is none. */
   readonly agentSessions?: readonly PaneAgentSession[];
   readonly active: boolean;
@@ -166,7 +167,7 @@ export const parseRecords = (records: unknown): WindowRecord[] => {
       ...(typeof record.harness === "string" ? { harness: record.harness } : {}),
       ...(typeof record.command === "string" ? { command: record.command } : {}),
       ...(record.keepOpen === true || record.keepOpen === "on-failure" ? { keepOpen: record.keepOpen } : {}),
-      ...(record.notify === true ? { notify: true } : {}),
+      ...(record.notify === true || record.notify === "on-failure" ? { notify: record.notify } : {}),
       active: record.active === true,
       activity: record.activity === true,
       createdAt: typeof record.createdAt === "string" ? record.createdAt : new Date().toISOString(),
@@ -277,10 +278,33 @@ export const mergeRecords = (
       createdAt: new Date().toISOString(),
     });
   }
-  if (ordered.length > 0 && !ordered.some((record) => record.active)) {
-    ordered[0] = { ...ordered[0]!, active: true };
-  }
-  return ordered;
+  return withSuccessorActive(previous, ordered);
+};
+
+/** `next` with one window made active when it has windows and none of them is; an active one
+ * already there is left as it is.
+ * When the active window of `previous` is gone, its neighbour in `previous`'s row takes over, as a
+ * browser selects the tab beside the one you close: the first survivor after it, else the nearest
+ * survivor before it. Only windows of `previous` qualify, so a background window appended in the
+ * same rebuild is never chosen over one the user arranged. With no survivor (or no active window
+ * before), the first window is active. Pure. */
+export const withSuccessorActive = (
+  previous: readonly WindowRecord[],
+  next: readonly WindowRecord[],
+): WindowRecord[] => {
+  if (next.length === 0 || next.some((record) => record.active)) return [...next];
+  const ids = new Set(next.map((record) => record.id));
+  const closed = previous.findIndex((record) => record.active);
+  const successor =
+    closed < 0
+      ? undefined
+      : (previous.slice(closed + 1).find((record) => ids.has(record.id)) ??
+        previous
+          .slice(0, closed)
+          .reverse()
+          .find((record) => ids.has(record.id)));
+  const chosen = successor?.id ?? next[0]!.id;
+  return next.map((record) => (record.id === chosen ? { ...record, active: true } : record));
 };
 
 /** The owner's records, rebuilt against the live windows and persisted when they changed. */

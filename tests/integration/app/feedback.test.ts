@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { makeCorviClient, type FetchLike } from "@corvi/client";
+import { makeCorviClient } from "@corvi/client";
 import type { FeedbackEntryDto } from "@corvi/contracts/feedback";
 
 import {
@@ -26,7 +26,14 @@ import {
   type OperationContext,
 } from "../../../apps/cli-and-mcp/src/operations/index.ts";
 import { CliFailure, EXIT } from "../../../apps/cli-and-mcp/src/errors.ts";
-import { checkoutsOf, runEffect, useOwnChangeRoot, withRuntimeConfig, gitRepo } from "../helpers.ts";
+import {
+  checkoutsOf,
+  runEffect,
+  useOwnChangeRoot,
+  withRuntimeConfig,
+  gitRepo,
+  routeFetchOf,
+} from "../helpers.ts";
 
 /**
  * Feedback: per-workspace storage, auto-filled context metadata from changes and terminal
@@ -34,47 +41,7 @@ import { checkoutsOf, runEffect, useOwnChangeRoot, withRuntimeConfig, gitRepo } 
  * hard delete, and the CLI/MCP operations (which require a change context).
  */
 
-type RouteHandler = (req: Request & { params?: Record<string, string> }) => Promise<Response>;
-type RouteTable = Record<string, Record<string, RouteHandler>>;
-const routes = feedbackRoutes as unknown as RouteTable;
-
-const matchRoute = (pathname: string): { pattern: string; params: Record<string, string> } | undefined => {
-  const segments = pathname.split("/").filter(Boolean);
-  for (const pattern of Object.keys(routes)) {
-    const pSegments = pattern.split("/").filter(Boolean);
-    if (pSegments.length !== segments.length) continue;
-    const params: Record<string, string> = {};
-    let ok = true;
-    for (let i = 0; i < pSegments.length; i++) {
-      const part = pSegments[i]!;
-      const actual = segments[i]!;
-      if (part.startsWith(":")) {
-        params[part.slice(1)] = actual;
-      } else if (part !== actual) {
-        ok = false;
-        break;
-      }
-    }
-    if (ok) return { pattern, params };
-  }
-  return undefined;
-};
-
-const routeFetch: FetchLike = async (input, init = {}) => {
-  const url = new URL(input, "http://127.0.0.1:4000");
-  const matched = matchRoute(url.pathname);
-  if (!matched) return new Response("not found", { status: 404 });
-  const method = (init.method ?? "GET").toUpperCase();
-  const handler = routes[matched.pattern]?.[method];
-  if (!handler) return new Response("method not allowed", { status: 405 });
-  const headers = new Headers(init.headers);
-  headers.set("sec-fetch-site", "same-origin");
-  const req = new Request(url.toString(), { ...init, method, headers }) as Request & {
-    params?: Record<string, string>;
-  };
-  req.params = matched.params;
-  return handler(req);
-};
+const routeFetch = routeFetchOf(feedbackRoutes);
 
 const client = makeCorviClient({ baseUrl: "http://127.0.0.1:4000", fetch: routeFetch });
 
@@ -206,6 +173,29 @@ test("create, list, filter, update, images and hard delete are scoped per worksp
       expect(existsSync(join(dir, first.id))).toBe(false);
     },
   );
+});
+
+test("an empty image upload is refused and stores no file", async () => {
+  await withRuntimeConfig({ workspaces: [{ id: "empty-upload", name: "Empty" }] }, async () => {
+    const entry = await client.feedback.create(
+      { description: "Has one image" },
+      { workspace: "empty-upload" },
+    );
+    await client.feedback.uploadImage(entry.id, "kept.png", new Blob([await readFile(sampleImage)]), {
+      workspace: "empty-upload",
+    });
+    // The server gives a bodyless POST an empty body, never a null one, so the route has to read
+    // it to know there is nothing.
+    const empty = await routeFetch(
+      `/api/feedback/${encodeURIComponent(entry.id)}/images?name=empty.png&workspace=empty-upload`,
+      { method: "POST" },
+    );
+    expect(empty.status).toBe(400);
+    expect(await readdir(join(await runEffect(feedbackDirectory("empty-upload")), entry.id))).toEqual([
+      "kept.png",
+    ]);
+    expect((await client.feedback.get(entry.id, { workspace: "empty-upload" })).images).toEqual(["kept.png"]);
+  });
 });
 
 test("agent submission auto-fills change, repositories, harness, agent and session, and converts to an idea change", async () => {

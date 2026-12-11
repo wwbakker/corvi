@@ -81,13 +81,15 @@ export function UpdateDialog({
       ? status?.installingWorktree
         ? "Installing Corvi"
         : "Updating Corvi"
-      : !eligible
-        ? currentWorktree?.branch
-          ? `Running from ${currentWorktree.branch}`
-          : "Install from worktree"
-        : behind > 0
-          ? `Update available — ${behind} commit${behind === 1 ? "" : "s"} behind`
-          : "Corvi is up to date";
+      : failed
+        ? "The update stopped"
+        : !eligible
+          ? currentWorktree?.branch
+            ? `Running from ${currentWorktree.branch}`
+            : "Install from worktree"
+          : behind > 0
+            ? `Update available — ${behind} commit${behind === 1 ? "" : "s"} behind`
+            : "Corvi is up to date";
 
   const handleRetry = (): void => {
     if (status?.installingWorktree) {

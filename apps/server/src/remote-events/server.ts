@@ -45,8 +45,18 @@ const EVENT_NAMES = new Set([
   "feedback",
   "questions",
   "browser",
+  "browser-reads",
 ]);
-type Forwarded = "changes" | "windows" | "notify" | "update" | "power" | "feedback" | "questions" | "browser";
+type Forwarded =
+  | "changes"
+  | "windows"
+  | "notify"
+  | "update"
+  | "power"
+  | "feedback"
+  | "questions"
+  | "browser"
+  | "browser-reads";
 
 export type RemoteEvents = {
   /** Start, stop or restart subscriptions to match `runtimeConfig().workspaces`. */
@@ -67,6 +77,9 @@ export type RemoteEventsOptions = {
   readonly instance?: string;
   readonly transport?: RemoteFetch;
   readonly deadlines?: RemoteAvailabilityDeadlines;
+  /** The base of the reconnect backoff, which doubles from it up to thirty seconds. 500ms when
+   * absent; a test shortens it so a loop that should have ended would call again within its window. */
+  readonly backoffMs?: number;
 };
 
 /** What identifies a subscription: url, remote workspace id and token together. A change to any
@@ -87,8 +100,11 @@ const eventsUrl = (remoteUrl: string): URL | undefined =>
  * growing local memory. */
 const MAX_FRAME_BYTES = 1 << 20;
 
-/** Bounded: half a second doubling to thirty. */
-const backoffMs = (attempt: number): number => Math.min(30_000, 500 * 2 ** attempt);
+/** The default base of the backoff: half a second, doubling to thirty. */
+const BACKOFF_BASE_MS = 500;
+
+/** Bounded: the base doubling to thirty seconds. */
+const backoffMs = (base: number, attempt: number): number => Math.min(30_000, base * 2 ** attempt);
 
 /** Fixed, sanitized explanations. Never a raw remote error body, a token, or a credential-bearing
  * URL: the kind and this sentence are all a page needs. */
@@ -142,6 +158,7 @@ type Owner = {
   readonly instance: string;
   readonly transport: RemoteFetch;
   readonly deadlines: RemoteAvailabilityDeadlines;
+  readonly backoffMs: number;
   readonly active: Map<string, Entry>;
   /** Installed once the snapshot variables exist. */
   publish: () => void;
@@ -362,7 +379,7 @@ const waitBackoff = (owner: Owner, entry: Entry): Promise<void> =>
       if (entry.waiting === finish) entry.waiting = undefined;
       resolve();
     };
-    const timer = setTimeout(finish, backoffMs(entry.attempt));
+    const timer = setTimeout(finish, backoffMs(owner.backoffMs, entry.attempt));
     entry.waiting = finish;
     entry.controller.signal.addEventListener("abort", finish, { once: true });
   });
@@ -428,6 +445,7 @@ export const makeRemoteEvents = (options: RemoteEventsOptions = {}): RemoteEvent
     instance: options.instance ?? randomUUID(),
     transport: options.transport ?? ((url, init) => fetch(url, init)),
     deadlines: options.deadlines ?? DEFAULT_AVAILABILITY_DEADLINES,
+    backoffMs: options.backoffMs ?? BACKOFF_BASE_MS,
     active: new Map(),
     publish: () => undefined,
   };

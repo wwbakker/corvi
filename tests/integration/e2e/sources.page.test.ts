@@ -222,8 +222,11 @@ beforeAll(async () => {
       },
       "/api/ext/azure-devops/services/:service/deploy": {
         POST: async (req) => {
+          // Read the body before recording anything, and record the target before the workspace:
+          // the test waits on remoteDeploys and then reads remoteDeployTargets at once.
+          const { target } = (await req.json()) as { target?: unknown };
+          remoteDeployTargets.push(target);
           remoteDeploys.push(new URL(req.url).searchParams.get("workspace") ?? "");
-          remoteDeployTargets.push(((await req.json()) as { target?: unknown }).target);
           return json({ runId: 99 });
         },
       },

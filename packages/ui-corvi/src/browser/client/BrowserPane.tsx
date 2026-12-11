@@ -2,17 +2,20 @@
  * browser — over the page.
  *
  * In the app the page is an Electron `<webview>`: any site loads, in a profile of its own, and the
- * pane follows its navigation and title (apps/desktop/src/electron/webview.ts guards it). In a
+ * pane follows its navigation and title (apps/desktop/src/electron/webview.ts guards it;
+ * tests/integration/e2e/desktopBrowserTabs.page.test.ts drives it in the app's window). In a
  * browser it is a sandboxed iframe: many sites refuse to be framed and nothing the pane can read
  * says so, so the toolbar always offers the system's browser, and a frame's own navigation is
  * invisible to the pane (only what is typed in the address is followed).
  *
  * The pane stays mounted while another tab or the terminal shows, only out of sight, so switching
- * back finds the page as it was rather than loading it again. */
+ * back finds the page as it was rather than loading it again. In the app, once its page has loaded,
+ * an agent can read it through the window (`useBrowserReads`). */
 import { type JSX, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { completeBrowserUrl, type BrowserTabDto } from "@corvi/contracts/browser";
 
 import { navigationOf, ownPageTitle } from "../model.ts";
+import type { BrowserTabReader } from "./useBrowserReads.ts";
 import { hostOf } from "../../app-root/host.ts";
 import { BackIcon, ExternalIcon, ForwardIcon, RefreshIcon } from "../../app-root/ui/icons.tsx";
 
@@ -23,6 +26,10 @@ const BROWSER_PARTITION = "persist:corvi-browser";
  * download. Not navigate the Corvi page itself away. */
 const FRAME_SANDBOX =
   "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads";
+
+/** How long a tab out of sight is drawn, unseen, before its screenshot: long enough for its page to
+ * paint a frame. */
+const PAINT_DELAY_MS = 150;
 
 /** How long the pane lets a page settle before it reports where it is: a redirect chain or a
  * title that updates while loading is one report, not five. */
@@ -39,6 +46,7 @@ type WebviewElement = HTMLElement & {
   loadURL: (url: string) => Promise<void>;
   getURL: () => string;
   getTitle: () => string;
+  getWebContentsId: () => number;
 };
 
 /** Whether a frame's page is at Corvi's own origin. Another origin's location cannot be read from
@@ -60,6 +68,7 @@ export function BrowserPane({
   visible,
   disabled,
   onNavigated,
+  onReadable,
 }: {
   tab: BrowserTabDto;
   /** Whether this tab is the one on screen. */
@@ -68,6 +77,8 @@ export function BrowserPane({
   disabled?: boolean;
   /** Where the page went and what it is called, to keep with the tab. */
   onNavigated: (navigation: BrowserNavigation) => void;
+  /** The page can be read for an agent now, or (null) no longer: in the app only. */
+  onReadable?: (reader: BrowserTabReader | null) => void;
 }): JSX.Element {
   const host = hostOf();
   const webview = host?.webview === true;
@@ -85,12 +96,16 @@ export function BrowserPane({
   // The frame navigated itself to Corvi's own origin: the pane cannot see where a frame goes, but a
   // frame whose document it can read is at the page's own origin.
   const [landedOwn, setLandedOwn] = useState(false);
+  // Screenshots in progress: a tab out of sight is drawn, unseen, while there are any.
+  const [reading, setReading] = useState(0);
 
   // Reports wait a moment, and the latest one wins: see REPORT_DELAY_MS.
   const pending = useRef<BrowserNavigation>({});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reported = useRef(onNavigated);
   reported.current = onNavigated;
+  const readable = useRef(onReadable);
+  readable.current = onReadable;
   const report = (navigation: BrowserNavigation): void => {
     pending.current = { ...pending.current, ...navigation };
     if (timer.current !== null) clearTimeout(timer.current);
@@ -124,6 +139,10 @@ export function BrowserPane({
     const element = document.createElement("webview") as WebviewElement;
     element.setAttribute("partition", BROWSER_PARTITION);
     element.setAttribute("src", tab.url);
+    // Without it Electron drops a guest's `window.open` before the main process hears of it; with
+    // it the main process is asked, denies the window, and hands the address to the system's
+    // browser (apps/desktop/src/electron/webview.ts).
+    element.setAttribute("allowpopups", "");
     element.className = "browser-frame";
     const follow = (): void => {
       try {
@@ -159,9 +178,28 @@ export function BrowserPane({
     element.addEventListener("page-title-updated", titled);
     element.addEventListener("did-fail-load", failed);
     element.addEventListener("dom-ready", follow);
+    // The first load that finishes makes the page readable; it stays so until the pane goes.
+    const read = host?.readBrowserTab;
+    const loaded = (): void => {
+      element.removeEventListener("did-stop-loading", loaded);
+      if (read === undefined) return;
+      readable.current?.(async (kind) => {
+        if (kind === "text") return read(element.getWebContentsId(), kind);
+        setReading((n) => n + 1);
+        try {
+          await new Promise((resolveLater) => setTimeout(resolveLater, PAINT_DELAY_MS));
+          return await read(element.getWebContentsId(), kind);
+        } finally {
+          setReading((n) => n - 1);
+        }
+      });
+    };
+    element.addEventListener("did-stop-loading", loaded);
     parent.appendChild(element);
     view.current = element;
     return () => {
+      element.removeEventListener("did-stop-loading", loaded);
+      readable.current?.(null);
       view.current = null;
       element.remove();
     };
@@ -228,7 +266,10 @@ export function BrowserPane({
     })();
 
   return (
-    <div className={visible ? "browser-pane" : "browser-pane offstage"} aria-hidden={!visible}>
+    <div
+      className={`browser-pane${visible ? "" : " offstage"}${reading > 0 ? " reading" : ""}`}
+      aria-hidden={!visible}
+    >
       <div className="browser-toolbar">
         {webview && (
           <>

@@ -20,10 +20,17 @@ import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
 import { ensureScreen } from "@corvi/terminals/node/session";
 import { paneSettingsOfId } from "../../change-workflow/server/paneSettings.ts";
 import { QUESTIONS_METADATA } from "../../questions/server/mode.ts";
-import { presentStatus, statusOf } from "./status.ts";
+import { liveStatusOf, reportedAtOf, statusOf } from "./status.ts";
 import { describeOwner, ownerKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
 import { type PresentedWindow } from "./presenter.ts";
-import { rebuild, remove as removeRecords, save, withRegistryLock, type WindowRecord } from "./registry.ts";
+import {
+  rebuild,
+  remove as removeRecords,
+  save,
+  withRegistryLock,
+  withSuccessorActive,
+  type WindowRecord,
+} from "./registry.ts";
 import {
   paneEnv,
   dirOf,
@@ -315,8 +322,9 @@ export const newWindowRunningAsync = (
         ...(options.agent === undefined ? {} : { agent: options.agent }),
         ...(options.agentSession === undefined ? {} : { agentSession: options.agentSession }),
         // A window that always stays says how it ended itself; one that may go leaves its name with
-        // the session, which is what is left to announce.
-        ...(options.announce?.notify && options.keepOpen !== true
+        // the session, which is what is left to announce. A run that calls you only on failure has
+        // no success to announce: its failure keeps the window.
+        ...(options.announce?.notify === true && options.keepOpen !== true
           ? { metadata: { [ENDED_RUN_METADATA]: options.announce.label } }
           : {}),
       },
@@ -419,6 +427,10 @@ export type LiveSubagent = {
   /** The pane waits on a prompt of its own (a permission prompt): whatever is typed into it
    * answers that prompt. Only set with `waiting`, and only by a reporter that knows. */
   readonly agentBlocked?: boolean;
+  /** When the reporter last reported anything, even a status no longer presented (a `working`
+   * whose heartbeat stopped arriving): the difference between a reporter that never spoke and one
+   * that went quiet. */
+  readonly agentReportedAt?: string;
 };
 
 /** The live subagent host sessions of a change, keyed by subagent id. A host that is not running
@@ -439,23 +451,18 @@ const liveSubagentsAsync = async (owner: TerminalOwner): Promise<Map<string, Liv
     if (isClosedSession(session.id)) continue;
     const subagentId = session.metadata?.subagentId?.trim();
     if (!subagentId) continue;
-    const stored = statusOf(session.id, session.incarnation);
-    const status = presentStatus(stored, session.status);
-    const state = status?.state;
+    const status = liveStatusOf(
+      statusOf(session.id, session.incarnation),
+      session.status,
+      reportedAtOf(session.id, session.incarnation),
+    );
     const windowId = session.metadata?.window ?? session.id;
     const index = indexOf.get(windowId);
     map.set(subagentId, {
       window: session.id,
       windowId,
       ...(index === undefined ? {} : { index }),
-      ...(state === "working" || state === "waiting"
-        ? {
-            agentStatus: state,
-            agentStatusAt: status?.at,
-            ...(status?.message === undefined ? {} : { agentMessage: status.message }),
-            ...(state === "waiting" && status?.blocked === true ? { agentBlocked: true } : {}),
-          }
-        : {}),
+      ...status,
     });
   }
   return map;
@@ -629,9 +636,13 @@ const closePaneUnlocked = async (
   if (record === undefined) return;
   const panes = record.panes.filter((pane) => pane !== paneSessionId);
   if (panes.length === 0) {
+    // The window goes: its neighbour takes over when it was the active one.
     save(
       ownerKey(owner),
-      records.filter((entry) => entry.id !== windowId),
+      withSuccessorActive(
+        records,
+        records.filter((entry) => entry.id !== windowId),
+      ),
     );
     return;
   }

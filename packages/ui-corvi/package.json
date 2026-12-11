@@ -9,6 +9,7 @@
     "./host": "./src/domain/host.ts",
     "./chrome": "./src/domain/chrome.ts",
     "./text-size": "./src/domain/textSize.ts",
+    "./leader-chord": "./src/domain/leaderChord.ts",
     "./styles.css": "./src/app-root/styles.css"
   },
   "dependencies": {

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { makeCorviClient } from "@corvi/client";
+import { ClientError, makeCorviClient } from "@corvi/client";
 import {
   SUBAGENT_AWAIT_MAX_WAIT_SECONDS,
   SUBAGENT_LONG_POLL_SECONDS,
@@ -9,8 +9,15 @@ import {
 } from "@corvi/contracts/subagents";
 
 import { CLI_SURFACE } from "../src/command.ts";
+import { CliFailure, EXIT } from "../src/errors.ts";
 import { MCP_SURFACE } from "../src/mcp/tools.ts";
-import { subagentAwait, subagentOpen, subagentResult } from "../src/operations/subagent.ts";
+import {
+  subagentAwait,
+  subagentCreate,
+  subagentOpen,
+  subagentResult,
+  subagentSend,
+} from "../src/operations/subagent.ts";
 import type { OperationContext, Surface } from "../src/operations/types.ts";
 
 /**
@@ -270,5 +277,124 @@ test("the reply of a failed turn does not read as an answer", async () => {
   const outcome = await subagentResult.run({ ...scripted([]).context, client }, { id: "rev-1", turn: 1 });
   expect(outcome.human).toBe(
     "reply 2 (turn 1 failed)\nfailed, with no answer: quota exceeded\n(the turn failed: quota exceeded)",
+  );
+});
+
+/** A context whose server is out of reach for the requests `down` says (by index), answers 404 for
+ * `refused`, and otherwise answers `ready`. */
+const flaky = (
+  down: (index: number) => boolean,
+  options: { readonly refused?: boolean; readonly signal?: AbortSignal; readonly surface?: Surface } = {},
+): { readonly context: OperationContext; readonly requests: () => number } => {
+  let index = 0;
+  const client = makeCorviClient({
+    baseUrl: "http://127.0.0.1:4000",
+    fetch: async () => {
+      if (down(index++)) throw new TypeError("fetch failed");
+      if (options.refused === true)
+        return new Response(JSON.stringify({ error: "no subagent rev-9" }), {
+          status: 404,
+          headers: { "content-type": "application/json" },
+        });
+      return new Response(JSON.stringify(ready), { headers: { "content-type": "application/json" } });
+    },
+  });
+  return {
+    context: {
+      client,
+      role: { role: "change", changeId: "c-1" },
+      env: {},
+      cwd: "/",
+      surface: options.surface ?? MCP_SURFACE,
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    },
+    requests: () => index,
+  };
+};
+
+test("a server out of reach for a moment is asked again, and the wait ends on its answer", async () => {
+  const { context, requests } = flaky((index) => index < 2);
+  const outcome = await subagentAwait.run(context, { ids: ["rev-1"], waitSeconds: 30 });
+  expect(outcome.human).toBe("ready rev-1 (replied turn 3, reply 4)");
+  expect(outcome.exitCode).toBe(0);
+  expect(requests()).toBe(3);
+});
+
+test("a server out of reach until the deadline ends the wait as unreachable, not refused", async () => {
+  const { context, requests } = flaky(() => true, { surface: CLI_SURFACE });
+  const run = subagentAwait.run(context, { ids: ["rev-1"], waitSeconds: 2 });
+  const error = await run.then(
+    () => undefined,
+    (thrown: unknown) => thrown,
+  );
+  expect(error).toBeInstanceOf(CliFailure);
+  expect((error as CliFailure).exitCode).toBe(EXIT.noServer);
+  expect((error as CliFailure).message).toMatch(
+    /^the server could not be reached for \ds, so Corvi could not tell how the subagents stand; they may well still be working\. Call corvi subagent await rev-1 --wait-seconds 2 again once the server answers\.$/,
+  );
+  expect(requests()).toBeGreaterThan(1);
+});
+
+test("a cancelled wait does not go on asking a server that is out of reach", async () => {
+  const controller = new AbortController();
+  const { context, requests } = flaky(() => true, { signal: controller.signal });
+  const started = performance.now();
+  const running = subagentAwait.run(context, { ids: ["rev-1"], waitSeconds: 60 });
+  setTimeout(() => controller.abort(), 100);
+  // The caller's own abort, not a server to blame: the request's own error, as it was.
+  const error = await running.then(
+    () => undefined,
+    (thrown: unknown) => thrown,
+  );
+  expect(error).toBeInstanceOf(ClientError);
+  expect((error as ClientError).message).toBe("the server could not be reached");
+  expect(requests()).toBeLessThanOrEqual(2);
+  expect(performance.now() - started).toBeLessThan(900);
+});
+
+test("a server that answers with a refusal ends the wait at once", async () => {
+  const { context, requests } = flaky(() => false, { refused: true });
+  await expect(subagentAwait.run(context, { ids: ["rev-9"], waitSeconds: 30 })).rejects.toBeInstanceOf(
+    ClientError,
+  );
+  expect(requests()).toBe(1);
+});
+
+test("send and create answer with the await for their message, in the tool's spelling", async () => {
+  const client = makeCorviClient({
+    baseUrl: "http://127.0.0.1:4000",
+    fetch: async (input) =>
+      Response.json(
+        new URL(input).pathname.endsWith("/messages")
+          ? { number: 3, role: "orchestrator", body: "Look again", at: "2026-12-11T00:00:00.000Z" }
+          : {
+              id: "rev-1",
+              changeId: "c-1",
+              profile: "global:reviewer",
+              label: "Reviewer",
+              harness: "pi",
+              createdBy: "orchestrator",
+              createdAt: "2026-12-11T00:00:00.000Z",
+              presence: "attached",
+              activity: "working",
+              interrupted: false,
+              awaitingReply: false,
+              log: [],
+              messages: [{ number: 1, role: "orchestrator", body: "Review", at: "2026-12-11T00:00:00.000Z" }],
+            },
+      ),
+  });
+  const context: OperationContext = {
+    client,
+    role: { role: "change", changeId: "c-1" },
+    env: {},
+    cwd: "/",
+    surface: MCP_SURFACE,
+  };
+  expect((await subagentSend.run(context, { id: "rev-1", text: "Look again" })).human).toBe(
+    'sent to rev-1 (message 3); await its reply with subagent {"operation":"await","ids":["rev-1"],"turn":3}',
+  );
+  expect((await subagentCreate.run(context, { profile: "global:reviewer", prompt: "Review" })).human).toBe(
+    'created rev-1 (message 1); await its reply with subagent {"operation":"await","ids":["rev-1"],"turn":1}',
   );
 });

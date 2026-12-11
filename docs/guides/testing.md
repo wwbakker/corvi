@@ -30,6 +30,14 @@ code is its last command's: read the line, or the code of the run itself.
 The runner refuses to start outside the repository root (exit 2): from a subdirectory it would find
 and select the wrong files.
 
+Each unit file runs with its own globals and module registry, so a `mock.module` or a configuration
+held in memory does not reach another file. CI's `test` job runs the unit files in one process
+(`CORVI_TEST_SERIAL=1`) with the same isolation; `CORVI_TEST_SERIAL=1 bun run test:unit` is that form
+locally. The files of a browser pass share one registry, and so do those of a bare `bun test` and of
+`bun run test` given file filters or only flags (`-t <name>`), which runs as one pass; use
+`bun run test:unit <files>` to run several unit files isolated. Files on disk under the run's root are
+shared in every form.
+
 For a focused run, the wrapper's modes are available as scripts:
 
 ```sh
@@ -210,9 +218,9 @@ bun run sandbox:server --root ~/corvi-trial
 - Never copy credentials from your own configuration into the root, and never point a sandbox at
   your own directories. A copied login is a second holder of the same tokens, and Corvi writes to
   the directories it is given.
-- Log pi in with the command above, not with `/login` in a Corvi pane. A pane's agent directory is
-  generated and links `auth.json` only when `<root>/pi-agent` has one, so a first login made in a
-  pane stays in that pane's directory.
+- A `/login` made in a pi pane of the sandbox lands in `<root>/pi-agent` too: a pane's generated
+  agent directory links `auth.json` there even before it exists. The command above is still the
+  simplest way, since it needs no running sandbox.
 - Starting the same root again keeps the logins and the `sandbox` change. Keep the root outside any
   repository and the temp directory. When you are done with it, stop the sandbox, log out with
   `claude auth logout` and `pi auth logout <provider>` (the same variables set), and delete the root.
@@ -328,10 +336,15 @@ A fresh checkout or worktree is set up with `bun run setup` (`scripts/setup.ts`)
 quick and safe to run again. Corvi runs it by itself in the new worktrees it makes for a change
 (the repository's `onCreate` action, `.corvi/actions/setup.md`); a checkout used in place
 needs it run by hand.
-The test that runs the server on Electron's Node does not skip when the binary is missing or
-does not match the installed `electron` package, because a skip would hide the only proof of
-the app's runtime. So the runner checks before the web build: without `node_modules`, when that
-test is selected without a matching Electron binary, or when any browser file is selected without
+The tests that need the Electron binary do not skip when it is missing or does not match the
+installed `electron` package, because a skip would hide the only proof of the app's runtime:
+`tests/integration/app/node-runtime.test.ts` runs the server on Electron's Node, and
+`tests/integration/e2e/desktopBrowserTabs.page.test.ts` is the one check of a browser tab's
+`<webview>` in the app's window (the page tests frame the page instead). That one opens this
+checkout's window on an isolated server, in an X server of its own (`Xvfb`, on a display number it
+picks, never the desktop's), so it skips only where there is no `Xvfb`. So the runner checks before
+the web build: without `node_modules`, when one of those tests is selected without a matching
+Electron binary, or when any browser file is selected without
 Playwright's Chromium, it exits 5 listing what is missing and naming `bun run setup`. The browser
 files themselves only skip without Chromium (bare `bun test` still does), but a run whose browser
 files all skip reports nothing failed, and that reads like a pass.
@@ -353,8 +366,8 @@ on the macOS spawn helper. A successful install alone is not a native-runtime te
 `tests/integration/app/node-runtime.test.ts` checks spawn, output, resize, exit, and shutdown on a
 terminal host under Node and on the one the server starts under Electron's Node. CI runs it on
 Linux x64 (`test`) and on Apple silicon macOS (`test-macos`, the only job that uses the spawn helper).
-No job runs the Intel macOS prebuild, which has a spawn helper of its own, so before changing the pin,
-also run that test on an Intel Mac.
+Intel Macs are not supported, so no job runs the Intel macOS prebuild and its own spawn helper,
+and moving the pin needs no run on one.
 
 `bun run effect:lint` is available for Effect diagnostics. Do not suppress a diagnostic to hide
 an incorrect dependency or error type. Record any existing blockers separately from new failures.

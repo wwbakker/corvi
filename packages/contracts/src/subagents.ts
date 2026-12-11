@@ -170,15 +170,24 @@ const SilentOverdue = {
   cause: Schema.optional(Schema.String),
 };
 
+/** A turn whose pane reported working while on it, and then stopped reporting: a reporter that
+ * works, whose agent is busy in one long call or whose reports stopped reaching the server. */
+const QuietOverdue = {
+  turn: MessageNumber,
+  quietSince: Schema.String,
+};
+
 /** A turn whose reply looks overdue: still in flight while its pane has said it is waiting
  * (`waitingSince`) — blocked on a prompt in the pane when `blocked` says so; otherwise, after a
  * while, the reply most likely did not reach Corvi, or the agent asks a question, and the pane
  * shows which — or while its pane has reported nothing at all since the turn
  * was sent (`silentSince`): the agent most likely runs without Corvi's extension, and `cause`
- * names what the server found wrong with it, when it found something. */
+ * names what the server found wrong with it, when it found something — or while its pane, having
+ * reported working on the turn, has reported nothing for a while (`quietSince`). */
 export const SubagentReplyOverdueSchema = Schema.Union([
   Schema.Struct(WaitingOverdue),
   Schema.Struct(SilentOverdue),
+  Schema.Struct(QuietOverdue),
 ]);
 export type SubagentReplyOverdueDto = typeof SubagentReplyOverdueSchema.Type;
 
@@ -327,13 +336,15 @@ export const SubagentAwaitResponseSchema = Schema.Struct({
    * from a server that predates it. */
   subagents: Schema.optional(Schema.Array(SubagentAwaitStatusSchema)),
   /** On a `timeout`: the awaited subagents whose turn in flight looks finished without a recorded
-   * reply, or is silent (nothing reported since it started), so the caller looks at their panes
+   * reply, is silent (nothing reported since it started), or went quiet (reported working, then
+   * nothing), so the caller looks at their panes
    * before it decides they are gone. */
   overdue: Schema.optional(
     Schema.Array(
       Schema.Union([
         Schema.Struct({ id: Schema.String, ...WaitingOverdue }),
         Schema.Struct({ id: Schema.String, ...SilentOverdue }),
+        Schema.Struct({ id: Schema.String, ...QuietOverdue }),
       ]),
     ),
   ),

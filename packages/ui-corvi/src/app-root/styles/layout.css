@@ -126,6 +126,19 @@ input:not([type="checkbox"]):not([type="radio"]) {
   width: 100%;
 }
 
+/* A textarea has the text input's look, not the browser's grey box, and grows only downwards. Its
+   width is left to where it sits: a dialog's grid stretches it, an inspector sets it. The
+   terminal's helper textarea is xterm's own and stays out of sight. */
+textarea:not(.xterm-helper-textarea) {
+  font: inherit;
+  color: var(--text);
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+  resize: vertical;
+}
+
 input[type="checkbox"] {
   accent-color: var(--accent);
   margin: 0;
@@ -519,7 +532,7 @@ body.resizing {
   background: var(--nav-current);
 }
 
-/* Yellow when a new version is waiting; its resting grey when there is none. */
+/* Yellow when a new version, a stopped update or a restart is waiting; its resting grey otherwise. */
 .sidebar .bottom-row .icon-entry.update.available {
   color: var(--warn);
 }

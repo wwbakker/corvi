@@ -583,3 +583,37 @@ test("a session that goes on with its failed turn is waited for, and its answer 
   expect(awaitDecisionOf(newer, working, 1)).toMatchObject({ status: "failed", turn: 1 });
   expect(awaitDecisionOf(newer, working)).toBeUndefined();
 });
+
+test("replyOverdueOf names a turn quiet, not silent, when its pane reported working on it and then stopped", () => {
+  const sent = { number: 3, role: "orchestrator" as const, body: "Review it", at: "2026-12-11T00:00:00Z" };
+  const inFlight = { inFlight: 3, messages: [sent] };
+  // pi reported working at 00:01, and its stale `working` is no longer presented.
+  const stale = { attached: true, agentReportedAt: "2026-12-11T00:01:00Z" };
+  // Inside the silent grace after that report: nothing to say yet.
+  expect(replyOverdueOf(inFlight, stale, Date.parse("2026-12-11T00:02:30Z"))).toBeUndefined();
+  expect(replyOverdueOf(inFlight, stale, Date.parse("2026-12-11T00:10:00Z"))).toEqual({
+    turn: 3,
+    quietSince: "2026-12-11T00:01:00.000Z",
+  });
+  // A report from before the turn started is the previous turn's: this one is silent.
+  expect(
+    replyOverdueOf(
+      inFlight,
+      { attached: true, agentReportedAt: "2026-12-10T23:59:00Z" },
+      Date.parse("2026-12-11T00:10:00Z"),
+    ),
+  ).toEqual({ turn: 3, silentSince: "2026-12-11T00:00:00.000Z" });
+});
+
+test("replyOverdueOf counts silence only from when the status store began", () => {
+  const sent = { number: 3, role: "orchestrator" as const, body: "Review it", at: "2026-12-11T00:00:00Z" };
+  const inFlight = { inFlight: 3, messages: [sent] };
+  // The server restarted at 00:09 and forgot every status: a minute later is not two of silence.
+  const restarted = { attached: true, reportsSince: Date.parse("2026-12-11T00:09:00Z") };
+  expect(replyOverdueOf(inFlight, restarted, Date.parse("2026-12-11T00:10:00Z"))).toBeUndefined();
+  // Past the grace after the restart, with still nothing reported, it is silent from when it was sent.
+  expect(replyOverdueOf(inFlight, restarted, Date.parse("2026-12-11T00:12:00Z"))).toEqual({
+    turn: 3,
+    silentSince: "2026-12-11T00:00:00.000Z",
+  });
+});

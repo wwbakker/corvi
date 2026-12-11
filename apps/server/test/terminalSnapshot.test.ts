@@ -507,9 +507,10 @@ test("a screen stays warm and keeps being fed with no page", async () => {
   expect(hubStats()).toMatchObject({ hubs: 1, attached: 1, subscribers: 0 });
 
   // Produced with no page attached. The screen is still fed it while the shell stays untouched.
+  // Nothing releases a warm screen on a timer, so there is no grace to wait out: the reattach below
+  // finding WARM_MARK in its snapshot is the proof that the screen was kept and fed.
   const command = "echo WARM_MARK\n";
   await runAndWait(session, command);
-  await Bun.sleep(500);
   expect(hubStats()).toMatchObject({ hubs: 1, attached: 1, subscribers: 0 });
 
   const second = fakeSocket(session);
@@ -534,7 +535,9 @@ test("a seeded screen's applied offset never regresses when a ring byte lands be
   // drawn, but the applied offset must stay at the seed's high-water — a regressed offset would
   // be persisted and the next resume would replay bytes already covered.
   screen.write(bytes("RING-TAIL"), 10);
-  await Bun.sleep(50);
+  // xterm runs a write's callback, where the offset moves, in the same pass that parses the
+  // chunk: once the screen draws it, the offset has had its chance to regress.
+  await until(async () => screen.serialize().data.includes("RING-TAIL"), true, budget(5_000), 5);
   expect(screen.serialize().offset).toBe(1000);
   expect(screen.serialize().data).toContain("RING-TAIL");
   screen.dispose();

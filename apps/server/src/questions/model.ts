@@ -6,7 +6,8 @@
  * The one rule worth stating: an inbox item is made only when an answer changes what the agent is
  * working on. The agent works on a question's recommended option until the user answers, so
  * confirming that option tells it nothing; any other answer does, and so does a later answer that
- * differs from the one before it. */
+ * differs from the one before it. A question asked to wait for is the exception: the agent stopped
+ * for it, so its first answer is an item even when it confirms the recommendation. */
 import {
   effectiveAnswer,
   OPTIONS_PER_QUESTION,
@@ -83,6 +84,7 @@ export const askQuestions = (
       description: option.description.trim(),
       ...(option.recommended === true ? { recommended: true } : {}),
     })),
+    ...(ask.wait === true ? { wait: true } : {}),
     state: "open",
     ...(context.session === undefined ? {} : { asker: context.session }),
     createdAt: context.at,
@@ -100,8 +102,8 @@ const sameAnswer = (
     : other.kind === "text" && other.text === one.text;
 
 /** Apply the user's answers for a change, together. Each answered question is `answered`; the
- * ones whose answer differs from what the agent was working on each get an inbox item. All of
- * them, or none. */
+ * ones whose answer differs from what the agent was working on each get an inbox item, and so does
+ * the first answer to one the agent waits for. All of them, or none. */
 export const answerQuestions = (
   file: QuestionsFile,
   answers: readonly QuestionAnswerInputDto[],
@@ -124,7 +126,8 @@ export const answerQuestions = (
       input.kind === "option"
         ? ({ kind: "option", label: input.label, at } as const)
         : ({ kind: "text", text: input.text.trim(), at } as const);
-    if (!sameAnswer(effectiveAnswer(question), effectiveAnswer({ ...question, answer })))
+    const awaited = question.wait === true && question.state === "open";
+    if (awaited || !sameAnswer(effectiveAnswer(question), effectiveAnswer({ ...question, answer })))
       changed.push(question.id);
     byId.set(question.id, { ...question, state: "answered", answer, updatedAt: at });
   }

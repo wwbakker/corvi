@@ -162,6 +162,7 @@ export const useExistingWorkflowFiles = (
  * listed to pick from; saving over one asks first. */
 export function SaveAsDialog({
   what = "template",
+  hint,
   initialId,
   workspace = true,
   existing,
@@ -169,6 +170,8 @@ export function SaveAsDialog({
   onConfirm,
 }: {
   what?: "template" | "step";
+  /** What is saved, when it is not a change's whole workflow or one step. */
+  hint?: string;
   initialId: string;
   /** Whether "this workspace" is a place it can go. */
   workspace?: boolean;
@@ -200,9 +203,10 @@ export function SaveAsDialog({
     >
       <h3>{what === "template" ? "Save as a workflow template" : "Save to the workflow steps catalogue"}</h3>
       <p className="hint">
-        {what === "template"
-          ? "The steps and connections are saved; where this change is in them is not."
-          : "Its name, who finishes it, its halt, its phase, its outcomes and its instructions are saved as a workflow step, which every workflow's toolbox then offers."}
+        {hint ??
+          (what === "template"
+            ? "The steps and connections are saved; where this change is in them is not."
+            : "Its name, who finishes it, its halt, its phase, its outcomes and its instructions are saved as a workflow step, which every workflow's toolbox then offers.")}
       </p>
       <form
         onSubmit={(e) => {

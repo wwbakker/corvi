@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { createChange } from "../src/change/server/index.ts";
 import { checkoutFor } from "../src/change/checkouts.ts";
 import { changeTabsFor, dispatchIntegrationRoute } from "../src/integrations/index.ts";
+import { serverRequest } from "../src/capabilities/request.ts";
 import { provisionRepositories } from "../src/change/provisioning.ts";
 import type { Workspace } from "../src/workspace/server/index.ts";
 import type { Change } from "@corvi/changes/record";
@@ -22,7 +23,7 @@ const changeFor = async (id: string, repos: string[]): Promise<Change> =>
 /** Call the extension's own namespace (the path after `/api/ext/review/`), as the page does. */
 const ext = async (path: string, method = "GET", body?: unknown): Promise<Response> => {
   const response = dispatchIntegrationRoute(
-    new Request(`http://localhost/api/ext/review/${path}`, {
+    serverRequest(`http://localhost/api/ext/review/${path}`, {
       method,
       ...(body === undefined
         ? {}
@@ -42,7 +43,7 @@ afterAll(async () => {
 });
 test("the review tab is offered only when the extension is enabled, and asks for the whole page", () => {
   const enabled = changeTabsFor(ws({ settings: { extensions: ["review"] } }));
-  expect(enabled).toEqual([{ id: "review", title: "Changes", extension: "review", layout: "full" }]);
+  expect(enabled).toEqual([{ id: "review", title: "Files", extension: "review", layout: "full" }]);
   // A workspace that dropped review has no tab for it (where its URL then lands is the page's
   // business: packages/ui-corvi/test/extensionPages.test.ts).
   expect(changeTabsFor(ws({ settings: { extensions: [] } }))).toEqual([]);

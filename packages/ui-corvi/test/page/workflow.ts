@@ -2,9 +2,10 @@
  * One change's workflow and the Workflows page's files as the fake keeps them for a test: the
  * change's `workflow.yaml`, and the workflow templates and workflow steps in two file stores
  * (`files.ts`). The rules are the package's own (`@corvi/change-workflow`): the files are parsed
- * and discovered as the server discovers them, a move or an edit is the server's transition, and a
- * whole-file write based on a revision the file has moved on from is refused (409). So the page
- * meets what the server would answer, without one.
+ * and discovered as the server discovers them, a move or an edit is the server's transition, a
+ * save-as writes what the server's would (`@corvi/change-workflow/save-as`), and a whole-file write
+ * based on a revision the file has moved on from is refused (409). So the page meets what the
+ * server would answer, without one.
  *
  * Every write to the workflow, and every save-as, says `changes` on the event stream, as the routes
  * announce them.
@@ -21,26 +22,29 @@ import type {
   WorkflowSavedDto,
   WorkflowWriteRequestDto,
 } from "@corvi/contracts/change-workflow";
-import { collapseBlocks } from "@corvi/change-workflow/blocks";
 import {
   checkTemplateText,
   findByKeyOrId,
-  keyOf,
-  matchesStepFile,
   mergeWorkflowFiles,
   type WorkflowDiscovery,
   type WorkflowFileInput,
 } from "@corvi/change-workflow/discovery";
 import {
-  definitionOfWorkflow,
   parseChangeWorkflow,
   parseWorkflowStepFile,
   serializeChangeWorkflow,
   serializeWorkflowDefinition,
   serializeWorkflowStepFile,
   type ChangeWorkflow,
-  type WorkflowStep,
 } from "@corvi/change-workflow/model";
+import {
+  savedKey,
+  stepFileExistsMessage,
+  stepFileOfStep,
+  stepFileTaken,
+  templateOfWorkflow,
+  withStepFile,
+} from "@corvi/change-workflow/save-as";
 import {
   applyWorkflowOperation,
   replaceWorkflow,
@@ -109,12 +113,18 @@ export const fakeWorkflow = (
   change: string,
   template = "feature",
   written: readonly FakeFile[] = [],
+  /** Each change's checkouts by repository name, for templates a checkout carries. */
+  checkouts: Readonly<Record<string, readonly string[]>> = {},
 ): FakeWorkflow => {
   const templates = fakeFileStore(
     TEMPLATES_PATH,
     "workflow-templates",
     [...freshInstall(shippedFiles(builtinWorkflowTemplatesDir(), ".yaml")), ...written],
-    { parse: parseTemplate, extension: ".yaml" },
+    {
+      parse: parseTemplate,
+      extension: ".yaml",
+      repositories: { route: "workflow-template-files", checkouts },
+    },
   );
   const steps = fakeFileStore(
     STEPS_PATH,
@@ -228,78 +238,29 @@ export const fakeWorkflow = (
     request: WorkflowSaveAsRequestDto,
   ): WorkflowSavedDto | Response => {
     if (request.scope === "repository") return badRequest("the fake has no checkouts to save in");
-    const scopeKey =
-      request.scope === "global"
-        ? keyOf("global", undefined, request.id)
-        : keyOf("workspace", request.workspace ?? WORKSPACE, request.id);
+    // The server's own rules: which files the saved template points to, and what a step file says.
+    const target = { request, changeWorkspace: WORKSPACE };
     if (request.step === undefined) {
-      // A step still saying what its step file says is kept as a reference to it.
-      const discovery = discover();
-      const visible = <T extends { readonly key: string }>(files: readonly T[], id: string): T | undefined =>
-        (request.scope === "global"
-          ? [keyOf("global", undefined, id)]
-          : [keyOf("workspace", request.workspace ?? WORKSPACE, id), keyOf("global", undefined, id)]
-        )
-          .map((key) => files.find((one) => one.key === key))
-          .find((file) => file !== undefined);
-      const definition = collapseBlocks(definitionOfWorkflow(current), (id) => {
-        const found = id === request.id ? undefined : visible(discovery.templates, id);
-        return found === undefined ? undefined : { definition: found.definition };
-      });
-      const kept = definition.steps.map((step): WorkflowStep => {
-        if (step.step === undefined) return step;
-        const file = visible(discovery.steps, step.step)?.step;
-        if (file !== undefined && matchesStepFile(definition, step, file)) return step;
-        const { step: _from, ...copy } = step;
-        return copy;
-      });
-      const refused = writeTo(
-        templates,
-        TEMPLATES_PATH,
-        request,
-        serializeWorkflowDefinition({ ...definition, steps: kept }),
-      );
+      const definition = templateOfWorkflow(current, discover(), target);
+      const refused = writeTo(templates, TEMPLATES_PATH, request, serializeWorkflowDefinition(definition));
       if (refused !== undefined) return refused;
     } else {
       const step = stepOf(current, request.step);
       if (step === undefined) return badRequest(`no step "${request.step}"`);
-      const exists = steps
+      // A seeded workspace file that names no workspace is in the fake's own.
+      const listed = steps
         .files()
-        .some(
-          (one) =>
-            one.id === request.id &&
-            one.scope === request.scope &&
-            (request.scope === "global" || one.workspace === (request.workspace ?? WORKSPACE)),
-        );
-      if (request.overwrite !== true && exists)
-        return conflict(
-          `a workflow step "${request.id}" already exists there: every template that points to it would change — overwrite it, or pick another id`,
-        );
-      const { label, kind, halt, phase, outcomes, instructions } = step;
-      const refused = writeTo(
-        steps,
-        STEPS_PATH,
-        request,
-        serializeWorkflowStepFile({
-          label,
-          kind,
-          halt,
-          ...(phase === undefined ? {} : { phase }),
-          ...(outcomes === undefined ? {} : { outcomes }),
-          instructions,
-        }),
-      );
+        .map((one) => (one.scope === "workspace" ? { ...one, workspace: one.workspace ?? WORKSPACE } : one));
+      if (request.overwrite !== true && stepFileTaken(listed, target))
+        return conflict(stepFileExistsMessage(request.id));
+      const refused = writeTo(steps, STEPS_PATH, request, serializeWorkflowStepFile(stepFileOfStep(step)));
       if (refused !== undefined) return refused;
       // The step remembers the file it was saved as.
-      if (step.step !== request.id)
-        text = serializeChangeWorkflow({
-          ...current,
-          steps: current.steps.map((one) => (one.id === request.step ? { ...one, step: request.id } : one)),
-        });
+      text = serializeChangeWorkflow(withStepFile(current, request.step, request.id));
     }
     // The route announces every save, as it does every workflow write.
     fake().push("changes");
-    return { key: scopeKey, library: library() };
+    return { key: savedKey(target), library: library() };
   };
 
   const base = `/api/changes/${change}/workflow`;

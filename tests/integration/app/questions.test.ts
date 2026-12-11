@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 
-import { makeCorviClient, type FetchLike } from "@corvi/client";
+import { makeCorviClient } from "@corvi/client";
 import { ChangeId } from "@corvi/contracts/changes";
 import type { InboxItemDto, QuestionDto } from "@corvi/contracts/questions";
 
@@ -23,7 +23,7 @@ import {
   type OperationContext,
 } from "../../../apps/cli-and-mcp/src/operations/index.ts";
 import { CliFailure, EXIT } from "../../../apps/cli-and-mcp/src/errors.ts";
-import { runEffect, useOwnChangeRoot, withRuntimeConfig } from "../helpers.ts";
+import { runEffect, useOwnChangeRoot, withRuntimeConfig, routeFetchOf } from "../helpers.ts";
 
 /**
  * A change's questions: asked by its agent through the `inbox` operations, answered by the user
@@ -31,42 +31,7 @@ import { runEffect, useOwnChangeRoot, withRuntimeConfig } from "../helpers.ts";
  * agent's inbox is only an answer that differs from what it was working on.
  */
 
-type RouteHandler = (req: Request & { params?: Record<string, string> }) => Promise<Response>;
-type RouteTable = Record<string, Record<string, RouteHandler>>;
-const routes = questionsRoutes as unknown as RouteTable;
-
-const matchRoute = (pathname: string): { pattern: string; params: Record<string, string> } | undefined => {
-  const segments = pathname.split("/").filter(Boolean);
-  for (const pattern of Object.keys(routes)) {
-    const expected = pattern.split("/").filter(Boolean);
-    if (expected.length !== segments.length) continue;
-    const params: Record<string, string> = {};
-    const matches = expected.every((part, index) => {
-      const actual = segments[index]!;
-      if (!part.startsWith(":")) return part === actual;
-      params[part.slice(1)] = decodeURIComponent(actual);
-      return true;
-    });
-    if (matches) return { pattern, params };
-  }
-  return undefined;
-};
-
-const routeFetch: FetchLike = async (input, init = {}) => {
-  const url = new URL(input, "http://127.0.0.1:4000");
-  const matched = matchRoute(url.pathname);
-  if (!matched) return new Response("not found", { status: 404 });
-  const method = (init.method ?? "GET").toUpperCase();
-  const handler = routes[matched.pattern]?.[method];
-  if (!handler) return new Response("method not allowed", { status: 405 });
-  const headers = new Headers(init.headers);
-  headers.set("sec-fetch-site", "same-origin");
-  const req = new Request(url.toString(), { ...init, method, headers }) as Request & {
-    params?: Record<string, string>;
-  };
-  req.params = matched.params;
-  return handler(req);
-};
+const routeFetch = routeFetchOf(questionsRoutes);
 
 const client = makeCorviClient({ baseUrl: "http://127.0.0.1:4000", fetch: routeFetch });
 
@@ -224,6 +189,49 @@ test("an agent asks, goes on, and reads only the answers that differ from its re
     expect(listed.human).toContain("1\tanswered\tStorage");
     expect(listed.human).toContain("A file per change (your recommendation, confirmed)");
     expect(listed.human).toContain("(you recommended: question)");
+  });
+});
+
+test("a question to wait for stops the agent, and even a confirming answer reaches it", async () => {
+  await withRuntimeConfig({ workspaces: [{ id: "q-ws", name: "Questions" }] }, async () => {
+    const change = await runEffect(createChange({ id: "Q-WAIT", workspace: "q-ws", state: "Ideation" }));
+    const context = contextFor(change.id);
+    const id = ChangeId.make(change.id);
+
+    const asked = await run("inbox.ask", context, { questions: [{ ...STORE, wait: true }, NAME] });
+    expect((asked.value as { questions: QuestionDto[] }).questions.map((one) => one.wait)).toEqual([
+      true,
+      undefined,
+    ]);
+    expect(asked.human).toContain("Question 1 waits for the user's answer");
+    expect(asked.human).toContain("Stop now: end your turn.");
+    expect(asked.human).not.toContain("continue now");
+
+    expect((await run("inbox.questions", context)).human).toContain(
+      "waiting for the user's answer; you proposed: A file per change",
+    );
+    expect((await run("inbox.read", context)).human).toContain(
+      "1 open (not answered yet: keep to your recommendation), 1 you wait for (not answered yet: stay stopped)",
+    );
+
+    // The user confirms both: only the waited one is something to tell the agent.
+    const view = await client.questions.answer(id, [
+      { id: 1, kind: "option", label: "A file per change" },
+      { id: 2, kind: "option", label: "question" },
+    ]);
+    expect(view.unread).toBe(1);
+    const read = await run("inbox.read", context);
+    expect(read.human).toContain("1 answer from the user. Go on from it");
+    expect(read.human).toContain("  you proposed: A file per change");
+    expect(read.human).toContain("the user's answer: A file per change (what you proposed: go on with it)");
+    expect((await run("inbox.questions", context)).human).toContain(
+      "A file per change (what you proposed, confirmed)",
+    );
+    // Answered otherwise later: still what the agent proposed, not recommended.
+    await client.questions.answer(id, [{ id: 1, kind: "option", label: "A database" }]);
+    expect((await run("inbox.questions", context)).human).toContain(
+      "the user's answer: A database (you proposed: A file per change)",
+    );
   });
 });
 

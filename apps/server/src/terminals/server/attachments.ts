@@ -65,6 +65,31 @@ export const createFreeFile = async (
   throw new Error(`${name} and its ${MAX_SUFFIX} numbered alternatives are all taken`);
 };
 
+/** Stream `body` into the first free name in `dir`, never holding it in memory, and answer the path
+ * it was stored at. A failed or abandoned upload leaves no partial file, and nor does an empty one:
+ * that answers `undefined`. The server gives every upload a body, an empty stream when the client
+ * sent nothing, so emptiness is learnt by reading it. Also what a feedback entry's images are
+ * stored through. */
+export const streamToFreeFile = async (
+  dir: string,
+  name: string,
+  body: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+): Promise<string | undefined> => {
+  const { path, handle } = await createFreeFile(dir, name);
+  const out = handle.createWriteStream();
+  try {
+    await pipeline(Readable.fromWeb(body as never), out, { signal });
+  } catch (cause) {
+    await handle.close().catch(() => undefined);
+    await rm(path, { force: true });
+    throw cause;
+  }
+  if (out.bytesWritten > 0) return path;
+  await rm(path, { force: true });
+  return undefined;
+};
+
 /** The attachments directory, created inside a change directory that must already exist: an
  * upload racing the change's move to the archive must not recreate the directory it left, which
  * would stand in the way of reopening it. */
@@ -100,18 +125,10 @@ export const storeAttachment = (
           ? new BadRequestError({ message: "this change's directory is gone" })
           : new InternalError({ message: `could not store ${name}: ${messageOf(cause)}` }),
     });
-    return yield* Effect.tryPromise({
-      try: async (signal) => {
-        const { path, handle } = await createFreeFile(dir, name);
-        try {
-          await pipeline(Readable.fromWeb(body as never), handle.createWriteStream(), { signal });
-        } catch (cause) {
-          await handle.close().catch(() => undefined);
-          await rm(path, { force: true });
-          throw cause;
-        }
-        return path;
-      },
+    const stored = yield* Effect.tryPromise({
+      try: (signal) => streamToFreeFile(dir, name, body, signal),
       catch: (cause) => new InternalError({ message: `could not store ${name}: ${messageOf(cause)}` }),
     });
+    if (stored === undefined) return yield* new BadRequestError({ message: "an attachment needs a body" });
+    return stored;
   });

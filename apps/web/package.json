@@ -10,6 +10,7 @@
     "./host": "./src/host.ts",
     "./chrome": "./src/chrome.ts",
     "./text-size": "./src/textSize.ts",
+    "./leader-chord": "./src/leaderChord.ts",
     "./build": "./src/node/build.ts"
   },
   "dependencies": {

@@ -107,3 +107,58 @@ export const browserTabLabel = (tab: BrowserTabDto): string => {
     return tab.url;
   }
 };
+
+/** What an agent reads of a tab: a picture of the page, or its text. Only the app's window holds the
+ * page, so the server asks a window that shows the change (`browser-reads` on the stream), and that
+ * window answers. Only pages on this machine's loopback are read: the tabs' profile holds the user's
+ * sign-ins, and a dev server is what an agent has to check. */
+export const BrowserReadKindSchema = Schema.Literals(["screenshot", "text"]);
+export type BrowserReadKind = typeof BrowserReadKindSchema.Type;
+
+/** An agent asks to read one tab. */
+export const BrowserReadRequestSchema = Schema.Struct({ kind: BrowserReadKindSchema });
+export type BrowserReadRequestDto = typeof BrowserReadRequestSchema.Type;
+
+/** What an agent gets back: where the picture was saved, or the page's text. */
+export const BrowserReadResultSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("screenshot"),
+    url: Schema.String,
+    /** The PNG, saved in the change's directory for the agent to open. */
+    path: Schema.String,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("text"),
+    url: Schema.String,
+    title: Schema.String,
+    text: Schema.String,
+    /** The page had more text than a read returns: `text` is its start. */
+    truncated: Schema.Boolean,
+  }),
+]);
+export type BrowserReadResultDto = typeof BrowserReadResultSchema.Type;
+
+/** One read waiting for a window to answer it. */
+export const BrowserPendingReadSchema = Schema.Struct({
+  request: Schema.String,
+  tab: Schema.String,
+  kind: BrowserReadKindSchema,
+});
+export type BrowserPendingReadDto = typeof BrowserPendingReadSchema.Type;
+
+export const BrowserPendingReadsSchema = Schema.Struct({ reads: Schema.Array(BrowserPendingReadSchema) });
+export type BrowserPendingReadsDto = typeof BrowserPendingReadsSchema.Type;
+
+/** A window's answer to one read: the page as it is, or why the window would not read it. */
+export const BrowserReadReplySchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("screenshot"), url: Schema.String, png: Schema.String }),
+  Schema.Struct({
+    kind: Schema.Literal("text"),
+    url: Schema.String,
+    title: Schema.String,
+    text: Schema.String,
+    truncated: Schema.Boolean,
+  }),
+  Schema.Struct({ kind: Schema.Literal("refused"), reason: Schema.String }),
+]);
+export type BrowserReadReplyDto = typeof BrowserReadReplySchema.Type;

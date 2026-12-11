@@ -21,6 +21,12 @@ const STATE_TEXT = {
   withdrawn: "withdrawn by the agent",
 } as const;
 
+/** How a question stands, in words: an open one the agent waits for has stopped it. */
+const stateText = (question: QuestionDto): string =>
+  question.state === "open" && question.wait === true
+    ? "open · the agent has stopped and waits for your answer"
+    : STATE_TEXT[question.state];
+
 /** A question folded to one line: what was asked, and what it was answered. Opens on a click. */
 function FoldedQuestion({
   question,
@@ -89,7 +95,7 @@ function Question({
         <span className="question-text">{question.question}</span>
       </legend>
       <p className="question-state">
-        #{question.id} · {STATE_TEXT[question.state]}
+        #{question.id} · {stateText(question)}
       </p>
       {question.options.map((option) => (
         <label className="question-option" key={option.label}>

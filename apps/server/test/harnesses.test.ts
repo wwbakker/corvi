@@ -1,7 +1,7 @@
 /** The harness server wiring against isolated config and state: the files, the resolved views,
  * the change's selectors, regeneration on save, and cleanup. */
 import { afterAll, expect, test } from "bun:test";
-import { lstat, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import type { Change } from "@corvi/changes/record";
@@ -856,49 +856,96 @@ test("a window that must report is refused on agy or opencode without its plugin
   expect(opened).toHaveLength(1);
 });
 
+test("a prompted opencode window's first prompt is the plugin's when it is installed, else opencode's", async () => {
+  reloadConfigSync();
+  await runEffect(
+    writeHarnessProfileFile({
+      scope: "global",
+      id: "oc-first",
+      text: "---\nlabel: First prompt\nbasedOnHarnessProfile: opencode\nmodel: zai/glm-5.3\n---\n",
+    }),
+  );
+  const dirs = { opencode: join(own, "first-prompt-opencode"), antigravity: join(own, "first-prompt-agy") };
+  await mkdir(dirs.opencode, { recursive: true });
+  await mkdir(dirs.antigravity, { recursive: true });
+  const entry = join(own, "first-prompt-plugin.ts");
+  await writeFile(entry, "export default {};\n");
+  await symlink(entry, join(dirs.opencode, "corvi.ts"));
+  const opened: string[] = [];
+  const fake = async (_owner: unknown, _directory: string, command: string): Promise<string> => {
+    opened.push(command);
+    return "w-test";
+  };
+  const open = (start: Parameters<typeof openHarnessWindow>[3]): Promise<unknown> =>
+    runEffect(
+      openHarnessWindow(
+        change,
+        { harnessProfile: "global:oc-first", directory: "change" },
+        fake as never,
+        start,
+      ),
+    );
+
+  await open({ intent: "background", prompt: "Follow the workflow.", reporterDirs: dirs });
+  // The plugin submits it: the script takes it as its last argument, and opencode gets no `--prompt`.
+  expect(opened[0]).toEndWith(` 'Follow the workflow.'`);
+  expect(opened[0]).not.toContain("--prompt");
+  const session = /'opencode' '(ses_[^']*)' '(\{[^']*\})'/.exec(opened[0] ?? "");
+  expect(session?.[1]).toMatch(/^ses_[0-9a-f]{32}$/);
+  expect(JSON.parse(session?.[2] ?? "{}")).toMatchObject({
+    id: session?.[1],
+    model: { providerID: "zai", id: "glm-5.3" },
+  });
+
+  // No extension directories to look in (none in tests): opencode's own `--prompt` submits it.
+  await open({ intent: "activate", prompt: "Follow the workflow." });
+  expect(opened[1]).toEndWith(` '--prompt' 'Follow the workflow.'`);
+  // Each window gets a session of its own.
+  expect(opened[1]).not.toContain(session?.[1] ?? "no session");
+});
+
 test("a harness window runs its agent, with opencode's private server and claude's model and effort", () => {
   const dir = "/work/change";
-  expect(harnessWindowCommand({ harness: "pi", fields: {} as never }, undefined, dir)).toBe("exec pi");
+  expect(harnessWindowCommand({ harness: "pi", fields: {} as never }, { directory: dir })).toBe("exec pi");
   const command = harnessWindowCommand(
     { harness: "opencode", fields: { model: "zai/glm-5.3" } as never },
-    'harness "oc": a warning',
-    dir,
+    { directory: dir, warningsLine: 'harness "oc": a warning' },
   );
   expect(command).toContain("exec opencode --standalone");
   expect(command).toContain("a warning");
-  expect(harnessWindowCommand({ harness: "claude", fields: {} as never }, undefined, dir)).toBe(
+  expect(harnessWindowCommand({ harness: "claude", fields: {} as never }, { directory: dir })).toBe(
     "exec claude",
   );
   expect(
     harnessWindowCommand(
       { harness: "claude", fields: { model: "opus", effort: "high" } as never },
-      undefined,
-      dir,
+      { directory: dir },
     ),
   ).toBe("exec claude --model 'opus' --effort 'high'");
   // A level claude does not accept is reported on the profile, not passed.
   expect(
-    harnessWindowCommand({ harness: "claude", fields: { effort: "minimal" } as never }, undefined, dir),
+    harnessWindowCommand({ harness: "claude", fields: { effort: "minimal" } as never }, { directory: dir }),
   ).toBe("exec claude");
 });
 
 test("a pane whose questions go through Corvi starts claude without its own question tool", () => {
   const claude = { harness: "claude", fields: { model: "opus" } as never } as const;
   // The flag takes a list, so it stands last before the `--` that begins the first message.
-  expect(harnessWindowCommand(claude, undefined, "/w", "Start now", { questions: "corvi" })).toBe(
-    "exec claude --model 'opus' --disallowedTools AskUserQuestion -- 'Start now'",
-  );
-  expect(harnessWindowCommand(claude, undefined, "/w", undefined, { questions: "corvi" })).toBe(
+  expect(
+    harnessWindowCommand(claude, { directory: "/w", prompt: "Start now", settings: { questions: "corvi" } }),
+  ).toBe("exec claude --model 'opus' --disallowedTools AskUserQuestion -- 'Start now'");
+  expect(harnessWindowCommand(claude, { directory: "/w", settings: { questions: "corvi" } })).toBe(
     "exec claude --model 'opus' --disallowedTools AskUserQuestion",
   );
-  expect(harnessWindowCommand(claude, undefined, "/w", undefined, { questions: "harness" })).toBe(
+  expect(harnessWindowCommand(claude, { directory: "/w", settings: { questions: "harness" } })).toBe(
     "exec claude --model 'opus'",
   );
   // The other harnesses have no such tool to take away: they are told through the tool's guidance.
   expect(
-    harnessWindowCommand({ harness: "pi", fields: {} as never }, undefined, "/w", undefined, {
-      questions: "corvi",
-    }),
+    harnessWindowCommand(
+      { harness: "pi", fields: {} as never },
+      { directory: "/w", settings: { questions: "corvi" } },
+    ),
   ).toBe("exec pi");
 });
 
@@ -908,7 +955,10 @@ test("claude starts without its own subagents where a workflow delegates to Corv
     subagents: "corvi" | "harness" | "none",
     questions: "corvi" | "harness" = "harness",
   ): string =>
-    harnessWindowCommand({ harness, fields: {} as never }, undefined, "/w", "Go", { questions, subagents });
+    harnessWindowCommand(
+      { harness, fields: {} as never },
+      { directory: "/w", prompt: "Go", settings: { questions, subagents } },
+    );
   expect(started("claude", "corvi")).toBe("exec claude --disallowedTools Agent,Workflow -- 'Go'");
   expect(started("claude", "none")).toBe("exec claude --disallowedTools Agent,Workflow -- 'Go'");
   expect(started("claude", "harness")).toBe("exec claude -- 'Go'");
@@ -924,43 +974,80 @@ test("a harness window started on a prompt takes it on its command line, quoted 
   const prompt = "Follow the change's workflow.\r\nRead it first.\u0007";
   // A carriage return becomes a newline and a control character is dropped; an apostrophe is quoted.
   const word = `'Follow the change'\\''s workflow.\nRead it first.'`;
-  expect(harnessWindowCommand({ harness: "pi", fields: {} as never }, undefined, "/w", prompt)).toBe(
+  expect(harnessWindowCommand({ harness: "pi", fields: {} as never }, { directory: "/w", prompt })).toBe(
     `exec pi -- ${word}`,
   );
-  expect(harnessWindowCommand({ harness: "pi", fields: {} as never }, "a warning", "/w", prompt)).toBe(
-    `printf '%s\\n' 'a warning'; exec pi -- ${word}`,
-  );
   expect(
-    harnessWindowCommand({ harness: "claude", fields: { model: "opus" } as never }, undefined, "/w", prompt),
+    harnessWindowCommand(
+      { harness: "pi", fields: {} as never },
+      { directory: "/w", warningsLine: "a warning", prompt },
+    ),
+  ).toBe(`printf '%s\\n' 'a warning'; exec pi -- ${word}`);
+  expect(
+    harnessWindowCommand(
+      { harness: "claude", fields: { model: "opus" } as never },
+      { directory: "/w", prompt },
+    ),
   ).toBe(`exec claude --model 'opus' -- ${word}`);
-  expect(harnessWindowCommand({ harness: "antigravity", fields: {} as never }, undefined, "/w", prompt)).toBe(
-    `exec agy '--settings' '{"trustedWorkspaces":["/w"]}' -i ${word}`,
-  );
+  expect(
+    harnessWindowCommand({ harness: "antigravity", fields: {} as never }, { directory: "/w", prompt }),
+  ).toBe(`exec agy '--settings' '{"trustedWorkspaces":["/w"]}' -i ${word}`);
   const opencode = harnessWindowCommand(
     { harness: "opencode", fields: {} as never },
-    undefined,
-    "/w",
-    prompt,
+    { directory: "/w", prompt },
   );
   expect(opencode.startsWith("exec opencode ")).toBe(true);
   expect(opencode.endsWith(` --prompt ${word}`)).toBe(true);
 });
 
+test("a prompted opencode window opens a session made with its model first", () => {
+  const oc = { harness: "opencode" as const, fields: { model: "zai/glm-5.3" } as never };
+  const viaPlugin = harnessWindowCommand(oc, {
+    directory: "/w",
+    prompt: "Fix it",
+    newSession: { id: "ses_new", submittedBy: "plugin" },
+    warningsLine: "careful",
+  });
+  expect(viaPlugin.startsWith(`printf '%s\\n' 'careful'; exec 'sh' '-c' `)).toBe(true);
+  expect(viaPlugin).toContain("opencode api --standalone session.create");
+  expect(viaPlugin).toEndWith(
+    ` 'opencode' 'ses_new' '{"id":"ses_new","model":{"providerID":"zai","id":"glm-5.3"},"location":{"directory":"/w"}}' 'Fix it'`,
+  );
+  // Without the plugin, opencode's own `--prompt` submits it.
+  expect(
+    harnessWindowCommand(oc, {
+      directory: "/w",
+      prompt: "Fix it",
+      newSession: { id: "ses_new", submittedBy: "opencode" },
+    }),
+  ).toEndWith(` '--prompt' 'Fix it'`);
+  // Without a prompt, or when resuming, it opens as before.
+  const plain = (options: object): string =>
+    harnessWindowCommand(oc, {
+      directory: "/w",
+      newSession: { id: "ses_new", submittedBy: "plugin" },
+      ...options,
+    });
+  expect(plain({})).toBe("exec opencode --standalone");
+  expect(plain({ prompt: "Fix it", resumeSessionId: "ses_old" })).toBe(
+    "exec opencode --standalone --session 'ses_old' --prompt 'Fix it'",
+  );
+});
+
 test("an antigravity window runs agy with the window's directory trusted for the session", () => {
   // The directory is quoted for the shell like every other word, apostrophes included.
-  expect(harnessWindowCommand({ harness: "antigravity", fields: {} as never }, undefined, "/work/it's")).toBe(
-    `exec agy '--settings' '{"trustedWorkspaces":["/work/it'\\''s"]}'`,
-  );
+  expect(
+    harnessWindowCommand({ harness: "antigravity", fields: {} as never }, { directory: "/work/it's" }),
+  ).toBe(`exec agy '--settings' '{"trustedWorkspaces":["/work/it'\\''s"]}'`);
   expect(
     harnessWindowCommand(
       { harness: "antigravity", fields: { model: "gemini-4-neon", effort: "max" } as never },
-      undefined,
-      "/w",
+      { directory: "/w" },
     ),
   ).toBe(`exec agy '--settings' '{"trustedWorkspaces":["/w"]}' '--model' 'gemini-4-neon' '--effort' 'max'`);
   // A level agy does not accept is reported on the profile, not passed.
   expect(
-    harnessWindowCommand({ harness: "antigravity", fields: { effort: "off" } as never }, undefined, "/w"),
+    harnessWindowCommand({ harness: "antigravity", fields: { effort: "off" } as never }, { directory: "/w" }),
   ).toBe(`exec agy '--settings' '{"trustedWorkspaces":["/w"]}'`);
 });
 
@@ -1075,11 +1162,7 @@ test("a harness window resumes a session by its harness's own flag", () => {
   const resume = (harness: "pi" | "claude" | "opencode", model?: string): string =>
     harnessWindowCommand(
       { harness, fields: (model === undefined ? {} : { model }) as never },
-      undefined,
-      "/w",
-      undefined,
-      { questions: "harness" },
-      "it's-1",
+      { directory: "/w", settings: { questions: "harness" }, resumeSessionId: "it's-1" },
     );
   expect(resume("pi")).toBe("exec pi --session 'it'\\''s-1'");
   expect(resume("claude", "opus")).toBe("exec claude --model 'opus' --resume 'it'\\''s-1'");
@@ -1088,32 +1171,26 @@ test("a harness window resumes a session by its harness's own flag", () => {
   expect(
     harnessWindowCommand(
       { harness: "antigravity", fields: {} as never },
-      undefined,
-      "/w",
-      undefined,
-      { questions: "harness" },
-      "s",
+      { directory: "/w", settings: { questions: "harness" }, resumeSessionId: "s" },
     ),
   ).toBe(`exec agy '--settings' '{"trustedWorkspaces":["/w"]}'`);
   // The resume stands before the first message and after the flags; the warning line still comes first.
   expect(
     harnessWindowCommand(
       { harness: "pi", fields: {} as never },
-      "a warning",
-      "/w",
-      "go on",
-      { questions: "harness" },
-      "s-1",
+      {
+        directory: "/w",
+        warningsLine: "a warning",
+        prompt: "go on",
+        settings: { questions: "harness" },
+        resumeSessionId: "s-1",
+      },
     ),
   ).toBe("printf '%s\\n' 'a warning'; exec pi --session 's-1' -- 'go on'");
   expect(
     harnessWindowCommand(
       { harness: "claude", fields: {} as never },
-      undefined,
-      "/w",
-      "go on",
-      { questions: "corvi" },
-      "s-1",
+      { directory: "/w", prompt: "go on", settings: { questions: "corvi" }, resumeSessionId: "s-1" },
     ),
   ).toBe("exec claude --disallowedTools AskUserQuestion --resume 's-1' -- 'go on'");
 });

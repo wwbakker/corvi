@@ -3,7 +3,9 @@
  *
  * A question is asked with a few options, one of them recommended, and the agent goes on working
  * on its recommendation. The user confirms that or answers otherwise whenever they like; only an
- * answer that changes what the agent is working on is something to tell it, as an inbox item.
+ * answer that changes what the agent is working on is something to tell it, as an inbox item. A
+ * question asked to wait for (`wait`) is one the agent stops at: its first answer is an item, even
+ * one that confirms the recommendation.
  * Questions and items belong to a change and live in its directory (`questions.json`). */
 import { Schema } from "effect";
 
@@ -52,6 +54,8 @@ export const QuestionSchema = Schema.Struct({
   /** A short label for it. */
   header: Schema.String,
   options: Schema.Array(QuestionOptionSchema),
+  /** The agent stopped for the answer instead of going on with its recommendation. */
+  wait: Schema.optionalKey(Schema.Boolean),
   state: QuestionState,
   answer: Schema.optionalKey(QuestionAnswerSchema),
   asker: Schema.optionalKey(QuestionSessionSchema),
@@ -60,11 +64,14 @@ export const QuestionSchema = Schema.Struct({
 });
 export type QuestionDto = typeof QuestionSchema.Type;
 
-/** One question as an agent asks it. Exactly one option is recommended. */
+/** One question as an agent asks it. Exactly one option is recommended. `wait`: the agent stops
+ * until the user answers, for a question it cannot go on without (permission to go past a limit
+ * its step sets); the recommendation is then what it proposes. */
 export const QuestionAskSchema = Schema.Struct({
   question: Schema.String,
   header: Schema.String,
   options: Schema.Array(QuestionOptionSchema),
+  wait: Schema.optionalKey(Schema.Boolean),
 });
 export type QuestionAskDto = typeof QuestionAskSchema.Type;
 
@@ -98,7 +105,7 @@ export const ChangeQuestionsSchema = Schema.Struct({
 export type ChangeQuestionsDto = typeof ChangeQuestionsSchema.Type;
 
 /** Something Corvi tells a change's agent. `answer`: the user answered a question otherwise than
- * the agent was working on. */
+ * the agent was working on, or answered one the agent waits for. */
 export const InboxItemKind = Schema.Literals(["answer"]);
 export type InboxItemKind = typeof InboxItemKind.Type;
 

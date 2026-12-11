@@ -245,7 +245,7 @@ test("an extension's page is offered only in a context that has it", () => {
 });
 test("a change tab is offered only in a context that has the integration", () => {
   expect(changeTabsFor(ws({ settings: { extensions: ["review"] } }))).toEqual([
-    { id: "review", title: "Changes", extension: "review", layout: "full" },
+    { id: "review", title: "Files", extension: "review", layout: "full" },
   ]);
   // A context that dropped review has no tab for it, not an empty one.
   expect(changeTabsFor(ws({ settings: { extensions: ["notes"] } }))).toEqual([]);
