@@ -315,8 +315,9 @@ export const newWindowRunningAsync = (
         ...(options.agent === undefined ? {} : { agent: options.agent }),
         ...(options.agentSession === undefined ? {} : { agentSession: options.agentSession }),
         // A window that always stays says how it ended itself; one that may go leaves its name with
-        // the session, which is what is left to announce.
-        ...(options.announce?.notify && options.keepOpen !== true
+        // the session, which is what is left to announce. A run that calls you only on failure has
+        // no success to announce: its failure keeps the window.
+        ...(options.announce?.notify === true && options.keepOpen !== true
           ? { metadata: { [ENDED_RUN_METADATA]: options.announce.label } }
           : {}),
       },

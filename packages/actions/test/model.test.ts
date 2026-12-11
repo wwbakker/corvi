@@ -98,6 +98,12 @@ test("contradictions are refused rather than ignored", () => {
   expect(reasonsOf(promptFile("label: A\nkind: prompt\nnotify: true"))).toContain(
     "notify: applies to commands",
   );
+  expect(reasonsOf(promptFile("label: A\nkind: prompt\nnotify: on-failure"))).toContain(
+    "notify: applies to commands",
+  );
+  expect(reasonsOf(promptFile("label: A\nkind: command\nnotify: maybe"))).toContain(
+    "notify: true, false or on-failure",
+  );
   expect(reasonsOf(promptFile("label: A\nkind: prompt\nkeepOpen: true"))).toContain(
     "keepOpen: applies to commands",
   );
@@ -116,4 +122,14 @@ test("a command that keeps its window parses, and unknown keys ride along", () =
   // Not written, so it follows `notify`.
   expect(parsed.success.keepOpen).toBe(true);
   expect(parsed.success.body).toBe("bun test");
+});
+
+test("a command that calls you only when it fails parses, and does not keep a success's window", () => {
+  const parsed = parseActionFile(
+    promptFile("label: Set up\nkind: command\ntarget: new\nnotify: on-failure", "bun run setup"),
+  );
+  if (Result.isFailure(parsed)) throw new Error(parsed.failure.reasons.join("; "));
+  expect(parsed.success.notify).toBe("on-failure");
+  // Not written, so it follows `notify`, which is not `true`.
+  expect(parsed.success.keepOpen).toBe(false);
 });

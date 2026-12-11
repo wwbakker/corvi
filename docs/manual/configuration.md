@@ -147,7 +147,9 @@ came from, and the change's directory for any other. A command gets them shell-q
 A command into a new window closes its window when it ends. `keepOpen: true` keeps the window with
 its output, and `notify: true` tells you when the command ends and keeps the window too. With
 `notify: true` and `keepOpen: false` the window closes when the command succeeds, and you are still
-told; when it fails, the window stays so you can read what went wrong.
+told; when it fails, the window stays so you can read what went wrong. `notify: on-failure` tells
+you only about a failure: a command that succeeds closes its window without a word, and one that
+fails keeps it and tells you.
 
 A command into a new window (`kind: command`, `target: new`) can also say `onCreate: true`: Corvi
 then runs it by itself, once, whenever a change gets a fresh worktree — when it is created (in the
@@ -161,8 +163,8 @@ workspace action runs both times. A worktree that is there but whose checkout is
 reported as failed (it is on another branch, say) has no such retry: run the action from the
 **Actions** menu. It runs from the change's directory, like any action, in
 a window of its own, so creating the change does not wait for it; a repository's own action reaches
-its checkout with `{checkout}` (`cd {checkout} && …`), whatever the clone is called; `notify: true` tells you when it
-ends. One that is turned off, or not offered in the new change's phase, does not run, and one that
+its checkout with `{checkout}` (`cd {checkout} && …`), whatever the clone is called; `notify: on-failure` tells you only when it
+fails, as Corvi's own setup action does (`notify: true` tells you either way). One that is turned off, or not offered in the new change's phase, does not run, and one that
 cannot start is reported with the change's other provisioning problems without undoing the
 change. A checkout used in place never runs it: run it from the **Actions** menu there.
 

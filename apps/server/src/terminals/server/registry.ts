@@ -16,7 +16,7 @@ import { stateDir } from "@corvi/configuration/node";
 import { writeAtomicSync } from "../../capabilities/files.ts";
 import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
 import { isTranscriptHarness, type TranscriptHarness } from "@corvi/contracts/transcripts";
-import type { KeepOpen } from "@corvi/terminals/model";
+import type { KeepOpen, Notify } from "@corvi/terminals/model";
 import { storedOwnerKey, type OwnerKey } from "./owner.ts";
 
 /** Which substrate owns a window. Every window is a host session now; the field remains in the
@@ -64,8 +64,9 @@ export type WindowRecord = {
   /** A command window that stays after it ends, always or only when it failed, so its frozen last
    * output and exit state are shown rather than the window vanishing. */
   readonly keepOpen?: KeepOpen;
-  /** Whether the end of a kept window wants the user (the notification edge). */
-  readonly notify?: boolean;
+  /** Whether the end of a kept window wants the user (the notification edge): any end, or only a
+   * failed one. */
+  readonly notify?: Notify;
   /** At most one per pane; absent when there is none. */
   readonly agentSessions?: readonly PaneAgentSession[];
   readonly active: boolean;
@@ -166,7 +167,7 @@ export const parseRecords = (records: unknown): WindowRecord[] => {
       ...(typeof record.harness === "string" ? { harness: record.harness } : {}),
       ...(typeof record.command === "string" ? { command: record.command } : {}),
       ...(record.keepOpen === true || record.keepOpen === "on-failure" ? { keepOpen: record.keepOpen } : {}),
-      ...(record.notify === true ? { notify: true } : {}),
+      ...(record.notify === true || record.notify === "on-failure" ? { notify: record.notify } : {}),
       active: record.active === true,
       activity: record.activity === true,
       createdAt: typeof record.createdAt === "string" ? record.createdAt : new Date().toISOString(),

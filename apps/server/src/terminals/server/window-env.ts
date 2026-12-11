@@ -154,7 +154,7 @@ export const commandOptions = (
   if (record.label === undefined) return {};
   return {
     "@corvi_action": record.label,
-    "@corvi_notify": record.notify ? "1" : "0",
+    "@corvi_notify": record.notify === "on-failure" ? "failure" : record.notify ? "1" : "0",
     ...(session !== undefined && !session.alive ? { "@corvi_exit": String(session.exitCode ?? 0) } : {}),
   };
 };
