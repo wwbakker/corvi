@@ -8,6 +8,7 @@ import {
   holdChunkForTest,
   hubGrid,
   hubStats,
+  screenForTest,
   setReceivedForTest,
 } from "@corvi/terminals/node/hub-stats";
 import { closeAttachments } from "@corvi/terminals/node/session";
@@ -16,7 +17,7 @@ import { terminalSockets, type TerminalSession } from "@corvi/terminals/node/ter
 import { clearSnapshots, setSnapshot, snapshotOf } from "@corvi/terminals/node/snapshots";
 import { newSubagentWindowAsync, newWindowAsync } from "../src/terminals/server/windows.ts";
 import * as registry from "../src/terminals/server/registry.ts";
-import { captureErrors, testTempDir, waitFor } from "./helpers.ts";
+import { budget, captureErrors, testTempDir, waitFor } from "./helpers.ts";
 import { changeOwner, ownerKey } from "../src/terminals/server/owner.ts";
 
 /** The change's first window, opened explicitly, and a page's session on it: a session attaches to
@@ -250,7 +251,7 @@ test("a live seeded agent hub reprints once on a host-ring gap", async () => {
 
 test("a host-ring gap reprints once and still serves a snapshot", async () => {
   const change = "REPRINT-GAP";
-  const { id } = await gapWindow(change);
+  const { id, incarnation } = await gapWindow(change);
   // No stored screen, and the attach resumes at offset 0 behind the ring's oldest byte: the replay
   // is truncated, so the first view jiggles the pty and the fixture prints REPRINT-1.
   const session = await openSession(changeOwner(change), { cols: 100, rows: 30 }, id);
@@ -272,7 +273,25 @@ test("a host-ring gap reprints once and still serves a snapshot", async () => {
   expect(hubStats()).toMatchObject({ hubs: 1, attached: 1, subscribers: 1, serves: 1, reprints: 1 });
 
   // A second view reuses the warm hub: the gap marker is cleared, so it does not reprint again.
-  await Bun.sleep(50); // let the live reprint bytes (including a late REPRINT-2) reach the screen
+  // The jiggle's two resizes are done, but the redraws they cause (REPRINT-1, and REPRINT-2 unless
+  // the two SIGWINCHes merged) may still be on their way: wait until the host has gone quiet, and
+  // the page has what the hub's screen has.
+  let previous = -1;
+  await waitFor(
+    "the host to go quiet after the reprint",
+    async () => {
+      const now = await lastSeq(id);
+      const quiet = now === previous;
+      previous = now;
+      return quiet;
+    },
+    budget(15_000),
+  );
+  await waitFor(
+    "the page to show the screen's last redraw",
+    async () => maxReprint(pageText(ws.frames)) === maxReprint(screenForTest(id, incarnation) ?? ""),
+    budget(15_000),
+  );
   const firstMax = maxReprint(pageText(ws.frames));
   session.kill();
   const second = await openSession(changeOwner(change), { cols: 100, rows: 30 }, id);
