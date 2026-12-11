@@ -47,6 +47,9 @@ export type Hub = {
   end?: SessionEnd;
   /** Registered at open and kept while the screen exists, so the screen stays fed with no page. */
   dataListener?: DataListener;
+  /** The client `dataListener` is on, and so the one this hub pauses. Not always `client`: after a
+   * failed attach, the retry can be on a new connection. */
+  dataClient?: HostClient;
   /** Registered at open and kept until the session exits. */
   exitListener?: ExitListener;
   /** The client the listeners belong to, for removal. */
@@ -67,6 +70,9 @@ export type Hub = {
   pending: Held[];
   /** The bytes in `pending`, for the batch bound. */
   pendingBytes: number;
+  /** Host bytes received and not yet parsed by the screen: in `pending`, in `hold`, or queued in the
+   * parser. Over a bound, the hub pauses the host connection (`session.ts`). */
+  unapplied: number;
   /** A flush is queued for this turn. */
   flushScheduled: boolean;
   /** The host ring had a gap at attach, so the first view after it must reprint the screen. */

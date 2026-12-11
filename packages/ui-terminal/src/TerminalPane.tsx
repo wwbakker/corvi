@@ -255,6 +255,9 @@ export function TerminalPane({
       // reporting and would otherwise swallow the drag; a program inside the shell can turn
       // reporting on itself.
       macOptionClickForcesSelection: platform === "mac",
+      // Not a console line with the whole parser state for every invalid sequence: a binary printed
+      // to the terminal has hundreds of thousands, and logging them is far slower than parsing.
+      logLevel: "off",
     });
     // A program (or a login script) can send its copy as OSC 52; xterm ignores it without this
     // addon, which writes the system clipboard.

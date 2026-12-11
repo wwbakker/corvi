@@ -14,6 +14,10 @@
  *     The reply carries `oldestSeq` and `truncated` (a `since` before the buffer start). The bound
  *     is per live session and configurable with `CORVI_HOST_REPLAY_BYTES` (read once at host
  *     startup), which the tests use to force a gap;
+ *   - **flow control**: a client that reads slower than a program prints has at most about
+ *     `MAX_QUEUED_BYTES` queued on its socket; past that the printing pty is paused until the
+ *     socket drains, closes or detaches, so the program waits in its write. With no client
+ *     attached nothing is queued and nothing waits;
  *   - the **exit** of a session: a dead session is retained (exitCode, signal, exitedAt) rather
  *     than deleted, and `attach` replays its buffer then sends the final `exit`; `kill` signals
  *     the pty and the record is retained like any other exit. At most 64 dead sessions are kept,
@@ -71,6 +75,8 @@ const replayBufferBytes = (): number =>
 
 const MAX_BUFFER_BYTES = replayBufferBytes();
 const MAX_DEAD_SESSIONS = 64;
+/** What may wait on one client's socket before the pty that is printing is paused. */
+const MAX_QUEUED_BYTES = 1024 * 1024;
 
 export type HostOptions = {
   /** Where the unix socket lives. The token/pid/owner records are written beside it. */
@@ -112,6 +118,8 @@ type Session = {
   /** Total bytes emitted for this session: the next chunk's offset. */
   emitted: number;
   readonly subscribers: Set<Connection>;
+  /** The subscribers whose sockets are full; the pty is paused while there are any. */
+  readonly waitingFor: Set<Connection>;
   alive: boolean;
   exitCode?: number;
   signal?: number;
@@ -219,6 +227,17 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
     while (dead.length > MAX_DEAD_SESSIONS) sessions.delete(dead.shift()!.id);
   };
 
+  /** Stop reading the pty until this subscriber's socket has drained. */
+  const waitFor = (session: Session, connection: Connection): void => {
+    session.waitingFor.add(connection);
+    session.pty.pause();
+  };
+
+  /** A subscriber caught up or left: read the pty again unless another one is still behind. */
+  const stopWaitingFor = (session: Session, connection: Connection): void => {
+    if (session.waitingFor.delete(connection) && session.waitingFor.size === 0) session.pty.resume();
+  };
+
   /** Append bytes to a session's replay buffer and stream them to its subscribers. */
   const emitChunk = (session: Session, chunk: Buffer): void => {
     if (chunk.length === 0) return;
@@ -235,6 +254,7 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
         seq: entry.offset,
         data: chunk.toString("base64"),
       });
+      if (connection.socket.writableLength > MAX_QUEUED_BYTES) waitFor(session, connection);
     }
   };
 
@@ -253,6 +273,7 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
     if (existing) {
       existing.retired = true;
       existing.subscribers.clear();
+      existing.waitingFor.clear();
     }
     const incarnation = (incarnations.get(id) ?? 0) + 1;
     incarnations.set(id, incarnation);
@@ -288,6 +309,7 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
       bufferBytes: 0,
       emitted: 0,
       subscribers: new Set(),
+      waitingFor: new Set(),
       alive: true,
       oscCarry: Buffer.alloc(0),
       titleCarry: Buffer.alloc(0),
@@ -392,7 +414,10 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
 
   const detach = (connection: Connection, id: string): void => {
     connection.subscriptions.delete(id);
-    sessions.get(id)?.subscribers.delete(connection);
+    const session = sessions.get(id);
+    if (session === undefined) return;
+    session.subscribers.delete(connection);
+    stopWaitingFor(session, connection);
   };
 
   /** The last `ps` sample, and the one read in flight, shared by every session read. */
@@ -641,8 +666,14 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
       });
       socket.on("close", () => {
         connections.delete(connection);
-        for (const id of connection.subscriptions) sessions.get(id)?.subscribers.delete(connection);
+        for (const id of connection.subscriptions) detach(connection, id);
         touch();
+      });
+      socket.on("drain", () => {
+        for (const id of connection.subscriptions) {
+          const session = sessions.get(id);
+          if (session !== undefined) stopWaitingFor(session, connection);
+        }
       });
       socket.on("error", () => socket.destroy());
     });

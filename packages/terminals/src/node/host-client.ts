@@ -106,6 +106,8 @@ export class HostClient {
   private readonly activeIncarnation = new Map<string, number>();
   private buffer = "";
   private closed = false;
+  /** Who is behind on what this connection delivered; it is not read while anyone is. */
+  private readonly readingPausedBy = new Set<string>();
 
   private constructor(socket: Socket) {
     this.socket = socket;
@@ -323,6 +325,18 @@ export class HostClient {
     if (listeners === undefined) return;
     const at = listeners.indexOf(listener);
     if (at !== -1) listeners.splice(at, 1);
+  }
+
+  /** Stop reading from the host until `holder` (and every other holder) resumes. Replies and other
+   * sessions' output wait as well, so hold it only while working through what already arrived. */
+  pauseReading(holder: string): void {
+    this.readingPausedBy.add(holder);
+    this.socket.pause();
+  }
+
+  /** Let go of a pause. Does nothing for a holder that has none. */
+  resumeReading(holder: string): void {
+    if (this.readingPausedBy.delete(holder) && this.readingPausedBy.size === 0) this.socket.resume();
   }
 
   /** Errors the host sent that do not answer a pending call; never dropped. */

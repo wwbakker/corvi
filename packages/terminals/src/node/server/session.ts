@@ -25,13 +25,25 @@
  * screen-content exact: the serializer restores the text and the modes it knows, not every parser
  * state, and the stored offset can fall mid-escape.
  *
+ * Flow control: the parser is slower than a program that only prints. A hub whose screen is behind
+ * pauses the host connection until it has caught up (`feedScreen`), and the host then pauses the
+ * printing pty, so a flood waits in the program that makes it rather than in memory here.
+ *
  * The socket protocol is `./terminal-socket.ts`'s; persistence is `./screen-persistence.ts`'s.
  */
 import type { SessionEnd } from "../../model.ts";
 import type { HostClient } from "../host-client.ts";
 import { hostClient } from "./host-connection.ts";
 import { makeScreen, type ScreenText } from "./screen.ts";
-import { MAX_BATCH_BYTES, SWEEP_TICK_MS, logFailure, terminalUnavailable, trace } from "./session-log.ts";
+import {
+  MAX_BATCH_BYTES,
+  PAUSE_UNAPPLIED_BYTES,
+  RESUME_UNAPPLIED_BYTES,
+  SWEEP_TICK_MS,
+  logFailure,
+  terminalUnavailable,
+  trace,
+} from "./session-log.ts";
 import { snapshotOf, type Grid } from "./snapshots.ts";
 import { clearEndedScreens, endedScreenText, keepEndedScreen } from "./ended-screens.ts";
 import {
@@ -117,6 +129,7 @@ const hubFor = (
     dirty: false,
     pending: [],
     pendingBytes: 0,
+    unapplied: 0,
     flushScheduled: false,
     needsReprint: false,
     reprintInFlight: false,
@@ -217,10 +230,19 @@ const watchExitOff = (hub: Hub): void => {
 /** Remove the host data listener. Called on exit and on the tests' reset; never on detach, because
  * the screen exists whether or not a page is attached. */
 const release = (hub: Hub): void => {
-  if (hub.client !== undefined && hub.dataListener !== undefined) {
-    hub.client.offData(hub.id, hub.dataListener);
-  }
+  if (hub.dataListener !== undefined) hub.dataClient?.offData(hub.id, hub.dataListener);
+  // Nothing more arrives for this hub, so it must not keep the other sessions waiting.
+  hub.dataClient?.resumeReading(hub.key);
   hub.dataListener = undefined;
+  hub.dataClient = undefined;
+};
+
+/** Feed received host bytes to the screen, and read on from the host once the parser caught up. */
+const feedScreen = (hub: Hub, bytes: Uint8Array, seq: number): void => {
+  hub.screen.write(bytes, seq, () => {
+    hub.unapplied -= bytes.length;
+    if (hub.unapplied <= RESUME_UNAPPLIED_BYTES) hub.dataClient?.resumeReading(hub.key);
+  });
 };
 
 /** Feed one turn's host bytes to the screen and the page in a single write and a single send:
@@ -238,7 +260,7 @@ const flushHub = (hub: Hub): void => {
     hub.hold.push({ seq: first.seq, data: bytes });
     return;
   }
-  hub.screen.write(bytes, first.seq);
+  feedScreen(hub, bytes, first.seq);
   for (const subscriber of hub.subscribers) subscriber.send(bytes);
 };
 
@@ -321,6 +343,8 @@ const ensureAttached = async (hub: Hub): Promise<void> => {
       hub.dirty = true;
       hub.pending.push({ seq, data });
       hub.pendingBytes += data.length;
+      hub.unapplied += data.length;
+      if (hub.unapplied > PAUSE_UNAPPLIED_BYTES) client.pauseReading(hub.key);
       if (!hub.flushScheduled) {
         hub.flushScheduled = true;
         setImmediate(() => flushHub(hub));
@@ -329,6 +353,7 @@ const ensureAttached = async (hub: Hub): Promise<void> => {
       if (hub.pendingBytes >= MAX_BATCH_BYTES) flushHub(hub);
     };
     hub.dataListener = listener;
+    hub.dataClient = client;
     client.onData(hub.id, listener);
     const startedAt = Date.now();
     try {
@@ -412,7 +437,7 @@ const serve = async (hub: Hub, subscriber: Subscriber): Promise<void> => {
       // leaves the rest of `hold` for the finally to drain to the screen instead of losing them.
       while (hub.hold !== undefined && hub.hold.length > 0) {
         const chunk = hub.hold.shift()!;
-        hub.screen.write(chunk.data, chunk.seq);
+        feedScreen(hub, chunk.data, chunk.seq);
         if (!subscriber.cancelled) subscriber.send(chunk.data);
       }
       counters.lastServeMs = Date.now() - startedAt;
@@ -422,7 +447,7 @@ const serve = async (hub: Hub, subscriber: Subscriber): Promise<void> => {
       // covers it, so a later `whenApplied(cutoff)` would otherwise wait forever — a dead hub with
       // an attach queue that never drains. The happy path shifted `hold` empty (or left only what a
       // throw skipped), so nothing is written twice.
-      for (const chunk of hub.hold ?? []) hub.screen.write(chunk.data, chunk.seq);
+      for (const chunk of hub.hold ?? []) feedScreen(hub, chunk.data, chunk.seq);
       hub.hold = undefined;
     }
     // The page has its snapshot and the held bytes have been drained: a gap reprint can now run

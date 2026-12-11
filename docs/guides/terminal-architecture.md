@@ -37,7 +37,8 @@ folder, because the host never imports it.
   (checkout + build id), written only after `listen`. Sessions are keyed by a product id and hold
   the pty, an incarnation, byte `seq` offsets, a **4 MiB** replay buffer (per live session,
   overridable with `CORVI_HOST_REPLAY_BYTES` for tests), exit code/signal, status, and
-  `cwd`/`createdAt`. Idle shutdown when no client is connected and no session is alive.
+  `cwd`/`createdAt`. A client that has more than 1 MiB waiting on its socket pauses the pty that is
+  printing until the socket drains. Idle shutdown when no client is connected and no session is alive.
 - `host-client.ts` — the server-side `ensureHost` (spawn or adopt) with an exclusive lock, and
   `HostClient` (`open/attach/write/resize/kill/list/info/shutdown`). A host whose identity differs
   is **adopted** and reported, not replaced: checkout and build are provenance, `protocol` is the
@@ -77,7 +78,10 @@ composes them). So this half can be tested against a real host without the Corvi
   seeds from the store, feeds every host byte to the headless screen, and serves a page the
   serialized snapshot and then the live bytes. Dirty screens are written on a 5 s cadence and on
   shutdown. It coalesces host output per event-loop turn into one screen write and one socket send,
-  and re-syncs a page that falls too far behind rather than buffering it without bound. One live
+  and re-syncs a page that falls too far behind rather than buffering it without bound. When its own
+  parser falls behind (more than 1 MiB received and not yet on the screen), it stops reading from
+  the host until it has caught up, and the host's pause above makes the program wait: output is
+  never dropped, and neither process holds a flood in memory. One live
   page per session: a newer attach supersedes the older one, which is told `detached` — the
   terminal is open elsewhere and can be taken back — where a real session end is `exit`.
   Server→page control is `snapshot` (the replay), `reset` (an empty screen), `exit` (final) and
