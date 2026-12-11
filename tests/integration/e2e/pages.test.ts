@@ -1247,8 +1247,7 @@ test.skipIf(!usable)(
     // The marker sits in the heading's flex line and comes and goes as you type, so any size or
     // margin it contributes changes the height of the heading — and of what the card contains —
     // on every keystroke. It must be smaller than the title and take no space of its own. The
-    // card's outer height is the dashboard column's leftover (it is the last card, and grows to
-    // fill), so the boxes measured are the ones the marker can move: the heading and the editor.
+    // boxes measured are the ones the marker can move: the heading and the editor.
     await withPage(
       browser,
       async (page) => {
@@ -1312,12 +1311,12 @@ test.skipIf(!usable)(
   45_000,
 );
 test.skipIf(!usable)(
-  "the documents sit left of the status cards",
+  "the notes sit above the status cards, even in a wide panel",
   async () => {
-    // The dashboard's two regions: the change's documents (notes and any document widget) on the
-    // left, the status cards on the right — the plan is a view of its own now. In a panel this
-    // wide both are present, so the grid has two columns and the status region starts where the
-    // documents end.
+    // The dashboard is one list: the change's documents (notes and any document widget) first, at
+    // the top, then the status cards — the plan is a view of its own now. A panel wide enough for
+    // two cards side by side still stacks them: the status region starts where the documents end,
+    // on the same left edge.
     await withPage(
       browser,
       async (page) => {
@@ -1333,8 +1332,9 @@ test.skipIf(!usable)(
 
         const docBox = await documents.boundingBox();
         const statusBox = await status.boundingBox();
-        if (!docBox || !statusBox) throw new Error("the dashboard's columns did not lay out");
-        expect(statusBox.x).toBeGreaterThanOrEqual(docBox.x + docBox.width);
+        if (!docBox || !statusBox) throw new Error("the dashboard's groups did not lay out");
+        expect(statusBox.y).toBeGreaterThanOrEqual(docBox.y + docBox.height - 1);
+        expect(Math.abs(statusBox.x - docBox.x)).toBeLessThanOrEqual(1);
       },
       { width: 1440, height: 900 },
     );
@@ -1350,7 +1350,7 @@ test.skipIf(!usable)(
     // a shipped identity row (a repository name beside its long status and path) must keep its label
     // on one line: the detail may never take the label's line away. The card comes from the
     // dashboard's own routes, so no integration and no network are involved. Every width the
-    // dashboard lays out at is measured: two columns from 1280px, one below it.
+    // dashboard lays out at is measured, from a wide panel to the narrowest.
     const cardTitle = "Long ticket";
     const longLabel =
       "PROJ-123 When the deployment fails because the configuration file references a secret that is " +
@@ -1466,24 +1466,13 @@ test.skipIf(!usable)(
             { title: cardTitle, identity: identityLabel },
           );
 
-        /** The two-column grid starts when both sides have content and the panel is at least 640px
-         * wide. Waited for rather than slept through: the reflow is what the measurement depends on. */
-        const waitForColumns = (columns: "two" | "one"): Promise<unknown> =>
-          page.waitForFunction((want: boolean) => {
-            const documents = document.querySelector(".column.documents");
-            const status = document.querySelector(".column.status");
-            if (!documents || !status) return false;
-            const sideBySide =
-              status.getBoundingClientRect().left >= documents.getBoundingClientRect().right - 1;
-            return sideBySide === want;
-          }, columns === "two");
-
-        const check = async (width: number, columns: "two" | "one"): Promise<void> => {
+        const check = async (width: number): Promise<void> => {
           // This change has no terminal, so its view has the whole page: the panel is sized itself.
           await page.locator(".change-panel").evaluate((panel, w) => {
             Object.assign((panel as HTMLElement).style, { flex: "none", width: `${String(w)}px` });
           }, width);
-          await waitForColumns(columns);
+          // The reflow is what the measurement depends on: waited for rather than slept through.
+          await settleLayout(page);
           const layout = await measure();
           if (!layout) throw new Error(`the stubbed ticket card did not render at ${width}px`);
           // The prose label wraps: it fits its own box, is all there, and is more than one line.
@@ -1507,12 +1496,11 @@ test.skipIf(!usable)(
         await page.goto(`${url}/changes/${id}/dashboard`, { waitUntil: "domcontentloaded" });
         await page.locator(".widget", { hasText: cardTitle }).first().waitFor({ timeout: 15_000 });
         await page.locator(".column.documents .md-editor").waitFor({ timeout: 15_000 });
-        await check(900, "two");
-        // 640 is the narrowest two-column panel: the squeeze on each column is at its worst there.
-        await check(640, "two");
-        await check(560, "one");
-        // The narrowest panel there is: one column, and still nothing past its edge.
-        await check(320, "one");
+        await check(900);
+        await check(640);
+        await check(560);
+        // The narrowest panel there is: still nothing past its edge.
+        await check(320);
       },
       { width: 1440, height: 900 },
     );
@@ -1787,20 +1775,17 @@ test.skipIf(!usable)(
         expect(dashboard.panelGap).toBe(0);
         expect(dashboard.air).toBe(14);
 
-        // The dashboard, not the page, is what scrolls (its columns, or the one list in a narrow
-        // panel). Shrink the window until it must, then scroll it: the cards move by exactly the
-        // scroll and the chrome does not, because the chrome is not part of what it carries.
+        // The dashboard, not the page, is what scrolls: its one list of cards. Shrink the window
+        // until it must, then scroll it: the cards move by exactly the scroll and the chrome does
+        // not, because the chrome is not part of what it carries.
         await page.setViewportSize({ width: 1000, height: 320 });
         await settleLayout(page);
         const column = await page.evaluate(() => {
           const chrome = document.querySelector<HTMLElement>(".change-chrome");
           const card = document.querySelector<HTMLElement>(".widgets .widget");
-          // What the first card scrolls in — its column, or the dashboard as one list — so the card
-          // is the thing the scroll moves.
-          const scroller =
-            [card?.closest<HTMLElement>(".column"), card?.closest<HTMLElement>(".widgets-fieldset")].find(
-              (element) => element != null && element.scrollHeight > element.clientHeight + 1,
-            ) ?? null;
+          // What the first card scrolls in — the dashboard as one list — so the card is the thing the
+          // scroll moves.
+          const scroller = card?.closest<HTMLElement>(".widgets-fieldset") ?? null;
           if (chrome === null || card === null || scroller === null) return null;
           const chromeTop = chrome.getBoundingClientRect().top;
           const cardTop = card.getBoundingClientRect().top;
@@ -2218,18 +2203,18 @@ test.skipIf(!usable)(
         ]);
         expect(scrollHeight).toBeLessThanOrEqual(innerHeight);
 
-        // And in a panel wide enough for two columns, the columns reach the panel's bottom edge
-        // (inside the dashboard's own padding): the last card took what was left.
+        // And in a wide panel the dashboard — one list — still ends at the panel's bottom edge: what
+        // does not fit scrolls inside it rather than past the window.
         await page.locator(".change-body").evaluate((body) => {
           (body as HTMLElement).style.setProperty("--panel-width", "720px");
         });
         await settleLayout(page);
-        const [widgets, panel] = await Promise.all([
-          page.locator(".widgets").boundingBox(),
+        const [dashboard, panel] = await Promise.all([
+          page.locator(".change-panel .widgets-fieldset").boundingBox(),
           page.locator(".change-panel").boundingBox(),
         ]);
-        if (!widgets || !panel) throw new Error("the dashboard did not lay out");
-        expect(Math.abs(widgets.y + widgets.height - (panel.y + panel.height - 14))).toBeLessThanOrEqual(2);
+        if (!dashboard || !panel) throw new Error("the dashboard did not lay out");
+        expect(Math.abs(dashboard.y + dashboard.height - (panel.y + panel.height))).toBeLessThanOrEqual(2);
       },
       { width: 1280, height: 1000 },
     );

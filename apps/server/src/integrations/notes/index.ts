@@ -34,7 +34,7 @@ export default {
 
   // A client-drawn widget, not a server-drawn card: the textarea's debounce, unsaved marker
   // and never-overwrite-while-typing are client state a `Card.status` effect cannot hold. It
-  // is a document, so it sits in the dashboard's left column beside the plan.
+  // is a document, so it heads the dashboard, above the status cards.
   dashboardWidgets: [{ id: "notes", title: "Notes", column: "left" }],
 
   routes: [

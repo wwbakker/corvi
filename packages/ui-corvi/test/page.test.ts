@@ -371,10 +371,10 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "the dashboard is two columns in a wide panel and one scrolling column in a narrow one",
+  "the dashboard is one scrolling list at every width, the documents above the status cards",
   async () => {
-    // A card in the documents column: only a dashboard with something on both sides splits, and
-    // the status side always has the completion card.
+    // A card in the documents group: it heads the list in a wide panel as in a narrow one, and the
+    // status group — which always has the completion card — follows it in the same column.
     const page = await open(`/changes/${CHANGE.id}/dashboard`, {
       answers: {
         [`/api/changes/${CHANGE.id}/cards`]: [
@@ -390,24 +390,40 @@ test.skipIf(!usable)(
       },
     });
     await page.locator(".change-panel .widgets").waitFor({ timeout: budget(15_000) });
+    await page
+      .locator(".column.documents .widget")
+      .first()
+      .waitFor({ timeout: budget(15_000) });
+    await page
+      .locator(".column.status .widget")
+      .first()
+      .waitFor({ timeout: budget(15_000) });
     const columns = (): Promise<number> =>
       page
         .locator(".change-panel .widgets")
         .evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length);
+    const documentsAbove = (): Promise<boolean> =>
+      page.locator(".change-panel .widgets").evaluate((grid) => {
+        const documents = grid.querySelector(".column.documents")?.getBoundingClientRect();
+        const status = grid.querySelector(".column.status")?.getBoundingClientRect();
+        if (!documents || !status) return false;
+        return status.top >= documents.bottom - 1 && Math.abs(status.left - documents.left) <= 1;
+      });
     const setWidth = async (width: number): Promise<void> => {
       await page.locator(".change-body").evaluate((body, w) => {
         (body as HTMLElement).style.setProperty("--panel-width", `${String(w)}px`);
       }, width);
     };
-    await setWidth(720);
-    await until(columns, 2, budget(5_000));
-    await setWidth(400);
-    await until(columns, 1, budget(5_000));
-    expect(
-      await page
-        .locator(".change-panel .widgets-fieldset")
-        .evaluate((fieldset) => getComputedStyle(fieldset).overflowY),
-    ).toBe("auto");
+    for (const width of [720, 400]) {
+      await setWidth(width);
+      await until(columns, 1, budget(5_000));
+      await until(documentsAbove, true, budget(5_000));
+      expect(
+        await page
+          .locator(".change-panel .widgets-fieldset")
+          .evaluate((fieldset) => getComputedStyle(fieldset).overflowY),
+      ).toBe("auto");
+    }
   },
   60_000,
 );

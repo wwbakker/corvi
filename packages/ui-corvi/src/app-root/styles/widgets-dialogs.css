@@ -1,7 +1,6 @@
 /* Widgets */
-/* Documents (the plan, notes) on the left, status on the right, each card the full width of
-   its column — side by side only in a panel wide enough for two (notifications-leader.css). When
-   either side is empty the grid stays one column, so the other is not squeezed into half. */
+/* One list of cards: the documents (the notes) first, at the top, then the status cards, each
+   card the full width of the panel (notifications-leader.css). */
 .widgets {
   display: grid;
   gap: 16px;

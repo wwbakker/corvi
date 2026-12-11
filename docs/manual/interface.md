@@ -252,12 +252,10 @@ The **Plan** view is
 colored as an editor colors it. Tab indents in the editor (Escape, then Tab, moves focus on
 instead). The text follows the file when it changes outside Corvi — an agent or an IDE editing
 it — and when edits are in flight it asks before either version goes away. How far into the plan
-you were is remembered as you move around, within the running app. The dashboard places notes
-documents in the left column and status cards in the right when its panel is wide enough for two;
-a narrower panel stacks the documents first, as one list that scrolls. In two columns they run to
-the bottom of the panel and the last card in each grows into the leftover height, so the panel
-does not end in an empty band under the cards; a wrapped tab row, a notice or an error banner takes
-its height from the cards rather than pushing them past the window. The **Workflow** view puts its
+you were is remembered as you move around, within the running app. The dashboard is one list
+of cards at every panel width: the notes first, at the top, then the status cards, scrolling inside
+the panel; a wrapped tab row, a notice or an error banner takes its height from the cards rather
+than pushing them past the window. The **Workflow** view puts its
 steps and inspector under the canvas when the panel is narrow. Status cards load independently, so one slow integration does not block the whole page.
 The dashboard's **Subagents** card lists the change's subagent sessions, attached or not: each row
 says whether its window is live and how busy it is, and carries the one action it
