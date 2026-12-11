@@ -145,7 +145,7 @@ const within = <A>(ms: number, promise: Promise<A>): Promise<A | undefined> => {
 const READ_WORLD = 1_000;
 
 /** Read one guest for an agent, asked by the page `host` that holds it: only a `<webview>` of that
- * page, in the tabs' profile, while it shows a page on this machine's loopback (`agentMayRead`).
+ * page, in the tabs' profile, while it shows a page on this machine's loopback or its private network (`agentMayRead`).
  * Every refusal is an answer, not a throw: the agent is told why. */
 export const readGuest = async (host: WebContents, guestId: unknown, kind: unknown): Promise<GuestRead> => {
   const refused = (reason: string): GuestRead => ({ kind: "refused", reason });
@@ -161,17 +161,18 @@ export const readGuest = async (host: WebContents, guestId: unknown, kind: unkno
     return refused("that is not a browser tab of this window");
   }
   const url = guest.getURL();
-  const notLoopback = (address: string): GuestRead =>
+  const notLocal = (address: string): GuestRead =>
     refused(
-      `${address} is not a page on this machine's loopback (localhost, 127.0.0.1, [::1]): ` +
+      `${address} is not a page on this machine or its private network ` +
+        "(localhost, 127.0.0.1, [::1], 10.x, 172.16–31.x, 192.168.x, fc00::/7): " +
         "an agent reads only those, never a site signed in to in the tabs' profile",
     );
-  if (!agentMayRead(url)) return notLoopback(url);
+  if (!agentMayRead(url)) return notLocal(url);
   // Where the page and every frame in it are: a screenshot shows them all.
   const where = (): string =>
     [guest.getURL(), ...guest.mainFrame.framesInSubtree.map((frame) => frame.url)].join("\n");
   const framed = unreadableFrame(guest.mainFrame.framesInSubtree.map((frame) => frame.url));
-  if (framed !== undefined) return notLoopback(`${url} frames ${framed}, which`);
+  if (framed !== undefined) return notLocal(`${url} frames ${framed}, which`);
   const before = where();
   const read = await readNow(guest, kind, url);
   // A page that went elsewhere while it was read, and stayed there, may have shown something else:

@@ -37,8 +37,8 @@ import {
  * here, which records the address); and the right-click menu is the guest's, with its link entry.
  * Then the keyboard and agents: the leader chord pressed in the guest opens the page's leader mode,
  * whose keys are then the page's, and closing it gives the guest its keyboard back; an agent reads
- * a tab's text and a screenshot (out of sight too, and a tab never shown), and a page off the
- * loopback is refused.
+ * a tab's text and a screenshot (out of sight too, and a tab never shown, and on a private address),
+ * and a page framing one off this machine and its network is refused.
  */
 const CHANGE_ID = "WEBVIEW-1";
 
@@ -98,7 +98,8 @@ const site = Bun.serve({
 const siteUrl = `http://127.0.0.1:${site.port}/`;
 
 /** The same kind of page on every address of this machine, to reach it off the loopback; and that
- * address, when the machine has one. */
+ * address, when the machine has one, and whether it is a private one (10.x, 172.16–31.x, 192.168.x)
+ * an agent may read. */
 const lan = Bun.serve({
   port: 0,
   hostname: "0.0.0.0",
@@ -110,6 +111,8 @@ const lan = Bun.serve({
 const lanAddress = Object.values(networkInterfaces())
   .flat()
   .find((one) => one !== undefined && one.family === "IPv4" && !one.internal)?.address;
+const lanPrivate =
+  lanAddress !== undefined && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(lanAddress);
 
 let tmp: string | undefined;
 let url: string;
@@ -390,7 +393,7 @@ const openTab = async (address: string): Promise<string> => {
 };
 
 test.skipIf(!usable)(
-  "the leader chord works inside a tab, and an agent reads a tab on the loopback, and no other",
+  "the leader chord works inside a tab, and an agent reads a tab on this machine or its network, and no other",
   async () => {
     // The first test left the window on the change, its tab showing the site's second page.
     const page = await app!.firstWindow();
@@ -467,21 +470,27 @@ test.skipIf(!usable)(
     if (behind.body.kind !== "screenshot") throw new Error(JSON.stringify(behind.body));
     expect(statSync(behind.body.path).size).toBeGreaterThan(100);
 
-    // A page off the loopback is not read, whatever it shows. (A machine with no address but its
-    // loopback has nothing to try; the rule itself is apps/desktop/test/desktopWebview.test.ts's.)
+    // A page on this machine's other address is read when that address is a private one, and
+    // refused when it is not. (A machine with no address but its loopback has nothing to try; the
+    // rule itself is apps/desktop/test/desktopWebview.test.ts's.)
     if (lanAddress !== undefined) {
       const away = await openTab(`http://${lanAddress}:${lan.port}/`);
-      const refused = await readTab(away, "text");
-      expect(refused.status).toBe(400);
-      expect(refused.body.error).toContain("is not a page on this machine's loopback");
-      // Nor is a loopback page that frames one: its screenshot would show the frame.
-      const inner = `http://${lanAddress}:${lan.port}/`;
-      const framing = await openTab(`${siteUrl}framing?src=${encodeURIComponent(inner)}`);
-      // The frame may come in after the page: asked until it is there and the read refused.
-      await until(async () => (await readTab(framing, "screenshot")).status, 400);
-      const framed = await readTab(framing, "screenshot");
-      expect(framed.body.error).toContain(`frames ${inner}`);
+      const lanRead = await readTab(away, "text");
+      if (lanPrivate) {
+        expect(lanRead.status).toBe(200);
+        expect(lanRead.body.kind === "text" && lanRead.body.text).toContain("private");
+      } else {
+        expect(lanRead.status).toBe(400);
+        expect(lanRead.body.error).toContain("is not a page on this machine or its private network");
+      }
     }
+    // Nor is a local page that frames anything else read: its screenshot would show the frame.
+    const inner = "data:text/html,<p>elsewhere</p>";
+    const framing = await openTab(`${siteUrl}framing?src=${encodeURIComponent(inner)}`);
+    // The frame may come in after the page: asked until it is there and the read refused.
+    await until(async () => (await readTab(framing, "screenshot")).status, 400);
+    const framed = await readTab(framing, "screenshot");
+    expect(framed.body.error).toContain("frames data:text/html");
   },
   180_000,
 );

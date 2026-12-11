@@ -222,8 +222,8 @@ through Corvi:
   the user to see (its dev server, a pull request), `list` them with their ids, and `close` one. A
   tab an agent opens lands at the end of the tab row without taking the screen. It can read a tab
   back — `screenshot` saves a PNG and prints its path, `text` prints the page's text — through a
-  desktop app window that has the change open, and only for a page on the machine's loopback
-  ([browser tabs](interface.md#browser-tabs)); it cannot drive the page. Also
+  desktop app window that has the change open, and only for a page on the machine's loopback or a
+  private network address ([browser tabs](interface.md#browser-tabs)); it cannot drive the page. Also
   `corvi browser <open|list|close|screenshot|text>` on the command line.
 - `setup`: the action, subagent and harness profile files, the workflow template and workflow step
   files, the harnesses and the workspaces.

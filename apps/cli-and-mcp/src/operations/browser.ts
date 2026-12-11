@@ -2,7 +2,7 @@
  * one to put a page in front of the user (its dev server, the pull request); it lands at the end of
  * the change's row without taking the screen. It can read one back, a screenshot or its text, to
  * check what its dev server shows: through a Corvi app window that shows the change, and only for a
- * page on this machine's loopback. */
+ * page on this machine's loopback or a private network address. */
 import { Schema } from "effect";
 
 import { browserTabLabel, type BrowserTabDto } from "@corvi/contracts/browser";

@@ -76,8 +76,8 @@ In the app a tab shows any site; in a browser, a site that refuses to be framed 
 and the tab's "open in your browser" is the way to it.
 screenshot and text read a tab back, to check what a dev server shows: the Corvi app reads it, so
 a window of the app must show this change (a browser cannot read its tabs), and only a page on this
-machine's loopback (localhost, 127.0.0.1, [::1]) is read, never a site signed in to in the tabs'
-profile. screenshot saves a PNG in the change's directory and prints its path.`,
+machine's loopback (localhost, 127.0.0.1, [::1]) or a private network address (10.x, 172.16-31.x,
+192.168.x) is read, never a site on the internet signed in to in the tabs' profile. screenshot saves a PNG in the change's directory and prints its path.`,
   },
   {
     name: "subagent",

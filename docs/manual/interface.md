@@ -332,9 +332,11 @@ saves a picture of the page in the change's directory (`browser-captures/`, the 
 prints its path, and `corvi browser text <id>` prints the page's address, title and text. The
 desktop app reads the page, so it works while a window of the app has the change open — a tab
 never opened there is loaded out of sight for it — and not from a browser. Only a page on the
-machine's own loopback (`localhost`, `*.localhost`, `127.0.0.1`, `[::1]`) is read, and only when
-every frame in it is too, and it stayed where it was while it was read: a site you are signed in to
-in the tabs' profile never is, and the agent is told why.
+machine's own loopback (`localhost`, `*.localhost`, `127.0.0.1`, `[::1]`) or on a private network
+address (`10.x`, `172.16–31.x`, `192.168.x`, IPv6 `fc00::/7`, written as the address, not a name) is
+read, and only when every frame in it is too, and it stayed where it was while it was read: a site
+on the internet you are signed in to in the tabs' profile never is, and the agent is told why. A
+private address can also be a router's or a NAS's admin page; a tab showing one can be read.
 
 ## Feedback
 
