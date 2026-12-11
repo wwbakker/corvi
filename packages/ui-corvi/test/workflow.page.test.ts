@@ -663,6 +663,133 @@ test.skipIf(!usable)(
   60_000,
 );
 
+const LONG = `label: Long
+start: plan
+steps:
+  - { id: plan, label: Plan, instructions: Plan it., position: { x: 0, y: 0 } }
+  - { id: build, label: Build, instructions: Build it., position: { x: 0, y: 120 } }
+  - { id: review, label: Review, instructions: Review it., outcomes: [approved, changes-requested], position: { x: 0, y: 240 } }
+  - { id: ship, label: Ship, instructions: Ship it., position: { x: 0, y: 360 } }
+edges:
+  - { from: plan, to: build }
+  - { from: build, to: review }
+  - { from: review, to: build, outcome: changes-requested }
+  - { from: review, to: ship, outcome: approved }
+`;
+
+test.skipIf(!usable)(
+  "on a change's workflow, where steps are not chosen together, a Ctrl-click selects the step it clicks",
+  async () => {
+    const { page } = await openWorkflow(`/changes/${CHANGE}/workflow`);
+    const inspector = page.locator(".workflow-inspector");
+    await page.locator('.workflow-node[data-step="plan"]').click();
+    await inspector.locator("h4", { hasText: "Plan" }).waitFor();
+    await page.locator('.workflow-node[data-step="implement"]').click({ modifiers: ["Control"] });
+    await inspector.locator("h4", { hasText: "Implement" }).waitFor();
+    expect(await page.locator(".workflow-node.selected").count()).toBe(1);
+    expect(await inspector.getByRole("button", { name: /Make a template/ }).count()).toBe(0);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a block opens its template in the same editor, asking about unsaved edits first, and Back returns",
+  async () => {
+    const { page, workflow } = await openWorkflow("/workflows/templates", (files) =>
+      files.templates.write({ scope: "global", id: "composed", text: COMPOSED }),
+    );
+    const asked: string[] = [];
+    page.on("dialog", (dialog) => {
+      asked.push(dialog.message());
+      void (asked.length === 1 ? dialog.dismiss() : dialog.accept());
+    });
+    await editTemplate(page, "Feature and complete");
+    const title = page.locator(".editor-chrome h2");
+    const inspector = page.locator(".workflow-inspector");
+    await page.locator('.workflow-node[data-step="complete"]').click();
+    const name = inspector.getByLabel("step name");
+    await name.fill("Complete it");
+    await name.press("Enter");
+    await page.locator('.workflow-node[data-step="feature"]').click();
+    await shot(page, "template-block-open");
+
+    // Unsaved, it asks first; declined, the template stays open as it was.
+    await inspector.getByRole("button", { name: "Open template" }).click();
+    await waitFor("the question", async () => asked.length === 1);
+    expect(asked[0]).toBe("Save the changes to composed.yaml and open feature.yaml?");
+    expect(await title.textContent()).toBe("Feature and complete");
+
+    // Accepted, it is saved and the inner template opens, with the way back.
+    await inspector.getByRole("button", { name: "Open template" }).click();
+    await waitFor("the inner template", async () => (await title.textContent()) === "Feature");
+    expect(workflow.templates.file("global", "composed")?.text).toContain("label: Complete it");
+    await page.locator('.workflow-node[data-step="review"]').waitFor();
+    await shot(page, "template-block-opened");
+    await page.getByRole("button", { name: "Back to Feature and complete" }).click();
+    await waitFor("the outer template", async () => (await title.textContent()) === "Feature and complete");
+    await page.locator('.workflow-node.block[data-step="feature"]').waitFor();
+    expect(await page.getByRole("button", { name: /^Back to/ }).count()).toBe(0);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "chosen steps become a template with a block in their place, and a block is written out in place",
+  async () => {
+    const { page, workflow } = await openWorkflow("/workflows/templates", (files) =>
+      files.templates.write({ scope: "global", id: "long", text: LONG }),
+    );
+    await editTemplate(page, "Long");
+    const inspector = page.locator(".workflow-inspector");
+    await page.locator('.workflow-node[data-step="build"]').click();
+    // Steps a block cannot stand for are refused before anything is asked: these have two ways in.
+    await page.locator('.workflow-node[data-step="ship"]').click({ modifiers: ["Control"] });
+    await inspector.getByRole("button", { name: "Make a template of these steps…" }).click();
+    await page.locator(".workflow-refusal", { hasText: /cannot be one block: .*one way in/ }).waitFor();
+    await shot(page, "template-extract-refused");
+    expect(await page.locator("dialog[open]").count()).toBe(0);
+
+    await page.locator('.workflow-node[data-step="ship"]').click({ modifiers: ["Control"] });
+    await page.locator('.workflow-node[data-step="review"]').click({ modifiers: ["Control"] });
+    await inspector.locator("h4", { hasText: "2 steps" }).waitFor();
+    expect(await page.locator(".workflow-node.selected").count()).toBe(2);
+    await shot(page, "template-chosen-steps");
+    await inspector.getByRole("button", { name: "Make a template of these steps…" }).click();
+    const dialog = page.locator("dialog[open]");
+    await dialog.getByLabel("Template id").fill("work");
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await dialog.waitFor({ state: "detached" });
+    const saved = workflow.templates.file("global", "work")?.text ?? "";
+    expect(saved).toContain("start: build");
+    expect(saved).toContain("outcome: approved");
+    const block = page.locator('.workflow-node.block[data-step="work"]');
+    await block.waitFor();
+    expect(await page.locator(".workflow-node").count()).toBe(3);
+    // Its way out is the steps' way out, and the toolbox offers the new template.
+    await page
+      .locator('.react-flow__edge[aria-label="Edge from work to ship"]')
+      .waitFor({ state: "attached" });
+    await page
+      .locator('.workflow-tool:has(svg[aria-label="workflow"]) .label')
+      .getByText("work", { exact: true })
+      .waitFor();
+    await shot(page, "template-extracted");
+
+    // Written out again: the template's steps, framed, editable here.
+    await block.click();
+    await inspector.getByRole("button", { name: "Write out here" }).click();
+    await page.locator('.workflow-frame[data-block="work"]').waitFor();
+    await page.locator('.workflow-node[data-step="work.review"]').click();
+    expect(await inspector.getByLabel("step name").isDisabled()).toBe(false);
+    await shot(page, "template-written-out");
+    await page.locator(".page button.create", { hasText: "Save" }).click();
+    await waitFor("the template to be saved", async () =>
+      (workflow.templates.file("global", "long")?.text ?? "").includes("block: work"),
+    );
+  },
+  60_000,
+);
+
 test.skipIf(!usable)(
   "a template whose block points to a missing workflow, or to itself, says so",
   async () => {

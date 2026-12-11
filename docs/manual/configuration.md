@@ -272,7 +272,19 @@ written out in full is tagged **copy**; **Save to catalogue…** on it writes th
 the template point to it (a checkout's template saves its steps from the Workflows page's Steps tab).
 The toolbox's **Workflows** are the other templates: drag one onto the canvas to add it as a block,
 drawn as one step with its number of steps. The inspector lists the steps in it and the outcomes it
-ends with.
+ends with, and offers **Open template**, which opens the inner template in the same editor (asking
+first to save unsaved edits) with **Back to** the one it came from — Save and Cancel go back there
+too — and **Write out here**, which replaces the block with the inner template's steps, framed as a
+block (`feature.plan`, and an entry under `blocks`) and edited in this template without touching the
+other one.
+
+The other way round, Ctrl-, ⌘- or Shift-click steps of a global or workspace template (or draw a box
+around them with Shift held) and choose **Make a template of these steps…** in the inspector or on a
+right-click: the steps and the connections between them are saved as a new template, in the place
+the dialog says, and a block pointing to it takes their place. The connections into them become the
+block's way in, so they must all lead to one step; the ones out of them become its ways out, so each
+outcome must lead one way. Steps that cannot be one block are refused with why, before anything is
+saved. Steps that point to a file keep pointing to it in the new template.
 
 Attaching a template copies every step into the change's workflow, so editing the change's
 workflow, or a step file later, never changes the other. The copy remembers its step file, and

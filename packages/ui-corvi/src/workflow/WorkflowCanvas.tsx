@@ -88,18 +88,72 @@ const isTextEntry = (target: EventTarget): boolean =>
   target instanceof HTMLElement &&
   (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 
+const EXTRACT_LABEL = "Make a template of these steps…";
+
+/** A step added to the chosen ones, or taken out of them: what Ctrl-, ⌘- or Shift-click does. */
+const toggled = (selection: Selection, id: string): Selection => {
+  const before =
+    selection?.kind === "steps" ? selection.ids : selection?.kind === "step" ? [selection.id] : [];
+  const ids = before.includes(id) ? before.filter((one) => one !== id) : [...before, id];
+  const [only] = ids;
+  return ids.length === 0
+    ? null
+    : ids.length === 1 && only !== undefined
+      ? { kind: "step", id: only }
+      : { kind: "steps", ids };
+};
+
+/** Several chosen steps: which, and what can be done with them together. */
+function StepsInspector({
+  steps,
+  onExtract,
+}: {
+  steps: readonly WorkflowStep[];
+  onExtract: (() => void) | undefined;
+}): JSX.Element {
+  return (
+    <section>
+      <h4>{steps.length} steps</h4>
+      <div className="workflow-contents">
+        <ul>
+          {steps.map((step) => (
+            <li key={step.id}>{step.label}</li>
+          ))}
+        </ul>
+      </div>
+      {onExtract && (
+        <>
+          <p className="hint">
+            Save them as a workflow template of their own, with a block pointing to it in their place: their
+            connections become the block's.
+          </p>
+          <div className="actions">
+            <button type="button" onClick={onExtract}>
+              {EXTRACT_LABEL}
+            </button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 /** What the inspector shows: a step, a connection or a block's frame of the graph, or a toolbox entry
  * — the last only to read: a workflow step, or a whole workflow, is added by dragging it onto the
  * canvas. */
 type Selection =
   | { kind: "step"; id: string }
+  /** Several steps, chosen together to be made a template of. */
+  | { kind: "steps"; ids: readonly string[] }
   | { kind: "edge"; key: string }
   | { kind: "block"; id: string }
   | { kind: "tool"; key: string }
   | { kind: "workflow"; key: string }
   | null;
 type Menu =
-  { x: number; y: number; kind: "step"; id: string } | { x: number; y: number; kind: "edge"; key: string };
+  | { x: number; y: number; kind: "step"; id: string }
+  | { x: number; y: number; kind: "steps"; ids: readonly string[] }
+  | { x: number; y: number; kind: "edge"; key: string };
 export type WorkflowCanvasProps = {
   readonly definition: WorkflowDefinition;
   readonly library: readonly WorkflowStepTemplateDto[];
@@ -121,6 +175,14 @@ export type WorkflowCanvasProps = {
   readonly references?: boolean;
   /** Open a referenced workflow step file, to edit it there. */
   readonly onOpenStepFile?: (id: string) => void;
+  /** Open the workflow template a block points to (by id), to edit it there. */
+  readonly onOpenTemplate?: (id: string) => void;
+  /** Write a block (by step id) out in place: its template's steps, kept in this template. */
+  readonly onWriteOutBlock?: (step: string) => void;
+  /** Make a template of several steps (by id), with a block pointing to it in their place; answers
+   * why not when they cannot be one block, which the canvas says. Without it, steps are chosen one at
+   * a time. */
+  readonly onExtractTemplate?: (steps: readonly string[]) => string | undefined;
   /** The template steps whose reference has no content here, by id, with why: the step file is
    * missing, or not read (yet, or on this page). They are neither copied nor saved to the
    * catalogue, which would make an empty step of a placeholder. */
@@ -154,6 +216,9 @@ function CanvasInner({
   onSaveStep,
   references = false,
   onOpenStepFile,
+  onOpenTemplate,
+  onWriteOutBlock,
+  onExtractTemplate,
   unresolvedReferences,
   workflows = NO_WORKFLOWS,
   aside,
@@ -163,6 +228,8 @@ function CanvasInner({
   const [menu, setMenu] = useState<Menu | null>(null);
   const [pending, setPending] = useState<PendingConnection | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  // Several steps are chosen together only where they can be made a template of.
+  const choosing = onExtractTemplate !== undefined && !readOnly;
 
   const built = useMemo<CanvasNode[]>(() => {
     const steps: CanvasNode[] = definition.steps.map((step) => {
@@ -171,7 +238,9 @@ function CanvasInner({
         id: step.id,
         type: "step",
         position: step.position,
-        selected: selection?.kind === "step" && selection.id === step.id,
+        selected:
+          (selection?.kind === "step" && selection.id === step.id) ||
+          (selection?.kind === "steps" && selection.ids.includes(step.id)),
         data: {
           step,
           reference: references ? step.step : undefined,
@@ -366,6 +435,11 @@ function CanvasInner({
     });
   };
 
+  const extract = (ids: readonly string[]): void => {
+    const refused = onExtractTemplate?.(ids);
+    setRefusal(refused === undefined ? null : `These steps cannot be one block: ${refused}`);
+  };
+
   /** The workflow has one start, so a new one takes the old one's place. */
   const makeStart = (id: string): void => {
     setRefusal(null);
@@ -430,6 +504,13 @@ function CanvasInner({
   };
 
   const selectedStep = selection?.kind === "step" ? stepById(selection.id) : undefined;
+  const selectedSteps =
+    selection?.kind === "steps"
+      ? selection.ids.flatMap((id) => {
+          const step = stepById(id);
+          return step === undefined ? [] : [step];
+        })
+      : [];
   const selectedTool =
     selection?.kind === "tool" ? library.find((one) => one.key === selection.key) : undefined;
   const selectedWorkflow =
@@ -531,15 +612,36 @@ function CanvasInner({
             if (next !== definition) onChange(next);
           }}
           onConnect={onConnect}
-          onNodeClick={(_event, node) =>
+          onNodeClick={(event, node) => {
+            // Where steps are not chosen together, a modifier-click selects the step as any click does.
+            if (choosing && node.type === "step" && (event.ctrlKey || event.metaKey || event.shiftKey)) {
+              setSelection(toggled(selection, node.id));
+              return;
+            }
             setSelection(
               node.type === "step"
                 ? { kind: "step", id: node.id }
                 : node.type === "frame"
                   ? { kind: "block", id: node.data.block.id }
                   : null,
-            )
-          }
+            );
+          }}
+          onSelectionEnd={() => {
+            // A box drawn with Shift held: the steps inside it.
+            if (!choosing) return;
+            const ids = flow
+              .getNodes()
+              .filter((node) => node.type === "step" && node.selected)
+              .map((node) => node.id);
+            const [only] = ids;
+            if (ids.length > 1) setSelection({ kind: "steps", ids });
+            else setSelection(only === undefined ? null : { kind: "step", id: only });
+          }}
+          onSelectionContextMenu={(event) => {
+            event.preventDefault();
+            if (selection?.kind === "steps")
+              setMenu({ x: event.clientX, y: event.clientY, kind: "steps", ids: selection.ids });
+          }}
           onEdgeClick={(_event, edge) =>
             setSelection(edge.id === START_NODE ? null : { kind: "edge", key: edge.id })
           }
@@ -552,6 +654,10 @@ function CanvasInner({
             event.preventDefault();
             // Read-only, the only item is the jump, which the current step does not offer.
             if (node.type !== "step" || (readOnly && (onJump === undefined || node.id === current))) return;
+            if (selection?.kind === "steps" && selection.ids.includes(node.id)) {
+              setMenu({ x: event.clientX, y: event.clientY, kind: "steps", ids: selection.ids });
+              return;
+            }
             setSelection({ kind: "step", id: node.id });
             setMenu({ x: event.clientX, y: event.clientY, kind: "step", id: node.id });
           }}
@@ -561,6 +667,8 @@ function CanvasInner({
             setSelection({ kind: "edge", key: edge.id });
             setMenu({ x: event.clientX, y: event.clientY, kind: "edge", key: edge.id });
           }}
+          multiSelectionKeyCode={choosing ? undefined : null}
+          selectionKeyCode={choosing ? undefined : null}
           nodesDraggable={!readOnly}
           nodesConnectable={!readOnly}
           deleteKeyCode={null}
@@ -609,6 +717,17 @@ function CanvasInner({
                   deleteStep(menu.id);
                 }}
               />
+            ) : menu.kind === "steps" ? (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenu(null);
+                  extract(menu.ids);
+                }}
+              >
+                {EXTRACT_LABEL}
+              </button>
             ) : (
               <button
                 type="button"
@@ -638,6 +757,10 @@ function CanvasInner({
             unresolved={unresolvedReferences?.get(selectedStep.id)}
             canSave={onSaveStep !== undefined}
             onOpenStepFile={onOpenStepFile}
+            {...(onOpenTemplate === undefined ? {} : { onOpenTemplate })}
+            {...(onWriteOutBlock === undefined || readOnly
+              ? {}
+              : { onWriteOut: () => onWriteOutBlock(selectedStep.id) })}
             labelOf={labelOf}
             onHalt={() => toggleHalt(selectedStep.id)}
             onChange={(next) => {
@@ -650,6 +773,13 @@ function CanvasInner({
             onDeleteEdge={(key) => deleteEdge(key, true)}
             {...(removable(selectedStep.id) ? {} : { unremovable: CURRENT_STAYS })}
           />
+        ) : selectedSteps.length > 0 ? (
+          <StepsInspector
+            steps={selectedSteps}
+            onExtract={
+              onExtractTemplate === undefined ? undefined : () => extract(selectedSteps.map((one) => one.id))
+            }
+          />
         ) : selectedTool !== undefined ? (
           <ToolPreview tool={selectedTool} readOnly={readOnly} references={references} />
         ) : selectedWorkflow !== undefined ? (
@@ -660,6 +790,7 @@ function CanvasInner({
             definition={definition}
             readOnly={readOnly}
             onChange={onChange}
+            {...(onOpenTemplate === undefined ? {} : { onOpenTemplate })}
           />
         ) : selectedEdge !== undefined ? (
           <ConnectionInspector

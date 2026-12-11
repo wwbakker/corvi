@@ -101,9 +101,12 @@ const wayProblems = (
 export const expandBlocks = (
   definition: WorkflowDefinition,
   lookup: TemplateLookup,
+  /** Only this block (a step id); the others stay as they are. */
+  only?: string,
 ): { readonly value: WorkflowDefinition; readonly reasons: readonly string[] } => {
   const inners = new Map<string, WorkflowDefinition>();
   for (const step of definition.steps) {
+    if (only !== undefined && step.id !== only) continue;
     const inner = step.workflow === undefined ? undefined : sourceOf(lookup, step.workflow);
     if (inner !== undefined) inners.set(step.id, inner);
   }
@@ -304,6 +307,7 @@ const contentOf = (definition: WorkflowDefinition): string => {
       definition.steps.map((one) => [
         one.id,
         one.step,
+        one.workflow,
         one.block,
         one.label,
         one.kind,
@@ -358,4 +362,146 @@ export const collapseBlocks = (
           : fold(folded, block.id);
       }, current);
   return fold(definition, undefined);
+};
+
+/** A template's block written out in place: the steps of the template it points to, framed as a
+ * block, as a change's workflow holds them. Another block on the same template stays a pointer. */
+export const writeOutBlock = (
+  definition: WorkflowDefinition,
+  stepId: string,
+  lookup: TemplateLookup,
+): { readonly value: WorkflowDefinition; readonly reasons: readonly string[] } => {
+  const step = definition.steps.find((one) => one.id === stepId);
+  if (step?.workflow === undefined) return { value: definition, reasons: [`"${stepId}" is not a block`] };
+  if (sourceOf(lookup, step.workflow) === undefined)
+    return { value: definition, reasons: [`the workflow template "${step.workflow}" cannot be read here`] };
+  return expandBlocks(definition, lookup, stepId);
+};
+
+/** What `extractBlock` makes: the new template, and the definition with a block pointing to it in
+ * place of the chosen steps. */
+export type ExtractedBlock = {
+  readonly template: WorkflowDefinition;
+  readonly definition: WorkflowDefinition;
+};
+
+/** Chosen steps of a template made into a template of their own, and a block pointing to it in
+ * their place: the inverse of writing a block out. The steps keep their ids in the new template; an
+ * edge leaving them ends it there, with its outcome, and the block's ways out lead where those edges
+ * did. Refused, with why, when the block would not do what the steps did: expanding it again has to
+ * give the same graph back. */
+export const extractBlock = (
+  definition: WorkflowDefinition,
+  stepIds: readonly string[],
+  names: { readonly block: string; readonly workflow: string; readonly label: string },
+): ExtractedBlock | { readonly reasons: readonly string[] } => {
+  const chosen = new Set(stepIds);
+  const steps = definition.steps.filter((step) => chosen.has(step.id));
+  if (steps.length === 0) return { reasons: ["choose the steps to make a template of"] };
+  if (steps.length !== chosen.size) return { reasons: ["a chosen step is not in this workflow"] };
+  const { block, workflow, label } = names;
+  if (definition.steps.some((step) => step.id === block && !chosen.has(step.id)))
+    return { reasons: [`"${block}" is the id of another step`] };
+  if ((definition.blocks ?? []).some((one) => one.id === block))
+    return { reasons: [`"${block}" is the id of a block already`] };
+  if (definition.steps.some((step) => step.workflow === workflow))
+    return { reasons: [`this template has a block of "${workflow}" already`] };
+
+  // A block written out here goes along whole, or not at all.
+  const moved = new Set<string>();
+  for (const one of definition.blocks ?? []) {
+    const inside = withInnerBlocks(definition, one.id);
+    const members = definition.steps.filter((step) => step.block !== undefined && inside.has(step.block));
+    const taken = members.filter((step) => chosen.has(step.id));
+    if (taken.length > 0 && taken.length < members.length)
+      return { reasons: [`choose all the steps of the block "${one.label}", or none of them`] };
+    if (taken.length > 0) moved.add(one.id);
+  }
+
+  const entries = new Set(
+    definition.edges
+      .filter((edge) => !chosen.has(edge.from) && edge.to !== undefined && chosen.has(edge.to))
+      .flatMap((edge) => edge.to ?? []),
+  );
+  if (chosen.has(definition.start)) entries.add(definition.start);
+  if (entries.size > 1)
+    return {
+      reasons: [
+        `connections lead into the chosen steps at ${[...entries].map((id) => `"${id}"`).join(" and ")}: a block has one way in`,
+      ],
+    };
+  const [start] = entries;
+  if (start === undefined)
+    return { reasons: ["no connection leads into the chosen steps: a block needs a way in"] };
+
+  const left = Math.min(...steps.map((step) => step.position.x));
+  const top = Math.min(...steps.map((step) => step.position.y));
+  const innerBlocks = (definition.blocks ?? []).filter((one) => moved.has(one.id));
+  const template: WorkflowDefinition = {
+    label,
+    instructions: "",
+    start,
+    steps: steps.map((step) => ({
+      ...step,
+      position: { x: step.position.x - left, y: step.position.y - top },
+    })),
+    edges: definition.edges
+      .filter((edge) => chosen.has(edge.from))
+      .map((edge) =>
+        edge.to !== undefined && chosen.has(edge.to)
+          ? edge
+          : { from: edge.from, ...(edge.outcome === undefined ? {} : { outcome: edge.outcome }) },
+      ),
+    ...(innerBlocks.length === 0 ? {} : { blocks: innerBlocks }),
+  };
+
+  // The chosen steps as a written-out block of that template, which folds as any other.
+  const rename = (id: string): string => (chosen.has(id) ? innerId(block, id) : id);
+  const renameBlock = (id: string | undefined): string =>
+    id === undefined ? block : moved.has(id) ? innerId(block, id) : id;
+  const entry: WorkflowBlock = { id: block, workflow, label, instructions: "" };
+  const marked: WorkflowDefinition = {
+    ...definition,
+    start: rename(definition.start),
+    steps: definition.steps.map((step) =>
+      chosen.has(step.id) ? { ...step, id: rename(step.id), block: renameBlock(step.block) } : step,
+    ),
+    edges: definition.edges.map((edge) => ({
+      ...edge,
+      from: rename(edge.from),
+      ...(edge.to === undefined ? {} : { to: rename(edge.to) }),
+    })),
+    blocks: [
+      ...(definition.blocks ?? []).map((one) =>
+        moved.has(one.id) ? { ...one, id: innerId(block, one.id), block: renameBlock(one.block) } : one,
+      ),
+      entry,
+    ],
+  };
+  const folded = foldBlock(marked, entry, template);
+  const again = expandBlocks(folded, (id) => (id === workflow ? { definition: template } : undefined));
+  const errors = [
+    ...validateDefinition(template).errors,
+    ...validateDefinition(folded).errors,
+    ...again.reasons,
+  ];
+  if (errors.length > 0) return { reasons: errors };
+  if (contentOf(again.value) !== contentOf(marked))
+    return {
+      reasons: [
+        "the chosen steps' ways out cannot be one block's: each outcome of a block leads one way, and a step without a way out would follow the block's",
+      ],
+    };
+  // Where the chosen steps began, without the frame's room a written-out block has; the steps under
+  // them move up by what they took.
+  const bottom = Math.max(...steps.map((step) => step.position.y));
+  const entryX = steps.find((step) => step.id === start)?.position.x ?? left;
+  const placed = folded.steps.map((step): WorkflowStep => {
+    if (step.id === block) return { ...step, position: { x: entryX, y: top } };
+    const before = definition.steps.find((one) => one.id === step.id)?.position ?? step.position;
+    return before.y > bottom
+      ? { ...step, position: { x: before.x, y: before.y - (bottom - top) } }
+      : { ...step, position: before };
+  });
+  return { template, definition: { ...folded, steps: placed } };
 };

@@ -38,6 +38,11 @@ type FileEditorProps<F extends ProfileFileDto> = {
   onSave: () => void;
   onCancel: () => void;
   onDelete: () => void;
+  /** Open another global or workspace file of this page in the editor, after asking about unsaved
+   * edits: one this file points to. Save, Cancel and Back then return here. */
+  onOpen: (file: F) => void;
+  /** The file this one was opened from, and the way back to it; undefined when opened from the list. */
+  back: { readonly label: string; readonly onBack: () => void } | undefined;
 };
 
 export function FileListPage<
@@ -91,6 +96,9 @@ export function FileListPage<
 }): JSX.Element {
   const [listing, setListing] = useState<L | null>(null);
   const [editing, setEditing] = useState<Editing<F> | null>(null);
+  // The files the one being edited was opened from, the last one nearest: Save, Cancel and Back go
+  // back to it.
+  const [trail, setTrail] = useState<readonly Editing<F>[]>([]);
   const [draft, setDraft] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   // The Repositories block: the active changes to choose from, the chosen one, and what its
@@ -135,9 +143,10 @@ export function FileListPage<
       .catch((e: Error) => complain(e.message));
   };
 
-  /** Write the file and say what happened; resolves to whether it was written. A failure keeps
-   * the draft and lands in the notice — whichever button started the save. */
-  const save = useCallback(async (): Promise<boolean> => {
+  /** Write the draft; resolves to the listing it lands in (undefined for a checkout's file), or
+   * `false` when it was refused. A failure keeps the draft and lands in the notice — whichever
+   * button started the save. */
+  const write = async (): Promise<L | undefined | false> => {
     if (!editing) return false;
     const { file, target } = editing;
     setNotice(null);
@@ -149,19 +158,78 @@ export function FileListPage<
           text: draft,
         });
         setRepositories(fresh);
-      } else {
-        const write: ProfileFileWriteDto = { ...target, id: file.id, text: draft };
-        const fresh = await api.writeFile(write);
-        setListing(fresh);
+        return undefined;
       }
-      setEditing(null);
-      say(`Saved ${file.id}${extension}`);
-      return true;
+      const write: ProfileFileWriteDto = { ...target, id: file.id, text: draft };
+      const fresh = await api.writeFile(write);
+      setListing(fresh);
+      return fresh;
     } catch (e) {
       complain(e instanceof Error ? e.message : String(e));
       return false;
     }
-  }, [editing, draft]);
+  };
+
+  /** Edit a file, with its text as the listing has it now. */
+  const edit = (next: Editing<F>, files: readonly F[] = listing?.files ?? []): void => {
+    const { file } = next;
+    const fresh =
+      files.find((f) => f.id === file.id && f.scope === file.scope && f.workspace === file.workspace) ?? file;
+    setEditing({ ...next, file: fresh });
+    setDraft(fresh.text);
+  };
+
+  /** Leave the file being edited: back to the one it was opened from, or to the list. */
+  const leave = (files?: readonly F[]): void => {
+    const previous = trail.at(-1);
+    if (previous === undefined) {
+      setEditing(null);
+      return;
+    }
+    setTrail(trail.slice(0, -1));
+    edit(previous, files);
+  };
+
+  const save = useCallback(async (): Promise<boolean> => {
+    if (!editing) return false;
+    const written = await write();
+    if (written === false) return false;
+    say(`Saved ${editing.file.id}${extension}`);
+    leave(written?.files);
+    return true;
+  }, [editing, draft, trail, listing]);
+
+  /** Unsaved edits are saved first, when the user says so; resolves to whether to go on. */
+  const settled = async (going: string): Promise<boolean> => {
+    if (editing === null || draft === editing.file.text) return true;
+    if (!window.confirm(`Save the changes to ${editing.file.id}${extension} and ${going}?`)) return false;
+    const written = await write();
+    if (written === false) return false;
+    say(`Saved ${editing.file.id}${extension}`);
+    return true;
+  };
+
+  const open = (file: F): void => {
+    if (editing === null || (file.scope !== "global" && file.scope !== "workspace")) return;
+    const target: WriteTarget =
+      file.scope === "workspace" && file.workspace !== undefined
+        ? { scope: "workspace", workspace: file.workspace }
+        : { scope: "global" };
+    const from = editing;
+    void settled(`open ${file.id}${extension}`).then((go) => {
+      if (!go) return;
+      setTrail([...trail, from]);
+      edit({ file, target });
+    });
+  };
+
+  const back = (): void => {
+    const previous = trail.at(-1);
+    if (previous === undefined) return;
+    void settled(`go back to ${previous.file.id}${extension}`).then((go) => {
+      if (go) leave();
+    });
+  };
 
   // The leave guard: unsaved edits are the draft that differs from the file, and the one save
   // that ends it is this page's own — the same write its Save button makes. The view is a value:
@@ -182,6 +250,7 @@ export function FileListPage<
     if (!window.confirm(`Delete ${file.id}${extension}? This cannot be undone.`)) return;
     const gone = (): void => {
       setEditing(null);
+      setTrail([]);
       say(`Deleted ${file.id}${extension}`);
     };
     if (target.scope === "repository") {
@@ -391,8 +460,15 @@ export function FileListPage<
             setNotice(null);
           }}
           onSave={save}
-          onCancel={() => setEditing(null)}
+          onCancel={() => leave()}
           onDelete={() => remove(editing.file, editing.target)}
+          onOpen={open}
+          back={(() => {
+            const previous = trail.at(-1);
+            return previous === undefined
+              ? undefined
+              : { label: previous.file.label ?? previous.file.id, onBack: back };
+          })()}
         />
       </div>
     );
