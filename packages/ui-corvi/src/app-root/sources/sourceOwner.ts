@@ -13,6 +13,7 @@ import {
   type RemoteAvailabilitySnapshotDto,
   type RemoteAvailabilityStatusDto,
 } from "@corvi/contracts/availability";
+import { rereadMs } from "./reread.ts";
 
 /**
  * The page's owner of remote availability, its client gate, and the clients themselves.
@@ -135,9 +136,6 @@ const gateResponse = (status: number, failure: GateFailure, sourceId: string): R
     }),
     { status, headers: { "content-type": "application/json" } },
   );
-
-/** How long a failed snapshot read waits before the next one: half a second doubling to thirty. */
-const rereadMs = (failures: number): number => Math.min(30_000, 500 * 2 ** failures);
 
 export const makeSourceOwner = (deps: SourceOwnerDeps): SourceOwner => {
   const innerFetch: FetchLike = deps.fetch ?? ((input, init) => fetch(input, init));

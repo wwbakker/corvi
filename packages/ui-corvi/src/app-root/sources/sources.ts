@@ -26,6 +26,7 @@ import {
 } from "react";
 import { apiClient } from "../api.ts";
 import { useServerEvent } from "../events.ts";
+import { makeRereader, type Rereader } from "./reread.ts";
 import { makeSourceOwner, statusOf, type OwnerAvailability, type SourceOwner } from "./sourceOwner.ts";
 
 /** One server the page can reach. `id` is `""` for the local server and the local workspace id
@@ -99,17 +100,24 @@ export function SourcesProvider({ children }: { children: ReactNode }): ReactEle
   }
   const owner = ownerRef.current;
 
-  const reload = useCallback((): void => {
-    apiClient.workspaces
-      .list()
-      .then(({ workspaces }) => setSources(sourcesFrom(workspaces)))
-      .catch(() => {}) // no answer yet: the local source stands
-      .finally(() => setReady(true));
-  }, []);
-
+  // The workspace list, read on mount and after a settings save, and read again after a failure:
+  // until it answers the local source stands, and nothing else would ask for it. The rereader is
+  // made in the effect, not the render, so StrictMode's cleanup-and-rerun drives a fresh one.
+  const rereader = useRef<Rereader | undefined>(undefined);
   useEffect(() => {
-    reload();
-  }, [reload]);
+    const workspaceList = makeRereader({
+      read: () => apiClient.workspaces.list(),
+      onAnswer: ({ workspaces }) => setSources(sourcesFrom(workspaces)),
+      onSettled: () => setReady(true),
+    });
+    rereader.current = workspaceList;
+    workspaceList.start();
+    return () => {
+      workspaceList.dispose();
+      if (rereader.current === workspaceList) rereader.current = undefined;
+    };
+  }, []);
+  const reload = useCallback((): void => rereader.current?.start(), []);
   // The owner's lifetime is the provider's, but disposal is deferred by a tick: React's
   // StrictMode remount runs this cleanup and then the effect again synchronously, so disposing
   // on the spot would leave the remounted tree driving a dead owner (effects re-run, the render
