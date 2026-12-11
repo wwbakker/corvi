@@ -23,6 +23,12 @@ export type PresentedWindow = TerminalWindow & {
   busy: boolean;
   working: boolean;
   agent: boolean;
+  /** An agent window this server has heard nothing from: no status reported (or cleared) since it
+   * started, and none parsed from the agent's output. Statuses live in server memory, so after a
+   * restart a working agent reads as idle until its next heartbeat; the orchestrator counts a
+   * silent agent as working for that long (`orchestrator/server/model.ts`). Set where windows are
+   * listed, which is where the stored status is known; absent means heard. */
+  silent?: boolean;
 };
 
 /** What the merge has gathered from the presenters before the core's defaults compose it:

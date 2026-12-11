@@ -18,6 +18,7 @@ import {
 import type { OpenHarnessWindow } from "../../../apps/server/src/harnesses/server/env.ts";
 import { awaitStatusChange } from "../../../apps/server/src/orchestrator/server/await.ts";
 import {
+  RESTART_GRACE_MS,
   START_GRACE_MS,
   queueOf,
   standingOf,
@@ -32,6 +33,7 @@ import { startEntry } from "../../../apps/server/src/orchestrator/server/start.t
 import { startRequestedAgent } from "../../../apps/server/src/change-workflow/server/agent.ts";
 import {
   forgetChange,
+  forgetSightingsExcept,
   noteWorking,
   rememberStart,
   wasSeenWorking,
@@ -92,7 +94,12 @@ const statusOf = (
   observations: readonly ChangeObservation[],
   maxActive = 3,
   now = 1_000_000,
-  caps: { readonly maxOpen?: number; readonly cooldownSeconds?: number } = {},
+  caps: {
+    readonly maxOpen?: number;
+    readonly cooldownSeconds?: number;
+    readonly others?: readonly ChangeObservation[];
+    readonly serverStartedAt?: number;
+  } = {},
 ): OrchestratorStatusDto =>
   statusFrom({
     workspace: "ws",
@@ -101,11 +108,20 @@ const statusOf = (
     cooldownSeconds: caps.cooldownSeconds ?? 0,
     entries,
     observations: observed(observations),
+    others: caps.others ?? [],
     now,
+    serverStartedAt: caps.serverStartedAt ?? LONG_AGO,
   });
 
-const stateOf = (observation: ChangeObservation, now: number, cooldownMs = 0): string =>
-  standingOf(observation, now, cooldownMs).state;
+/** A server start long before every `now` here: no restart grace applies. */
+const LONG_AGO = -1_000_000_000;
+
+const stateOf = (
+  observation: ChangeObservation,
+  now: number,
+  cooldownMs = 0,
+  serverStartedAt = LONG_AGO,
+): string => standingOf(observation, now, cooldownMs, serverStartedAt).state;
 
 test("the queue is the marked entries that are still open and not yet a change, oldest first", () => {
   const entries = [
@@ -123,22 +139,51 @@ test("the queue is the marked entries that are still open and not yet a change, 
 test("a started change is working while an agent says so or it was just started, else waiting, and done when closed", () => {
   const now = 5_000_000;
   const open = { changeId: "c", open: true, title: "C" };
-  expect(stateOf({ ...open, agentWorking: true, agentSeenWorking: true }, now)).toBe("working");
-  expect(stateOf({ ...open, agentWorking: false, agentSeenWorking: false }, now)).toBe("waiting");
+  expect(stateOf({ ...open, agentWorking: true, agentSilent: false, agentSeenWorking: true }, now)).toBe(
+    "working",
+  );
+  expect(stateOf({ ...open, agentWorking: false, agentSilent: false, agentSeenWorking: false }, now)).toBe(
+    "waiting",
+  );
   // The grace: no agent was seen working yet, but the start is recent. A report of waiting does
   // not end it: claude and pi say so as their session starts, before their first turn.
   expect(
-    stateOf({ ...open, agentWorking: false, agentSeenWorking: false, startedAt: now - 1_000 }, now),
+    stateOf(
+      { ...open, agentWorking: false, agentSilent: false, agentSeenWorking: false, startedAt: now - 1_000 },
+      now,
+    ),
   ).toBe("working");
   expect(
-    stateOf({ ...open, agentWorking: false, agentSeenWorking: false, startedAt: now - START_GRACE_MS }, now),
+    stateOf(
+      {
+        ...open,
+        agentWorking: false,
+        agentSilent: false,
+        agentSeenWorking: false,
+        startedAt: now - START_GRACE_MS,
+      },
+      now,
+    ),
   ).toBe("waiting");
   // The grace ends once an agent was seen working: one that worked and stopped is waiting.
-  expect(stateOf({ ...open, agentWorking: false, agentSeenWorking: true, startedAt: now - 1_000 }, now)).toBe(
-    "waiting",
-  );
   expect(
-    stateOf({ changeId: "c", open: false, title: "C", agentWorking: true, agentSeenWorking: true }, now),
+    stateOf(
+      { ...open, agentWorking: false, agentSilent: false, agentSeenWorking: true, startedAt: now - 1_000 },
+      now,
+    ),
+  ).toBe("waiting");
+  expect(
+    stateOf(
+      {
+        changeId: "c",
+        open: false,
+        title: "C",
+        agentWorking: true,
+        agentSilent: false,
+        agentSeenWorking: true,
+      },
+      now,
+    ),
   ).toBe("done");
 });
 
@@ -155,10 +200,38 @@ test("only working changes hold a slot: waiting ones free it, done and missing o
   const status = statusOf(
     entries,
     [
-      { changeId: "c-a", open: true, title: "A", agentWorking: true, agentSeenWorking: true },
-      { changeId: "c-b", open: true, title: "B", agentWorking: false, agentSeenWorking: false },
-      { changeId: "c-c", open: false, title: "C", agentWorking: false, agentSeenWorking: false },
-      { changeId: "c-hand", open: true, title: "Hand", agentWorking: true, agentSeenWorking: true },
+      {
+        changeId: "c-a",
+        open: true,
+        title: "A",
+        agentWorking: true,
+        agentSilent: false,
+        agentSeenWorking: true,
+      },
+      {
+        changeId: "c-b",
+        open: true,
+        title: "B",
+        agentWorking: false,
+        agentSilent: false,
+        agentSeenWorking: false,
+      },
+      {
+        changeId: "c-c",
+        open: false,
+        title: "C",
+        agentWorking: false,
+        agentSilent: false,
+        agentSeenWorking: false,
+      },
+      {
+        changeId: "c-hand",
+        open: true,
+        title: "Hand",
+        agentWorking: true,
+        agentSilent: false,
+        agentSeenWorking: true,
+      },
     ],
     2,
   );
@@ -174,8 +247,22 @@ test("only working changes hold a slot: waiting ones free it, done and missing o
   const over = statusOf(
     entries,
     [
-      { changeId: "c-a", open: true, title: "A", agentWorking: true, agentSeenWorking: true },
-      { changeId: "c-b", open: true, title: "B", agentWorking: true, agentSeenWorking: true },
+      {
+        changeId: "c-a",
+        open: true,
+        title: "A",
+        agentWorking: true,
+        agentSilent: false,
+        agentSeenWorking: true,
+      },
+      {
+        changeId: "c-b",
+        open: true,
+        title: "B",
+        agentWorking: true,
+        agentSilent: false,
+        agentSeenWorking: true,
+      },
     ],
     1,
   );
@@ -185,9 +272,16 @@ test("only working changes hold a slot: waiting ones free it, done and missing o
 
 test("a change whose agents stopped keeps its slot through the cooldown, then waits", () => {
   const now = 5_000_000;
-  const stopped = { changeId: "c", open: true, title: "C", agentWorking: false, agentSeenWorking: true };
+  const stopped = {
+    changeId: "c",
+    open: true,
+    title: "C",
+    agentWorking: false,
+    agentSilent: false,
+    agentSeenWorking: true,
+  };
   // Seen working 10 s ago, a 60 s cooldown: still holding the slot, and saying until when.
-  expect(standingOf({ ...stopped, lastWorkingAt: now - 10_000 }, now, 60_000)).toEqual({
+  expect(standingOf({ ...stopped, lastWorkingAt: now - 10_000 }, now, 60_000, LONG_AGO)).toEqual({
     state: "working",
     coolingUntil: now + 50_000,
   });
@@ -195,7 +289,7 @@ test("a change whose agents stopped keeps its slot through the cooldown, then wa
   // No cooldown: today's behaviour, the slot frees at once.
   expect(stateOf({ ...stopped, lastWorkingAt: now - 1 }, now, 0)).toBe("waiting");
   // A working agent is just working, with no cooldown to report; a closed change is done.
-  expect(standingOf({ ...stopped, agentWorking: true, lastWorkingAt: now }, now, 60_000)).toEqual({
+  expect(standingOf({ ...stopped, agentWorking: true, lastWorkingAt: now }, now, 60_000, LONG_AGO)).toEqual({
     state: "working",
   });
   expect(stateOf({ ...stopped, open: false, lastWorkingAt: now }, now, 60_000)).toBe("done");
@@ -211,7 +305,7 @@ test("a change whose agents stopped keeps its slot through the cooldown, then wa
   expect(cooling.freeSlots).toBe(0);
   expect(cooling.cooldownSeconds).toBe(60);
   expect(startRefusal(cooling, entries[1], "q")).toBe(
-    "no free slot: 1 of 1 changes are working (1 of them cooling down after their agent stopped)",
+    "no free slot: 1 of 1 changes are working (1 cooling down after their agent stopped)",
   );
 });
 
@@ -230,6 +324,18 @@ test("a change seen working is remembered through its cooldown, then forgotten; 
   forgetChange("cool-b");
   expect(noteWorking("cool-b", false, 60_000, now + 1)).toBeUndefined();
   expect(wasSeenWorking("cool-b")).toBe(false);
+});
+
+test("the sightings of a change that is gone are forgotten, so an id used again starts afresh", () => {
+  const now = 7_500_000;
+  noteWorking("gone-a", true, 60_000, now);
+  noteWorking("kept-a", true, 60_000, now);
+  forgetSightingsExcept(new Set(["kept-a"]));
+  expect(wasSeenWorking("gone-a")).toBe(false);
+  expect(noteWorking("gone-a", false, 60_000, now + 1)).toBeUndefined();
+  expect(wasSeenWorking("kept-a")).toBe(true);
+  expect(noteWorking("kept-a", false, 60_000, now + 1)).toBe(now);
+  forgetChange("kept-a");
 });
 
 test("a change is seen working from its first working read until it is forgotten", () => {
@@ -253,8 +359,22 @@ test("the open cap counts waiting changes too: a start needs room under both cap
     entryOf({ id: "q", pickup }),
   ];
   const waiting = [
-    { changeId: "c-a", open: true, title: "A", agentWorking: false, agentSeenWorking: true },
-    { changeId: "c-b", open: true, title: "B", agentWorking: false, agentSeenWorking: true },
+    {
+      changeId: "c-a",
+      open: true,
+      title: "A",
+      agentWorking: false,
+      agentSilent: false,
+      agentSeenWorking: true,
+    },
+    {
+      changeId: "c-b",
+      open: true,
+      title: "B",
+      agentWorking: false,
+      agentSilent: false,
+      agentSeenWorking: true,
+    },
   ];
   const unbounded = statusOf(entries, waiting, 3);
   expect(unbounded.maxOpen).toBeUndefined();
@@ -274,12 +394,28 @@ test("the open cap counts waiting changes too: a start needs room under both cap
 
 test("the revision names one status: it moves with a change's state, the queue and the cap, and with nothing else", () => {
   const entries = [entryOf({ id: "a", pickup, convertedTo: "c-a" }), entryOf({ id: "q", pickup })];
-  const working = [{ changeId: "c-a", open: true, title: "A", agentWorking: true, agentSeenWorking: true }];
+  const working = [
+    {
+      changeId: "c-a",
+      open: true,
+      title: "A",
+      agentWorking: true,
+      agentSilent: false,
+      agentSeenWorking: true,
+    },
+  ];
   const base = statusOf(entries, working);
   expect(statusOf(entries, working, 3, 2_000_000).revision).toBe(base.revision);
   expect(
     statusOf(entries, [
-      { changeId: "c-a", open: true, title: "A", agentWorking: false, agentSeenWorking: false },
+      {
+        changeId: "c-a",
+        open: true,
+        title: "A",
+        agentWorking: false,
+        agentSilent: false,
+        agentSeenWorking: false,
+      },
     ]).revision,
   ).not.toBe(base.revision);
   expect(statusOf(entries, working, 4).revision).not.toBe(base.revision);
@@ -291,7 +427,7 @@ test("the revision names one status: it moves with a change's state, the queue a
 test("the cooldown does not move the revision: entering it or sitting in it wakes no wait, ending it does", () => {
   const now = 9_000_000;
   const entries = [entryOf({ id: "a", pickup, convertedTo: "c-a" })];
-  const change = { changeId: "c-a", open: true, title: "A", agentSeenWorking: true };
+  const change = { changeId: "c-a", open: true, title: "A", agentSilent: false, agentSeenWorking: true };
   const at = (observation: ChangeObservation, cooldownSeconds = 60): string =>
     statusOf(entries, [observation], 3, now, { cooldownSeconds }).revision;
   const working = at({ ...change, agentWorking: true, lastWorkingAt: now });
@@ -304,11 +440,87 @@ test("the cooldown does not move the revision: entering it or sitting in it wake
   expect(at({ ...change, agentWorking: true, lastWorkingAt: now }, 30)).not.toBe(working);
 });
 
+test("a change of yours holds a working slot while it works or cools down, and never an open one", () => {
+  const now = 6_000_000;
+  const entries = [entryOf({ id: "a", pickup, convertedTo: "c-a" }), entryOf({ id: "q", pickup })];
+  const started = [
+    {
+      changeId: "c-a",
+      open: true,
+      title: "A",
+      agentWorking: true,
+      agentSilent: false,
+      agentSeenWorking: true,
+    },
+  ];
+  const yours = { changeId: "c-mine", open: true, title: "Mine", agentSilent: false, agentSeenWorking: true };
+  const at = (other: ChangeObservation): OrchestratorStatusDto =>
+    statusOf(entries, started, 2, now, { maxOpen: 1, cooldownSeconds: 60, others: [other] });
+
+  const working = at({ ...yours, agentWorking: true });
+  expect(working.others).toEqual([{ changeId: "c-mine", title: "Mine" }]);
+  expect(working.active).toBe(2);
+  // The open cap is the orchestrator's own: yours does not fill it.
+  expect(working.open).toBe(1);
+  expect(working.freeSlots).toBe(0);
+  expect(startRefusal({ ...working, maxOpen: 3 }, entries[1], "q")).toBe(
+    "no free slot: 2 of 2 changes are working (1 not started by the orchestrator)",
+  );
+
+  const waiting = at({ ...yours, agentWorking: false });
+  expect(waiting.others).toEqual([]);
+  expect(waiting.active).toBe(1);
+  // Its working or not is news to a parked wait.
+  expect(waiting.revision).not.toBe(working.revision);
+
+  const cooling = at({ ...yours, agentWorking: false, lastWorkingAt: now - 10_000 });
+  expect(cooling.others).toEqual([
+    { changeId: "c-mine", title: "Mine", coolingUntil: new Date(now + 50_000).toISOString() },
+  ]);
+  expect(cooling.revision).toBe(working.revision);
+
+  // A closed one, or one whose agent stopped long ago, holds nothing.
+  expect(at({ ...yours, open: false, agentWorking: true }).others).toEqual([]);
+});
+
+test("after a restart, an agent window not heard from yet works for the restart grace", () => {
+  const startedServer = 4_000_000;
+  const silent = {
+    changeId: "c",
+    open: true,
+    title: "C",
+    agentWorking: false,
+    agentSilent: true,
+    agentSeenWorking: false,
+  };
+  expect(stateOf(silent, startedServer + 10_000, 0, startedServer)).toBe("working");
+  expect(stateOf(silent, startedServer + RESTART_GRACE_MS, 0, startedServer)).toBe("waiting");
+  // Heard from, and waiting: taken at its word, restart or not.
+  expect(stateOf({ ...silent, agentSilent: false }, startedServer + 10_000, 0, startedServer)).toBe(
+    "waiting",
+  );
+  // The grace counts yours too.
+  const status = statusOf([], [], 2, startedServer + 10_000, {
+    others: [{ ...silent, changeId: "c-mine" }],
+    serverStartedAt: startedServer,
+  });
+  expect(status.active).toBe(1);
+});
+
 test("a start is refused for an entry that cannot be started, and when no slot is free", () => {
   const free = statusOf([], []);
   const full = statusOf(
     [entryOf({ id: "a", pickup, convertedTo: "c-a" })],
-    [{ changeId: "c-a", open: true, title: "A", agentWorking: true, agentSeenWorking: true }],
+    [
+      {
+        changeId: "c-a",
+        open: true,
+        title: "A",
+        agentWorking: true,
+        agentSilent: false,
+        agentSeenWorking: true,
+      },
+    ],
     1,
   );
   const queued = entryOf({ id: "q", pickup });
@@ -561,7 +773,7 @@ test("an entry its user converts starts on its pickup workflow, else the default
   );
 });
 
-test("an agent its user asks for opens in front on the workflow, takes no slot, and needs a workflow", async () => {
+test("an agent its user asks for opens in front on the workflow, holds no slot until it works, and needs a workflow", async () => {
   await withRuntimeConfig(
     { workspaces: [{ id: "asked", name: "Asked" }], defaultWorkflow: "feature" },
     async () => {
@@ -581,8 +793,11 @@ test("an agent its user asks for opens in front on the workflow, takes no slot, 
       expect(commands).toHaveLength(1);
       expect(commands[0]).toContain("workflow");
       expect(intents).toEqual(["activate"]);
-      // The user's own: the orchestrator does not count it.
-      expect((await runEffect(orchestratorStatus(workspaceById("asked")))).changes).toEqual([]);
+      // The user's own: not one the orchestrator started, and with no agent working (the window
+      // here is a fake) it holds no working slot either.
+      const status = await runEffect(orchestratorStatus(workspaceById("asked")));
+      expect(status.changes).toEqual([]);
+      expect(status.others).toEqual([]);
 
       // Without a workflow there is nothing to follow: no window, and the reason.
       const bare = await runEffect(

@@ -175,11 +175,15 @@ export const listWindowsAsync = (owner: TerminalOwner): Promise<PresentedWindow[
       // `working` (a reporter that died mid-turn) presents as no status.
       const status = presentStatus(stored, session?.status);
       const agentSessions = openAgentSessions(record, host);
-      return presentWindow({
+      const presented = presentWindow({
         ...hostRaw(record, dir, session, status),
         index,
         ...(agentSessions.length === 0 ? {} : { agentSessions }),
       });
+      // Nothing stored (not even a clear) and nothing parsed from OSC: not heard since this server
+      // started. A stale `working` was heard, and reads as the idle agent it presents as.
+      const silent = presented.agent && stored === undefined && session?.status === undefined;
+      return silent ? { ...presented, silent } : presented;
     });
   });
 
