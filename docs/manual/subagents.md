@@ -88,8 +88,8 @@ corvi subagent create global:reviewer --prompt "Review the plan and the diff"
 corvi subagent list
 corvi subagent await <id>                    # until the latest turn is settled
 corvi subagent result <id>                   # its reply; an attributed reply names the turn it answers
-corvi subagent send <id> "Now look at the tests"
-# prints: sent to <id> (message n)           <- await that n
+corvi subagent send <id> "Now look at the tests"   # or --prompt "…", as create spells it
+# prints: sent to <id> (message n); await its reply with corvi subagent await <id> --turn n
 corvi subagent await <id> --turn <n>         # until turn n is settled
 corvi subagent result <id> --turn <n>        # the reply that answers turn n
 corvi subagent open <id>                     # recreate the window; starts only on a waiting message
@@ -108,8 +108,8 @@ subagent whose window is gone reopens it the same way.
 The subagent behaves as if it were talking to an ordinary user. There is no `ask`/`done` protocol:
 a turn is just the subagent's reply, and deciding whether it is a question or a result is the
 orchestrator's job. `create` and `send` print the number of the message they appended —
-`created <id> (message 1)`, `sent to <id> (message n)` — and you await the number the send
-printed. (The reply itself is a later, higher-numbered message, so the send's `n` is the inbound
+`created <id> (message 1)`, `sent to <id> (message n)` — followed by the await call for that
+number, and you await the number the send printed. (The reply itself is a later, higher-numbered message, so the send's `n` is the inbound
 turn to use; never a reply's number.)
 
 `await <id>` answers only when the latest inbound turn is settled: its reply is parked, or the
@@ -151,6 +151,11 @@ again:
 timeout after 5m: nothing settled. Call corvi subagent await reviewer --turn 3 again to keep waiting (--wait-seconds sets how long, up to 1800; run it in a background shell when that is longer than your shell allows).
 reviewer: working on turn 3 (sent 2026-12-05T21:03:12.000Z, 12m ago)
 ```
+
+A server that cannot be reached for a moment (a restart, a busy machine) does not end the wait: the
+await asks again every few seconds until its time is up. Only a server still out of reach at the
+end ends it, with exit 3 and a line saying so — the subagents may still be working, so await again
+once the server answers. As a tool it reads `… could not reach the server`, never `was refused`.
 
 A reviewer still working after half an hour is normal, not a reason to spawn another. A wait of 0
 answers at once: a check-in without waiting. Where the harness runs a shell in the background and
@@ -204,7 +209,13 @@ A turn whose pane has reported nothing at all for two minutes since the turn was
 *silent*: `<id>: turn <n> was sent at <time> and its agent has reported nothing since`. The agent
 most likely runs without Corvi's extension, so its reply will never arrive. When Corvi can tell why
 (agy's or opencode's plugin link is missing or points at a removed checkout), the line names it and
-the command that fixes it.
+the command that fixes it. Statuses live in the server's memory, so after a restart the two minutes
+count from when the server started.
+
+A turn whose pane did report `working` on it, and then nothing for two minutes, is *quiet*, not
+silent: `<id>: turn <n> reported working until <time> and has reported nothing since`. Its reporter
+works; the agent may be busy in one long call, or its reports stopped reaching the server (one that
+was out of reach for a while). Read its pane before spawning another.
 
 agy and opencode load Corvi's plugin from a link in their own plugin folder (see
 [terminals](terminals.md)). Creating or reopening an agy or opencode subagent is refused while that

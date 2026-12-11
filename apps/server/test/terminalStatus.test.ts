@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { ensureHost, type HostClient } from "@corvi/terminals/node/host-client";
-import { isStale, presentStatus, type AgentStatus } from "../src/terminals/server/status.ts";
+import { isStale, liveStatusOf, presentStatus, type AgentStatus } from "../src/terminals/server/status.ts";
 import {
   checkoutsOf,
   runSh,
@@ -252,3 +252,45 @@ test("a stale working status presents as no status; waiting has no TTL", () =>
     expect(presentStatus(stale, waiting)).toBeUndefined();
     expect(presentStatus(waiting, undefined)).toBe(waiting);
   }));
+
+test("liveStatusOf shows the presented status, and when the pane was last heard from at all", () => {
+  const now = Date.parse("2026-12-11T00:10:00Z");
+  const working = (at: string): AgentStatus => ({ state: "working", at });
+  // Fresh: the status, and the report it came from.
+  expect(liveStatusOf(working("2026-12-11T00:09:50Z"), undefined, "2026-12-11T00:09:50Z", now)).toEqual({
+    agentStatus: "working",
+    agentStatusAt: "2026-12-11T00:09:50Z",
+    agentReportedAt: "2026-12-11T00:09:50Z",
+  });
+  // Stale (its heartbeat stopped arriving): no status, but the report is kept.
+  expect(liveStatusOf(working("2026-12-11T00:01:00Z"), undefined, "2026-12-11T00:01:00Z", now)).toEqual({
+    agentReportedAt: "2026-12-11T00:01:00Z",
+  });
+  // Cleared: no status, and no fallback to what the host parsed.
+  expect(liveStatusOf(null, working("2026-12-11T00:09:00Z"), "2026-12-11T00:09:30Z", now)).toEqual({
+    agentReportedAt: "2026-12-11T00:09:30Z",
+  });
+  // Only what the host parsed from the agent's own output: that is a report too.
+  expect(
+    liveStatusOf(
+      undefined,
+      { state: "waiting", at: "2026-12-11T00:09:00Z", message: "Done." },
+      undefined,
+      now,
+    ),
+  ).toEqual({
+    agentStatus: "waiting",
+    agentStatusAt: "2026-12-11T00:09:00Z",
+    agentMessage: "Done.",
+    agentReportedAt: "2026-12-11T00:09:00Z",
+  });
+  // A server's own mark, with no report behind it: shown, but the pane has not been heard from.
+  expect(liveStatusOf(working("2026-12-11T00:09:55Z"), undefined, undefined, now)).toEqual({
+    agentStatus: "working",
+    agentStatusAt: "2026-12-11T00:09:55Z",
+  });
+  // A blocked prompt is named only with waiting.
+  expect(
+    liveStatusOf({ state: "waiting", at: "2026-12-11T00:09:00Z", blocked: true }, undefined, undefined, now),
+  ).toEqual({ agentStatus: "waiting", agentStatusAt: "2026-12-11T00:09:00Z", agentBlocked: true });
+});

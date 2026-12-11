@@ -37,6 +37,52 @@ export const endCause = (ended: { readonly exitCode?: number; readonly signal?: 
       ? ` (exit code ${ended.exitCode})`
       : "";
 
+/** Sleep `ms`, or less when `signal` aborts first. */
+export const pause = (ms: number, signal: AbortSignal | undefined): Promise<void> =>
+  new Promise((resolve) => {
+    if (signal?.aborted === true) return resolve();
+    const timer = setTimeout(done, ms);
+    function done(): void {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    }
+    signal?.addEventListener("abort", done, { once: true });
+  });
+
+/** The pauses between the tries of a request that cannot reach the server: quick at first, for a
+ * server that is restarting, then every few seconds. */
+const UNREACHABLE_PAUSES_MS = [500, 1000, 2000, 5000] as const;
+
+/** A read that waits, asked again while it reaches no server (a restart, a moment of overload)
+ * until `deadline` (on `performance.now()`'s clock): what an await answers once the server is back.
+ * A refusal is an answer and ends it at once; a cancelled call (`context.signal`) ends on the
+ * request's own error; a server still out of reach at the deadline ends it on `unreachable`, given
+ * how long it was out of reach. Only for reads: a write asked twice may land twice. */
+export const untilAnswered = async <A>(
+  context: Pick<OperationContext, "signal">,
+  deadline: number,
+  ask: () => Promise<A>,
+  unreachable: (unreachableMs: number) => Error,
+): Promise<A> => {
+  const since = performance.now();
+  const cancelled = (): boolean => context.signal?.aborted === true;
+  for (let tries = 0; ; tries++) {
+    try {
+      return await ask();
+    } catch (error) {
+      if (!(error instanceof ClientError) || error.status !== undefined || cancelled()) throw error;
+      const left = deadline - performance.now();
+      if (left <= 0) throw unreachable(performance.now() - since);
+      await pause(
+        Math.min(UNREACHABLE_PAUSES_MS[Math.min(tries, UNREACHABLE_PAUSES_MS.length - 1)] ?? 0, left),
+        context.signal,
+      );
+      if (cancelled()) throw error;
+    }
+  }
+};
+
 /** The change an operation acts on. The surfaces resolve it before running a change-scoped
  * operation, so a missing one is the caller's usage mistake, stated the same everywhere. */
 export const inChange = (context: Pick<OperationContext, "role" | "surface">): ChangeId => {

@@ -178,12 +178,15 @@ export const REPLY_SILENT_MS = 120_000;
 
 /** A turn whose reply looks overdue: the turn, and either when its pane last said it was waiting
  * (`waitingSince`), or — when its pane has reported nothing at all since the turn was sent — when
- * it was sent (`silentSince`). A silent turn most often means the agent runs without Corvi's
- * extension, so nothing will ever report its reply; `cause` names what was found wrong, when a
- * caller could tell. */
+ * it was sent (`silentSince`), or — when it reported `working` during the turn and then stopped —
+ * when it last reported (`quietSince`). A silent turn most often means the agent runs without
+ * Corvi's extension, so nothing will ever report its reply; `cause` names what was found wrong,
+ * when a caller could tell. A quiet one has a reporter that worked: its agent may be busy in one
+ * long call, or its reports stopped reaching the server. */
 export type ReplyOverdue =
   | { readonly turn: number; readonly waitingSince: string; readonly blocked?: true }
-  | { readonly turn: number; readonly silentSince: string; readonly cause?: string };
+  | { readonly turn: number; readonly silentSince: string; readonly cause?: string }
+  | { readonly turn: number; readonly quietSince: string };
 
 /** Whether a turn's reply looks overdue: the turn is still in flight — only its reply settles it —
  * while its live pane has said it is waiting, since after the turn was sent, for longer than
@@ -196,7 +199,12 @@ export type ReplyOverdue =
  *
  * A pane that has reported no status at all since the turn was sent, for longer than `silentMs`
  * after the turn could last have started (sent, handed over, or the window opened), is silent:
- * whatever the agent did, nothing in it reports to Corvi. */
+ * whatever the agent did, nothing in it reports to Corvi. Only what the server can still know is
+ * judged: `reportsSince` is when its status store began (a restart forgets every status), and
+ * silence is counted from then at the earliest. A pane that did report during the turn, and whose
+ * last report has since gone stale (`agentReportedAt` without a presented `agentStatus`: a
+ * `working` whose heartbeat stopped arriving), is not silent but quiet, once `silentMs` has passed
+ * since that report. */
 export const replyOverdueOf = (
   record: {
     readonly inFlight?: number;
@@ -208,6 +216,10 @@ export const replyOverdueOf = (
     readonly agentStatus?: "working" | "waiting";
     readonly agentStatusAt?: string;
     readonly agentBlocked?: boolean;
+    /** When the pane last reported anything, presented or not (a stale `working` is not). */
+    readonly agentReportedAt?: string;
+    /** When the store of reported statuses began: nothing reported before it is known. */
+    readonly reportsSince?: number;
   },
   now: number,
   graceMs: number = REPLY_OVERDUE_MS,
@@ -236,8 +248,13 @@ export const replyOverdueOf = (
   // Nothing reported since the turn started — no status at all, or only an older one: silent,
   // once the grace is up. A status without a time cannot be placed, so it is not judged.
   const silent = live.agentStatus === undefined || (Number.isFinite(since) && since < started);
-  if (silent)
-    return now - started < silentMs ? undefined : { turn, silentSince: new Date(started).toISOString() };
+  if (silent) {
+    const reported = live.agentReportedAt === undefined ? NaN : Date.parse(live.agentReportedAt);
+    if (live.agentStatus === undefined && Number.isFinite(reported) && reported >= started)
+      return now - reported < silentMs ? undefined : { turn, quietSince: new Date(reported).toISOString() };
+    const judgedFrom = Math.max(started, live.reportsSince ?? started);
+    return now - judgedFrom < silentMs ? undefined : { turn, silentSince: new Date(started).toISOString() };
+  }
   if (!Number.isFinite(since)) return undefined;
   if (live.agentStatus !== "waiting") return undefined;
   const waitingSince = live.agentStatusAt as string;

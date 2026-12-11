@@ -427,7 +427,9 @@ waits is yours to answer. Its own agent is not counted by
 
 The orchestrator's tools are its own: `orchestrator` (`queue`, `status`, `start`, `await`), the
 workspace's `feedback`, and `change` to list and show. They are on the command line as
-`corvi orchestrator …` ([install](install.md)).
+`corvi orchestrator …` ([install](install.md)). Like `subagent await`, `orchestrator await` keeps
+asking through a server that is out of reach for a moment; only one still out of reach after five
+minutes ends it, with exit 3 and the call that awaits again.
 
 Entries are stored on the machine that hosts the workspace, one JSON file per entry with its images
 in a sibling directory: `~/.local/share/corvi/workspaces/<workspace-id>/feedback/<id>.json` (and
