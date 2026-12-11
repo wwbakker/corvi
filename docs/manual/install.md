@@ -22,7 +22,8 @@ page's sources and rebuilds as you edit. The server itself only serves the built
 
 Electron and node-pty are installed with the project, and `bun install` fetches the Nerd Fonts
 symbols the terminals draw icons with ([Monospace font](interface.md#monospace-font)). The pinned node-pty version includes
-prebuilds for supported macOS/Linux x64/arm64 platforms. Do not assume unsupported platforms can
+prebuilds for the supported platforms: Apple silicon macOS and Linux x64/arm64. Intel Macs are not
+supported: nothing tests node-pty's Intel macOS prebuild. Do not assume unsupported platforms can
 build it without additional tools. An installed Electron app runs its server on Electron's Node,
 not Bun.
 
