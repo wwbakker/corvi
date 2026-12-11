@@ -116,11 +116,14 @@ export function BlockInspector({
   definition,
   readOnly,
   onChange,
+  onOpenTemplate,
 }: {
   block: WorkflowBlock;
   definition: WorkflowDefinition;
   readOnly: boolean;
   onChange: (next: WorkflowDefinition) => void;
+  /** Open the template it was copied from; without it there is no button. */
+  onOpenTemplate?: (id: string) => void;
 }): JSX.Element {
   return (
     <section>
@@ -129,6 +132,13 @@ export function BlockInspector({
         Steps copied in together from the workflow template <code>{block.workflow}</code>. Changing them here
         does not change that template.
       </p>
+      {onOpenTemplate && (
+        <div className="actions">
+          <button type="button" onClick={() => onOpenTemplate(block.workflow)}>
+            Open template
+          </button>
+        </div>
+      )}
       <label>
         Name
         <CommitField

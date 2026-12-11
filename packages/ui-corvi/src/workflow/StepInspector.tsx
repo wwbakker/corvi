@@ -32,6 +32,8 @@ export function StepInspector({
   unresolved,
   canSave,
   onOpenStepFile,
+  onOpenTemplate,
+  onWriteOut,
   labelOf,
   onHalt,
   onChange,
@@ -54,6 +56,10 @@ export function StepInspector({
   /** Whether "Save to catalogue…" is offered here. */
   canSave: boolean;
   onOpenStepFile: ((id: string) => void) | undefined;
+  /** Open the template a block points to; without it there is no button. */
+  onOpenTemplate?: (id: string) => void;
+  /** Write a block out in place; without it there is no button. */
+  onWriteOut?: () => void;
   labelOf: (id: string | undefined) => string;
   onHalt: () => void;
   onChange: (next: WorkflowDefinition) => void;
@@ -137,6 +143,24 @@ export function StepInspector({
               The whole workflow template <code>{step.workflow}</code>, as one block: editing that template
               changes every template that contains it.
             </p>
+          )}
+          {unresolved === undefined && (onOpenTemplate !== undefined || onWriteOut !== undefined) && (
+            <div className="actions">
+              {onOpenTemplate && (
+                <button type="button" onClick={() => onOpenTemplate(step.workflow ?? "")}>
+                  Open template
+                </button>
+              )}
+              {onWriteOut && (
+                <button
+                  type="button"
+                  title="keep a copy of the template's steps in this template, to edit here without touching the template"
+                  onClick={onWriteOut}
+                >
+                  Write out here
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}
