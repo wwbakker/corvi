@@ -366,8 +366,8 @@ on the macOS spawn helper. A successful install alone is not a native-runtime te
 `tests/integration/app/node-runtime.test.ts` checks spawn, output, resize, exit, and shutdown on a
 terminal host under Node and on the one the server starts under Electron's Node. CI runs it on
 Linux x64 (`test`) and on Apple silicon macOS (`test-macos`, the only job that uses the spawn helper).
-No job runs the Intel macOS prebuild, which has a spawn helper of its own, so before changing the pin,
-also run that test on an Intel Mac.
+Intel Macs are not supported, so no job runs the Intel macOS prebuild and its own spawn helper,
+and moving the pin needs no run on one.
 
 `bun run effect:lint` is available for Effect diagnostics. Do not suppress a diagnostic to hide
 an incorrect dependency or error type. Record any existing blockers separately from new failures.
