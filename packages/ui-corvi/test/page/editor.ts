@@ -26,6 +26,17 @@ export const editorText = async (editor: Locator): Promise<string> => {
   return text;
 };
 
+/** Wait for the editor to hold its document. First CodeMirror itself — the editor is built a
+ * frame after its frame is on the page, and until then there is no placeholder either — then
+ * the placeholder gone, which it draws while the document is still empty. It assumes what every
+ * caller has: a document that is not empty (an empty one keeps its placeholder, and this waits
+ * out the test), the editor on its Text view rather than a file's Form, and a `placeholder` set
+ * on the editor (without one, the second wait passes while the document is still loading). */
+export const editorLoaded = async (editor: Locator): Promise<void> => {
+  await editor.locator(".cm-line").first().waitFor();
+  await editor.locator(".cm-placeholder").first().waitFor({ state: "detached" });
+};
+
 /** Replace the editor's text the way a person would: select everything, then type over it. */
 export const fillEditor = async (editor: Locator, text: string): Promise<void> => {
   await editor.locator(".cm-content").click();
