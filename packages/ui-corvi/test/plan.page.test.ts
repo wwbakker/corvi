@@ -289,6 +289,7 @@ test.skipIf(!usable)(
 
     // Writing over the scaffold: the plan starts as a lone `# ` heading (config.ts), and the
     // person replaces it with their own.
+    await editorLoaded(page.locator(".wizard-plan .md-editor"));
     await fillEditor(page.locator(".wizard-plan .md-editor"), "# Starting **plan**");
 
     expect(await editorText(page.locator(".wizard-plan .md-editor"))).toBe("# Starting **plan**");
@@ -322,6 +323,7 @@ test.skipIf(!usable)(
     await page.waitForSelector(".wizard-plan .md-editor");
     // A line of the writer's own, over the seeded `# ` heading: what this test is about is where
     // a tab goes, not what the scaffold says.
+    await editorLoaded(page.locator(".wizard-plan .md-editor"));
     await fillEditor(page.locator(".wizard-plan .md-editor"), "one");
 
     // A tab goes into the text, and the keystroke is consumed: the focus stays the editor's.
