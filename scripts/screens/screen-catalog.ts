@@ -378,6 +378,32 @@ export const SURFACES: readonly Surface[] = [
     ready: ".settings-tree",
   },
   {
+    // The file browser on its own (`@corvi/ui-file-browser`), over files the page holds in memory:
+    // the same picture on every instance. Arrival is a row, since the tree lists after it mounts.
+    name: "file-browser",
+    route: "/sandbox/file-browser",
+    ready: ".sandbox-page .fb-tree [role='treeitem']",
+  },
+  {
+    // Its leader keys: the root, the address, the toolbar and the filter, in that order.
+    name: "file-browser-leader",
+    route: "/sandbox/file-browser",
+    ready: ".sandbox-page .fb-tree [role='treeitem']",
+    setup: leaderLayer,
+  },
+  {
+    // A folder open, with the host's marks on its rows, and a row's context menu.
+    name: "file-browser-menu",
+    route: "/sandbox/file-browser",
+    ready: ".sandbox-page .fb-tree [role='treeitem']",
+    setup: async (page: Page): Promise<void> => {
+      await page.locator('.fb-tree [data-path="src"]').click();
+      await page.locator('.fb-tree [data-path="src/app.ts"]').waitFor();
+      await page.locator('.fb-tree [data-path="src/app.ts"]').click({ button: "right" });
+      await page.locator(".fb-menu").waitFor();
+    },
+  },
+  {
     // The directories no change owns. Arrival is the page itself, not a row: a changes root with
     // nothing left behind is the page's normal state, and the data wait (`waitForData`) is what
     // says its "loading…" has gone — replaced by the listing or by "nothing left behind".

@@ -1,0 +1,137 @@
+import { describe, expect, test } from "bun:test";
+import { Effect, Exit } from "effect";
+import { memoryProvider } from "../src/memoryProvider.ts";
+import { copyName, createEntry, freeName, moveInto, paste, renameEntry } from "../src/operations.ts";
+import type { FileBrowserError, FileProvider } from "../src/provider.ts";
+
+/** Every path a provider holds, directories with a trailing slash. */
+const all = (provider: FileProvider, dir = ""): Effect.Effect<readonly string[], FileBrowserError> =>
+  Effect.gen(function* () {
+    const entries = yield* provider.list(dir);
+    const below = yield* Effect.forEach(entries, (entry) =>
+      entry.kind === "directory"
+        ? Effect.map(all(provider, entry.path), (paths) => [`${entry.path}/`, ...paths])
+        : Effect.succeed([entry.path]),
+    );
+    return below.flat().sort();
+  });
+
+const seeded = (): FileProvider =>
+  memoryProvider({
+    files: { "a/reviewer.subagent.md": "r", "a/b/c.txt": "c", "top.md": "t" },
+    directories: ["empty"],
+  });
+
+const run = <A>(effect: Effect.Effect<A, FileBrowserError>): A => Effect.runSync(effect);
+const failure = <A>(effect: Effect.Effect<A, FileBrowserError>): string => {
+  const exit = Effect.runSyncExit(effect);
+  if (Exit.isSuccess(exit)) throw new Error("expected a failure");
+  return exit.cause.toString();
+};
+
+describe("names", () => {
+  test("a copy keeps the whole type extension, and counts on", () => {
+    expect(copyName("reviewer.subagent.md", 1)).toBe("reviewer copy.subagent.md");
+    expect(copyName("reviewer.subagent.md", 2)).toBe("reviewer copy 2.subagent.md");
+    expect(copyName(".gitignore", 1)).toBe(".gitignore copy");
+    expect(copyName("Makefile", 0)).toBe("Makefile");
+  });
+
+  test("freeName skips what the folder holds", () => {
+    const provider = seeded();
+    run(provider.create("a/reviewer copy.subagent.md", "file"));
+    expect(run(freeName(provider, "a", "reviewer.subagent.md"))).toBe("reviewer copy 2.subagent.md");
+    expect(run(freeName(provider, "a", "new.md"))).toBe("new.md");
+  });
+});
+
+describe("operations over the memory provider", () => {
+  test("create makes a file with its content, or a folder; a taken name is refused", () => {
+    const provider = seeded();
+    expect(run(createEntry(provider, "a", "n.md", "file", Effect.succeed("hello")))).toBe("a/n.md");
+    expect(run(provider.read("a/n.md"))).toBe("hello");
+    expect(run(createEntry(provider, "", "dir", "directory"))).toBe("dir");
+    expect(failure(createEntry(provider, "", "top.md", "file"))).toContain("FileExistsError");
+    expect(failure(createEntry(provider, "", "x/y", "file"))).toContain("cannot contain /");
+  });
+
+  test("rename in place, or move with a path", () => {
+    const provider = seeded();
+    expect(run(renameEntry(provider, "top.md", "renamed.md"))).toBe("renamed.md");
+    expect(run(renameEntry(provider, "a/b", "empty/b"))).toBe("empty/b");
+    expect(run(all(provider))).toEqual([
+      "a/",
+      "a/reviewer.subagent.md",
+      "empty/",
+      "empty/b/",
+      "empty/b/c.txt",
+      "renamed.md",
+    ]);
+    expect(failure(renameEntry(provider, "renamed.md", "../out.md"))).toContain("not a path inside");
+  });
+
+  test("paste a copy beside the original takes a free name", () => {
+    const provider = seeded();
+    const to = run(paste(provider, { mode: "copy", path: "a/reviewer.subagent.md", kind: "file" }, "a"));
+    expect(to).toBe("a/reviewer copy.subagent.md");
+    expect(run(provider.read(to))).toBe("r");
+  });
+
+  test("paste a copied folder copies everything in it", () => {
+    const provider = seeded();
+    expect(run(paste(provider, { mode: "copy", path: "a/b", kind: "directory" }, "empty"))).toBe("empty/b");
+    expect(run(provider.read("empty/b/c.txt"))).toBe("c");
+    expect(run(provider.read("a/b/c.txt"))).toBe("c");
+  });
+
+  test("paste a cut moves, and where it already is changes nothing", () => {
+    const provider = seeded();
+    expect(run(paste(provider, { mode: "cut", path: "top.md", kind: "file" }, "a"))).toBe("a/top.md");
+    expect(run(paste(provider, { mode: "cut", path: "a/top.md", kind: "file" }, "a"))).toBe("a/top.md");
+    expect(failure(provider.read("top.md"))).toContain("FileNotFoundError");
+  });
+
+  test("a cut onto a taken name is refused", () => {
+    const provider = seeded();
+    run(provider.create("empty/top.md", "file"));
+    expect(failure(paste(provider, { mode: "cut", path: "top.md", kind: "file" }, "empty"))).toContain(
+      "FileExistsError",
+    );
+  });
+
+  test("a folder is not moved or copied inside itself", () => {
+    const provider = seeded();
+    expect(failure(moveInto(provider, "a", "a/b"))).toContain("inside itself");
+    expect(failure(paste(provider, { mode: "copy", path: "a", kind: "directory" }, "a"))).toContain(
+      "inside itself",
+    );
+  });
+
+  test("the provider's refusals carry the right tag", () => {
+    const provider = seeded();
+    expect(failure(provider.copy("top.md", "top.md"))).toContain("FileExistsError");
+    expect(failure(provider.move("top.md", "top.md"))).toContain("FileExistsError");
+    expect(failure(provider.write("a", "x"))).toContain("a is a directory.");
+    expect(failure(provider.read(""))).toContain("The root is a directory.");
+    expect(failure(provider.write("gone.md", "x"))).toContain("FileNotFoundError");
+  });
+
+  test("delete takes a folder and everything in it", () => {
+    const provider = seeded();
+    run(provider.delete("a"));
+    expect(run(all(provider))).toEqual(["empty/", "top.md"]);
+  });
+
+  test("a read-only root refuses every change but still lists and reads", () => {
+    const provider = memoryProvider({ files: { "x.md": "x" } }, { readOnly: true });
+    expect(run(provider.read("x.md"))).toBe("x");
+    for (const refused of [
+      provider.create("y.md", "file"),
+      provider.write("x.md", "y"),
+      provider.move("x.md", "y.md"),
+      provider.copy("x.md", "y.md"),
+      provider.delete("x.md"),
+    ])
+      expect(failure(refused)).toContain("ReadOnlyError");
+  });
+});

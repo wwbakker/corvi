@@ -1,0 +1,72 @@
+/* The test page: the browser's own sheet, and a stand-in for the tokens a host defines. */
+@import "../../src/file-browser.css";
+
+:root {
+  color-scheme: dark;
+  --bg: #15151c;
+  --surface: #1d1d26;
+  --well: #121218;
+  --raise: #262632;
+  --hover: #2c2c3a;
+  --selection: #2f3157;
+  --line: #34344a;
+  --text: #e6e6ef;
+  --muted: #a0a0b8;
+  --faint: #6c6c84;
+  --accent: #7b8cff;
+  --on-accent: #ffffff;
+  --info: #6cb6ff;
+  --ok: #5fd39a;
+  --warn: #e7b85c;
+  --error: #ff6b6b;
+  --purple: #c39bff;
+  --diff-add: #5fd39a;
+  --diff-del: #ff6b6b;
+  --font-mono: ui-monospace, monospace;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    13px system-ui,
+    sans-serif;
+}
+
+button {
+  font: inherit;
+  color: var(--text);
+  background: var(--raise);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+input {
+  font: inherit;
+  color: var(--text);
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+dialog {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  width: min(480px, 90vw);
+}
+
+.page {
+  display: flex;
+  width: 420px;
+  height: 640px;
+  padding: 12px;
+}
+
+.page > .fb {
+  flex: 1;
+}

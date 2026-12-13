@@ -38,6 +38,7 @@
     "@corvi/contracts": "workspace:*",
     "@corvi/markdown": "workspace:*",
     "@corvi/terminals": "workspace:*",
+    "@corvi/ui-file-browser": "workspace:*",
     "@lezer/highlight": "^1.2.5",
     "@xyflow/react": "^13.0.3",
     "effect": "catalog:",

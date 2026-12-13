@@ -1,0 +1,849 @@
+import { describe, expect, test } from "bun:test";
+import type { Page } from "playwright";
+import { budget, poll } from "@corvi/test-support/wait";
+import { usePageHarness } from "./page/harness.ts";
+
+/**
+ * The browser through a real page (`test/page/`): keyboard navigation, the context menu, each file
+ * operation, the address bar, the root switcher, the filter, the pickers' mode and the host's
+ * decorations, against the page's memory providers. What an operation did is read back from the
+ * provider (`window.fileBrowserTest`), not only from the rows.
+ *
+ * Skipped where the browser is missing.
+ */
+const harness = await usePageHarness("file-browser");
+
+type Seam = {
+  addFile: (path: string) => Promise<void>;
+  failList: (dir: string) => void;
+  touch: () => void;
+  changes: unknown[];
+  opened: string[];
+  picked: string[];
+  hostMenu: string[];
+  asked: string[];
+  files: () => Promise<readonly string[]>;
+  read: (path: string) => Promise<string>;
+};
+const seam = <T>(page: Page, read: (seam: Seam) => T | Promise<T>): Promise<T> =>
+  page.evaluate(
+    // The function crosses into the page as source text, so it is rebuilt there.
+    (source) =>
+      (new Function("seam", `return (${source})(seam)`) as (s: Seam) => T)(
+        (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest,
+      ),
+    read.toString(),
+  );
+const files = (page: Page): Promise<readonly string[]> => seam(page, (s) => s.files());
+
+/** The rows on screen, indented by level. */
+const rows = (page: Page): Promise<readonly string[]> =>
+  page.$$eval('[role="tree"] [role="treeitem"]', (items) =>
+    items.map(
+      (item) =>
+        `${"  ".repeat(Number(item.getAttribute("aria-level")) - 1)}${(item as HTMLElement).dataset.path}`,
+    ),
+  );
+/** The rows once they are `want`: the tree renders an operation's result a frame after the
+ * provider has it, and a folder's rows after its listing arrives. */
+const rowsSettle = (page: Page, want: readonly string[]): Promise<readonly string[]> =>
+  poll(
+    () => rows(page),
+    (got) => JSON.stringify(got) === JSON.stringify(want),
+    budget(5_000),
+    50,
+  );
+const cursorSettles = (page: Page, want: string | null): Promise<string | null> =>
+  poll(
+    () => cursor(page),
+    (got) => got === want,
+    budget(5_000),
+    50,
+  );
+const cursor = (page: Page): Promise<string | null> =>
+  page.$eval(
+    '[role="tree"]',
+    (tree) => tree.querySelector<HTMLElement>('[aria-selected="true"]')?.dataset.path ?? null,
+  );
+const focusTree = (page: Page): Promise<void> => page.focus('[role="tree"]');
+/** Put the cursor on a row by clicking it (a click on a file opens it too, which tests ignore). */
+const pointAt = async (page: Page, path: string): Promise<void> => {
+  await page.click(`[role="treeitem"][data-path="${path}"]`);
+  expect(await cursor(page)).toBe(path);
+};
+/** Put the cursor on a row from the keyboard, by typeahead on its name. */
+const typeTo = async (page: Page, name: string): Promise<void> => {
+  await focusTree(page);
+  await page.keyboard.type(name);
+  await page.waitForTimeout(750); // past the typeahead window, so the next keys are not appended
+};
+const menuItems = (page: Page): Promise<readonly string[]> =>
+  page.$$eval('[role="menu"] [role="menuitem"]', (items) =>
+    items.map(
+      (item) =>
+        `${item.querySelector(".fb-menu-label")?.textContent ?? ""}${(item as HTMLButtonElement).disabled ? " (disabled)" : ""}`,
+    ),
+  );
+const waitForFile = (page: Page, path: string): Promise<unknown> =>
+  page.waitForFunction(
+    (want) =>
+      (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest
+        .files()
+        .then((all) => all.includes(want)),
+    path,
+  );
+
+const ROOT_ROWS = ["agents", "docs", "empty", "src", "locked.md", "notes.txt", "README.md"];
+
+describe.skipIf(!harness.usable)("the file browser", () => {
+  test("arrows, Home and End, fold and unfold, and typeahead move the cursor", async () => {
+    const page = await harness.open();
+    expect(await rows(page)).toEqual(ROOT_ROWS);
+    await focusTree(page);
+    // Focus alone chooses no row: the tree's top is what applies until a key moves the cursor.
+    expect(await cursor(page)).toBeNull();
+    await page.keyboard.press("ArrowDown");
+    expect(await cursor(page)).toBe("agents");
+    await page.keyboard.press("ArrowDown");
+    expect(await cursor(page)).toBe("docs");
+    await page.keyboard.press("ArrowRight");
+    await page.waitForSelector('[data-path="docs/guide.md"]');
+    expect(await page.getAttribute('[data-path="docs"]', "aria-expanded")).toBe("true");
+    await page.keyboard.press("ArrowRight");
+    expect(await cursor(page)).toBe("docs/guide.md");
+    await page.keyboard.press("ArrowLeft");
+    expect(await cursor(page)).toBe("docs");
+    await page.keyboard.press("ArrowLeft");
+    expect(await rowsSettle(page, ROOT_ROWS)).toEqual(ROOT_ROWS);
+    await page.keyboard.press("End");
+    expect(await cursor(page)).toBe("README.md");
+    await page.keyboard.press("Home");
+    expect(await cursor(page)).toBe("agents");
+    await page.keyboard.type("no");
+    expect(await cursor(page)).toBe("notes.txt");
+    await page.keyboard.press("Enter");
+    expect(await seam(page, (s) => s.opened)).toEqual(["notes.txt"]);
+  });
+
+  test("Enter folds and unfolds a folder; the open folder's rows are one level deeper", async () => {
+    const page = await harness.open();
+    await typeTo(page, "src");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('[data-path="src/app.ts"]');
+    expect(await rows(page)).toContain("  src/lib");
+    await page.keyboard.press("Enter");
+    expect(await rowsSettle(page, ROOT_ROWS)).toEqual(ROOT_ROWS);
+  });
+
+  test("the context menu: by a right-click and by Shift+F10, with the host's entry", async () => {
+    const page = await harness.open();
+    await page.click('[data-path="notes.txt"]', { button: "right" });
+    expect(await menuItems(page)).toEqual([
+      "New file",
+      "New folder",
+      "New note",
+      "Rename",
+      "Move to…",
+      "Copy",
+      "Cut",
+      "Paste (disabled)",
+      "Copy path",
+      "Delete",
+      "Host action",
+    ]);
+    // The first item has the focus, so the menu is driven from the keyboard at once.
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("New file");
+    await page.click('[role="menuitem"]:has-text("Host action")');
+    expect(await seam(page, (s) => s.hostMenu)).toEqual(["notes.txt"]);
+    expect(await page.$('[role="menu"]')).toBeNull();
+
+    await typeTo(page, "README");
+    await page.keyboard.press("Shift+F10");
+    await page.waitForSelector('[role="menu"]');
+    await page.keyboard.press("Escape");
+    expect(await page.$('[role="menu"]')).toBeNull();
+    await page.waitForFunction(() => document.activeElement?.getAttribute("role") === "tree");
+  });
+
+  test("the menu on no row is the top folder's", async () => {
+    const page = await harness.open();
+    const tree = await page.$('[role="tree"]');
+    const box = (await tree!.boundingBox())!;
+    await page.mouse.click(box.x + 40, box.y + box.height - 10, { button: "right" });
+    expect(await menuItems(page)).toEqual(["New file", "New folder", "New note", "Paste (disabled)"]);
+  });
+
+  test("new file from the toolbar: named inline, made, opened", async () => {
+    const page = await harness.open();
+    await page.click('button[aria-label="New file"]');
+    await page.keyboard.type("todo.md");
+    await page.keyboard.press("Enter");
+    await waitForFile(page, "todo.md");
+    expect(await seam(page, (s) => s.opened)).toEqual(["todo.md"]);
+    expect(await seam(page, (s) => s.changes)).toEqual([{ type: "created", path: "todo.md", kind: "file" }]);
+    await page.waitForSelector('[data-path="todo.md"][aria-selected="true"]');
+  });
+
+  test("new folder in a folder, from its menu; a taken name is refused in the field", async () => {
+    const page = await harness.open();
+    await page.click('[data-path="src"]', { button: "right" });
+    await page.click('[role="menuitem"]:has-text("New folder")');
+    await page.keyboard.type("lib");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('.fb-name-error:has-text("src/lib already exists.")');
+    await page.keyboard.press("Control+a");
+    await page.keyboard.type("more");
+    await page.keyboard.press("Enter");
+    await waitForFile(page, "src/more/");
+    await page.waitForSelector('[data-path="src/more"]');
+  });
+
+  test("new from a template: its name to start from, and its content", async () => {
+    const page = await harness.open();
+    await page.click('button[aria-label="New from a template"]');
+    await page.click('[role="menuitem"]:has-text("note")');
+    const field = page.locator(".fb-name-field input");
+    expect(await field.inputValue()).toBe("note.md");
+    // The stem is selected, so typing keeps the extension.
+    await page.keyboard.type("meeting");
+    await page.keyboard.press("Enter");
+    await waitForFile(page, "meeting.md");
+    expect(await seam(page, (s) => s.read("meeting.md"))).toBe("# Note\n");
+  });
+
+  test("F2 renames with the stem selected; a path moves", async () => {
+    const page = await harness.open();
+    await typeTo(page, "notes");
+    await page.keyboard.press("F2");
+    expect(
+      await page.evaluate(() => {
+        const input = document.activeElement as HTMLInputElement;
+        return input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0);
+      }),
+    ).toBe("notes");
+    await page.keyboard.type("memo");
+    await page.keyboard.press("Enter");
+    await waitForFile(page, "memo.txt");
+    expect(await cursorSettles(page, "memo.txt")).toBe("memo.txt");
+
+    await page.keyboard.press("F2");
+    await page.keyboard.press("Control+a");
+    await page.keyboard.type("docs/memo.txt");
+    await page.keyboard.press("Enter");
+    await waitForFile(page, "docs/memo.txt");
+    expect(await seam(page, (s) => s.changes)).toEqual([
+      { type: "moved", from: "notes.txt", to: "memo.txt" },
+      { type: "moved", from: "memo.txt", to: "docs/memo.txt" },
+    ]);
+    // The cursor followed the file into the folder, which opened.
+    expect(await cursorSettles(page, "docs/memo.txt")).toBe("docs/memo.txt");
+  });
+
+  test("Escape in the name field cancels", async () => {
+    const page = await harness.open();
+    await typeTo(page, "notes");
+    await page.keyboard.press("F2");
+    await page.keyboard.type("other");
+    await page.keyboard.press("Escape");
+    expect(await page.$(".fb-name-field")).toBeNull();
+    expect(await files(page)).toContain("notes.txt");
+  });
+
+  test("copy and paste with Ctrl and with Meta (Cmd, Super) alike", async () => {
+    const page = await harness.open();
+    await typeTo(page, "README");
+    await page.keyboard.press("Control+c");
+    await page.waitForSelector('.fb-clip:has-text("Copied")');
+    await typeTo(page, "docs");
+    await page.keyboard.press("Control+v");
+    await waitForFile(page, "docs/README.md");
+
+    await typeTo(page, "notes");
+    await page.keyboard.press("Meta+c");
+    await page.keyboard.press("Meta+v");
+    await waitForFile(page, "notes copy.txt");
+    expect(await files(page)).toContain("notes.txt");
+    expect(await cursorSettles(page, "notes copy.txt")).toBe("notes copy.txt");
+  });
+
+  test("cut and paste moves; the cut row is marked until then", async () => {
+    const page = await harness.open();
+    await typeTo(page, "notes");
+    await page.keyboard.press("Control+x");
+    await page.waitForSelector('[data-path="notes.txt"].fb-cut');
+    await typeTo(page, "src");
+    await page.keyboard.press("Control+v");
+    await waitForFile(page, "src/notes.txt");
+    expect(await files(page)).not.toContain("notes.txt");
+    expect(await page.$(".fb-clip")).toBeNull();
+  });
+
+  test("Escape clears a cut", async () => {
+    const page = await harness.open();
+    await typeTo(page, "notes");
+    await page.keyboard.press("Control+x");
+    await page.waitForSelector(".fb-cut");
+    await page.keyboard.press("Escape");
+    expect(await page.$(".fb-cut")).toBeNull();
+  });
+
+  test("Move to… picks a folder in a picker over the same root", async () => {
+    const page = await harness.open();
+    await page.click('[data-path="notes.txt"]', { button: "right" });
+    await page.click('[role="menuitem"]:has-text("Move to…")');
+    const dialog = page.locator("dialog.fb-move-dialog");
+    await dialog.waitFor();
+    await dialog.locator('[role="treeitem"]').first().waitFor();
+    // Folders only.
+    expect(
+      await dialog
+        .locator('[role="treeitem"]')
+        .evaluateAll((items) => items.map((i) => (i as HTMLElement).dataset.path)),
+    ).toEqual(["agents", "docs", "empty", "src"]);
+    await dialog.locator('[data-path="empty"]').click();
+    await dialog.locator(".fb-move-target:has-text('empty/')").waitFor();
+    await dialog.locator('button:has-text("Move here")').click();
+    await waitForFile(page, "empty/notes.txt");
+    expect(await page.$("dialog.fb-move-dialog")).toBeNull();
+  });
+
+  test("Delete asks first; Cancel keeps the file, Delete takes it", async () => {
+    const page = await harness.open();
+    await typeTo(page, "notes");
+    await page.keyboard.press("Delete");
+    await page.waitForSelector('dialog.fb-delete-dialog:has-text("Delete notes.txt?")');
+    await page.click('dialog button:has-text("Cancel")');
+    expect(await files(page)).toContain("notes.txt");
+
+    await focusTree(page);
+    await page.keyboard.press("Delete");
+    await page.click('dialog button:has-text("Delete")');
+    await page.waitForFunction(() =>
+      (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest
+        .files()
+        .then((all) => !all.includes("notes.txt")),
+    );
+    expect(await seam(page, (s) => s.changes)).toEqual([{ type: "deleted", path: "notes.txt" }]);
+    // The cursor moved on to the next row.
+    expect(await cursorSettles(page, "README.md")).toBe("README.md");
+  });
+
+  test("a folder is deleted with everything in it", async () => {
+    const page = await harness.open();
+    await typeTo(page, "src");
+    await page.keyboard.press("Delete");
+    await page.waitForSelector('dialog:has-text("everything in it")');
+    await page.click('dialog button:has-text("Delete")');
+    await page.waitForFunction(() =>
+      (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest
+        .files()
+        .then((all) => !all.some((p) => p.startsWith("src"))),
+    );
+  });
+
+  test("the host's delete question replaces the browser's", async () => {
+    const page = await harness.open("?hostDelete");
+    await typeTo(page, "notes");
+    await page.keyboard.press("Delete");
+    await page.waitForFunction(() =>
+      (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest
+        .files()
+        .then((all) => !all.includes("notes.txt")),
+    );
+    expect(await page.$("dialog")).toBeNull();
+    expect(await seam(page, (s) => s.asked)).toEqual(["notes.txt"]);
+  });
+
+  test("a disabled row is not opened, renamed or deleted, and is marked", async () => {
+    const page = await harness.open();
+    // `force`: Playwright will not click what says it is disabled, and a person can.
+    await page.click('[data-path="locked.md"]', { force: true });
+    expect(await cursor(page)).toBe("locked.md");
+    expect(await seam(page, (s) => s.opened)).toEqual([]);
+    expect(await page.getAttribute('[data-path="locked.md"]', "aria-disabled")).toBe("true");
+    await page.keyboard.press("F2");
+    expect(await page.$(".fb-name-field")).toBeNull();
+    await page.keyboard.press("Delete");
+    expect(await page.$("dialog")).toBeNull();
+    await page.click('[data-path="locked.md"]', { button: "right", force: true });
+    expect(await menuItems(page)).toContain("Rename (disabled)");
+    expect(await menuItems(page)).toContain("Delete (disabled)");
+  });
+
+  test("the host's marks show at the end of their rows", async () => {
+    const page = await harness.open();
+    await pointAt(page, "src");
+    await pointAt(page, "docs");
+    await page.waitForSelector('[data-path="src/app.ts"] .fb-mark.fb-tone-mod:has-text("M")');
+    await page.waitForSelector('[data-path="docs/guide.md"] .fb-mark.fb-tone-error:has-text("2")');
+    expect(await page.getAttribute('[data-path="src/app.ts"]', "aria-label")).toBe("app.ts, modified");
+  });
+
+  test("the address bar: a typed folder becomes the top, a crumb goes back, a typed file is revealed", async () => {
+    const page = await harness.open();
+    await page.click('button[aria-label="Type a path"]');
+    await page.keyboard.type("src/lib");
+    await page.keyboard.press("Enter");
+    expect(await rowsSettle(page, ["src/lib/deep.ts", "src/lib/util.ts"])).toEqual([
+      "src/lib/deep.ts",
+      "src/lib/util.ts",
+    ]);
+    expect(await page.$$eval(".fb-crumb", (crumbs) => crumbs.map((c) => c.textContent))).toEqual([
+      "/",
+      "src",
+      "lib",
+    ]);
+    await page.click('.fb-crumb:has-text("src")');
+    expect(await rowsSettle(page, ["src/lib", "src/app.ts"])).toEqual(["src/lib", "src/app.ts"]);
+    await page.click('.fb-crumb:text-is("/")');
+    expect(await rowsSettle(page, ROOT_ROWS)).toEqual(ROOT_ROWS);
+
+    await page.click('button[aria-label="Type a path"]');
+    await page.keyboard.type("nope/nothing");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('[role="alert"]:has-text("nope/nothing does not exist.")');
+    await page.keyboard.press("Control+a");
+    await page.keyboard.type("src/lib/util.ts");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('[data-path="src/lib/util.ts"][aria-selected="true"]');
+    expect(await page.$$eval(".fb-crumb", (crumbs) => crumbs.map((c) => c.textContent))).toEqual([
+      "/",
+      "src",
+      "lib",
+    ]);
+  });
+
+  test("the root switcher: a read-only root offers nothing that changes it", async () => {
+    const page = await harness.open();
+    await page.click('button.fb-root:has-text("Workspace")');
+    expect(await menuItems(page)).toEqual(["Workspace (disabled)", "Built-in (read-only)"]);
+    await page.click('[role="menuitem"]:has-text("Built-in")');
+    expect(await rowsSettle(page, ["skills", "setup.script.md"])).toEqual(["skills", "setup.script.md"]);
+    expect(await page.$('button[aria-label="New file"]')).toBeNull();
+    await page.click('[data-path="setup.script.md"]', { button: "right" });
+    expect(await menuItems(page)).toEqual(["Copy", "Copy path", "Host action"]);
+  });
+
+  test("the filter narrows what is loaded, keeping the folders that lead to a match", async () => {
+    const page = await harness.open();
+    await pointAt(page, "src");
+    await page.waitForSelector('[data-path="src/lib"]');
+    await pointAt(page, "src/lib");
+    await page.waitForSelector('[data-path="src/lib/deep.ts"]');
+    await pointAt(page, "src/lib"); // fold it again: the filter still finds what was loaded
+    await page.fill(".fb-filter", "deep");
+    const filtered = ["src", "  src/lib", "    src/lib/deep.ts"];
+    expect(await rowsSettle(page, filtered)).toEqual(filtered);
+    await page.keyboard.press("Enter");
+    expect(await cursor(page)).toBe("src/lib/deep.ts");
+    await page.keyboard.press("Escape");
+    expect(await page.inputValue(".fb-filter")).toBe("");
+  });
+
+  test("directories-only mode: folders, and Enter picks one", async () => {
+    const page = await harness.open("?mode=directories");
+    expect(await rows(page)).toEqual(["agents", "docs", "empty", "src"]);
+    expect(await page.$('button[aria-label="New file"]')).toBeNull();
+    await typeTo(page, "src");
+    await page.keyboard.press("Enter");
+    expect(await seam(page, (s) => s.picked)).toEqual(["src"]);
+  });
+  test("a template's starting name is accepted as it is", async () => {
+    const page = await harness.open();
+    await page.click('button[aria-label="New from a template"]');
+    await page.click('[role="menuitem"]:has-text("note")');
+    await page.waitForSelector(".fb-name-field input:focus");
+    await page.keyboard.press("Enter");
+    await waitForFile(page, "note.md");
+    expect(await seam(page, (s) => s.read("note.md"))).toBe("# Note\n");
+  });
+
+  test("a refused name, left as it was, closes the field rather than asking again", async () => {
+    const page = await harness.open();
+    await typeTo(page, "notes");
+    await page.keyboard.press("F2");
+    await page.keyboard.press("Control+a");
+    await page.keyboard.type("README.md");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('.fb-name-error:has-text("README.md already exists.")');
+    await page.click(".fb-filter");
+    await page.waitForSelector(".fb-name-field", { state: "detached" });
+    expect(await files(page)).toContain("notes.txt");
+  });
+
+  test("Move to…: the picker has the focus, Escape closes it, and the root is a target", async () => {
+    const page = await harness.open();
+    await pointAt(page, "src");
+    await page.waitForSelector('[data-path="src/app.ts"]');
+    await page.click('[data-path="src/app.ts"]', { button: "right" });
+    await page.click('[role="menuitem"]:has-text("Move to…")');
+    const dialog = page.locator("dialog.fb-move-dialog");
+    await dialog.locator('[role="treeitem"]').first().waitFor();
+    expect(
+      await page.evaluate(
+        () =>
+          document.activeElement?.closest("dialog") !== null && document.activeElement?.getAttribute("role"),
+      ),
+    ).toBe("tree");
+    // It starts at the file's own folder.
+    await dialog.locator(".fb-move-target:has-text('src/')").waitFor();
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("dialog.fb-move-dialog", { state: "detached" });
+    expect(await files(page)).toContain("src/app.ts");
+
+    await page.click('[data-path="src/app.ts"]', { button: "right" });
+    await page.click('[role="menuitem"]:has-text("Move to…")');
+    await dialog.locator('[role="treeitem"]').first().waitFor();
+    await dialog.locator('.fb-crumb:text-is("/")').click();
+    await dialog.locator(".fb-move-target:has-text('into /')").waitFor();
+    await dialog.locator('button:has-text("Move here")').click();
+    await waitForFile(page, "app.ts");
+    expect(await files(page)).not.toContain("src/app.ts");
+  });
+
+  test("a picker's menu offers only a new folder, the path and the host's entries", async () => {
+    const page = await harness.open("?mode=directories");
+    await page.click('[data-path="src"]', { button: "right" });
+    expect(await menuItems(page)).toEqual(["New folder", "Copy path", "Host action"]);
+  });
+
+  test("the host's delete question can say no", async () => {
+    const page = await harness.open("?hostDelete=no");
+    await typeTo(page, "notes");
+    await page.keyboard.press("Delete");
+    await page.waitForFunction(
+      () => (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest.asked.length === 1,
+    );
+    expect(await files(page)).toContain("notes.txt");
+    expect(await seam(page, (s) => s.changes)).toEqual([]);
+  });
+
+  test("Collapse all folds every open folder", async () => {
+    const page = await harness.open();
+    await pointAt(page, "src");
+    await page.waitForSelector('[data-path="src/lib"]');
+    await pointAt(page, "src/lib");
+    await page.waitForSelector('[data-path="src/lib/deep.ts"]');
+    await page.click('button[aria-label="Collapse all folders"]');
+    expect(await rowsSettle(page, ROOT_ROWS)).toEqual(ROOT_ROWS);
+  });
+
+  test("the host's open file is revealed: its folders open and the cursor is on it", async () => {
+    const page = await harness.open("?selected=src/lib/util.ts");
+    expect(await cursorSettles(page, "src/lib/util.ts")).toBe("src/lib/util.ts");
+    expect(await page.getAttribute('[data-path="src/lib/util.ts"]', "class")).toContain("fb-open");
+  });
+
+  test("a new generation lists the open folders again", async () => {
+    const page = await harness.open();
+    await pointAt(page, "docs");
+    await page.waitForSelector('[data-path="docs/guide.md"]');
+    await seam(page, (s) => s.addFile("docs/added.md"));
+    expect(await page.$('[data-path="docs/added.md"]')).toBeNull();
+    await seam(page, (s) => s.touch());
+    await page.waitForSelector('[data-path="docs/added.md"]');
+  });
+
+  test("a folder that could not be read says so until it can", async () => {
+    const page = await harness.open();
+    await seam(page, (s) => s.failList("docs"));
+    await pointAt(page, "docs");
+    await page.waitForSelector('[role="alert"]:has-text("docs could not be read just now.")');
+    await seam(page, (s) => s.touch());
+    await page.waitForSelector('[data-path="docs/guide.md"]');
+    await page.waitForSelector('[role="alert"]', { state: "detached" });
+  });
+
+  test("a deleted folder's listing is forgotten: a new folder of that name is empty", async () => {
+    const page = await harness.open();
+    await pointAt(page, "src");
+    await page.waitForSelector('[data-path="src/app.ts"]');
+    await pointAt(page, "src"); // folded, but listed
+    await page.keyboard.press("Delete");
+    await page.click('dialog button:has-text("Delete")');
+    await page.waitForSelector('[data-path="src"]', { state: "detached" });
+    await page.click('button[aria-label="New folder"]');
+    await page.keyboard.type("src");
+    await page.keyboard.press("Enter");
+    await waitForFile(page, "src/");
+    await page.fill(".fb-filter", "app");
+    expect(await rowsSettle(page, [])).toEqual([]);
+  });
+
+  test("a rename out of the tree's top folder takes the top back to the root", async () => {
+    const page = await harness.open();
+    await page.click('button[aria-label="Type a path"]');
+    await page.keyboard.type("src");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('[data-path="src/app.ts"]');
+    await pointAt(page, "src/app.ts");
+    await page.keyboard.press("F2");
+    await page.keyboard.press("Control+a");
+    await page.keyboard.type("docs/app.ts");
+    await page.keyboard.press("Enter");
+    await waitForFile(page, "docs/app.ts");
+    expect(await cursorSettles(page, "docs/app.ts")).toBe("docs/app.ts");
+    expect(await page.$$eval(".fb-crumb", (crumbs) => crumbs.map((c) => c.textContent))).toEqual(["/"]);
+  });
+
+  test("a folder typed into the address bar leaves no row chosen", async () => {
+    const page = await harness.open();
+    await page.click('button[aria-label="Type a path"]');
+    await page.keyboard.type("src/lib");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('[data-path="src/lib/deep.ts"]');
+    expect(await cursor(page)).toBeNull();
+    await page.keyboard.press("ArrowDown");
+    expect(await cursor(page)).toBe("src/lib/deep.ts");
+  });
+  test("switching roots with a folder open asks the new root for nothing of the old one's", async () => {
+    const page = await harness.open();
+    await pointAt(page, "src");
+    await page.waitForSelector('[data-path="src/app.ts"]');
+    await page.click('button.fb-root:has-text("Workspace")');
+    await page.click('[role="menuitem"]:has-text("Built-in")');
+    expect(await rowsSettle(page, ["skills", "setup.script.md"])).toEqual(["skills", "setup.script.md"]);
+    await page.waitForTimeout(200);
+    expect(await page.$('[role="alert"]')).toBeNull();
+
+    // The same from a top below the root.
+    await page.click('button.fb-root:has-text("Built-in")');
+    await page.click('[role="menuitem"]:has-text("Workspace")');
+    await page.waitForSelector('[data-path="src"]');
+    await page.click('button[aria-label="Type a path"]');
+    await page.keyboard.type("src/lib");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('[data-path="src/lib/deep.ts"]');
+    await page.click('button.fb-root:has-text("Workspace")');
+    await page.click('[role="menuitem"]:has-text("Built-in")');
+    expect(await rowsSettle(page, ["skills", "setup.script.md"])).toEqual(["skills", "setup.script.md"]);
+    await page.waitForTimeout(200);
+    expect(await page.$('[role="alert"]')).toBeNull();
+  });
+
+  test("a folder that failed to list and is folded again no longer reports its failure", async () => {
+    const page = await harness.open();
+    await seam(page, (s) => s.failList("docs"));
+    await pointAt(page, "docs");
+    await page.waitForSelector('[role="alert"]:has-text("docs could not be read just now.")');
+    await page.keyboard.press("ArrowLeft");
+    await page.waitForSelector('[role="alert"]', { state: "detached" });
+  });
+
+  test("a read-only root's folder, with no row chosen, has no menu to open", async () => {
+    const page = await harness.open();
+    await page.click('button.fb-root:has-text("Workspace")');
+    await page.click('[role="menuitem"]:has-text("Built-in")');
+    expect(await rowsSettle(page, ["skills", "setup.script.md"])).toEqual(["skills", "setup.script.md"]);
+    expect(await page.isDisabled('button[aria-label="Actions for the folder"]')).toBe(true);
+    await page.focus('[role="tree"]');
+    await page.keyboard.press("Shift+F10");
+    await page.waitForTimeout(200);
+    expect(await page.$(".fb-menu")).toBeNull();
+    // A chosen row has its actions.
+    await page.keyboard.press("ArrowDown");
+    expect(await page.isDisabled('button[aria-label="Actions for skills"]')).toBe(false);
+  });
+
+  test("a picker's filter that hides the chosen folder leaves the Move target alone", async () => {
+    const page = await harness.open();
+    await pointAt(page, "src");
+    await page.waitForSelector('[data-path="src/app.ts"]');
+    await page.click('[data-path="src/app.ts"]', { button: "right" });
+    await page.click('[role="menuitem"]:has-text("Move to…")');
+    const dialog = page.locator("dialog.fb-move-dialog");
+    await dialog.locator(".fb-move-target:has-text('into src/')").waitFor();
+    await dialog.locator(".fb-filter").fill("docs");
+    await dialog.locator('[data-path="docs"]').waitFor();
+    await page.waitForTimeout(200);
+    expect(await dialog.locator(".fb-move-target").textContent()).toContain("into src/");
+  });
+
+  test("a picker renames and deletes nothing from the keyboard", async () => {
+    const page = await harness.open("?mode=directories");
+    await page.focus('[role="tree"]');
+    await page.keyboard.press("ArrowDown");
+    expect(await cursor(page)).toBe("agents");
+    await page.keyboard.press("F2");
+    await page.keyboard.press("Delete");
+    await page.waitForTimeout(200);
+    expect(await page.$(".fb-name-field")).toBeNull();
+    expect(await page.$("dialog")).toBeNull();
+    expect(await files(page)).toContain("agents/reviewer.subagent.md");
+  });
+
+  test("with a slow provider, the Move target is the file's folder while the picker lists", async () => {
+    const page = await harness.open("?slow");
+    await pointAt(page, "src");
+    await page.waitForSelector('[data-path="src/lib"]');
+    await pointAt(page, "src/lib");
+    await page.waitForSelector('[data-path="src/lib/deep.ts"]');
+    await page.click('[data-path="src/lib/deep.ts"]', { button: "right" });
+    await page.click('[role="menuitem"]:has-text("Move to…")');
+    const dialog = page.locator("dialog.fb-move-dialog");
+    await dialog.waitFor();
+    // Before, during and after the picker's listings arrive.
+    for (let i = 0; i < 8; i++) {
+      expect(await dialog.locator(".fb-move-target").textContent()).toContain("into src/lib/");
+      await page.waitForTimeout(100);
+    }
+    await dialog.locator('[data-path="src/lib"][aria-selected="true"]').waitFor();
+  }, 45_000);
+
+  test("with a slow provider, a root switched mid-read shows only the new root", async () => {
+    const page = await harness.open("?slow");
+    await page.click('[data-path="src"]');
+    await page.click('button.fb-root:has-text("Workspace")');
+    await page.click('[role="menuitem"]:has-text("Built-in")');
+    expect(await rowsSettle(page, ["skills", "setup.script.md"])).toEqual(["skills", "setup.script.md"]);
+    await page.waitForTimeout(600);
+    expect(await rows(page)).toEqual(["skills", "setup.script.md"]);
+    expect(await page.$('[role="alert"]')).toBeNull();
+  }, 45_000);
+  test("a move out of a folder no longer shown leaves no ghost for the filter", async () => {
+    const page = await harness.open();
+    await page.click('button[aria-label="Type a path"]');
+    await page.keyboard.type("src");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('[data-path="src/app.ts"]');
+    await pointAt(page, "src/app.ts");
+    await page.keyboard.press("F2");
+    await page.keyboard.press("Control+a");
+    await page.keyboard.type("docs/app.ts");
+    await page.keyboard.press("Enter");
+    await waitForFile(page, "docs/app.ts");
+    await page.fill(".fb-filter", "app");
+    expect(await rowsSettle(page, ["docs", "  docs/app.ts"])).toEqual(["docs", "  docs/app.ts"]);
+  });
+
+  test("a cut from a folded folder, pasted elsewhere, leaves no ghost for the filter", async () => {
+    const page = await harness.open();
+    await pointAt(page, "src");
+    await page.waitForSelector('[data-path="src/app.ts"]');
+    await pointAt(page, "src/app.ts");
+    await page.keyboard.press("Control+x");
+    await pointAt(page, "src");
+    await page.keyboard.press("ArrowLeft"); // fold src: its listing stays for the filter
+    await page.waitForSelector('[data-path="src/app.ts"]', { state: "detached" });
+    await pointAt(page, "notes.txt");
+    await page.keyboard.press("Control+v");
+    await waitForFile(page, "app.ts");
+    await page.fill(".fb-filter", "app");
+    expect(await rowsSettle(page, ["app.ts"])).toEqual(["app.ts"]);
+  });
+
+  test("a folder made in the Move picker shows in the tree and is told to the host", async () => {
+    const page = await harness.open();
+    await page.click('[data-path="notes.txt"]', { button: "right" });
+    await page.click('[role="menuitem"]:has-text("Move to…")');
+    const dialog = page.locator("dialog.fb-move-dialog");
+    await dialog.locator('[role="treeitem"]').first().waitFor();
+    await dialog.locator('button[aria-label="New folder"]').click();
+    await page.keyboard.type("archive");
+    await page.keyboard.press("Enter");
+    await dialog.locator('[data-path="archive"]').waitFor();
+    await dialog.locator('button:has-text("Cancel")').click();
+    await page.waitForSelector("dialog.fb-move-dialog", { state: "detached" });
+    await page.waitForSelector('[role="tree"] [data-path="archive"]');
+    expect(await seam(page, (s) => s.changes)).toContainEqual({
+      type: "created",
+      path: "archive",
+      kind: "directory",
+    });
+  });
+
+  test("a menu's button closes the menu it opened", async () => {
+    const page = await harness.open();
+    await page.click('button.fb-root:has-text("Workspace")');
+    await page.waitForSelector(".fb-menu");
+    await page.click('button.fb-root:has-text("Workspace")');
+    await page.waitForTimeout(200);
+    expect(await page.$(".fb-menu")).toBeNull();
+    await page.click('button[aria-label="Actions for the folder"]');
+    await page.waitForSelector(".fb-menu");
+    await page.click('button[aria-label="Actions for the folder"]');
+    await page.waitForTimeout(200);
+    expect(await page.$(".fb-menu")).toBeNull();
+  });
+
+  test("with a slow provider, Delete waits for the delete it started", async () => {
+    const page = await harness.open("?slow");
+    await page.waitForSelector('[data-path="notes.txt"]');
+    await pointAt(page, "notes.txt");
+    await page.keyboard.press("Delete");
+    const button = page.locator('dialog button:has-text("Delete")');
+    await button.click();
+    expect(await button.isDisabled()).toBe(true);
+    await page.waitForSelector("dialog", { state: "detached" });
+    expect(await files(page)).not.toContain("notes.txt");
+    expect(await page.$('[role="alert"]')).toBeNull();
+  }, 45_000);
+  test("with a slow provider, a refresh of a folded folder survives opening another", async () => {
+    // Slow enough that the reload's listings are surely still running when the next folder opens.
+    const page = await harness.open("?slow=1500");
+    await page.waitForSelector('[data-path="src"]');
+    await pointAt(page, "src");
+    await page.waitForSelector('[data-path="src/app.ts"]');
+    await pointAt(page, "src/app.ts");
+    await page.keyboard.press("Control+x");
+    await pointAt(page, "src");
+    await page.keyboard.press("ArrowLeft");
+    await page.waitForSelector('[data-path="src/app.ts"]', { state: "detached" });
+    await pointAt(page, "notes.txt");
+    await page.keyboard.press("Control+v");
+    // The clip goes as the move answers, and the reload starts with it: its listings are still on
+    // their way when another folder opens.
+    await page.waitForSelector(".fb-clip", { state: "detached" });
+    await page.click('[data-path="docs"]');
+    await page.waitForSelector('[data-path="docs/guide.md"]');
+    await page.fill(".fb-filter", "app");
+    expect(await rowsSettle(page, ["app.ts"])).toEqual(["app.ts"]);
+  }, 45_000);
+
+  test("a folder the filter shows inside a folded one opens and lists", async () => {
+    const page = await harness.open();
+    await pointAt(page, "src");
+    await page.waitForSelector('[data-path="src/lib"]');
+    await page.keyboard.press("ArrowLeft");
+    await page.waitForSelector('[data-path="src/lib"]', { state: "detached" });
+    await page.fill(".fb-filter", "lib");
+    await page.waitForSelector('[data-path="src/lib"]');
+    await page.click('[data-path="src/lib"]');
+    await page.fill(".fb-filter", "");
+    await page.waitForSelector('[data-path="src/lib/deep.ts"]');
+    expect(await page.$(".fb-placeholder")).toBeNull();
+  });
+
+  test("with a slow provider, a running move keeps its dialog until it answers", async () => {
+    const page = await harness.open("?slow");
+    await page.waitForSelector('[data-path="notes.txt"]');
+    await page.click('[data-path="notes.txt"]', { button: "right" });
+    await page.click('[role="menuitem"]:has-text("Move to…")');
+    const dialog = page.locator("dialog.fb-move-dialog");
+    await dialog.locator('[data-path="docs"]').click();
+    await dialog.locator(".fb-move-target:has-text('into docs/')").waitFor();
+    await dialog.locator('button:has-text("Move here")').click();
+    expect(await dialog.locator('button:has-text("Cancel")').isDisabled()).toBe(true);
+    await page.keyboard.press("Escape");
+    expect(await page.$("dialog.fb-move-dialog")).not.toBeNull();
+    await page.waitForSelector("dialog.fb-move-dialog", { state: "detached" });
+    await waitForFile(page, "docs/notes.txt");
+  }, 45_000);
+  test("a host's delete question answered after an earlier delete ended still deletes", async () => {
+    // Deletes take 800 ms and the question is answered 600 ms after it is asked: the second is
+    // asked while the first runs, and answered after it ended.
+    const page = await harness.open("?slow=800&hostDelete=late");
+    await page.waitForSelector('[data-path="notes.txt"]');
+    await pointAt(page, "notes.txt");
+    await page.keyboard.press("Delete");
+    await page.waitForTimeout(800); // the first question answered, its delete running
+    await pointAt(page, "README.md");
+    await page.keyboard.press("Delete");
+    expect(
+      await poll(
+        () => files(page),
+        (all) => !all.includes("notes.txt") && !all.includes("README.md"),
+      ),
+    ).not.toContain("README.md");
+  }, 45_000);
+});

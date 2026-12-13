@@ -1,0 +1,57 @@
+# @corvi/ui-file-browser
+
+## Owns
+
+A file browser for the page: a tree over one of several roots, with an address bar (the root
+switcher and the folder the tree starts from), a toolbar, a filter, a context menu, inline naming,
+and the delete and "Move to…" dialogs. Its keyboard model (`keymap.ts`, `treeModel.ts`), the file
+operations as Effect programs over a provider (`operations.ts`), its icons and its stylesheet.
+
+## Does not own
+
+Where files live or how they are reached: a host passes each root's `FileProvider`. What a row
+means to the host (git status, problems, a switched-off file), its extra menu entries, "New…"
+templates, its own icons and its own delete question: the host passes them as props
+(`decorate`, `menuItems`, `templates`, `iconFor`, `confirmDelete`). Leader mode: the browser hands
+its controls and open menu over through `FileBrowserHandle`, and Corvi's `FileBrowserPane`
+(`packages/ui-corvi/src/file-browser/`) registers them. Colours: the stylesheet reads the host's
+tokens by name (`--text`, `--line`, `--accent`, …) and defines none.
+
+## Public entrypoints
+
+- `./provider`: `FileProvider`, `FileRoot`, `FileEntry`, the tagged errors and `errorMessage`
+- `./browser`: `FileBrowser`, its props, `FileBrowserHandle`, and the extension types
+  (`Decoration`, `HostMenuItem`, `FileTemplate`, `FileChange`)
+- `./memory-provider`: `memoryProvider`, files held in memory (the sandbox page, previews, tests)
+- `./file-browser.css`: the stylesheet
+
+## Dependencies
+
+React (with `react-dom`, for the menu's portal) and Effect only; no `@corvi/*` package. Corvi's
+leader finds an open menu by `data-leader-menu`; the browser does not set it, `FileBrowserPane`
+does. Browser-only (`"browser": true` in
+`architecture.json`).
+
+## Invariants
+
+- Paths are root-relative, `/`-separated, `""` for the root. The provider is the authority on
+  what is allowed; the browser hides what a read-only root or a disabled row cannot do, and shows
+  a provider's refusal as it comes.
+- Plain keys and the clipboard chords are the tree's (Ctrl and Meta alike); everything else is a
+  control the host's keyboard layer can press. The tree handles keys on its own element, never on
+  `document`.
+- Each folder listing and each operation is a fiber the browser interrupts when it no longer
+  wants the answer (a folder closed, the root changed, the browser unmounted), and an answer that
+  arrives anyway is dropped: a listing by its token, an operation by the root it was asked of.
+- A menu is drawn in the browser's dialog or the body, never inside the browser, and corrects its
+  position for the containing block it lands in.
+- Focus alone puts the cursor on no row: with none, the tree's top folder is what a new entry, a
+  paste or a picker's choice applies to.
+
+## Verification
+
+`bun run typecheck`, `bun run lint`, `bun run boundaries`, and `bun run test` from the repository root
+(`bun run test --affected` picks this package's tests when it changed). `test/*.test.ts` are unit tests of the model, the keymap and the operations;
+`test/browser.page.test.ts` drives the browser in Chromium on its own test page (`test/page/`),
+built by `Bun.build` and served from memory, against memory providers. The sandbox page
+(`/sandbox/file-browser`) shows it in the app: `bun run shot file-browser`.

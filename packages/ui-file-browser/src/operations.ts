@@ -1,0 +1,106 @@
+/**
+ * The browser's file operations, as programs over a provider. Each answers with the path it
+ * produced, so the browser can put its cursor there; a failure is the provider's typed error.
+ */
+import { Effect } from "effect";
+import { FileOperationError, type EntryKind, type FileBrowserError, type FileProvider } from "./provider.ts";
+import { isWithin, joinPath, nameOf, parentOf, splitName } from "./paths.ts";
+
+/** The names a copy tries in turn: `a.md`, `a copy.md`, `a copy 2.md`, … */
+export const copyName = (name: string, attempt: number): string => {
+  if (attempt === 0) return name;
+  const [stem, extension] = splitName(name);
+  return `${stem} copy${attempt === 1 ? "" : ` ${attempt}`}${extension}`;
+};
+
+/** The first of `copyName`'s names that `dir` does not hold yet. */
+export const freeName = (
+  provider: FileProvider,
+  dir: string,
+  name: string,
+): Effect.Effect<string, FileBrowserError> =>
+  Effect.gen(function* () {
+    const taken = new Set((yield* provider.list(dir)).map((entry) => entry.name));
+    for (let attempt = 0; ; attempt++) {
+      const candidate = copyName(name, attempt);
+      if (!taken.has(candidate)) return candidate;
+    }
+  });
+
+/** What a cut or a copy put on the browser's clipboard. */
+export type Clip = { readonly mode: "copy" | "cut"; readonly path: string; readonly kind: EntryKind };
+
+/**
+ * Paste the clip into `dir`. A copy takes a free name beside what is there; a cut keeps its name,
+ * and is refused where that name is taken. A cut pasted where it already is changes nothing.
+ */
+export const paste = (
+  provider: FileProvider,
+  clip: Clip,
+  dir: string,
+): Effect.Effect<string, FileBrowserError> =>
+  Effect.gen(function* () {
+    if (clip.kind === "directory" && isWithin(dir, clip.path))
+      return yield* new FileOperationError({
+        message: `${nameOf(clip.path)} cannot be ${clip.mode === "cut" ? "moved" : "copied"} inside itself.`,
+      });
+    if (clip.mode === "cut") {
+      if (parentOf(clip.path) === dir) return clip.path;
+      const to = joinPath(dir, nameOf(clip.path));
+      yield* provider.move(clip.path, to);
+      return to;
+    }
+    const to = joinPath(dir, yield* freeName(provider, dir, nameOf(clip.path)));
+    yield* provider.copy(clip.path, to);
+    return to;
+  });
+
+/** Make a file or directory called `name` in `dir`. */
+export const createEntry = (
+  provider: FileProvider,
+  dir: string,
+  name: string,
+  kind: EntryKind,
+  content?: Effect.Effect<string, FileBrowserError>,
+): Effect.Effect<string, FileBrowserError> =>
+  Effect.gen(function* () {
+    const path = joinPath(dir, yield* validName(name));
+    const text = content === undefined ? undefined : yield* content;
+    yield* provider.create(path, kind, text);
+    return path;
+  });
+
+/** Rename an entry in place, or move it: a new name with a `/` in it is a path from the root. */
+export const renameEntry = (
+  provider: FileProvider,
+  from: string,
+  typed: string,
+): Effect.Effect<string, FileBrowserError> =>
+  Effect.gen(function* () {
+    const trimmed = typed.trim();
+    const to = trimmed.includes("/")
+      ? trimmed.replace(/^\/+|\/+$/g, "")
+      : joinPath(parentOf(from), yield* validName(trimmed));
+    if (to === from) return from;
+    if (to.split("/").some((part) => part === "" || part === "." || part === ".."))
+      return yield* new FileOperationError({ message: `${typed} is not a path inside the root.` });
+    yield* provider.move(from, to);
+    return to;
+  });
+
+/** Move an entry into another directory, keeping its name: what "Move to…" does. */
+export const moveInto = (
+  provider: FileProvider,
+  from: string,
+  dir: string,
+): Effect.Effect<string, FileBrowserError> =>
+  paste(provider, { mode: "cut", path: from, kind: "directory" }, dir);
+
+const validName = (name: string): Effect.Effect<string, FileBrowserError> => {
+  const trimmed = name.trim();
+  if (trimmed === "" || trimmed === "." || trimmed === "..")
+    return Effect.fail(new FileOperationError({ message: "A name is needed." }));
+  if (trimmed.includes("/"))
+    return Effect.fail(new FileOperationError({ message: "A name cannot contain /." }));
+  return Effect.succeed(trimmed);
+};
