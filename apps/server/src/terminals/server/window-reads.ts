@@ -159,6 +159,23 @@ export const hostRaw = (
   };
 };
 
+/** A pane's agent status: a stored value wins (`null` is an explicit clear); otherwise the host's
+ * OSC parse. A stale `working` (a reporter that died mid-turn) presents as no status. */
+const statusFor = (session: SessionInfo | undefined): AgentStatus | undefined =>
+  presentStatus(
+    session === undefined ? undefined : statusOf(session.id, session.incarnation),
+    session?.status,
+  );
+
+/** The record as one pane of it presents: an action runs in the window's first pane, whose session id
+ * is the window id, so only that pane carries the action's label and command. A shell split beside
+ * the run is a plain shell, and is not "still running" for as long as it lives. */
+const paneRecord = (record: WindowRecord, pane: string): WindowRecord => {
+  if (pane === record.id || (record.label === undefined && record.command === undefined)) return record;
+  const { label: _label, command: _command, ...plain } = record;
+  return plain;
+};
+
 /** The owner's windows, presented. Rebuilds and persists the registry from the live host
  * sessions. */
 export const listWindowsAsync = (owner: TerminalOwner): Promise<PresentedWindow[]> =>
@@ -170,16 +187,25 @@ export const listWindowsAsync = (owner: TerminalOwner): Promise<PresentedWindow[
     return records.map((record, index) => {
       // A window's label and status come from its active pane; a split window is still one tab.
       const session = host.get(record.activePane) ?? host.get(record.panes[0] ?? "");
-      const stored = session === undefined ? undefined : statusOf(session.id, session.incarnation);
-      // A stored value wins (`null` is an explicit clear); otherwise the host's OSC parse. A stale
-      // `working` (a reporter that died mid-turn) presents as no status.
-      const status = presentStatus(stored, session?.status);
       const agentSessions = openAgentSessions(record, host);
-      return presentWindow({
-        ...hostRaw(record, dir, session, status),
+      const presented = presentWindow({
+        ...hostRaw(record, dir, session, statusFor(session)),
         index,
         ...(agentSessions.length === 0 ? {} : { agentSessions }),
       });
+      // Busy and working are the whole window's: a build or an agent's turn in a pane that is not
+      // focused still runs, and closing the window would end it. `agent` stays the focused pane's,
+      // since it is how the window presents; the power rule reads `working` for the rest.
+      const panes = record.panes.flatMap((pane) => {
+        const paneSession = host.get(pane);
+        if (paneSession?.alive !== true) return [];
+        return [presentWindow(hostRaw(paneRecord(record, pane), dir, paneSession, statusFor(paneSession)))];
+      });
+      return {
+        ...presented,
+        busy: panes.some((pane) => pane.busy),
+        working: panes.some((pane) => pane.working),
+      };
     });
   });
 

@@ -1102,7 +1102,8 @@ body.drawer-open {
    the header's rule already, but the menu's padding and the dialog's own surface would still drag
    the window. */
 .hosted .window-menu,
-.hosted dialog.window-rename {
+.hosted dialog.window-rename,
+.hosted dialog.window-close {
   -webkit-app-region: no-drag;
 }
 

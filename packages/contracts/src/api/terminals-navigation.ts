@@ -29,6 +29,8 @@ export const TerminalWindowSchema = Schema.Struct({
   /** Why it wants the user, when the agent said: its turn is `done`, or it needs your `input`. */
   attentionReason: Schema.optional(AttentionReasonSchema),
   note: Schema.optional(Schema.String),
+  /** Whether something still runs in any of its panes; Close asks first when it does. */
+  busy: Schema.optional(Schema.Boolean),
   active: Schema.Boolean,
   activity: Schema.Boolean,
   /** The window's pane session ids, in order; each is a host session the page can attach to. */

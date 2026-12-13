@@ -112,8 +112,11 @@ runs in it. An empty field restores the default. The name belongs to the window 
 shell in it, so a reload, a server restart and a Corvi restart keep it, while closing the window's
 last pane takes it with the window.
 
-To close a window, right-click its tab and pick **Close**. It closes at once, every pane of a split
-window included, and ends whatever still runs in it. When the window you close is the current one, the
+To close a window, right-click its tab and pick **Close**. It ends every pane of a split window,
+and whatever still runs in them. A window at its prompt closes at once. When something still runs in
+any of its panes (a command, an action run, an editor, or an agent in the middle of a turn), Close
+asks first. For a window with one pane, it names what runs. Cancel or Escape keeps the window. An agent waiting at its prompt
+does not count as running, because its session can be resumed. When the window you close is the current one, the
 tab to its right becomes current, or the one to its left when it was the last; the same goes for a
 window whose shell exits or whose run closes it. The tab's menu follows the `contextMenu` setting: with
 right-click menus turned off it does not open, and neither does the terminal's own menu.

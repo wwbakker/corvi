@@ -20,7 +20,9 @@ export const agentStates = (
   subagents: readonly SubagentInstanceDto[],
 ): readonly PowerAgent[] => [
   ...windows
-    .filter((window) => window.agent)
+    // `agent` is the focused pane's; `working` counts every pane, so an agent mid-turn in a pane
+    // that is not focused is listed too.
+    .filter((window) => window.agent || window.working)
     .map((window): PowerAgent => ({ label: window.label, working: window.working })),
   ...subagents.map((subagent): PowerAgent => ({
     label: subagent.label,

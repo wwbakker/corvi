@@ -118,6 +118,11 @@ export function WindowTabs({
   const [renaming, setRenaming] = useState<Named | null>(null);
   const [draft, setDraft] = useState("");
   const renameDialog = useRef<HTMLDialogElement>(null);
+  // The window Close asked about, by id: still running something when Close was picked. It is read
+  // from the live list, so the dialog goes when the window does.
+  const [closingId, setClosingId] = useState<string | null>(null);
+  const closing = closingId === null ? undefined : windows.find((w) => w.id === closingId);
+  const closeDialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     const dialog = renameDialog.current;
@@ -125,6 +130,21 @@ export function WindowTabs({
     if (renaming !== null && !dialog.open) dialog.showModal();
     if (renaming === null && dialog.open) dialog.close();
   }, [renaming]);
+
+  useEffect(() => {
+    const dialog = closeDialog.current;
+    if (!dialog) return;
+    if (closing !== undefined && !dialog.open) dialog.showModal();
+    if (closing === undefined && dialog.open) dialog.close();
+  }, [closing]);
+
+  /** Close a window from its menu. One that still runs something asks first, since closing ends
+   * it; one at a prompt has nothing to lose and closes at once. Read at the moment Close is
+   * picked: a command that finished while the menu was open does not ask. */
+  const requestClose = (windowId: string): void => {
+    if (windows.find((w) => w.id === windowId)?.busy === true) setClosingId(windowId);
+    else onCloseWindow(windowId);
+  };
 
   // Anywhere else dismisses the menu. The menu stops its own pointerdown, so a click on an item
   // runs before this sees it. Escape is taken in the capture phase: focus is still in the terminal
@@ -299,7 +319,7 @@ export function WindowTabs({
               const { kind, id } = menu.target;
               setMenu(null);
               if (kind === "browser") onCloseBrowserTab?.(id);
-              else onCloseWindow(id);
+              else requestClose(id);
             }}
           >
             Close
@@ -334,6 +354,33 @@ export function WindowTabs({
             </button>
           </div>
         </form>
+      </dialog>
+      {/* Close on a window that is still running something, and that closing ends it. Escape and
+          Cancel keep the window. */}
+      <dialog ref={closeDialog} className="window-close" onClose={() => setClosingId(null)}>
+        <h3>Close {closing?.label}?</h3>
+        {/* The detail is the focused pane's, so it names what runs only when there is one pane: in a
+            split window the busy pane may be one that is not focused. */}
+        <p className="hint">
+          {closing !== undefined && closing.panes.length > 1
+            ? "Something is still running in one of its panes. Closing ends it, and every pane of the window."
+            : `Something is still running in it: ${closing?.detail ?? ""}. Closing ends it.`}
+        </p>
+        <div className="dialog-actions">
+          <button type="button" onClick={() => setClosingId(null)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="danger"
+            onClick={() => {
+              if (closing !== undefined) onCloseWindow(closing.id);
+              setClosingId(null);
+            }}
+          >
+            Close
+          </button>
+        </div>
       </dialog>
     </nav>
   );
