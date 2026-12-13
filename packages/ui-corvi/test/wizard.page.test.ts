@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { budget, until } from "@corvi/test-support/wait";
+import { editorLoaded, editorText } from "./page/editor.ts";
 import { usePageHarness } from "./page/harness.ts";
 import type { FakeHandler } from "./page/server.ts";
 
@@ -83,6 +84,76 @@ test.skipIf(!usable)(
     await box.waitFor({ timeout: budget(10_000) });
     await until(async () => box.isEnabled(), true, budget(10_000), 50);
     expect(await box.isChecked()).toBe(true);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a click into the empty plan before the template arrives types over the template's heading",
+  async () => {
+    // Held until the editor has been clicked: the template then lands under a caret that has no
+    // place of its own yet, and the page opens on the heading as if it had been there first.
+    let release: (() => void) | undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const page = await open("/", { handle: wizardApi().handle });
+    await page.route("**/api/wizard**", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto(new URL("/new", page.url()).href, { waitUntil: "domcontentloaded" });
+
+    const editor = page.locator(".wizard-plan .md-editor");
+    await editor.locator(".cm-content").click({ timeout: budget(10_000) });
+    const answered = page.waitForResponse((response) => response.url().includes("/api/wizard"));
+    release?.();
+    await answered;
+    await editorLoaded(editor);
+    await until(async () => editorText(editor), "# Agent idea\n", budget(5_000), 50);
+
+    await page.keyboard.type("My idea");
+    expect(await editorText(editor)).toBe("# My idea\n");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a template that arrives while you type in another field leaves the keyboard in that field",
+  async () => {
+    let release: (() => void) | undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const page = await open("/", { handle: wizardApi().handle });
+    await page.route("**/api/wizard**", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto(new URL("/new", page.url()).href, { waitUntil: "domcontentloaded" });
+
+    // Into the empty plan, then on to the change id before the template is there.
+    const editor = page.locator(".wizard-plan .md-editor");
+    await editor.locator(".cm-content").click({ timeout: budget(10_000) });
+    const id = page.locator(".wizard-sections .form").getByLabel("Change id");
+    await id.click();
+    await page.keyboard.type("PROJ-");
+    const answered = page.waitForResponse((response) => response.url().includes("/api/wizard"));
+    release?.();
+    await answered;
+    await editorLoaded(editor);
+    await until(async () => editorText(editor), "# Agent idea\n", budget(5_000), 50);
+
+    // The plan is seeded, and what is typed next still goes into the field.
+    await page.keyboard.type("7");
+    expect(await id.inputValue()).toBe("PROJ-7");
+    expect(await editorText(editor)).toBe("# Agent idea\n");
+
+    // Back in the plan by keyboard rather than a click, which would place a caret of its own: it
+    // opens on the template's heading, not ahead of the template.
+    await editor.locator(".cm-content").focus();
+    await page.keyboard.type("My idea");
+    expect(await editorText(editor)).toBe("# My idea\n");
   },
   60_000,
 );

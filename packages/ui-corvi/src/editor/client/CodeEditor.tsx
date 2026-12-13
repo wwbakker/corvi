@@ -49,6 +49,19 @@ export type MarkdownEditorKeyboard = {
   readonly focus: () => void;
 };
 
+/** Whether an element takes what is typed: a text field, a picker, or another editor — not a
+ * button, a checkbox or a read-only field, which a click leaves focused without anything being
+ * typed there. */
+const isTextEntry = (element: HTMLElement): boolean =>
+  element.isContentEditable ||
+  element.matches("select:not(:disabled), textarea:not(:disabled):not([readonly])") ||
+  (element instanceof HTMLInputElement &&
+    !element.disabled &&
+    !element.readOnly &&
+    !["button", "checkbox", "color", "file", "image", "radio", "range", "reset", "submit"].includes(
+      element.type,
+    ));
+
 /**
  * The Markdown source editor the plan, the notes and the wizard's description are written in: a
  * CodeMirror 6 view with the Markdown grammar, syntax coloring (theme.ts), and the monospace
@@ -150,7 +163,9 @@ export function CodeEditor({
   memory.current = remember;
   const restored = useRef<{ view: EditorView; key: string } | null>(null);
   const settled = useRef<{ view: EditorView; key: string } | null>(null);
-  const interacted = useRef(false);
+  // Whether the caret is the writer's: they typed, or put it somewhere in text. `initialFocus`
+  // leaves such a caret where it is.
+  const caretIsWriters = useRef(false);
   // Record where the reader is in this key's document. A view still filling with text, or one
   // already taken off the page, records nothing: only a settled, attached view's place is worth
   // remembering.
@@ -171,7 +186,7 @@ export function CodeEditor({
 
   useEffect(() => {
     if (!host.current) return;
-    interacted.current = false;
+    caretIsWriters.current = false;
     const view = new EditorView({
       parent: host.current,
       state: EditorState.create({
@@ -217,8 +232,15 @@ export function CodeEditor({
           placeholder === undefined ? [] : placeholderExtension(placeholder),
           readOnlyCompartment.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
           EditorView.updateListener.of((update) => {
-            if ((update.docChanged || update.selectionSet || update.focusChanged) && !applying.current) {
-              interacted.current = true;
+            // A writer's place: what they typed, or where they put the caret in a document that has
+            // text. A click or focus in an empty document leaves no place to keep — its caret is at 0
+            // whatever happens — so a seed landing after it may still take the selection.
+            if (
+              !applying.current &&
+              (update.docChanged ||
+                ((update.selectionSet || update.focusChanged) && update.startState.doc.length > 0))
+            ) {
+              caretIsWriters.current = true;
             }
             if (update.docChanged && !applying.current) {
               events.current.onChange(update.state.doc.toString());
@@ -329,13 +351,21 @@ export function CodeEditor({
     const view = editor.current;
     if (view === null || initialFocus === undefined || focusedView.current === view) return;
     focusedView.current = view;
-    // A writer who already clicked or typed into the editor while an async seed was in flight
+    // A writer who already typed, or placed the caret in text, while an async seed was in flight
     // owns their caret: applying initialFocus now would yank it back to the heading mid-sentence.
-    if (view.hasFocus || interacted.current) return;
+    // One who only clicked into the empty document has no place yet: left there, the seed is
+    // inserted after their caret and what they type goes in front of the template.
+    if (caretIsWriters.current) return;
     const length = view.state.doc.length;
     const anchor = Math.max(0, Math.min(initialFocus.from, length));
     const head = initialFocus.to === undefined ? anchor : Math.max(anchor, Math.min(initialFocus.to, length));
     view.dispatch({ selection: { anchor, head }, scrollIntoView: true });
+    // The keyboard is another matter: a field the writer went on to (the change id, a step's
+    // picker) keeps it, and what is being typed there. The selection is set all the same, so
+    // coming back to the plan lands on the heading. A button that only opened the page (the
+    // column's New) is not such a field.
+    const active = view.dom.ownerDocument.activeElement;
+    if (active instanceof HTMLElement && !view.dom.contains(active) && isTextEntry(active)) return;
     view.focus();
   }, [initialFocus]);
 
