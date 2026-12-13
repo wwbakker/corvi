@@ -201,11 +201,16 @@ export const listWindowsAsync = (owner: TerminalOwner): Promise<PresentedWindow[
         if (paneSession?.alive !== true) return [];
         return [presentWindow(hostRaw(paneRecord(record, pane), dir, paneSession, statusFor(paneSession)))];
       });
-      return {
+      const whole = {
         ...presented,
         busy: panes.some((pane) => pane.busy),
         working: panes.some((pane) => pane.working),
       };
+      // Nothing stored (not even a clear) and nothing parsed from OSC: not heard since this server
+      // started. A stale `working` was heard, and reads as the idle agent it presents as.
+      const stored = session === undefined ? undefined : statusOf(session.id, session.incarnation);
+      const silent = presented.agent && stored === undefined && session?.status === undefined;
+      return silent ? { ...whole, silent } : whole;
     });
   });
 

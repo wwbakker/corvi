@@ -65,6 +65,7 @@ test("a status with the open cap and a cooling change decodes", async () => {
         coolingUntil: "2026-12-06T12:00:00.000Z",
       },
     ],
+    others: [],
     revision: "r",
   };
   const client = makeCorviClient({ baseUrl: "http://x", fetch: async () => Response.json(status) });

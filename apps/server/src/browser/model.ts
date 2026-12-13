@@ -4,6 +4,7 @@
 import {
   BROWSER_TITLE_MAX,
   completeBrowserUrl,
+  type BrowserPlacementDto,
   type BrowserTabDto,
   type BrowserUpdateRequestDto,
 } from "@corvi/contracts/browser";
@@ -65,6 +66,7 @@ export const updateTab = (
     url,
     ...(title === undefined || title === "" ? {} : { title }),
     ...(pageTitle === undefined || pageTitle === "" ? {} : { pageTitle }),
+    ...(before.after === undefined ? {} : { after: before.after }),
   };
   if (tab.url === before.url && tab.title === before.title && tab.pageTitle === before.pageTitle) {
     return { ok: true, file, tab: before, changed: false };
@@ -73,16 +75,26 @@ export const updateTab = (
   return { ok: true, file: { ...file, tabs }, tab, changed: true };
 };
 
-/** The tab at position `from` takes the place of the one at `to`. */
-export const moveTab = (file: BrowserTabsFile, from: number, to: number): Ruled<object> => {
-  const count = file.tabs.length;
-  const inRow = (n: number): boolean => Number.isInteger(n) && n >= 0 && n < count;
-  if (!inRow(from) || !inRow(to)) return invalid(`no tab at ${inRow(from) ? to : from} in a row of ${count}`);
-  if (from === to) return { ok: true, file };
-  const tabs = [...file.tabs];
-  const [moved] = tabs.splice(from, 1);
-  if (moved !== undefined) tabs.splice(to, 0, moved);
-  return { ok: true, file: { ...file, tabs } };
+/** Place tabs in the row: the listed ones in the given order, each after the window it names (see
+ * `BrowserTabSchema.after`); a tab not listed, opened since the caller read the row, keeps its order
+ * after them. A tab listed twice, or one that is not there, refuses the whole of it. */
+export const placeTabs = (file: BrowserTabsFile, order: readonly BrowserPlacementDto[]): Ruled<object> => {
+  const seen = new Set<string>();
+  const placed: BrowserTabDto[] = [];
+  for (const placement of order) {
+    if (seen.has(placement.id)) return invalid(`browser tab ${placement.id} is placed twice`);
+    seen.add(placement.id);
+    const tab = file.tabs.find((one) => one.id === placement.id);
+    if (tab === undefined) return missing(placement.id);
+    const { after: _previous, ...rest } = tab;
+    placed.push(placement.after === undefined ? rest : { ...rest, after: placement.after });
+  }
+  const tabs = [...placed, ...file.tabs.filter((tab) => !seen.has(tab.id))];
+  const same = tabs.every((tab, index) => {
+    const before = file.tabs[index];
+    return before !== undefined && before.id === tab.id && before.after === tab.after;
+  });
+  return same ? { ok: true, file } : { ok: true, file: { ...file, tabs } };
 };
 
 /** Close a tab. Its id is not handed out again. */

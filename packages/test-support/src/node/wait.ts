@@ -72,10 +72,11 @@ const readUntil = async <T>(
   return last;
 };
 
-/** Poll until a value is what it should be, and fail if it never is: the error names where the
+/** Poll until a value is what it should be — equal by value, so an array or an object compares by
+ * its contents — and fail if it never is: the error names where the
  * wait was called, what it wanted and what it last read. Ignoring a wait is therefore harmless —
  * there is no result left to check — and a wrong condition fails its test instead of waiting out
- * its whole budget and passing. It resolves with the value, which is `want`. */
+ * its whole budget and passing. It resolves with the last value read, equal to `want`. */
 export const until = async <T>(
   read: () => Promise<T>,
   want: T,
@@ -84,8 +85,9 @@ export const until = async <T>(
 ): Promise<T> => {
   // Captured up front: after the first `await` the stack no longer reaches the caller.
   const caller = new Error().stack;
-  const last = await readUntil(read, (value) => value === want, budgetMs, stepMs);
-  if (last !== want) {
+  const met = (value: T): boolean => Bun.deepEquals(value, want, true);
+  const last = await readUntil(read, met, budgetMs, stepMs);
+  if (!met(last)) {
     throw new Error(
       `until: gave up after ${budgetMs}ms at ${callerOf(caller)}: wanted ${shown(want)}, last read ${shown(last)}`,
     );

@@ -80,8 +80,8 @@ On a change's page the views are one key: `A` numbers them, so `A` then `1` is *
 **Workflow**, `3` **Dashboard** and `4` **Files**, then any other extension views (and a finished
 change's **Transcripts**) in the strip's order. `S` is **+**, and its dialog opens with the keys it
 answers to showing. `D`, over the window tabs, opens **Select terminal**, the change's windows one
-row each with the icon, the name and where it is, and its browser tabs after them with their
-addresses. A digit `1`–`9` picks a row (`0` the tenth), the
+row each with the icon, the name and where it is, and its browser tabs among them with their
+addresses, in the tab row's order. A digit `1`–`9` picks a row (`0` the tenth), the
 arrows walk the list, `Enter` opens the row they are on, and `Esc` closes it without moving.
 
 The title row's menus come after the row: `F` the workflow's current step, `G` the state, `H`
@@ -218,8 +218,8 @@ Every change page begins with a **title row**: the change's name, id and branch 
 its state selector and **Actions** menu on the right — a finished change shows how it ended and,
 when cancelled, **Reopen** instead of that menu. Renaming is the menu's **Rename change**
 entry, which opens a field in place of the name. Under the title row is the change's **tab
-row**: **+** for a new window, the change's terminal windows with their status marks, and after
-them its [browser tabs](#browser-tabs).
+row**: **+** for a new window, then the change's terminal windows with their status marks and its
+[browser tabs](#browser-tabs), in one order you set by dragging.
 A window you open takes the leading place in that group; background work — an action run, a
 subagent — appears at its end.
 In the desktop app the title row is the window's title bar — the part you drag the window by — and
@@ -289,7 +289,7 @@ is a separate choice, not inferred from those tools.
 ## Browser tabs
 
 A change can keep web pages beside its terminals: its dev server, the pull request, a dashboard.
-Each is a **browser tab** in the tab row, after the windows, with a globe in place of the state
+Each is a **browser tab** in the tab row, among the windows, with a globe in place of the state
 mark. Picking one shows the page where the terminal was, under a toolbar — back, forward, reload,
 the address, and **open in your browser** — and picking a window gives the terminal back, whether
 from the row, the navigation column or a notification. A view
@@ -300,7 +300,14 @@ completed — `localhost:3000` opens `http://localhost:3000`, `example.com` open
 `https://example.com` — and only `http` and `https` pages open. An agent opens one with its
 `browser` tool or `corvi browser open <url>` ([agent tools](install.md#agent-tools)); that tab lands
 at the row's end and leaves what you are looking at alone. A tab's right-click menu renames it (empty
-goes back to the page's own title) or closes it, and tabs drag to reorder among themselves.
+goes back to the page's own title) or closes it.
+
+Windows and browser tabs share one order: drag either kind past the other, as you drag windows among
+themselves. A browser tab keeps its place after the window before it — before the first window when
+it leads the row — so it stays beside that window as windows open, move or are renamed. One after
+the last window is at the row's end, where new tabs open, and a window opened later comes before it.
+When the window a tab follows closes, the tab moves to the row's end. **Select terminal** lists
+them in the same order.
 
 The tabs belong to the change, kept in its directory (`browser-tabs.json`): every device that opens
 the change sees the same ones, a restart keeps them, and they follow the page as you navigate — the
@@ -312,7 +319,12 @@ read (below), open it.
 In the desktop app a tab is a browser of its own: any site loads, and sign-ins persist, in a
 profile shared by every change's tabs and kept apart from Corvi itself — and from your own browser,
 whose sign-ins it cannot see: sign in once in a tab and it stays signed in. It introduces itself to
-sites as Chrome, so sign-in pages that turn away embedded browsers let it in. The page gets no permission
+sites as Chrome, so sign-in pages that turn away embedded browsers let it in. A passkey on your
+phone is not offered: the QR code Chrome shows to sign in with your phone — Microsoft's after the
+password, for one — is part of Chrome itself, not of the browser engine a tab runs on, so a tab
+cannot show it. Choose the site's other way to sign in
+instead: for a Microsoft account, **Sign in another way**, then approve the request in Microsoft
+Authenticator or type its code. The tab keeps the sign-in like any other. The page gets no permission
 (camera, location, notifications), and a link that opens a new window opens in your system's
 browser. In a browser, a tab is a frame inside Corvi's page: a site that refuses to be framed —
 many do — shows an error there, and **open in your browser** is the way to it; back and forward
@@ -424,13 +436,16 @@ entries that duplicate a queued one into that one), so each becomes one change. 
 order, holds back entries that would edit the same code (saying why in a comment on the entry), and
 runs a large refactor alone.
 
-At most `orchestratorMaxActive` of those changes (3 unless set, see
+At most `orchestratorMaxActive` changes (3 unless set, see
 [configuration](configuration.md#workflow-templates-and-workflow-steps)) have an agent working at once,
-and, when `orchestratorMaxOpen` is set, at most that many are open, working or waiting; the server
+counting a change of the workspace whose agent you started yourself while it works (the tab lists it
+as `yours`), and, when `orchestratorMaxOpen` is set, at most that many are open, working or waiting; the server
 refuses a start beyond either. A change whose agent waits — for an answer, a permission, at a
 workflow halt, or with its work finished — holds no working slot, so the next entry can start, but
 only after a cooldown (`orchestratorCooldownSeconds`, 60 unless set): an answer you type straight
-away finds the slot still the change's own. The tab shows the count (`1 of 3 working · 4 of 5 open ·
+away finds the slot still the change's own. For a minute after the server starts, an agent it has
+not heard from yet counts as working: a restart forgets what the agents last said, and one in the
+middle of a turn says so again within that minute. The tab shows the count (`1 of 3 working · 4 of 5 open ·
 2 queued`, the open part only when capped) and the changes the orchestrator started with their
 state (`cooling down` while a slot is held only by the cooldown); selecting one opens it. The row
 above lets you change the caps, the cooldown and the harness profile for this workspace; an empty

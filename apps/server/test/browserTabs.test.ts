@@ -7,8 +7,8 @@ import type { BrowserTabsFile } from "../src/browser/file.ts";
 import {
   closeTab,
   EMPTY_BROWSER_TABS,
-  moveTab,
   openTab,
+  placeTabs,
   updateTab,
   type Ruled,
 } from "../src/browser/model.ts";
@@ -71,12 +71,31 @@ test("a user's name wins until it is cleared, which leaves the page's own title"
   expect(refusal(updateTab(titled, "b2", { title: "x".repeat(121) }))).toContain("at most 120");
 });
 
-test("a tab moves within the row, and a move outside it says where", () => {
+test("tabs are placed among the windows, in order, and an unlisted tab keeps its place after them", () => {
   const file = three();
-  expect(accepted(moveTab(file, 2, 0)).file.tabs.map((tab) => tab.id)).toEqual(["b3", "b1", "b2"]);
-  expect(accepted(moveTab(file, 0, 2)).file.tabs.map((tab) => tab.id)).toEqual(["b2", "b3", "b1"]);
-  expect(accepted(moveTab(file, 1, 1)).file).toBe(file);
-  expect(refusal(moveTab(file, 0, 3))).toBe("no tab at 3 in a row of 3");
+  const placed = accepted(
+    placeTabs(file, [
+      { id: "b3", after: null },
+      { id: "b1", after: "w2" },
+    ]),
+  ).file;
+  expect(placed.tabs.map((tab) => [tab.id, tab.after])).toEqual([
+    ["b3", null],
+    ["b1", "w2"],
+    ["b2", undefined],
+  ]);
+  // Placed back at the row's end, a tab carries no anchor at all.
+  const ended = accepted(placeTabs(placed, [{ id: "b1" }])).file;
+  expect(ended.tabs.find((tab) => tab.id === "b1")).not.toHaveProperty("after");
+  // Nothing to change answers the file it was given: the store writes nothing.
+  expect(accepted(placeTabs(placed, [{ id: "b3", after: null }])).file).toBe(placed);
+  expect(accepted(placeTabs(file, [])).file).toBe(file);
+  // An anchor survives the page following a navigation.
+  expect(accepted(updateTab(placed, "b1", { pageTitle: "Next" })).tab.after).toBe("w2");
+  expect(refusal(placeTabs(file, [{ id: "b9" }]))).toBe("no browser tab b9 in this change");
+  expect(refusal(placeTabs(file, [{ id: "b1" }, { id: "b1", after: null }]))).toBe(
+    "browser tab b1 is placed twice",
+  );
   expect(refusal(closeTab(file, "b9"))).toBe("no browser tab b9 in this change");
 });
 
@@ -107,7 +126,7 @@ const call = async <T>(
   return { status: response.status, json: (await response.json()) as T };
 };
 
-test("the routes keep a change's tabs with the change: open, follow, rename, move, close", async () => {
+test("the routes keep a change's tabs with the change: open, follow, rename, place, close", async () => {
   const created = await fetch(`${url}/api/changes`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -130,12 +149,15 @@ test("the routes keep a change's tabs with the change: open, follow, rename, mov
   expect(followed.json).toEqual({ id: "b1", url: "http://localhost:3000/next", pageTitle: "Next" });
   await call<BrowserTabDto>("PATCH", "/browser/b2", { title: "Example" });
 
-  const moved = await call<ChangeBrowserTabsDto>("POST", "/browser/move", { from: 1, to: 0 });
-  expect(moved.json.tabs.map((tab) => tab.id)).toEqual(["b2", "b1"]);
+  const placed = await call<ChangeBrowserTabsDto>("POST", "/browser/place", {
+    order: [{ id: "b2", after: "@1" }],
+  });
+  expect(placed.json.tabs.map((tab) => tab.id)).toEqual(["b2", "b1"]);
+  expect((await call("POST", "/browser/place", { order: [{ id: "b9" }] })).status).toBe(404);
 
   // What was written is what the next read finds.
   expect((await call<ChangeBrowserTabsDto>("GET", "/browser")).json.tabs).toEqual([
-    { id: "b2", url: "https://example.com/", title: "Example" },
+    { id: "b2", url: "https://example.com/", title: "Example", after: "@1" },
     { id: "b1", url: "http://localhost:3000/next", pageTitle: "Next" },
   ]);
 

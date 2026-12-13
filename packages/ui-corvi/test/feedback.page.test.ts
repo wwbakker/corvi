@@ -34,8 +34,11 @@ const feedbackApi = (): {
   readonly editElsewhere: (fields: Record<string, unknown>) => void;
   /** Put changes the orchestrator started into the status the fake answers. */
   readonly setChanges: (changes: readonly unknown[]) => void;
+  /** Put working changes the orchestrator did not start into the status the fake answers. */
+  readonly setOthers: (changes: readonly unknown[]) => void;
 } => {
   let started: readonly unknown[] = [];
+  let others: readonly unknown[] = [];
   const edits: unknown[] = [];
   const settingsWrites: unknown[] = [];
   const converts: unknown[] = [];
@@ -113,6 +116,7 @@ const feedbackApi = (): {
         freeSlots: 3,
         queue,
         changes: started,
+        others,
         revision: "r",
       };
     }
@@ -166,6 +170,9 @@ const feedbackApi = (): {
     },
     setChanges: (changes) => {
       started = changes;
+    },
+    setOthers: (changes) => {
+      others = changes;
     },
   };
 };
@@ -429,6 +436,13 @@ test.skipIf(!usable)(
     ]);
     const row = panel.locator(".feedback-orchestrated-row", { hasText: "Started change" });
     await row.locator(".tag", { hasText: "cooling down" }).waitFor({ timeout: budget(10_000) });
+
+    // A change of yours whose agent works holds a slot too, and is listed as yours.
+    api.setOthers([{ changeId: "c-mine", title: "My own change" }]);
+    const mine = panel.locator('[aria-label="Your changes that hold a working slot"]');
+    const mineRow = mine.locator(".feedback-orchestrated-row", { hasText: "My own change" });
+    await mineRow.locator(".tag", { hasText: "yours" }).waitFor({ timeout: budget(10_000) });
+    expect(await mineRow.locator(".tag", { hasText: "working" }).count()).toBe(1);
     await panel.getByRole("button", { name: "Stop" }).click();
     await pane.waitFor({ state: "detached", timeout: budget(5_000) });
     await panel.getByRole("button", { name: "Start", exact: true }).waitFor({ timeout: budget(5_000) });

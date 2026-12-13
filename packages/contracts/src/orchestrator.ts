@@ -27,13 +27,23 @@ export const OrchestratedChangeSchema = Schema.Struct({
 });
 export type OrchestratedChangeDto = typeof OrchestratedChangeSchema.Type;
 
+/** A change of the workspace the orchestrator did not start (you started its agent yourself)
+ * whose agent is working: it holds a working slot like one of the orchestrator's own. */
+export const OtherWorkingChangeSchema = Schema.Struct({
+  changeId: Schema.String,
+  title: Schema.String,
+  /** While its agents have all stopped but it still holds its slot: when the slot frees. */
+  coolingUntil: Schema.optional(Schema.String),
+});
+export type OtherWorkingChangeDto = typeof OtherWorkingChangeSchema.Type;
+
 /** The orchestrator's view of its workspace. `revision` names this exact answer: `await` given it
  * answers as soon as the answer would differ, so nothing that happened in between is missed. */
 export const OrchestratorStatusSchema = Schema.Struct({
   workspace: Schema.String,
   /** How many changes may be working at once (the `orchestratorMaxActive` setting). */
   maxActive: Schema.Number,
-  /** How many are: the changes in `working`, cooling down included. */
+  /** How many are: the changes in `working` and every one in `others`, cooling down included. */
   active: Schema.Number,
   /** How many of its changes may be open at once, working or waiting (the `orchestratorMaxOpen`
    * setting); absent means no limit. */
@@ -49,6 +59,8 @@ export const OrchestratorStatusSchema = Schema.Struct({
   queue: Schema.Array(FeedbackEntrySchema),
   /** The changes the orchestrator started and that are not done, oldest first. */
   changes: Schema.Array(OrchestratedChangeSchema),
+  /** The workspace's changes it did not start whose agents are working, each holding a slot. */
+  others: Schema.Array(OtherWorkingChangeSchema),
   revision: Schema.String,
 });
 export type OrchestratorStatusDto = typeof OrchestratorStatusSchema.Type;

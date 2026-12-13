@@ -1,4 +1,4 @@
-/** A change's browser tabs: list, open, follow or rename, move, close; and an agent reading one,
+/** A change's browser tabs: list, open, follow or rename, place, close; and an agent reading one,
  * which a window showing the change answers (`./server/reads.ts`).
  *
  * The routes only decode, call and encode: the rules are `./model.ts`, the file is `./server/store.ts`.
@@ -7,8 +7,8 @@
 import { Effect } from "effect";
 
 import {
-  BrowserMoveRequestSchema,
   BrowserOpenRequestSchema,
+  BrowserPlaceRequestSchema,
   BrowserReadReplySchema,
   BrowserReadRequestSchema,
   BrowserUpdateRequestSchema,
@@ -23,8 +23,8 @@ import { bodyAs, guard, json, withChange } from "../capabilities/web.ts";
 import {
   browserTabsOf,
   closeBrowserTab,
-  moveBrowserTab,
   openBrowserTab,
+  placeBrowserTabs,
   updateBrowserTab,
 } from "./server/store.ts";
 import { answerBrowserRead, pendingBrowserReads, readBrowserTab } from "./server/reads.ts";
@@ -49,12 +49,12 @@ export const browserRoutes = guard({
       ),
   },
 
-  "/api/changes/:id/browser/move": {
+  "/api/changes/:id/browser/place": {
     POST: (req) =>
       withChange(req.params.id, (change) =>
         Effect.gen(function* () {
-          const body = yield* bodyAs(req, BrowserMoveRequestSchema);
-          return json(announced(yield* moveBrowserTab(change, body.from, body.to)));
+          const body = yield* bodyAs(req, BrowserPlaceRequestSchema);
+          return json(announced(yield* placeBrowserTabs(change, body.order)));
         }),
       ),
   },
