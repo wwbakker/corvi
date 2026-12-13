@@ -94,6 +94,7 @@ test("orchestrator await rides out a server that is out of reach for a moment", 
     freeSlots: 2,
     queue: [],
     changes: [],
+    others: [],
     revision: "r-2",
   };
   const client = makeCorviClient({

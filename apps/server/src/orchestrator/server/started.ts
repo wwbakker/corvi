@@ -4,9 +4,12 @@
  * cooldown (`./model.ts`).
  *
  * In memory only, and on purpose: the grace covers the minute before an agent is first seen
- * working, so a restart can only cut short the grace of a change started less than a minute
- * before it, whose agent then reads as waiting until it reports working (it frees its slot for
- * those seconds); a cooldown a restart cuts short frees one slot a little early, no more.
+ * working, and a cooldown a restart cuts short frees one slot a little early, no more. What a
+ * restart would otherwise cost — every agent reading as idle until it reports again, the start
+ * grace of a just-started change gone — the restart grace in `./model.ts` covers: an agent window
+ * not heard from since the server started counts as working for a minute.
+ *
+ * Kept for the workspace's other changes too, for their cooldown.
  */
 
 const startedAt = new Map<string, number>();
@@ -60,10 +63,20 @@ export const noteWorking = (
 };
 
 /** Forget what is remembered of `changeId`: it was completed, cancelled or removed, and neither
- * its grace nor its cooldown can matter again. Keeps all three records bounded by the open
- * changes. */
+ * its grace nor its cooldown can matter again. */
 export const forgetChange = (changeId: string): void => {
   startedAt.delete(changeId);
   lastWorkingAt.delete(changeId);
   seenWorking.delete(changeId);
+};
+
+/** Forget the sightings of every change not in `existing`, the changes there are: one deleted
+ * without being seen finished leaves nothing behind, and an id used again starts afresh. With
+ * `forgetChange` for the finished ones, this keeps the sightings bounded by the open changes.
+ * Start times are left alone: each expires a minute after its start, and the change a start made
+ * may be newer than the listing `existing` came from. */
+export const forgetSightingsExcept = (existing: ReadonlySet<string>): void => {
+  for (const changeId of [...lastWorkingAt.keys()])
+    if (!existing.has(changeId)) lastWorkingAt.delete(changeId);
+  for (const changeId of [...seenWorking]) if (!existing.has(changeId)) seenWorking.delete(changeId);
 };
