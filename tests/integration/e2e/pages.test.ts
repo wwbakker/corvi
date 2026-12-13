@@ -16,7 +16,7 @@ import {
   withPage,
   gitRepo,
 } from "../helpers.ts";
-import { editorText, fillEditor } from "../../../packages/ui-corvi/test/page/editor.ts";
+import { editorLoaded, editorText, fillEditor } from "../../../packages/ui-corvi/test/page/editor.ts";
 import { TITLE_BAR_HEIGHT, TRAFFIC_LIGHTS } from "@corvi/web/chrome";
 
 /**
@@ -2544,6 +2544,9 @@ test.skipIf(!usable)(
         expect(await page.locator(".sidebar .entry.change.state-ideation.current").count()).toBe(1);
         expect(await page.locator(".sidebar > button.entry.current").count()).toBe(0);
 
+        // The template first: filling selects everything to type over it, which is only the
+        // template once it has arrived.
+        await editorLoaded(page.locator(".wizard-plan .md-editor"));
         await fillEditor(
           page.locator(".wizard-plan .md-editor"),
           "# A half-written idea\n\nThe first paragraph of the plan.",

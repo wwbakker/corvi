@@ -700,8 +700,68 @@ test.skipIf(!usable)(
     await page.locator(".window-menu").getByRole("menuitem", { name: "Close" }).click();
     await until(() => tab.count(), 0, budget(10_000));
     expect(await page.locator(".window-menu").count()).toBe(0);
+    // A shell at its prompt has nothing to lose: no question first.
+    expect(await page.locator("dialog.window-close[open]").count()).toBe(0);
     expect(await tabs.count()).toBe(before);
     // The window that is left is the one shown, and typing goes to it.
+    await page.locator(".window-tab.current").waitFor({ timeout: 10_000 });
+    await until(
+      () => page.evaluate(() => document.activeElement?.className ?? ""),
+      "xterm-helper-textarea",
+      budget(10_000),
+    );
+    await page.close();
+  },
+  90_000,
+);
+
+test.skipIf(!usable)(
+  "Close asks first when something still runs in the window; Cancel keeps it",
+  async () => {
+    const { page } = await openTerminal(tabClose);
+    await page.locator(".window-tab.current").waitFor({ timeout: 20_000 });
+    const created = await page.evaluate(async (change) => {
+      const answer = await fetch(`/api/changes/${change}/terminal/windows`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "new" }),
+      });
+      return ((await answer.json()) as { id: string; active: boolean }[]).find((w) => w.active)?.id;
+    }, tabClose);
+    const tab = page.locator(`.window-tab[data-window-id="${created}"]`);
+    await tab.waitFor({ timeout: 20_000 });
+    await until(
+      () => page.evaluate(() => document.activeElement?.className ?? ""),
+      "xterm-helper-textarea",
+      budget(10_000),
+    );
+    await page.keyboard.type("sleep 600\n");
+    // The tooltip names what runs, from the same read that says the window is busy.
+    await until(
+      async () => (await tab.getAttribute("title"))?.includes("(sleep)") ?? false,
+      true,
+      budget(15_000),
+    );
+
+    const dialog = page.locator("dialog.window-close");
+    await tab.click({ button: "right" });
+    await page.locator(".window-menu").getByRole("menuitem", { name: "Close" }).click();
+    await dialog.waitFor({ state: "visible", timeout: 5_000 });
+    expect(await dialog.locator("p").innerText()).toContain("sleep");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await dialog.waitFor({ state: "hidden", timeout: 5_000 });
+    expect(await tab.count()).toBe(1);
+    await until(
+      () => page.evaluate(() => document.activeElement?.className ?? ""),
+      "xterm-helper-textarea",
+      budget(10_000),
+    );
+
+    await tab.click({ button: "right" });
+    await page.locator(".window-menu").getByRole("menuitem", { name: "Close" }).click();
+    await dialog.waitFor({ state: "visible", timeout: 5_000 });
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await until(() => tab.count(), 0, budget(10_000));
     await page.locator(".window-tab.current").waitFor({ timeout: 10_000 });
     await until(
       () => page.evaluate(() => document.activeElement?.className ?? ""),

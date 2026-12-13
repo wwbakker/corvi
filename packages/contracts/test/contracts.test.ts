@@ -8,7 +8,7 @@ import {
   SubagentRecordSchema,
   SubagentTurnRequestSchema,
 } from "@corvi/contracts/subagents";
-import { WindowActionBodySchema } from "@corvi/contracts/api";
+import { TerminalWindowSchema, WindowActionBodySchema } from "@corvi/contracts/api";
 import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
 
 import { testTempDir } from "@corvi/test-support/temp";
@@ -127,4 +127,25 @@ test("a window title is capped at the shared maximum, and rename is a known acti
   expect(decode({ action: "rename", window: "w-1", title: "" }).title).toBe("");
   // One character over the cap is refused at the boundary, not silently truncated.
   expect(() => decode({ action: "rename", window: "w-1", title: `${atCap}x` })).toThrow();
+});
+
+test("a window's busy survives the wire, and the server-only accounting does not", () => {
+  // The page decodes the window list with this schema, which drops what it does not name: Close
+  // asks first only when `busy` reaches it.
+  const decode = Schema.decodeUnknownSync(TerminalWindowSchema);
+  const window = {
+    index: 0,
+    id: "w-1",
+    label: "corvi (sleep)",
+    detail: "corvi (sleep) in corvi",
+    attention: false,
+    active: true,
+    activity: false,
+    panes: ["w-1"],
+    activePane: "w-1",
+  };
+  const decoded = decode({ ...window, busy: true, working: false, agent: false });
+  expect(decoded.busy).toBe(true);
+  expect("working" in decoded).toBe(false);
+  expect(decode(window).busy).toBeUndefined();
 });

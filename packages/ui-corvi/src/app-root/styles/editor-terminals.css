@@ -797,7 +797,8 @@
 }
 
 /* Naming a window is one field: not the width of a commit or an override dialog. */
-dialog.window-rename {
+dialog.window-rename,
+dialog.window-close {
   width: min(360px, 90vw);
 }
 
