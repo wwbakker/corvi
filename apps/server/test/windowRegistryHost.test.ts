@@ -24,6 +24,8 @@ import {
   whereOf,
 } from "../src/terminals/server/windows.ts";
 import { isKeptOpen, listWindowsAsync } from "../src/terminals/server/window-reads.ts";
+import { markState } from "../src/terminals/server/status.ts";
+import { agentStates, isQuiet } from "../src/power/rule.ts";
 import { stateDir } from "@corvi/configuration/node";
 import { watch } from "../src/capabilities/watch.ts";
 import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
@@ -536,6 +538,41 @@ test("a window holds panes: split adds and focuses one, focus-pane moves, close-
   // Closing the last pane drops the window.
   await closePaneAsync(changeOwner(changeId), window.id, window.id);
   expect(registry.records(keyOf(changeId)).some((entry) => entry.id === window.id)).toBe(false);
+}, 60_000);
+
+test("a split window is busy while any pane runs something, the focused one or not", async () => {
+  const window = await newWindowAsync(changeOwner(changeId), dir);
+  // The split takes the focus, so the first pane is the one in the background.
+  await splitPaneAsync(changeOwner(changeId), window.id, "right");
+  const busy = async (): Promise<boolean | undefined> =>
+    (await listWindowsAsync(changeOwner(changeId))).find((entry) => entry.id === window.id)?.busy;
+  // Both panes at a prompt: nothing would be lost.
+  await waitFor("both panes at a prompt", async () => (await busy()) === false, 15_000);
+  const client = await hostClient();
+  await client.write(window.id, "sleep 60\n");
+  await waitFor("the background pane's command to count", async () => (await busy()) === true, 15_000);
+  // An agent's turn in the background pane is the window's too: the power rule reads `working`.
+  await markState(window.id, "working");
+  const windows = await listWindowsAsync(changeOwner(changeId));
+  expect(windows.find((entry) => entry.id === window.id)?.working).toBe(true);
+  // The power rule lists the window as an agent at work, so the machine does not count down.
+  expect(isQuiet(agentStates(windows, []))).toBe(false);
+  await closeWindowAsync(changeOwner(changeId), window.id);
+}, 60_000);
+
+test("a shell split beside an action run is not the run: the window is idle once the run ends", async () => {
+  const change = "REG-BUSY-ACTION";
+  const action = await newWindowRunningAsync(changeOwner(change), dir, "sleep 6", {
+    announce: { label: "Build", notify: false },
+  });
+  await splitPaneAsync(changeOwner(change), action, "right");
+  const busy = async (): Promise<boolean | undefined> =>
+    (await listWindowsAsync(changeOwner(change))).find((entry) => entry.id === action)?.busy;
+  // The run is still going, in the pane that is no longer focused.
+  await waitFor("the run to count while it goes", async () => (await busy()) === true, 5_000);
+  // Its end leaves only the split shell, at a prompt: nothing still runs.
+  await waitFor("the run to end and the window to read idle", async () => (await busy()) === false, 15_000);
+  await stopHostTerminals(changeOwner(change));
 }, 60_000);
 
 test("closing a window ends every pane in it and leaves the others; closing it again is nothing", async () => {
