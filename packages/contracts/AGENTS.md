@@ -52,11 +52,15 @@ transport boundary.
 - `@corvi/contracts/profile-files`: the action, subagent profile, harness profile and workflow files
   as they are listed, written and deleted (`ProfileFileSchema`, the two listings, and the write and
   ref requests of both kinds of scope); `harness-profiles` adds a harness profile's key
+- `@corvi/contracts/files`: the file API's roots (`FileRootRef` — a change folder, a checkout, a
+  workspace's folder, the shipped files — with `rootQuery`/`rootFromQuery`, its query form) and
+  its wire schemas: listings, quick open, file content, save, create, move, copy, placement and
+  the deletion assessment
 - `@corvi/contracts/display`: `ago`, `worst`
 - `@corvi/contracts/settings-view`: `Settings`, `SettingsView`
 - `@corvi/contracts/integrations/*`: the provider wire schemas both halves decode
   (`azure-devops` — including the pipeline naming conventions — `github-issues`, `jira`,
-  `leftovers`, `review`)
+  `leftovers`, `review` — its status, commit and diff shapes; its files are `files` now)
 
 ## Dependencies
 

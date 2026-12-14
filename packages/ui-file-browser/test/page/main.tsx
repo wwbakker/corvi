@@ -8,6 +8,8 @@
  *   ?hostDelete         the host's own delete question, which says yes (`?hostDelete=no`: no).
  *                       It passes the workspace gate as `ask <path>`, so a test can hold it.
  *   ?selected=<path>    the host's open file, revealed
+ *   ?picks=<a,b>        in the pickers' mode, only these folders are picks: the rest answer
+ *                       `false`, and open instead
  *
  * Every call of either root's provider passes a gate the test can hold and release
  * (`hold("list", "src")`, `release(...)`, `pending()`; see `../gatedProvider.ts`): a race is set
@@ -203,7 +205,12 @@ function Page(): JSX.Element {
               }
         }
         onOpen={(entry) => seam.opened.push(entry.path)}
-        onPick={(dir) => seam.picked.push(dir)}
+        onPick={(dir) => {
+          const picks = params.get("picks");
+          if (picks !== null && !picks.split(",").includes(dir)) return false;
+          seam.picked.push(dir);
+          return undefined;
+        }}
         onChanged={(change) => seam.changes.push(change)}
         ref={params.has("callbackRef") ? recordHandle : undefined}
       />

@@ -4,11 +4,11 @@
  * Mounted while it is open: each opening reads the lists afresh, since files come and go.
  */
 import { type JSX, useEffect, useMemo, useRef, useState } from "react";
-import { FileListSchema } from "@corvi/contracts/integrations/review";
 import { useChangeWireClient } from "../../app-root/sources/sources.ts";
 import { useDialog } from "../../app-root/ui/useDialog.ts";
 import { rankPaths } from "./quickOpen.ts";
-import { reviewUrl } from "./reviewUrl.ts";
+import { fileApi } from "../../file-browser/serverProvider.ts";
+import { rootOf } from "./treePaths.ts";
 
 /** How many matches are listed: enough to scroll through, few enough to render on every key. */
 const SHOWN = 100;
@@ -76,12 +76,10 @@ export function QuickOpenDialog({
 
   useEffect(() => {
     let alive = true;
+    const api = fileApi(wire, workspace);
     for (const root of roots) {
-      const path =
-        `/ext/review/changes/${changeId}/files` +
-        (root === undefined ? "" : `?path=${encodeURIComponent(root)}`);
-      wire
-        .request("GET", reviewUrl(path, workspace), FileListSchema)
+      api
+        .all(rootOf(changeId, root))
         .then((list) => {
           if (alive) {
             setLists((all) =>

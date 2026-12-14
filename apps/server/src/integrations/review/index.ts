@@ -1,4 +1,3 @@
-import { link } from "node:fs/promises";
 import { Effect, Schema } from "effect";
 import { BadRequestError, DecodeError, NotFoundError } from "@corvi/contracts/errors";
 import { Changes } from "../api/capabilities.ts";
@@ -8,26 +7,11 @@ import { bodyAs } from "@corvi/contracts/body";
 import { commitChange, fileDiff, localChanges, pushChange } from "./server.ts";
 import { ShelveBodySchema } from "@corvi/contracts/shelves";
 import { applyShelf, deleteShelf, listShelves, shelfPatch, shelveRepository } from "./shelves.ts";
-import {
-  assessDeletion,
-  createPath,
-  deletePath,
-  fileOf,
-  filesOf,
-  renamePath,
-  saveFile,
-  treeOf,
-  type Root,
-} from "./files.ts";
-import {
-  FileCreateBodySchema,
-  FileRenameBodySchema,
-  FileWriteBodySchema,
-} from "@corvi/contracts/integrations/review";
 
 /**
  * The review extension: the change's local-changes tab — what is uncommitted across the change,
- * the diff of one file, the commit/push buttons, and a browser over each checkout's files.
+ * the diff of one file, and the commit/push buttons. The tab's file browser reads through the file API
+ * (`src/files`).
  *
  * It contributes a change tab (rendered by its client half) and the routes that tab fetches
  * from, under its own namespace. The git logic lives beside it (./server.ts); this module only
@@ -43,11 +27,6 @@ const CommitBody = Schema.Struct({
 const PushBody = Schema.Struct({
   repos: Schema.optional(Schema.mutable(Schema.Array(Schema.String))),
 });
-/** Which root a file-browser request is about: the repository its `path` names, or — with no
- * `path` — the change's own folder. */
-const rootOf = (repo: string | null | undefined): Root =>
-  repo ? { kind: "repository", repo } : { kind: "change" };
-
 /** Which shelf an action is about: its id carries a `/`, so it travels in the body or query. */
 const ShelfBody = Schema.Struct({ shelf: Schema.String });
 
@@ -113,114 +92,6 @@ export default {
                 untracked: search.get("untracked") === "1",
               }),
             });
-          }),
-        ),
-    },
-    {
-      // One directory of the change's checkout of a repository (`path`) — what git would show
-      // someone browsing it, so ignored files and `.git` are not in it — or, without `path`, of
-      // the change's own folder.
-      method: "GET",
-      path: "/changes/:id/tree",
-      handler: (req, params) =>
-        withChange(params.id!, (change) =>
-          Effect.gen(function* () {
-            const search = new URL(req.url).searchParams;
-            return Response.json(yield* treeOf(change, rootOf(search.get("path")), search.get("dir") ?? ""));
-          }),
-        ),
-    },
-    {
-      // One file of the checkout or the change folder: text with the revision a save is based
-      // on, an image, or what it is when it is neither.
-      method: "GET",
-      path: "/changes/:id/file",
-      handler: (req, params) =>
-        withChange(params.id!, (change) =>
-          Effect.gen(function* () {
-            const search = new URL(req.url).searchParams;
-            const file = search.get("file");
-            if (!file) return yield* new BadRequestError({ message: "file required" });
-            return Response.json(yield* fileOf(change, rootOf(search.get("path")), file));
-          }),
-        ),
-    },
-    {
-      // Saving a text file, refused when it changed on disk since it was read.
-      method: "PUT",
-      path: "/changes/:id/file",
-      handler: (req, params) =>
-        withChange(params.id!, (change) =>
-          Effect.gen(function* () {
-            const body = yield* bodyAs(req, FileWriteBodySchema);
-            return Response.json(yield* saveFile(change, rootOf(body.path), body));
-          }),
-        ),
-    },
-    {
-      // Making a new, empty file or folder; something already there is a conflict, never written over.
-      method: "POST",
-      path: "/changes/:id/file",
-      handler: (req, params) =>
-        withChange(params.id!, (change) =>
-          Effect.gen(function* () {
-            const body = yield* bodyAs(req, FileCreateBodySchema);
-            return Response.json(yield* createPath(change, rootOf(body.path), body));
-          }),
-        ),
-    },
-    {
-      // Renaming one file or folder within its root, never over something else; as `git mv` on asking.
-      method: "POST",
-      path: "/changes/:id/file/rename",
-      handler: (req, params) =>
-        withChange(params.id!, (change) =>
-          Effect.gen(function* () {
-            const body = yield* bodyAs(req, FileRenameBodySchema);
-            return Response.json(yield* renamePath(change, rootOf(body.path), body, link));
-          }),
-        ),
-    },
-    {
-      // What deleting a file or folder would lose, and the revision the delete has to name.
-      method: "GET",
-      path: "/changes/:id/file/deletion",
-      handler: (req, params) =>
-        withChange(params.id!, (change) =>
-          Effect.gen(function* () {
-            const search = new URL(req.url).searchParams;
-            const file = search.get("file");
-            if (!file) return yield* new BadRequestError({ message: "file required" });
-            return Response.json(yield* assessDeletion(change, rootOf(search.get("path")), file));
-          }),
-        ),
-    },
-    {
-      // Deleting it for good, refused when what would be lost is no longer what was assessed.
-      method: "DELETE",
-      path: "/changes/:id/file",
-      handler: (req, params) =>
-        withChange(params.id!, (change) =>
-          Effect.gen(function* () {
-            const search = new URL(req.url).searchParams;
-            const file = search.get("file");
-            const revision = search.get("revision");
-            if (!file || !revision) {
-              return yield* new BadRequestError({ message: "file and revision required" });
-            }
-            yield* deletePath(change, rootOf(search.get("path")), { file, revision });
-            return Response.json({});
-          }),
-        ),
-    },
-    {
-      // Every browsable file of a checkout (`path`) or the change folder, for quick open.
-      method: "GET",
-      path: "/changes/:id/files",
-      handler: (req, params) =>
-        withChange(params.id!, (change) =>
-          Effect.gen(function* () {
-            return Response.json(yield* filesOf(change, rootOf(new URL(req.url).searchParams.get("path"))));
           }),
         ),
     },

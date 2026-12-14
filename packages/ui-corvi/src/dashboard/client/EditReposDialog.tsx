@@ -34,7 +34,6 @@ export function EditReposDialog({
 }): JSX.Element {
   const client = useChangeClient();
   const ref = useRef<HTMLDialogElement>(null);
-  const filter = useRef<HTMLInputElement>(null);
   const [current, setCurrent] = useState<RepoState[]>([]);
   const [draft, setDraft] = useState<Selection[]>([]);
   const [busy, setBusy] = useState(false);
@@ -49,8 +48,6 @@ export function EditReposDialog({
     if (!dialog) return;
     if (open && !dialog.open) {
       dialog.showModal();
-      // showModal() puts the keyboard on the dialog itself. Browsing starts in the filter.
-      filter.current?.focus();
     }
     if (!open && dialog.open) dialog.close();
     if (!open) return;
@@ -117,10 +114,9 @@ export function EditReposDialog({
       <h3>Repositories</h3>
       {error && <div className="error-banner">{error}</div>}
       {/* Mounted only while the dialog is open: every opening browses from the start directory with
-          the filter empty and the first row selected, rather than from wherever it was left. */}
+          rather than from wherever it was left; the tree takes the keyboard. */}
       {open && (
         <RepoBrowser
-          filterRef={filter}
           workspace={workspace}
           client={client}
           selected={draft}

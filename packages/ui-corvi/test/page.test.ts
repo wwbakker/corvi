@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { TreeListing } from "@corvi/contracts/files";
 import type { WidgetDto } from "@corvi/contracts/api";
 import type { ShelfDto } from "@corvi/contracts/shelves";
 import { budget, until } from "@corvi/test-support/wait";
@@ -65,6 +66,7 @@ test.skipIf(!usable)(
           tabs: [{ id: "review", title: "Files", extension: "review", layout: "full" }],
         },
         [`/api/ext/review/changes/${CHANGE.id}/shelves`]: [] satisfies ShelfDto[],
+        "/api/files/list": { entries: [] } satisfies TreeListing,
       },
       handle: chooseWindow,
     });

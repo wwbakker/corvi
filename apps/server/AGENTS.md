@@ -57,6 +57,15 @@ archived. One resolver answers both a create and a reopen, so a subagent cannot 
 one profile and started under another. The Pi extension
 is no longer installed globally; `extension:install:pi` retires an old link.
 
+`src/files` is the one file API (`/api/files/{list,all,read,deletion,save,create,move,copy}` and
+`DELETE /api/files`) over named roots (`@corvi/contracts/files`): a change's folder, one of its
+checkouts, a workspace's own folder, and the shipped (builtin) files, read-only. `server/roots.ts`
+resolves a root to a directory and its rules (fenced checkouts, read-only when finished or
+builtin, git or disk listing); `server/confine.ts` keeps every path inside it (realpath, the
+change's records and shelves, `.git`, links to checkouts); `server/operations.ts` does the work,
+announcing what it changed. Answers: 404 nothing there, 409 taken or stale, 400 any other refusal.
+The Files tab and the configuration pages read files only through it.
+
 Public entrypoint: `src/server.ts` (`bun run dev`, `bun run start`).
 
 The server serves the built browser application from `apps/web/dist` (or `CORVI_WEB_DIST`) and

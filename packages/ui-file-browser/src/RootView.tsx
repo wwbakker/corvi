@@ -62,7 +62,7 @@ export function RootView(props: RootViewProps): JSX.Element {
   host.current = props;
 
   const [state, dispatch] = useReducer(reduce, props.selected, (selected) =>
-    initialState(selected === props.carried ? null : startAt(selected)),
+    initialState(selected === props.carried ? null : startAt(selected), props.start),
   );
   const { top, expanded, cursor, filter, naming, menu, dialog } = state;
 
@@ -309,8 +309,10 @@ export function RootView(props: RootViewProps): JSX.Element {
           iconFor={props.iconFor}
           onClick={(entry, how) => treeClick(entry, how, pointer)}
           onDoubleClick={(entry) => {
-            if (directoriesOnly && entry.kind === "directory" && !actions.disabledEntry(entry))
-              host.current.onPick?.(entry.path);
+            if (directoriesOnly && entry.kind === "directory" && !actions.disabledEntry(entry)) {
+              // Its two clicks folded and unfolded it: a folder that is not a pick ends up opened.
+              if (host.current.onPick?.(entry.path) === false) dispatch({ type: "toggled", dir: entry.path });
+            }
           }}
           onMenu={(entry, at) => treeMenuClick(entry, at, pointer)}
           onSubmitName={actions.submitName}

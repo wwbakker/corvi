@@ -44,6 +44,7 @@ import { powerMonitorLoop } from "./power/server/index.ts";
 import { harnessProfileRoutes } from "./harnesses/routes.ts";
 import { subagentsRoutes } from "./subagents/routes.ts";
 import { feedbackRoutes } from "./feedback/routes.ts";
+import { filesRoutes } from "./files/routes.ts";
 import { questionsRoutes } from "./questions/routes.ts";
 import { browserRoutes } from "./browser/routes.ts";
 import { watchWaitingAskers } from "./questions/server/push.ts";
@@ -144,6 +145,7 @@ const routes: Record<string, unknown> = {
   ...harnessProfileRoutes,
   ...subagentsRoutes,
   ...feedbackRoutes,
+  ...filesRoutes,
   ...questionsRoutes,
   ...browserRoutes,
   ...orchestratorRoutes,

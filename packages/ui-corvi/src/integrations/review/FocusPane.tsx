@@ -1,7 +1,8 @@
 import { type JSX, useEffect, useState } from "react";
 import { ClientError } from "@corvi/client";
 import { TextSchema } from "@corvi/contracts/api";
-import type { FilePlaced, LocalStatus, Selection } from "@corvi/contracts/integrations/review";
+import type { LocalStatus, Selection } from "@corvi/contracts/integrations/review";
+import type { FilePlaced } from "@corvi/contracts/files";
 import { useChangeWireClient } from "../../app-root/sources/sources.ts";
 import { FileViewer } from "./FileViewer.tsx";
 import { Diff } from "./LocalRows.tsx";
@@ -21,6 +22,11 @@ export type Focus =
  * JSON at its top — which the server refuses to write, so the editor does not offer to. */
 export const isStoreRecord = (file: string): boolean =>
   !file.includes("/") && file.toLowerCase().endsWith(".json");
+
+/** Whether a file of the change folder is one of its shelves, which the Shelves list applies and
+ * deletes: the server writes, renames and deletes none of them from here, so the editor does not
+ * offer to. */
+export const isShelfFile = (file: string): boolean => file.split("/")[0]?.toLowerCase() === "shelves";
 
 /** How many diffs a repository's heading asks for at once: the page shares its few connections
  * to the server with the event stream and the terminals. */
@@ -171,7 +177,9 @@ export function FocusPane({
           workspace={workspace}
           repo={focus.repo}
           file={focus.file}
-          readOnly={finished || (focus.repo === undefined && isStoreRecord(focus.file))}
+          readOnly={
+            finished || (focus.repo === undefined && (isStoreRecord(focus.file) || isShelfFile(focus.file)))
+          }
           onRenamed={(placed) => onRenamed(focus.repo, placed)}
           onDeleted={() => onDeleted(focus.repo, focus.file)}
         />
@@ -201,8 +209,8 @@ export function FocusPane({
         )
       ) : (
         <p className="hint">
-          select a file to see what changed in it, a repository for all of it, or open its Files to browse the
-          checkout
+          select a file to see what changed in it, a repository for all of it, or a file under Files to open
+          it
         </p>
       )}
     </div>

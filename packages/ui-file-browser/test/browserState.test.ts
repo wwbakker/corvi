@@ -24,6 +24,14 @@ describe("the view's state", () => {
     expect(open(state)).toEqual(["src", "src/lib"]);
   });
 
+  test("starts from the folder the host names, and can go up past it", () => {
+    const state = initialState(null, "home/me/repos");
+    expect(state.top).toBe("home/me/repos");
+    expect(state.cursor).toBeNull();
+    expect(after(state, { type: "wentUp", dir: "home/me" }).top).toBe("home/me");
+    expect(initialState(null).top).toBe("");
+  });
+
   test("opening a folder opens the folders above it, below the top", () => {
     const state = after(initialState(null), { type: "wentUp", dir: "a" }, { type: "opened", dir: "a/b/c" });
     expect(open(state)).toEqual(["a/b", "a/b/c"]);

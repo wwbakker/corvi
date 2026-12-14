@@ -458,6 +458,21 @@ describe.skipIf(!harness.usable)("the file browser", () => {
     await page.keyboard.press("Enter");
     expect(await seam(page, (s) => s.picked)).toEqual(["src"]);
   });
+
+  test("directories-only mode: a folder that is not a pick opens on Enter and on a double-click", async () => {
+    const page = await harness.open("?mode=directories&picks=src");
+    await typeTo(page, "docs");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('[data-path="docs"][aria-expanded="true"]');
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('[data-path="docs"][aria-expanded="false"]');
+    await page.dblclick('[data-path="agents"]');
+    await page.waitForSelector('[data-path="agents"][aria-expanded="true"]');
+    expect(await seam(page, (s) => s.picked)).toEqual([]);
+    // A pick is still a pick.
+    await page.dblclick('[data-path="src"]');
+    expect(await seam(page, (s) => s.picked)).toEqual(["src"]);
+  });
   test("a template's starting name is accepted as it is", async () => {
     const page = await harness.open();
     await page.click('button[aria-label="New from a template"]');

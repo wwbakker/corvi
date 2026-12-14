@@ -1,18 +1,16 @@
 /**
- * The file browser's question before it deletes a file or folder: what goes, and what of it cannot be
- * brought back, as the server sees it now. There is no trash, so the answer holds only for what was
- * shown: when the server says that changed, nothing was deleted and the question is asked again.
+ * The question before files or folders of the Files tab are deleted: what goes, and what of it
+ * cannot be brought back, as the server sees it now. There is no trash, so the answer holds only
+ * for what was shown: each delete names the revision of the assessment shown, and when the server
+ * says that changed, nothing of it was deleted and the question is asked again.
+ *
+ * The dialog asks; `onConfirm` deletes (the viewer's Delete…) or hands the revisions to the
+ * browser's own delete (the tree's).
  */
 import { type JSX, useEffect, useRef, useState } from "react";
-import { Schema } from "effect";
 import { ClientError } from "@corvi/client";
-import {
-  DeletionAssessmentSchema,
-  type DeletionAssessment,
-  type LostPath,
-} from "@corvi/contracts/integrations/review";
-import { useChangeWireClient } from "../../app-root/sources/sources.ts";
-import { reviewUrl } from "./reviewUrl.ts";
+import type { DeletionAssessment, FileRootRef, LostPath } from "@corvi/contracts/files";
+import type { FileApi } from "../../file-browser/serverProvider.ts";
 
 const REASONS: Readonly<Record<LostPath["reason"], string | undefined>> = {
   modified: "unstaged edits",
@@ -22,7 +20,7 @@ const REASONS: Readonly<Record<LostPath["reason"], string | undefined>> = {
   "not-in-git": undefined,
 };
 
-/** What the question says above the list of what is lost. */
+/** What the question says above the list of what is lost, for one entry. */
 export const deletionSummary = (
   { kind, files, lost, lostCount }: DeletionAssessment,
   inCheckout: boolean,
@@ -44,33 +42,40 @@ export const deletionSummary = (
   return `${what}Git cannot bring these back:`;
 };
 
+/** What the question says for several entries at once. */
+export const severalSummary = (assessments: readonly DeletionAssessment[], inCheckout: boolean): string => {
+  const files = assessments.reduce((n, a) => n + a.files, 0);
+  const lost = assessments.reduce((n, a) => n + a.lostCount, 0);
+  const what = `${assessments.length} entries and the ${files === 1 ? "file" : `${files} files`} in them are deleted. `;
+  if (lost === 0) return `${what}Git has it all, so it can be restored.`;
+  if (!inCheckout) return `${what}The change folder is not in git: this cannot be undone.`;
+  return `${what}Git cannot bring these back:`;
+};
+
 export function DeleteDialog({
-  changeId,
-  workspace,
-  repo,
-  file,
+  api,
+  root,
+  files,
   onClose,
-  onDeleted,
+  onConfirm,
 }: {
-  changeId: string;
-  workspace: string | undefined;
-  /** The repository, as the change names it; undefined for the change's own folder. */
-  repo: string | undefined;
-  /** The file or folder, relative to its root. */
-  file: string;
+  api: FileApi;
+  root: FileRootRef;
+  /** The files or folders, relative to the root. */
+  files: readonly string[];
+  /** Closed without deleting, or after `onConfirm` is done. */
   onClose: () => void;
-  /** It is gone. The dialog does not close itself then: whoever shows it takes it away. */
-  onDeleted: () => void;
+  /** Yes, with what was shown. A 409 from it (something changed since) asks again; any other
+   * failure is shown. */
+  onConfirm: (assessments: readonly DeletionAssessment[]) => Promise<void>;
 }): JSX.Element {
-  const wire = useChangeWireClient();
   const ref = useRef<HTMLDialogElement>(null);
-  const [assessment, setAssessment] = useState<DeletionAssessment | null>(null);
+  const [assessments, setAssessments] = useState<readonly DeletionAssessment[] | null>(null);
   // Moves to ask the server again, after it said the last answer no longer holds.
   const [round, setRound] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const query =
-    `file=${encodeURIComponent(file)}` + (repo === undefined ? "" : `&path=${encodeURIComponent(repo)}`);
+  const key = files.join("\n");
 
   useEffect(() => {
     const dialog = ref.current;
@@ -79,19 +84,14 @@ export function DeleteDialog({
 
   useEffect(() => {
     let alive = true;
-    setAssessment(null);
-    wire
-      .request(
-        "GET",
-        reviewUrl(`/ext/review/changes/${changeId}/file/deletion?${query}`, workspace),
-        DeletionAssessmentSchema,
-      )
-      .then((next) => alive && setAssessment(next))
+    setAssessments(null);
+    Promise.all(files.map((file) => api.assess(root, file)))
+      .then((next) => alive && setAssessments(next))
       .catch((e: Error) => alive && setError(e.message));
     return () => {
       alive = false;
     };
-  }, [changeId, workspace, query, wire, round]);
+  }, [api, root, key, round]);
 
   // An answer that lands after the dialog is gone must not move the pane.
   const mounted = useRef(true);
@@ -102,19 +102,11 @@ export function DeleteDialog({
     };
   }, []);
 
-  const remove = ({ revision }: DeletionAssessment): void => {
+  const confirm = (shown: readonly DeletionAssessment[]): void => {
     setBusy(true);
     setError(null);
-    wire
-      .request(
-        "DELETE",
-        reviewUrl(
-          `/ext/review/changes/${changeId}/file?${query}&revision=${encodeURIComponent(revision)}`,
-          workspace,
-        ),
-        Schema.Struct({}),
-      )
-      .then(() => mounted.current && onDeleted())
+    onConfirm(shown)
+      .then(() => mounted.current && ref.current?.close())
       .catch((e: Error) => {
         if (!mounted.current) return;
         setError(e.message);
@@ -123,9 +115,13 @@ export function DeleteDialog({
       });
   };
 
-  // One file's reason is in the sentence; a folder's files are named.
-  const listed = assessment?.kind === "folder" ? assessment.lost : [];
-  const unnamed = assessment?.kind === "folder" ? assessment.lostCount - listed.length : 0;
+  const inCheckout = root._tag === "checkout";
+  const one = assessments?.length === 1 ? assessments[0] : undefined;
+  // One file's reason is in the sentence; a folder's files, and several entries', are named.
+  const listed = one?.kind === "file" ? [] : (assessments ?? []).flatMap((a) => a.lost);
+  const unnamed =
+    one?.kind === "file" ? 0 : (assessments ?? []).reduce((n, a) => n + a.lostCount - a.lost.length, 0);
+  const lostCount = (assessments ?? []).reduce((n, a) => n + a.lostCount, 0);
   return (
     <dialog
       ref={ref}
@@ -136,10 +132,10 @@ export function DeleteDialog({
       }}
       onClose={onClose}
     >
-      <h3>Delete {file}?</h3>
+      <h3>Delete {files.length === 1 ? files[0] : `${files.length} entries`}?</h3>
       {error && <div className="error-banner">{error}</div>}
-      {assessment ? (
-        <p>{deletionSummary(assessment, repo !== undefined)}</p>
+      {assessments ? (
+        <p>{one ? deletionSummary(one, inCheckout) : severalSummary(assessments, inCheckout)}</p>
       ) : (
         error === null && <p className="hint">looking at what would be lost…</p>
       )}
@@ -155,16 +151,16 @@ export function DeleteDialog({
         </ul>
       )}
       <div className="dialog-actions">
-        <button type="button" autoFocus disabled={busy} onClick={onClose}>
+        <button type="button" autoFocus disabled={busy} onClick={() => ref.current?.close()}>
           Cancel
         </button>
         <button
           type="button"
           className="danger"
-          disabled={busy || assessment === null}
-          onClick={() => assessment && remove(assessment)}
+          disabled={busy || assessments === null}
+          onClick={() => assessments && confirm(assessments)}
         >
-          {busy ? "Deleting…" : assessment && assessment.lostCount > 0 ? "Delete for good" : "Delete"}
+          {busy ? "Deleting…" : lostCount > 0 ? "Delete for good" : "Delete"}
         </button>
       </div>
     </dialog>

@@ -1,22 +1,20 @@
 import { expect, test } from "bun:test";
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
 import type { ChangeWireDto } from "@corvi/contracts/api";
-import type {
-  DeletionAssessment,
-  FileContent,
-  LocalStatus,
-  TreeListing,
-} from "@corvi/contracts/integrations/review";
+import type { LocalStatus } from "@corvi/contracts/integrations/review";
+import type { DeletionAssessment, FileContent, FileRootRef, TreeListing } from "@corvi/contracts/files";
 import { budget, until } from "@corvi/test-support/wait";
 import { change, changePage } from "./page/answers.ts";
 import { usePageHarness } from "./page/harness.ts";
 import { CHANGE, type FakeRequest } from "./page/server.ts";
 
 /**
- * The Files tab's file browser in a real browser: the change folder and a checkout as trees,
- * a text file in the editor that saves against the revision it read, the change's record held
- * read-only, and an image shown as one. The routes behind it — confinement, git's view of the
- * checkout, the revision check — are the server's (`apps/server/test/reviewFiles.test.ts`).
+ * The Files tab's file browser in a real browser: one browser over the change folder and each
+ * checkout, a root each; git's letters on what is uncommitted; a text file in the editor that saves
+ * against the revision it read, the change's record held read-only, an image shown as one; quick
+ * open taking the browser to the file's root; making and renaming; and the tab's own question
+ * before a delete. The routes behind it — confinement, git's view of the checkout, the revision
+ * check — are the server's (`apps/server/test/fileApi.test.ts`).
  */
 const { usable, open, fake } = await usePageHarness("file-browser");
 
@@ -53,55 +51,41 @@ const files: Readonly<Record<string, FileContent>> = {
   [`${REPO}:logo.png`]: { _tag: "Image", mime: "image/png", base64: PIXEL, bytes: 70 },
 };
 
-const status: LocalStatus = { repo: REPO, name: "api", files: [], unpushed: 0, tracked: true };
-
-/** An answer the fake holds back until the test lets it go, to see what is shown meanwhile. */
-const heldAnswer = (body: unknown): { readonly response: Response; readonly release: () => void } => {
-  let release = (): void => {};
-  const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      release = () => {
-        controller.enqueue(new TextEncoder().encode(JSON.stringify(body)));
-        controller.close();
-      };
-    },
-  });
-  return { response: new Response(stream, { headers: { "content-type": "application/json" } }), release };
-};
-
-/** The tree listing held back, by its folder. */
-let held: { readonly dir: string; readonly response: Response; readonly release: () => void } | null = null;
-const hold = (dir: string, listing: TreeListing): void => {
-  held = { dir, ...heldAnswer(listing) };
-};
-
-/** The answer to a create or a rename, when a test holds it back. */
-let heldChange: ReturnType<typeof heldAnswer> | null = null;
+const clean: LocalStatus = { repo: REPO, name: "api", files: [], unpushed: 0, tracked: true };
+let status: LocalStatus = clean;
 
 /** What the server says a delete would lose, and what it finds once the page deletes on that: with a
  * `changed`, the delete is a conflict and that is the answer from then on. */
 let deletion: { readonly now: DeletionAssessment; readonly changed?: DeletionAssessment } | null = null;
 
-/** The checkout's root as a test has it now, in place of the one in `trees`. */
-let checkoutRoot: TreeListing | null = null;
-const rootOf = (...folders: readonly string[]): TreeListing => ({
+/** The checkout's top folder as a test has it now, in place of the one in `trees`. */
+let checkoutTop: TreeListing | null = null;
+const foldersAt = (...folders: readonly string[]): TreeListing => ({
   entries: folders.map((name) => ({ name, path: name, kind: "directory" })),
 });
 
-/** The review extension's routes, as the fake server answers them. */
-const review = (request: FakeRequest): unknown => {
-  const prefix = `/api/ext/review/changes/${CHANGE.id}/`;
-  if (!request.path.startsWith(prefix)) return undefined;
-  const route = request.path.slice(prefix.length);
-  const root = request.search.get("path") ?? "change";
-  if (route === "shelves") return [];
-  if (route === "local") return status;
-  if (route === "tree" && held !== null && request.search.get("dir") === held.dir) return held.response;
-  if (route === "tree" && root === REPO && request.search.get("dir") === "" && checkoutRoot !== null)
-    return checkoutRoot;
-  if (route === "tree") return trees[`${root}:${request.search.get("dir") ?? ""}`] ?? { entries: [] };
-  if (route === "file" && request.method === "GET") {
-    // A file the test made or renamed is there, empty.
+/** Which root a request names, as the fake's tables key it. */
+const rootKey = (root: FileRootRef | URLSearchParams): string => {
+  if (root instanceof URLSearchParams)
+    return root.get("root") === "checkout" ? (root.get("repo") ?? "") : "change";
+  return root._tag === "checkout" ? root.repo : "change";
+};
+
+/** The review extension's routes and the file API, as the fake server answers them. */
+const answer = (request: FakeRequest): unknown => {
+  const review = `/api/ext/review/changes/${CHANGE.id}/`;
+  if (request.path === `${review}shelves`) return [];
+  if (request.path === `${review}local`) return status;
+  if (request.path === `${review}local/diff`) return { text: "" };
+  if (!request.path.startsWith("/api/files")) return undefined;
+  const route = request.path.slice("/api/files".length);
+  const body = request.body as { root: FileRootRef; file?: string; from?: string; to?: string } | undefined;
+  const root = body?.root !== undefined ? rootKey(body.root) : rootKey(request.search);
+  const dir = request.search.get("dir") ?? "";
+  if (route === "/list" && root === REPO && dir === "" && checkoutTop !== null) return checkoutTop;
+  if (route === "/list") return trees[`${root}:${dir}`] ?? { entries: [] };
+  // A file the test made or renamed is there, empty.
+  if (route === "/read") {
     return (
       files[`${root}:${request.search.get("file")}`] ?? {
         _tag: "Text",
@@ -111,29 +95,27 @@ const review = (request: FakeRequest): unknown => {
       }
     );
   }
-  if (route === "file/deletion") return deletion?.now;
-  if (route === "file" && request.method === "DELETE" && deletion !== null) {
+  if (route === "/deletion") return deletion?.now;
+  if (route === "" && request.method === "DELETE" && deletion !== null) {
     if (deletion.changed) deletion = { now: deletion.changed };
     return request.search.get("revision") === deletion.now.revision
       ? {}
       : Response.json({ error: "src changed since you were asked: nothing was deleted" }, { status: 409 });
   }
-  if (route === "file" && request.method === "PUT") return { revision: "saved-1" };
-  if (request.method === "POST" && route.startsWith("file") && heldChange !== null)
-    return heldChange.response;
-  if (route === "file" && request.method === "POST") {
-    const file = (request.body as { file: string }).file;
-    // What is there already is a conflict, in the server's words.
-    if (file === "src/main.ts")
+  if (route === "/save") return { revision: "saved-1" };
+  if (route === "/create") {
+    // What is there already is a conflict; where git ignores it, the server says so.
+    if (body?.file === "src/main.ts")
       return Response.json({ error: "src/main.ts is there already" }, { status: 409 });
-    // Where git ignores it, the server says so.
-    return file.startsWith("build/") ? { file, ignored: true } : { file };
+    return body?.file === "ignored.log" ? { file: body.file, ignored: true } : { file: body?.file };
   }
-  if (route === "file/rename") return { file: (request.body as { to: string }).to };
-  if (route === "files") {
-    return root === "change"
-      ? { files: ["PLAN.md", "change.json"], truncated: false }
-      : { files: ["logo.png", "src/main.ts"], truncated: false };
+  if (route === "/move" || route === "/copy") return { file: body?.to };
+  if (route === "/all") {
+    if (root === "change") return { files: ["PLAN.md", "change.json"], truncated: false };
+    const top = (checkoutTop?.entries ?? [])
+      .filter((entry) => entry.kind === "file")
+      .map((entry) => entry.path);
+    return { files: [...top, "logo.png", "src/main.ts"], truncated: false };
   }
   return undefined;
 };
@@ -146,34 +128,46 @@ const openTab = (shown: ChangeWireDto = withCheckout): Promise<Page> =>
       ...changePage(CHANGE.id, CHANGE.title),
       [`/api/changes/${CHANGE.id}/tabs`]: { tabs: [{ id: "review", title: "Files", extension: "review" }] },
     },
-    handle: review,
+    handle: answer,
   });
 
+const browser = (page: Page): Locator => page.locator(".local .change-files");
+const row = (page: Page, path: string): Locator => browser(page).locator(`.fb-tree [data-path="${path}"]`);
+
+/** Switch the browser to the root with this label. */
+const switchTo = async (page: Page, label: string): Promise<void> => {
+  if ((await browser(page).locator(".fb-root").innerText()).includes(label)) return;
+  await browser(page).locator("button.fb-root").click();
+  await page.locator('[role="menu"] [role="menuitem"]', { hasText: label }).click();
+};
+
+const requests = (route: string, method?: string): FakeRequest[] =>
+  fake().requests.filter(
+    (r) => r.path === `/api/files${route}` && (method === undefined || r.method === method),
+  );
+
 test.skipIf(!usable)(
-  "the change folder and a checkout open as trees, and a file opens as what it is",
+  "the change folder and a checkout are roots of one browser, and a file opens as what it is",
   async () => {
     const page = await openTab();
-    const folder = page.locator(".local .change-folder");
-    await folder.locator(".tree-toggle").click();
-    await folder.locator(".tree-row", { hasText: "change.json" }).waitFor();
-    expect((await folder.locator(".tree-row").allInnerTexts()).map((s) => s.trim())).toEqual([
-      "PLAN.md",
+    await row(page, "change.json").waitFor();
+    expect(await browser(page).locator(".fb-tree [role='treeitem']").allInnerTexts()).toEqual([
       "change.json",
+      "PLAN.md",
     ]);
 
     // The record opens read-only.
-    await folder.locator(".tree-row", { hasText: "change.json" }).click();
+    await row(page, "change.json").click();
     await page.locator(".local .viewer.text .cm-content").waitFor();
     expect((await page.locator(".local .viewer-heading-row .summary").innerText()).trim()).toBe("read-only");
     expect(await page.locator(".local .viewer.text .cm-content").getAttribute("contenteditable")).toBe(
       "false",
     );
 
-    // A source file opens in the editor, and an edit is saved against the revision it read.
-    const checkout = page.locator(".local .group:not(.change-folder)");
-    await checkout.locator(".tree-toggle").click();
-    await checkout.locator(".tree-row.folder", { hasText: "src" }).click();
-    await checkout.locator(".tree-row", { hasText: "main.ts" }).click();
+    // A source file of the checkout opens in the editor, and an edit is saved against the revision it read.
+    await switchTo(page, "api");
+    await row(page, "src").click();
+    await row(page, "src/main.ts").click();
     const editor = page.locator(".local .viewer.text .cm-content");
     await page.waitForFunction(() =>
       (document.querySelector(".local .viewer.text .cm-content")?.textContent ?? "").includes(
@@ -185,18 +179,16 @@ test.skipIf(!usable)(
     await page.keyboard.press("Control+End");
     await page.keyboard.type("// more");
     await editor.blur();
-    const saves = (): FakeRequest[] =>
-      fake().requests.filter((r) => r.method === "PUT" && r.path.endsWith("/file"));
-    await until(async () => saves().length > 0, true, budget(10_000));
-    expect(saves()[0]!.body).toEqual({
-      path: REPO,
+    await until(async () => requests("/save", "PUT").length > 0, true, budget(10_000));
+    expect(requests("/save", "PUT")[0]!.body).toEqual({
+      root: { _tag: "checkout", change: CHANGE.id, repo: REPO },
       file: "src/main.ts",
       text: "export const a = 1;\n// more",
       baseRevision: "main-1",
     });
 
     // An image is shown, with its size.
-    await checkout.locator(".tree-row", { hasText: "logo.png" }).click();
+    await row(page, "logo.png").click();
     await page.locator(".local .image-view figcaption").waitFor();
     expect((await page.locator(".local .image-view figcaption").innerText()).trim()).toBe("1 × 1");
   },
@@ -204,89 +196,151 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "an opened folder says it is loading until its listing comes",
+  "a checkout's uncommitted files carry git's letter, and their folders a mark",
   async () => {
-    hold("src", trees[`${REPO}:src`]!);
+    status = {
+      ...clean,
+      files: [
+        { path: "src/main.ts", index: ".", worktree: "M", staged: false, unstaged: true, untracked: false },
+        { path: "logo.png", index: "?", worktree: "?", staged: false, unstaged: false, untracked: true },
+      ],
+    };
     try {
       const page = await openTab();
-      const checkout = page.locator(".local .group:not(.change-folder)");
-      await checkout.locator(".tree-toggle").click();
-      await checkout.locator(".tree-row.folder", { hasText: "src" }).click();
-      await checkout.locator(".tree .hint", { hasText: "loading…" }).waitFor();
-      held!.release();
-      await checkout.locator(".tree-row", { hasText: "main.ts" }).waitFor();
-      expect(await checkout.locator(".tree .hint", { hasText: "loading…" }).count()).toBe(0);
+      await switchTo(page, "api");
+      await row(page, "src").click();
+      await row(page, "src/main.ts").waitFor();
+      expect((await row(page, "src/main.ts").locator(".fb-mark").innerText()).trim()).toBe("M");
+      expect(await row(page, "src/main.ts").locator(".fb-mark").getAttribute("class")).toContain(
+        "fb-tone-mod",
+      );
+      expect((await row(page, "logo.png").locator(".fb-mark").innerText()).trim()).toBe("?");
+      expect(await row(page, "logo.png").locator(".fb-mark").getAttribute("class")).toContain("fb-tone-add");
+      expect((await row(page, "src").locator(".fb-mark").innerText()).trim()).toBe("•");
+      expect(await row(page, "src").getAttribute("aria-label")).toBe("src, holds uncommitted changes");
     } finally {
-      held = null;
+      status = clean;
     }
   },
   60_000,
 );
 
 test.skipIf(!usable)(
-  "a folder opened while a new one is being made stays open, and the new one is listed",
+  "a changed file's row takes the browser to its checkout and opens the folders to it",
   async () => {
-    const answer = (heldChange = heldAnswer({ file: "assets" }));
+    status = {
+      ...clean,
+      files: [
+        { path: "src/main.ts", index: ".", worktree: "M", staged: false, unstaged: true, untracked: false },
+      ],
+    };
     try {
       const page = await openTab();
-      const checkout = page.locator(".local .group:not(.change-folder)");
-      await checkout.locator(".tree-toggle").click();
-      const src = checkout.locator(".tree-row.folder", { hasText: "src" });
-      await src.waitFor();
-      await checkout.locator(".tree-new", { hasText: "New folder…" }).click();
-      const field = checkout.locator('.name-field input[aria-label="New folder\'s path"]');
-      await field.pressSequentially("assets");
-      await field.press("Enter");
-      await src.click();
-      await checkout.locator(".tree-row", { hasText: "main.ts" }).waitFor();
-      checkoutRoot = rootOf("assets", "src");
-      answer.release();
-      await checkout.locator(".tree-row.folder", { hasText: "assets" }).waitFor();
-      expect(await src.getAttribute("aria-expanded")).toBe("true");
-      expect(await checkout.locator(".tree-row", { hasText: "main.ts" }).count()).toBe(1);
+      await row(page, "PLAN.md").waitFor();
+      await page.locator(".local .group .file", { hasText: "main.ts" }).first().click();
+      await until(
+        async () => await row(page, "src/main.ts").getAttribute("aria-selected"),
+        "true",
+        budget(10_000),
+      );
+      expect(await browser(page).locator(".fb-root").innerText()).toContain("api");
+      expect(await row(page, "src").getAttribute("aria-expanded")).toBe("true");
     } finally {
-      heldChange = null;
-      checkoutRoot = null;
+      status = clean;
     }
   },
   60_000,
 );
 
 test.skipIf(!usable)(
-  "a folder opened while another is being renamed stays open, and the renamed one is listed",
+  "a file of the same name in another root is revealed there, and picking it again after switching away comes back",
   async () => {
-    const answer = (heldChange = heldAnswer({ file: "lib" }));
-    checkoutRoot = rootOf("docs", "src");
+    checkoutTop = {
+      entries: [
+        { name: "src", path: "src", kind: "directory" },
+        { name: "PLAN.md", path: "PLAN.md", kind: "file" },
+      ],
+    };
     try {
       const page = await openTab();
-      const checkout = page.locator(".local .group:not(.change-folder)");
-      await checkout.locator(".tree-toggle").click();
-      const docs = checkout.locator(".tree-row.folder", { hasText: "docs" });
-      await docs.waitFor();
-      await checkout.locator(".tree-line", { hasText: "src" }).hover();
-      await checkout.locator('.tree-action[aria-label="Rename src"]').click();
-      const field = checkout.locator('.name-field input[aria-label="New path for src"]');
-      await field.fill("lib");
-      await field.press("Enter");
-      await docs.click();
-      await until(async () => await docs.getAttribute("aria-expanded"), "true", budget(10_000));
-      checkoutRoot = rootOf("docs", "lib");
-      answer.release();
-      await checkout.locator(".tree-row.folder", { hasText: "lib" }).waitFor();
-      expect(await docs.getAttribute("aria-expanded")).toBe("true");
-      expect(await checkout.locator(".tree-row.folder", { hasText: "src" }).count()).toBe(0);
+      await row(page, "PLAN.md").click();
+      await until(
+        async () => await row(page, "PLAN.md").getAttribute("aria-selected"),
+        "true",
+        budget(10_000),
+      );
+      const goTo = async (): Promise<void> => {
+        await page.locator(".local .toolbar button", { hasText: "Go to file…" }).click();
+        const dialog = page.locator("dialog.quick-open");
+        await page.keyboard.type("PLAN");
+        await dialog.locator(".quick-open-list li", { hasText: "api" }).first().click();
+        await until(async () => await dialog.isVisible(), false, budget(10_000));
+      };
+      await goTo();
+      await until(
+        async () => (await browser(page).locator(".fb-root").innerText()).includes("api"),
+        true,
+        budget(10_000),
+      );
+      await until(
+        async () => await row(page, "PLAN.md").getAttribute("aria-selected"),
+        "true",
+        budget(10_000),
+      );
+
+      await switchTo(page, "Change folder");
+      await row(page, "change.json").waitFor();
+      await goTo();
+      await until(
+        async () => (await browser(page).locator(".fb-root").innerText()).includes("api"),
+        true,
+        budget(10_000),
+      );
+      await until(
+        async () => await row(page, "PLAN.md").getAttribute("aria-selected"),
+        "true",
+        budget(10_000),
+      );
     } finally {
-      heldChange = null;
-      checkoutRoot = null;
+      checkoutTop = null;
     }
   },
   60_000,
 );
 
 test.skipIf(!usable)(
-  "Go to file finds a file across the change by part of its name and opens it in its tree",
+  "the open file renamed in the tree is followed to its new name",
   async () => {
     const page = await openTab();
+    await switchTo(page, "api");
+    await row(page, "src").click();
+    await row(page, "src/main.ts").click();
+    await page.locator(".local .viewer-path", { hasText: "src/main.ts" }).waitFor();
+    await row(page, "src/main.ts").click({ button: "right" });
+    await page.locator('[role="menu"] [role="menuitem"]', { hasText: "Rename" }).click();
+    const field = browser(page).locator(".fb-name-field input");
+    await field.fill("app.ts");
+    await field.press("Enter");
+    await until(async () => requests("/move").length > 0, true, budget(10_000));
+    expect(requests("/move")[0]!.body).toEqual({
+      root: { _tag: "checkout", change: CHANGE.id, repo: REPO },
+      from: "src/main.ts",
+      to: "src/app.ts",
+    });
+    await until(
+      async () => (await page.locator(".local .viewer-path").innerText()).trim(),
+      "src/app.ts",
+      budget(10_000),
+    );
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "Go to file finds a file across the change by part of its name, and the browser goes to it",
+  async () => {
+    const page = await openTab();
+    await row(page, "PLAN.md").waitFor();
     await page.locator(".local .toolbar button", { hasText: "Go to file…" }).click();
     const dialog = page.locator("dialog.quick-open");
     await dialog.locator(".quick-open-list li", { hasText: "src/main.ts" }).waitFor();
@@ -301,53 +355,62 @@ test.skipIf(!usable)(
       ),
     );
     expect(await dialog.isVisible()).toBe(false);
-    // Its tree opened to it, the folder included.
-    const checkout = page.locator(".local .group:not(.change-folder)");
-    await checkout.locator(".tree-row.selected", { hasText: "main.ts" }).waitFor();
+    // The browser switched to the checkout and opened the folder to it.
+    await until(
+      async () => await row(page, "src/main.ts").getAttribute("aria-selected"),
+      "true",
+      budget(10_000),
+    );
+    expect(await browser(page).locator(".fb-root").innerText()).toContain("api");
+    // The person can still switch away from the file's root.
+    await switchTo(page, "Change folder");
+    await row(page, "PLAN.md").waitFor();
   },
   60_000,
 );
 
 test.skipIf(!usable)(
-  "New file makes a file in the folder being looked at, and Rename moves the one shown",
+  "New file makes a file in the folder looked at and opens it; Rename in the heading moves it",
   async () => {
     const page = await openTab();
-    const checkout = page.locator(".local .group:not(.change-folder)");
-    await checkout.locator(".tree-toggle").click();
-    await checkout.locator(".tree-row.folder", { hasText: "src" }).click();
-    await checkout.locator(".tree-row", { hasText: "main.ts" }).click();
-    await page.locator(".local .viewer.text .cm-content").waitFor();
+    await switchTo(page, "api");
+    await row(page, "src").click();
+    await row(page, "src/main.ts").waitFor();
 
-    await checkout.locator(".tree-new", { hasText: "New file…" }).click();
-    const field = checkout.locator('.name-field input[aria-label="New file\'s path"]');
-    expect(await field.inputValue()).toBe("src/");
-    // A path that is taken is said under the field, which stays open to try again.
-    await field.pressSequentially("main.ts");
+    await browser(page).locator('button[aria-label="New file"]').click();
+    const field = browser(page).locator(".fb-name-field input");
+    // A name that is taken is said by the field, which stays open to try again.
+    await field.fill("main.ts");
     await field.press("Enter");
-    await checkout.locator(".name-field .hint.error", { hasText: "there already" }).waitFor();
-    expect(await page.locator(".local .files > .error-banner").count()).toBe(0);
-    await field.fill("src/");
-    await field.pressSequentially("util.ts");
+    await browser(page).locator(".fb-name-error", { hasText: "already exists" }).waitFor();
+    await field.fill("util.ts");
     await field.press("Enter");
-    const posts = (): FakeRequest[] =>
-      fake().requests.filter((r) => r.method === "POST" && r.path.endsWith("/file"));
-    await until(async () => posts().length > 0, true, budget(10_000));
-    expect(posts().at(-1)!.body).toEqual({ path: REPO, file: "src/util.ts" });
+    await until(async () => requests("/create").length >= 2, true, budget(10_000));
+    expect(requests("/create").at(-1)!.body).toEqual({
+      root: { _tag: "checkout", change: CHANGE.id, repo: REPO },
+      file: "src/util.ts",
+      kind: "file",
+    });
     await until(
       async () => (await page.locator(".local .viewer-path").innerText()).trim(),
       "src/util.ts",
       budget(10_000),
     );
 
+    // The heading's Rename keeps git mv on offer.
     await page.locator(".local .viewer-rename-button").click();
     const rename = page.locator('.local .viewer-heading .name-field input[aria-label="New path"]');
-    // The name is selected, without its extension: typing replaces just that.
     await page.keyboard.type("helpers");
     expect(await rename.inputValue()).toBe("src/helpers.ts");
+    await page.locator(".local .viewer-heading .name-field-git input").check();
     await rename.press("Enter");
-    const renames = (): FakeRequest[] => fake().requests.filter((r) => r.path.endsWith("/file/rename"));
-    await until(async () => renames().length > 0, true, budget(10_000));
-    expect(renames()[0]!.body).toEqual({ path: REPO, from: "src/util.ts", to: "src/helpers.ts" });
+    await until(async () => requests("/move").length > 0, true, budget(10_000));
+    expect(requests("/move")[0]!.body).toEqual({
+      root: { _tag: "checkout", change: CHANGE.id, repo: REPO },
+      from: "src/util.ts",
+      to: "src/helpers.ts",
+      git: true,
+    });
     await until(
       async () => (await page.locator(".local .viewer-path").innerText()).trim(),
       "src/helpers.ts",
@@ -358,55 +421,19 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "a folder is made and renamed from the tree, and a checkout's rename can be git mv",
-  async () => {
-    const page = await openTab();
-    const checkout = page.locator(".local .group:not(.change-folder)");
-    await checkout.locator(".tree-toggle").click();
-    await checkout.locator(".tree-row.folder", { hasText: "src" }).waitFor();
-
-    // New folder: in a checkout the field for a file in it follows, since git lists no empty folder.
-    await checkout.locator(".tree-new", { hasText: "New folder…" }).click();
-    await checkout.locator('.name-field input[aria-label="New folder\'s path"]').pressSequentially("assets");
-    await checkout.locator('.name-field input[aria-label="New folder\'s path"]').press("Enter");
-    const next = checkout.locator('.name-field input[aria-label="New file\'s path"]');
-    await next.waitFor();
-    expect(await next.inputValue()).toBe("assets/");
-    const creates = (): FakeRequest[] =>
-      fake().requests.filter((r) => r.method === "POST" && r.path.endsWith("/file"));
-    expect(creates().at(-1)!.body).toEqual({ path: REPO, file: "assets", kind: "folder" });
-    await next.press("Escape");
-
-    // A folder's Rename…, as git mv.
-    await checkout.locator(".tree-line", { hasText: "src" }).hover();
-    await checkout.locator('.tree-action[aria-label="Rename src"]').click();
-    const field = checkout.locator('.name-field input[aria-label="New path for src"]');
-    expect(await field.inputValue()).toBe("src");
-    await field.fill("lib");
-    await checkout.locator(".name-field-git input").check();
-    await field.press("Enter");
-    const renames = (): FakeRequest[] => fake().requests.filter((r) => r.path.endsWith("/file/rename"));
-    await until(async () => renames().length > 0, true, budget(10_000));
-    expect(renames()[0]!.body).toEqual({ path: REPO, from: "src", to: "lib", git: true });
-    await until(async () => await field.count(), 0, budget(10_000));
-  },
-  60_000,
-);
-
-test.skipIf(!usable)(
   "a new file where git ignores it is made, and the pane says the tree will not list it",
   async () => {
     const page = await openTab();
-    const checkout = page.locator(".local .group:not(.change-folder)");
-    await checkout.locator(".tree-new", { hasText: "New file…" }).click();
-    const field = checkout.locator('.name-field input[aria-label="New file\'s path"]');
-    await field.pressSequentially("build/out.js");
+    await switchTo(page, "api");
+    await row(page, "src").waitFor();
+    await browser(page).locator('button[aria-label="New file"]').click();
+    const field = browser(page).locator(".fb-name-field input");
+    await field.fill("ignored.log");
     await field.press("Enter");
     await page.locator(".local .notice", { hasText: "git ignores it there" }).waitFor();
     expect((await page.locator(".local .notice").innerText()).trim()).toBe(
-      "build/out.js: git ignores it there, so the tree does not list it",
+      "ignored.log: git ignores it there, so the tree does not list it",
     );
-    expect(await field.count()).toBe(0);
   },
   60_000,
 );
@@ -414,7 +441,7 @@ test.skipIf(!usable)(
 const deletes = (): FakeRequest[] => fake().requests.filter((r) => r.method === "DELETE");
 
 test.skipIf(!usable)(
-  "a folder's Delete names what is lost, asks again when that changed, and leaves the file shown from it",
+  "a folder's Delete names what is lost, refuses when that changed, and leaves the file shown from it",
   async () => {
     const asked: DeletionAssessment = {
       file: "src",
@@ -438,16 +465,15 @@ test.skipIf(!usable)(
     };
     try {
       const page = await openTab();
-      const checkout = page.locator(".local .group:not(.change-folder)");
-      await checkout.locator(".tree-toggle").click();
-      await checkout.locator(".tree-row.folder", { hasText: "src" }).click();
-      await checkout.locator(".tree-row", { hasText: "main.ts" }).click();
+      await switchTo(page, "api");
+      await row(page, "src").click();
+      await row(page, "src/main.ts").click();
       await page.locator(".local .viewer.text .cm-content").waitFor();
 
       const dialog = page.locator("dialog.delete-path");
       const ask = async (): Promise<void> => {
-        await checkout.locator(".tree-line", { hasText: "src" }).hover();
-        await checkout.locator('.tree-action[aria-label="Delete src"]').click();
+        await row(page, "src").click({ button: "right" });
+        await page.locator('[role="menu"] [role="menuitem"]', { hasText: "Delete" }).click();
         await dialog.locator(".lost-paths li", { hasText: "src/node_modules/" }).waitFor();
       };
       await ask();
@@ -460,29 +486,31 @@ test.skipIf(!usable)(
       await until(async () => await dialog.count(), 0, budget(10_000));
       expect(deletes()).toEqual([]);
 
+      // Something changed since the question: nothing is deleted, and the browser says so.
       await ask();
-      const yes = dialog.locator("button.danger", { hasText: "Delete for good" });
-      await yes.click();
-      await dialog.locator(".error-banner", { hasText: "nothing was deleted" }).waitFor();
-      await dialog.locator(".lost-path", { hasText: "src/new.ts" }).waitFor();
+      await dialog.locator("button.danger", { hasText: "Delete for good" }).click();
+      await browser(page).locator(".fb-notice-error", { hasText: "nothing was deleted" }).waitFor();
       expect(await page.locator(".local .viewer-path").count()).toBe(1);
 
-      checkoutRoot = rootOf("docs");
-      await yes.click();
+      // Asked again, the question names what is lost now; yes deletes on that answer.
+      await ask();
+      await dialog.locator(".lost-path", { hasText: "src/new.ts" }).waitFor();
+      checkoutTop = foldersAt("docs");
+      await dialog.locator("button.danger", { hasText: "Delete for good" }).click();
       await until(async () => await dialog.count(), 0, budget(10_000));
       expect(
-        deletes().map((r) => [r.search.get("path"), r.search.get("file"), r.search.get("revision")]),
+        deletes().map((r) => [r.search.get("repo"), r.search.get("file"), r.search.get("revision")]),
       ).toEqual([
         [REPO, "src", "first"],
         [REPO, "src", "second"],
       ]);
       await page.locator(".local .notice", { hasText: "src is deleted" }).waitFor();
-      await checkout.locator(".tree-row.folder", { hasText: "docs" }).waitFor();
-      expect(await checkout.locator(".tree-row", { hasText: "main.ts" }).count()).toBe(0);
+      await row(page, "docs").waitFor();
+      expect(await row(page, "src/main.ts").count()).toBe(0);
       expect(await page.locator(".local .viewer-path").count()).toBe(0);
     } finally {
       deletion = null;
-      checkoutRoot = null;
+      checkoutTop = null;
     }
   },
   60_000,
@@ -503,21 +531,21 @@ test.skipIf(!usable)(
     };
     try {
       const page = await openTab();
-      const folder = page.locator(".local .change-folder");
-      await folder.locator(".tree-toggle").click();
-      await folder.locator(".tree-row", { hasText: "change.json" }).click();
+      await row(page, "change.json").click();
       await page.locator(".local .viewer-path", { hasText: "change.json" }).waitFor();
       expect(await page.locator(".local .viewer-delete-button").count()).toBe(0);
 
-      await folder.locator(".tree-row", { hasText: "PLAN.md" }).click();
+      await row(page, "PLAN.md").click();
       await page.locator(".local .viewer-delete-button").click();
       const dialog = page.locator("dialog.delete-path");
       await dialog.locator("p", { hasText: "this cannot be undone" }).waitFor();
       await dialog.locator("button.danger", { hasText: "Delete for good" }).click();
       await until(async () => await page.locator(".local .viewer-path").count(), 0, budget(10_000));
       expect(await dialog.count()).toBe(0);
-      // The change folder is the root that no repository names.
-      expect(deletes().map((r) => [r.search.get("path"), r.search.get("file")])).toEqual([[null, "PLAN.md"]]);
+      // The change folder is its own root.
+      expect(deletes().map((r) => [r.search.get("root"), r.search.get("file")])).toEqual([
+        ["change", "PLAN.md"],
+      ]);
     } finally {
       deletion = null;
     }
@@ -526,20 +554,23 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "a finished change's files and folders are shown without Rename or Delete",
+  "a finished change's files and folders are shown with nothing that would change them",
   async () => {
     const page = await openTab({
       ...withCheckout,
       state: "Completed",
       completedAt: "2026-12-02T09:00:00.000Z",
     });
-    const checkout = page.locator(".local .group:not(.change-folder)");
-    await checkout.locator(".tree-toggle").click();
-    await checkout.locator(".tree-row.folder", { hasText: "src" }).click();
-    await checkout.locator(".tree-row", { hasText: "main.ts" }).click();
+    await switchTo(page, "api");
+    await row(page, "src").click();
+    await row(page, "src/main.ts").click();
     await page.locator(".local .viewer-path", { hasText: "src/main.ts" }).waitFor();
-    expect(await page.locator(".local .tree-action").count()).toBe(0);
+    expect(await browser(page).locator(".fb-read-only").count()).toBe(1);
+    expect(await browser(page).locator('button[aria-label="New file"]').count()).toBe(0);
     expect(await page.locator(".local .viewer-action").count()).toBe(0);
+    await row(page, "src/main.ts").click({ button: "right" });
+    const items = await page.locator('[role="menu"] [role="menuitem"]').allInnerTexts();
+    expect(items.some((item) => /Rename|Delete|Move/.test(item))).toBe(false);
   },
   60_000,
 );

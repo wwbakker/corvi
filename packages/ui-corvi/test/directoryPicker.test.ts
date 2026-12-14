@@ -2,15 +2,17 @@ import { test, expect } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DirectoryField } from "../src/settings/client/SettingsFields.tsx";
-import { DirectoryListing } from "../src/workspace/client/DirectoryListing.tsx";
+import { Effect } from "effect";
+import type { CorviClient, DirectoryListingSpec } from "@corvi/client";
+import { absolutePathOf, browserPathOf, diskProvider } from "../src/workspace/client/diskProvider.ts";
 import { listingQuery } from "../src/workspace/client/repoListing.ts";
 import type { Listing } from "../src/app-root/api.ts";
 
 /**
- * The directory control and the listing it reuses. Both are rendered to static markup: the
- * picker's dialog is a browser thing — it opens through an effect — but what the field does with
- * a value, a placeholder or a lock, what the pane shows, and the request both callers make, are
- * decided before any of that.
+ * The directory control, and the disk the pickers walk as a root of the file browser. The field is
+ * rendered to static markup; the disk provider is driven over a scripted client: which listing it
+ * asks for, what it makes of the answer, and that it changes nothing. The browser itself is the
+ * page test's (`directoryPicker.page.test.ts`).
  */
 const listing: Listing = {
   path: "/Users/me/Repos",
@@ -20,17 +22,16 @@ const listing: Listing = {
   ],
 };
 
-/** The listing with the props every caller must supply, overridden per test. */
-const renderListing = (props: Partial<Parameters<typeof DirectoryListing>[0]> = {}): string =>
-  renderToStaticMarkup(
-    createElement(DirectoryListing, {
-      listing,
-      onOpen: () => {},
-      showHidden: false,
-      onShowHidden: () => {},
-      ...props,
-    }),
-  );
+/** A client whose listing answers `listing` and records what it was asked. */
+const scripted = (asked: DirectoryListingSpec[]): CorviClient =>
+  ({
+    repositories: {
+      directories: (spec: DirectoryListingSpec) => {
+        asked.push(spec);
+        return Promise.resolve(listing);
+      },
+    },
+  }) as unknown as CorviClient;
 
 test("the directory field keeps the input, and adds a way to browse", () => {
   const html = renderToStaticMarkup(
@@ -59,75 +60,50 @@ test("a locked directory field cannot be typed in or browsed", () => {
   );
   expect(html).toContain("set by CORVI_REPOSITORIES_DIRECTORY");
   // Input and button both: the variable wins, so the page does not pretend otherwise.
-  expect(html.match(/disabled/g)?.length).toBe(2);
+  expect(html).toMatch(/<input[^>]*disabled/);
+  expect(html).toMatch(/<button[^>]*disabled[^>]*>Browse…/);
 });
 
-test("the hidden box reflects what this listing was asked for", () => {
-  expect(renderListing({ showHidden: false })).not.toContain("checked");
-  expect(renderListing({ showHidden: true })).toContain("checked");
+test("an absolute directory is a path below the disk's root, and back", () => {
+  expect(browserPathOf("/Users/me/Repos")).toBe("Users/me/Repos");
+  expect(browserPathOf("/Users/me/Repos/")).toBe("Users/me/Repos");
+  expect(browserPathOf("/")).toBe("");
+  expect(absolutePathOf("Users/me/Repos")).toBe("/Users/me/Repos");
+  expect(absolutePathOf("")).toBe("/");
 });
 
-test("the listing says why it is empty, and points at the toggle", () => {
-  const withheld = renderListing({ listing: { path: "/tmp", entries: [] } });
-  expect(withheld).toContain("empty — hidden directories are not shown");
-
-  const asked = renderListing({ listing: { path: "/tmp", entries: [] }, showHidden: true });
-  expect(asked).toContain(">empty<");
+test("the disk lists a directory's directories, and knows which are repositories", async () => {
+  const asked: DirectoryListingSpec[] = [];
+  const disk = diskProvider({ hidden: false, workspace: "client", client: scripted(asked) });
+  const entries = await Effect.runPromise(disk.list("Users/me/Repos"));
+  expect(entries).toEqual([
+    { name: "acme", path: "Users/me/Repos/acme", kind: "directory" },
+    { name: "beta", path: "Users/me/Repos/beta", kind: "directory" },
+  ]);
+  expect(asked).toEqual([{ path: "/Users/me/Repos", hidden: false, workspace: "client" }]);
+  expect(disk.isRepository("Users/me/Repos/acme")).toBe(true);
+  expect(disk.isRepository("Users/me/Repos/beta")).toBe(false);
 });
 
-test("the breadcrumb offers the root and the parent, and nothing at the root", () => {
-  const nested = renderListing();
-  expect(nested).toContain("Users/me/Repos");
-  expect(nested).toContain("↑ Up");
-
-  const root = renderListing({ listing: { path: "/", entries: [] } });
-  expect(root).not.toContain("↑ Up");
+test("hidden directories are asked for only by a provider made to show them", async () => {
+  const asked: DirectoryListingSpec[] = [];
+  await Effect.runPromise(diskProvider({ hidden: true, client: scripted(asked) }).list(""));
+  expect(asked).toEqual([{ path: "/", hidden: true }]);
 });
 
-test("the listing's row action and repo tag are up to its caller", () => {
-  // No repository action, no repo tag: the picker's footer is the only action there.
-  const bare = renderListing();
-  expect(bare).not.toContain(">Add<");
-  expect(bare).not.toContain(">repo<");
-
-  const withAction = renderListing({
-    showRepoTag: true,
-    action: {
-      label: () => "Add",
-      hint: "add the repository",
-      disabled: (entry) => !entry.isRepo,
-      run: () => {},
-    },
-  });
-  expect(withAction).toContain(">Add<");
-  expect(withAction).toContain(">repo<");
-  // The row that is not a repository draws the same button, disabled.
-  expect(withAction.match(/disabled/g)?.length).toBe(1);
-});
-
-test("the first row is the keyboard's row", () => {
-  const html = renderListing();
-  // Marked for the eye and for a screen reader, on the first row and nowhere else.
-  expect(html.match(/class="dir selected"/g)?.length).toBe(1);
-  expect(html.match(/aria-current="true"/g)?.length).toBe(1);
-  // The filter is a field with a name, because its placeholder is not one.
-  expect(html).toContain('aria-label="Filter directories"');
-});
-
-test("the keymap's tooltip lists what this pane can do", () => {
-  // The mouseover alone answers the question: the chords are in the button's own title.
-  const bare = renderListing();
-  expect(bare).toContain('aria-label="Keyboard shortcuts"');
-  expect(bare).toContain("↑ ↓ choose");
-  expect(bare).toContain("Enter open");
-  expect(bare).toContain("Alt+↑ up");
-  // No row action here, so no Shift+Enter chord to list.
-  expect(bare).not.toContain("Shift+Enter");
-
-  const withAction = renderListing({
-    action: { label: () => "Add", hint: "add the repository", run: () => {} },
-  });
-  expect(withAction).toContain("Shift+Enter add");
+test("the disk changes nothing and reads no file", async () => {
+  const disk = diskProvider({ hidden: false, client: scripted([]) });
+  const refusals = await Promise.all(
+    [
+      disk.read("etc/passwd"),
+      disk.write("a", "b"),
+      disk.create("a", "directory"),
+      disk.move("a", "b"),
+      disk.copy("a", "b"),
+      disk.delete("a"),
+    ].map((effect) => Effect.runPromise(Effect.flip(effect))),
+  );
+  expect(refusals.map((error) => error._tag)).toEqual(Array(6).fill("ReadOnlyError"));
 });
 
 test("the listing query is the one request both callers make", () => {

@@ -1,21 +1,23 @@
-import { type JSX, type KeyboardEvent, type RefObject, useCallback, useEffect, useState } from "react";
+import { type JSX, type KeyboardEvent, useEffect, useState } from "react";
 import type { CorviClient } from "@corvi/client";
-import { apiClient, type Branches, type Listing, type Selection } from "../../app-root/api.ts";
+import type { FileEntry } from "@corvi/ui-file-browser/browser";
+import { apiClient, type Branches, type Selection } from "../../app-root/api.ts";
 import { digitOf } from "../../app-root/keyboard/leader.tsx";
-import { DirectoryListing, type KeyLine } from "./DirectoryListing.tsx";
+import { absolutePathOf, browserPathOf } from "./diskProvider.ts";
+import { DiskBrowser } from "./DiskBrowser.tsx";
 import { RecentRepositories, useRecentRepositories } from "./RecentRepositories.tsx";
-import { fetchListing } from "./repoListing.ts";
 
 /** Directory browser, unbounded: it opens where the context's repositories directory says and
- * can walk anywhere from there. Browsing and selecting are separate actions on every row,
- * because a directory can be both a repository and a parent of others. How a repository is
- * worked on is two questions per selected repository on the right — where its checkout lives,
- * and which branch it uses — plus what that branch starts from and merges into.
+ * can walk anywhere from there, in the file browser's directories-only mode. A repository carries
+ * a mark; Enter or a double-click on one adds it (or takes it out again), and so does its menu's
+ * entry; on a plain folder they open it. How a repository is worked on is two questions per
+ * selected repository on the right — where its checkout lives, and which branch it uses — plus
+ * what that branch starts from and merges into.
  *
- * Above the listing sits a strip of the repositories this context's recent changes used, so the
+ * Above the tree sits a strip of the repositories this context's recent changes used, so the
  * one worked on last week is a click away rather than a walk through the tree. Each chip is
- * numbered, and Alt with its number adds it from anywhere in the browser — the filter, a row or
- * a chip — so the strip is as keyboard-driven as the listing under it. */
+ * numbered, and Alt with its number adds it from anywhere in the browser, so the strip is as
+ * keyboard-driven as the tree under it. */
 export function RepoBrowser({
   selected,
   onAdd,
@@ -23,7 +25,6 @@ export function RepoBrowser({
   onChange,
   workspace,
   client = apiClient,
-  filterRef,
 }: {
   /** Repositories already chosen, with their mode and base branch. */
   selected: Selection[];
@@ -32,39 +33,13 @@ export function RepoBrowser({
   /** The source to read through: the local server, or the gateway client of the workspace this
    * browser is for. The workspace id above is the one THAT server knows the context by. */
   client?: CorviClient;
-  /** The filter, so the dialog showing this browser can give it the keyboard when it opens. */
-  filterRef?: RefObject<HTMLInputElement | null>;
   onAdd: (absolutePath: string) => void;
   onRemove: (absolutePath: string) => void;
   onChange: (absolutePath: string, patch: Partial<Selection>) => void;
 }): JSX.Element {
-  const [listing, setListing] = useState<Listing>({ path: "", entries: [] });
-  const [error, setError] = useState<string | null>(null);
-  // Whether dot-directories are shown. The server withholds them, so this is part of the
-  // request rather than a filter over the answer.
-  const [showHidden, setShowHidden] = useState(false);
   // Branches per repository, fetched once each: the base selector needs somewhere to choose from.
   const [branches, setBranches] = useState<Record<string, Branches>>({});
   const recent = useRecentRepositories(workspace, client);
-
-  // No argument opens the configured starting directory; an explicit path is an absolute
-  // directory to browse, which is how "up" and a click on a name both work.
-  const open = useCallback(
-    (path: string | undefined, hidden: boolean): void => {
-      fetchListing({ path, workspace, hidden }, client)
-        .then(setListing)
-        .catch((e: Error) => setError(e.message));
-    },
-    [workspace, client],
-  );
-  // Opens the start directory once and whenever the context changes; the hidden flag is read at
-  // that moment, so a later tick refetches the directory on screen rather than resetting here.
-  useEffect(() => open(undefined, showHidden), [open]);
-
-  const show = (next: boolean): void => {
-    setShowHidden(next);
-    open(listing.path || undefined, next);
-  };
 
   // Every selected repository needs its branches, whether it was just added or came with the
   // change; the default is what a repository starts from unless you say otherwise.
@@ -80,12 +55,12 @@ export function RepoBrowser({
   }, [selected, client]);
 
   const added = (path: string): boolean => selected.some((s) => s.path === path);
+  const toggle = (path: string): void => (added(path) ? onRemove(path) : onAdd(path));
 
   /** Alt+1 to Alt+8 add the recent repository with that number. Alt alone: a chord with Ctrl,
-   * Meta or Shift belongs to someone else. Matched on `code`, as the listing's chords are, so
-   * macOS's Option characters never change which number was pressed. A number with no chip, or
-   * a chip already added, leaves the key alone. The listing below takes only Alt+↑ under Alt and
-   * lets the rest through to here. */
+   * Meta or Shift belongs to someone else. Matched on `code`, so macOS's Option characters never
+   * change which number was pressed. A number with no chip, or a chip already added, leaves the
+   * key alone. */
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const index = digitOf(event.code);
@@ -95,32 +70,38 @@ export function RepoBrowser({
     onAdd(entry.path);
   };
 
-  // The chord is in the keymap only while there are chips for it to press.
-  const recentKeys: readonly KeyLine[] =
-    recent.length === 0
-      ? []
-      : [{ keys: recent.length === 1 ? "Alt+1" : `Alt+1–${recent.length}`, what: "add recent" }];
-
   return (
     <div className="browser" onKeyDown={onKeyDown}>
-      {error && <div className="error-banner">{error}</div>}
       <div className="panes">
         <div className="pane">
           <RecentRepositories entries={recent} isAdded={added} onAdd={onAdd} numbered />
-          <DirectoryListing
-            listing={listing}
-            filterRef={filterRef}
-            onOpen={(path) => open(path, showHidden)}
-            showHidden={showHidden}
-            onShowHidden={show}
-            showRepoTag
-            extraKeys={recentKeys}
-            action={{
-              label: (entry) => (added(entry.path) ? "Added" : "Add"),
-              hint: "add",
-              disabled: (entry) => !entry.isRepo || added(entry.path),
-              title: (entry) => (entry.isRepo ? undefined : "not a git repository"),
-              run: (entry) => onAdd(entry.path),
+          <DiskBrowser
+            workspace={workspace}
+            client={client}
+            label="Directories and repositories"
+            leaderGroup="repository-browser"
+            autoFocus
+            decorate={(entry: FileEntry, disk) => {
+              if (!disk.isRepository(entry.path)) return undefined;
+              return added(absolutePathOf(entry.path))
+                ? { mark: { text: "added", tone: "add", label: "a repository, added" } }
+                : { mark: { text: "repo", tone: "info", label: "a repository" } };
+            }}
+            menuItems={(entries, disk) => {
+              const repositories = entries.filter((entry) => disk.isRepository(entry.path));
+              if (repositories.length !== 1) return [];
+              const path = absolutePathOf(repositories[0]!.path);
+              return [
+                added(path)
+                  ? { label: "Remove from the change", run: () => onRemove(path), separatorBefore: true }
+                  : { label: "Add to the change", run: () => onAdd(path), separatorBefore: true },
+              ];
+            }}
+            onPick={(directory, disk) => {
+              // A plain folder is not a pick: it opens, to walk into.
+              if (!disk.isRepository(browserPathOf(directory))) return false;
+              toggle(directory);
+              return undefined;
             }}
           />
         </div>

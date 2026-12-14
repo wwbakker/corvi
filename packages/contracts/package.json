@@ -19,6 +19,7 @@
     "./change-workflow": "./src/changeWorkflow.ts",
     "./subagents": "./src/subagents.ts",
     "./feedback": "./src/feedback.ts",
+    "./files": "./src/files.ts",
     "./orchestrator": "./src/orchestrator.ts",
     "./questions": "./src/questions.ts",
     "./shelves": "./src/shelves.ts",

@@ -87,17 +87,6 @@ export const seeScroll = (key: DocumentKey, place: ScrollPlace): void => {
   scrolls.set(key, place);
 };
 
-/** Document key → which folders of a file tree are open, by their path ("" is the tree itself). */
-const folders = new Map<DocumentKey, ReadonlySet<string>>();
-
-/** The folders left open in a remembered tree; none when nothing is remembered of it. */
-export const openFoldersOf = (key: DocumentKey): ReadonlySet<string> => folders.get(key) ?? new Set();
-
-/** Note which folders of a tree are open now. */
-export const seeOpenFolders = (key: DocumentKey, open: ReadonlySet<string>): void => {
-  folders.set(key, open);
-};
-
 /** The Questions page's context (its source and workspace) → the change whose card was open, or
  * null when the user closed them all. Unset until the user opens or closes one. */
 const questionsOpen = new Map<string, string | null>();
@@ -123,8 +112,5 @@ export const forgetChange = (changeId: string): void => {
   forgetDrafts(changeId);
   for (const key of [...scrolls.keys()]) {
     if (key.startsWith(`${changeId}\u0000`)) scrolls.delete(key);
-  }
-  for (const key of [...folders.keys()]) {
-    if (key.startsWith(`${changeId}\u0000`)) folders.delete(key);
   }
 };

@@ -315,7 +315,8 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
   const openEntry = (entry: FileEntry, how: "key" | "click"): void => {
     if (entry.kind === "directory") {
       if (directoriesOnly && how === "key") {
-        if (!disabledEntry(entry)) host().onPick?.(entry.path);
+        if (disabledEntry(entry)) return;
+        if (host().onPick?.(entry.path) === false) dispatch({ type: "toggled", dir: entry.path });
       } else dispatch({ type: "toggled", dir: entry.path });
       return;
     }

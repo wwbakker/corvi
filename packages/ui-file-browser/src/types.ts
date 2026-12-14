@@ -79,13 +79,18 @@ export type FileBrowserProps = {
   readonly label?: string;
   /** The file the host shows: marked, and revealed (its folders opened) when it changes. */
   readonly selected?: string | null;
+  /** The folder the tree starts from when a root's view comes in (its top, as the address bar
+   * shows it); the root itself when absent. A picker opens on the directory it was asked for. */
+  readonly start?: string;
   /** Changes when the files may have changed (the host's polling): open folders are read again. */
   readonly generation?: string | number;
   readonly onOpen?: (entry: FileEntry) => void;
   /** The cursor moved: the entry it is on (or none), and the folder the tree starts from. */
   readonly onCursorChange?: (entry: FileEntry | null, top: string) => void;
-  /** In `directories` mode: Enter or a double-click on a folder. */
-  readonly onPick?: (dir: string) => void;
+  /** In `directories` mode: Enter or a double-click on a folder. `false` says it is not a pick
+   * (a repository browser's plain folder, say), and the folder opens or closes as it would on Enter
+   * outside a picker. */
+  readonly onPick?: (dir: string) => boolean | void;
   readonly decorate?: (entry: FileEntry) => Decoration | undefined;
   /** The host's entries for the menu of one row or of several selected (in row order). */
   readonly menuItems?: (entries: readonly FileEntry[]) => readonly HostMenuItem[];
