@@ -53,6 +53,11 @@ does. Browser-only (`"browser": true` in
   the folder, never on its own. Several entries run in turn and stop at the first failure; what
   was done stays done, and the notice says how far it got.
 - A host's `menuItems` and `confirmDelete` get every target at once, in row order.
+- A drag carries `targets` too, and is kept in the view (`dragDrop.ts`), never read back from
+  `dataTransfer`: only this view's own drags are dropped, and a drag from the desktop or another
+  app gets no highlight. A drop is refused before it runs when it would put a folder inside
+  itself, as the Move picker is. A row's mousedown lets a drag start: only a Shift press is
+  prevented (text selection); the tree, focusable, takes the focus.
 - Focus alone puts the cursor on no row: with none, the tree's top folder is what a new entry, a
   paste or a picker's choice applies to.
 

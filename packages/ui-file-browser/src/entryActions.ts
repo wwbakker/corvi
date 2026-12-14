@@ -60,6 +60,10 @@ export type EntryActions = {
   readonly requestDelete: (entries: readonly FileEntry[]) => void;
   readonly deleteNow: (entries: readonly FileEntry[]) => void;
   readonly startMove: (entries: readonly FileEntry[]) => void;
+  /** Whether `entries` may be dropped into `dir`: not into a folder being dragged, or below it. */
+  readonly canDropInto: (entries: readonly FileEntry[], dir: string) => boolean;
+  /** A drop: the entries moved (or copied, with `copy`) into `dir`, at once. */
+  readonly dropInto: (entries: readonly FileEntry[], dir: string, copy: boolean) => void;
   readonly moveNow: (entries: readonly FileEntry[], dir: string) => void;
   readonly openEntry: (entry: FileEntry, how: "key" | "click") => void;
   readonly entryItems: (entries: readonly FileEntry[]) => readonly MenuItem[];
@@ -188,6 +192,14 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
         },
       },
     );
+  };
+
+  const canDropInto = (entries: readonly FileEntry[], dir: string): boolean =>
+    canChange(entries) && !entries.some((entry) => entry.kind === "directory" && isWithin(dir, entry.path));
+  const dropInto = (entries: readonly FileEntry[], dir: string, copy: boolean): void => {
+    if (!canDropInto(entries, dir)) return;
+    putInto(copy ? "Copied" : "Moved", copy ? "copy" : "cut", entries, dir);
+    focusTree();
   };
 
   const pasteInto = (dir: string): void => {
@@ -354,6 +366,8 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
     requestDelete,
     deleteNow,
     startMove,
+    canDropInto,
+    dropInto,
     moveNow,
     openEntry,
     entryItems,

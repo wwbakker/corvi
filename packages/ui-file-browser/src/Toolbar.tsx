@@ -107,7 +107,8 @@ export type ToolbarProps = {
   readonly directoriesOnly: boolean;
 };
 
-const isMac = (): boolean => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+export const isMac = (): boolean =>
+  typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 /** A clipboard chord as this platform writes it. */
 export const chord = (letter: string): string => (isMac() ? `⌘${letter}` : `Ctrl+${letter}`);
 
@@ -191,6 +192,7 @@ function KeyList({ directoriesOnly }: { readonly directoriesOnly: boolean }): JS
           ["Shift+↑ ↓", "select a range"],
           [`${isMac() ? "⌘" : "Ctrl"}+click`, "add or take away a row"],
           [chord("A"), "select every row"],
+          ["Drag", `move onto a folder; with ${isMac() ? "⌥" : "Ctrl"}, copy`],
           ["F2", "rename"],
           ["Del", "delete"],
           [`${chord("C")} ${chord("X")} ${chord("V")}`, "copy, cut, paste"],

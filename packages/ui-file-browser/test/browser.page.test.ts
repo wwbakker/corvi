@@ -1200,4 +1200,120 @@ describe.skipIf(!harness.usable)("the file browser", () => {
       expect(await seam(page, (s) => s.copied)).toEqual(["notes.txt\nREADME.md"]);
     });
   });
+
+  describe("dragging rows", () => {
+    test("dragging a file onto a folder moves it there, selected", async () => {
+      const page = await harness.open();
+      await page.dragAndDrop('[data-path="notes.txt"]', '[data-path="docs"]');
+      await waitForFile(page, "docs/notes.txt");
+      expect(await files(page)).not.toContain("notes.txt");
+      expect(await seam(page, (s) => s.changes)).toEqual([
+        { type: "moved", from: "notes.txt", to: "docs/notes.txt" },
+      ]);
+      expect(await selected(page)).toEqual(["docs/notes.txt"]);
+    });
+
+    test("dragging a row outside the selection moves that row alone", async () => {
+      const page = await harness.open();
+      await pointAt(page, "notes.txt");
+      await page.keyboard.press("Shift+ArrowDown");
+      await page.dragAndDrop('[data-path="src"]', '[data-path="docs"]');
+      await waitForFile(page, "docs/src/app.ts");
+      expect(await files(page)).toEqual(expect.arrayContaining(["notes.txt", "README.md"]));
+    });
+
+    test("a drop into the folder the entry is in already does nothing and says nothing", async () => {
+      const page = await harness.open();
+      const before = await files(page);
+      await page.dragAndDrop('[data-path="notes.txt"]', '[data-path="README.md"]');
+      await page.waitForTimeout(300);
+      expect(await files(page)).toEqual(before);
+      expect(await page.$(".fb-notice")).toBeNull();
+      expect(await seam(page, (s) => s.changes)).toEqual([]);
+    });
+
+    test("dragging one of three selected rows moves all three", async () => {
+      const page = await harness.open();
+      await pointAt(page, "agents");
+      await page.click('[data-path="notes.txt"]', { modifiers: ["Control"] });
+      await page.click('[data-path="README.md"]', { modifiers: ["Control"] });
+      await page.dragAndDrop('[data-path="README.md"]', '[data-path="empty"]');
+      await waitForFile(page, "empty/README.md");
+      const all = await files(page);
+      expect(all).toEqual(expect.arrayContaining(["empty/agents/reviewer.subagent.md", "empty/notes.txt"]));
+      expect(all).not.toContain("README.md");
+    });
+
+    test("a drop on a file lands in its folder, and one below the rows in the top", async () => {
+      const page = await harness.open();
+      await pointAt(page, "docs");
+      await page.waitForSelector('[data-path="docs/guide.md"]');
+      await page.dragAndDrop('[data-path="notes.txt"]', '[data-path="docs/guide.md"]');
+      await waitForFile(page, "docs/notes.txt");
+      const tree = await page.$('[role="tree"]');
+      const box = await tree?.boundingBox();
+      if (box === undefined || box === null) throw new Error("the tree has no box");
+      await page.dragAndDrop('[data-path="docs/guide.md"]', '[role="tree"]', {
+        targetPosition: { x: 40, y: box.height - 8 },
+      });
+      await waitForFile(page, "guide.md");
+    });
+
+    test("holding Ctrl copies instead", async () => {
+      const page = await harness.open();
+      await page.keyboard.down("Control");
+      await page.dragAndDrop('[data-path="notes.txt"]', '[data-path="docs"]');
+      await page.keyboard.up("Control");
+      await waitForFile(page, "docs/notes.txt");
+      expect(await files(page)).toContain("notes.txt");
+    });
+
+    test("a folder is no target for itself or its contents, and the host's disabled rows do not drag", async () => {
+      const page = await harness.open();
+      await pointAt(page, "src");
+      await page.waitForSelector('[data-path="src/lib"]');
+      const before = await files(page);
+      await page.dragAndDrop('[data-path="src"]', '[data-path="src/lib"]');
+      await page.waitForTimeout(300);
+      expect(await files(page)).toEqual(before);
+      // Refused before it runs: no move is tried, so none fails.
+      expect(await page.$(".fb-notice")).toBeNull();
+      expect(await page.$(".fb-drop-target")).toBeNull();
+      expect(await page.getAttribute('[data-path="locked.md"]', "draggable")).toBeNull();
+      expect(await page.getAttribute('[data-path="notes.txt"]', "draggable")).toBe("true");
+    });
+
+    test("resting on a folded folder highlights it and unfolds it", async () => {
+      const page = await harness.open();
+      await page.hover('[data-path="notes.txt"]');
+      await page.mouse.down();
+      await page.hover('[data-path="agents"]');
+      await page.hover('[data-path="agents"]', { position: { x: 30, y: 6 } });
+      await page.waitForSelector('[data-path="agents"].fb-drop-target');
+      await page.waitForSelector('[data-path="agents/reviewer.subagent.md"]');
+      await page.mouse.up();
+      await waitForFile(page, "agents/notes.txt");
+    });
+
+    test("a drag from outside (a file from the desktop) gets no highlight and drops nothing", async () => {
+      const page = await harness.open();
+      const before = await files(page);
+      await page.evaluate(() => {
+        const row = document.querySelector('[data-path="docs"]');
+        const data = new DataTransfer();
+        data.items.add(new File(["x"], "outside.txt", { type: "text/plain" }));
+        for (const type of ["dragenter", "dragover", "drop"])
+          row?.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+      });
+      expect(await page.$(".fb-drop-target")).toBeNull();
+      await page.waitForTimeout(200);
+      expect(await files(page)).toEqual(before);
+    });
+
+    test("the picker's rows do not drag", async () => {
+      const page = await harness.open("?mode=directories");
+      await page.waitForSelector('[data-path="docs"]');
+      expect(await page.getAttribute('[data-path="docs"]', "draggable")).toBeNull();
+    });
+  });
 });

@@ -18,6 +18,7 @@ import {
 import { AddressBar, useAddress } from "./AddressBar.tsx";
 import { initialState, reduce, targets, wantedDirs, type MenuState, type Point } from "./browserState.ts";
 import { DeleteDialog, MoveDialog } from "./dialogs.tsx";
+import { useDragDrop } from "./dragDrop.ts";
 import { entryActions } from "./entryActions.ts";
 import { menuItemElements } from "./Menu.tsx";
 import { RootMenu } from "./RootMenu.tsx";
@@ -181,6 +182,7 @@ export function RootView(props: RootViewProps): JSX.Element {
     dispatch({ type: "dialogClosed" });
     focusTree();
   };
+  const drag = useDragDrop({ state, drawn, directoriesOnly, actions, dispatch });
   const address = useAddress({ root, directoriesOnly, dispatch, run, focusTree });
 
   // --- the controls, for the host's keyboard layer ----------------------------------------
@@ -271,13 +273,19 @@ export function RootView(props: RootViewProps): JSX.Element {
       <ClipBanner clip={clip} />
       <div
         ref={treeRef}
-        className="fb-tree"
+        className={`fb-tree${state.dropTarget === top ? " fb-drop-top" : ""}`}
         role="tree"
         aria-label={props.label ?? `Files in ${root.label}`}
         aria-multiselectable={directoriesOnly ? undefined : true}
         aria-activedescendant={cursorIndex >= 0 ? rowId(cursorIndex) : undefined}
         tabIndex={0}
         onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => treeKeyDown(event, pointer)}
+        onDragStart={drag.onDragStart}
+        onDragEnter={drag.onDragOver}
+        onDragOver={drag.onDragOver}
+        onDragLeave={drag.onDragLeave}
+        onDrop={drag.onDrop}
+        onDragEnd={drag.onDragEnd}
         onContextMenu={(event) => {
           event.preventDefault();
           openEntryMenu([], { x: event.clientX, y: event.clientY });
@@ -294,6 +302,8 @@ export function RootView(props: RootViewProps): JSX.Element {
           namingError={state.namingError}
           rootLabel={root.label}
           cut={clip?.mode === "cut" ? clip.entries.map((entry) => entry.path) : []}
+          draggable={drag.draggable}
+          dropTarget={state.dropTarget}
           rowId={rowId}
           decorate={decorate}
           iconFor={props.iconFor}

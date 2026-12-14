@@ -71,6 +71,8 @@ export type ViewState = {
     readonly attempt: number;
   };
   readonly showKeys: boolean;
+  /** The folder a drag over the tree would drop into, drawn highlighted; null with no drag. */
+  readonly dropTarget: string | null;
 };
 
 export type Action =
@@ -97,6 +99,7 @@ export type Action =
   | { readonly type: "escaped" }
   | { readonly type: "noticed"; readonly message: string | null }
   | { readonly type: "keysToggled" }
+  | { readonly type: "dropTargetChanged"; readonly dir: string | null }
   | { readonly type: "namingStarted"; readonly naming: Naming }
   | { readonly type: "namingSubmitted" }
   | { readonly type: "namingRefused"; readonly message: string }
@@ -187,6 +190,7 @@ export const initialState = (selected: string | null): ViewState => ({
   notice: null,
   address: { editing: false, error: null, attempt: 0 },
   showKeys: false,
+  dropTarget: null,
 });
 
 /** The directories whose listings the tree needs: the top, and each open folder all of whose
@@ -309,6 +313,8 @@ export const reduce = (state: ViewState, action: Action): ViewState => {
               ? state.cursor
               : (action.paths[0] ?? null),
           );
+    case "dropTargetChanged":
+      return state.dropTarget === action.dir ? state : { ...state, dropTarget: action.dir };
     case "revealed":
       return reveal(state, action.path);
     case "wentUp":

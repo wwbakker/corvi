@@ -535,3 +535,13 @@
   background: var(--accent);
   color: var(--on-accent, #fff);
 }
+
+/* A drag over the tree: the folder it would drop into, and the rows below it. */
+.fb-row.fb-drop-target {
+  background: color-mix(in srgb, var(--selection) 60%, transparent);
+}
+
+.fb-tree.fb-drop-top {
+  outline: 1px dashed var(--selection);
+  outline-offset: -1px;
+}

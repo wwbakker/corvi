@@ -253,3 +253,12 @@ describe("the view's state", () => {
     });
   });
 });
+
+describe("a drag over the tree", () => {
+  test("draws where it would drop, and nothing once it is gone; the same target is no change", () => {
+    const over = reduce(initialState(null), { type: "dropTargetChanged", dir: "docs" });
+    expect(over.dropTarget).toBe("docs");
+    expect(reduce(over, { type: "dropTargetChanged", dir: "docs" })).toBe(over);
+    expect(reduce(over, { type: "dropTargetChanged", dir: null }).dropTarget).toBeNull();
+  });
+});

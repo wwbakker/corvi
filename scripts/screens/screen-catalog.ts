@@ -419,6 +419,29 @@ export const SURFACES: readonly Surface[] = [
     },
   },
   {
+    // A row dragged over a folder: the folder and what is drawn below it are highlighted. The
+    // drag is dispatched, since a shot holds no mouse button down.
+    name: "file-browser-drag",
+    route: "/sandbox/file-browser",
+    ready: ".sandbox-page .fb-tree [role='treeitem']",
+    setup: async (page: Page): Promise<void> => {
+      await page.locator('.fb-tree [data-path="src"]').click();
+      await page.locator('.fb-tree [data-path="src/app.ts"]').waitFor();
+      await page.evaluate(() => {
+        const data = new DataTransfer();
+        const fire = (path: string, type: string): void => {
+          document
+            .querySelector(`.fb-tree [data-path="${path}"]`)
+            ?.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+        };
+        fire("notes.txt", "dragstart");
+        fire("src", "dragenter");
+        fire("src", "dragover");
+      });
+      await page.locator(".fb-tree .fb-drop-target").first().waitFor();
+    },
+  },
+  {
     // The directories no change owns. Arrival is the page itself, not a row: a changes root with
     // nothing left behind is the page's normal state, and the data wait (`waitForData`) is what
     // says its "loading…" has gone — replaced by the listing or by "nothing left behind".

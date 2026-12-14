@@ -7,6 +7,7 @@ import { type JSX, type MouseEvent, type ReactNode, type RefObject, useEffect, u
 import type { Naming, Point } from "./browserState.ts";
 import { FileIcon, iconKindOf, ToolIcon } from "./icons.tsx";
 import { NameField } from "./NameField.tsx";
+import { isWithin } from "./paths.ts";
 import type { FileEntry } from "./provider.ts";
 import type { Row } from "./treeModel.ts";
 import type { Decoration } from "./types.ts";
@@ -25,6 +26,11 @@ export type TreeRowsProps = {
   readonly rootLabel: string;
   /** The entries the clip cut, drawn faint with everything below them. */
   readonly cut: readonly string[];
+  /** Whether a row may be dragged. */
+  readonly draggable: (entry: FileEntry) => boolean;
+  /** The folder a drag would drop into: its row and the rows below it are highlighted. The
+   * tree's own top is highlighted by the tree, not by its rows. */
+  readonly dropTarget: string | null;
   readonly rowId: (index: number) => string;
   readonly decorate: ((entry: FileEntry) => Decoration | undefined) | undefined;
   readonly iconFor: ((entry: FileEntry, expanded: boolean) => ReactNode | undefined) | undefined;
@@ -139,6 +145,8 @@ export function TreeRows(props: TreeRowsProps): JSX.Element {
     if (decoration?.disabled === true) classes.push("fb-disabled");
     if (props.cut.some((cut) => entry.path === cut || entry.path.startsWith(`${cut}/`)))
       classes.push("fb-cut");
+    if (props.dropTarget !== null && props.dropTarget !== props.top && isWithin(entry.path, props.dropTarget))
+      classes.push("fb-drop-target");
     drawn.push(
       <div
         key={entry.path}
@@ -154,11 +162,15 @@ export function TreeRows(props: TreeRowsProps): JSX.Element {
         }
         data-path={entry.path}
         className={classes.join(" ")}
+        draggable={props.draggable(entry) ? true : undefined}
         style={indent(depth)}
         title={decoration?.title ?? entry.path}
         onMouseDown={(event) => {
-          // The tree keeps the focus: rows are not focusable themselves.
-          if (event.button === 0) event.preventDefault();
+          // The tree keeps the focus (rows are not focusable themselves), and a Shift click
+          // selects rows, not text. Any other press on a row that can be dragged is let through,
+          // since it may start a drag (Ctrl or Option held copies); the tree, focusable, still
+          // takes the focus.
+          if (event.button === 0 && (event.shiftKey || !props.draggable(entry))) event.preventDefault();
         }}
         onClick={(event) =>
           props.onClick(entry, event.shiftKey ? "range" : event.ctrlKey || event.metaKey ? "toggle" : "plain")
