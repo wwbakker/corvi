@@ -16,6 +16,7 @@ import {
   pasteOne,
   renameEntry,
   type Clip,
+  type ClipEntry,
   type InTurn,
 } from "./operations.ts";
 import { isWithin, nameOf, parentOf } from "./paths.ts";
@@ -159,36 +160,45 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
     view.onClip({ mode, entries: entries.map(({ path, kind }) => ({ path, kind })) });
     dispatch({ type: "noticed", message: null });
   };
-  const pasteInto = (dir: string): void => {
-    if (clip === null || !canPaste) return;
-    const held = clip;
+  /** Put entries into `dir`, moving (`cut`) or copying them in turn. What changed is followed:
+   * moved entries stay selected where they went, copies are selected. `onDone` hears which entries
+   * were put, so a clip can keep what was not. */
+  const putInto = (
+    verb: string,
+    mode: Clip["mode"],
+    entries: readonly ClipEntry[],
+    dir: string,
+    onDone?: (put: readonly ClipEntry[]) => void,
+  ): void => {
     run(
-      inTurn(held.entries, (entry) => pasteOne(provider, { mode: held.mode, ...entry }, dir)),
+      inTurn(entries, (entry) => pasteOne(provider, { mode, ...entry }, dir)),
       {
         onSuccess: (result) => {
           const moves = result.done.map(({ item, value }) => ({ from: item.path, to: value }));
-          // A cut pasted where it already is changes nothing, and does not count.
-          const changed = held.mode === "cut" ? moves.filter(({ from, to }) => from !== to) : moves;
-          if (held.mode === "cut") {
-            // What moved leaves the clip; what did not stays on it, to paste again.
-            const left = held.entries.filter((entry) => !result.done.some(({ item }) => item === entry));
-            view.onClip(left.length === 0 ? null : { mode: "cut", entries: left });
-            followMoves(changed);
-          } else {
+          // A cut put where it already is changes nothing, and does not count.
+          const changed = mode === "cut" ? moves.filter(({ from, to }) => from !== to) : moves;
+          onDone?.(result.done.map(({ item }) => item));
+          if (mode === "cut") followMoves(changed);
+          else {
             dispatch({ type: "copied", into: dir, made: moves.map(({ to }) => to) });
             for (const { from, to } of moves) host().onChanged?.({ type: "copied", from, to });
           }
-          const message = partly(
-            "Pasted",
-            held.entries.length,
-            changed.length,
-            result,
-            (entry) => entry.path,
-          );
+          const message = partly(verb, entries.length, changed.length, result, (entry) => entry.path);
           if (message !== null) dispatch({ type: "noticed", message });
         },
       },
     );
+  };
+
+  const pasteInto = (dir: string): void => {
+    if (clip === null || !canPaste) return;
+    const held = clip;
+    putInto("Pasted", held.mode, held.entries, dir, (put) => {
+      if (held.mode !== "cut") return;
+      // What moved leaves the clip; what did not stays on it, to paste again.
+      const left = held.entries.filter((entry) => !put.includes(entry));
+      view.onClip(left.length === 0 ? null : { mode: "cut", entries: left });
+    });
   };
 
   /** Where the cursor goes after a delete: the row after the last deleted one's subtree, or the
