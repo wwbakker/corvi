@@ -20,7 +20,7 @@ import type { Clip } from "./operations.ts";
 import type { FileEntry } from "./provider.ts";
 import { moveCursor, typeahead, type Row } from "./treeModel.ts";
 
-export type TreeKeysView = {
+export type TreePointer = {
   readonly state: ViewState;
   readonly rows: readonly Row[];
   readonly cursorEntry: FileEntry | null;
@@ -53,7 +53,7 @@ const changing: ReadonlySet<TreeCommand["type"]> = new Set([
 const drawnPaths = (rows: readonly Row[]): readonly string[] =>
   rows.flatMap((row) => (row.type === "entry" ? [row.entry.path] : []));
 
-const run = (command: TreeCommand, view: TreeKeysView): void => {
+const run = (command: TreeCommand, view: TreePointer): void => {
   const { state, rows, cursorEntry, targets, actions, dispatch } = view;
   const { cursor } = state;
   switch (command.type) {
@@ -109,7 +109,7 @@ const run = (command: TreeCommand, view: TreeKeysView): void => {
 };
 
 /** A key on the tree's own element (not on a field inside it). */
-export const treeKeyDown = (event: KeyboardEvent<HTMLDivElement>, view: TreeKeysView): void => {
+export const treeKeyDown = (event: KeyboardEvent<HTMLDivElement>, view: TreePointer): void => {
   if (event.target !== event.currentTarget) return;
   const command = commandOf(event);
   if (command === undefined) return;
@@ -125,7 +125,7 @@ export const treeKeyDown = (event: KeyboardEvent<HTMLDivElement>, view: TreeKeys
 /** A click on a row: Shift selects the drawn rows from the anchor, Ctrl/Cmd toggles the row, and
  * a plain click selects it alone and opens it (a file) or folds it (a folder). A picker chooses
  * one folder: every click is a plain one there. */
-export const treeClick = (entry: FileEntry, how: "plain" | "toggle" | "range", view: TreeKeysView): void => {
+export const treeClick = (entry: FileEntry, how: "plain" | "toggle" | "range", view: TreePointer): void => {
   view.focusTree();
   if (how === "plain" || view.directoriesOnly) {
     view.dispatch({ type: "clicked", path: entry.path, how: "plain" });
@@ -139,7 +139,7 @@ export const treeClick = (entry: FileEntry, how: "plain" | "toggle" | "range", v
 
 /** A right-click on a row: on a selected one the selection stays and the menu acts on it all; on
  * another, the row is selected alone. */
-export const treeMenuClick = (entry: FileEntry, at: Point, view: TreeKeysView): void => {
+export const treeMenuClick = (entry: FileEntry, at: Point, view: TreePointer): void => {
   const focused: Action = { type: "cursorFocused", path: entry.path };
   view.dispatch(focused);
   const drawn = view.rows.flatMap((row) => (row.type === "entry" ? [row.entry] : []));

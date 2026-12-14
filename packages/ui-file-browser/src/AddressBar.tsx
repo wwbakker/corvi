@@ -2,8 +2,12 @@
  * The address bar: the root switcher (a label when there is one root), then the folder the tree
  * starts from as breadcrumbs, which become a path field to type into.
  */
-import type { JSX, RefObject } from "react";
-import type { ViewState } from "./browserState.ts";
+import { useRef, type JSX, type RefObject } from "react";
+import type { Action, ViewState } from "./browserState.ts";
+import { locate } from "./operations.ts";
+import { normalizePath } from "./paths.ts";
+import type { FileRoot } from "./provider.ts";
+import type { Run } from "./useOperations.ts";
 
 export type AddressBarProps = {
   readonly rootLabel: string;
@@ -135,3 +139,43 @@ export function AddressBar(props: AddressBarProps): JSX.Element {
     </>
   );
 }
+
+/** What a typed address does: `tryPath` goes there when it is a folder (or, in files mode, a
+ * file), and `leave` closes the field. Only the latest try, while the field is still open, may
+ * answer: leaving the field counts as a try. The count is a ref, for an answer that comes before
+ * the next render. */
+export const useAddress = (view: {
+  readonly root: FileRoot;
+  readonly directoriesOnly: boolean;
+  readonly dispatch: (action: Action) => void;
+  readonly run: Run;
+  readonly focusTree: () => void;
+}): { readonly tryPath: (typed: string) => void; readonly leave: (back: boolean) => void } => {
+  const tries = useRef(0);
+  const { root, dispatch, focusTree } = view;
+  const tryPath = (typed: string): void => {
+    const attempt = ++tries.current;
+    const path = normalizePath(typed);
+    if (path === null) {
+      dispatch({ type: "addressTried", attempt, error: `${typed} is not a path inside ${root.label}.` });
+      return;
+    }
+    dispatch({ type: "addressTried", attempt });
+    view.run(locate(root.provider, path, { files: !view.directoriesOnly }), {
+      // Going somewhere changes no file.
+      changes: false,
+      onSuccess: (kind) => {
+        if (tries.current !== attempt) return;
+        dispatch({ type: "addressAnswered", attempt, answer: { kind, path } });
+        focusTree();
+      },
+      onFailure: (error) => dispatch({ type: "addressAnswered", attempt, answer: { error } }),
+    });
+  };
+  const leave = (back: boolean): void => {
+    tries.current += 1;
+    dispatch({ type: "addressLeft" });
+    if (back) focusTree();
+  };
+  return { tryPath, leave };
+};

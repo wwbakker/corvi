@@ -15,16 +15,17 @@ import {
   useReducer,
   useRef,
 } from "react";
-import { AddressBar } from "./AddressBar.tsx";
+import { AddressBar, useAddress } from "./AddressBar.tsx";
 import { initialState, reduce, targets, wantedDirs, type MenuState, type Point } from "./browserState.ts";
-import { DeleteDialog, MoveDialog, namesOf } from "./dialogs.tsx";
+import { DeleteDialog, MoveDialog } from "./dialogs.tsx";
 import { entryActions } from "./entryActions.ts";
-import { Menu, menuItemElements } from "./Menu.tsx";
-import { locate, type Clip } from "./operations.ts";
-import { isWithin, normalizePath, parentOf } from "./paths.ts";
+import { menuItemElements } from "./Menu.tsx";
+import { RootMenu } from "./RootMenu.tsx";
+import type { Clip } from "./operations.ts";
+import { isWithin, parentOf } from "./paths.ts";
 import type { FileEntry, FileRoot } from "./provider.ts";
 import { belowButton, ClipBanner, Toolbar, viewTools } from "./Toolbar.tsx";
-import { treeClick, treeKeyDown, treeMenuClick, type TreeKeysView } from "./treeKeys.ts";
+import { treeClick, treeKeyDown, treeMenuClick, type TreePointer } from "./treeKeys.ts";
 import { visibleRows } from "./treeModel.ts";
 import { TreeRows, useCursorInView } from "./TreeRows.tsx";
 import type { FileBrowserHandle, FileBrowserProps } from "./types.ts";
@@ -54,7 +55,6 @@ export function RootView(props: RootViewProps): JSX.Element {
   const { root, roots, decorate, clip } = props;
   const directoriesOnly = props.mode === "directories";
   const readOnly = root.readOnly === true;
-  const provider = root.provider;
   // The host's callbacks are read through a ref: an answer that comes late tells the host that
   // is rendered now, and a new function each render is not a change.
   const host = useRef(props);
@@ -66,7 +66,7 @@ export function RootView(props: RootViewProps): JSX.Element {
   const { top, expanded, cursor, filter, naming, menu, dialog } = state;
 
   const wanted = useMemo(() => wantedDirs(top, expanded), [top, expanded]);
-  const { listings, failure, reload, forget } = useListings(provider, wanted, props.generation);
+  const { listings, failure, reload, forget } = useListings(root.provider, wanted, props.generation);
   const rows = useMemo(
     () => visibleRows(listings, { top, expanded, filter, directoriesOnly }),
     [listings, top, expanded, filter, directoriesOnly],
@@ -90,7 +90,6 @@ export function RootView(props: RootViewProps): JSX.Element {
   const filterInput = useRef<HTMLInputElement>(null);
   const toolRefs = useRef(new Map<string, HTMLButtonElement | null>());
   const typed = useRef({ text: "", at: 0 });
-  const addressTries = useRef(0);
 
   const focusTree = useCallback(() => treeRef.current?.focus(), []);
   const focusFirst = useRef(props.focusOnMount);
@@ -163,7 +162,7 @@ export function RootView(props: RootViewProps): JSX.Element {
 
   // --- the keyboard ------------------------------------------------------------------------
 
-  const pointer: TreeKeysView = {
+  const pointer: TreePointer = {
     state,
     rows,
     cursorEntry,
@@ -178,29 +177,11 @@ export function RootView(props: RootViewProps): JSX.Element {
     focusTree,
   };
 
-  // --- the address bar ---------------------------------------------------------------------
-
-  const goTo = (typedPath: string): void => {
-    // Only the latest try, while the field is still open, may answer: leaving the field counts
-    // as a try. The count is a ref too, for an answer that comes before the next render.
-    const attempt = ++addressTries.current;
-    const path = normalizePath(typedPath);
-    if (path === null) {
-      dispatch({ type: "addressTried", attempt, error: `${typedPath} is not a path inside ${root.label}.` });
-      return;
-    }
-    dispatch({ type: "addressTried", attempt });
-    run(locate(provider, path, { files: !directoriesOnly }), {
-      // Going somewhere changes no file.
-      changes: false,
-      onSuccess: (kind) => {
-        if (addressTries.current !== attempt) return;
-        dispatch({ type: "addressAnswered", attempt, answer: { kind, path } });
-        focusTree();
-      },
-      onFailure: (error) => dispatch({ type: "addressAnswered", attempt, answer: { error } }),
-    });
+  const closeDialog = (): void => {
+    dispatch({ type: "dialogClosed" });
+    focusTree();
   };
+  const address = useAddress({ root, directoriesOnly, dispatch, run, focusTree });
 
   // --- the controls, for the host's keyboard layer ----------------------------------------
 
@@ -248,7 +229,6 @@ export function RootView(props: RootViewProps): JSX.Element {
   const rowId = (index: number): string => `${idBase}-row-${index}`;
   const cursorIndex = rows.findIndex((row) => row.type === "entry" && row.entry.path === cursor);
   const shownNotice = state.notice ?? failure?.message ?? null;
-  const menuProps = { at: menu?.at ?? { x: 0, y: 0 }, onClose: closeMenu, menuRef, trigger: menu?.trigger };
 
   return (
     <div className={`fb${directoriesOnly ? " fb-directories" : ""}`} data-root={root.id}>
@@ -266,12 +246,8 @@ export function RootView(props: RootViewProps): JSX.Element {
         }
         onEdit={() => dispatch({ type: "addressOpened" })}
         onGoUp={(dir) => dispatch({ type: "wentUp", dir })}
-        onTry={goTo}
-        onLeave={(back) => {
-          addressTries.current += 1;
-          dispatch({ type: "addressLeft" });
-          if (back) focusTree();
-        }}
+        onTry={address.tryPath}
+        onLeave={address.leave}
       />
       <Toolbar
         tools={tools}
@@ -336,34 +312,17 @@ export function RootView(props: RootViewProps): JSX.Element {
           {shownNotice}
         </p>
       )}
-      {menu?.kind === "entry" && (
-        <Menu
-          {...menuProps}
-          label={`Actions for ${menu.entries.length === 0 ? (top === "" ? root.label : top) : namesOf(menu.entries)}`}
-          items={actions.entryItems(menu.entries)}
-          container={menuContainer()}
-        />
-      )}
-      {menu?.kind === "roots" && (
-        <Menu
-          {...menuProps}
-          label="Roots"
-          items={roots.map((candidate) => ({
-            label: candidate.readOnly === true ? `${candidate.label} (read-only)` : candidate.label,
-            run: () => props.onRootChosen(candidate.id),
-            disabled: candidate.id === root.id,
-          }))}
-          container={menuContainer()}
-        />
-      )}
-      {menu?.kind === "templates" && (
-        <Menu
-          {...menuProps}
-          label="New from a template"
-          items={(props.templates?.(menu.dir) ?? []).map((template) => ({
-            label: template.label,
-            run: () => actions.startNew(menu.dir, "file", template),
-          }))}
+      {menu !== null && (
+        <RootMenu
+          menu={menu}
+          root={root}
+          roots={roots}
+          top={top}
+          actions={actions}
+          templates={props.templates}
+          onRootChosen={props.onRootChosen}
+          onClose={closeMenu}
+          menuRef={menuRef}
           container={menuContainer()}
         />
       )}
@@ -372,10 +331,7 @@ export function RootView(props: RootViewProps): JSX.Element {
           entries={dialog.entries}
           busy={state.busy}
           onConfirm={() => actions.deleteNow(dialog.entries)}
-          onCancel={() => {
-            dispatch({ type: "dialogClosed" });
-            focusTree();
-          }}
+          onCancel={closeDialog}
         />
       )}
       {dialog?.kind === "move" && (
@@ -385,10 +341,7 @@ export function RootView(props: RootViewProps): JSX.Element {
           error={dialog.error}
           busy={state.busy}
           onMove={() => actions.moveNow(dialog.entries, dialog.target)}
-          onCancel={() => {
-            dispatch({ type: "dialogClosed" });
-            focusTree();
-          }}
+          onCancel={closeDialog}
         >
           <Picker
             root={root}
