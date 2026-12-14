@@ -149,7 +149,7 @@ test("the column's keys share one rail, and each list wears its box", async () =
     await waitForIdeas(page, 1);
     await page.keyboard.press("Control+Space");
     await page.waitForSelector(".leader-layer");
-    await capAt(page, "O");
+    await capAt(page, "I");
 
     const boxes = await page.evaluate(() => {
       const lists = [...document.querySelectorAll<HTMLElement>(".sidebar .list-group")].map((list) => {
@@ -169,7 +169,7 @@ test("the column's keys share one rail, and each list wears its box", async () =
 
     // The column reads as one rail: every cap on it, however far its control reaches.
     const drawn = await layer(page);
-    for (const label of ["Q", "W", "E", "R", "T", "Y", "U", "I", "O"]) {
+    for (const label of ["Q", "W", "E", "R", "T", "Y", "U", "I"]) {
       const cap = drawn.keys.find((key) => key.label === label);
       expect({ label, x: cap?.x }).toEqual({ label, x: rail });
     }

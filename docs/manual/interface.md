@@ -62,8 +62,7 @@ controls along `A S D F G H J K L` from the left, and the column's bottom row on
 follow where the controls are, not what they are called, so they move with the layout and a control
 that is not there takes no key. In the column they share one lane, so the keys read as a single
 rail however far each entry reaches. Press one and it does what the control does. On the pages with
-no keys of their own — the overview, Actions, Subagents, Settings — and for the column's
-**Workflows**, which the lane has no key left for, the column's keys are still the
+no keys of their own — the overview, Configuration, Settings — the column's keys are still the
 way around.
 
 The groups are picked from a key on the group itself: `E` sits at the middle of the **Ideas** list,
@@ -277,10 +276,9 @@ The title row's **Actions** menu is the change's and the window's at once: **Har
 the change's shell-pane and subagent harness-profile choices; the change's endings
 first, then the actions that fit the window you are on — a prompt for the agent window you are
 looking at, a command for a plain shell — and the terminal cheat sheet. Each
-action is a file on disk; the **Actions** and **Subagents** pages list
-these files and say where they live, with a **Repositories** block per active change: pick the
-change, see what its checkouts carry, and create, edit or delete those files like any other. New
-starts from a template — blank, or a copy of a built-in with its text previewed.
+action is a file on disk, made and edited in the
+[Configuration view](configuration.md#the-configuration-view); a checkout's own are in the
+change's **Files** tab.
 
 The overview and navigation show facts such as active pipelines, active terminal processes, and
 review threads waiting on you. Colored indicators summarize status; the change's lifecycle state

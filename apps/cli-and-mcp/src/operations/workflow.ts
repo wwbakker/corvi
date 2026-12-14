@@ -15,7 +15,7 @@ import { paneRoleOf } from "@corvi/contracts/pane-role";
 import { questionsThroughCorvi } from "@corvi/contracts/questions";
 
 import { CliFailure, EXIT } from "../errors.ts";
-import { done, fileKey, inChange, profileFileOperations } from "./shared.ts";
+import { configFileList, done, inChange } from "./shared.ts";
 import { operation, type Operation, type OperationContext, type Outcome } from "./types.ts";
 
 const NoParameters = Schema.Struct({});
@@ -498,7 +498,7 @@ export const workflowSaveAs = operation({
   scope: "change",
   parameters: Schema.Struct({
     id: Schema.NonEmptyString.annotate({
-      description: "the new file's id (its name without .yaml for a template, .md for a step)",
+      description: "the file's name or path, without its .workflow.yaml (a template) or .step.md (a step)",
     }),
     step: Schema.optionalKey(Schema.String).annotate({
       description: "save this step as a workflow step, instead of the whole workflow as a template",
@@ -552,62 +552,17 @@ export const WORKFLOW_OPERATIONS = [
 
 // --- The reusable files, under `setup` -------------------------------------------------------------
 
-const workflowFileList = (
-  kind: "workflow-templates" | "workflow-steps",
-  noun: string,
-): Operation<typeof NoParameters.Type> =>
-  operation({
-    name: `${kind}.list`,
-    cliPath: ["setup", kind, "list"],
-    audience: { agent: "setup" },
-    summary: `the ${noun} files, as written (with their problems)`,
-    scope: "change",
-    parameters: NoParameters,
-    run: async ({ client }) => {
-      const listed = await (
-        kind === "workflow-templates" ? client.workflow.templates : client.workflow.steps
-      ).files();
-      // The shipped files are copied to global, where they are listed as the user's own.
-      const files = listed.files.filter((file) => file.scope !== "builtin");
-      return done(
-        { ...listed, files },
-        files
-          .map(
-            (file) =>
-              `${fileKey(file)}\t${file.label ?? ""}${file.enabled === false ? "\t(off)" : ""}${file.problems === undefined ? "" : `\t${file.problems.join("; ")}`}${file.warnings === undefined ? "" : `\twarnings: ${file.warnings.join("; ")}`}`,
-          )
-          .join("\n"),
-      );
-    },
-  });
-
-export const workflowTemplatesList = workflowFileList("workflow-templates", "workflow template");
-export const [workflowTemplatesWrite, workflowTemplatesDelete] = profileFileOperations({
-  family: "workflow-templates",
+export const workflowTemplatesList = configFileList({
+  name: "workflow-templates.list",
+  cliPath: ["setup", "workflow-templates", "list"],
   noun: "workflow template",
-  tool: "setup",
-  prefix: "workflow-templates",
-  path: ["setup", "workflow-templates"],
-  contentDescription:
-    "the whole workflow template, as YAML: label, start, steps, edges; a step is { id, step: <workflow step id>, position } (a reference to that step file), { id, workflow: <workflow template id>, position } (that whole workflow as one block, whose outcomes are the ones it ends with) or written out in full (id, label, kind, halt, phase, outcomes, instructions, position); an edge is { from, to, outcome }: without to it ends the workflow, and one edge without outcome takes every outcome of its step",
-  extension: ".yaml",
-  api: ({ client }) => client.workflow.templates,
+  types: ["workflow"],
 });
-export const workflowStepsList = workflowFileList("workflow-steps", "workflow step");
-export const [workflowStepsWrite, workflowStepsDelete] = profileFileOperations({
-  family: "workflow-steps",
+export const workflowStepsList = configFileList({
+  name: "workflow-steps.list",
+  cliPath: ["setup", "workflow-steps", "list"],
   noun: "workflow step",
-  tool: "setup",
-  prefix: "workflow-steps",
-  path: ["setup", "workflow-steps"],
-  api: ({ client }) => client.workflow.steps,
+  types: ["step"],
 });
 
-export const WORKFLOW_FILE_OPERATIONS = [
-  workflowTemplatesList,
-  workflowTemplatesWrite,
-  workflowTemplatesDelete,
-  workflowStepsList,
-  workflowStepsWrite,
-  workflowStepsDelete,
-] as const;
+export const WORKFLOW_FILE_OPERATIONS = [workflowTemplatesList, workflowStepsList] as const;

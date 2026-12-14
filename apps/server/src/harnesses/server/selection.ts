@@ -26,12 +26,13 @@ import {
   type ResolvedHarnessProfile,
 } from "@corvi/agents/harness-profile-discovery";
 import { harnessProfileScopeRoot, type HarnessProfileScopeRoots } from "@corvi/agents/environment-generation";
-import { discoverHarnessProfiles } from "@corvi/agents/node";
+import { mergeHarnessProfileFiles } from "@corvi/agents/harness-profile-discovery";
 import { harnessProfileFieldsOf, type SubagentProfile } from "@corvi/agents/subagent-profile";
 import type { Harness, HarnessProfileSelectionDto } from "@corvi/contracts/harness-profiles";
 import type { SubagentRecord } from "@corvi/agents/instance";
 import type { Change } from "@corvi/changes/record";
-import { fileRootsFor, type FileRoots } from "../../capabilities/fileRoots.ts";
+import type { ReferenceViewer } from "@corvi/markdown/scoped";
+import { configSourcesFor, discoveryInputs, type ConfigSources } from "../../capabilities/configFiles.ts";
 import { settingsOf, workspaceOf } from "../../workspace/server/index.ts";
 
 /** The harness profile a change's panes start when nothing else says. */
@@ -43,11 +44,15 @@ export type HarnessProfileKind = "user" | "subagents";
  * the settings chain. The card and the CLI show it, so a pane never has to be guessed at. */
 export type HarnessProfileSource = "profile" | "change" | "default";
 
-export const harnessProfileRootsFor = (change: Change): Effect.Effect<FileRoots> =>
-  fileRootsFor(change, "harnesses");
+export const harnessProfileRootsFor = (change: Change): Effect.Effect<ConfigSources> =>
+  configSourcesFor(change);
+
+/** The harness profiles some sources hold: the built-ins, read in place, and every `.harness.md`. */
+export const discoverHarnessProfilesIn = (sources: ConfigSources): Effect.Effect<HarnessProfileDiscovery> =>
+  Effect.map(discoveryInputs(sources, "harness"), mergeHarnessProfileFiles);
 
 export const harnessProfileDiscoveryFor = (change: Change): Effect.Effect<HarnessProfileDiscovery> =>
-  Effect.flatMap(harnessProfileRootsFor(change), discoverHarnessProfiles);
+  Effect.flatMap(harnessProfileRootsFor(change), discoverHarnessProfilesIn);
 
 /** The roots relative include/exclude paths resolve against, for this change. */
 export const harnessProfileScopeRootsFor = (change: Change): Effect.Effect<HarnessProfileScopeRoots> =>
@@ -159,12 +164,14 @@ export const resolveSubagentHarnessProfile = (input: {
   readonly discovery: HarnessProfileDiscovery;
   /** The discovered profile, when its file is still there. */
   readonly profile?: SubagentProfile;
+  /** Where that profile's file is: its `basedOnHarnessProfile` is read from there. */
+  readonly profileFile?: ReferenceViewer;
   /** The record, on a reopen: its pin, the provenance stored with it, and its program. */
   readonly record?: Pick<SubagentRecord, "harnessProfileKey" | "harnessProfileFrom" | "harness">;
   /** The fields the profile overlays on the chosen harness profile. */
   readonly overlay?: ReturnType<typeof harnessProfileFieldsOf>;
 }): Result.Result<SubagentHarnessProfileDecision, HarnessProfileResolutionError> => {
-  const { change, discovery, profile, record, overlay } = input;
+  const { change, discovery, profile, profileFile, record, overlay } = input;
   const pin = record?.harnessProfileKey;
   const pinSource = record?.harnessProfileFrom;
   const program = record?.harness;
@@ -176,7 +183,7 @@ export const resolveSubagentHarnessProfile = (input: {
   }
 
   if (profile?.basedOnHarnessProfile !== undefined) {
-    const resolved = resolveHarnessProfile(discovery, profile.basedOnHarnessProfile, overlay);
+    const resolved = resolveHarnessProfile(discovery, profile.basedOnHarnessProfile, overlay, profileFile);
     return Result.isFailure(resolved)
       ? Result.fail(resolved.failure)
       : Result.succeed({ resolved: resolved.success, source: "profile" });

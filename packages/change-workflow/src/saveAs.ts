@@ -3,7 +3,9 @@
  * already, are the caller's. */
 import type { WorkflowSaveAsRequestDto } from "@corvi/contracts/change-workflow";
 import { collapseBlocks, type TemplateLookup } from "./blocks.ts";
-import { keyOf, matchesStepFile, type WorkflowDiscovery } from "./discovery.ts";
+import type { WorkflowFileSource } from "@corvi/contracts/change-workflow";
+import { resolveReference } from "@corvi/markdown/scoped";
+import { matchesStepFile, type WorkflowDiscovery } from "./discovery.ts";
 import {
   definitionOfWorkflow,
   type ChangeWorkflow,
@@ -19,33 +21,34 @@ export type SaveTarget = {
   readonly changeWorkspace: string;
 };
 
-/** The file of this id a template saved in the target's scope would read (a step file, or another
- * template), among the files the change's discovery kept: a global template sees global files, a
- * workspace's that workspace's and global, a checkout's its own, its change's workspace's and global.
- * None is no reference. */
-const visibleFile = <T extends { readonly key: string }>(
+/** The file a reference of a template saved in the target's source would read (a step file, or
+ * another template), among the files the change's discovery read: a global template sees global
+ * files, a workspace's that workspace's and global, a checkout's its own, its change's workspace's and
+ * global. None (or several of one name) is no reference. */
+const visibleFile = <
+  T extends {
+    readonly key: string;
+    readonly id: string;
+    readonly source: WorkflowFileSource;
+    readonly origin?: string;
+  },
+>(
   files: readonly T[],
   { request, changeWorkspace }: SaveTarget,
   id: string,
 ): T | undefined => {
-  const keys =
-    request.scope === "global"
-      ? [keyOf("global", undefined, id)]
-      : request.scope === "workspace"
-        ? // Another workspace's files are not this change's to compare with: no references there.
-          (request.workspace ?? changeWorkspace) !== changeWorkspace
-          ? []
-          : [keyOf("workspace", changeWorkspace, id), keyOf("global", undefined, id)]
-        : [
-            keyOf("repository", request.repository, id),
-            keyOf("workspace", changeWorkspace, id),
-            keyOf("global", undefined, id),
-          ];
-  for (const key of keys) {
-    const found = files.find((one) => one.key === key);
-    if (found !== undefined) return found;
-  }
-  return undefined;
+  // Another workspace's files are not this change's to compare with: no references there.
+  if (request.scope === "workspace" && (request.workspace ?? changeWorkspace) !== changeWorkspace)
+    return undefined;
+  const sees = (file: T): boolean =>
+    file.source === "global" ||
+    (request.scope !== "global" && file.source === "workspace") ||
+    (request.scope === "repository" && file.source === "repository" && file.origin === request.repository);
+  const match = resolveReference(
+    files.filter(sees).map((file) => ({ file })),
+    id,
+  );
+  return match.kind === "one" ? match.entry.file : undefined;
 };
 
 /** The templates a block of the saved template can point to: the ones its scope sees, except the
@@ -55,7 +58,7 @@ const blockSources =
   (discovery: WorkflowDiscovery, target: SaveTarget): TemplateLookup =>
   (id) => {
     const saved = target.request.id;
-    const found = visibleFile(discovery.templates, target, id);
+    const found = visibleFile(discovery.allTemplates, target, id);
     if (found === undefined || id === saved) return undefined;
     return found.definition.blocks?.some((block) => block.workflow === saved) === true
       ? undefined
@@ -74,7 +77,7 @@ export const templateOfWorkflow = (
   const definition = collapseBlocks(definitionOfWorkflow(workflow), blockSources(discovery, target));
   const steps = definition.steps.map((step): WorkflowStep => {
     if (step.step === undefined) return step;
-    const file = visibleFile(discovery.steps, target, step.step)?.step;
+    const file = visibleFile(discovery.allSteps, target, step.step)?.step;
     if (file !== undefined && matchesStepFile(definition, step, file)) return step;
     const { step: _from, ...copy } = step;
     return copy;
@@ -94,38 +97,6 @@ export const stepFileOfStep = (step: WorkflowStep): WorkflowStepTemplate => {
     instructions,
   };
 };
-
-/** The key of the file a save writes, which a more specific scope may shadow in the library. */
-export const savedKey = ({ request, changeWorkspace }: SaveTarget): string =>
-  request.scope === "global"
-    ? keyOf("global", undefined, request.id)
-    : request.scope === "workspace"
-      ? keyOf("workspace", request.workspace ?? changeWorkspace, request.id)
-      : keyOf("repository", request.repository, request.id);
-
-/** A step file as a listing names it: where it is, not what it says. */
-export type ListedStepFile = {
-  readonly id: string;
-  readonly scope: string;
-  readonly workspace?: string;
-  readonly repository?: string;
-};
-
-/** Whether the listed step files already hold the one a step save would write: saving over it
- * changes every template that points to it, so that needs `overwrite`. */
-export const stepFileTaken = (
-  files: readonly ListedStepFile[],
-  { request, changeWorkspace }: SaveTarget,
-): boolean =>
-  files.some(
-    (one) =>
-      one.id === request.id &&
-      one.scope === request.scope &&
-      (request.scope === "global" ||
-        (request.scope === "workspace"
-          ? one.workspace === (request.workspace ?? changeWorkspace)
-          : one.repository === request.repository)),
-  );
 
 /** The workflow with one step remembering the step file it was just saved as, so saving the workflow
  * as a template points to that file while the step still matches it. The same workflow when the step

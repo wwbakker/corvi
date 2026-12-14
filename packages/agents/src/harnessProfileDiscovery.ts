@@ -20,7 +20,14 @@
 import { Result } from "effect";
 
 import type { Harness, HarnessProfileSource } from "@corvi/contracts/harness-profiles";
-import { keyOf, mergeScopedFiles } from "@corvi/markdown/scoped";
+import {
+  isPrefixedReference,
+  keyOf,
+  mergeScopedFiles,
+  nameOf,
+  resolveReference,
+  type ReferenceViewer,
+} from "@corvi/markdown/scoped";
 import { ANTIGRAVITY_EFFORTS, CLAUDE_EFFORTS, isAntigravityEffort, isClaudeEffort } from "./harness.ts";
 import {
   emptyHarnessProfileFields,
@@ -34,7 +41,7 @@ import {
   type HarnessProfile,
 } from "./harnessProfileFile.ts";
 
-/** One file as discovery reads it: its id is the filename without `.md`. */
+/** One file as discovery reads it: its id is its identity, the path without `.harness.md`. */
 export type HarnessProfileFileInput = {
   readonly id: string;
   readonly source: HarnessProfileSource;
@@ -65,19 +72,17 @@ export type SkippedHarnessProfileFile = {
 
 export type HarnessProfileDiscovery = {
   readonly profiles: readonly DiscoveredHarnessProfile[];
+  /** Every profile that parsed, the shadowed ones too: what a prefixed reference can name. */
+  readonly all: readonly DiscoveredHarnessProfile[];
   /** Files that did not parse. They are skipped with their reasons and never hide the rest. */
   readonly skipped: readonly SkippedHarnessProfileFile[];
 };
 
 export { keyOf };
 
-/** Whether a reference names a file by its stored key (`global:normaal`) rather than by id
- * (`normaal`). A key always starts with one of the four scopes and a colon. */
-export const isHarnessProfileKey = (reference: string): boolean =>
-  reference.startsWith("builtin:") ||
-  reference.startsWith("global:") ||
-  reference.startsWith("workspace:") ||
-  reference.startsWith("repository:");
+/** Whether a reference names a file by its stored key (`global:normaal`) rather than by path or
+ * name (`normaal`). A key always starts with one of the four sources and a colon. */
+export const isHarnessProfileKey = (reference: string): boolean => isPrefixedReference(reference);
 
 /** Parse every file and apply the precedence rules. Order survives: files come in scope order
  * (built-in, global, workspace, repositories) and the list keeps it. */
@@ -87,28 +92,33 @@ export const mergeHarnessProfileFiles = (
   const builtinIds: readonly string[] = BUILTIN_HARNESS_PROFILE_IDS;
   const merged = mergeScopedFiles<HarnessProfileFileInput, HarnessProfile>(files, (file) => {
     if (file.readable === false) return { reasons: ["cannot read this file"] };
-    if (file.source !== "builtin" && builtinIds.includes(file.id)) {
+    if (file.source !== "builtin" && builtinIds.includes(nameOf(file.id))) {
       return {
         reasons: [
-          `id "${file.id}" is a built-in harness profile: base a profile of your own on it instead of replacing it`,
+          `"${nameOf(file.id)}" is a built-in harness profile's name: base a profile of your own on it instead of replacing it`,
         ],
       };
     }
     const result = parseHarnessProfileFile(file.text);
     return Result.isSuccess(result) ? { value: result.success } : { reasons: result.failure.reasons };
   });
-  return {
-    profiles: merged.entries.map(({ key, file, value }) => {
-      const sourceLabel = file.originLabel ?? file.origin;
-      return {
-        key,
-        id: file.id,
-        source: file.source,
-        ...(file.origin === undefined ? {} : { origin: file.origin }),
+  const discovered = new Map(
+    merged.parsed.map((entry) => {
+      const sourceLabel = entry.file.originLabel ?? entry.file.origin;
+      const found: DiscoveredHarnessProfile = {
+        key: entry.key,
+        id: entry.file.id,
+        source: entry.file.source,
+        ...(entry.file.origin === undefined ? {} : { origin: entry.file.origin }),
         ...(sourceLabel === undefined ? {} : { sourceLabel }),
-        harnessProfile: value,
+        harnessProfile: entry.value,
       };
+      return [entry, found] as const;
     }),
+  );
+  return {
+    profiles: merged.entries.map((entry) => discovered.get(entry)!),
+    all: [...discovered.values()],
     skipped: merged.skipped,
   };
 };
@@ -207,32 +217,33 @@ const linkOf = (found: DiscoveredHarnessProfile): HarnessProfileChainLink => ({
   ...(found.sourceLabel === undefined ? {} : { sourceLabel: found.sourceLabel }),
 });
 
-/** The one file an id names, given the scope of the file that referred to it. Several
- * repositories may define the same id — then the referring repository's own file wins, and an
- * otherwise ambiguous reference is an error naming the keys rather than a silent pick. */
+/** The one file a reference names — a key, a path or a bare name — given the file that referred to
+ * it: a checkout's own file reads its own checkout first and never another's. A bare name two files
+ * in one source share is an error naming their keys rather than a silent pick. */
 const lookupHarnessProfile = (
   discovery: HarnessProfileDiscovery,
-  id: string,
+  reference: string,
   chain: readonly string[],
-  referrer: DiscoveredHarnessProfile | undefined,
+  referrer: ReferenceViewer | undefined,
 ): Result.Result<DiscoveredHarnessProfile, HarnessProfileResolutionError> => {
-  const candidates = discovery.profiles.filter((found) => found.id === id);
-  if (candidates.length === 0) {
-    return Result.fail({ kind: "unknown-harness-profile", id, chain: [...chain, id] });
+  const match = resolveReference(
+    discovery.all.map((profile) => ({ profile, file: profile })),
+    reference,
+    referrer,
+  );
+  switch (match.kind) {
+    case "one":
+      return Result.succeed(match.entry.profile);
+    case "none":
+      return Result.fail({ kind: "unknown-harness-profile", id: reference, chain: [...chain, reference] });
+    case "ambiguous":
+      return Result.fail({
+        kind: "ambiguous-harness-profile",
+        id: reference,
+        keys: match.entries.map((entry) => entry.profile.key),
+        chain: [...chain, reference],
+      });
   }
-  const only = candidates.length === 1 ? candidates[0] : undefined;
-  if (only !== undefined) return Result.succeed(only);
-  const ownRepository =
-    referrer?.source === "repository" && referrer.origin !== undefined
-      ? candidates.find((found) => found.source === "repository" && found.origin === referrer.origin)
-      : undefined;
-  if (ownRepository !== undefined) return Result.succeed(ownRepository);
-  return Result.fail({
-    kind: "ambiguous-harness-profile",
-    id,
-    keys: candidates.map((found) => found.key),
-    chain: [...chain, id],
-  });
 };
 
 const SECTION_NAMES: readonly HarnessProfileSectionName[] = ["extensions", "skills", "packages", "mcp"];
@@ -336,35 +347,28 @@ const resolveChain = (
   });
 };
 
-/** Resolve the profile a reference names — an id (`normaal`) or a key (`global:normaal`) — as
- * `basedOnHarnessProfile:` spells it. `overlay` is the referencing file's own fields (a subagent
- * profile's model, sections and instructions), merged on top of the named profile. */
+/** Resolve the profile a reference names — a key (`global:normaal`), a path or a bare name
+ * (`normaal`) — as `basedOnHarnessProfile:` spells it. `overlay` is the referencing file's own
+ * fields (a subagent profile's model, sections and instructions), merged on top of the named
+ * profile. */
 export const resolveHarnessProfile = (
   discovery: HarnessProfileDiscovery,
   reference: string,
   overlay?: HarnessProfileFields,
+  /** The file the reference is written in: a checkout's file reads its own checkout first. */
+  viewer?: ReferenceViewer,
 ): Result.Result<ResolvedHarnessProfile, HarnessProfileResolutionError> => {
-  if (isHarnessProfileKey(reference)) return resolveHarnessProfileByKey(discovery, reference, overlay);
-  const found = lookupHarnessProfile(discovery, reference, [], undefined);
+  const found = lookupHarnessProfile(discovery, reference, [], viewer);
   return Result.isFailure(found)
     ? Result.fail(found.failure)
     : resolveChain(discovery, found.success, overlay);
 };
 
-/** Resolve the file a stored selection key names (`global:reviewer`,
- * `repository:orders-api:reviewer`). A key that is no longer discovered is an unknown profile,
- * which is how a pinned profile that disappeared fails with a clear error. */
-export const resolveHarnessProfileByKey = (
-  discovery: HarnessProfileDiscovery,
-  key: string,
-  overlay?: HarnessProfileFields,
-): Result.Result<ResolvedHarnessProfile, HarnessProfileResolutionError> => {
-  const found = discovery.profiles.find((candidate) => candidate.key === key);
-  if (found === undefined) {
-    return Result.fail({ kind: "unknown-harness-profile", id: key, chain: [key] });
-  }
-  return resolveChain(discovery, found, overlay);
-};
+/** Resolve the file a stored selection names (`global:reviewer`,
+ * `repository:orders-api:reviewer`, or an older `workspace:<id>:reviewer`). A key that names no
+ * file any more is an unknown profile, which is how a pinned profile that disappeared fails with a
+ * clear error. */
+export const resolveHarnessProfileByKey = resolveHarnessProfile;
 
 /** One sentence for a log line, the pane or the Harness profiles page. */
 export const describeHarnessProfileError = (error: HarnessProfileResolutionError): string => {
@@ -373,7 +377,7 @@ export const describeHarnessProfileError = (error: HarnessProfileResolutionError
     case "unknown-harness-profile":
       return `unknown harness profile "${error.id}" (chain: ${chain})`;
     case "ambiguous-harness-profile":
-      return `harness profile "${error.id}" is defined by several repositories (${error.keys.join(", ")}); name one by its key`;
+      return `harness profile "${error.id}" names several files (${error.keys.join(", ")}); name one by its path or key`;
     case "cycle":
       return `harness profile chain loops: ${chain}`;
     case "missing-harness":

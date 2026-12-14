@@ -18,6 +18,10 @@ its controls and open menu over through `FileBrowserHandle`, and Corvi's `FileBr
 (`packages/ui-corvi/src/file-browser/`) registers them. Colours: the stylesheet reads the host's
 tokens by name (`--text`, `--line`, `--accent`, …) and defines none.
 
+A `Decoration` that is `readOnly` locks the entry and, for a folder, everything in it; one that is
+`fixed` locks only the entry itself (not renamed, moved, cut or deleted) while what is in it
+changes as anywhere else — the Configuration view's place folders.
+
 ## Public entrypoints
 
 - `./provider`: `FileProvider`, `FileRoot`, `FileEntry`, the tagged errors and `errorMessage`

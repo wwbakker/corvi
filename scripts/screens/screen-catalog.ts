@@ -238,6 +238,25 @@ const listLoaded = async (
   await afterRender(page);
 };
 
+/** Open the first file of one of Global's folders in the Configuration view. An instance with none
+ * there has nothing to show: the live walk turns this setup's failure into a named skip. */
+const openFirstConfigFile = async (page: Page, folder: string): Promise<void> => {
+  const tree = page.locator(".configuration-tree .fb-tree");
+  for (const path of ["Global", `Global/${folder}`]) {
+    const row = tree.locator(`[data-path="${path}"]`);
+    await row.waitFor({ timeout: budget(10_000) });
+    if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
+  }
+  const files = tree.locator(`[data-path^="Global/${folder}/"]:not([aria-expanded])`);
+  try {
+    await files.first().waitFor({ timeout: budget(5_000) });
+  } catch {
+    throw new Error(`Global/${folder} holds no file to open`);
+  }
+  await files.first().click();
+  await afterRender(page);
+};
+
 export const SURFACES: readonly Surface[] = [
   {
     name: "overview",
@@ -265,59 +284,29 @@ export const SURFACES: readonly Surface[] = [
     ready: ".wizard-body",
   },
   {
-    name: "actions",
-    route: "/actions",
-    ready: ".actions-page",
-    setup: async (page: Page, context: SurfaceContext): Promise<void> => {
-      await listLoaded(page, context, ".actions-page", "/api/actions/files");
+    // The Configuration view: Global's five folders and each workspace, in one tree.
+    name: "configuration",
+    route: "/configuration",
+    ready: '.configuration-tree [data-path="Global"]',
+  },
+  {
+    // An action open beside the tree: the Markdown source with the fields' documentation.
+    name: "configuration-action-editor",
+    route: "/configuration",
+    ready: '.configuration-tree [data-path="Global"]',
+    setup: async (page: Page): Promise<void> => {
+      await openFirstConfigFile(page, "actions");
+      await page.waitForSelector(".configuration-editor .md-editor .cm-content");
     },
   },
   {
-    // The create flow's template picker: Blank beside the built-ins, with a preview of the text a
-    // copy carries.
-    name: "actions-picker",
-    route: "/actions",
-    ready: ".actions-page",
-    setup: async (page: Page, context: SurfaceContext): Promise<void> => {
-      await listLoaded(page, context, ".actions-page", "/api/actions/files");
-      await page.locator(".widget", { hasText: "Global" }).getByRole("button", { name: "New" }).click();
-      await page.waitForSelector("dialog.template-picker");
-      const builtin = page.locator(".template-choice").nth(1);
-      if ((await builtin.count()) > 0) await builtin.click();
-    },
-  },
-  {
-    // The file in the editor's frame: the Markdown source with the fields' documentation beside
-    // it.
-    name: "action-editor",
-    route: "/actions",
-    ready: ".actions-page",
-    setup: async (page: Page, context: SurfaceContext): Promise<void> => {
-      await listLoaded(page, context, ".actions-page", "/api/actions/files");
-      // The listing's answer can be "no files", which draws an empty section rather than a row.
-      // That is content this instance does not have, not a page that failed to arrive; the live
-      // walk turns this setup's failure into a named skip.
-      const edits = page.locator(".actions-page .widget").getByRole("button", { name: "Edit" });
-      if ((await edits.count()) === 0) throw new Error("the Actions page lists no file to edit");
-      await edits.first().click();
-      await page.waitForSelector(".actions-page.editing");
-      await page.waitForSelector(".md-editor .cm-placeholder", { state: "detached" });
-    },
-  },
-  {
-    name: "harnesses",
-    route: "/harnesses",
-    ready: ".harnesses-page",
-    setup: async (page: Page, context: SurfaceContext): Promise<void> => {
-      await listLoaded(page, context, ".harnesses-page", "/api/harness-files");
-    },
-  },
-  {
-    name: "subagents",
-    route: "/subagents",
-    ready: ".subagents-page",
-    setup: async (page: Page, context: SurfaceContext): Promise<void> => {
-      await listLoaded(page, context, ".subagents-page", "/api/subagents/files");
+    // A workflow template open beside the tree: its graph, with the steps it can add.
+    name: "configuration-template-editor",
+    route: "/configuration",
+    ready: '.configuration-tree [data-path="Global"]',
+    setup: async (page: Page): Promise<void> => {
+      await openFirstConfigFile(page, "workflow-templates");
+      await page.waitForSelector(".configuration-editor .workflow-node");
     },
   },
   {
@@ -492,30 +481,6 @@ export const SURFACES: readonly Surface[] = [
     name: "change-workflow",
     route: changeRoute("workflow"),
     ready: ".workflow-page .workflow-node.current",
-  },
-  {
-    // The Workflows page's Templates tab: the scopes a template can be written to.
-    name: "workflows-templates",
-    route: "/workflows/templates",
-    ready: ".workflow-templates-page .widget",
-  },
-  {
-    // A template in the editor: its graph on the canvas, with the steps it can add beside it.
-    name: "workflow-template-editor",
-    route: "/workflows/templates",
-    ready: ".workflow-templates-page",
-    setup: async (page: Page, context: SurfaceContext): Promise<void> => {
-      await listLoaded(page, context, ".workflow-templates-page", "/api/workflow-templates/files");
-      const edits = page.locator(".workflow-templates-page .widget").getByRole("button", { name: "Edit" });
-      if ((await edits.count()) === 0) throw new Error("the Templates tab lists no template to edit");
-      await edits.first().click();
-      await page.waitForSelector(".workflow-templates-page.editing .workflow-node");
-    },
-  },
-  {
-    name: "workflows-steps",
-    route: "/workflows/steps",
-    ready: ".workflow-steps-page .widget",
   },
   {
     name: "change-dashboard",

@@ -450,12 +450,14 @@ test.skipIf(!usable)(
   async () => {
     const id = "ACC-ACTION";
     await createChange(id);
-    const written = await fetch(`${url}/api/actions/files`, {
-      method: "PUT",
+    const written = await fetch(`${url}/api/files/create`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        scope: "global",
-        id: "freeze-me",
-        text: "---\nlabel: Freeze Me\nkind: command\ntarget: new\nkeepOpen: true\nnotify: true\n---\necho ACTION-FROZEN\n",
+        root: { _tag: "global" },
+        file: "actions/freeze-me.script.md",
+        content:
+          "---\nlabel: Freeze Me\nkind: command\ntarget: new\nkeepOpen: true\nnotify: true\n---\necho ACTION-FROZEN\n",
       }),
     });
     expect(written.status).toBe(200);
@@ -525,12 +527,14 @@ test.skipIf(!usable)(
   async () => {
     const id = "ACC-CLOSES";
     await createChange(id);
-    const written = await fetch(`${url}/api/actions/files`, {
-      method: "PUT",
+    const written = await fetch(`${url}/api/files/create`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        scope: "global",
-        id: "close-me",
-        text: "---\nlabel: Close Me\nkind: command\ntarget: new\nkeepOpen: false\nnotify: true\n---\nsleep 3\n",
+        root: { _tag: "global" },
+        file: "actions/close-me.script.md",
+        content:
+          "---\nlabel: Close Me\nkind: command\ntarget: new\nkeepOpen: false\nnotify: true\n---\nsleep 3\n",
       }),
     });
     expect(written.status).toBe(200);

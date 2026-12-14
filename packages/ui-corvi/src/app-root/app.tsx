@@ -46,14 +46,11 @@ import { coloursOf, CORVI_COLOURS } from "../domain/theme.ts";
 import { applyChangeColours, applyStoredTheme } from "./theme.ts";
 import { applyStoredMonoFont, loadSymbolsFont } from "./monoFont.ts";
 import { applyInterfaceSize, interfaceSize, useInterfaceSizeChords, useSteppedSize } from "./textSize.ts";
-import { ActionsPage } from "../actions/ActionsPage.tsx";
-import { SubagentsPage } from "../subagents/SubagentsPage.tsx";
-import { WorkflowsPage } from "../workflow/WorkflowFilesPages.tsx";
+import { ConfigurationPage } from "../config-files/ConfigurationPage.tsx";
 import { FeedbackPage } from "../feedback/FeedbackPage.tsx";
 import { NewFeedbackDialog } from "../feedback/NewFeedbackDialog.tsx";
 import { QuestionsPage } from "../questions/QuestionsPage.tsx";
 import { useOpenQuestions } from "../questions/useOpenQuestions.ts";
-import { HarnessProfilesPage } from "../harnesses/HarnessProfilesPage.tsx";
 import { LeaderProvider, useLeaderActive } from "./keyboard/leader.tsx";
 import { PageChrome } from "./ui/PageChrome.tsx";
 import { FileBrowserSandbox } from "../sandbox/FileBrowserSandbox.tsx";
@@ -186,11 +183,11 @@ function App(): JSX.Element {
   const [view, setViewState] = useState<View>(() =>
     viewOf(window.location.pathname + window.location.search),
   );
-  // The Workflows page's other URLs (`/workflow-templates`, `/workflow-steps`, `/workflows`, a
-  // query) open it, and the address bar then says the tab: the URL the leave guard compares is the
-  // one it writes. Loaded or reached with Back, alike.
+  // The old pages' URLs (`/actions`, `/workflows/steps`, …) open the Configuration view, and the
+  // address bar then says so: the URL the leave guard compares is the one it writes. Loaded or
+  // reached with Back, alike.
   useEffect(() => {
-    if (view.name === "workflows" && pathOf(view) !== window.location.pathname + window.location.search)
+    if (view.name === "configuration" && pathOf(view) !== window.location.pathname + window.location.search)
       window.history.replaceState(null, "", pathOf(view));
   }, [view]);
   const { reload: reloadSources } = useSources();
@@ -650,15 +647,8 @@ function App(): JSX.Element {
           if (page) setView({ name: "ext-page", id: page.id, extension: page.extension });
         }}
         extPage={view.name === "ext-page" ? view.id : undefined}
-        onActions={() => setView({ name: "actions" })}
-        actions={view.name === "actions"}
-        onHarnesses={() => setView({ name: "harnesses" })}
-        harnesses={view.name === "harnesses"}
-        onSubagents={() => setView({ name: "subagents" })}
-        subagents={view.name === "subagents"}
-        // The entry opens the templates; the page's own tabs go to the steps.
-        onWorkflows={() => setView({ name: "workflows", tab: "templates" })}
-        workflows={view.name === "workflows"}
+        onConfiguration={() => setView({ name: "configuration" })}
+        configuration={view.name === "configuration"}
         onFeedback={() => setView({ name: "feedback" })}
         feedback={view.name === "feedback"}
         onQuestions={() => setView({ name: "questions" })}
@@ -743,17 +733,23 @@ function App(): JSX.Element {
               </fieldset>
             </WorkspaceSourceContext.Provider>
           )}
-          {view.name === "actions" && <ActionsPage onGuard={onGuard} />}
-          {view.name === "sandbox-file-browser" && <FileBrowserSandbox />}
-          {view.name === "harnesses" && <HarnessProfilesPage onGuard={onGuard} />}
-          {view.name === "subagents" && <SubagentsPage onGuard={onGuard} />}
-          {view.name === "workflows" && (
-            <WorkflowsPage
-              tab={view.tab}
-              onTab={(tab) => setView({ name: "workflows", tab })}
+          {view.name === "configuration" && (
+            <ConfigurationPage
               onGuard={onGuard}
+              activeChanges={(everything ?? [])
+                .filter((change) => !isFinished(change))
+                .map((change) => ({
+                  source: change.source ?? "",
+                  id: change.id,
+                  title: change.title ?? change.id,
+                }))}
+              // The change's Files tab: the review extension's tab.
+              onOpenFiles={(change) =>
+                setView({ name: "change", source: change.source, id: change.id, page: "review" })
+              }
             />
           )}
+          {view.name === "sandbox-file-browser" && <FileBrowserSandbox />}
           {view.name === "feedback" && (
             <WorkspaceSourceContext.Provider value={pageSource}>
               <fieldset

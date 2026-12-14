@@ -1,30 +1,25 @@
-/** Harnesses: the files the Harnesses page edits, the resolved views a change gets, and the
+/** Harnesses: the resolved views a change gets, the choices a selector offers, and the
  * new-terminal dialog's harness window. */
 import {
   HarnessProfileChoicesResponseSchema,
-  HarnessProfileFilesResponseSchema,
   HarnessProfileListResponseSchema,
-  HarnessProfileRepositoryFilesResponseSchema,
   HarnessWindowResponseSchema,
   type HarnessProfileChoicesResponseDto,
-  type HarnessProfileFilesResponseDto,
   type HarnessProfileListResponseDto,
-  type HarnessProfileRepositoryFilesResponseDto,
   type HarnessWindowResponseDto,
   type OpenHarnessWindowDto,
 } from "@corvi/contracts/harness-profiles";
 import type { ChangeId } from "@corvi/contracts/changes";
 import { HarnessSessionListSchema, type HarnessSessionDto } from "@corvi/contracts/transcripts";
 
-import { makeFileOperations, type FileOperations } from "./files.ts";
 import { changePath, request, type RequestOptions, type Send } from "./transport.ts";
 
-export interface HarnessProfilesApi extends FileOperations<
-  HarnessProfileFilesResponseDto,
-  HarnessProfileRepositoryFilesResponseDto
-> {
+export interface HarnessProfilesApi {
   /** Every harness this change can use, its resolved view, and the change's selection. */
   readonly list: (changeId: ChangeId, options?: RequestOptions) => Promise<HarnessProfileListResponseDto>;
+  /** The one harness profile a reference names (a key, a path or a name), with its view; refused
+   * when it names none or several. */
+  readonly show: (changeId: ChangeId, reference: string) => Promise<HarnessProfileListResponseDto>;
   /** The change's harness profiles without resolved views, for selectors and dialogs. */
   readonly summaries: (
     changeId: ChangeId,
@@ -47,12 +42,6 @@ export interface HarnessProfilesApi extends FileOperations<
 }
 
 export const makeHarnessProfilesApi = (send: Send): HarnessProfilesApi => ({
-  ...makeFileOperations(send, {
-    filesPath: "/harness-profile-files",
-    repositoryPath: (changeId) => `${changePath(changeId)}/harness-profile-files`,
-    filesSchema: HarnessProfileFilesResponseSchema,
-    repositoriesSchema: HarnessProfileRepositoryFilesResponseSchema,
-  }),
   list: async (changeId, options) =>
     request(
       send,
@@ -60,6 +49,13 @@ export const makeHarnessProfilesApi = (send: Send): HarnessProfilesApi => ({
       `${changePath(changeId)}/harness-profiles`,
       HarnessProfileListResponseSchema,
       options,
+    ),
+  show: async (changeId, reference) =>
+    request(
+      send,
+      "GET",
+      `${changePath(changeId)}/harness-profiles?${new URLSearchParams({ reference }).toString()}`,
+      HarnessProfileListResponseSchema,
     ),
   sessions: async (changeId, options) =>
     request(send, "GET", `${changePath(changeId)}/harness-sessions`, HarnessSessionListSchema, options),

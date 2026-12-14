@@ -1,0 +1,158 @@
+/** The Configuration view's one tree: each place (Global, each workspace) a folder at the top, its
+ * files the file API's root of that place on that place's own server (`serverProvider`). A remote
+ * workspace's folder is listed only when it is opened.
+ *
+ * Paths are `<place id>/<path in the place>`. The top folders cannot be made, renamed or deleted.
+ * A copy or move between places reads and writes the files (a folder file by file) — the two may
+ * be different servers — and a move deletes the source after the copy. A move within a place that
+ * other files name asks the host first (`askRewrite`), then moves through the configuration API,
+ * which rewrites them in the same operation when asked to. */
+import { Effect } from "effect";
+
+import type { ConfigReference } from "@corvi/contracts/config-files";
+import type { FilePlaced } from "@corvi/contracts/files";
+import {
+  FileNotFoundError,
+  FileOperationError,
+  ReadOnlyError,
+  type FileBrowserError,
+  type FileEntry,
+  type FileProvider,
+} from "@corvi/ui-file-browser/provider";
+import { serverProvider } from "../file-browser/serverProvider.ts";
+import type { ConfigPlace } from "./configFiles.ts";
+
+/** What the host answers a move that other files name: rewrite them, leave them, or do not move. */
+export type RewriteAnswer = "rewrite" | "leave" | "cancel";
+
+const split = (path: string): { readonly place: string; readonly rest: string } => {
+  const slash = path.indexOf("/");
+  return slash < 0 ? { place: path, rest: "" } : { place: path.slice(0, slash), rest: path.slice(slash + 1) };
+};
+
+const failure = (cause: unknown): FileBrowserError =>
+  new FileOperationError({ message: cause instanceof Error ? cause.message : String(cause) });
+
+/** A move within one place through the configuration API: what names the moved files is looked up
+ * first, and with any the host is asked whether to rewrite it (`askRewrite`); "cancel" moves
+ * nothing. */
+export const moveWithReferences = (
+  place: ConfigPlace,
+  from: string,
+  to: string,
+  options: {
+    readonly askRewrite: (references: readonly ConfigReference[]) => Effect.Effect<RewriteAnswer>;
+    readonly onRewritten?: (count: number) => void;
+    readonly git?: boolean;
+  },
+): Effect.Effect<FilePlaced, FileBrowserError> =>
+  Effect.gen(function* () {
+    const config = place.client.config.within(place.workspace);
+    const { references } = yield* Effect.tryPromise({
+      try: () => config.references(place.root, from, to),
+      catch: failure,
+    });
+    const answer: RewriteAnswer = references.length === 0 ? "leave" : yield* options.askRewrite(references);
+    if (answer === "cancel") return yield* Effect.fail(new FileOperationError({ message: "Not moved." }));
+    const moved = yield* Effect.tryPromise({
+      try: () => config.move(place.root, from, to, answer === "rewrite", options.git),
+      catch: failure,
+    });
+    if (moved.rewritten > 0) options.onRewritten?.(moved.rewritten);
+    return { file: moved.file, ...(moved.ignored === undefined ? {} : { ignored: moved.ignored }) };
+  });
+
+export const compositeProvider = (
+  places: readonly ConfigPlace[],
+  options: {
+    /** Asked before a move within a place that other files, settings or changes name. */
+    readonly askRewrite: (references: readonly ConfigReference[]) => Effect.Effect<RewriteAnswer>;
+    /** After a move that rewrote references: how many. */
+    readonly onRewritten?: (count: number) => void;
+  },
+): FileProvider => {
+  const providers = new Map(
+    places.map((place) => [place.id, serverProvider(place.client.files.within(place.workspace), place.root)]),
+  );
+  const placeOf = (
+    path: string,
+  ): Effect.Effect<
+    { readonly place: ConfigPlace; readonly provider: FileProvider; readonly rest: string },
+    FileBrowserError
+  > => {
+    const { place: id, rest } = split(path);
+    const place = places.find((one) => one.id === id);
+    const provider = providers.get(id);
+    return place === undefined || provider === undefined
+      ? Effect.fail(new FileNotFoundError({ path }))
+      : Effect.succeed({ place, provider, rest });
+  };
+  /** The top folders are the places themselves: nothing changes them. */
+  const inside = (
+    path: string,
+  ): Effect.Effect<
+    { readonly place: ConfigPlace; readonly provider: FileProvider; readonly rest: string },
+    FileBrowserError
+  > =>
+    Effect.flatMap(placeOf(path), (at) =>
+      at.rest === "" ? Effect.fail(new ReadOnlyError({ path })) : Effect.succeed(at),
+    );
+  const prefixed = (id: string, entries: readonly FileEntry[]): readonly FileEntry[] =>
+    entries.map((entry) => ({ ...entry, path: `${id}/${entry.path}` }));
+
+  /** Copy a file or a folder from one place to another, file by file. */
+  const copyAcross = (
+    from: { readonly provider: FileProvider; readonly rest: string },
+    to: { readonly provider: FileProvider; readonly rest: string },
+  ): Effect.Effect<void, FileBrowserError> =>
+    Effect.gen(function* () {
+      const listed = yield* Effect.result(from.provider.list(from.rest));
+      if (listed._tag === "Failure") {
+        const text = yield* from.provider.read(from.rest);
+        return yield* to.provider.create(to.rest, "file", text);
+      }
+      yield* to.provider.create(to.rest, "directory");
+      for (const entry of listed.success) {
+        const name = entry.path.slice(entry.path.lastIndexOf("/") + 1);
+        yield* copyAcross(
+          { provider: from.provider, rest: entry.path },
+          { provider: to.provider, rest: `${to.rest}/${name}` },
+        );
+      }
+    });
+
+  return {
+    list: (dir) =>
+      dir === ""
+        ? Effect.succeed(
+            places.map((place) => ({ name: place.label, path: place.id, kind: "directory" as const })),
+          )
+        : Effect.flatMap(placeOf(dir), ({ place, provider, rest }) =>
+            Effect.map(provider.list(rest), (entries) => prefixed(place.id, entries)),
+          ),
+    read: (path) => Effect.flatMap(inside(path), ({ provider, rest }) => provider.read(rest)),
+    write: (path, text) => Effect.flatMap(inside(path), ({ provider, rest }) => provider.write(rest, text)),
+    create: (path, kind, content) =>
+      Effect.flatMap(inside(path), ({ provider, rest }) => provider.create(rest, kind, content)),
+    copy: (from, to) =>
+      Effect.gen(function* () {
+        const source = yield* inside(from);
+        const target = yield* inside(to);
+        if (source.place.id === target.place.id) return yield* source.provider.copy(source.rest, target.rest);
+        yield* copyAcross(source, target);
+      }),
+    move: (from, to) =>
+      Effect.gen(function* () {
+        const source = yield* inside(from);
+        const target = yield* inside(to);
+        if (source.place.id !== target.place.id) {
+          // What names the file in its old place does not follow it to another: the host's
+          // decorations show the references left without a file.
+          yield* copyAcross(source, target);
+          return yield* source.provider.delete(source.rest);
+        }
+        yield* moveWithReferences(source.place, source.rest, target.rest, options);
+      }),
+    delete: (path) => Effect.flatMap(inside(path), ({ provider, rest }) => provider.delete(rest)),
+  };
+};

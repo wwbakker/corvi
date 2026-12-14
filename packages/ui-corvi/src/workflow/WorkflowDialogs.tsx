@@ -4,7 +4,7 @@
 import { type JSX, useEffect, useRef, useState } from "react";
 
 import type { ChangeWorkflow } from "@corvi/contracts/change-workflow";
-import type { ProfileFileDto } from "@corvi/contracts/profile-files";
+import type { ConfigEditorFile } from "../config-files/configFiles.ts";
 import { waysOf } from "@corvi/change-workflow/validate";
 
 const useModal = (): React.RefObject<HTMLDialogElement | null> => {
@@ -115,26 +115,25 @@ export type ExistingWorkflowFiles =
   | { readonly status: "read"; readonly files: readonly ExistingWorkflowFile[] }
   | { readonly status: "failed"; readonly problem: string };
 
-/** The files a save into the global folder or one workspace would replace, from a files listing.
- * The shipped files are not among them: a global save of the same id copies over them. */
-const existingIn = (
-  files: readonly ProfileFileDto[],
-  workspace: string | undefined,
-): readonly ExistingWorkflowFile[] =>
-  files.flatMap((file): ExistingWorkflowFile[] => {
-    const label = file.label === undefined ? {} : { label: file.label };
-    if (file.scope === "global") return [{ id: file.id, scope: "global", ...label }];
-    if (file.scope === "workspace" && workspace !== undefined && file.workspace === workspace) {
-      return [{ id: file.id, scope: "workspace", ...label }];
-    }
-    return [];
-  });
+/** The files a save into Global or one workspace would replace, by the id a save names them with:
+ * in Global, the path inside the type's own folder (`workflow-steps/plan` is saved as `plan`). */
+const existingIn = (files: readonly ConfigEditorFile[]): readonly ExistingWorkflowFile[] =>
+  files.flatMap((file): ExistingWorkflowFile[] =>
+    file.place.source === "repository"
+      ? []
+      : [
+          {
+            id: file.place.source === "global" ? file.id.slice(file.id.indexOf("/") + 1) : file.id,
+            scope: file.place.source,
+            ...(file.label === undefined ? {} : { label: file.label }),
+          },
+        ],
+  );
 
-/** The files a save would replace, read afresh each time `load` is given (the dialog opening) and
- * again when the workspace becomes known. `null` while the dialog is closed. */
+/** The files a save would replace, read afresh each time `load` is given (the dialog opening).
+ * `null` while the dialog is closed. */
 export const useExistingWorkflowFiles = (
-  load: (() => Promise<{ readonly files: readonly ProfileFileDto[] }>) | null,
-  workspace: string | undefined,
+  load: (() => Promise<readonly ConfigEditorFile[]>) | null,
 ): ExistingWorkflowFiles => {
   const [existing, setExisting] = useState<ExistingWorkflowFiles>({ status: "reading" });
   useEffect(() => {
@@ -142,9 +141,7 @@ export const useExistingWorkflowFiles = (
     if (load === null) return;
     let alive = true;
     load()
-      .then(
-        (listing) => alive && setExisting({ status: "read", files: existingIn(listing.files, workspace) }),
-      )
+      .then((files) => alive && setExisting({ status: "read", files: existingIn(files) }))
       .catch(
         (error: unknown) =>
           alive &&
@@ -153,7 +150,7 @@ export const useExistingWorkflowFiles = (
     return () => {
       alive = false;
     };
-  }, [load, workspace]);
+  }, [load]);
   return existing;
 };
 
@@ -189,7 +186,7 @@ export function SaveAsDialog({
   const here = existing.status === "read" ? existing.files.filter((file) => file.scope === scope) : [];
   const chosen = id.trim();
   const replaces = here.find((file) => file.id === chosen);
-  const place = scope === "global" ? "the global folder" : "this workspace";
+  const place = scope === "global" ? "Global" : "this workspace";
   const noun = what === "template" ? "workflow template" : "workflow step";
   return (
     <dialog
@@ -234,7 +231,7 @@ export function SaveAsDialog({
             value={scope}
             onChange={(e) => setScope(e.target.value === "workspace" ? "workspace" : "global")}
           >
-            <option value="global">everywhere (global)</option>
+            <option value="global">everywhere (Global)</option>
             {workspace && <option value="workspace">this workspace</option>}
           </select>
         </label>
@@ -286,14 +283,14 @@ export function SaveAsDialog({
 }
 
 /** A referenced step file, edited where the template is: the change reaches every template that
- * points to it. A shipped or checkout file is shown but not written here. `onSave` answers the
+ * points to it. `onSave` answers the
  * reason it was refused, or null. */
 export function StepFileDialog({
   file,
   onCancel,
   onSave,
 }: {
-  file: ProfileFileDto;
+  file: ConfigEditorFile;
   onCancel: () => void;
   onSave: (text: string) => Promise<string | null>;
 }): JSX.Element {
@@ -301,44 +298,38 @@ export function StepFileDialog({
   const [text, setText] = useState(file.text);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const writable = file.scope === "global" || file.scope === "workspace";
   return (
     <dialog ref={ref} className="workflow-step-file-dialog" onCancel={onCancel} onClose={onCancel}>
       <h3>Workflow step {file.id}</h3>
       <p className="hint">
         <code>{file.path}</code>
-        {writable
-          ? " — every template that points to this step reads it."
-          : " — this file is not edited here: open it from the Steps tab of the Workflows page."}
+        {" — every template that points to this step reads it."}
       </p>
       <textarea
         aria-label="workflow step file"
         rows={20}
         value={text}
-        readOnly={!writable}
         onChange={(e) => setText(e.target.value)}
       />
       {problem && <p className="error">{problem}</p>}
       <div className="dialog-actions">
         <button type="button" onClick={onCancel} disabled={busy}>
-          {writable ? "Cancel" : "Close"}
+          Cancel
         </button>
-        {writable && (
-          <button
-            type="button"
-            className="primary"
-            disabled={busy}
-            onClick={() => {
-              setBusy(true);
-              void onSave(text).then((failure) => {
-                setBusy(false);
-                setProblem(failure);
-              });
-            }}
-          >
-            Save step file
-          </button>
-        )}
+        <button
+          type="button"
+          className="primary"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            void onSave(text).then((failure) => {
+              setBusy(false);
+              setProblem(failure);
+            });
+          }}
+        >
+          Save step file
+        </button>
       </div>
     </dialog>
   );

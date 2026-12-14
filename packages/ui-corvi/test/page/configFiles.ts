@@ -1,0 +1,294 @@
+/**
+ * The configuration files as the fake keeps them for a test: Global and each workspace a root of
+ * the file API (`/api/files/…`), and the configuration API over them (`/api/config/…`). A file's
+ * type is its double extension, as on the server, and what the index says of it is read by the
+ * type's own parser: a file the server would mark is marked here with the same reasons. Global's
+ * files live in its five folders, and anything else there is refused as the server refuses it.
+ *
+ * Only what the Configuration view and the editors read is modelled: text files, no git, no
+ * checkouts, and a move asks about the references a test gives (`references`).
+ */
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { Result } from "effect";
+
+import { parseActionFile } from "@corvi/actions/model";
+import { builtinActionsDir } from "@corvi/actions/node";
+import { parseHarnessProfileFile } from "@corvi/agents/harness-profile";
+import { builtinSubagentProfilesDir } from "@corvi/agents/node";
+import { parseSubagentProfileFile } from "@corvi/agents/subagent-profile";
+import { checkTemplateText } from "@corvi/change-workflow/discovery";
+import { parseWorkflowStepFile, templateTurnedOff } from "@corvi/change-workflow/model";
+import { builtinWorkflowStepsDir, builtinWorkflowTemplatesDir } from "@corvi/change-workflow/node";
+import {
+  ACTION_FILE_KINDS,
+  identityOf,
+  isActionFileType,
+  typeOf,
+  type ConfigIndex,
+  type ConfigIndexEntry,
+  type ConfigReference,
+} from "@corvi/contracts/config-files";
+import type { FileRootRef, TreeListing } from "@corvi/contracts/files";
+import { keyOf } from "@corvi/markdown/scoped";
+import type { FakeHandler, FakeRequest } from "./server.ts";
+
+/** Where a file is: Global, or a workspace by id. */
+export type FakePlace = "global" | { readonly workspace: string };
+
+export type FakeConfigFiles = {
+  /** Answers the file API and the configuration API; anything else is left to the fake. */
+  readonly handle: FakeHandler;
+  /** A file's text as it stands now, or undefined when it is not there. */
+  readonly text: (place: FakePlace, path: string) => string | undefined;
+  /** Every path of a place, sorted. */
+  readonly paths: (place: FakePlace) => readonly string[];
+  /** Write a file as something other than the page would: another window, the server's own side. */
+  readonly write: (place: FakePlace, path: string, text: string) => void;
+  /** What names the files a move would take along: asked about before a move, and what a move with
+   * `rewrite` counts as rewritten. */
+  readonly references: (refs: readonly ConfigReference[]) => void;
+  /** The moves the page asked for, with whether it asked to rewrite. */
+  readonly moves: () => readonly { readonly from: string; readonly to: string; readonly rewrite: boolean }[];
+};
+
+const GLOBAL_FOLDERS = ["actions", "harnesses", "subagents", "workflow-steps", "workflow-templates"];
+
+/** The shipped files of one folder, as the server copies them into Global once. */
+const shipped = (dir: string, folder: string): [string, string][] =>
+  readdirSync(dir)
+    .filter((name) => typeOf(name) !== undefined)
+    .sort()
+    .map((name) => [`${folder}/${name}`, readFileSync(join(dir, name), "utf8")]);
+
+/** A fresh install's Global: the shipped files, each copied there once. */
+export const freshGlobal = (): [string, string][] => [
+  ...shipped(builtinActionsDir(), "actions"),
+  ...shipped(builtinSubagentProfilesDir(), "subagents"),
+  ...shipped(builtinWorkflowStepsDir(), "workflow-steps"),
+  ...shipped(builtinWorkflowTemplatesDir(), "workflow-templates"),
+];
+
+const placeKey = (place: FakePlace): string =>
+  place === "global" ? "global" : `workspace:${place.workspace}`;
+
+const placeOfRoot = (root: FileRootRef | undefined): FakePlace | undefined =>
+  root?._tag === "global" ? "global" : root?._tag === "workspace" ? { workspace: root.workspace } : undefined;
+
+const placeOfQuery = (search: URLSearchParams): FakePlace | undefined => {
+  const root = search.get("root");
+  if (root === "global") return "global";
+  const workspace = search.get("workspace");
+  return root === "workspace" && workspace !== null ? { workspace } : undefined;
+};
+
+const json = (status: number, error: string): Response => Response.json({ error }, { status });
+
+/** What a type's own parser says of a file: its label, whether it is off, and what is wrong. */
+const said = (path: string, text: string): Pick<ConfigIndexEntry, "label" | "enabled" | "problems"> => {
+  const type = typeOf(path);
+  const id = identityOf(path) ?? path;
+  const of = <T extends { readonly label: string; readonly enabled?: boolean }>(
+    parsed: Result.Result<T, { readonly reasons: readonly string[] }>,
+  ): Pick<ConfigIndexEntry, "label" | "enabled" | "problems"> =>
+    Result.isSuccess(parsed)
+      ? {
+          label: parsed.success.label,
+          ...(parsed.success.enabled === false ? { enabled: false as const } : {}),
+        }
+      : { problems: parsed.failure.reasons };
+  if (type === undefined) return {};
+  if (isActionFileType(type)) return of(parseActionFile(text, ACTION_FILE_KINDS[type]));
+  if (type === "subagent") return of(parseSubagentProfileFile(text));
+  if (type === "harness") return of(parseHarnessProfileFile(text));
+  if (type === "step") return of(parseWorkflowStepFile(text));
+  const checked = checkTemplateText(text, id);
+  return "value" in checked
+    ? { label: checked.value.label, ...(templateTurnedOff(text) ? { enabled: false as const } : {}) }
+    : { problems: checked.reasons };
+};
+
+/** Configuration files: Global seeded with `global` (a fresh install's when left out), and each
+ * workspace with its own. */
+export const fakeConfigFiles = (
+  seed: {
+    readonly global?: readonly (readonly [string, string])[];
+    readonly workspaces?: Readonly<Record<string, readonly (readonly [string, string])[]>>;
+  } = {},
+): FakeConfigFiles => {
+  const roots = new Map<string, Map<string, string>>();
+  roots.set("global", new Map(seed.global ?? freshGlobal()));
+  for (const [workspace, files] of Object.entries(seed.workspaces ?? {}))
+    roots.set(`workspace:${workspace}`, new Map(files));
+  const rootOf = (place: FakePlace): Map<string, string> => {
+    const key = placeKey(place);
+    const found = roots.get(key) ?? new Map<string, string>();
+    roots.set(key, found);
+    return found;
+  };
+  let references: readonly ConfigReference[] = [];
+  const moves: { from: string; to: string; rewrite: boolean }[] = [];
+  const revision = (text: string): string => Bun.hash(text).toString(16);
+
+  /** Why a path cannot be made in a place, as the server's confinement says it. */
+  const refused = (place: FakePlace, path: string): string | undefined =>
+    place === "global" && !GLOBAL_FOLDERS.includes(path.split("/")[0] ?? "")
+      ? `only ${GLOBAL_FOLDERS.join(", ")} are this folder's`
+      : undefined;
+
+  const listing = (files: Map<string, string>, dir: string): TreeListing => {
+    const prefix = dir === "" ? "" : `${dir}/`;
+    const seen = new Map<string, "file" | "directory">();
+    for (const path of files.keys()) {
+      if (!path.startsWith(prefix)) continue;
+      const rest = path.slice(prefix.length);
+      if (rest === ".keep") continue;
+      const slash = rest.indexOf("/");
+      seen.set(slash < 0 ? rest : rest.slice(0, slash), slash < 0 ? "file" : "directory");
+    }
+    if (dir === "" && files === roots.get("global"))
+      for (const folder of GLOBAL_FOLDERS) if (!seen.has(folder)) seen.set(folder, "directory");
+    return {
+      entries: [...seen]
+        .sort(([a, ak], [b, bk]) => (ak === bk ? a.localeCompare(b) : ak === "directory" ? -1 : 1))
+        .map(([name, kind]) => ({ name, path: `${prefix}${name}`, kind })),
+    };
+  };
+
+  const under = (files: Map<string, string>, path: string): string[] =>
+    [...files.keys()].filter((one) => one === path || one.startsWith(`${path}/`));
+
+  const move = (files: Map<string, string>, from: string, to: string): Response | undefined => {
+    const moving = under(files, from);
+    if (moving.length === 0) return json(404, `${from} is not there`);
+    if (under(files, to).length > 0) return json(409, `${to} is there already`);
+    for (const path of moving) {
+      const text = files.get(path) ?? "";
+      files.delete(path);
+      files.set(`${to}${path.slice(from.length)}`, text);
+    }
+    return undefined;
+  };
+
+  const index = (place: FakePlace): ConfigIndex => {
+    const files = rootOf(place);
+    const source = place === "global" ? "global" : "workspace";
+    const origin = place === "global" ? undefined : place.workspace;
+    return {
+      files: [...files]
+        .filter(([path]) => typeOf(path) !== undefined)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([path, text]) => {
+          const type = typeOf(path)!;
+          const id = identityOf(path)!;
+          return { path, type, id, key: keyOf(source, origin, id), ...said(path, text) };
+        }),
+    };
+  };
+
+  const handle = (request: FakeRequest): unknown => {
+    const body = request.body as
+      | {
+          readonly root?: FileRootRef;
+          readonly file?: string;
+          readonly from?: string;
+          readonly to?: string;
+          readonly text?: string;
+          readonly content?: string;
+          readonly kind?: "file" | "folder";
+          readonly baseRevision?: string;
+          readonly rewrite?: boolean;
+        }
+      | undefined;
+    const place = placeOfRoot(body?.root) ?? placeOfQuery(request.search);
+    if (place === undefined) return undefined;
+    const files = rootOf(place);
+    const file = request.search.get("file") ?? body?.file ?? "";
+    switch (`${request.method} ${request.path}`) {
+      case "GET /api/files/list": {
+        const dir = request.search.get("dir") ?? "";
+        // A file is not a folder, as the server's readdir says.
+        return files.has(dir) ? json(400, `${dir} is not a folder`) : listing(files, dir);
+      }
+      case "GET /api/files/all":
+        return { files: [...files.keys()].sort(), truncated: false };
+      case "GET /api/files/read": {
+        const text = files.get(file);
+        return text === undefined
+          ? json(404, `${file} is not there`)
+          : { _tag: "Text", text, revision: revision(text), bytes: text.length };
+      }
+      case "PUT /api/files/save": {
+        const now = files.get(file);
+        if (body?.baseRevision !== undefined && now !== undefined && revision(now) !== body.baseRevision)
+          return json(409, `${file} changed since it was read`);
+        files.set(file, body?.text ?? "");
+        return { revision: revision(body?.text ?? "") };
+      }
+      case "POST /api/files/create": {
+        const problem = refused(place, file);
+        if (problem !== undefined) return json(400, problem);
+        if (under(files, file).length > 0) return json(409, `${file} is there already`);
+        // A folder is what is under it: an empty one is a placeholder the listing reads past.
+        if (body?.kind === "folder") files.set(`${file}/.keep`, "");
+        else files.set(file, body?.content ?? "");
+        return { file };
+      }
+      case "POST /api/files/move":
+      case "POST /api/config/move": {
+        const from = body?.from ?? "";
+        const to = body?.to ?? "";
+        const problem = refused(place, to);
+        if (problem !== undefined) return json(400, problem);
+        const failed = move(files, from, to);
+        if (failed !== undefined) return failed;
+        if (request.path === "/api/config/move") {
+          moves.push({ from, to, rewrite: body?.rewrite === true });
+          return { file: to, rewritten: body?.rewrite === true ? references.length : 0 };
+        }
+        return { file: to };
+      }
+      case "POST /api/files/copy": {
+        const from = body?.from ?? "";
+        const to = body?.to ?? "";
+        const problem = refused(place, to);
+        if (problem !== undefined) return json(400, problem);
+        if (under(files, to).length > 0) return json(409, `${to} is there already`);
+        for (const path of under(files, from))
+          files.set(`${to}${path.slice(from.length)}`, files.get(path) ?? "");
+        return { file: to };
+      }
+      case "GET /api/files/deletion": {
+        const going = under(files, file);
+        return {
+          file,
+          kind: files.has(file) ? "file" : "folder",
+          files: going.length,
+          lost: [],
+          lostCount: 0,
+          revision: revision(going.map((path) => `${path}\n${files.get(path)}`).join("\n")),
+        };
+      }
+      case "DELETE /api/files":
+        for (const path of under(files, file)) files.delete(path);
+        return {};
+      case "GET /api/config/index":
+        return index(place);
+      case "GET /api/config/references":
+        return { references };
+      default:
+        return undefined;
+    }
+  };
+
+  return {
+    handle,
+    text: (place, path) => rootOf(place).get(path),
+    paths: (place) => [...rootOf(place).keys()].sort(),
+    write: (place, path, text) => void rootOf(place).set(path, text),
+    references: (refs) => {
+      references = refs;
+    },
+    moves: () => moves,
+  };
+};

@@ -264,6 +264,7 @@ export const writeSettings = (next: Settings): Effect.Effect<SettingsView, BadRe
         devices: stored.devices,
         // The record of the built-ins copied is Corvi's own bookkeeping, never the page's.
         builtinsCopied: stored.builtinsCopied,
+        typedFilesConverted: stored.typedFilesConverted,
       }) ?? {}) as ConfigFile;
     });
 

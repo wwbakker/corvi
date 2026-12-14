@@ -1,42 +1,115 @@
-/* Actions: the files behind the menu, one row per file and one editor at a time. */
-
-/* Editing an action: the editor's frame, as the plan's is — the Markdown source fills what the
-   header and the path line leave, and the field documentation docks to its right
-   (packages/ui-corvi/src/actions/ActionEditor.tsx). The frame is the window's height minus the page's
-   padding below it (48px): the header row above it starts at the window's edge, so the frame runs
-   from there to where the page ends, and neither column can hang a scrollbar on the window. */
-/* The file pages stack their cards; the cards get the dashboard's air between them, so the
-   page reads as a column of things rather than one long sheet. */
-.page.actions-page > .widget + .widget,
-.page.subagents-page > .widget + .widget,
-.page.harnesses-page > .widget + .widget {
-  margin-top: 16px;
-}
-
-.page.actions-page > .hint + .widget,
-.page.subagents-page > .hint + .widget,
-.page.harnesses-page > .hint + .widget {
-  margin-top: 12px;
-}
-
-.page.actions-page.editing,
-.page.subagents-page.editing,
-.page.harnesses-page.editing,
-.page.workflow-steps-page.editing,
-.page.workflow-templates-page.editing {
+/* The Configuration view (packages/ui-corvi/src/config-files/ConfigurationPage.tsx): the tree on the
+   left, the open file's editor on the right, both as tall as the window leaves them, as the
+   Settings split is. Each column scrolls on its own. */
+.content:has(> .page.configuration-page) {
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - 48px);
+  overflow: hidden;
 }
-
-/* The rows above the editor keep their height, and a deep path wraps rather than widening the page. */
-.page.actions-page.editing > .hint,
-.page.subagents-page.editing > .hint,
-.page.harnesses-page.editing > .hint,
-.page.workflow-steps-page.editing > .hint,
-.page.workflow-templates-page.editing > :is(.hint, .error-banner) {
+.page.configuration-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.page.configuration-page > .page-chrome {
+  flex: none;
+}
+.configuration-page > :is(.hint, .configuration-changes) {
   flex: none;
   overflow-wrap: anywhere;
+}
+/* A flex column keeps margins apart: the chrome's own space is the only space above the hint. */
+.configuration-page > .hint {
+  margin-top: 0;
+}
+.configuration-changes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.configuration-panes {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(200px, 280px) minmax(0, 1fr);
+  gap: 16px;
+}
+.configuration-tree {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.configuration-editor {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* The page's notice stays on its title row: one line, cut short. */
+.configuration-page > .page-chrome .summary {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* The open file's title row wraps its buttons rather than running past the pane. */
+.configuration-editor .page-chrome > header {
+  flex-wrap: wrap;
+  height: auto;
+  min-height: var(--titlebar-height);
+}
+/* A narrow window: the tree above at a height of its own, the editor under it at the height it
+   needs, and the page scrolls. */
+@media (max-width: 720px) {
+  .content:has(> .page.configuration-page) {
+    overflow-y: auto;
+  }
+  .page.configuration-page {
+    flex: none;
+  }
+  .configuration-panes {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(120px, 30vh) auto;
+  }
+  /* The template editor, stacked, scrolls inside itself at the window's height. */
+  .configuration-editor .workflow-editor {
+    max-height: 90vh;
+  }
+}
+/* An editor pane too narrow for the docs beside the text: they go under it. */
+.configuration-editor {
+  container: configuration-editor / inline-size;
+}
+@container configuration-editor (max-width: 640px) {
+  .action-editor {
+    flex-direction: column;
+  }
+  .action-editor > .md-editor {
+    min-height: 160px;
+  }
+  .action-editor > .action-docs {
+    width: auto;
+    max-height: 40%;
+  }
+}
+.configuration-editor > :is(.hint, .error-banner) {
+  flex: none;
+  overflow-wrap: anywhere;
+}
+/* A typed `.corvi/` file in the Files tab: its type's editor fills the viewer. */
+.viewer-config-editor {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.move-references-dialog ul {
+  max-height: 40vh;
+  overflow-y: auto;
 }
 
 /* A file editor's title (`EditorChrome`) is the file's id, a name we did not write, and the row
@@ -265,17 +338,6 @@
 
 .action-docs .values .note {
   font-style: italic;
-}
-
-/* The filename beside the label is the file's name, not its name to you. */
-.page.actions-page .widget p code {
-  color: var(--muted);
-}
-
-/* One row per scope: the scope's name keeps a single line beside the id field and its button —
-   a wrapped "Default / workspace" reads as two headings. */
-.page.actions-page .widget h3 {
-  white-space: nowrap;
 }
 
 /* Settings: a fixed header and one compact line over a split body — the tree of sections on the
@@ -759,4 +821,14 @@
 .settings label.check small {
   display: block;
   color: var(--muted);
+}
+
+/* A typed file's own icon in the Configuration tree, in the browser's icon box. */
+.configuration-tree .config-type-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
 }

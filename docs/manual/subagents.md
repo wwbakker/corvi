@@ -62,29 +62,27 @@ settles once you answer and it finishes.
 
 A profile is a template for a subagent: the harness profile it runs in, the model and effort, and
 the initial prompt.
-Profiles are files, with the same scopes and editing as actions (see
+Profiles are `.subagent.md` files, edited in the Configuration view (see
 [configuration](configuration.md#subagent-profiles)). Corvi ships a `reviewer`, copied to Global
 once and turned off: switch it on, or write your own, before an agent can run it. `corvi subagent profile list` (the `setup` tool's `subagent.profile.list`) shows what this change can run — the keys `create` accepts,
-`global:reviewer` and the rest, with the files that did not parse and why — and
-`corvi subagent profile write <id> --scope global|workspace|repository` adds one (the scope is
-explicit; a repository profile is the file `<checkout>/.corvi/subagents/<id>.md`, named with
-`--repository <name>`).
+`global:subagents/reviewer` and the rest, with the files that did not parse and why. A
+repository's profiles are its checkout's own, anywhere under `<checkout>/.corvi/`.
 
-A profile with `enabled: false` in its frontmatter is turned off: it stays on the Subagents page
-(dimmed, with its switch to turn it on again) but is not offered — `subagent profile list` leaves it
-out and `subagent create` refuses it. It still wins its id over less specific scopes, so turning off
-a repository's `reviewer` does not bring the global one back
+A profile with `enabled: false` in its frontmatter is turned off: it stays in the Configuration
+view (dimmed, with **Turn on** in its menu) but is not offered — `subagent profile list` leaves it
+out and `subagent create` refuses it. It still hides the same path in less specific places, so
+turning off a workspace's `subagents/reviewer` does not bring Global's back
 ([turning a file off](configuration.md#turning-a-file-off)).
 
-`subagent create` takes a profile's key (`global:reviewer`), or its bare id (`reviewer`) when one
-profile has that id. The same id in two repositories is two profiles: a bare id that fits several
-is refused with their keys. A name that fits nothing is refused with the keys the change is
+`subagent create` takes a profile's key (`global:subagents/reviewer`), its path, or its bare name
+(`reviewer`) when one profile has that name in the first place that has any. The same name in two
+repositories is two profiles: a bare name that fits several is refused with their keys. A name that fits nothing is refused with the keys the change is
 offered.
 
 ## Creating and talking to a subagent
 
 ```sh
-corvi subagent create global:reviewer --prompt "Review the plan and the diff"
+corvi subagent create reviewer --prompt "Review the plan and the diff"
 corvi subagent list
 corvi subagent await <id>                    # until the latest turn is settled
 corvi subagent result <id>                   # its reply; an attributed reply names the turn it answers

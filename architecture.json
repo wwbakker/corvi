@@ -86,6 +86,7 @@
         "@corvi/terminals",
         "@corvi/actions",
         "@corvi/change-workflow",
+        "@corvi/markdown",
         "@corvi/agents",
         "@corvi/workflows",
         "@corvi/client",

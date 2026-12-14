@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { Effect, Result } from "effect";
+import { Result } from "effect";
 
 import {
   definitionOfWorkflow,
   parseChangeWorkflow,
   parseWorkflowDefinition,
+  templateTurnedOff,
   parseWorkflowStepFile,
   questionsOf,
   serializeChangeWorkflow,
@@ -27,18 +29,34 @@ import {
 import { renderWorkflowOverview, renderWorkflowStep } from "../src/guide.ts";
 import {
   checkTemplateText,
-  findByKeyOrId,
+  findWorkflowFile,
   hidesSavedStep,
   matchesStepFile,
   mergeWorkflowFiles,
   resolveTemplate,
 } from "../src/discovery.ts";
-import {
-  builtinWorkflowStepsDir,
-  builtinWorkflowTemplatesDir,
-  discoverWorkflowFiles,
-  type WorkflowRoots,
-} from "../src/node/index.ts";
+import { builtinWorkflowStepsDir, builtinWorkflowTemplatesDir } from "../src/node/index.ts";
+import type { WorkflowFileInput } from "../src/discovery.ts";
+
+/** The one entry a reference names, or none. */
+const findByKeyOrId = <T extends Parameters<typeof findWorkflowFile>[0][number]>(
+  entries: readonly T[],
+  reference: string,
+): T | undefined => {
+  const match = findWorkflowFile(entries, reference);
+  return match.kind === "one" ? match.entry : undefined;
+};
+
+/** A folder's files of one extension, as the server reads a Global root. */
+const readFolder = (dir: string, extension: string): WorkflowFileInput[] =>
+  readdirSync(dir)
+    .filter((name) => name.endsWith(extension))
+    .sort()
+    .map((name) => ({
+      id: name.slice(0, -extension.length),
+      source: "global" as const,
+      text: readFileSync(join(dir, name), "utf8"),
+    }));
 
 const AT = "2026-12-02T10:00:00.000Z";
 const agent: OperationContext = { by: "agent", at: AT };
@@ -383,9 +401,7 @@ test("a workflow step turned off still shadows its id, and says it is off", () =
       },
     ],
   });
-  expect(discovery.steps.map((one) => [one.key, one.step.enabled])).toEqual([
-    ["workspace:personal:review", false],
-  ]);
+  expect(discovery.steps.map((one) => [one.key, one.step.enabled])).toEqual([["workspace:review", false]]);
 });
 
 test("discovery lets a more specific scope shadow a template and skips broken files", () => {
@@ -414,7 +430,7 @@ test("discovery lets a more specific scope shadow a template and skips broken fi
     steps: [],
   });
   expect(findByKeyOrId(copied.templates, "builtin:feature")?.key).toBe("global:feature");
-  // …or the more specific file of that id that shadows the copy now.
+  // …even when a more specific file of that id shadows the copy: the key pinned the shipped file.
   const shadowed = mergeWorkflowFiles({
     templates: [
       { id: "feature", source: "global", text: FEATURE },
@@ -422,18 +438,15 @@ test("discovery lets a more specific scope shadow a template and skips broken fi
     ],
     steps: [],
   });
-  expect(findByKeyOrId(shadowed.templates, "builtin:feature")?.key).toBe("workspace:ws:feature");
+  expect(findByKeyOrId(shadowed.allTemplates, "builtin:feature")?.key).toBe("global:feature");
 });
 
 test("the shipped templates and steps all parse and validate", async () => {
   // Read as a global folder, the shipped files are what the server copies there.
-  const shipped = (global: string): WorkflowRoots => ({ global, workspaces: [], repositories: [] });
-  const discovery = await Effect.runPromise(
-    discoverWorkflowFiles({
-      templates: shipped(builtinWorkflowTemplatesDir()),
-      steps: shipped(builtinWorkflowStepsDir()),
-    }),
-  );
+  const discovery = mergeWorkflowFiles({
+    templates: readFolder(builtinWorkflowTemplatesDir(), ".workflow.yaml"),
+    steps: readFolder(builtinWorkflowStepsDir(), ".step.md"),
+  });
   expect(discovery.skipped).toEqual([]);
   expect(discovery.templates.map((one) => one.id)).toEqual(["feature"]);
   expect(discovery.steps.map((one) => one.id).sort()).toEqual([
@@ -520,12 +533,14 @@ test("only a more specific step file hides one saved for a template to point to"
 
 test("a reference takes nothing but its id and position from the template", () => {
   const parsed = parseWorkflowDefinition(
-    "steps:\n  - { id: a, step: plan, label: Mine, instructions: Other }\n  - { id: b, step: 'not ok' }\n",
+    "steps:\n  - { id: a, step: plan, label: Mine, instructions: Other }\n  - { id: b, step: 'not ok' }\n  - { id: c, step: 'global:workflow-steps/plan' }\n  - { id: d, step: 'other:plan' }\n",
   );
   expect(Result.isFailure(parsed) && parsed.failure.reasons).toEqual([
     'steps[0].label: not allowed with step (it comes from the workflow step "plan")',
     'steps[0].instructions: not allowed with step (it comes from the workflow step "plan")',
-    'steps[1].step: "not ok" is not a name Corvi can use (letters, digits, . _ -)',
+    'steps[1].step: "not ok" does not name a file (a name, a path of names, or a key)',
+    // A key or a path names a file as well as a bare name does; an unknown prefix does not.
+    'steps[3].step: "other:plan" does not name a file (a name, a path of names, or a key)',
   ]);
 });
 
@@ -651,6 +666,14 @@ test("a workflow copied from a template remembers each step file, and save-as ca
   if (!Result.isSuccess(oddly)) throw new Error(oddly.failure.message);
   expect(oddly.success.steps.at(-1)?.step).toBeUndefined();
   expect(Result.isSuccess(parseChangeWorkflow(serializeChangeWorkflow(oddly.success)))).toBe(true);
+  // A step file in a folder (Global's are all in `workflow-steps/`) is remembered by its path.
+  const nested = applyWorkflowOperation(
+    workflow,
+    { op: "add", template: "workflow-steps/plan" },
+    { ...user, stepTemplate: { id: "workflow-steps/plan", step: file } },
+  );
+  if (!Result.isSuccess(nested)) throw new Error(nested.failure.message);
+  expect(nested.success.steps.at(-1)?.step).toBe("workflow-steps/plan");
   // A change's workflow holds whole steps: a template's bare reference is refused there.
   const bare = parseChangeWorkflow("steps: [{ id: plan, step: plan }]\n");
   expect(Result.isFailure(bare) && bare.failure.reasons).toEqual([
@@ -903,6 +926,21 @@ test("a step that delegates to a Corvi subagent is a warning only where there ar
 });
 
 test("the shipped review step is one that delegates to a Corvi subagent", async () => {
-  const text = await Bun.file(join(builtinWorkflowStepsDir(), "agent-review.md")).text();
+  const text = await Bun.file(join(builtinWorkflowStepsDir(), "agent-review.step.md")).text();
   expect(usesCorviSubagents(Result.getOrThrow(parseWorkflowStepFile(text)))).toBe(true);
+});
+
+test("a template is turned off by `enabled: false` at its top, and still shadows its identity", () => {
+  const off = `enabled: false\n${FEATURE}`;
+  expect(templateTurnedOff(off)).toBe(true);
+  expect(templateTurnedOff(FEATURE)).toBe(false);
+  expect(templateTurnedOff("enabled: no\n")).toBe(false);
+  const discovery = mergeWorkflowFiles({
+    templates: [
+      { id: "feature", source: "global", text: FEATURE },
+      { id: "feature", source: "workspace", origin: "personal", text: off },
+    ],
+    steps: [],
+  });
+  expect(discovery.templates.map((one) => [one.key, one.enabled])).toEqual([["workspace:feature", false]]);
 });

@@ -3,14 +3,7 @@ import { expect, test } from "bun:test";
 import type { WorkflowSaveAsRequestDto } from "@corvi/contracts/change-workflow";
 import { mergeWorkflowFiles, type WorkflowDiscovery, type WorkflowFileInput } from "../src/discovery.ts";
 import type { ChangeWorkflow, WorkflowDefinition, WorkflowStep } from "../src/model.ts";
-import {
-  savedKey,
-  stepFileOfStep,
-  stepFileTaken,
-  templateOfWorkflow,
-  withStepFile,
-  type SaveTarget,
-} from "../src/saveAs.ts";
+import { stepFileOfStep, templateOfWorkflow, withStepFile, type SaveTarget } from "../src/saveAs.ts";
 import { applyWorkflowOperation, startWorkflow } from "../src/transitions.ts";
 
 const AT = "2026-12-10T10:00:00.000Z";
@@ -149,13 +142,6 @@ test("a block folds back to its template, unless that template is the saved one 
   );
 });
 
-test("the key answered names the file written, in each scope", () => {
-  expect(savedKey(target({ scope: "global" }))).toBe("global:saved");
-  expect(savedKey(target({ scope: "workspace" }))).toBe(`workspace:${WORKSPACE}:saved`);
-  expect(savedKey(target({ scope: "workspace", workspace: "elsewhere" }))).toBe("workspace:elsewhere:saved");
-  expect(savedKey(target({ scope: "repository", repository: "repo" }))).toBe("repository:repo:saved");
-});
-
 test("a step saved as a step file keeps what it says, not where it sits", () => {
   expect(
     stepFileOfStep({
@@ -178,22 +164,6 @@ test("a step saved as a step file keeps what it says, not where it sits", () => 
     outcomes: ["done"],
     instructions: "Plan it.",
   });
-});
-
-test("a step file is taken only by one of that id in the very scope the save writes to", () => {
-  const files = [
-    { id: "saved", scope: "workspace", workspace: WORKSPACE },
-    { id: "saved", scope: "repository", repository: "repo" },
-    { id: "other", scope: "global" },
-  ];
-  expect(stepFileTaken(files, target({ scope: "workspace" }))).toBe(true);
-  expect(stepFileTaken(files, target({ scope: "workspace", workspace: WORKSPACE }))).toBe(true);
-  expect(stepFileTaken(files, target({ scope: "repository", repository: "repo" }))).toBe(true);
-  // Another workspace, another checkout, another scope or another id is free.
-  expect(stepFileTaken(files, target({ scope: "workspace", workspace: "elsewhere" }))).toBe(false);
-  expect(stepFileTaken(files, target({ scope: "repository", repository: "other" }))).toBe(false);
-  expect(stepFileTaken(files, target({ scope: "global" }))).toBe(false);
-  expect(stepFileTaken(files, target({ id: "other", scope: "global" }))).toBe(true);
 });
 
 test("a step saved as a step file remembers it; the other steps are left as they are", () => {

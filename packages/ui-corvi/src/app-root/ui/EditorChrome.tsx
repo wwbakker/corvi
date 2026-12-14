@@ -24,7 +24,8 @@ export function EditorChrome({
   readonly children?: ReactNode;
   readonly onCancel: () => void;
   readonly onSave: () => void;
-  readonly onDelete: () => void;
+  /** Absent where the file is deleted elsewhere (the Files tab's heading). */
+  readonly onDelete?: () => void;
 }): JSX.Element {
   return (
     <PageChrome title={title} className="editor-chrome">
@@ -35,7 +36,7 @@ export function EditorChrome({
       <button className="create" onClick={onSave}>
         Save
       </button>
-      <button onClick={onDelete}>Delete</button>
+      {onDelete && <button onClick={onDelete}>Delete</button>}
     </PageChrome>
   );
 }

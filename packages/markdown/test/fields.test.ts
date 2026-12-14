@@ -8,6 +8,8 @@ import {
   frontmatterRange,
   writeBody,
   writeField,
+  writeYamlKey,
+  writeYamlScalars,
   type FieldSpec,
 } from "../src/fields.ts";
 
@@ -156,4 +158,46 @@ test("problems: a closed set's true and false are YAML booleans, not quoted word
   expect(messages('notify: "true"')).toEqual(["notify: true, unquoted"]);
   expect(messages("notify: 'false'")).toEqual(["notify: false, unquoted"]);
   expect(messages("notify: maybe")).toEqual(["notify: maybe is not one of false, true, on-failure"]);
+});
+
+test("a YAML document's scalars are set in place, in flow and block style, comments kept", () => {
+  const text = [
+    "# the shipped feature",
+    "label: Feature",
+    "steps:",
+    "  - { id: plan, step: plan } # flow",
+    "  - id: review",
+    "    step: agent-review # block",
+    "",
+  ].join("\n");
+  expect(
+    writeYamlScalars(text, [
+      { path: ["steps", 0, "step"], value: "workflow-steps/plan" },
+      { path: ["steps", 1, "step"], value: "strict" },
+    ]),
+  ).toBe(
+    [
+      "# the shipped feature",
+      "label: Feature",
+      "steps:",
+      "  - { id: plan, step: workflow-steps/plan } # flow",
+      "  - id: review",
+      "    step: strict # block",
+      "",
+    ].join("\n"),
+  );
+  // Nothing is guessed: not YAML, or a path that is not a scalar, changes nothing.
+  expect(writeYamlScalars("a: [unclosed", [{ path: ["a"], value: "x" }])).toBeUndefined();
+  expect(writeYamlScalars(text, [{ path: ["steps"], value: "x" }])).toBeUndefined();
+});
+
+test("a top-level YAML key is set, added first, or removed, and the rest stays as written", () => {
+  const text = "# mine\nlabel: Feature\nsteps: [{ id: a }]\n";
+  expect(writeYamlKey(text, "enabled", false)).toBe(
+    "# mine\nenabled: false\nlabel: Feature\nsteps: [ { id: a } ]\n",
+  );
+  const off = "label: Feature\nenabled: false\nsteps: []\n";
+  expect(writeYamlKey(off, "enabled", undefined)).toBe("label: Feature\nsteps: []\n");
+  expect(writeYamlKey(off, "label", "Other")).toBe("label: Other\nenabled: false\nsteps: []\n");
+  expect(writeYamlKey("- a\n- b\n", "enabled", false)).toBeUndefined();
 });

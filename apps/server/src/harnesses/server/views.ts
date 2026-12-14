@@ -106,16 +106,21 @@ const summaryOf = (
       : { ...base, problem: previewError(preview.failure) };
   });
 
-/** Every harness profile this change can use, with its resolved view and the change's selection. */
+/** Every harness profile this change can use, with its resolved view and the change's selection.
+ * `only` keeps the one profile with that key, a shadowed one too: what a prefixed reference names. */
 export const harnessProfilesFor = (
   change: Change,
-  options: { readonly views?: boolean } = {},
+  options: { readonly views?: boolean; readonly only?: string } = {},
 ): Effect.Effect<HarnessProfileListResponseDto> =>
   Effect.gen(function* () {
     const discovery = yield* harnessProfileDiscoveryFor(change);
     const roots = yield* harnessProfileScopeRootsFor(change);
     const profiles: HarnessProfileSummaryDto[] = [];
-    for (const found of discovery.profiles) {
+    const listed =
+      options.only === undefined
+        ? discovery.profiles
+        : discovery.all.filter((profile) => profile.key === options.only);
+    for (const found of listed) {
       const resolved = resolveHarnessProfileByKey(discovery, found.key);
       if (Result.isFailure(resolved)) {
         profiles.push({

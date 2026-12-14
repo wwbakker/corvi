@@ -2,9 +2,8 @@
  * environment for a change beside it. */
 import { type JSX } from "react";
 import { harnessProfileFields } from "@corvi/agents/fields";
-import type { HarnessProfileFileDto } from "@corvi/contracts/harness-profiles";
 
-import { FileEditor } from "../app-root/ui/FileEditor.tsx";
+import { FileEditor, type EditorFile } from "../app-root/ui/FileEditor.tsx";
 import { HarnessProfileDocs } from "./HarnessProfileDocs.tsx";
 
 export function HarnessProfileEditor({
@@ -16,13 +15,13 @@ export function HarnessProfileEditor({
   onCancel,
   onDelete,
 }: {
-  file: HarnessProfileFileDto;
+  file: EditorFile;
   draft: string;
   notice: string | null;
   onDraft: (text: string) => void;
   onSave: () => void;
   onCancel: () => void;
-  onDelete: () => void;
+  onDelete?: () => void;
 }): JSX.Element {
   return (
     <FileEditor
@@ -32,7 +31,7 @@ export function HarnessProfileEditor({
       onDraft={onDraft}
       onSave={onSave}
       onCancel={onCancel}
-      onDelete={onDelete}
+      {...(onDelete === undefined ? {} : { onDelete })}
       documentName="harness"
       placeholder="YAML frontmatter for the environment (label, harness, basedOnHarnessProfile, model, effort, instructions, sections), the body for notes."
       docsKey="corvi:harnesses-docs"

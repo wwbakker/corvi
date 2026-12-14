@@ -14,7 +14,11 @@ import type { DeletionAssessment, FilePlaced, FileRootRef } from "@corvi/contrac
 import type { LocalStatus } from "@corvi/contracts/integrations/review";
 import type { Decoration, FileChange, FileEntry, FileRoot, MarkTone } from "@corvi/ui-file-browser/browser";
 import { documentKey, openFoldersOf, seeOpenFolders } from "../../app-root/remember.ts";
-import { changeKey, useSource } from "../../app-root/sources/sources.ts";
+import { changeKey, useChangeClient, useSource } from "../../app-root/sources/sources.ts";
+import { checkoutPlace, type ConfigPlace } from "../../config-files/configFiles.ts";
+import { moveWithReferences } from "../../config-files/compositeProvider.ts";
+import { useRewriteQuestion } from "../../config-files/MoveReferencesDialog.tsx";
+import type { FileProvider } from "@corvi/ui-file-browser/provider";
 import { FileBrowserPane } from "../../file-browser/FileBrowserPane.tsx";
 import type { FileApi } from "@corvi/client";
 import { serverProvider, type DeletionRevisions } from "../../file-browser/serverProvider.ts";
@@ -46,6 +50,24 @@ export const rootIdOf = (repo: string | undefined): string =>
 const repoOf = (id: string): string | undefined =>
   id === CHANGE_FOLDER ? undefined : id.slice("repo:".length);
 
+/** A checkout's provider whose move of anything in `.corvi/` asks what names the files it takes
+ * along first, and rewrites that on asking (`moveWithReferences`). Anything else moves as before. */
+const withConfigMoves = (
+  provider: FileProvider,
+  place: ConfigPlace | undefined,
+  askRewrite: Parameters<typeof moveWithReferences>[3]["askRewrite"],
+  onPlaced: (placed: FilePlaced) => void,
+): FileProvider =>
+  place === undefined
+    ? provider
+    : {
+        ...provider,
+        move: (from, to) =>
+          from.startsWith(".corvi/")
+            ? Effect.map(moveWithReferences(place, from, to, { askRewrite }), onPlaced)
+            : provider.move(from, to),
+      };
+
 /** The delete question that is open: for which entries, and how the browser hears the answer. */
 type Asking = {
   readonly root: FileRootRef;
@@ -56,6 +78,7 @@ type Asking = {
 
 export function ChangeFiles({
   api,
+  workspace,
   changeId,
   repos,
   statuses,
@@ -69,6 +92,8 @@ export function ChangeFiles({
   onDeleted,
 }: {
   api: FileApi;
+  /** The context the change's requests run as. */
+  workspace?: string;
   changeId: string;
   /** The change's repositories, as it names them. */
   repos: readonly string[];
@@ -108,6 +133,8 @@ export function ChangeFiles({
     if (switching) setSwitching(false);
   }, [switching]);
   const [asking, setAsking] = useState<Asking | null>(null);
+  const client = useChangeClient();
+  const { askRewrite, dialog } = useRewriteQuestion();
   // Per root: the revisions the delete question answered with, which the provider's delete names,
   // and where the server said the last create, move or copy landed (with git's ignore note).
   const revisions = useRef(new Map<string, DeletionRevisions>());
@@ -128,12 +155,17 @@ export function ChangeFiles({
         id: rootIdOf(repo),
         label: repo === undefined ? "Change folder" : (repo.split("/").pop() ?? repo),
         readOnly: finished,
-        provider: serverProvider(api, rootOf(changeId, repo), {
-          revisions: revisionsOf(rootIdOf(repo)),
-          onPlaced: (placed) => void landed.current.set(`${rootIdOf(repo)}\n${placed.file}`, placed),
-        }),
+        provider: withConfigMoves(
+          serverProvider(api, rootOf(changeId, repo), {
+            revisions: revisionsOf(rootIdOf(repo)),
+            onPlaced: (placed) => void landed.current.set(`${rootIdOf(repo)}\n${placed.file}`, placed),
+          }),
+          repo === undefined ? undefined : checkoutPlace(client, changeId, repo, workspace),
+          askRewrite,
+          (placed) => void landed.current.set(`${rootIdOf(repo)}\n${placed.file}`, placed),
+        ),
       })),
-    [api, changeId, key, finished],
+    [api, client, workspace, changeId, key, finished, askRewrite],
   );
   // A repository taken out of the change leaves the browser on the change folder: what is decorated,
   // remembered and opened follows what it shows.
@@ -228,6 +260,7 @@ export function ChangeFiles({
         confirmDelete={confirmDelete}
         onChanged={changedHere}
       />
+      {dialog}
       {asking && (
         <DeleteDialog
           api={api}

@@ -248,9 +248,9 @@ was finished more than once, how often. Under the inspector is the history: who
 finished which step, which way, and the note they left. Everything stays editable while the
 workflow runs; an edit made while an agent moved the workflow is refused and the tab re-reads.
 The tab warns about a step nothing leads to, an outcome that is not connected and an agent step with no instructions for its
-agent to follow; so do the CLI's and the agent tools' edits. A workflow template says the same on
-the **Workflows** page (in its row and in its editor) and in `setup workflow-templates list` and
-`write`, once the step files it points to are read, so an empty step shows before a change copies it.
+agent to follow; so do the CLI's and the agent tools' edits. A workflow template says the same in
+the Configuration view (on its row and in its editor) and in `setup workflow-templates list`, once
+the step files it points to are read, so an empty step shows before a change copies it.
 
 Steps that came from a template inside the template
 ([blocks](configuration.md#workflow-templates-and-workflow-steps)) are drawn in a frame with that
@@ -262,7 +262,7 @@ jumps name such a step with its block (**Feature › Plan**).
 The step button in the title row, left of the phase, names the current step. Its first entry,
 **Follow the workflow**, pastes a prompt into the window you are on — offered only when that window
 is an agent's — telling it to read the workflow (`workflow show`) and its current step (`workflow step`), and to
-go on from there; it is the `workflow` action, which you can edit on the **Actions** page. Under it
+go on from there; it is the `workflow` action, which you can edit in the Configuration view. Under it
 are the quick moves: finish it by one of its ways out (with a note for the next step), continue past a halt (a
 halted step is continued, not finished), halt before the next step, jump to another step, and disable the workflow. Finishing a step is
 done here, not on the **Workflow** tab.

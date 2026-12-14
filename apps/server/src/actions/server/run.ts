@@ -7,24 +7,56 @@
 import { basename } from "node:path";
 import { Effect } from "effect";
 
-import { discoverActions, type ActionRoots } from "@corvi/actions/node";
-import type { DiscoveredAction } from "@corvi/actions/discovery";
+import {
+  findAction,
+  mergeActionFiles,
+  type DiscoveredAction,
+  type Discovery,
+} from "@corvi/actions/discovery";
 import { deliverAction, type CandidateWindow, type DeliveryFailure } from "@corvi/actions/deliver";
 import { renderActionBody } from "@corvi/actions/render";
+import { nameOf } from "@corvi/markdown/scoped";
 import type { ActionSummaryDto, RunActionResultDto } from "@corvi/contracts/actions";
 import { BadRequestError } from "@corvi/contracts/errors";
 import type { Change, ProvisionResult } from "@corvi/changes/record";
 import type { ChangePhase } from "@corvi/contracts/changes";
 import { changeDir, factsFor } from "../../change/server/index.ts";
 import { hasWorkflow, WORKFLOW_ACTION_ID } from "../../change-workflow/server/workflow.ts";
-import { fileRootsFor } from "../../capabilities/fileRoots.ts";
+import { ACTION_FILE_KINDS, isActionFileType } from "@corvi/contracts/config-files";
+import {
+  configSourcesFor,
+  discoveryInputOf,
+  readRoot,
+  type ConfigSources,
+} from "../../capabilities/configFiles.ts";
 import { ensureActiveHostWindow, listWindows } from "../../terminals/server/index.ts";
 import { userHarnessProfileLaunch } from "../../harnesses/server/index.ts";
 import { actionSessions } from "../../terminals/server/action-sessions.ts";
 import { changeOwner } from "../../terminals/server/owner.ts";
 
-/** Where one change's action files live. */
-export const actionRootsFor = (change: Change): Effect.Effect<ActionRoots> => fileRootsFor(change, "actions");
+/** The actions in some sources: every `.script.md` and `.prompt.md` that reads and is not empty,
+ * in source order, each of the kind its extension says. */
+export const discoverActionsIn = (sources: ConfigSources): Effect.Effect<Discovery> =>
+  Effect.map(
+    Effect.forEach(
+      sources.roots.filter((root) => root.source !== "builtin"),
+      readRoot,
+    ),
+    (all) =>
+      mergeActionFiles(
+        all
+          .flat()
+          .flatMap((file) =>
+            isActionFileType(file.type) && file.readable && file.text !== ""
+              ? [{ ...discoveryInputOf(file), kind: ACTION_FILE_KINDS[file.type] }]
+              : [],
+          ),
+      ),
+  );
+
+/** Every action one change can see: Global, its workspace and its checkouts. */
+export const actionDiscoveryFor = (change: Change): Effect.Effect<Discovery> =>
+  Effect.flatMap(configSourcesFor(change), discoverActionsIn);
 
 const summaryOf = (found: DiscoveredAction): ActionSummaryDto => ({
   key: found.key,
@@ -41,7 +73,7 @@ const summaryOf = (found: DiscoveredAction): ActionSummaryDto => ({
  * further by the window you are on. */
 export const listActionsFor = (change: Change): Effect.Effect<readonly ActionSummaryDto[]> =>
   Effect.gen(function* () {
-    const discovery = yield* actionRootsFor(change).pipe(Effect.flatMap(discoverActions));
+    const discovery = yield* actionDiscoveryFor(change);
     const state = change.state ?? "Implementation";
     return discovery.actions
       .filter((found) => found.action.enabled && offeredIn(found, state))
@@ -81,22 +113,24 @@ export const runActionFor = (
     if (change.completedAt) {
       return yield* new BadRequestError({ message: "this change is completed: its terminal is gone" });
     }
-    const roots = yield* fileRootsFor(change, "actions");
-    const discovery = yield* discoverActions(roots);
-    // A shipped action's old key (`builtin:brief`) names its id: the global copy the server made,
-    // or a more specific file of that id that shadows it.
-    const found =
-      discovery.actions.find((a) => a.key === key) ??
-      (key.startsWith("builtin:")
-        ? discovery.actions.find((a) => a.id === key.slice("builtin:".length))
-        : undefined);
-    if (!found) return yield* new BadRequestError({ message: `no such action: ${key}` });
+    const roots = yield* configSourcesFor(change);
+    const discovery = yield* discoverActionsIn(roots);
+    // A key, a path or a bare name. A shipped action's old key (`builtin:brief`) names the copy the
+    // server made, or a more specific file that shadows it.
+    const match = findAction(discovery, key);
+    if (match.kind === "ambiguous") {
+      return yield* new BadRequestError({
+        message: `"${key}" names several actions: ${match.entries.map((one) => one.key).join(", ")}`,
+      });
+    }
+    if (match.kind === "none") return yield* new BadRequestError({ message: `no such action: ${key}` });
+    const found = match.entry;
     if (!found.action.enabled) {
       return yield* new BadRequestError({ message: `"${found.action.label}" is turned off` });
     }
     // Following a workflow the change does not have yet sends the agent looking for nothing: the
     // user attaches one first.
-    if (found.id === WORKFLOW_ACTION_ID && !(yield* hasWorkflow(change))) {
+    if (nameOf(found.id) === WORKFLOW_ACTION_ID && !(yield* hasWorkflow(change))) {
       return yield* new BadRequestError({
         message: `"${found.action.label}" needs a workflow: attach one on the change's Workflow tab first`,
       });
@@ -190,7 +224,7 @@ export const runCreateActionsFor = (
         .map((spec) => basename(spec.path)),
     );
     if (newRepositories.size === 0) return [];
-    const discovery = yield* actionRootsFor(change).pipe(Effect.flatMap(discoverActions));
+    const discovery = yield* actionDiscoveryFor(change);
     const state = change.state ?? "Implementation";
     const due = discovery.actions.filter(
       (found) =>

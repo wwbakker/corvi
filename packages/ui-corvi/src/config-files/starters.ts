@@ -1,0 +1,40 @@
+/** What a new configuration file starts as: the smallest text of its type that reads. */
+import { serializeWorkflowDefinition } from "@corvi/change-workflow/model";
+import {
+  CONFIG_FILE_EXTENSIONS,
+  CONFIG_FILE_LABELS,
+  CONFIG_FILE_TYPES,
+  type ConfigFileType,
+} from "@corvi/contracts/config-files";
+
+const STARTERS: Readonly<Record<ConfigFileType, (name: string) => string>> = {
+  script: (name) => `---\nlabel: ${name}\ntarget: new\nnotify: on-failure\n---\necho "${name}"\n`,
+  prompt: (name) => `---\nlabel: ${name}\ntarget: active\n---\nWhat to tell the agent.\n`,
+  subagent: (name) => `---\nlabel: ${name}\nharness: pi\n---\n`,
+  harness: (name) => `---\nlabel: ${name}\n---\n`,
+  step: (name) => `---\nlabel: ${name}\nkind: agent\n---\nWhat to do in this step, and when it is done.\n`,
+  workflow: (name) =>
+    serializeWorkflowDefinition({
+      label: name,
+      instructions: "",
+      start: "plan",
+      steps: [
+        { id: "plan", label: "Plan", kind: "agent", halt: false, instructions: "", position: { x: 0, y: 0 } },
+      ],
+      edges: [],
+    }),
+};
+
+/** One "New…" entry per type: its label (the menu says "New <label>"), the name it starts from,
+ * and its text. */
+export const starters: readonly {
+  readonly type: ConfigFileType;
+  readonly label: string;
+  readonly name: string;
+  readonly text: string;
+}[] = CONFIG_FILE_TYPES.map((type) => ({
+  type,
+  label: CONFIG_FILE_LABELS[type],
+  name: `new${CONFIG_FILE_EXTENSIONS[type]}`,
+  text: STARTERS[type]("new"),
+}));

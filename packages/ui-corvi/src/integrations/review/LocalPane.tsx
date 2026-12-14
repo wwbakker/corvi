@@ -383,6 +383,7 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
           <ChangeFiles
             key={thisChange}
             api={api}
+            {...(workspace === undefined ? {} : { workspace })}
             changeId={changeId}
             repos={repos}
             statuses={statuses}

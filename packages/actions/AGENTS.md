@@ -9,7 +9,7 @@ their delivery.
   `target`, `start`, `submit`, `phases`, `notify`, `keepOpen`, `onCreate`, `enabled`) and the
   body — parsed pure and total: a file is one `Action` or a list of reasons it is not.
   `notify` is `true`, `false` or `on-failure` (only a failed run calls you, and its window stays;
-  a success closes without a word — Corvi's own `.corvi/actions/setup.md` uses it); an absent
+  a success closes without a word — Corvi's own `.corvi/actions/setup.script.md` uses it); an absent
   `keepOpen` follows `notify: true` only.
 - `./fields`: that vocabulary's field specs (`@corvi/markdown/fields`) — what each field is for,
   the input it takes, what an absent one means — read by the docs panel, the form and the text
@@ -18,12 +18,13 @@ their delivery.
 - `./render`: the one placeholder engine (`{id}`, `{title}`, `{branch}`, `{plan}`, `{state}`,
   `{dir}`, `{repos}`, `{checkout}`, `{prompt}`), plain for prompts and shell-escaped for commands. This absorbed
   `@corvi/agents/prompt`'s `fillBriefing`.
-- `./discovery`: scope precedence (repository > workspace > global > built-in) and keys
-  (`repository:orders-api:test`).
+- `./discovery`: scope precedence by path (repository > workspace > global > built-in) and keys
+  (`repository:orders-api:checks/test`). An action is `<name>.script.md` (a command) or
+  `<name>.prompt.md` (a prompt): the extension is its kind.
 - `./deliver`: window selection (the window you are on when it is of the right kind, else the
   leftmost of the right kind) and delivery over `@corvi/terminals`' `Sessions`.
-- `./node`: the filesystem half — the scopes' directories read per call, and where the shipped
-  `builtins/*.md` live (real files in the same format as user files). Discovery does not read
+- `./node`: where the shipped
+  `builtins/*.script.md` and `*.prompt.md` live (real files in the same format as user files). Discovery does not read
   them: the server copies them into the global folder once (`apps/server/src/settings/server/builtinCopies.ts`).
   Changing a shipped file means appending its new hash to `SHIPPED_TEXTS`
   (`apps/server/src/settings/server/shippedTexts.ts`), so untouched copies are updated.
@@ -32,8 +33,8 @@ their delivery.
 
 Terminal/session mechanics (`@corvi/terminals`), which windows are agent windows (the app's
 presenters say; candidates arrive tagged), the change lifecycle, HTTP, or the UI. Discovery
-reads what is on disk at request time and never writes action files — writing them, repository
-ones included, is the server's (`apps/server/src/actions/server/files.ts`).
+reads what is on disk at request time and never writes action files — they are files the file API
+writes like any other (`apps/server/src/config-files/`).
 
 ## Public entrypoints
 
@@ -43,7 +44,7 @@ ones included, is the server's (`apps/server/src/actions/server/files.ts`).
 - `@corvi/actions/discovery`: `mergeActionFiles`, `keyOf`, the file and discovery types
 - `@corvi/actions/deliver`: `deliverAction`, `selectTargetWindow`, `CandidateWindow`, `Delivery`,
   `DeliveryFailure` (`NoWindowForAction`, `WrongWindowKind`)
-- `@corvi/actions/node`: `discoverActions`, `builtinActionsDir`, `ActionRoots`
+- `@corvi/actions/node`: `builtinActionsDir` (the server reads the scopes' folders itself)
 
 ## Dependencies
 

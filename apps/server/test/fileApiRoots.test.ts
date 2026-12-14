@@ -184,24 +184,29 @@ test("the shipped files are one folder per kind, readable", async () => {
     "directory:workflow-steps",
     "directory:workflow-templates",
   ]);
-  expect(await list(BUILTIN, "actions")).toContain("file:brief.md");
-  const brief = (await (await read(BUILTIN, "actions/brief.md")).json()) as FileContent;
+  expect(await list(BUILTIN, "actions")).toContain("file:brief.prompt.md");
+  const brief = (await (await read(BUILTIN, "actions/brief.prompt.md")).json()) as FileContent;
   expect(brief._tag).toBe("Text");
   const all = (await (await get("all", BUILTIN)).json()) as { files: string[] };
-  expect(all.files).toContain("actions/brief.md");
-  expect((await read(BUILTIN, "nothing/brief.md")).status).toBe(404);
+  expect(all.files).toContain("actions/brief.prompt.md");
+  expect((await read(BUILTIN, "nothing/brief.prompt.md")).status).toBe(404);
 });
 
 test("the shipped files change for nothing, and are held to their folders", async () => {
-  const brief = (await (await read(BUILTIN, "actions/brief.md")).json()) as FileContent;
+  const brief = (await (await read(BUILTIN, "actions/brief.prompt.md")).json()) as FileContent;
   if (brief._tag !== "Text") throw new Error("expected text");
   const refusals = await Promise.all([
-    send("save", "PUT", { root: BUILTIN, file: "actions/brief.md", text: "x", baseRevision: brief.revision }),
+    send("save", "PUT", {
+      root: BUILTIN,
+      file: "actions/brief.prompt.md",
+      text: "x",
+      baseRevision: brief.revision,
+    }),
     send("create", "POST", { root: BUILTIN, file: "actions/new.md" }),
-    send("move", "POST", { root: BUILTIN, from: "actions/brief.md", to: "actions/b.md" }),
-    copy(BUILTIN, "actions/brief.md", "actions/copy.md"),
-    get("deletion", BUILTIN, "file=actions/brief.md"),
-    get("", BUILTIN, "file=actions/brief.md&revision=x", "DELETE"),
+    send("move", "POST", { root: BUILTIN, from: "actions/brief.prompt.md", to: "actions/b.md" }),
+    copy(BUILTIN, "actions/brief.prompt.md", "actions/copy.md"),
+    get("deletion", BUILTIN, "file=actions/brief.prompt.md"),
+    get("", BUILTIN, "file=actions/brief.prompt.md&revision=x", "DELETE"),
   ]);
   for (const refused of refusals) {
     expect(refused.status).toBe(400);

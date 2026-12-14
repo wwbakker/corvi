@@ -16,14 +16,7 @@ import {
   type WorkflowSavedDto,
 } from "@corvi/contracts/change-workflow";
 import type { ChangeId } from "@corvi/contracts/changes";
-import {
-  type ProfileFilesResponseDto,
-  ProfileFilesResponseSchema,
-  type ProfileRepositoryFilesResponseDto,
-  ProfileRepositoryFilesResponseSchema,
-} from "@corvi/contracts/profile-files";
 
-import { makeFileOperations, type FileOperations } from "./files.ts";
 import { changePath, request, type Send } from "./transport.ts";
 
 export interface WorkflowApi {
@@ -49,10 +42,6 @@ export interface WorkflowApi {
   readonly library: (changeId: ChangeId) => Promise<WorkflowLibraryDto>;
   /** Every live change's position, by id. */
   readonly pointers: () => Promise<WorkflowPointersDto>;
-  /** The Workflows page's Templates tab's files. */
-  readonly templates: FileOperations<ProfileFilesResponseDto, ProfileRepositoryFilesResponseDto>;
-  /** The Workflows page's Steps tab's files. */
-  readonly steps: FileOperations<ProfileFilesResponseDto, ProfileRepositoryFilesResponseDto>;
 }
 
 export const makeWorkflowApi = (send: Send): WorkflowApi => {
@@ -78,17 +67,5 @@ export const makeWorkflowApi = (send: Send): WorkflowApi => {
       request(send, "GET", `${workflow(changeId)}/guide?part=${part}`, WorkflowGuideSchema),
     library: async (changeId) => request(send, "GET", `${workflow(changeId)}/library`, WorkflowLibrarySchema),
     pointers: async () => request(send, "GET", "/workflow-pointers", WorkflowPointersSchema),
-    templates: makeFileOperations(send, {
-      filesPath: "/workflow-templates/files",
-      repositoryPath: (changeId) => `${changePath(changeId)}/workflow-template-files`,
-      filesSchema: ProfileFilesResponseSchema,
-      repositoriesSchema: ProfileRepositoryFilesResponseSchema,
-    }),
-    steps: makeFileOperations(send, {
-      filesPath: "/workflow-steps/files",
-      repositoryPath: (changeId) => `${changePath(changeId)}/workflow-step-files`,
-      filesSchema: ProfileFilesResponseSchema,
-      repositoriesSchema: ProfileRepositoryFilesResponseSchema,
-    }),
   };
 };

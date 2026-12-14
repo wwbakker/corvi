@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { Effect, Result } from "effect";
+import { Result } from "effect";
 
 import { testTempDir } from "@corvi/test-support/temp";
 import { parseHarnessProfileFields, type HarnessProfileFields } from "../src/harnessProfileFields.ts";
@@ -15,7 +15,33 @@ import {
   type HarnessProfileResolutionError,
   type ResolvedHarnessProfile,
 } from "../src/harnessProfileDiscovery.ts";
-import { discoverHarnessProfiles } from "../src/node/index.ts";
+import { builtinHarnessProfilesDir } from "../src/node/index.ts";
+
+/** The harness profiles a folder holds, as the server reads a root: each `.harness.md`, its
+ * identity the name without it. */
+const readHarnessFiles = async (
+  dir: string,
+  source: HarnessProfileFileInput["source"],
+): Promise<HarnessProfileFileInput[]> => {
+  const names = await readdir(dir).catch((): string[] => []);
+  return Promise.all(
+    names
+      .filter((name) => name.endsWith(".harness.md"))
+      .sort()
+      .map(async (name) => ({
+        id: name.slice(0, -".harness.md".length),
+        source,
+        text: await readFile(join(dir, name), "utf8"),
+      })),
+  );
+};
+
+/** The built-ins and the files of a Global folder, merged as discovery merges them. */
+const discoverHarnessProfiles = async (global: string): Promise<HarnessProfileDiscovery> =>
+  mergeHarnessProfileFiles([
+    ...(await readHarnessFiles(builtinHarnessProfilesDir(), "builtin")),
+    ...(await readHarnessFiles(global, "global")),
+  ]);
 
 const fileOf = (
   id: string,
@@ -75,9 +101,7 @@ const failureOf = (
 test("the real built-ins resolve to a chain that ends at pi", async () => {
   const dir = await testTempDir("agents-harness-builtins");
   try {
-    const discovery = await Effect.runPromise(
-      discoverHarnessProfiles({ global: join(dir, "none"), workspaces: [], repositories: [] }),
-    );
+    const discovery = await discoverHarnessProfiles(join(dir, "none"));
     expect(discovery.profiles.map((found) => found.key).sort()).toEqual([
       "builtin:antigravity",
       "builtin:claude",

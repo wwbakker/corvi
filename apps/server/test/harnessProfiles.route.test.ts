@@ -19,11 +19,12 @@ let server: ReturnType<typeof Bun.spawn>;
 
 const CHANGE = "PAGE-harnesses";
 
-const put = async (path: string, body: unknown): Promise<void> => {
-  const written = await fetch(`${url}${path}`, {
-    method: "PUT",
+/** A new file in Global, made through the file API as the Configuration view makes one. */
+const create = async (file: string, content: string): Promise<void> => {
+  const written = await fetch(`${url}/api/files/create`, {
+    method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ root: { _tag: "global" }, file, content }),
   });
   expect(written.status).toBe(200);
 };
@@ -31,16 +32,14 @@ const put = async (path: string, body: unknown): Promise<void> => {
 beforeAll(async () => {
   tmp = await testTempDir("harness-profiles-route");
   ({ server, url } = await startTestServer(tmp));
-  await put("/api/harness-profile-files", {
-    scope: "global",
-    id: "review-env",
-    text: "---\nlabel: Review environment\nbasedOnHarnessProfile: pi-bare\n---\nnotes\n",
-  });
-  await put("/api/harness-profile-files", {
-    scope: "global",
-    id: "bad-env",
-    text: "---\nlabel: Bad environment\nbasedOnHarnessProfile: missing\n---\n",
-  });
+  await create(
+    "harnesses/review-env.harness.md",
+    "---\nlabel: Review environment\nbasedOnHarnessProfile: pi-bare\n---\nnotes\n",
+  );
+  await create(
+    "harnesses/bad-env.harness.md",
+    "---\nlabel: Bad environment\nbasedOnHarnessProfile: missing\n---\n",
+  );
   const created = await fetch(`${url}/api/changes`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -63,8 +62,8 @@ test("views=0 leaves the generated views out, and the full list carries them", a
   // Selectors do not pay for a generated plan.
   expect((await list("?views=0")).harnessProfiles.every((harness) => harness.view === undefined)).toBe(true);
   const full = await list("");
-  const review = full.harnessProfiles.find((harness) => harness.id === "review-env");
-  expect(review?.view?.chain.map((link) => link.id)).toEqual(["review-env", "pi-bare", "pi"]);
+  const review = full.harnessProfiles.find((harness) => harness.id === "harnesses/review-env");
+  expect(review?.view?.chain.map((link) => link.id)).toEqual(["harnesses/review-env", "pi-bare", "pi"]);
 });
 
 test("a relative repository or a workspace outside the config is refused at the wire", async () => {
@@ -77,8 +76,10 @@ test("the wizard's choices list a profile whose chain does not resolve, with the
   const choices = (await (
     await fetch(`${url}/api/harness-profiles`)
   ).json()) as HarnessProfileChoicesResponseDto;
-  const bad = choices.harnessProfiles.find((harness) => harness.id === "bad-env");
+  const bad = choices.harnessProfiles.find((harness) => harness.id === "harnesses/bad-env");
   expect(bad?.label).toBe("Bad environment");
   expect(bad?.problem).toContain("missing");
-  expect(choices.harnessProfiles.find((harness) => harness.id === "review-env")?.problem).toBeUndefined();
+  expect(
+    choices.harnessProfiles.find((harness) => harness.id === "harnesses/review-env")?.problem,
+  ).toBeUndefined();
 });

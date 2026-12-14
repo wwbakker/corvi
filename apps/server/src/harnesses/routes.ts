@@ -6,26 +6,14 @@ import { Effect } from "effect";
 import { OpenHarnessWindowSchema } from "@corvi/contracts/harness-profiles";
 import { BadRequestError, InternalError } from "@corvi/contracts/errors";
 import { AbsolutePath } from "@corvi/contracts/paths";
-import {
-  ProfileFileRefSchema,
-  ProfileFileWriteSchema,
-  ProfileRepositoryFileRefSchema,
-  ProfileRepositoryFileWriteSchema,
-} from "@corvi/contracts/profile-files";
 import { AgentTranscripts, TRANSCRIPTS_DIRECTORY } from "@corvi/agents/transcripts";
 import { subagentsDir } from "@corvi/agents/node";
-import { bodyAs, guard, json, queryAs, withChange } from "../capabilities/web.ts";
+import { bodyAs, guard, json, withChange } from "../capabilities/web.ts";
 import { runtimeConfig } from "../workspace/server/index.ts";
 import { runRoute } from "../capabilities/effect/run.ts";
-import {
-  deleteHarnessProfileFile,
-  deleteRepositoryHarnessProfileFile,
-  harnessProfileFiles,
-  repositoryHarnessProfileFiles,
-  writeHarnessProfileFile,
-  writeRepositoryHarnessProfileFile,
-} from "./server/files.ts";
 import { harnessProfilesFor } from "./server/views.ts";
+import { harnessProfileDiscoveryFor } from "./server/selection.ts";
+import { describeReferenceProblem, resolveReference } from "@corvi/markdown/scoped";
 import { openHarnessWindow } from "./server/env.ts";
 import { listWindows } from "../terminals/server/index.ts";
 import { harnessProfileChoices } from "./server/choices.ts";
@@ -64,51 +52,27 @@ export const harnessProfileRoutes = guard({
     },
   },
 
-  "/api/harness-profile-files": {
-    GET: () => runRoute(Effect.map(harnessProfileFiles(), json)),
-    PUT: (req) =>
-      runRoute(
-        Effect.gen(function* () {
-          return json(yield* writeHarnessProfileFile(yield* bodyAs(req, ProfileFileWriteSchema)));
-        }),
-      ),
-    DELETE: (req) =>
-      runRoute(
-        Effect.gen(function* () {
-          const ref = yield* queryAs(req, ProfileFileRefSchema, "scope and id are required");
-          return json(yield* deleteHarnessProfileFile(ref));
-        }),
-      ),
-  },
-
-  "/api/changes/:id/harness-profile-files": {
-    GET: (req) =>
-      withChange(req.params.id, (change) => Effect.map(repositoryHarnessProfileFiles(change), json)),
-    PUT: (req) =>
-      withChange(req.params.id, (change) =>
-        Effect.gen(function* () {
-          const body = yield* bodyAs(req, ProfileRepositoryFileWriteSchema);
-          return json(yield* writeRepositoryHarnessProfileFile(change, body));
-        }),
-      ),
-    DELETE: (req) =>
-      withChange(req.params.id, (change) =>
-        Effect.gen(function* () {
-          const ref = yield* queryAs(req, ProfileRepositoryFileRefSchema, "repository and id are required");
-          return json(yield* deleteRepositoryHarnessProfileFile(change, ref));
-        }),
-      ),
-  },
-
+  // `?reference=` keeps only the profile a reference names — a key, a path or a name — as any
+  // reference in a file reads; one that names none or several is refused with why.
   "/api/changes/:id/harness-profiles": {
     GET: (req) =>
       withChange(req.params.id, (change) =>
-        Effect.map(
-          harnessProfilesFor(change, {
-            views: new URL(req.url).searchParams.get("views") !== "0",
-          }),
-          json,
-        ),
+        Effect.gen(function* () {
+          const params = new URL(req.url).searchParams;
+          const views = params.get("views") !== "0";
+          const reference = params.get("reference");
+          if (reference === null) return json(yield* harnessProfilesFor(change, { views }));
+          const discovery = yield* harnessProfileDiscoveryFor(change);
+          const match = resolveReference(
+            discovery.all.map((profile) => ({ file: profile, key: profile.key })),
+            reference,
+          );
+          const problem = describeReferenceProblem("harness profile", reference, match);
+          if (match.kind !== "one") {
+            return yield* new BadRequestError({ message: problem ?? `no harness profile "${reference}"` });
+          }
+          return json(yield* harnessProfilesFor(change, { views, only: match.entry.key }));
+        }),
       ),
   },
 

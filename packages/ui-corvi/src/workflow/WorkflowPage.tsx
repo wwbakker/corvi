@@ -24,6 +24,7 @@ import { useChangeClient } from "../app-root/sources/sources.ts";
 import { WorkflowCanvas } from "./WorkflowCanvas.tsx";
 import { OpenIcon, SaveIcon, ToggleOffIcon, ToggleOnIcon, TrashIcon } from "../app-root/ui/icons.tsx";
 import { SaveAsDialog, useExistingWorkflowFiles } from "./WorkflowDialogs.tsx";
+import { readConfigFiles, type ConfigPlace } from "../config-files/configFiles.ts";
 import { useChangeWorkflow, useWorkflowLibrary } from "./useChangeWorkflow.ts";
 import { withDefinition } from "./withDefinition.ts";
 
@@ -77,14 +78,28 @@ export function WorkflowPage({
   const [template, setTemplate] = useState<string>("");
   const [savedAs, setSavedAs] = useState<string | null>(null);
   // The files a save would replace, read from the change's own server each time the dialog opens.
-  const existing = useExistingWorkflowFiles(
-    savingAs === null
-      ? null
-      : savingAs.step === undefined
-        ? client.workflow.templates.files
-        : client.workflow.steps.files,
-    library?.workspace,
-  );
+  const savingWhat = savingAs === null ? null : savingAs.step === undefined ? "workflow" : "step";
+  const loadExisting = useMemo(() => {
+    if (savingWhat === null) return null;
+    const workspace = library?.workspace;
+    const places: ConfigPlace[] = [
+      { id: "global", label: "Global", source: "global", client, root: { _tag: "global" } },
+      ...(workspace === undefined
+        ? []
+        : [
+            {
+              id: workspace,
+              label: workspace,
+              source: "workspace" as const,
+              workspace,
+              client,
+              root: { _tag: "workspace" as const, workspace },
+            },
+          ]),
+    ];
+    return () => readConfigFiles(places, [savingWhat]);
+  }, [savingWhat, library?.workspace, client]);
+  const existing = useExistingWorkflowFiles(loadExisting);
   // The edits still on their way: the optimistic graph stands until the last of them lands.
   const inFlight = useRef(0);
 

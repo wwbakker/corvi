@@ -1,25 +1,19 @@
-import { testTempDir } from "@corvi/test-support/temp";
 import { expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Effect, Result } from "effect";
-import {
-  builtinSubagentProfilesDir,
-  discoverSubagentProfiles,
-  readSubagentProfileScope,
-} from "../src/node/index.ts";
+import { Result } from "effect";
+import { builtinSubagentProfilesDir } from "../src/node/index.ts";
 import { parseSubagentProfileFile } from "../src/subagentProfile.ts";
 import {
-  matchProfileName,
+  findSubagentProfile,
   mergeSubagentProfileFiles,
   type SubagentProfileFileInput,
 } from "../src/subagentProfileDiscovery.ts";
 test("every shipped profile is a valid profile file", () => {
   const names = readdirSync(builtinSubagentProfilesDir())
-    .filter((name) => name.endsWith(".md"))
+    .filter((name) => name.endsWith(".subagent.md"))
     .sort();
-  expect(names).toEqual(["reviewer.md"]);
+  expect(names).toEqual(["reviewer.subagent.md"]);
   for (const name of names) {
     const parsed = parseSubagentProfileFile(readFileSync(join(builtinSubagentProfilesDir(), name), "utf8"));
     expect(Result.isSuccess(parsed)).toBe(true);
@@ -141,34 +135,6 @@ test("a file that cannot be read, or does not parse, is skipped with its reasons
   expect(reasons["global:unreadable"]).toContain("cannot read");
   expect(reasons["global:empty"]).toContain("frontmatter");
 });
-test("a scope reader returns files, and a missing directory is an empty scope", async () => {
-  const dir = await testTempDir("agents-profile-scope");
-  try {
-    expect(await Effect.runPromise(readSubagentProfileScope(join(dir, "nope")))).toEqual([]);
-    await writeFile(join(dir, "one.md"), "---\nlabel: One\nharness: pi\n---\nbody", "utf8");
-    const files = await Effect.runPromise(readSubagentProfileScope(dir));
-    expect(files.map((file) => file.id)).toEqual(["one"]);
-    expect(files[0]?.readable).toBe(true);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-test("discovery never reads the shipped profiles: only the user's own scopes", async () => {
-  const dir = await testTempDir("agents-profile-discovery");
-  try {
-    const global = join(dir, "global");
-    await mkdir(global, { recursive: true });
-    const roots = { global, workspaces: [], repositories: [] };
-    // An empty global scope offers nothing, though a profile ships.
-    expect((await Effect.runPromise(discoverSubagentProfiles(roots))).profiles).toEqual([]);
-    await writeFile(join(global, "mine.md"), "---\nlabel: Mine\nharness: pi\n---\nbody", "utf8");
-    const found = (await Effect.runPromise(discoverSubagentProfiles(roots))).profiles;
-    expect(found.map((profile) => profile.key)).toEqual(["global:mine"]);
-    expect(found.some((profile) => profile.source === "builtin")).toBe(false);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
 test("a more specific scope shadows a less specific one, and repositories are all kept", () => {
   const file = (
     source: SubagentProfileFileInput["source"],
@@ -222,26 +188,27 @@ test("a name stands for a profile by its key, or by a bare id that one profile h
     originLabel: origin,
     text: `---\nlabel: ${id}\nharness: pi\n---\nbody`,
   });
-  const { profiles } = mergeSubagentProfileFiles([
+  const discovery = mergeSubagentProfileFiles([
     file("global", "planner"),
     file("repository", "reviewer", "orders-api"),
     file("repository", "reviewer", "billing"),
   ]);
   const keyOfMatch = (name: string): string | undefined => {
-    const match = matchProfileName(profiles, name);
-    return match.kind === "one" ? match.profile.key : undefined;
+    const match = findSubagentProfile(discovery, name);
+    return match.kind === "one" ? match.entry.key : undefined;
   };
   expect(keyOfMatch("global:planner")).toBe("global:planner");
   expect(keyOfMatch("planner")).toBe("global:planner");
   // A shipped profile's old key names its id.
   expect(keyOfMatch("builtin:planner")).toBe("global:planner");
-  // The same id in two repositories is two profiles: a bare id does not pick one.
-  expect(matchProfileName(profiles, "reviewer")).toEqual({
-    kind: "several",
-    keys: ["repository:orders-api:reviewer", "repository:billing:reviewer"],
-  });
+  // The same name in two repositories is two profiles: a bare name does not pick one.
+  const several = findSubagentProfile(discovery, "reviewer");
+  expect(several.kind === "ambiguous" ? several.entries.map((one) => one.key) : several.kind).toEqual([
+    "repository:orders-api:reviewer",
+    "repository:billing:reviewer",
+  ]);
   expect(keyOfMatch("repository:billing:reviewer")).toBe("repository:billing:reviewer");
-  // A name with a scope is a key, never an id: a key nothing has matches nothing.
-  expect(matchProfileName(profiles, "workspace:planner")).toEqual({ kind: "none" });
-  expect(matchProfileName(profiles, "nope")).toEqual({ kind: "none" });
+  // A prefix pins the source: one nothing has there matches nothing.
+  expect(findSubagentProfile(discovery, "workspace:planner")).toEqual({ kind: "none" });
+  expect(findSubagentProfile(discovery, "nope")).toEqual({ kind: "none" });
 });

@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { Effect, Result } from "effect";
 import { parseActionFile } from "@corvi/actions/model";
 
-import { writeActionFile } from "../src/actions/server/files.ts";
 import { runActionFor, runCreateActionsFor } from "../src/actions/server/run.ts";
 import { WORKFLOW_ACTION_ID } from "../src/change-workflow/server/workflow.ts";
 import { convertFeedback } from "../src/feedback/server/convert.ts";
@@ -39,6 +38,20 @@ process.env.CORVI_HOST_RUNTIME = "node";
 await mkdir(join(own, "actions"), { recursive: true });
 await writeFile(configPath(), "{}");
 
+/** The extension a file of this text takes: a command is a script, a prompt a prompt. */
+const extensionOf = (text: string): string => (/^kind: prompt$/m.test(text) ? ".prompt.md" : ".script.md");
+
+/** An action file of Global's, as the Configuration view writes one: in its actions folder. */
+const writeActionFile = ({
+  id,
+  text,
+}: {
+  readonly scope: "global";
+  readonly id: string;
+  readonly text: string;
+}): Effect.Effect<void> =>
+  Effect.promise(() => writeFile(join(own, "actions", `${id}${extensionOf(text)}`), text));
+
 const change: Change = {
   id: "PROJ-action-host",
   branch: "PROJ-action-host",
@@ -63,7 +76,7 @@ test("an action runs in a host window and its command takes effect", async () =>
       text: `---\nlabel: Mark\nkind: command\ntarget: new\n---\necho ran > ${stamp}\n`,
     }),
   );
-  const result = await Effect.runPromise(runActionFor(change, "global:mark"));
+  const result = await Effect.runPromise(runActionFor(change, "global:actions/mark"));
   expect(result.started).toBe(true);
   expect(result.window?.id).toBeDefined();
   await waitFor(
@@ -90,7 +103,7 @@ test("a prompt for the window you are on is refused in a windowless change, and 
     }),
   );
   // A fresh shell is not an agent: pasting the prompt there would hand it to the shell.
-  await expect(Effect.runPromise(runActionFor(bare, "global:note"))).rejects.toThrow(
+  await expect(Effect.runPromise(runActionFor(bare, "global:actions/note"))).rejects.toThrow(
     "no window to run this in",
   );
   expect(await listWindowsAsync(changeOwner(bare.id))).toHaveLength(0);
@@ -107,7 +120,7 @@ test("a prompt for the window you are on is refused when that window is a shell"
       text: "---\nlabel: Shell note\nkind: prompt\ntarget: active\n---\nhello\n",
     }),
   );
-  await expect(Effect.runPromise(runActionFor(shelled, "global:shell-note"))).rejects.toThrow(
+  await expect(Effect.runPromise(runActionFor(shelled, "global:actions/shell-note"))).rejects.toThrow(
     /"Shell note" pastes into an agent window; ".*" is a shell/,
   );
 }, 30_000);
@@ -133,7 +146,7 @@ test("a prompt for the window you are on pastes into the agent there, unsubmitte
       text: "---\nlabel: Agent active note\nkind: prompt\ntarget: active\n---\nhello\n",
     }),
   );
-  const result = await Effect.runPromise(runActionFor(agented, "global:agent-active-note"));
+  const result = await Effect.runPromise(runActionFor(agented, "global:actions/agent-active-note"));
   expect(result.started).toBe(false);
   expect(result.submitted).toBe(false);
   expect(result.window?.id).toBe(session.id);
@@ -147,9 +160,9 @@ test("a prompt for the window you are on pastes into the agent there, unsubmitte
       text: "---\nlabel: Agent active command\nkind: command\ntarget: active\n---\necho no\n",
     }),
   );
-  await expect(Effect.runPromise(runActionFor(agented, "global:agent-active-command"))).rejects.toThrow(
-    /"Agent active command" runs in a shell; ".*" is an agent window/,
-  );
+  await expect(
+    Effect.runPromise(runActionFor(agented, "global:actions/agent-active-command")),
+  ).rejects.toThrow(/"Agent active command" runs in a shell; ".*" is an agent window/);
   expect(await listWindowsAsync(changeOwner(agented.id))).toHaveLength(1);
 }, 40_000);
 
@@ -162,7 +175,7 @@ test("notify without keepOpen keeps the window, frozen with its label, and fires
       text: `---\nlabel: Freeze me\nkind: command\ntarget: new\nnotify: true\n---\necho FROZEN-OUTPUT > ${stamp}\n`,
     }),
   );
-  const result = await Effect.runPromise(runActionFor(change, "global:freeze"));
+  const result = await Effect.runPromise(runActionFor(change, "global:actions/freeze"));
   expect(result.started).toBe(true);
   const id = result.window?.id;
   expect(id).toBeDefined();
@@ -202,7 +215,7 @@ test("a notified run with keepOpen: false closes its window on success and keeps
         text: `---\nlabel: ${id}\nkind: command\ntarget: new\nnotify: true\nkeepOpen: false\n---\n${body}\n`,
       }),
     );
-    const window = (await Effect.runPromise(runActionFor(change, `global:${id}`))).window?.id;
+    const window = (await Effect.runPromise(runActionFor(change, `global:actions/${id}`))).window?.id;
     if (window === undefined) throw new Error(`${id} started no window`);
     return window;
   };
@@ -237,7 +250,7 @@ test("a run notified on failure closes silently on success, and keeps and announ
         text: `---\nlabel: ${id}\nkind: command\ntarget: new\nnotify: on-failure\n---\n${body}\n`,
       }),
     );
-    const window = (await Effect.runPromise(runActionFor(change, `global:${id}`))).window?.id;
+    const window = (await Effect.runPromise(runActionFor(change, `global:actions/${id}`))).window?.id;
     if (window === undefined) throw new Error(`${id} started no window`);
     return window;
   };
@@ -281,8 +294,8 @@ test("two runs arriving together on a windowless change open one window", async 
   // Both runs find the change windowless before either has opened a window: the find and the
   // create have to be one registry step, or each opens a shell of its own.
   const [first, second] = await Promise.all([
-    Effect.runPromise(runActionFor(racing, "global:race-a")),
-    Effect.runPromise(runActionFor(racing, "global:race-b")),
+    Effect.runPromise(runActionFor(racing, "global:actions/race-a")),
+    Effect.runPromise(runActionFor(racing, "global:actions/race-b")),
   ]);
   const windows = await listWindowsAsync(changeOwner(racing.id));
   expect(windows).toHaveLength(1);
@@ -315,7 +328,7 @@ test("an agent-target action uses a running host agent window", async () => {
       text: `---\nlabel: Agent note\nkind: prompt\ntarget: agent\n---\necho agent-note > ${stamp}\n`,
     }),
   );
-  const result = await Effect.runPromise(runActionFor(change, "global:agent-note"));
+  const result = await Effect.runPromise(runActionFor(change, "global:actions/agent-note"));
   // Delivered into the running agent window, not a window of its own.
   expect(result.started).toBe(false);
   expect(result.window?.id).toBe(session.id);
@@ -331,7 +344,7 @@ test("an agent prompt with no agent running and no start is refused, and opens n
       text: "---\nlabel: Unstarted\nkind: prompt\ntarget: agent\n---\nhello\n",
     }),
   );
-  await expect(Effect.runPromise(runActionFor(empty, "global:unstarted"))).rejects.toThrow(
+  await expect(Effect.runPromise(runActionFor(empty, "global:actions/unstarted"))).rejects.toThrow(
     "no window to run this in",
   );
   expect(await listWindowsAsync(changeOwner(empty.id))).toHaveLength(0);
@@ -356,7 +369,13 @@ const writeGlobal = (id: string, text: string): Promise<void> =>
 /** Take this file's global action files away again, so one test's onCreate files do not run in
  * the next. */
 const removeGlobal = (...ids: readonly string[]): Promise<void[]> =>
-  Promise.all(ids.map((id) => rm(join(own, "actions", `${id}.md`), { force: true })));
+  Promise.all(
+    ids.flatMap((id) =>
+      [".script.md", ".prompt.md"].map((extension) =>
+        rm(join(own, "actions", `${id}${extension}`), { force: true }),
+      ),
+    ),
+  );
 const fileText = (path: string): Promise<string> =>
   Bun.file(path)
     .text()
@@ -465,7 +484,7 @@ test("creating a change runs a repository's onCreate action in its new worktree,
   ] as const) {
     await mkdir(join(repo, ".corvi", "actions"), { recursive: true });
     await writeFile(
-      join(repo, ".corvi", "actions", "set-up.md"),
+      join(repo, ".corvi", "actions", "set-up.script.md"),
       `---\nlabel: Set up\nkind: command\ntarget: new\nonCreate: true\n---\npwd > ${stamp} && cd {checkout} && pwd > ${stamp}.checkout\n`,
     );
     await runSh(["git", "add", "."], repo);
@@ -510,7 +529,7 @@ test("converting feedback into a change runs its new worktree's onCreate action 
   const stamp = join(own, "feedback-on-create.txt");
   await mkdir(join(repo, ".corvi", "actions"), { recursive: true });
   await writeFile(
-    join(repo, ".corvi", "actions", "set-up.md"),
+    join(repo, ".corvi", "actions", "set-up.script.md"),
     `---\nlabel: Set up\nkind: command\ntarget: new\nonCreate: true\n---\necho converted > ${stamp}\n`,
   );
   await runSh(["git", "add", "."], repo);
@@ -539,7 +558,7 @@ const repositoryWithSetUp = async (name: string, stamp: string): Promise<string>
   const repo = await gitRepo(own, name);
   await mkdir(join(repo, ".corvi", "actions"), { recursive: true });
   await writeFile(
-    join(repo, ".corvi", "actions", "set-up.md"),
+    join(repo, ".corvi", "actions", "set-up.script.md"),
     `---\nlabel: Set up\nkind: command\ntarget: new\nkeepOpen: true\nonCreate: true\n---\necho ran >> ${stamp}\n`,
   );
   await runSh(["git", "add", "."], repo);
@@ -760,10 +779,10 @@ test("reopening sets up the worktree it made beside a checkout that failed", asy
 }, 60_000);
 
 test("the repository's own setup action parses, and runs when a change is created", async () => {
-  const text = await Bun.file(join(import.meta.dir, "../../../.corvi/actions/setup.md")).text();
-  const parsed = parseActionFile(text);
+  const text = await Bun.file(join(import.meta.dir, "../../../.corvi/actions/setup.script.md")).text();
+  const parsed = parseActionFile(text, "command");
   if (Result.isFailure(parsed))
-    throw new Error(`setup.md is not an action: ${parsed.failure.reasons.join("; ")}`);
+    throw new Error(`setup.script.md is not an action: ${parsed.failure.reasons.join("; ")}`);
   expect(parsed.success).toMatchObject({ kind: "command", target: "new", onCreate: true, enabled: true });
   // A setup that worked is not news; one that failed keeps its window and calls you.
   expect(parsed.success).toMatchObject({ notify: "on-failure", keepOpen: false });

@@ -32,8 +32,6 @@ import {
 } from "@corvi/agents/harness";
 import {
   describeExtensionProblem,
-  discoverHarnessProfiles,
-  discoverSubagentProfiles,
   generateEnvironment,
   globalExtensionOf,
   inspectGlobalExtension,
@@ -42,6 +40,7 @@ import {
   type ExtensionDirs,
 } from "@corvi/agents/node";
 import { harnessProfileFieldsOf } from "@corvi/agents/subagent-profile";
+import { findSubagentProfile } from "@corvi/agents/subagent-profile-discovery";
 import type { SubagentRecord } from "@corvi/agents/instance";
 import { keepsOwnSubagents } from "@corvi/contracts/change-workflow";
 import type { OpenHarnessWindowDto, ResumeHarnessSessionDto } from "@corvi/contracts/harness-profiles";
@@ -51,11 +50,13 @@ import { stateDir } from "@corvi/configuration/node";
 import { changeDir } from "../../change/server/index.ts";
 import { paneSettingsOf, UNSET_PANE, type PaneSettings } from "../../change-workflow/server/paneSettings.ts";
 import { trustClaudeLaunch } from "./claudeTrust.ts";
-import { fileRootsFor, workspaceFileRoots } from "../../capabilities/fileRoots.ts";
+import { configSourcesFor, workspaceConfigSources } from "../../capabilities/configFiles.ts";
 import { settingsOf, type Workspace } from "../../workspace/server/index.ts";
 import { currentPaneDirectory, newWindowRunningAsync } from "../../terminals/server/windows.ts";
+import { discoverSubagentProfilesIn } from "../../subagents/server/run.ts";
 import {
   DEFAULT_HARNESS_PROFILE_KEY,
+  discoverHarnessProfilesIn,
   harnessProfileDiscoveryFor,
   harnessProfileScopeBaseFor,
   harnessProfileScopeRootsFor,
@@ -198,8 +199,8 @@ export const orchestratorHarnessProfileLaunch = (
   stateId: string,
 ): Effect.Effect<HarnessProfileLaunch, BadRequestError> =>
   Effect.gen(function* () {
-    const roots = workspaceFileRoots(workspace, "harnesses");
-    const discovery = yield* discoverHarnessProfiles(roots);
+    const roots = workspaceConfigSources(workspace);
+    const discovery = yield* discoverHarnessProfilesIn(roots);
     const key = orchestratorHarnessProfileKey(workspace);
     const resolved = resolveHarnessProfileByKey(discovery, key);
     if (Result.isFailure(resolved)) {
@@ -251,11 +252,12 @@ export const subagentHarnessProfileDecisions = (
   records: readonly SubagentHarnessProfileSubject[],
 ): Effect.Effect<readonly SubagentHarnessProfileOutcome[]> =>
   Effect.gen(function* () {
-    const profiles = yield* Effect.flatMap(fileRootsFor(change, "subagents"), discoverSubagentProfiles);
+    const profiles = yield* Effect.flatMap(configSourcesFor(change), discoverSubagentProfilesIn);
     const scopeRoots = yield* harnessProfileScopeRootsFor(change);
     const discovery = yield* harnessProfileDiscoveryFor(change);
     return records.map((record): SubagentHarnessProfileOutcome => {
-      const found = profiles.profiles.find((entry) => entry.key === record.profile);
+      const match = findSubagentProfile(profiles, record.profile);
+      const found = match.kind === "one" ? match.entry : undefined;
       const profile = found?.profile;
       const overlay =
         found === undefined || profile === undefined
@@ -269,6 +271,7 @@ export const subagentHarnessProfileDecisions = (
         change,
         discovery,
         ...(profile === undefined ? {} : { profile }),
+        ...(found === undefined ? {} : { profileFile: found }),
         record,
         ...(overlay === undefined ? {} : { overlay }),
       });

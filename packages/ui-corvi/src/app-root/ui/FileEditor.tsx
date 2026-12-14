@@ -51,7 +51,7 @@ export function FileEditor({
   onDraft: (text: string) => void;
   onSave: () => void;
   onCancel: () => void;
-  onDelete: () => void;
+  onDelete?: () => void;
   /** The remembered-document name, so two kinds of file keep separate scroll positions. */
   documentName: string;
   placeholder: string;
@@ -74,7 +74,13 @@ export function FileEditor({
   };
   return (
     <>
-      <EditorChrome title={file.id} notice={notice} onCancel={onCancel} onSave={onSave} onDelete={onDelete}>
+      <EditorChrome
+        title={file.id}
+        notice={notice}
+        onCancel={onCancel}
+        onSave={onSave}
+        {...(onDelete === undefined ? {} : { onDelete })}
+      >
         <span className="view-switch" role="group" aria-label="editor view">
           <button aria-pressed={view === "form"} onClick={() => choose("form")}>
             Form

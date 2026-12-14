@@ -170,10 +170,8 @@ current`, since a new worktree cannot take the branch a source checkout has chec
 
 Each group prints its own usage — bare `corvi change`, `corvi action`, or `corvi subagent` — and
 the subagent one carries the delegation recipe an orchestrating agent follows. SubagentProfile keys are
-discoverable (`corvi subagent profile list` answers with what `create` accepts), and the profile
-and action files are writable from the command line: `corvi … profile write <id> --scope
-global|workspace|repository` (the scope is explicit; a repository file names its checkout with
-`--repository <name>`). An agent running in a Corvi terminal gets the same operations as tools
+discoverable (`corvi subagent profile list` answers with what `create` accepts); the profile and
+action files themselves are made and edited in the Configuration view, or with your own tools. An agent running in a Corvi terminal gets the same operations as tools
 (see [agent tools](#agent-tools)).
 
 The CLI talks to the running server, so with the app closed a control command fails loudly rather

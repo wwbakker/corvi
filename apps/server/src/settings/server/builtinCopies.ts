@@ -10,15 +10,19 @@
  * id is still recorded: yours is the copy).
  *
  * It also retires the `ideationPrompt` setting, which used to replace the `brief` action's body:
- * its text becomes the body of `brief.md` at the same scope — global, or a workspace's own — when
+ * its text becomes the body of `brief.prompt.md` at the same scope — global, or a workspace's own — when
  * that file is missing or still the untouched copy, and the key leaves the config file.
  *
  * It also brings untouched copies up to date when the shipped text changes: a global or workspace
  * copy that is still exactly an earlier shipped text (its hash is in `SHIPPED_TEXTS`) is replaced by
  * the new one; an edited copy is left alone.
  *
+ * A copy lands in the kind's folder (`actions/brief.prompt.md`); a file you moved elsewhere is
+ * yours, and no refresh follows it.
+ *
  * Runs once at server start, inside the config file's serialized mutation, so two starts cannot
- * both copy and a settings save cannot write back a stale record.
+ * both copy and a settings save cannot write back a stale record. The type extensions are given
+ * first (`typedFiles.ts`), so a copy never lands beside an old-named file of the same id.
  */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -30,55 +34,68 @@ import { builtinSubagentProfilesDir } from "@corvi/agents/node";
 import {
   builtinWorkflowStepsDir,
   builtinWorkflowTemplatesDir,
-  WORKFLOW_STEP_EXTENSION,
   WORKFLOW_STEPS_DIR,
-  WORKFLOW_TEMPLATE_EXTENSION,
   WORKFLOW_TEMPLATES_DIR,
 } from "@corvi/change-workflow/node";
+import { CONFIG_FILE_EXTENSIONS } from "@corvi/contracts/config-files";
 import { WorkspaceId, type BuiltinCopyKind, type BuiltinsCopiedDto } from "@corvi/contracts/config";
 import type { ConfigFile } from "@corvi/configuration/config";
 import { splitFrontmatter } from "@corvi/actions/model";
 import { configFileIntact, configPath, updateConfigFile } from "../../workspace/server/index.ts";
 import { SHIPPED_TEXTS } from "./shippedTexts.ts";
+import { withTypedFiles } from "./typedFiles.ts";
 
 type Kind = {
   readonly kind: BuiltinCopyKind;
   /** The folder under the config directory (and a workspace's) the kind's files live in. */
   readonly dirName: string;
-  readonly extension: string;
+  /** The type extensions its files have: an action is a script or a prompt. */
+  readonly extensions: readonly string[];
   readonly builtinDir: () => string;
 };
 
 const KINDS: readonly Kind[] = [
-  { kind: "actions", dirName: "actions", extension: ".md", builtinDir: builtinActionsDir },
+  {
+    kind: "actions",
+    dirName: "actions",
+    extensions: [CONFIG_FILE_EXTENSIONS.script, CONFIG_FILE_EXTENSIONS.prompt],
+    builtinDir: builtinActionsDir,
+  },
   {
     kind: "workflow-templates",
     dirName: WORKFLOW_TEMPLATES_DIR,
-    extension: WORKFLOW_TEMPLATE_EXTENSION,
+    extensions: [CONFIG_FILE_EXTENSIONS.workflow],
     builtinDir: builtinWorkflowTemplatesDir,
   },
   {
     kind: "workflow-steps",
     dirName: WORKFLOW_STEPS_DIR,
-    extension: WORKFLOW_STEP_EXTENSION,
+    extensions: [CONFIG_FILE_EXTENSIONS.step],
     builtinDir: builtinWorkflowStepsDir,
   },
-  { kind: "subagents", dirName: "subagents", extension: ".md", builtinDir: builtinSubagentProfilesDir },
+  {
+    kind: "subagents",
+    dirName: "subagents",
+    extensions: [CONFIG_FILE_EXTENSIONS.subagent],
+    builtinDir: builtinSubagentProfilesDir,
+  },
 ];
 
-const shippedIds = (kind: Kind): readonly string[] => {
+/** The files a kind ships: each one's id (the record's) and its file name. */
+const shippedFiles = (kind: Kind): readonly { readonly id: string; readonly name: string }[] => {
   try {
     return readdirSync(kind.builtinDir())
-      .filter((name) => name.endsWith(kind.extension))
-      .map((name) => name.slice(0, -kind.extension.length))
-      .sort();
+      .flatMap((name) => {
+        const extension = kind.extensions.find((one) => name.endsWith(one) && name.length > one.length);
+        return extension === undefined ? [] : [{ id: name.slice(0, -extension.length), name }];
+      })
+      .sort((a, b) => a.id.localeCompare(b.id));
   } catch {
     return [];
   }
 };
 
-const shippedText = (kind: Kind, id: string): string =>
-  readFileSync(join(kind.builtinDir(), `${id}${kind.extension}`), "utf8");
+const shippedText = (kind: Kind, name: string): string => readFileSync(join(kind.builtinDir(), name), "utf8");
 
 /** Owner-only, like the config file and every file the pages write. */
 const writeOwnerOnly = (path: string, text: string): void => {
@@ -96,16 +113,16 @@ const readIfThere = (path: string): string | undefined => {
 
 /** The shipped brief with another body: the legacy setting's text under the brief's frontmatter. */
 const briefWith = (body: string): string => {
-  const shipped = readFileSync(join(builtinActionsDir(), "brief.md"), "utf8");
+  const shipped = readFileSync(join(builtinActionsDir(), "brief.prompt.md"), "utf8");
   const split = splitFrontmatter(shipped);
   return split === undefined ? body : `---\n${split.frontmatter}\n---\n${body}`;
 };
 
-/** Move one scope's `ideationPrompt` into its `brief.md`, unless that file is already the user's. */
+/** Move one scope's `ideationPrompt` into its `brief.prompt.md`, unless that file is already the user's. */
 const retirePrompt = (prompt: string | undefined, briefPath: string): void => {
   if (prompt === undefined || prompt.trim() === "") return;
   const existing = readIfThere(briefPath);
-  const shipped = readFileSync(join(builtinActionsDir(), "brief.md"), "utf8");
+  const shipped = readFileSync(join(builtinActionsDir(), "brief.prompt.md"), "utf8");
   if (existing === undefined || existing === shipped) writeOwnerOnly(briefPath, briefWith(prompt));
 };
 
@@ -126,11 +143,11 @@ const scopeDirs = (configDir: string, dirName: string): readonly string[] => {
 const updateUntouchedCopies = (configDir: string): void => {
   for (const kind of KINDS) {
     const dirs = scopeDirs(configDir, kind.dirName);
-    for (const id of shippedIds(kind)) {
-      const shipped = shippedText(kind, id);
+    for (const { id, name } of shippedFiles(kind)) {
+      const shipped = shippedText(kind, name);
       const everShipped = SHIPPED_TEXTS[kind.kind][id] ?? [];
       for (const dir of dirs) {
-        const path = join(dir, `${id}${kind.extension}`);
+        const path = join(dir, name);
         const existing = readIfThere(path);
         if (existing === undefined || existing === shipped) continue;
         if (everShipped.includes(sha256(existing))) writeOwnerOnly(path, shipped);
@@ -151,13 +168,13 @@ export const withBuiltinsCopied = (current: ConfigFile, configDir: string): Conf
     subagents: current.builtinsCopied?.subagents ?? [],
   };
   for (const kind of KINDS) {
-    const fresh = shippedIds(kind).filter((id) => !copied[kind.kind].includes(id));
-    for (const id of fresh) {
-      const path = join(configDir, kind.dirName, `${id}${kind.extension}`);
-      if (!existsSync(path)) writeOwnerOnly(path, shippedText(kind, id));
+    const fresh = shippedFiles(kind).filter(({ id }) => !copied[kind.kind].includes(id));
+    for (const { name } of fresh) {
+      const path = join(configDir, kind.dirName, name);
+      if (!existsSync(path)) writeOwnerOnly(path, shippedText(kind, name));
     }
     if (fresh.length > 0) {
-      copied[kind.kind] = [...copied[kind.kind], ...fresh];
+      copied[kind.kind] = [...copied[kind.kind], ...fresh.map(({ id }) => id)];
       changed = true;
     }
   }
@@ -173,7 +190,7 @@ export const withBuiltinsCopied = (current: ConfigFile, configDir: string): Conf
       return workspace;
     const { ideationPrompt: prompt, ...rest } = settings as { ideationPrompt?: unknown };
     if (typeof prompt === "string" && Schema.is(WorkspaceId)(entry.id)) {
-      retirePrompt(prompt, join(configDir, "workspaces", entry.id, "actions", "brief.md"));
+      retirePrompt(prompt, join(configDir, "workspaces", entry.id, "actions", "brief.prompt.md"));
     }
     changed = true;
     // Settings that held only the prompt go with it, rather than staying behind as `{}`.
@@ -181,7 +198,7 @@ export const withBuiltinsCopied = (current: ConfigFile, configDir: string): Conf
     return Object.keys(rest).length === 0 ? without : { ...without, settings: rest };
   });
   if (current.ideationPrompt !== undefined) {
-    retirePrompt(current.ideationPrompt, join(configDir, "actions", "brief.md"));
+    retirePrompt(current.ideationPrompt, join(configDir, "actions", "brief.prompt.md"));
     changed = true;
   }
 
@@ -204,5 +221,7 @@ export const copyBuiltins: Effect.Effect<void> = Effect.gen(function* () {
     );
     return;
   }
-  yield* updateConfigFile((current) => withBuiltinsCopied(current, dirname(configPath())));
+  yield* updateConfigFile((current) =>
+    withBuiltinsCopied(withTypedFiles(current, dirname(configPath())), dirname(configPath())),
+  );
 });

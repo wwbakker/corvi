@@ -5,15 +5,17 @@ import { lstat, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:f
 import { dirname, join } from "node:path";
 
 import type { Change } from "@corvi/changes/record";
-import { corviExtensionDir } from "@corvi/agents/node";
-import { describeHarnessProfileError } from "@corvi/agents/harness-profile-discovery";
+import { builtinHarnessProfilesDir, corviExtensionDir } from "@corvi/agents/node";
+import {
+  describeHarnessProfileError,
+  mergeHarnessProfileFiles,
+} from "@corvi/agents/harness-profile-discovery";
 import {
   harnessProfileFieldsOf,
   parseSubagentProfileFile,
   type SubagentProfile,
 } from "@corvi/agents/subagent-profile";
-import { HarnessProfileRepositoryFilesResponseSchema } from "@corvi/contracts/harness-profiles";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Result } from "effect";
 import { stateDir } from "@corvi/configuration/node";
 import { applyPatch } from "../src/change/model.ts";
 import { removeEnvironmentState } from "../src/harnesses/server/cleanup.ts";
@@ -25,14 +27,7 @@ import {
   userHarnessProfileLaunch,
 } from "../src/harnesses/server/env.ts";
 import { harnessProfileChoices } from "../src/harnesses/server/choices.ts";
-import {
-  deleteHarnessProfileFile,
-  deleteRepositoryHarnessProfileFile,
-  harnessProfileFiles,
-  repositoryHarnessProfileFiles,
-  writeHarnessProfileFile,
-  writeRepositoryHarnessProfileFile,
-} from "../src/harnesses/server/files.ts";
+import { regenerateAffected } from "../src/harnesses/server/regenerate.ts";
 import {
   harnessProfileDiscoveryFor,
   resolveSubagentHarnessProfile,
@@ -54,16 +49,7 @@ import { changeDir } from "../src/change/server/index.ts";
 import { readChange, writeChange } from "../src/change/server/store.ts";
 import { createInstance, readInstance, type SubagentRecord } from "@corvi/agents/node";
 import { listSubagents, showSubagent } from "../src/subagents/server/instances.ts";
-import {
-  captureErrors,
-  checkoutsOf,
-  gitRepo,
-  runEffect,
-  runSh,
-  testTempDir,
-  withEnv,
-  commitIn,
-} from "./helpers.ts";
+import { captureErrors, runEffect, runSh, testTempDir, withEnv, commitIn } from "./helpers.ts";
 
 /** These tests set the process's config and agent directories: the file that runs after this one
  * must see whatever it had before, not a removed temp dir. */
@@ -84,7 +70,10 @@ await writeFile(
   `${JSON.stringify(
     {
       changesRoot,
-      harnessProfileDefaults: { user: "global:review-env", subagents: "global:review-env" },
+      harnessProfileDefaults: {
+        user: "global:harnesses/review-env",
+        subagents: "global:harnesses/review-env",
+      },
     },
     null,
     2,
@@ -137,32 +126,24 @@ const profileOf = (text: string): SubagentProfile => {
   return parsed.success;
 };
 
+/** A harness profile file of Global's, written as an editor would: by its name in the kind's
+ * folder. */
+const writeHarnessProfileFile = (file: {
+  readonly scope: "global";
+  readonly id: string;
+  readonly text: string;
+}): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    yield* Effect.promise(async () => {
+      await mkdir(join(ownerDir(), "harnesses"), { recursive: true });
+      await writeFile(join(ownerDir(), "harnesses", `${file.id}.harness.md`), file.text);
+    });
+    // What the file API does after a save of a typed harness file.
+    yield* regenerateAffected([`global:harnesses/${file.id}`]);
+  });
+
 const readSettings = async (dir: string): Promise<Record<string, unknown>> =>
   JSON.parse(await readFile(join(dir, "settings.json"), "utf8")) as Record<string, unknown>;
-
-test("the file API lists the built-ins and round-trips a harness profile file", async () => {
-  const listed = await runEffect(harnessProfileFiles());
-  expect(
-    listed.files
-      .filter((file) => file.scope === "builtin")
-      .map((file) => file.id)
-      .sort(),
-  ).toEqual(["antigravity", "claude", "opencode", "pi", "pi-bare"]);
-
-  const written = await runEffect(
-    writeHarnessProfileFile({
-      scope: "global",
-      id: "review-env",
-      text: reviewHarness("skills: { mode: none }"),
-    }),
-  );
-  const found = written.files.find((file) => file.id === "review-env");
-  expect(found?.label).toBe("Review environment");
-  expect(found?.scope).toBe("global");
-
-  const gone = await runEffect(deleteHarnessProfileFile({ scope: "global", id: "review-env" }));
-  expect(gone.files.find((file) => file.id === "review-env")).toBeUndefined();
-});
 
 test("the resolved list shows the chain, sections, warnings and the change's selection", async () => {
   reloadConfigSync();
@@ -175,13 +156,15 @@ test("the resolved list shows the chain, sections, warnings and the change's sel
   );
   const listed = await runEffect(harnessProfilesFor(change));
   expect(listed.selection).toEqual({
-    userDefault: "global:review-env",
-    subagentDefault: "global:review-env",
+    userDefault: "global:harnesses/review-env",
+    subagentDefault: "global:harnesses/review-env",
   });
-  const found = listed.harnessProfiles.find((harness) => harness.key === "global:review-env");
+  const found = listed.harnessProfiles.find((harness) => harness.key === "global:harnesses/review-env");
   expect(found?.problem).toBeUndefined();
-  expect(found?.view?.chain.map((link) => link.id)).toEqual(["review-env", "pi-bare", "pi"]);
-  expect(found?.view?.generatedDir).toBe(join(stateDir(), "harnesses", CHANGE_ID, "global", "review-env"));
+  expect(found?.view?.chain.map((link) => link.id)).toEqual(["harnesses/review-env", "pi-bare", "pi"]);
+  expect(found?.view?.generatedDir).toBe(
+    join(stateDir(), "harnesses", CHANGE_ID, "global", "harnesses-x2freview-env"),
+  );
   expect(found?.view?.sections.extensions.items.find((item) => item.byCorvi === true)?.state).toBe(
     "included",
   );
@@ -199,7 +182,7 @@ test("saving a harness profile file regenerates the environment the change selec
       text: reviewHarness("extensions: { mode: none }"),
     }),
   );
-  expect(selectedHarnessProfileKey(change, "user")).toBe("global:review-env");
+  expect(selectedHarnessProfileKey(change, "user")).toBe("global:harnesses/review-env");
   const first = await runEffect(userHarnessProfileLaunch(change));
   if (first.dir === undefined) throw new Error("expected a generated Pi environment");
   expect((await readSettings(first.dir))["extensions"]).toEqual([corviExtensionDir()]);
@@ -253,27 +236,54 @@ test("a subagent profile with no base follows the settings default; its own base
     profile: plain,
     overlay: harnessProfileFieldsOf(plain),
   });
-  expect("success" in byDefault && byDefault.success.resolved.key).toBe("global:review-env");
+  expect("success" in byDefault && byDefault.success.resolved.key).toBe("global:harnesses/review-env");
   expect("success" in byDefault && byDefault.success.source).toBe("default");
 
   const based = profileOf("---\nlabel: Based\nbasedOnHarnessProfile: base-one\n---\nDo it.");
   const byProfile = resolveSubagentHarnessProfile({
-    change: { ...change, subagentHarnessProfile: "global:base-two" },
+    change: { ...change, subagentHarnessProfile: "global:harnesses/base-two" },
     discovery,
     profile: based,
     overlay: harnessProfileFieldsOf(based),
   });
-  expect("success" in byProfile && byProfile.success.resolved.key).toBe("global:base-one");
+  expect("success" in byProfile && byProfile.success.resolved.key).toBe("global:harnesses/base-one");
   expect("success" in byProfile && byProfile.success.source).toBe("profile");
 
   const byChange = resolveSubagentHarnessProfile({
-    change: { ...change, subagentHarnessProfile: "global:base-two" },
+    change: { ...change, subagentHarnessProfile: "global:harnesses/base-two" },
     discovery,
     profile: plain,
     overlay: harnessProfileFieldsOf(plain),
   });
-  expect("success" in byChange && byChange.success.resolved.key).toBe("global:base-two");
+  expect("success" in byChange && byChange.success.resolved.key).toBe("global:harnesses/base-two");
   expect("success" in byChange && byChange.success.source).toBe("change");
+});
+
+test("a checkout's subagent profile reads its base from its own checkout, not another's", async () => {
+  const env = (label: string): string => `---\nlabel: ${label}\nharness: pi\n---\n`;
+  const pi = await readFile(join(builtinHarnessProfilesDir(), "pi.harness.md"), "utf8");
+  const discovery = mergeHarnessProfileFiles([
+    { id: "pi", source: "builtin", text: pi },
+    { id: "env", source: "repository", origin: "api", text: env("API env") },
+    { id: "env", source: "repository", origin: "web", text: env("Web env") },
+  ]);
+  const based = profileOf("---\nlabel: Based\nbasedOnHarnessProfile: env\n---\nDo it.");
+  const decide = (profileFile?: {
+    source: "repository";
+    origin: string;
+  }): ReturnType<typeof resolveSubagentHarnessProfile> =>
+    resolveSubagentHarnessProfile({
+      change,
+      discovery,
+      profile: based,
+      ...(profileFile === undefined ? {} : { profileFile }),
+      overlay: harnessProfileFieldsOf(based),
+    });
+  const fromWeb = decide({ source: "repository", origin: "web" });
+  expect(Result.isSuccess(fromWeb) && fromWeb.success.resolved.key).toBe("repository:web:env");
+  // Read from nowhere in particular, the name is two checkouts' and names neither.
+  const fromNowhere = decide();
+  expect(Result.isFailure(fromNowhere) && fromNowhere.failure.kind).toBe("ambiguous-harness-profile");
 });
 
 test("a profile that asks for opencode in a pi default gets opencode's built-in, with a note", async () => {
@@ -303,13 +313,13 @@ test("a created subagent follows the default environment, not the built-in's ski
   );
   await mkdir(join(ownerDir(), "subagents"), { recursive: true });
   await writeFile(
-    join(ownerDir(), "subagents", "plain-worker.md"),
+    join(ownerDir(), "subagents", "plain-worker.subagent.md"),
     "---\nlabel: Plain worker\nharness: pi\n---\nDo it.\n",
   );
   const record: SubagentRecord = {
     id: "plain-sub",
     changeId: change.id,
-    profile: "global:plain-worker",
+    profile: "global:subagents/plain-worker",
     label: "Plain",
     harness: "pi",
     createdBy: "user",
@@ -338,7 +348,7 @@ test("a harness key written before the vocabulary split is not a pin", async () 
   );
   await mkdir(join(ownerDir(), "subagents"), { recursive: true });
   await writeFile(
-    join(ownerDir(), "subagents", "legacy-pin.md"),
+    join(ownerDir(), "subagents", "legacy-pin.subagent.md"),
     "---\nlabel: Legacy pin\nharness: pi\n---\nDo it.\n",
   );
   // The old field said `builtin:pi`; the profile names no base, so the settings default answers.
@@ -349,7 +359,7 @@ test("a harness key written before the vocabulary split is not a pin", async () 
     JSON.stringify({
       id: "legacy-pin-sub",
       changeId: change.id,
-      profile: "global:legacy-pin",
+      profile: "global:subagents/legacy-pin",
       label: "Legacy pin",
       harnessKey: "builtin:pi",
       harness: "pi",
@@ -365,14 +375,14 @@ test("a harness key written before the vocabulary split is not a pin", async () 
   if (launched.dir === undefined) throw new Error("expected an environment");
   expect((await readSettings(launched.dir))["extensions"]).toEqual([corviExtensionDir()]);
   // The views name the profile that start ran in, not only the program, and pin nothing.
-  expect(launched.key).toBe("global:review-env");
+  expect(launched.key).toBe("global:harnesses/review-env");
   const shown = await runEffect(showSubagent(change, "legacy-pin-sub"));
   expect(shown.harnessProfileKey).toBeUndefined();
-  expect(shown.currentHarnessProfileKey).toBe("global:review-env");
+  expect(shown.currentHarnessProfileKey).toBe("global:harnesses/review-env");
   expect(shown.currentHarnessProfileFrom).toBe("default");
   const listed = await runEffect(listSubagents(change));
   expect(listed.find((one) => one.id === "legacy-pin-sub")?.currentHarnessProfileKey).toBe(
-    "global:review-env",
+    "global:harnesses/review-env",
   );
 });
 
@@ -380,7 +390,10 @@ test("a subagent's view names what its next start runs in and what decided it, o
   await writeChangeRecord();
   await runEffect(writeHarnessProfileFile({ scope: "global", id: "review-env", text: reviewHarness("") }));
   await mkdir(join(ownerDir(), "subagents"), { recursive: true });
-  await writeFile(join(ownerDir(), "subagents", "plain.md"), "---\nlabel: Plain\nharness: pi\n---\nDo it.\n");
+  await writeFile(
+    join(ownerDir(), "subagents", "plain.subagent.md"),
+    "---\nlabel: Plain\nharness: pi\n---\nDo it.\n",
+  );
   const write = async (id: string, pin?: string): Promise<void> => {
     const dir = join(changeDir(change), "subagents", id);
     await mkdir(dir, { recursive: true });
@@ -389,7 +402,7 @@ test("a subagent's view names what its next start runs in and what decided it, o
       JSON.stringify({
         id,
         changeId: change.id,
-        profile: "global:plain",
+        profile: "global:harnesses/plain",
         label: "Plain",
         ...(pin === undefined ? {} : { harnessProfileKey: pin, harnessProfileFrom: "change" }),
         harness: "pi",
@@ -410,9 +423,9 @@ test("a subagent's view names what its next start runs in and what decided it, o
 
   // A selector set after creation decides the unpinned one, and the view says so.
   const selected = await runEffect(
-    showSubagent({ ...change, subagentHarnessProfile: "global:review-env" }, "view-unpinned"),
+    showSubagent({ ...change, subagentHarnessProfile: "global:harnesses/review-env" }, "view-unpinned"),
   );
-  expect(selected.currentHarnessProfileKey).toBe("global:review-env");
+  expect(selected.currentHarnessProfileKey).toBe("global:harnesses/review-env");
   expect(selected.currentHarnessProfileFrom).toBe("change");
 
   // A selector that no longer resolves: the view says why the next start will be refused.
@@ -442,10 +455,10 @@ test("a subagent's pinned harness wins, and a pin that disappeared names itself"
 
 test("the change's selectors are patched and cleared", () => {
   const patched = applyPatch(change, {
-    userHarnessProfile: "global:review-env",
+    userHarnessProfile: "global:harnesses/review-env",
     subagentHarnessProfile: "repository:orders/api:worker",
   });
-  expect(patched.userHarnessProfile).toBe("global:review-env");
+  expect(patched.userHarnessProfile).toBe("global:harnesses/review-env");
   expect(patched.subagentHarnessProfile).toBe("repository:orders/api:worker");
 
   const cleared = applyPatch(patched, { userHarnessProfile: null, subagentHarnessProfile: "" });
@@ -453,7 +466,7 @@ test("the change's selectors are patched and cleared", () => {
   expect(cleared.subagentHarnessProfile).toBeUndefined();
 
   // Leaving a selector out of a patch leaves it alone.
-  expect(applyPatch(patched, { title: "Renamed" }).userHarnessProfile).toBe("global:review-env");
+  expect(applyPatch(patched, { title: "Renamed" }).userHarnessProfile).toBe("global:harnesses/review-env");
 });
 
 test("a workspace default applies only to changes in that workspace", async () => {
@@ -469,7 +482,7 @@ test("a workspace default applies only to changes in that workspace", async () =
           {
             id: "other",
             name: "Other",
-            settings: { harnessProfileDefaults: { user: "global:review-env" } },
+            settings: { harnessProfileDefaults: { user: "global:harnesses/review-env" } },
           },
           { id: "default", name: "Default" },
         ],
@@ -483,7 +496,7 @@ test("a workspace default applies only to changes in that workspace", async () =
     const elsewhere = { ...change, workspace: "default" } as Change;
     expect(selectedHarnessProfileKey(elsewhere, "user")).toBe("builtin:pi");
     const there = { ...change, workspace: "other" } as Change;
-    expect(selectedHarnessProfileKey(there, "user")).toBe("global:review-env");
+    expect(selectedHarnessProfileKey(there, "user")).toBe("global:harnesses/review-env");
   } finally {
     await writeFile(configPath(), before);
     reloadConfigSync();
@@ -494,12 +507,12 @@ test("settings stored as harnessDefaults are read as harness profile defaults", 
   const before = await readFile(configPath(), "utf8");
   await writeFile(
     configPath(),
-    `${JSON.stringify({ changesRoot, harnessDefaults: { user: "global:legacy-env" } }, null, 2)}\n`,
+    `${JSON.stringify({ changesRoot, harnessDefaults: { user: "global:harnesses/legacy-env" } }, null, 2)}\n`,
   );
   reloadConfigSync();
   try {
     expect(readEffective(workspaceOf(change)).harnessProfileDefaults).toEqual({
-      user: "global:legacy-env",
+      user: "global:harnesses/legacy-env",
     });
   } finally {
     await writeFile(configPath(), before);
@@ -514,18 +527,18 @@ test("a change.json written before the split is read into the new selectors, and
   await writeFile(
     path,
     `${JSON.stringify(
-      { ...current, userHarness: "global:legacy-env", subagentHarness: "builtin:pi-bare" },
+      { ...current, userHarness: "global:harnesses/legacy-env", subagentHarness: "builtin:pi-bare" },
       null,
       2,
     )}\n`,
   );
   const read = await runEffect(readChange(CHANGE_ID));
   if (read === null) throw new Error("expected the record to read");
-  expect(read.userHarnessProfile).toBe("global:legacy-env");
+  expect(read.userHarnessProfile).toBe("global:harnesses/legacy-env");
   expect(read.subagentHarnessProfile).toBe("builtin:pi-bare");
   await runEffect(writeChange(read));
   const stored = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
-  expect(stored["userHarnessProfile"]).toBe("global:legacy-env");
+  expect(stored["userHarnessProfile"]).toBe("global:harnesses/legacy-env");
   expect(stored["userHarness"]).toBeUndefined();
 });
 
@@ -538,7 +551,7 @@ test("saving a harness regenerates a harness a dialog window opened but the chan
       text: reviewHarness("extensions: { mode: none }"),
     }),
   );
-  const opened = await runEffect(harnessProfileLaunchByKey(change, "global:dialog-env"));
+  const opened = await runEffect(harnessProfileLaunchByKey(change, "global:harnesses/dialog-env"));
   if (opened.dir === undefined) throw new Error("expected a generated environment");
   expect((await readSettings(opened.dir))["extensions"]).toEqual([corviExtensionDir()]);
 
@@ -559,82 +572,59 @@ test("the wizard's choices include a chosen repository's harnesses, and summarie
   const repo = join(own, "orders-api");
   await mkdir(join(repo, ".corvi", "harnesses"), { recursive: true });
   await writeFile(
-    join(repo, ".corvi", "harnesses", "repo-env.md"),
+    join(repo, ".corvi", "harnesses", "repo-env.harness.md"),
     "---\nlabel: Repo environment\nbasedOnHarnessProfile: pi\n---\n",
   );
   await writeFile(
-    join(repo, ".corvi", "harnesses", "loose.md"),
+    join(repo, ".corvi", "harnesses", "loose.harness.md"),
     "---\nlabel: Loose environment\nbasedOnHarnessProfile: pi\n---\n",
   );
   await runSh(["git", "init"], repo);
-  await runSh(["git", "add", ".corvi/harnesses/repo-env.md"], repo);
+  await runSh(["git", "add", ".corvi/harnesses/repo-env.harness.md"], repo);
   await commitIn(repo, "harness");
   const choices = await runEffect(
     harnessProfileChoices({ repositories: [repo], trackedRepositories: [repo] }),
   );
-  expect(choices.harnessProfiles.map((harness) => harness.key)).toContain("repository:orders-api:repo-env");
+  expect(choices.harnessProfiles.map((harness) => harness.key)).toContain(
+    "repository:orders-api:harnesses/repo-env",
+  );
   expect(choices.harnessProfiles.every((harness) => harness.view === undefined)).toBe(true);
   // Only the tracked file is offered: an untracked harness would be absent from a fresh worktree.
-  expect(choices.harnessProfiles.map((harness) => harness.id)).not.toContain("loose");
+  expect(choices.harnessProfiles.map((harness) => harness.id)).not.toContain("harnesses/loose");
   // An in-place checkout resolves an untracked harness at launch, so it is offered unfiltered.
   const inPlace = await runEffect(harnessProfileChoices({ repositories: [repo] }));
-  expect(inPlace.harnessProfiles.map((harness) => harness.id)).toContain("loose");
+  expect(inPlace.harnessProfiles.map((harness) => harness.id)).toContain("harnesses/loose");
 
   reloadConfigSync();
   const listed = await runEffect(harnessProfilesListWithViews(change, false));
   expect(listed.harnessProfiles.every((harness) => harness.view === undefined)).toBe(true);
 });
 
-test("a checkout's harness profiles are listed, written and deleted as the client reads them", async () => {
-  const repo = await gitRepo(own, "repo-harnesses", { branch: "PROJ-repo-harnesses" });
-  const carrying: Change = { ...change, branch: "PROJ-repo-harnesses", checkouts: checkoutsOf([repo]) };
-  const text = "---\nlabel: Repo environment\nbasedOnHarnessProfile: pi\n---\n";
-  await mkdir(join(repo, ".corvi", "harnesses"), { recursive: true });
-  await writeFile(join(repo, ".corvi", "harnesses", "repo-env.md"), text);
-  // The client refuses an answer that does not decode: each file needs the key a selector stores.
-  const keys = (answer: unknown): readonly string[] =>
-    Schema.decodeUnknownSync(HarnessProfileRepositoryFilesResponseSchema)(answer).repositories.flatMap(
-      (block) => block.files.map((file) => file.key),
-    );
-
-  expect(keys(await runEffect(repositoryHarnessProfileFiles(carrying)))).toEqual([
-    "repository:repo-harnesses:repo-env",
-  ]);
-  const at = { repository: "repo-harnesses", id: "second" };
-  expect(keys(await runEffect(writeRepositoryHarnessProfileFile(carrying, { ...at, text })))).toEqual([
-    "repository:repo-harnesses:repo-env",
-    "repository:repo-harnesses:second",
-  ]);
-  expect(keys(await runEffect(deleteRepositoryHarnessProfileFile(carrying, at)))).toEqual([
-    "repository:repo-harnesses:repo-env",
-  ]);
-});
-
 test("a harness profile turned off is marked off in every list, and still resolves as a base", async () => {
   await writeFile(
-    join(ownerDir(), "harnesses", "resting-base.md"),
+    join(ownerDir(), "harnesses", "resting-base.harness.md"),
     "---\nlabel: Resting base\nbasedOnHarnessProfile: pi\nenabled: false\n---\n",
   );
   await writeFile(
-    join(ownerDir(), "harnesses", "on-top.md"),
+    join(ownerDir(), "harnesses", "on-top.harness.md"),
     "---\nlabel: On top\nbasedOnHarnessProfile: resting-base\n---\n",
   );
   const choices = await runEffect(harnessProfileChoices({ repositories: [] }));
-  const resting = choices.harnessProfiles.find((harness) => harness.key === "global:resting-base");
+  const resting = choices.harnessProfiles.find((harness) => harness.key === "global:harnesses/resting-base");
   expect(resting).toMatchObject({ enabled: false, harness: "pi" });
   expect(resting?.problem).toBeUndefined();
   // The profile built on it resolves through it, and is on.
-  const onTop = choices.harnessProfiles.find((harness) => harness.key === "global:on-top");
+  const onTop = choices.harnessProfiles.find((harness) => harness.key === "global:harnesses/on-top");
   expect(onTop?.problem).toBeUndefined();
   expect(onTop?.enabled).toBeUndefined();
 
   reloadConfigSync();
   const listed = await runEffect(harnessProfilesListWithViews(change, false));
-  expect(listed.harnessProfiles.find((harness) => harness.key === "global:resting-base")?.enabled).toBe(
-    false,
-  );
-  await rm(join(ownerDir(), "harnesses", "resting-base.md"));
-  await rm(join(ownerDir(), "harnesses", "on-top.md"));
+  expect(
+    listed.harnessProfiles.find((harness) => harness.key === "global:harnesses/resting-base")?.enabled,
+  ).toBe(false);
+  await rm(join(ownerDir(), "harnesses", "resting-base.harness.md"));
+  await rm(join(ownerDir(), "harnesses", "on-top.harness.md"));
 });
 
 test("the harness window route translates sentinels and runs the harness's own agent", async () => {
@@ -672,7 +662,11 @@ test("the harness window route translates sentinels and runs the harness's own a
     return "w-test";
   };
   await runEffect(
-    openHarnessWindow(change, { harnessProfile: "global:oc-env", directory: "change" }, fake as never),
+    openHarnessWindow(
+      change,
+      { harnessProfile: "global:harnesses/oc-env", directory: "change" },
+      fake as never,
+    ),
   );
   expect(opened[0]?.directory).toBe(changeDir(change));
   expect(opened[0]?.envDir).toBe(changeDir(change));
@@ -680,7 +674,7 @@ test("the harness window route translates sentinels and runs the harness's own a
   // opencode 2 has no model flag: the window's own config layer names it.
   expect(opened[0]?.command).not.toContain("--model");
   expect(JSON.parse(opened[0]?.env?.OPENCODE_CONFIG_CONTENT ?? "{}")).toMatchObject({ model: "zai/glm-5.3" });
-  expect(opened[0]?.harness).toBe("global:oc-env");
+  expect(opened[0]?.harness).toBe("global:harnesses/oc-env");
   expect(opened[0]?.agent).toBe("opencode");
   expect(opened[0]?.intent).toBe("activate");
 
@@ -880,7 +874,7 @@ test("a prompted opencode window's first prompt is the plugin's when it is insta
     runEffect(
       openHarnessWindow(
         change,
-        { harnessProfile: "global:oc-first", directory: "change" },
+        { harnessProfile: "global:harnesses/oc-first", directory: "change" },
         fake as never,
         start,
       ),
@@ -1071,7 +1065,7 @@ test("save regeneration gates a subagent on its pinned harness's chain", async (
   const record = (id: string, harnessProfileKey: string): SubagentRecord => ({
     id,
     changeId: change.id,
-    profile: "global:none",
+    profile: "global:subagents/none",
     label: id,
     harnessProfileKey,
     harness: "pi",
@@ -1079,8 +1073,8 @@ test("save regeneration gates a subagent on its pinned harness's chain", async (
     createdAt: "2026-01-01T00:00:00.000Z",
     log: [],
   });
-  const a = record("gate-sub-a", "global:gate-a");
-  const b = record("gate-sub-b", "global:gate-b");
+  const a = record("gate-sub-a", "global:harnesses/gate-a");
+  const b = record("gate-sub-b", "global:harnesses/gate-b");
   await runEffect(createInstance(changeDir(change), a));
   await runEffect(createInstance(changeDir(change), b));
 
@@ -1106,6 +1100,50 @@ test("save regeneration gates a subagent on its pinned harness's chain", async (
   expect((await readSettings(launchedA.dir))["extensions"]).toEqual([corviExtensionDir()]);
 });
 
+test("a pinned subagent is regenerated when its own profile is saved, or when a folder moves", async () => {
+  reloadConfigSync();
+  await writeChangeRecord();
+  await runEffect(
+    writeHarnessProfileFile({
+      scope: "global",
+      id: "pinned-env",
+      text: reviewHarness("extensions: { mode: none }"),
+    }),
+  );
+  const profileFile = join(ownerDir(), "subagents", "overlaid.subagent.md");
+  const profileText = (extensions: string): string =>
+    `---\nlabel: Overlaid\nharness: pi\nextensions: ${extensions}\n---\nDo it.\n`;
+  await mkdir(dirname(profileFile), { recursive: true });
+  await writeFile(profileFile, profileText("{ mode: none }"));
+  const pinned: SubagentRecord = {
+    id: "overlaid-sub",
+    changeId: change.id,
+    profile: "global:subagents/overlaid",
+    label: "Overlaid",
+    harnessProfileKey: "global:harnesses/pinned-env",
+    harness: "pi",
+    createdBy: "user",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    log: [],
+  };
+  await runEffect(createInstance(changeDir(change), pinned));
+  const launched = await runEffect(subagentHarnessProfileLaunch(change, pinned));
+  if (launched.dir === undefined) throw new Error("expected an environment");
+  expect((await readSettings(launched.dir))["extensions"]).toEqual([corviExtensionDir()]);
+
+  // Its profile's fields overlay the pinned harness: saving the profile reaches its environment.
+  await writeFile(profileFile, profileText("{ mode: none, include: [footer] }"));
+  await runEffect(regenerateAffected(["global:subagents/overlaid"]));
+  expect((await readSettings(launched.dir))["extensions"]).toEqual([
+    join(agentDir, "extensions", "footer"),
+    corviExtensionDir(),
+  ]);
+  // A folder moved may have held it: everything is regenerated.
+  await writeFile(profileFile, profileText("{ mode: none }"));
+  await runEffect(regenerateAffected("all"));
+  expect((await readSettings(launched.dir))["extensions"]).toEqual([corviExtensionDir()]);
+});
+
 test("a legacy subagent record without a pinned key is still regenerated from its profile", async () => {
   reloadConfigSync();
   await writeChangeRecord();
@@ -1118,13 +1156,13 @@ test("a legacy subagent record without a pinned key is still regenerated from it
   );
   await mkdir(join(ownerDir(), "subagents"), { recursive: true });
   await writeFile(
-    join(ownerDir(), "subagents", "legacy-profile.md"),
+    join(ownerDir(), "subagents", "legacy-profile.subagent.md"),
     "---\nlabel: Legacy profile\nbasedOnHarnessProfile: legacy-env\n---\nDo it.\n",
   );
   const legacy: SubagentRecord = {
     id: "legacy-sub",
     changeId: change.id,
-    profile: "global:legacy-profile",
+    profile: "global:subagents/legacy-profile",
     label: "Legacy",
     harness: "pi",
     createdBy: "user",

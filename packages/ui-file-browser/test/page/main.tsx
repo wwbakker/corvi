@@ -12,6 +12,7 @@
  *   ?checkPath          the host refuses any path ending in `.lock`, saying `<path> is kept`
  *   ?readOnlyDocs       the folder `docs` decorated read-only (what is in it, only through it),
  *                       and the file `README.md`
+ *   ?fixedDocs          the folder `docs` decorated fixed: it stays, what is in it does not
  *   ?picks=<a,b>        in the pickers' mode, only these folders are picks: the rest answer
  *                       `false`, and open instead
  *
@@ -174,6 +175,7 @@ const decorate = (entry: FileEntry): Decoration | undefined => {
   if (entry.path === "locked.md") return { disabled: true, title: "locked by the host" };
   if (params.has("readOnlyDocs") && (entry.path === "docs" || entry.path === "README.md"))
     return { readOnly: true };
+  if (params.has("fixedDocs") && entry.path === "docs") return { fixed: true };
   return undefined;
 };
 

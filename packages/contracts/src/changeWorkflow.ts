@@ -7,7 +7,7 @@
  * files a workflow is copied from; changing one never changes a workflow already copied. */
 import { Schema } from "effect";
 
-import { ProfileFileSource } from "./profileFiles.ts";
+import { ConfigFileSourceSchema } from "./configFiles.ts";
 
 /** Who may finish a step: an agent step is finished by the agent or the user, a user step only by
  * the user. */
@@ -299,7 +299,7 @@ export const WorkflowGuideSchema = Schema.Struct({
 export type WorkflowGuideDto = typeof WorkflowGuideSchema.Type;
 
 /** Where a workflow template or step file was found: the same four scopes as actions. */
-export const WorkflowFileSource = ProfileFileSource;
+export const WorkflowFileSource = ConfigFileSourceSchema;
 export type WorkflowFileSource = typeof WorkflowFileSource.Type;
 
 /** One workflow template a change can attach, as its scopes resolve. */

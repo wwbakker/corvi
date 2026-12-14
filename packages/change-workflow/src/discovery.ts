@@ -4,10 +4,18 @@
 import { Result } from "effect";
 
 import type { WorkflowFileSource } from "@corvi/contracts/change-workflow";
-import { keyOf, mergeScopedFiles, SCOPE_RANK, type ScopedSkipped } from "@corvi/markdown/scoped";
+import {
+  keyOf,
+  mergeScopedFiles,
+  resolveReference,
+  SCOPE_RANK,
+  type ReferenceMatch,
+  type ScopedSkipped,
+} from "@corvi/markdown/scoped";
 import {
   parseWorkflowDefinition,
   parseWorkflowStepFile,
+  templateTurnedOff,
   type WorkflowDefinition,
   type WorkflowStep,
   type WorkflowStepTemplate,
@@ -17,7 +25,8 @@ import { edgesFrom, validateDefinition } from "./validate.ts";
 
 export { keyOf };
 
-/** One file as discovery reads it: its id is the filename without its extension. */
+/** One file as discovery reads it: its id is its identity, the path without `.workflow.yaml` or
+ * `.step.md`. */
 export type WorkflowFileInput = {
   readonly id: string;
   readonly source: WorkflowFileSource;
@@ -30,6 +39,9 @@ export type DiscoveredWorkflowTemplate = {
   readonly key: string;
   readonly id: string;
   readonly source: WorkflowFileSource;
+  readonly origin?: string;
+  /** Present, and false, when the template is turned off (`enabled: false`). */
+  readonly enabled?: false;
   readonly sourceLabel?: string;
   /** The graph a change copies: every step reference filled in, every block's steps written out. */
   readonly definition: WorkflowDefinition;
@@ -39,6 +51,7 @@ export type DiscoveredWorkflowStep = {
   readonly key: string;
   readonly id: string;
   readonly source: WorkflowFileSource;
+  readonly origin?: string;
   readonly sourceLabel?: string;
   readonly step: WorkflowStepTemplate;
 };
@@ -46,6 +59,9 @@ export type DiscoveredWorkflowStep = {
 export type WorkflowDiscovery = {
   readonly templates: readonly DiscoveredWorkflowTemplate[];
   readonly steps: readonly DiscoveredWorkflowStep[];
+  /** Every template and step that read, the shadowed ones too: what a prefixed reference names. */
+  readonly allTemplates: readonly DiscoveredWorkflowTemplate[];
+  readonly allSteps: readonly DiscoveredWorkflowStep[];
   /** Files that did not parse or validate, with their reasons. They never hide the rest. */
   readonly skipped: readonly ScopedSkipped[];
   /** The templates among them: what attaching one by name can say it was skipped for. */
@@ -213,24 +229,21 @@ export const makeTemplateResolver = <F extends { readonly id: string; readonly t
 export const hidesSavedStep = (found: WorkflowFileSource, target: WorkflowFileSource): boolean =>
   SCOPE_RANK[found] > SCOPE_RANK[target];
 
-/** The file a template's reference reads, by id — a workflow step or another template: the most
- * specific scope's file for the change — but a checkout's template never reads another checkout's
- * file (that file does not travel with it), so for one the order is its own checkout, the workspace,
- * global. With two checkouts carrying the id, a global or workspace template reads the first
- * listed. */
+/** The file a template's reference reads — a workflow step or another template — by the reference
+ * rules: a prefix pins its source, a path or a bare name reads the most specific source that has it.
+ * A checkout's template never reads another checkout's file (that file does not travel with it). A
+ * bare name two files of one source share names none: the template is skipped with that reason. */
 const fileFor = (
   files: readonly WorkflowFileInput[],
   template: WorkflowFileInput,
   id: string,
 ): WorkflowFileInput | undefined => {
-  let best: WorkflowFileInput | undefined;
-  for (const file of files) {
-    if (file.id !== id) continue;
-    if (template.source === "repository" && file.source === "repository" && file.origin !== template.origin)
-      continue;
-    if (best === undefined || SCOPE_RANK[file.source] > SCOPE_RANK[best.source]) best = file;
-  }
-  return best;
+  const match = resolveReference(
+    files.map((file) => ({ file })),
+    id,
+    template,
+  );
+  return match.kind === "one" ? match.entry.file : undefined;
 };
 
 export const mergeWorkflowFiles = (input: {
@@ -263,33 +276,60 @@ export const mergeWorkflowFiles = (input: {
       fileFor(templateFiles, template, id) ?? fileFor(input.templates, template, id),
   });
   const templates = mergeScopedFiles<WorkflowFileInput, WorkflowDefinition>(input.templates, resolver.check);
+  const templateOf = ({
+    key,
+    file,
+    value,
+  }: (typeof templates.parsed)[number]): DiscoveredWorkflowTemplate => ({
+    key,
+    id: file.id,
+    source: file.source,
+    ...(file.origin === undefined ? {} : { origin: file.origin }),
+    ...((file.originLabel ?? file.origin) ? { sourceLabel: file.originLabel ?? file.origin } : {}),
+    ...(templateTurnedOff(file.text) ? { enabled: false as const } : {}),
+    definition: value,
+  });
+  const stepOf = ({ key, file, value }: (typeof steps.parsed)[number]): DiscoveredWorkflowStep => ({
+    key,
+    id: file.id,
+    source: file.source,
+    ...(file.origin === undefined ? {} : { origin: file.origin }),
+    ...((file.originLabel ?? file.origin) ? { sourceLabel: file.originLabel ?? file.origin } : {}),
+    step: value,
+  });
   return {
-    templates: templates.entries.map(({ key, file, value }) => ({
-      key,
-      id: file.id,
-      source: file.source,
-      ...((file.originLabel ?? file.origin) ? { sourceLabel: file.originLabel ?? file.origin } : {}),
-      definition: value,
-    })),
-    steps: steps.entries.map(({ key, file, value }) => ({
-      key,
-      id: file.id,
-      source: file.source,
-      ...((file.originLabel ?? file.origin) ? { sourceLabel: file.originLabel ?? file.origin } : {}),
-      step: value,
-    })),
+    templates: templates.entries.map(templateOf),
+    steps: steps.entries.map(stepOf),
+    allTemplates: templates.parsed.map(templateOf),
+    allSteps: steps.parsed.map(stepOf),
     skipped: [...templates.skipped, ...steps.skipped],
     skippedTemplates: templates.skipped,
   };
 };
 
-/** Find one by its key (`global:feature`) or, failing that, its id (`feature`): the most specific
- * scope's file of that id, which is the one discovery kept. */
-export const findByKeyOrId = <T extends { readonly key: string; readonly id: string }>(
+/** The template or step a reference names — a key (`global:feature`), a path or a bare name —
+ * among every one that read. */
+export const findWorkflowFile = <
+  T extends {
+    readonly key: string;
+    readonly id: string;
+    readonly source: WorkflowFileSource;
+    readonly origin?: string;
+  },
+>(
   entries: readonly T[],
-  name: string,
-): T | undefined =>
-  entries.find((entry) => entry.key === name) ??
-  // A shipped file's old key (`builtin:feature`, in a setting written before the copy) names its
-  // id: the copy the server made, or whatever more specific file of that id shadows it now.
-  entries.find((entry) => entry.id === (name.startsWith("builtin:") ? name.slice("builtin:".length) : name));
+  reference: string,
+): ReferenceMatch<T> => {
+  const match = resolveReference(
+    entries.map((entry) => ({ entry, file: entry })),
+    reference,
+  );
+  switch (match.kind) {
+    case "one":
+      return { kind: "one", entry: match.entry.entry };
+    case "ambiguous":
+      return { kind: "ambiguous", entries: match.entries.map((one) => one.entry) };
+    case "none":
+      return match;
+  }
+};

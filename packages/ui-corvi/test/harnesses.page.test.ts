@@ -1,6 +1,4 @@
 import { expect, test } from "bun:test";
-import { Result } from "effect";
-import { parseHarnessProfileFile } from "@corvi/agents/harness-profile";
 import type {
   HarnessProfileChoicesResponseDto,
   HarnessProfileListResponseDto,
@@ -8,11 +6,12 @@ import type {
 } from "@corvi/contracts/harness-profiles";
 import { budget } from "@corvi/test-support/wait";
 import { CHANGE } from "./page/server.ts";
-import { fakeFileStore, type ParsedFile } from "./page/files.ts";
+import { fakeConfigFiles } from "./page/configFiles.ts";
+import { openConfigFile } from "./page/configuration.ts";
 import { usePageHarness } from "./page/harness.ts";
 
 /**
- * The Harness profiles page, the Settings defaults section and the wizard's harness choice,
+ * A harness profile file in the Configuration view, the Settings defaults section and the wizard's harness choice,
  * through the page: the resolved view beside the editor, and a profile whose chain does not
  * resolve offered but not choosable. The view is the server's generator's (pinned in
  * apps/server/test/harnesses.test.ts, the route's `views=0` and refusals in
@@ -31,30 +30,27 @@ const source = [
   "",
 ].join("\n");
 
-/** A harness profile file as the server lists it. */
-const parse = (text: string): ParsedFile => {
-  const parsed = parseHarnessProfileFile(text);
-  return Result.isSuccess(parsed)
-    ? { label: parsed.success.label, ...(parsed.success.enabled === false ? { enabled: false } : {}) }
-    : { problems: parsed.failure.reasons };
-};
-
 /** `review-env` as the change's discovery resolves it: based on the built-in `pi-bare`, with
  * Corvi's own extension added to the environment it generates. */
 const reviewEnv: HarnessProfileSummaryDto = {
-  key: "global:review-env",
-  id: "review-env",
+  key: "global:harnesses/review-env",
+  id: "harnesses/review-env",
   source: "global",
   label: "Review environment",
   harness: "pi",
   view: {
-    key: "global:review-env",
-    id: "review-env",
+    key: "global:harnesses/review-env",
+    id: "harnesses/review-env",
     label: "Review environment",
     source: "global",
     harness: "pi",
     chain: [
-      { key: "global:review-env", id: "review-env", label: "Review environment", source: "global" },
+      {
+        key: "global:harnesses/review-env",
+        id: "harnesses/review-env",
+        label: "Review environment",
+        source: "global",
+      },
       { key: "builtin:pi-bare", id: "pi-bare", label: "Bare Pi", source: "builtin" },
       { key: "builtin:pi", id: "pi", label: "Pi", source: "builtin" },
     ],
@@ -103,34 +99,14 @@ const forChange: HarnessProfileListResponseDto = {
 };
 
 test.skipIf(!usable)(
-  "the Harness profiles page edits a file beside its resolved view",
+  "a harness profile file opens in Configuration beside its resolved view",
   async () => {
-    const files = fakeFileStore(
-      "/api/harness-profile-files",
-      "harnesses",
-      [{ scope: "global", id: "review-env", text: source }],
-      { withKey: true, parse },
-    );
-    const page = await open("/harnesses", {
+    const files = fakeConfigFiles({ global: [["harnesses/review-env.harness.md", source]] });
+    const page = await open("/configuration", {
       answers: { [`/api/changes/${CHANGE.id}/harness-profiles`]: forChange },
       handle: files.handle,
     });
-    await page.waitForSelector(".harnesses-page");
-    // The cards share the Actions/Subagents rhythm.
-    const gaps = await page
-      .locator(".harnesses-page > .widget")
-      .evaluateAll((cards) =>
-        cards
-          .slice(1)
-          .map(
-            (card, index) => card.getBoundingClientRect().top - cards[index]!.getBoundingClientRect().bottom,
-          ),
-      );
-    expect(gaps.length).toBeGreaterThan(0);
-    expect(gaps.every((gap) => gap >= 16)).toBe(true);
-    const row = page.locator(".widget p", { hasText: "review-env.md" }).first();
-    await row.getByRole("button", { name: "Edit" }).click();
-    await page.waitForSelector(".harnesses-page.editing");
+    await openConfigFile(page, "Global/harnesses/review-env.harness.md");
     await page.waitForSelector(".harness-docs");
     // The docs dock has its own scrollbar, independent of the Markdown editor.
     const dock = await page.locator(".harness-docs").evaluate((element) => ({

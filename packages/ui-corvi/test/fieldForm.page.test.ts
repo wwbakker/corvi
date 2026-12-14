@@ -1,16 +1,19 @@
 import { expect, test } from "bun:test";
-import type { Locator, Page } from "playwright";
+import type { Page } from "playwright";
+import { budget, until } from "@corvi/test-support/wait";
 import { editorText, fillEditor } from "./page/editor.ts";
-import { fakeFileStore, type FakeFileStore } from "./page/files.ts";
+import { fakeConfigFiles, type FakeConfigFiles } from "./page/configFiles.ts";
+import { configRow, openConfigFile } from "./page/configuration.ts";
 import { usePageHarness } from "./page/harness.ts";
 
 /**
- * A file kind's form, through the page (the Actions page stands in for all four kinds: they share
- * the editor frame, `FieldForm` and the list's on/off switch). The Form view edits the same text
- * the Text view shows — only the field changed is rewritten, so a comment and a key the kind does
- * not know survive — and a row's switch turns a file off without opening it. The specs and the
- * edits themselves are pinned in packages/markdown/test/fields.test.ts; this is the product
- * surface. The fake keeps the files (`page/files.ts`): what the page writes is what lands there.
+ * A file kind's form, through the page (an action in the Configuration view stands in for every
+ * kind: they share the editor frame, `FieldForm` and the row's Turn off). The Form view edits the
+ * same text the Text view shows — only the field changed is rewritten, so a comment and a key the
+ * kind does not know survive — and a row's menu turns a file off without opening it. The specs and
+ * the edits themselves are pinned in packages/markdown/test/fields.test.ts; this is the product
+ * surface. The fake keeps the files (`page/configFiles.ts`): what the page writes is what lands
+ * there.
  */
 const { usable, open } = await usePageHarness("field-form");
 
@@ -25,37 +28,39 @@ const source = [
   "",
 ].join("\n");
 
-/** The Actions page over a store holding `check.md` as `source`. */
-const openList = async (): Promise<{ page: Page; actions: FakeFileStore }> => {
-  const actions = fakeFileStore("/api/actions/files", "actions", [
-    { scope: "global", id: "check", text: source },
-  ]);
-  const page = await open("/actions", { handle: actions.handle });
-  await page.waitForSelector(".actions-page");
+const CHECK = "Global/actions/check.prompt.md";
+
+/** The Configuration view over Global holding `check.prompt.md` as `source`. */
+const openList = async (): Promise<{ page: Page; actions: FakeConfigFiles }> => {
+  const actions = fakeConfigFiles({ global: [["actions/check.prompt.md", source]] });
+  const page = await open("/configuration", { handle: actions.handle });
+  await configRow(page, "Global").waitFor();
   return { page, actions };
 };
 
-/** The file as the page left it in the store. */
-const stored = (actions: FakeFileStore): string => {
-  const file = actions.file("global", "check");
-  if (file === undefined) throw new Error("check.md is gone");
-  return file.text;
-};
+/** The file as the page left it. */
+const stored = (actions: FakeConfigFiles): string | undefined =>
+  actions.text("global", "actions/check.prompt.md");
 
-const checkRow = (page: Page): Locator => page.locator(".widget p.file-row", { hasText: "check.md" });
+const editCheck = (page: Page): Promise<void> => openConfigFile(page, CHECK);
 
 test.skipIf(!usable)(
   "the form edits the fields of the same text, keeping what it does not know",
   async () => {
     {
       const { page, actions } = await openList();
-      await checkRow(page).getByRole("button", { name: "Edit" }).click();
-      await page.waitForSelector(".actions-page.editing");
+      await editCheck(page);
       await page.getByRole("button", { name: "Form", exact: true }).click();
 
       // Every field of the kind has a control, named by the field.
       const form = page.locator(".field-form");
       expect(await form.getByLabel("label").inputValue()).toBe("Check");
+      // The extension is the kind: a prompt's form offers no other.
+      const kinds = await form
+        .getByLabel("kind")
+        .locator("option")
+        .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
+      expect(kinds.filter((value) => value !== "")).toEqual(["prompt"]);
       await form.getByLabel("label").fill("Check it");
       await form.getByLabel("target").selectOption("agent");
       await form.getByRole("checkbox", { name: "Verification" }).check();
@@ -86,8 +91,11 @@ test.skipIf(!usable)(
       );
 
       await page.getByRole("button", { name: "Save" }).click();
-      await page.waitForSelector(".actions-page:not(.editing)");
-      expect(stored(actions)).toContain("# shown in the terminal menu\nlabel: Check it\n");
+      await until(
+        async () => stored(actions)?.includes("# shown in the terminal menu\nlabel: Check it\n"),
+        true,
+        budget(10_000),
+      );
     }
   },
   60_000,
@@ -98,8 +106,7 @@ test.skipIf(!usable)(
   async () => {
     {
       const { page } = await openList();
-      await checkRow(page).getByRole("button", { name: "Edit" }).click();
-      await page.waitForSelector(".actions-page.editing");
+      await editCheck(page);
       await page.getByRole("button", { name: "Text", exact: true }).click();
       await fillEditor(page.locator(".action-editor > .md-editor"), "---\nlabel: [unclosed\n---\nbody");
       await page.getByRole("button", { name: "Form", exact: true }).click();
@@ -107,7 +114,8 @@ test.skipIf(!usable)(
       await page.getByRole("button", { name: "Cancel" }).click();
 
       // Opened again, the editor is on the view last chosen.
-      await checkRow(page).getByRole("button", { name: "Edit" }).click();
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await editCheck(page);
       await page.waitForSelector(".field-form");
       expect(await page.locator(".field-form").getByLabel("label").inputValue()).toBe("Check");
     }
@@ -118,35 +126,13 @@ test.skipIf(!usable)(
 test.skipIf(!usable)(
   "a harness profile's lists, sections and body are edited in the form",
   async () => {
-    const profiles = fakeFileStore(
-      "/api/harness-profile-files",
-      "harnesses",
-      [
-        {
-          scope: "builtin",
-          id: "pi",
-          text: "---\nlabel: Pi\nharness: pi\n---\nCorvi's default environment.\n",
-        },
-        {
-          scope: "builtin",
-          id: "pi-bare",
-          text: "---\nlabel: Bare Pi\nbasedOnHarnessProfile: pi\nextensions: { mode: none }\nskills: { mode: none }\n---\nPi without skills and extensions.\n",
-        },
-        {
-          scope: "global",
-          id: "lean",
-          text: "---\nlabel: Lean\nbasedOnHarnessProfile: pi-bare\n---\nNotes.\n",
-        },
+    const profiles = fakeConfigFiles({
+      global: [
+        ["harnesses/lean.harness.md", "---\nlabel: Lean\nbasedOnHarnessProfile: pi-bare\n---\nNotes.\n"],
       ],
-      { withKey: true },
-    );
-    const page = await open("/harnesses", { handle: profiles.handle });
-    await page.waitForSelector(".harnesses-page");
-    await page
-      .locator(".widget p.file-row", { hasText: "lean.md" })
-      .getByRole("button", { name: "Edit" })
-      .click();
-    await page.waitForSelector(".harnesses-page.editing");
+    });
+    const page = await open("/configuration", { handle: profiles.handle });
+    await openConfigFile(page, "Global/harnesses/lean.harness.md");
     await page.getByRole("button", { name: "Form", exact: true }).click();
     const form = page.locator(".field-form");
 
@@ -185,21 +171,23 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "a row's switch turns a file off and on again, rewriting only that field",
+  "a row's menu turns a file off and on again, rewriting only that field",
   async () => {
     const { page, actions } = await openList();
-    const toggle = checkRow(page).getByRole("switch");
-    expect(await toggle.isChecked()).toBe(true);
-    // The switch shows what the file says: it moves once the write lands.
-    await toggle.click();
-    await page.locator(".widget p.file-row.off", { hasText: "check.md" }).waitFor();
-    expect(stored(actions)).toBe(
-      source.replace("description: for pi\n", "description: for pi\nenabled: false\n"),
-    );
-
-    await toggle.click();
-    await page.locator(".widget p.file-row.off", { hasText: "check.md" }).waitFor({ state: "detached" });
-    expect(stored(actions)).toBe(source);
+    await configRow(page, "Global").click();
+    await configRow(page, "Global/actions").click();
+    const turn = async (item: string): Promise<void> => {
+      await configRow(page, CHECK).click({ button: "right" });
+      await page.locator('[role="menu"] [role="menuitem"]', { hasText: item }).click();
+    };
+    await turn("Turn off");
+    const off = source.replace("description: for pi\n", "description: for pi\nenabled: false\n");
+    await until(async () => stored(actions), off, budget(10_000));
+    // The row shows what the file says once the write lands: faint.
+    await page.locator(`.configuration-tree .fb-dimmed[data-path="${CHECK}"]`).waitFor();
+    await turn("Turn on");
+    await until(async () => stored(actions), source, budget(10_000));
+    await page.locator(`.configuration-tree .fb-dimmed[data-path="${CHECK}"]`).waitFor({ state: "detached" });
   },
   60_000,
 );
@@ -208,8 +196,7 @@ test.skipIf(!usable)(
   "keepOpen follows notify in the form, and notify's choice is written as the file has it",
   async () => {
     const { page } = await openList();
-    await checkRow(page).getByRole("button", { name: "Edit" }).click();
-    await page.waitForSelector(".actions-page.editing");
+    await editCheck(page);
     await page.getByRole("button", { name: "Form", exact: true }).click();
     const form = page.locator(".field-form");
     const keepOpen = form.locator("#field-keepOpen");

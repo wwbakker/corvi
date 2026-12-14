@@ -30,8 +30,9 @@ const documented = {
     input: { kind: "text", note: "free text" },
   },
   kind: {
-    required: true,
-    about: "What it delivers: text for an agent, or a shell command.",
+    required: false,
+    about:
+      "What it delivers: text for an agent, or a shell command. The file's extension says it (.prompt.md, .script.md): leave it out, or say the same.",
     input: { kind: "choice", choices: kinds },
   },
   target: {

@@ -10,12 +10,15 @@
  *   A rename may be `git mv`; a deletion's question is what git cannot bring back.
  * - **workspace**: a workspace's configuration directory beside the config file. A workspace that
  *   is remote is not here: its own server holds its files, and the gateway reaches that server.
+ * - **global**: the configuration folders beside the config file (`actions/`, `harnesses/`, …),
+ *   until Global goes (epic part 4). Nothing else beside the config file is its: not the file
+ *   itself, not the workspaces' folders.
  * - **builtin**: the files Corvi ships, read-only, one folder per kind they belong to.
  *
  * A change's two roots are read-only once the change is finished. Every root is the server's own
  * file system: a remote workspace's roots are served by that workspace's server.
  */
-import { realpath } from "node:fs/promises";
+import { mkdir, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative as relativeTo, sep } from "node:path";
 import { Effect } from "effect";
 import { BadRequestError, NotFoundError, type DecodeError } from "@corvi/contracts/errors";
@@ -25,6 +28,7 @@ import { builtinHarnessProfilesDir, builtinSubagentProfilesDir } from "@corvi/ag
 import { builtinWorkflowStepsDir, builtinWorkflowTemplatesDir } from "@corvi/change-workflow/node";
 import { isFinished, type Change } from "@corvi/changes/record";
 import { Changes } from "../../integrations/api/capabilities.ts";
+import { GLOBAL_FOLDERS } from "../../capabilities/configFiles.ts";
 import { configPath, workspaces } from "../../workspace/server/index.ts";
 
 /** A root as it really is. */
@@ -34,6 +38,9 @@ export type ResolvedRoot = {
   readonly directory: string;
   /** Places inside it that are not its to show: the change folder's checkouts, `/`-separated. */
   readonly fenced: ReadonlySet<string>;
+  /** The only top-level folders that are its (Global's five, beside the config file's own
+   * records); all of it when absent. */
+  readonly topLevel?: ReadonlySet<string>;
   /** Why nothing in it may be changed, when nothing may. */
   readonly readOnly: string | undefined;
   /** How a directory's entries are found: git's view of a checkout, or the disk. */
@@ -138,6 +145,23 @@ export const resolveRoot = (
           ref,
           directory: yield* real(workspaceDirectory(ref.workspace)),
           fenced: new Set<string>(),
+          readOnly: undefined,
+          listing: "disk",
+          change: undefined,
+        };
+      }
+      case "global": {
+        const directory = yield* real(dirname(configPath()));
+        yield* Effect.promise(() =>
+          Promise.all(
+            GLOBAL_FOLDERS.map((folder) => mkdir(join(directory, folder), { recursive: true })),
+          ).catch(() => undefined),
+        );
+        return {
+          ref,
+          directory,
+          fenced: new Set<string>(),
+          topLevel: new Set<string>(GLOBAL_FOLDERS),
           readOnly: undefined,
           listing: "disk",
           change: undefined,

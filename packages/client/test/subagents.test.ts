@@ -29,36 +29,6 @@ const message: SubagentMessageDto = {
   body: "done",
 };
 
-test("the profile files' routes go through the one /api the transport adds", async () => {
-  const calls: { method: string; url: string; body?: unknown }[] = [];
-  const listing = { workspaces: [{ id: "w", name: "Work" }], files: [] };
-  const client = makeCorviClient({
-    baseUrl: "http://127.0.0.1:4000",
-    fetch: async (input, init) => {
-      calls.push({
-        method: init?.method ?? "GET",
-        url: String(input),
-        ...(init?.body === undefined ? {} : { body: JSON.parse(String(init.body)) }),
-      });
-      return Response.json(listing);
-    },
-  });
-
-  expect(await client.subagents.files()).toEqual(listing);
-  const file = { scope: "global" as const, id: "reviewer", text: "---\nlabel: R\n---\nreview\n" };
-  expect(await client.subagents.writeFile(file)).toEqual(listing);
-  expect(await client.subagents.deleteFile({ scope: "workspace", workspace: "w", id: "reviewer" })).toEqual(
-    listing,
-  );
-
-  expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
-    "GET http://127.0.0.1:4000/api/subagents/files",
-    "PUT http://127.0.0.1:4000/api/subagents/files",
-    "DELETE http://127.0.0.1:4000/api/subagents/files?scope=workspace&workspace=w&id=reviewer",
-  ]);
-  expect(calls[1]?.body).toEqual(file);
-});
-
 test("the instance lifecycle names its routes and decodes its instances", async () => {
   const calls: { method: string; url: string; headers?: Record<string, unknown> }[] = [];
   const client = makeCorviClient({

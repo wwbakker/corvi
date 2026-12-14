@@ -144,7 +144,7 @@ test.skipIf(!usable)(
     const storage = change.getByRole("group", { name: /Where are they stored\?/ });
     await storage.getByRole("radio", { name: /A database/ }).check();
 
-    await page.locator(".sidebar .entry", { hasText: "Workflows" }).click();
+    await page.locator(".sidebar .entry", { hasText: "Feedback" }).click();
     await page.locator(".questions-page").waitFor({ state: "detached", timeout: budget(5_000) });
     await page.locator(".sidebar .entry", { hasText: "Questions" }).click();
 

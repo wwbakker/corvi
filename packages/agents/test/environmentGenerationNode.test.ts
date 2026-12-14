@@ -1,20 +1,22 @@
 import { expect, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
-import { lstat, mkdir, readFile, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect, Result } from "effect";
 
 import { testTempDir } from "@corvi/test-support/temp";
 import {
   describeHarnessProfileError,
+  mergeHarnessProfileFiles,
   resolveHarnessProfileByKey,
   type HarnessProfileDiscovery,
+  type HarnessProfileFileInput,
   type ResolvedHarnessProfile,
 } from "../src/harnessProfileDiscovery.ts";
 import {
   baseAgentDir,
   corviExtensionDir,
-  discoverHarnessProfiles,
+  builtinHarnessProfilesDir,
   generateEnvironment,
   previewEnvironment,
   type GenerateEnvironmentOptions,
@@ -72,10 +74,35 @@ const fixture = async (label: string): Promise<Fixture> => {
 };
 
 const writeHarness = (f: Fixture, text: string, id = "review"): Promise<void> =>
-  writeFile(join(f.harnessDir, `${id}.md`), text, "utf8");
+  writeFile(join(f.harnessDir, `${id}.harness.md`), text, "utf8");
 
-const discover = (f: Fixture): Promise<HarnessProfileDiscovery> =>
-  Effect.runPromise(discoverHarnessProfiles({ global: f.harnessDir, workspaces: [], repositories: [] }));
+/** The harness profiles a folder holds, as the server reads a root: each `.harness.md`, its
+ * identity the name without it. */
+const readHarnessFiles = async (
+  dir: string,
+  source: HarnessProfileFileInput["source"],
+): Promise<HarnessProfileFileInput[]> => {
+  const names = await readdir(dir).catch((): string[] => []);
+  return Promise.all(
+    names
+      .filter((name) => name.endsWith(".harness.md"))
+      .sort()
+      .map(async (name) => ({
+        id: name.slice(0, -".harness.md".length),
+        source,
+        text: await readFile(join(dir, name), "utf8"),
+      })),
+  );
+};
+
+/** The built-ins and the files of a Global folder, merged as discovery merges them. */
+const discoverHarnessProfiles = async (global: string): Promise<HarnessProfileDiscovery> =>
+  mergeHarnessProfileFiles([
+    ...(await readHarnessFiles(builtinHarnessProfilesDir(), "builtin")),
+    ...(await readHarnessFiles(global, "global")),
+  ]);
+
+const discover = (f: Fixture): Promise<HarnessProfileDiscovery> => discoverHarnessProfiles(f.harnessDir);
 
 const resolve = async (f: Fixture, key: string): Promise<ResolvedHarnessProfile> => {
   const discovery = await discover(f);

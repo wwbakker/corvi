@@ -1495,102 +1495,6 @@ const awaitTimesOut = async (): Promise<void> => {
   ).toBe(2);
 };
 
-test("a repository profile is written and deleted through the checkout, and an unknown repository is refused", async () => {
-  const text = "---\nlabel: Repo action\nkind: prompt\ntarget: active\n---\nhello\n";
-  const from = join(tmp, "repo-action.md");
-  await writeFile(from, text, "utf8");
-
-  const wrote = capture();
-  expect(
-    await run(
-      [
-        "--server",
-        baseUrl,
-        "--change",
-        CHANGE_ID,
-        "action",
-        "profile",
-        "write",
-        "repo-action",
-        "--scope",
-        "repository",
-        "--repository",
-        basename(repo),
-        "--from",
-        from,
-        "--json",
-      ],
-      wrote.io,
-    ),
-  ).toBe(0);
-  // The file landed in the checkout, exactly where discovery reads it.
-  expect(await readFile(join(repo, ".corvi", "actions", "repo-action.md"), "utf8")).toBe(text);
-
-  const refused = capture();
-  expect(
-    await run(
-      [
-        "--server",
-        baseUrl,
-        "--change",
-        CHANGE_ID,
-        "action",
-        "profile",
-        "write",
-        "x",
-        "--scope",
-        "repository",
-        "--repository",
-        "nope",
-        "--from",
-        from,
-        "--json",
-      ],
-      refused.io,
-    ),
-  ).toBe(4);
-  expect(refused.err.join("")).toContain("no such repository");
-
-  const deleted = capture();
-  expect(
-    await run(
-      [
-        "--server",
-        baseUrl,
-        "--change",
-        CHANGE_ID,
-        "action",
-        "profile",
-        "delete",
-        "repo-action",
-        "--scope",
-        "repository",
-        "--repository",
-        basename(repo),
-        "--json",
-      ],
-      deleted.io,
-    ),
-  ).toBe(0);
-  expect(await Bun.file(join(repo, ".corvi", "actions", "repo-action.md")).exists()).toBe(false);
-});
-
-test("the repository scope's flag pairings are usage errors, named before any probe", async () => {
-  const from = join(tmp, "repo-action.md");
-  await writeFile(from, "---\nlabel: X\nkind: prompt\ntarget: active\n---\nx\n", "utf8");
-  const base = ["--server", baseUrl, "--change", CHANGE_ID, "action", "profile", "write", "x"];
-
-  const noRepository = capture();
-  expect(await run([...base, "--scope", "repository", "--from", from], noRepository.io)).toBe(2);
-  expect(noRepository.err.join("")).toContain("--repository");
-
-  const mispaired = capture();
-  expect(
-    await run([...base, "--scope", "global", "--repository", "repo", "--from", from], mispaired.io),
-  ).toBe(2);
-  expect(mispaired.err.join("")).toContain("--repository only goes with --scope repository");
-});
-
 test("a bare group prints its own usage, and the subagent one carries the delegation recipe", async () => {
   const group = capture();
   expect(await run(["subagent"], group.io)).toBe(0);
@@ -1628,29 +1532,6 @@ test("a command typo is a usage error before any server is asked", async () => {
   const unknownHarness = capture();
   expect(await run(["harness", "wat"], unknownHarness.io, { env: {} })).toBe(2);
   expect(unknownHarness.err.join("")).toContain("unknown command: harness wat");
-});
-
-test("profile write states its scope, and a repository file names its checkout", async () => {
-  const file = join(tmp, "scope-profile.md");
-  await writeFile(file, "---\nlabel: Scope test\nharness: pi\n---\nCheck it.\n", "utf8");
-
-  // The scope is required, never defaulted: a wrong default would silently misfile it.
-  const noScope = capture();
-  expect(await run(["subagent", "profile", "write", "x", "--from", file], noScope.io, { env: {} })).toBe(2);
-  expect(noScope.err.join("")).toContain("--scope");
-
-  // A repository file names its checkout — the scope is real now, and the repository with it.
-  const noRepository = capture();
-  expect(
-    await run(
-      ["subagent", "profile", "write", "x", "--scope", "repository", "--from", file],
-      noRepository.io,
-      {
-        env: {},
-      },
-    ),
-  ).toBe(2);
-  expect(noRepository.err.join("")).toContain("--repository <name>");
 });
 
 test("subagent profile list names the keys create takes, and never a shipped profile", async () => {
@@ -1704,179 +1585,42 @@ test("harness list names the programs, and profile list/show name the profiles",
   expect(shown.view?.sections.extensions.items.length ?? 0).toBeGreaterThan(0);
 });
 
-test("harness write and delete round-trip a file", async () => {
-  const file = join(tmp, "harness.md");
-  await writeFile(file, "---\nlabel: CLI harness\nbasedOnHarnessProfile: pi-bare\n---\nnotes\n", "utf8");
-
-  const written = capture();
-  expect(
-    await run(
-      [
-        "--server",
-        baseUrl,
-        "harness",
-        "profile",
-        "write",
-        "cli-harness",
-        "--scope",
-        "global",
-        "--from",
-        file,
-        "--json",
-      ],
-      written.io,
-    ),
-  ).toBe(0);
-  const afterWrite = JSON.parse(written.out.join("")) as { id: string; label?: string };
-  expect(afterWrite.id).toBe("cli-harness");
-  expect(afterWrite.label).toBe("CLI harness");
-
-  const deleted = capture();
-  expect(
-    await run(
-      ["--server", baseUrl, "harness", "profile", "delete", "cli-harness", "--scope", "global", "--json"],
-      deleted.io,
-    ),
-  ).toBe(0);
-  const afterDelete = JSON.parse(deleted.out.join("")) as { id: string };
-  expect(afterDelete.id).toBe("cli-harness");
-});
-
-test("subagent profile write and delete round-trip a file, and a bad one is refused with its reasons", async () => {
-  const file = join(tmp, "profile.md");
-  await writeFile(file, "---\nlabel: Writer test\nharness: pi\n---\nCheck it.\n", "utf8");
-
-  const written = capture();
-  expect(
-    await run(
-      [
-        "--server",
-        baseUrl,
-        "subagent",
-        "profile",
-        "write",
-        "writer-test",
-        "--scope",
-        "global",
-        "--from",
-        file,
-        "--json",
-      ],
-      written.io,
-    ),
-  ).toBe(0);
-  expect(JSON.parse(written.out.join("")) as { id: string; label?: string }).toMatchObject({
-    id: "writer-test",
-    label: "Writer test",
-  });
-
-  // The write lands in the change's discovery, keyed as create wants it.
-  const listed = capture();
-  expect(
-    await run(
-      ["--server", baseUrl, "--change", CHANGE_ID, "subagent", "profile", "list", "--json"],
-      listed.io,
-    ),
-  ).toBe(0);
-  const keys = (JSON.parse(listed.out.join("")) as { profiles: { key: string }[] }).profiles.map(
-    (p) => p.key,
-  );
-  expect(keys).toContain("global:writer-test");
-
-  // What is not a profile is a refusal (4), carrying the parser's reasons.
-  await writeFile(file, "no frontmatter here", "utf8");
-  const broken = capture();
-  expect(
-    await run(
-      [
-        "--server",
-        baseUrl,
-        "subagent",
-        "profile",
-        "write",
-        "broken",
-        "--scope",
-        "global",
-        "--from",
-        file,
-        "--json",
-      ],
-      broken.io,
-    ),
-  ).toBe(4);
-  const envelope = JSON.parse(broken.err.join("")) as { error: string; exitCode: number };
-  expect(envelope.exitCode).toBe(4);
-  expect(envelope.error).toContain("frontmatter");
-
-  const deleted = capture();
-  expect(
-    await run(
-      ["--server", baseUrl, "subagent", "profile", "delete", "writer-test", "--scope", "global", "--json"],
-      deleted.io,
-    ),
-  ).toBe(0);
-  expect(JSON.parse(deleted.out.join("")) as { id: string }).toMatchObject({ id: "writer-test" });
-
-  const after = capture();
-  expect(
-    await run(
-      ["--server", baseUrl, "--change", CHANGE_ID, "subagent", "profile", "list", "--json"],
-      after.io,
-    ),
-  ).toBe(0);
-  const gone = (JSON.parse(after.out.join("")) as { profiles: { key: string }[] }).profiles.map((p) => p.key);
-  expect(gone).not.toContain("global:writer-test");
-});
-
-test("action profile files round-trip and show up as runnable actions", async () => {
-  const file = join(tmp, "action.md");
+test("an action file in Global is listed with its type's key and shows up as a runnable action", async () => {
+  // Written as the Configuration view writes one: the CLI only lists configuration files.
+  await mkdir(join(tmp, "actions", "mine"), { recursive: true });
   await writeFile(
-    file,
-    "---\nlabel: Test action\nkind: prompt\ntarget: agent\nsubmit: true\n---\nDo the thing.\n",
+    join(tmp, "actions", "mine", "test-action.prompt.md"),
+    "---\nlabel: Test action\ntarget: agent\nsubmit: true\n---\nDo the thing.\n",
     "utf8",
   );
+  try {
+    const files = capture();
+    expect(
+      await run(["--server", baseUrl, "--change", CHANGE_ID, "action", "profile", "list"], files.io),
+    ).toBe(0);
+    expect(files.out.join("\n")).toContain("global:actions/mine/test-action\tTest action");
 
-  const written = capture();
-  expect(
-    await run(
-      [
-        "--server",
-        baseUrl,
-        "action",
-        "profile",
-        "write",
-        "test-action",
-        "--scope",
-        "global",
-        "--from",
-        file,
-        "--json",
-      ],
-      written.io,
-    ),
-  ).toBe(0);
+    const runnable = capture();
+    expect(
+      await run(["--server", baseUrl, "--change", CHANGE_ID, "action", "list", "--json"], runnable.io),
+    ).toBe(0);
+    const keys = (JSON.parse(runnable.out.join("")) as { key: string }[]).map((a) => a.key);
+    expect(keys).toContain("global:actions/mine/test-action");
+  } finally {
+    await rm(join(tmp, "actions", "mine"), { recursive: true, force: true });
+  }
+});
 
-  // The files view the page edits through: as written, with any problems.
-  const files = capture();
-  expect(await run(["--server", baseUrl, "action", "profile", "list", "--json"], files.io)).toBe(0);
-  const ids = (JSON.parse(files.out.join("")) as { files: { id: string }[] }).files.map((f) => f.id);
-  expect(ids).toContain("test-action");
-
-  // And the menu it feeds: the runnable keys.
-  const runnable = capture();
-  expect(
-    await run(["--server", baseUrl, "--change", CHANGE_ID, "action", "list", "--json"], runnable.io),
-  ).toBe(0);
-  const keys = (JSON.parse(runnable.out.join("")) as { key: string }[]).map((a) => a.key);
-  expect(keys).toContain("global:test-action");
-
-  const deleted = capture();
-  expect(
-    await run(
-      ["--server", baseUrl, "action", "profile", "delete", "test-action", "--scope", "global", "--json"],
-      deleted.io,
-    ),
-  ).toBe(0);
+test("the configuration files' write and delete operations are gone: files are written in Configuration", async () => {
+  for (const argv of [
+    ["action", "profile", "write", "x"],
+    ["subagent", "profile", "delete", "x"],
+    ["harness", "profile", "write", "x"],
+    ["setup", "workflow-templates", "write", "x"],
+  ]) {
+    const refused = capture();
+    expect(await run(argv, refused.io, { env: {} }), argv.join(" ")).toBe(2);
+  }
 });
 
 test("an argv token is never a command through Object.prototype", async () => {
@@ -1902,116 +1646,6 @@ test("the command tables and the help text cannot drift apart", () => {
     const help = GROUP_HELP[group] ?? "";
     for (const command of commands) expect(`${group}: ${help}`).toContain(command);
   }
-});
-
-test("a workspace-scoped file round-trips, and the workspace flag has rules", async () => {
-  // The workspace comes from the server itself — the one its config knows.
-  const files = capture();
-  expect(await run(["--server", baseUrl, "action", "profile", "list", "--json"], files.io)).toBe(0);
-  const workspaces = (JSON.parse(files.out.join("")) as { workspaces: { id: string }[] }).workspaces;
-  expect(workspaces.length).toBeGreaterThan(0);
-  const ws = workspaces[0]!.id;
-
-  const file = join(tmp, "ws-action.md");
-  await writeFile(
-    file,
-    "---\nlabel: WS action\nkind: prompt\ntarget: agent\nsubmit: true\n---\nDo it.\n",
-    "utf8",
-  );
-  const written = capture();
-  expect(
-    await run(
-      [
-        "--server",
-        baseUrl,
-        "action",
-        "profile",
-        "write",
-        "ws-test",
-        "--scope",
-        "workspace",
-        "--workspace",
-        ws,
-        "--from",
-        file,
-        "--json",
-      ],
-      written.io,
-    ),
-  ).toBe(0);
-
-  const listed = capture();
-  expect(await run(["--server", baseUrl, "action", "profile", "list", "--json"], listed.io)).toBe(0);
-  const keys = (
-    JSON.parse(listed.out.join("")) as { files: { scope: string; workspace?: string; id: string }[] }
-  ).files.map((one) => `${one.scope}:${one.workspace === undefined ? "" : `${one.workspace}:`}${one.id}`);
-  expect(keys).toContain(`workspace:${ws}:ws-test`);
-
-  const deleted = capture();
-  expect(
-    await run(
-      [
-        "--server",
-        baseUrl,
-        "action",
-        "profile",
-        "delete",
-        "ws-test",
-        "--scope",
-        "workspace",
-        "--workspace",
-        ws,
-        "--json",
-      ],
-      deleted.io,
-    ),
-  ).toBe(0);
-
-  // The flag rules are usage errors, locally — never a round trip to the server.
-  const missing = capture();
-  expect(
-    await run(["action", "profile", "write", "x", "--scope", "workspace", "--from", file], missing.io, {
-      env: {},
-    }),
-  ).toBe(2);
-  expect(missing.err.join("")).toContain("--workspace");
-
-  const mixed = capture();
-  expect(
-    await run(
-      ["action", "profile", "write", "x", "--scope", "global", "--workspace", ws, "--from", file],
-      mixed.io,
-      {
-        env: {},
-      },
-    ),
-  ).toBe(2);
-  expect(mixed.err.join("")).toContain("only goes with");
-});
-
-test("profile write reads a piped file's text from stdin", async () => {
-  const shim = join(import.meta.dir, "..", "..", "..", "apps", "cli-and-mcp", "bin", "corvi");
-  const proc = Bun.spawn(
-    [shim, "--server", baseUrl, "subagent", "profile", "write", "stdin-test", "--scope", "global", "--json"],
-    { stdin: "pipe", stdout: "pipe", stderr: "pipe" },
-  );
-  proc.stdin.write("---\nlabel: Stdin test\nharness: pi\n---\nCheck it.\n");
-  proc.stdin.end();
-  const [stdout, stderr] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-  ]);
-  expect(await proc.exited).toBe(0);
-  expect(stderr).toBe("");
-  expect((JSON.parse(stdout) as { id: string }).id).toBe("stdin-test");
-
-  const deleted = capture();
-  expect(
-    await run(
-      ["--server", baseUrl, "subagent", "profile", "delete", "stdin-test", "--scope", "global", "--json"],
-      deleted.io,
-    ),
-  ).toBe(0);
 });
 
 test("workspace list prints configured workspaces in human and JSON modes", async () => {

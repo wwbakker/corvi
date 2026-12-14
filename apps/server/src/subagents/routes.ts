@@ -1,4 +1,4 @@
-/** The subagent routes: the profile files the Subagents page edits, and the instance operations
+/** The subagent routes: the profiles a change can run, and the instance operations
  * the CLI and the harness extension drive.
  *
  * Files are the source of truth for profiles, exactly like actions. Instances are the server's
@@ -12,24 +12,9 @@ import {
   SubagentSendRequestSchema,
   SubagentTurnRequestSchema,
 } from "@corvi/contracts/subagents";
-import {
-  ProfileFileRefSchema,
-  ProfileFileWriteSchema,
-  ProfileRepositoryFileRefSchema,
-  ProfileRepositoryFileWriteSchema,
-} from "@corvi/contracts/profile-files";
-import { bodyAs, guard, json, queryAs, withChange } from "../capabilities/web.ts";
-import { runRoute } from "../capabilities/effect/run.ts";
+import { bodyAs, guard, json, withChange } from "../capabilities/web.ts";
 import { changeOwner } from "../terminals/server/index.ts";
 import { paneScreen, screenLinesOf } from "../terminals/server/pane-screen.ts";
-import {
-  deleteSubagentFile,
-  deleteRepositorySubagentFile,
-  repositorySubagentFiles,
-  subagentFiles,
-  writeSubagentFile,
-  writeRepositorySubagentFile,
-} from "./server/files.ts";
 import { profilesFor } from "./server/run.ts";
 import {
   closeSubagent,
@@ -64,45 +49,8 @@ const awaitInputOf = (url: string): AwaitInput => {
 };
 
 export const subagentsRoutes = guard({
-  "/api/subagents/files": {
-    GET: () => runRoute(Effect.map(subagentFiles(), json)),
-    PUT: (req) =>
-      runRoute(
-        Effect.gen(function* () {
-          return json(yield* writeSubagentFile(yield* bodyAs(req, ProfileFileWriteSchema)));
-        }),
-      ),
-    DELETE: (req) =>
-      runRoute(
-        Effect.gen(function* () {
-          const ref = yield* queryAs(req, ProfileFileRefSchema, "scope and id are required");
-          return json(yield* deleteSubagentFile(ref));
-        }),
-      ),
-  },
-
   "/api/changes/:id/subagent-profiles": {
     GET: (req) => withChange(req.params.id, (change) => Effect.map(profilesFor(change), json)),
-  },
-
-  // The Repositories view's files: one block per checkout, written and deleted like any other
-  // scope — the route names the change, the body (or query) names the repository.
-  "/api/changes/:id/subagent-files": {
-    GET: (req) => withChange(req.params.id, (change) => Effect.map(repositorySubagentFiles(change), json)),
-    PUT: (req) =>
-      withChange(req.params.id, (change) =>
-        Effect.gen(function* () {
-          const body = yield* bodyAs(req, ProfileRepositoryFileWriteSchema);
-          return json(yield* writeRepositorySubagentFile(change, body));
-        }),
-      ),
-    DELETE: (req) =>
-      withChange(req.params.id, (change) =>
-        Effect.gen(function* () {
-          const ref = yield* queryAs(req, ProfileRepositoryFileRefSchema, "repository and id are required");
-          return json(yield* deleteRepositorySubagentFile(change, ref));
-        }),
-      ),
   },
 
   "/api/changes/:id/subagents": {

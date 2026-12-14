@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
+import type { ConfigIndex, ConfigMoved, ConfigReferences } from "@corvi/contracts/config-files";
 import { gatewayRoutes } from "../src/gateway/routes.ts";
 import {
   rootQuery,
@@ -83,4 +84,44 @@ test("a remote change's files are listed, read, saved, copied and deleted throug
   expect(assessment.files).toBe(2);
   expect((await get("", `file=notes&revision=${assessment.revision}`, "DELETE")).status).toBe(200);
   expect((await get("read", "file=notes/todo.md")).status).toBe(404);
+});
+
+test("a remote workspace's configuration files are made and indexed through the gateway", async () => {
+  const workspace: FileRootRef = { _tag: "workspace", workspace: "default" };
+  const made = await gateway(`/remote/${SOURCE}/api/files/create`, {
+    method: "POST",
+    body: JSON.stringify({
+      root: workspace,
+      file: "team/helper.subagent.md",
+      content: "---\nlabel: Helper\nharness: pi\n---\nHelp.\n",
+    }),
+    headers: { "content-type": "application/json" },
+  });
+  expect(made.status).toBe(200);
+  const index = (await (
+    await gateway(`/remote/${SOURCE}/api/config/index?${rootQuery(workspace).toString()}`)
+  ).json()) as ConfigIndex;
+  expect(index.files.find((file) => file.path === "team/helper.subagent.md")).toMatchObject({
+    type: "subagent",
+    key: "workspace:team/helper",
+    label: "Helper",
+  });
+
+  // What a move would rewrite, and the move, are the remote's too.
+  const query = `${rootQuery(workspace).toString()}&from=team/helper.subagent.md&to=crew/helper.subagent.md`;
+  const references = await gateway(`/remote/${SOURCE}/api/config/references?${query}`);
+  expect(references.status).toBe(200);
+  expect(((await references.json()) as ConfigReferences).references).toEqual([]);
+  const moved = await gateway(`/remote/${SOURCE}/api/config/move`, {
+    method: "POST",
+    body: JSON.stringify({
+      root: workspace,
+      from: "team/helper.subagent.md",
+      to: "crew/helper.subagent.md",
+      rewrite: true,
+    }),
+    headers: { "content-type": "application/json" },
+  });
+  expect(moved.status).toBe(200);
+  expect(((await moved.json()) as ConfigMoved).file).toBe("crew/helper.subagent.md");
 });

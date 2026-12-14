@@ -4,7 +4,8 @@ import { budget } from "@corvi/test-support/wait";
 import type { TerminalsResponseDto } from "@corvi/contracts/api";
 import { THEMES } from "../src/domain/theme.ts";
 import { change } from "./page/answers.ts";
-import { fakeFileStore } from "./page/files.ts";
+import { fakeConfigFiles } from "./page/configFiles.ts";
+import { openConfigFile } from "./page/configuration.ts";
 import { usePageHarness, type OpenOptions } from "./page/harness.ts";
 import { CHANGE, WINDOWS, type FakeHandler } from "./page/server.ts";
 
@@ -21,16 +22,14 @@ const { usable, open } = await usePageHarness("page-chrome");
 const TEMPLATE = "label: Feature\nstart: plan\nsteps: [{ id: plan, step: plan }]\nedges: []\n";
 const STEP = "---\nlabel: Plan\nkind: agent\n---\nWork out the approach.\n";
 
-/** The Workflows page's two file lists, so both its tabs and its editors have something to show. */
-const workflowFiles = (): FakeHandler => {
-  const templates = fakeFileStore("/api/workflow-templates/files", "workflow-templates", [
-    { scope: "global", id: "feature", text: TEMPLATE },
-  ]);
-  const steps = fakeFileStore("/api/workflow-steps/files", "workflow-steps", [
-    { scope: "global", id: "plan", text: STEP },
-  ]);
-  return (request) => templates.handle(request) ?? steps.handle(request);
-};
+/** A template and a step in Global, so the Configuration view's editors have something to show. */
+const workflowFiles = (): FakeHandler =>
+  fakeConfigFiles({
+    global: [
+      ["workflow-templates/feature.workflow.yaml", TEMPLATE],
+      ["workflow-steps/plan.step.md", STEP],
+    ],
+  }).handle;
 
 /** What the desktop app gives the page: with it the shell is `.hosted`, and the drag region is on. */
 const hostBridge = (): void => {
@@ -46,22 +45,24 @@ const hostBridge = (): void => {
 /** A page as the shell lays it out: the route, and what to do once it is open (open an editor). */
 type Route = { readonly path: string; readonly then?: (page: Page) => Promise<void> };
 
-const editFirst =
-  (list: string, file: string): ((page: Page) => Promise<void>) =>
+const editing =
+  (path: string, ready: string): ((page: Page) => Promise<void>) =>
   async (page) => {
-    await page.locator(`${list} .file-row`, { hasText: file }).getByRole("button", { name: "Edit" }).click();
-    await page.waitForSelector(`${list}.editing`);
+    await openConfigFile(page, path);
+    await page
+      .locator(`.configuration-editor ${ready}:visible`)
+      .first()
+      .waitFor({ timeout: budget(10_000) });
   };
 
 const ROUTES: readonly Route[] = [
   { path: "/" },
-  { path: "/actions" },
-  { path: "/harnesses" },
-  { path: "/subagents" },
-  { path: "/workflows/templates" },
-  { path: "/workflows/steps" },
-  { path: "/workflows/templates", then: editFirst(".workflow-templates-page", "feature.yaml") },
-  { path: "/workflows/steps", then: editFirst(".workflow-steps-page", "plan.md") },
+  { path: "/configuration" },
+  {
+    path: "/configuration",
+    then: editing("Global/workflow-templates/feature.workflow.yaml", ".workflow-node"),
+  },
+  { path: "/configuration", then: editing("Global/workflow-steps/plan.step.md", ".md-editor") },
   { path: "/feedback" },
   { path: "/questions" },
   { path: "/settings" },
@@ -124,7 +125,7 @@ const measure = (page: Page): Promise<Measured> =>
   }, PAGE);
 
 for (const route of ROUTES) {
-  const name = `${route.path}${route.then === undefined ? "" : " (editing)"}`;
+  const name = `${route.path}${route.then === undefined ? "" : ` (editing ${ROUTES.indexOf(route)})`}`;
 
   test.skipIf(!usable)(
     `${name}: the chrome is the first row, at the window's top edge, and the content does not overflow`,
@@ -240,8 +241,8 @@ test.skipIf(!usable)(
     expect(await chrome()).toBeGreaterThan(oneRow);
     expect(await columnEdgeTop(page)).toBe(await chrome());
     // Away from the change, the line is back under the title row: the height is not left behind.
-    await page.locator(".sidebar .entry", { hasText: "Actions" }).click();
-    await page.locator(".page.actions-page").waitFor();
+    await page.locator(".sidebar .entry", { hasText: "Configuration" }).click();
+    await page.locator(".page.configuration-page").waitFor();
     expect(await columnEdgeTop(page)).toBe(titleBar);
   },
   60_000,
@@ -340,7 +341,7 @@ test.skipIf(!usable)(
 test.skipIf(!usable)(
   "the column's line starts under a page's tab row",
   async () => {
-    const page = await openRoute({ path: "/workflows/templates" });
+    const page = await openRoute({ path: "/feedback" });
     const chrome = (await page.locator(`${PAGE} > .page-chrome`).boundingBox())!;
     expect(await columnEdgeTop(page)).toBe(Math.round(chrome.height));
   },

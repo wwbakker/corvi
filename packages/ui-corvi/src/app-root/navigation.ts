@@ -12,17 +12,12 @@
 import type { ProvisionResult } from "./api.ts";
 import type { Page } from "./Sidebar.tsx";
 
-/** The Workflows page's tabs: the workflow templates, and the workflow steps they are made of. */
-export type WorkflowsTab = "templates" | "steps";
-
 /** The views, switched by state: a router library would add a dependency to save nothing. */
 export type View =
   | { name: "home" }
   | { name: "new" }
-  | { name: "actions" }
-  | { name: "harnesses" }
-  | { name: "subagents" }
-  | { name: "workflows"; tab: WorkflowsTab }
+  /** The configuration files: Global's and each workspace's, in one tree. */
+  | { name: "configuration" }
   | { name: "feedback" }
   | { name: "questions" }
   | { name: "ext-page"; id: string; extension: string }
@@ -42,23 +37,26 @@ export type TopLevelRoute = {
   readonly aliases?: readonly string[];
 };
 
-/** The fixed views and their URLs, read both ways by `viewOf` and `pathOf`. The Workflows page is
- * a row per tab, and the two pages it replaced keep their URLs as aliases of their tab. */
+/** The fixed views and their URLs, read both ways by `viewOf` and `pathOf`. The pages the
+ * Configuration view replaced (Actions, Harness profiles, Subagents, Workflows) keep their URLs as
+ * aliases of it. */
 export const TOP_LEVEL_ROUTES = [
   { view: { name: "home" }, path: "/" },
   { view: { name: "new" }, path: "/new" },
-  { view: { name: "actions" }, path: "/actions" },
-  { view: { name: "harnesses" }, path: "/harnesses" },
-  { view: { name: "subagents" }, path: "/subagents" },
   {
-    view: { name: "workflows", tab: "templates" },
-    path: "/workflows/templates",
-    aliases: ["/workflow-templates"],
-  },
-  {
-    view: { name: "workflows", tab: "steps" },
-    path: "/workflows/steps",
-    aliases: ["/workflows/steps/", "/workflow-steps"],
+    view: { name: "configuration" },
+    path: "/configuration",
+    aliases: [
+      "/actions",
+      "/harnesses",
+      "/subagents",
+      "/workflows",
+      "/workflows/templates",
+      "/workflows/steps",
+      "/workflows/steps/",
+      "/workflow-templates",
+      "/workflow-steps",
+    ],
   },
   { view: { name: "feedback" }, path: "/feedback" },
   { view: { name: "questions" }, path: "/questions" },
@@ -67,11 +65,9 @@ export const TOP_LEVEL_ROUTES = [
 ] as const satisfies readonly TopLevelRoute[];
 
 type RoutedView = (typeof TOP_LEVEL_ROUTES)[number]["view"];
-/** A fixed view with no row in the table, by name or by Workflows tab. A view or tab added
- * without one is named here, and the assignment below fails to type-check. */
-type UnroutedView =
-  | Exclude<TopLevelView["name"], RoutedView["name"]>
-  | `workflows/${Exclude<WorkflowsTab, Extract<RoutedView, { name: "workflows" }>["tab"]>}`;
+/** A fixed view with no row in the table. A view added without one is named here, and the
+ * assignment below fails to type-check. */
+type UnroutedView = Exclude<TopLevelView["name"], RoutedView["name"]>;
 const everyTopLevelViewIsRouted: [UnroutedView] extends [never] ? true : UnroutedView = true;
 void everyTopLevelViewIsRouted;
 
@@ -82,8 +78,7 @@ const VIEW_BY_PATH: ReadonlyMap<string, TopLevelView> = new Map(
   ),
 );
 
-const sameView = (a: TopLevelView, b: TopLevelView): boolean =>
-  a.name === b.name && (a.name !== "workflows" || b.name !== "workflows" || a.tab === b.tab);
+const sameView = (a: TopLevelView, b: TopLevelView): boolean => a.name === b.name;
 
 /** The URL is the view: a fixed view's path or alias (`TOP_LEVEL_ROUTES`), /changes/<id>[/<page>],
  * /<page> for an extension's page, everything else is home. The change's page segment is kept as
@@ -101,8 +96,8 @@ export function viewOf(location: string, pages: { id: string; extension: string 
   const source = new URLSearchParams(search).get("source") ?? "";
   const fixed = VIEW_BY_PATH.get(path);
   if (fixed !== undefined) return { ...fixed };
-  // The Workflows page without a tab it knows is its templates.
-  if (path === "/workflows" || path.startsWith("/workflows/")) return { name: "workflows", tab: "templates" };
+  // An old Workflows URL with a tab it never had is the Configuration view too.
+  if (path.startsWith("/workflows/")) return { name: "configuration" };
   const m = /^\/changes\/([^/]+)(?:\/([^/]+))?/.exec(path);
   if (!m) {
     // A top-level path that names a page the server offered: the extension's own view. A path

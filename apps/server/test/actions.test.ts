@@ -2,14 +2,9 @@ import { expect, test } from "bun:test";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
-import {
-  actionFiles,
-  deleteActionFile,
-  deleteRepositoryActionFile,
-  repositoryActionFiles,
-  writeActionFile,
-  writeRepositoryActionFile,
-} from "../src/actions/server/files.ts";
+import type { ConfigIndex } from "@corvi/contracts/config-files";
+import { configIndexOf } from "../src/config-files/server/configIndex.ts";
+import { globalConfigRoot, workspaceConfigSources } from "../src/capabilities/configFiles.ts";
 import { listActionsFor, runActionFor } from "../src/actions/server/run.ts";
 import { copyBuiltins } from "../src/settings/server/builtinCopies.ts";
 import { writeSettings } from "../src/settings/server/settings.ts";
@@ -37,61 +32,68 @@ await mkdir(join(own, "actions"), { recursive: true });
 await writeFile(configPath(), "{}");
 
 /** The smallest file that parses: a label and what it delivers. */
-const sayHello = "---\nlabel: Say hello\nkind: prompt\ntarget: active\n---\necho hello\n";
+const sayHello = "---\nlabel: Say hello\ntarget: active\n---\necho hello\n";
 
-test("the page lists the shipped actions and the workspaces that can hold files", async () => {
-  const listing = await runEffect(actionFiles());
-  const brief = listing.files.find((f) => f.id === "brief");
-  expect(brief?.scope).toBe("builtin");
-  expect(brief?.label).toBe("Send PLAN.md instructions");
-  expect(brief?.problems).toBeUndefined();
-  expect(listing.workspaces.length).toBeGreaterThan(0); // the default workspace stands in
-});
+/** Write, or delete, a file of Global's folder by its path there. */
+const put = async (path: string, text: string): Promise<void> => {
+  await mkdir(dirname(join(own, path)), { recursive: true });
+  await writeFile(join(own, path), text);
+};
+const drop = (path: string): Promise<void> => rm(join(own, path), { force: true });
 
-test("a written file is listed with its label; one that is not an action is refused with reasons", async () => {
-  const after = await runEffect(writeActionFile({ scope: "global", id: "say-hello", text: sayHello }));
-  const found = after.files.find((f) => f.id === "say-hello");
-  expect(found?.label).toBe("Say hello");
-  expect(found?.scope).toBe("global");
-  // The list is read from disk, not from memory.
-  expect(await readFile(join(dirname(configPath()), "actions", "say-hello.md"), "utf8")).toBe(sayHello);
+/** What Global's index says of its typed files. */
+const globalIndex = (): Promise<ConfigIndex> =>
+  runEffect(
+    configIndexOf({
+      root: globalConfigRoot(),
+      sources: workspaceConfigSources({ id: "", name: "" }, [], { workspace: false }),
+      reach: { kind: "global" },
+      prefix: "",
+    }),
+  );
 
-  await expect(
-    runEffect(writeActionFile({ scope: "global", id: "broken", text: "---\nkind: command\n---\nrm -rf\n" })),
-  ).rejects.toThrow("label: required");
-  const listing = await runEffect(actionFiles());
-  expect(listing.files.find((f) => f.id === "broken")).toBeUndefined();
-
-  const gone = await runEffect(deleteActionFile({ scope: "global", id: "say-hello" }));
-  expect(gone.files.find((f) => f.id === "say-hello")).toBeUndefined();
-});
-
-test("ids and scopes are policed", async () => {
-  await expect(
-    runEffect(writeActionFile({ scope: "global", id: "../evil", text: sayHello })),
-  ).rejects.toThrow("not a file name Corvi can use");
-  await expect(
-    runEffect(writeActionFile({ scope: "workspace", workspace: "no-such", id: "x", text: sayHello })),
-  ).rejects.toThrow("no such workspace");
+test("an action is a script or a prompt by its extension, in any folder", async () => {
+  await put("actions/anywhere/deep/say-hello.prompt.md", sayHello);
+  await put("actions/tools/setup.script.md", "---\nlabel: Set up\ntarget: new\n---\nbun run setup\n");
+  const listed = await runEffect(listActionsFor(changeWith()));
+  expect(listed.find((one) => one.label === "Say hello")).toMatchObject({
+    key: "global:actions/anywhere/deep/say-hello",
+    kind: "prompt",
+  });
+  expect(listed.find((one) => one.label === "Set up")).toMatchObject({
+    key: "global:actions/tools/setup",
+    kind: "command",
+  });
+  // The index says the same of them, by type.
+  const index = await globalIndex();
+  expect(index.files.find((one) => one.path === "actions/anywhere/deep/say-hello.prompt.md")).toMatchObject({
+    type: "prompt",
+    id: "actions/anywhere/deep/say-hello",
+    label: "Say hello",
+  });
+  // A file that is not an action is listed with its reasons, and not offered.
+  await put("actions/broken.script.md", "---\nkind: command\n---\nrm -rf\n");
+  expect(
+    (await globalIndex()).files.find((one) => one.path === "actions/broken.script.md")?.problems?.join("; "),
+  ).toContain("label: required");
+  // A plain `.md` is just a file.
+  await put("actions/notes.md", sayHello);
+  expect((await globalIndex()).files.some((one) => one.path === "actions/notes.md")).toBe(false);
+  await Promise.all(
+    ["actions/anywhere", "actions/tools", "actions/broken.script.md", "actions/notes.md"].map((path) =>
+      rm(join(own, path), { recursive: true, force: true }),
+    ),
+  );
 });
 
 test("an action that names its phases is offered only in them", async () => {
   // The shipped brief runs from its global copy, as the server makes it on start.
   await runEffect(copyBuiltins);
-  await runEffect(
-    writeActionFile({
-      scope: "global",
-      id: "only-ideation",
-      text: "---\nlabel: Shape the plan\nkind: prompt\ntarget: agent\nphases: [Ideation]\n---\nhello\n",
-    }),
+  await put(
+    "actions/only-ideation.prompt.md",
+    "---\nlabel: Shape the plan\ntarget: agent\nphases: [Ideation]\n---\nhello\n",
   );
-  await runEffect(
-    writeActionFile({
-      scope: "global",
-      id: "any-phase",
-      text: "---\nlabel: Anywhere\nkind: prompt\ntarget: active\n---\nhello\n",
-    }),
-  );
+  await put("actions/any-phase.prompt.md", "---\nlabel: Anywhere\ntarget: active\n---\nhello\n");
   const labels = async (state: Change["state"]): Promise<string[]> =>
     (await runEffect(listActionsFor(changeWith({ state })))).map((a) => a.label);
 
@@ -103,29 +105,27 @@ test("an action that names its phases is offered only in them", async () => {
   expect(await labels("Implementation")).not.toContain("Send PLAN.md instructions");
   expect(await labels("Implementation")).toContain("Anywhere");
 
-  await runEffect(deleteActionFile({ scope: "global", id: "any-phase" }));
-  await runEffect(deleteActionFile({ scope: "global", id: "only-ideation" }));
+  await drop("actions/any-phase.prompt.md");
+  await drop("actions/only-ideation.prompt.md");
 });
 
 test("an action turned off is listed as off, not offered, and refused when run", async () => {
-  const listing = await runEffect(
-    writeActionFile({
-      scope: "global",
-      id: "resting",
-      text: "---\nlabel: Resting\nkind: prompt\nenabled: false\n---\nhello\n",
-    }),
-  );
-  expect(listing.files.find((f) => f.id === "resting")).toMatchObject({ label: "Resting", enabled: false });
+  await put("actions/resting.prompt.md", "---\nlabel: Resting\nenabled: false\n---\nhello\n");
+  const listing = await globalIndex();
+  expect(listing.files.find((f) => f.id === "actions/resting")).toMatchObject({
+    label: "Resting",
+    enabled: false,
+  });
   expect((await runEffect(listActionsFor(changeWith()))).map((a) => a.label)).not.toContain("Resting");
-  await expect(runEffect(runActionFor(changeWith(), "global:resting"))).rejects.toThrow(
+  await expect(runEffect(runActionFor(changeWith(), "global:actions/resting"))).rejects.toThrow(
     '"Resting" is turned off',
   );
-  await runEffect(deleteActionFile({ scope: "global", id: "resting" }));
+  await drop("actions/resting.prompt.md");
 });
 
-test("the shipped actions are copied to global once, and the legacy ideationPrompt moves into brief.md", async () => {
-  const globalBrief = join(dirname(configPath()), "actions", "brief.md");
-  const workspaceBrief = join(dirname(configPath()), "workspaces", "ws", "actions", "brief.md");
+test("the shipped actions are copied to global once, and the legacy ideationPrompt moves into brief.prompt.md", async () => {
+  const globalBrief = join(dirname(configPath()), "actions", "brief.prompt.md");
+  const workspaceBrief = join(dirname(configPath()), "workspaces", "ws", "actions", "brief.prompt.md");
   await rm(globalBrief, { force: true });
   await writeFile(
     configPath(),
@@ -146,24 +146,11 @@ test("the shipped actions are copied to global once, and the legacy ideationProm
   expect(config["ideationPrompt"]).toBeUndefined();
   expect(JSON.stringify(config["workspaces"])).not.toContain("ideationPrompt");
   expect(config["builtinsCopied"]).toMatchObject({ actions: ["brief", "workflow"] });
-  // The page lists the copy as the user's, and the shipped one apart from it.
-  const listing = await runEffect(actionFiles());
-  expect(listing.files.find((f) => f.id === "brief" && f.scope === "global")?.text).toBe(copied);
-  expect(listing.files.find((f) => f.id === "brief" && f.scope === "builtin")?.text).not.toContain(
-    "legacy briefing",
-  );
-
   // Copied once: an edit is kept, and a deleted copy stays deleted.
-  await runEffect(
-    writeActionFile({
-      scope: "global",
-      id: "brief",
-      text: "---\nlabel: Mine\nkind: prompt\ntarget: agent\n---\nmy briefing\n",
-    }),
-  );
+  await writeFile(globalBrief, "---\nlabel: Mine\ntarget: agent\n---\nmy briefing\n");
   await runEffect(copyBuiltins);
   expect(await readFile(globalBrief, "utf8")).toContain("my briefing");
-  await runEffect(deleteActionFile({ scope: "global", id: "brief" }));
+  await rm(globalBrief);
   await runEffect(copyBuiltins);
   await expect(readFile(globalBrief, "utf8")).rejects.toThrow();
 
@@ -174,8 +161,8 @@ test("the shipped actions are copied to global once, and the legacy ideationProm
 
 test("the copy keeps what it recorded through a settings save, and never rewrites a config it cannot read", async () => {
   const dir = dirname(configPath());
-  const step = join(dir, "workflow-steps", "plan.md");
-  const brief = join(dir, "actions", "brief.md");
+  const step = join(dir, "workflow-steps", "plan.step.md");
+  const brief = join(dir, "actions", "brief.prompt.md");
   await writeFile(configPath(), "{}");
   await runEffect(copyBuiltins);
   expect(await readFile(step, "utf8")).toContain("phase: Ideation");
@@ -204,7 +191,9 @@ test("the copy keeps what it recorded through a settings save, and never rewrite
   await writeFile(configPath(), JSON.stringify(withPrompt));
   await runEffect(copyBuiltins);
   expect(await readFile(brief, "utf8")).toContain("my own");
-  expect(await readFile(join(dir, "workspaces", "w2", "actions", "brief.md"), "utf8")).toContain("w2 prompt");
+  expect(await readFile(join(dir, "workspaces", "w2", "actions", "brief.prompt.md"), "utf8")).toContain(
+    "w2 prompt",
+  );
   const retired = JSON.parse(await readFile(configPath(), "utf8")) as { workspaces: unknown[] };
   expect(retired.workspaces).toEqual([null, { name: "No id" }, { id: "w2", name: "W2" }]);
 
@@ -225,29 +214,13 @@ test("the copy keeps what it recorded through a settings save, and never rewrite
 /** A real checkout, as the repository scope needs one: `checkoutFor` resolves the worktree on
  * the change's own branch, and a committed `git init -b <branch>` repo is its own worktree. */
 
-test("a repository action is listed, written and deleted through its checkout", async () => {
+test("a repository action is offered from its checkout's .corvi/, by its path there", async () => {
   const repo = await gitRepo(own, "repo-actions", { branch: "PROJ-repo-actions" });
   const change = changeWith({ branch: "PROJ-repo-actions", checkouts: checkoutsOf([repo]) });
-  // The checkout's own files are listed under the repository's name — problems and all.
-  await mkdir(join(repo, ".corvi", "actions"), { recursive: true });
-  await writeFile(join(repo, ".corvi", "actions", "broken.md"), "---\nkind: command\n---\nrm -rf\n");
-  const before = await runEffect(repositoryActionFiles(change));
-  expect(before.repositories.map((one) => one.repository)).toEqual([basename(repo)]);
-  expect(before.repositories[0]?.files.find((f) => f.id === "broken")?.problems).toBeDefined();
-
-  const written = await runEffect(
-    writeRepositoryActionFile(change, { repository: basename(repo), id: "say-hello", text: sayHello }),
+  await mkdir(join(repo, ".corvi", "any", "folder"), { recursive: true });
+  await writeFile(join(repo, ".corvi", "any", "folder", "say-hello.prompt.md"), sayHello);
+  const listed = await runEffect(listActionsFor(change));
+  expect(listed.find((one) => one.label === "Say hello")?.key).toBe(
+    `repository:${basename(repo)}:any/folder/say-hello`,
   );
-  expect(written.repositories[0]?.files.find((f) => f.id === "say-hello")?.label).toBe("Say hello");
-
-  const gone = await runEffect(
-    deleteRepositoryActionFile(change, { repository: basename(repo), id: "say-hello" }),
-  );
-  expect(gone.repositories[0]?.files.find((f) => f.id === "say-hello")).toBeUndefined();
-});
-
-test("a repository the change does not carry is refused rather than invented", async () => {
-  await expect(
-    runEffect(writeRepositoryActionFile(changeWith(), { repository: "nope", id: "x", text: sayHello })),
-  ).rejects.toThrow(/no such repository/);
 });

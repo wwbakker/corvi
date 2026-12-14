@@ -110,11 +110,16 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
       return decorate?.({ name: parts[index] ?? path, path, kind: "directory" })?.readOnly === true;
     });
   };
-  /** Not to be renamed, moved, cut or deleted: the host disabled it or made it read-only, or it is
-   * in a folder the host made read-only — by any way in, the menu, a key or a drag. */
+  /** Not to be renamed, moved, cut or deleted: the host disabled it, made it read-only or fixed it,
+   * or it is in a folder the host made read-only — by any way in, the menu, a key or a drag. */
   const lockedEntry = (entry: FileEntry): boolean => {
     const decoration = decorate?.(entry);
-    return decoration?.disabled === true || decoration?.readOnly === true || closedDir(parentOf(entry.path));
+    return (
+      decoration?.disabled === true ||
+      decoration?.readOnly === true ||
+      decoration?.fixed === true ||
+      closedDir(parentOf(entry.path))
+    );
   };
   const canChange = (entries: readonly FileEntry[]): boolean =>
     !readOnly && entries.length > 0 && entries.every((entry) => !lockedEntry(entry));

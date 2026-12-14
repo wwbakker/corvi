@@ -91,11 +91,38 @@
   border-right: 1px solid var(--line);
 }
 
-/* In a change's panel too narrow for the canvas between its two rails: the canvas first, at a
-   height it can be read at, and the toolbox and the inspector stacked under it — the editor
-   scrolls rather than squeezing the canvas to a sliver. The template editor in Settings is not in
-   a panel and keeps its three columns. */
+/* In a change's panel, or the Configuration view's editor pane, too narrow for the canvas between
+   its two rails: the canvas first, at a height it can be read at, and the toolbox and the
+   inspector stacked under it — the editor scrolls rather than squeezing the canvas to a sliver.
+   (A container query names one container, hence the rule twice; the editor pane only on a narrow
+   window, where nothing can be dragged beside the canvas anyway.) */
 @container change-panel (max-width: 760px) {
+  .workflow-editor,
+  .workflow-editor.read-only {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(320px, 1fr);
+    grid-auto-rows: auto;
+    overflow-y: auto;
+  }
+
+  .workflow-editor .workflow-canvas {
+    order: -1;
+  }
+
+  .workflow-editor .workflow-toolbox {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    border-right: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .workflow-editor .workflow-inspector {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+@container configuration-editor (max-width: 560px) {
   .workflow-editor,
   .workflow-editor.read-only {
     grid-template-columns: minmax(0, 1fr);
@@ -664,12 +691,6 @@
 
 .workflow-node:hover .react-flow__handle.back {
   opacity: 1;
-}
-
-/* A workflow template being edited: the canvas takes what the page's rows above it leave of the
-   window, however many lines its problems take (the page's column: files-settings.css). */
-.page.workflow-templates-page.editing > .workflow-editor {
-  min-height: 0;
 }
 
 /* What the server refused from the title row's step menu, beside it until the next move lands. */

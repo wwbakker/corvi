@@ -119,7 +119,7 @@ test("writing takes effect without a restart, and refuses what is wrong", async 
 test("a save clears every setting the page did not send, and keeps what Corvi does not own", async () => {
   // Every setting Corvi knows, set at the global level. Typed as all of them, so a new setting
   // fails to compile here until it is added — and then this test checks it can be cleared.
-  const everySetting: Required<Omit<Settings, "devices" | "builtinsCopied">> = {
+  const everySetting: Required<Omit<Settings, "devices" | "builtinsCopied" | "typedFilesConverted">> = {
     changesRoot: join(tmp, "changes"),
     archiveRoot: join(tmp, "archive"),
     repositoriesDirectory: join(tmp, "repositories"),
@@ -145,7 +145,7 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
   const device = { id: "d1", name: "Laptop", tokenHash: "abc", createdAt: "2026-01-01T00:00:00.000Z" };
   const builtinsCopied = { actions: ["brief"] };
   // The fixture covers the schema: no setting is left out of what is cleared.
-  const bookkeeping = ["devices", "builtinsCopied"];
+  const bookkeeping = ["devices", "builtinsCopied", "typedFilesConverted"];
   expect(Object.keys(everySetting).sort()).toEqual(
     Object.keys(ConfigFile.fields)
       .filter((key) => !bookkeeping.includes(key))
@@ -153,7 +153,13 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
   );
   await Bun.write(
     file,
-    JSON.stringify({ ...everySetting, devices: [device], builtinsCopied, somethingNewer: 1 }),
+    JSON.stringify({
+      ...everySetting,
+      devices: [device],
+      builtinsCopied,
+      typedFilesConverted: true,
+      somethingNewer: 1,
+    }),
   );
   reloadConfigSync();
   expect(runtimeConfig().orchestratorMaxActive).toBe(5);
@@ -168,7 +174,13 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
 
   const written = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>;
   // Corvi's own bookkeeping and a key it does not know about survive; no setting does.
-  expect(Object.keys(written).sort()).toEqual(["builtinsCopied", "devices", "somethingNewer", "workspaces"]);
+  expect(Object.keys(written).sort()).toEqual([
+    "builtinsCopied",
+    "devices",
+    "somethingNewer",
+    "typedFilesConverted",
+    "workspaces",
+  ]);
   expect(written.workspaces).toEqual([]);
   expect(written.devices).toEqual([device]);
   expect(written.builtinsCopied).toEqual(builtinsCopied);
@@ -232,6 +244,7 @@ test("saving the page's draft unchanged loses nothing: no setting, no secret, no
     ],
     devices: [{ id: "d1", name: "Laptop", tokenHash: "abc", createdAt: "2026-01-01T00:00:00.000Z" }],
     builtinsCopied: { actions: ["brief"] },
+    typedFilesConverted: true,
     somethingNewer: 1,
   } satisfies Settings & { somethingNewer: number };
   // Every setting Corvi knows is in it, so a new one is covered here from the day it is added.

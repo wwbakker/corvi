@@ -82,8 +82,8 @@ test("parameters the schema refuses are usage, naming the operation", () => {
   );
   expect(prepare(phase, { phase: "Blocked" }, CLI_SURFACE)).toEqual({ phase: "Blocked" });
   // A tool call names the operation as the tool does.
-  expect(() => prepare(operationNamed("action.profile.write"), {}, MCP_SURFACE)).toThrow(
-    "setup action.profile.write needs id:",
+  expect(() => prepare(operationNamed("change.repository.add"), {}, MCP_SURFACE)).toThrow(
+    "change repository.add needs path:",
   );
 });
 

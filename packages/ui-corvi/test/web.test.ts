@@ -257,17 +257,22 @@ test("a finished change's nav ends with its transcripts, and only a finished cha
   expect(changeNav([{ id: "transcripts", title: "Theirs", extension: "x" }])).toHaveLength(3);
 });
 
-test("the Workflows page's tab is in its URL, and the two pages it replaced open their tab", () => {
-  expect(viewOf("/workflows/templates")).toEqual({ name: "workflows", tab: "templates" });
-  expect(viewOf("/workflows/steps")).toEqual({ name: "workflows", tab: "steps" });
-  expect(viewOf("/workflows/steps/")).toEqual({ name: "workflows", tab: "steps" });
-  // No tab, or one it does not have, is the templates.
-  expect(viewOf("/workflows")).toEqual({ name: "workflows", tab: "templates" });
-  expect(viewOf("/workflows/other")).toEqual({ name: "workflows", tab: "templates" });
-  expect(viewOf("/workflow-templates")).toEqual({ name: "workflows", tab: "templates" });
-  expect(viewOf("/workflow-steps")).toEqual({ name: "workflows", tab: "steps" });
-  expect(pathOf({ name: "workflows", tab: "templates" })).toBe("/workflows/templates");
-  expect(pathOf({ name: "workflows", tab: "steps" })).toBe("/workflows/steps");
+test("the Configuration view has one URL, and the pages it replaced open it", () => {
+  expect(viewOf("/configuration")).toEqual({ name: "configuration" });
+  for (const old of [
+    "/actions",
+    "/harnesses",
+    "/subagents",
+    "/workflows",
+    "/workflows/templates",
+    "/workflows/steps",
+    "/workflows/other",
+    "/workflow-templates",
+    "/workflow-steps",
+  ]) {
+    expect(viewOf(old)).toEqual({ name: "configuration" });
+  }
+  expect(pathOf({ name: "configuration" })).toBe("/configuration");
 });
 
 test("the route table reads both ways: each fixed view's path and aliases open it, and it writes its path", () => {
