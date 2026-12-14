@@ -1,0 +1,20 @@
+{
+  "name": "@corvi/ui-file-browser",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./browser": "./src/FileBrowser.tsx",
+    "./provider": "./src/provider.ts",
+    "./memory-provider": "./src/memoryProvider.ts",
+    "./file-browser.css": "./src/file-browser.css"
+  },
+  "dependencies": {
+    "effect": "catalog:",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@corvi/test-support": "workspace:*"
+  }
+}

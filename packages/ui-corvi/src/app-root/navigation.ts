@@ -27,6 +27,8 @@ export type View =
   | { name: "questions" }
   | { name: "ext-page"; id: string; extension: string }
   | { name: "settings" }
+  /** The file browser on its own, over files in memory: reached by its URL only. */
+  | { name: "sandbox-file-browser" }
   | { name: "change"; source: string; id: string; page: Page; provision?: ProvisionResult[] };
 
 /** A view with a fixed URL: everything but a change and an extension's page, whose URLs carry
@@ -61,6 +63,7 @@ export const TOP_LEVEL_ROUTES = [
   { view: { name: "feedback" }, path: "/feedback" },
   { view: { name: "questions" }, path: "/questions" },
   { view: { name: "settings" }, path: "/settings" },
+  { view: { name: "sandbox-file-browser" }, path: "/sandbox/file-browser" },
 ] as const satisfies readonly TopLevelRoute[];
 
 type RoutedView = (typeof TOP_LEVEL_ROUTES)[number]["view"];

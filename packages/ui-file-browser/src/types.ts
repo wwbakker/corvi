@@ -1,0 +1,102 @@
+/**
+ * The browser's public types: what a host passes in (its roots, decorations, menu entries,
+ * templates, icons, delete question) and what it gets back (changes, and the handle its keyboard
+ * layer presses the browser's controls through). `FileBrowser.tsx` exports them.
+ */
+import type { ReactNode, Ref } from "react";
+import type { Effect } from "effect";
+import type { EntryKind, FileBrowserError, FileEntry, FileRoot } from "./provider.ts";
+
+/** The colours a row's mark can take: git's letters, problems, and a quiet note. */
+export type MarkTone = "add" | "mod" | "del" | "move" | "conflict" | "error" | "warn" | "info" | "muted";
+
+/** What the host adds to a row. */
+export type Decoration = {
+  /** A short mark at the end of the row: a git letter, a problem count. */
+  readonly mark?: { readonly text: string; readonly tone: MarkTone; readonly label?: string };
+  /** Drawn faint: ignored, or switched off. Still opened and changed as any other. */
+  readonly dimmed?: boolean;
+  /** Cannot be opened, renamed, moved or deleted; it can still be copied. */
+  readonly disabled?: boolean;
+  /** The row's tooltip, in place of its path. */
+  readonly title?: string;
+};
+
+/** One entry the host adds to a row's context menu, after the browser's own. */
+export type HostMenuItem = {
+  readonly label: string;
+  readonly run: () => void;
+  readonly disabled?: boolean;
+  readonly separatorBefore?: boolean;
+};
+
+/** A "New…" entry for a folder: a name to start from and the content the file is made with. */
+export type FileTemplate = {
+  readonly label: string;
+  readonly name: string;
+  readonly content: Effect.Effect<string, FileBrowserError>;
+};
+
+/** What the browser changed, so the host can follow a file it shows. */
+export type FileChange =
+  | { readonly type: "created"; readonly path: string; readonly kind: EntryKind }
+  | { readonly type: "moved"; readonly from: string; readonly to: string }
+  | { readonly type: "copied"; readonly from: string; readonly to: string }
+  | { readonly type: "deleted"; readonly path: string };
+
+/** A control the host's keyboard layer can press: its element, or what pressing it does. */
+export type BrowserControl = {
+  readonly label: string;
+  readonly element: HTMLElement | null;
+  /** What pressing it does, where a click is not what the control needs (a field to focus). */
+  readonly run?: () => void;
+  /** Pressing it opens a menu, which `menu()` then hands over. */
+  readonly keep?: boolean;
+};
+
+export type OpenMenu = {
+  readonly items: () => readonly BrowserControl[];
+  readonly outline: () => HTMLElement | null;
+  readonly close: () => void;
+};
+
+export type FileBrowserHandle = {
+  /** The browser's controls, in the order they are laid out. */
+  readonly controls: () => readonly BrowserControl[];
+  /** The menu that is open, if one is. */
+  readonly menu: () => OpenMenu | null;
+  readonly focusTree: () => void;
+};
+
+export type FileBrowserProps = {
+  readonly roots: readonly FileRoot[];
+  /** The root shown, when the host holds it; otherwise the browser does, starting at the first. */
+  readonly root?: string;
+  readonly onRootChange?: (root: string) => void;
+  /** `directories` shows folders only and offers nothing for files: the pickers' mode. */
+  readonly mode?: "files" | "directories";
+  /** What assistive technology calls the tree. */
+  readonly label?: string;
+  /** The file the host shows: marked, and revealed (its folders opened) when it changes. */
+  readonly selected?: string | null;
+  /** Changes when the files may have changed (the host's polling): open folders are read again. */
+  readonly generation?: string | number;
+  readonly onOpen?: (entry: FileEntry) => void;
+  /** The cursor moved: the entry it is on (or none), and the folder the tree starts from. */
+  readonly onCursorChange?: (entry: FileEntry | null, top: string) => void;
+  /** In `directories` mode: Enter or a double-click on a folder. */
+  readonly onPick?: (dir: string) => void;
+  readonly decorate?: (entry: FileEntry) => Decoration | undefined;
+  /** The host's entries for the menu of one row or of several selected (in row order). */
+  readonly menuItems?: (entries: readonly FileEntry[]) => readonly HostMenuItem[];
+  readonly templates?: (dir: string) => readonly FileTemplate[];
+  /** The host's icon for an entry; the browser's own when it gives none. */
+  readonly iconFor?: (entry: FileEntry, expanded: boolean) => ReactNode | undefined;
+  /** The host's question before a delete, asked once for every entry about to go; the browser
+   * asks its own when there is none. */
+  readonly confirmDelete?: (entries: readonly FileEntry[]) => Effect.Effect<boolean>;
+  readonly onChanged?: (change: FileChange) => void;
+  /** A menu opened or closed, for a keyboard layer that numbers it. */
+  readonly onMenuChange?: (open: boolean) => void;
+  readonly ref?: Ref<FileBrowserHandle>;
+};

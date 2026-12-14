@@ -316,8 +316,21 @@
         "@corvi/contracts": "workspace:*",
         "@corvi/markdown": "workspace:*",
         "@corvi/terminals": "workspace:*",
+        "@corvi/ui-file-browser": "workspace:*",
         "@lezer/highlight": "^1.2.5",
         "@xyflow/react": "^13.0.3",
+        "effect": "catalog:",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1",
+      },
+      "devDependencies": {
+        "@corvi/test-support": "workspace:*",
+      },
+    },
+    "packages/ui-file-browser": {
+      "name": "@corvi/ui-file-browser",
+      "version": "0.0.0",
+      "dependencies": {
         "effect": "catalog:",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
@@ -528,6 +541,8 @@
     "@corvi/test-support": ["@corvi/test-support@workspace:packages/test-support"],
 
     "@corvi/ui-corvi": ["@corvi/ui-corvi@workspace:packages/ui-corvi"],
+
+    "@corvi/ui-file-browser": ["@corvi/ui-file-browser@workspace:packages/ui-file-browser"],
 
     "@corvi/ui-terminal": ["@corvi/ui-terminal@workspace:packages/ui-terminal"],
 

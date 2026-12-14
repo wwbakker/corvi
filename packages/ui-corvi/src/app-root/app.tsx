@@ -56,6 +56,7 @@ import { useOpenQuestions } from "../questions/useOpenQuestions.ts";
 import { HarnessProfilesPage } from "../harnesses/HarnessProfilesPage.tsx";
 import { LeaderProvider, useLeaderActive } from "./keyboard/leader.tsx";
 import { PageChrome } from "./ui/PageChrome.tsx";
+import { FileBrowserSandbox } from "../sandbox/FileBrowserSandbox.tsx";
 
 function Home({
   changes,
@@ -743,6 +744,7 @@ function App(): JSX.Element {
             </WorkspaceSourceContext.Provider>
           )}
           {view.name === "actions" && <ActionsPage onGuard={onGuard} />}
+          {view.name === "sandbox-file-browser" && <FileBrowserSandbox />}
           {view.name === "harnesses" && <HarnessProfilesPage onGuard={onGuard} />}
           {view.name === "subagents" && <SubagentsPage onGuard={onGuard} />}
           {view.name === "workflows" && (

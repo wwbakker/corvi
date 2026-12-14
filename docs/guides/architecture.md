@@ -29,6 +29,7 @@ packages/
   client/                 typed network operations for browser consumers
   ui-corvi/               the Corvi UI: the change pages, dashboard, settings, wizard and workflow
   ui-terminal/            the terminal pane: the page's xterm over a terminal socket
+  ui-file-browser/        a generic file browser over named roots, knowing nothing of Corvi
 integrations/
   github/                 pull requests, issues, checks and stacks
   jira/                   Jira issues and transitions
@@ -71,6 +72,7 @@ unrelated issue, build, and agent operations.
 | `integrations/*` | External authentication, transport, decoding and provider-specific operations | Change lifecycle policy, HTTP handlers for Corvi, or rendering cards |
 | `client` | Named network operations, decoding, cancellation and transport failures | Backend implementation imports or application startup |
 | `ui-corvi` | The Corvi UI in the page: the app shell, the change pages, dashboard, settings, wizard, workflow, editors and the integrations' client halves; the page's stylesheet and the host contract the desktop app implements; a slot for the change's terminal | The terminal pane (it declares the slot; the app fills it), the bundle, fonts and the HTML |
+| `ui-file-browser` | A file browser for the page: a tree over roots given as file providers, its keyboard model, menu, dialogs, address bar, filter, icons and stylesheet, and an in-memory provider | Where files live, what a row means to the host (marks, extra menu entries, templates, icons, the delete question), and the leader keys (the host passes or adds them) |
 | `ui-terminal` | The terminal pane in the page: the xterm on a session's socket, its gestures (keys, mouse, clipboard, drops, menu, find, links), kitty images, the overlays and the cheat sheet | Windows and tabs, which session a page shows, where an upload is stored, the app's fonts and preferences (the page passes them in) |
 | Applications | Concrete wiring, hosting, native capabilities and presentation | Duplicated domain rules |
 
@@ -138,6 +140,7 @@ flowchart LR
     terminals["@corvi/terminals"]
     test_support["@corvi/test-support"]
     ui_corvi["@corvi/ui-corvi"]
+    ui_file_browser["@corvi/ui-file-browser"]
     ui_terminal["@corvi/ui-terminal"]
     workflows["@corvi/workflows"]
   end
@@ -191,6 +194,8 @@ flowchart LR
   ui_corvi --> change_workflow
   ui_corvi --> changes
   ui_corvi --> client
+  ui_corvi --> ui_file_browser
+  ui_file_browser --> test_support
   ui_terminal --> terminals
   workflows --> agents
   workflows --> changes
@@ -382,7 +387,7 @@ sits in the like-named directory under `apps/server/src` where the feature has o
 change capability (`apps/server/src/change/server`) instead. Add a deeper group once a
 feature's browser half grows a second distinct concept, the way a package does above.
 A browser feature that stands on its own moves into a UI package, `packages/ui-<feature>`
-(today `ui-terminal`, the terminal pane, and `ui-corvi`, the rest of the UI). A UI package is browser-only: no Node built-in in its
+(today `ui-terminal`, the terminal pane, `ui-file-browser`, the file browser, and `ui-corvi`, the rest of the UI). A UI package is browser-only: no Node built-in in its
 sources (`src/`) and no other workspace's Node entrypoint (`"browser": true` in
 `architecture.json`, which `bun run boundaries` enforces and requires of every `packages/ui-*`).
 Its test page's server may use Node. It may depend on React, its own capability package's browser
@@ -390,7 +395,9 @@ entrypoints, `contracts` and `client`; never on `apps/web` or another applicatio
 it. What it needs from the page around it (fonts, preferences, where a file goes) comes in as
 props. One UI package does not import another: where `ui-corvi` shows a terminal it declares a slot
 (`@corvi/ui-corvi/terminal-slot`) that `apps/web` fills with `ui-terminal`'s components, and its own
-tests fill with a stub. It has a test page of its own, so its browser tests run without the Corvi server and only
+tests fill with a stub. The one exception is a generic component that depends on no `@corvi`
+package at all: `ui-corvi` imports `ui-file-browser` directly, because its screens configure the
+browser per screen (marks, menu entries, templates) and a slot would have to carry all of that. It has a test page of its own, so its browser tests run without the Corvi server and only
 when it or what it depends on changes ([testing](testing.md)).
 `app-root` is the page's composition root and holds the pieces every feature draws from —
 navigation, icons, action menus. `domain` holds the pure vocabulary shared between features:

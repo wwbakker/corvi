@@ -114,6 +114,11 @@
         "@xterm/addon-webgl"
       ]
     },
+    "@corvi/ui-file-browser": {
+      "dependsOn": [],
+      "browser": true,
+      "external": ["react", "react-dom", "effect"]
+    },
     "@corvi/ui-corvi": {
       "dependsOn": [
         "@corvi/client",
@@ -123,7 +128,8 @@
         "@corvi/actions",
         "@corvi/change-workflow",
         "@corvi/agents",
-        "@corvi/markdown"
+        "@corvi/markdown",
+        "@corvi/ui-file-browser"
       ],
       "browser": true
     },
