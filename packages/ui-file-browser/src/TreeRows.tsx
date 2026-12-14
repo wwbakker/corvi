@@ -15,18 +15,21 @@ export type TreeRowsProps = {
   readonly rows: readonly Row[];
   readonly top: string;
   readonly cursor: string | null;
+  /** The selected rows' paths: drawn selected (`aria-selected`), the cursor's among them. */
+  readonly selection: ReadonlySet<string>;
   /** The host's open file. */
   readonly selected: string | null | undefined;
   readonly filter: string;
   readonly naming: Naming | null;
   readonly namingError: string | null;
   readonly rootLabel: string;
-  /** The entry the clip cut, drawn faint with everything below it. */
-  readonly cut: string | null;
+  /** The entries the clip cut, drawn faint with everything below them. */
+  readonly cut: readonly string[];
   readonly rowId: (index: number) => string;
   readonly decorate: ((entry: FileEntry) => Decoration | undefined) | undefined;
   readonly iconFor: ((entry: FileEntry, expanded: boolean) => ReactNode | undefined) | undefined;
-  readonly onClick: (entry: FileEntry) => void;
+  /** A click, and how: Shift for a range from the anchor, Ctrl/Cmd to toggle the row. */
+  readonly onClick: (entry: FileEntry, how: "plain" | "toggle" | "range") => void;
   readonly onDoubleClick: (entry: FileEntry) => void;
   readonly onMenu: (entry: FileEntry, at: Point) => void;
   readonly onSubmitName: (name: string) => void;
@@ -128,11 +131,13 @@ export function TreeRows(props: TreeRowsProps): JSX.Element {
     }
     const decoration = props.decorate?.(entry);
     const classes = ["fb-row"];
+    const selected = props.selection.has(entry.path);
     if (entry.path === props.cursor) classes.push("fb-cursor");
+    if (selected) classes.push("fb-selected");
     if (entry.path === props.selected) classes.push("fb-open");
     if (decoration?.dimmed === true) classes.push("fb-dimmed");
     if (decoration?.disabled === true) classes.push("fb-disabled");
-    if (props.cut !== null && (entry.path === props.cut || entry.path.startsWith(`${props.cut}/`)))
+    if (props.cut.some((cut) => entry.path === cut || entry.path.startsWith(`${cut}/`)))
       classes.push("fb-cut");
     drawn.push(
       <div
@@ -141,7 +146,8 @@ export function TreeRows(props: TreeRowsProps): JSX.Element {
         role="treeitem"
         aria-level={depth + 1}
         aria-expanded={entry.kind === "directory" ? row.expanded : undefined}
-        aria-selected={entry.path === props.cursor}
+        aria-selected={selected}
+        data-cursor={entry.path === props.cursor ? "" : undefined}
         aria-disabled={decoration?.disabled === true ? true : undefined}
         aria-label={
           decoration?.mark?.label === undefined ? entry.name : `${entry.name}, ${decoration.mark.label}`
@@ -154,7 +160,9 @@ export function TreeRows(props: TreeRowsProps): JSX.Element {
           // The tree keeps the focus: rows are not focusable themselves.
           if (event.button === 0) event.preventDefault();
         }}
-        onClick={() => props.onClick(entry)}
+        onClick={(event) =>
+          props.onClick(entry, event.shiftKey ? "range" : event.ctrlKey || event.metaKey ? "toggle" : "plain")
+        }
         onDoubleClick={() => props.onDoubleClick(entry)}
         onContextMenu={(event: MouseEvent) => {
           event.preventDefault();
@@ -199,7 +207,7 @@ export const useCursorInView = (
   }, [cursor]);
   useEffect(() => {
     if (unscrolled.current === null) return;
-    const row = tree.current?.querySelector('[aria-selected="true"]');
+    const row = tree.current?.querySelector("[data-cursor]");
     if (row === null || row === undefined) return;
     row.scrollIntoView({ block: "nearest" });
     unscrolled.current = null;

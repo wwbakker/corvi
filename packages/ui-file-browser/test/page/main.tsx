@@ -53,6 +53,8 @@ const files = memoryProvider({
 const failing = new Set<string>();
 /** Paths whose next delete dies once (a provider that throws). */
 const dying = new Set<string>();
+/** Paths whose next delete is refused once. */
+const refusing = new Set<string>();
 const gates = { workspace: gate(), builtin: gate() };
 const workspace: FileProvider = gated(
   {
@@ -62,7 +64,11 @@ const workspace: FileProvider = gated(
         ? Effect.fail(new FileOperationError({ message: `${dir} could not be read just now.` }))
         : files.list(dir),
     delete: (path) =>
-      dying.delete(path) ? Effect.die(new Error(`${path}: the disk went away`)) : files.delete(path),
+      dying.delete(path)
+        ? Effect.die(new Error(`${path}: the disk went away`))
+        : refusing.delete(path)
+          ? Effect.fail(new FileOperationError({ message: `${path} is locked.` }))
+          : files.delete(path),
   },
   gates.workspace,
 );
@@ -96,6 +102,7 @@ type TestSeam = {
   readonly addFile: (path: string) => Promise<void>;
   readonly failList: (dir: string) => void;
   readonly dieOnDelete: (path: string) => void;
+  readonly refuseDelete: (path: string) => void;
   /** With `?callbackRef`: each call of the host's callback ref, and the handle it got last. */
   readonly refCalls: ("handle" | "null")[];
   handle: FileBrowserHandle | null;
@@ -119,6 +126,9 @@ const seam: TestSeam = {
   },
   dieOnDelete: (path) => {
     dying.add(path);
+  },
+  refuseDelete: (path) => {
+    refusing.add(path);
   },
   refCalls: [],
   handle: null,
@@ -158,16 +168,24 @@ function Page(): JSX.Element {
         decorate={decorate}
         generation={generation}
         selected={params.get("selected")}
-        menuItems={(entry) => [{ label: "Host action", run: () => seam.hostMenu.push(entry.path) }]}
+        menuItems={(entries) => [
+          {
+            label: "Host action",
+            run: () => seam.hostMenu.push(entries.map((entry) => entry.path).join(",")),
+          },
+        ]}
         templates={() => [{ label: "note", name: "note.md", content: Effect.succeed("# Note\n") }]}
         confirmDelete={
           hostDelete === null
             ? undefined
-            : (entry) =>
-                Effect.sync(() => {
-                  seam.asked.push(entry.path);
+            : (entries) => {
+                // One question for all: asked and held under the paths joined by commas.
+                const asked = entries.map((entry) => entry.path).join(",");
+                return Effect.sync(() => {
+                  seam.asked.push(asked);
                   return hostDelete !== "no";
-                }).pipe(Effect.andThen((yes) => Effect.as(gates.workspace.pass("ask", entry.path), yes)))
+                }).pipe(Effect.andThen((yes) => Effect.as(gates.workspace.pass("ask", asked), yes)));
+              }
         }
         onOpen={(entry) => seam.opened.push(entry.path)}
         onPick={(dir) => seam.picked.push(dir)}

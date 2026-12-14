@@ -3,12 +3,20 @@
  * chords live here; the rest (new file, new folder, the address bar, the filter) is reached through
  * the host's leader, which lays its keycaps on the browser's controls.
  *
+ * Shift with ↑ ↓ Home End extends the selection; Ctrl/Cmd+A selects every drawn row.
+ *
  * The clipboard chords take Ctrl or Meta alike, so Cmd+C on macOS and Ctrl+C or Super+C on Linux
  * do the same thing. They are matched on `code`, not `key`, so a keyboard layout cannot move them.
  */
 
 export type TreeCommand =
-  | { readonly type: "cursor"; readonly key: "up" | "down" | "home" | "end" | "left" | "right" }
+  | {
+      readonly type: "cursor";
+      readonly key: "up" | "down" | "home" | "end" | "left" | "right";
+      /** Shift held: the selection grows from its anchor to where the cursor goes. */
+      readonly extend: boolean;
+    }
+  | { readonly type: "selectAll" }
   | { readonly type: "open" }
   | { readonly type: "rename" }
   | { readonly type: "delete" }
@@ -38,7 +46,8 @@ const CURSOR_KEYS: Readonly<Record<string, Extract<TreeCommand, { type: "cursor"
   ArrowRight: "right",
 };
 
-/** The clipboard chord a press is, if it is one: Ctrl or Meta with C, X or V and nothing else. */
+/** The clipboard chord a press is, if it is one (Ctrl or Meta with C, X or V and nothing else), or
+ * Ctrl/Cmd+A, which selects every drawn row. */
 export const clipboardCommand = (press: KeyPress): TreeCommand | undefined => {
   if (press.ctrlKey === press.metaKey || press.shiftKey || press.altKey) return undefined;
   switch (press.code) {
@@ -48,6 +57,8 @@ export const clipboardCommand = (press: KeyPress): TreeCommand | undefined => {
       return { type: "cut" };
     case "KeyV":
       return { type: "paste" };
+    case "KeyA":
+      return { type: "selectAll" };
     default:
       return undefined;
   }
@@ -63,7 +74,9 @@ export const commandOf = (press: KeyPress): TreeCommand | undefined => {
     return { type: "menu" };
   if (press.ctrlKey || press.metaKey || press.altKey) return undefined;
   const cursor = CURSOR_KEYS[press.key];
-  if (cursor !== undefined) return { type: "cursor", key: cursor };
+  // Shift extends only along the rows; Shift with ← → moves as ← → do.
+  if (cursor !== undefined)
+    return { type: "cursor", key: cursor, extend: press.shiftKey && cursor !== "left" && cursor !== "right" };
   switch (press.key) {
     case "Enter":
       return { type: "open" };

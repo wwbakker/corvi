@@ -27,16 +27,42 @@ export const freeName = (
     }
   });
 
-/** What a cut or a copy put on the browser's clipboard. */
-export type Clip = { readonly mode: "copy" | "cut"; readonly path: string; readonly kind: EntryKind };
+/** One entry on the browser's clipboard. */
+export type ClipEntry = { readonly path: string; readonly kind: EntryKind };
+
+/** What a cut or a copy put on the browser's clipboard: one entry or several. */
+export type Clip = { readonly mode: "copy" | "cut"; readonly entries: readonly ClipEntry[] };
+
+/** What `inTurn` did: the items done, with their results, and the one that failed, if one did. */
+export type InTurn<I, B> = {
+  readonly done: readonly { readonly item: I; readonly value: B }[];
+  readonly failed?: { readonly item: I; readonly error: FileBrowserError };
+};
+
+/** Run `op` on each item in order, stopping at the first failure. It never fails: what was done
+ * before the failure stays done, and the view applies it before it reports the failure. */
+export const inTurn = <I, B>(
+  items: readonly I[],
+  op: (item: I) => Effect.Effect<B, FileBrowserError>,
+): Effect.Effect<InTurn<I, B>> =>
+  Effect.gen(function* () {
+    const done: { readonly item: I; readonly value: B }[] = [];
+    for (const item of items) {
+      const result = yield* Effect.result(op(item));
+      if (result._tag === "Failure") return { done, failed: { item, error: result.failure } };
+      done.push({ item, value: result.success });
+    }
+    return { done };
+  });
 
 /**
- * Paste the clip into `dir`. A copy takes a free name beside what is there; a cut keeps its name,
- * and is refused where that name is taken. A cut pasted where it already is changes nothing.
+ * Paste one clipped entry into `dir`. A copy takes a free name beside what is there; a cut keeps
+ * its name, and is refused where that name is taken. A cut pasted where it already is changes
+ * nothing.
  */
-export const paste = (
+export const pasteOne = (
   provider: FileProvider,
-  clip: Clip,
+  clip: { readonly mode: Clip["mode"] } & ClipEntry,
   dir: string,
 ): Effect.Effect<string, FileBrowserError> =>
   Effect.gen(function* () {
@@ -94,7 +120,7 @@ export const moveInto = (
   from: string,
   dir: string,
 ): Effect.Effect<string, FileBrowserError> =>
-  paste(provider, { mode: "cut", path: from, kind: "directory" }, dir);
+  pasteOne(provider, { mode: "cut", path: from, kind: "directory" }, dir);
 
 const validName = (name: string): Effect.Effect<string, FileBrowserError> => {
   const trimmed = name.trim();

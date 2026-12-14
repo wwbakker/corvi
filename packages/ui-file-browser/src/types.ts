@@ -87,12 +87,14 @@ export type FileBrowserProps = {
   /** In `directories` mode: Enter or a double-click on a folder. */
   readonly onPick?: (dir: string) => void;
   readonly decorate?: (entry: FileEntry) => Decoration | undefined;
-  readonly menuItems?: (entry: FileEntry) => readonly HostMenuItem[];
+  /** The host's entries for the menu of one row or of several selected (in row order). */
+  readonly menuItems?: (entries: readonly FileEntry[]) => readonly HostMenuItem[];
   readonly templates?: (dir: string) => readonly FileTemplate[];
   /** The host's icon for an entry; the browser's own when it gives none. */
   readonly iconFor?: (entry: FileEntry, expanded: boolean) => ReactNode | undefined;
-  /** The host's question before a delete; the browser asks its own when there is none. */
-  readonly confirmDelete?: (entry: FileEntry) => Effect.Effect<boolean>;
+  /** The host's question before a delete, asked once for every entry about to go; the browser
+   * asks its own when there is none. */
+  readonly confirmDelete?: (entries: readonly FileEntry[]) => Effect.Effect<boolean>;
   readonly onChanged?: (change: FileChange) => void;
   /** A menu opened or closed, for a keyboard layer that numbers it. */
   readonly onMenuChange?: (open: boolean) => void;

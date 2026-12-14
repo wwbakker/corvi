@@ -97,10 +97,7 @@ test.skipIf(!usable)(
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
     expect(
-      await page.$eval(
-        ".fb-tree",
-        (tree) => tree.querySelector<HTMLElement>('[aria-selected="true"]')?.dataset.path,
-      ),
+      await page.$eval(".fb-tree", (tree) => tree.querySelector<HTMLElement>("[data-cursor]")?.dataset.path),
     ).toBe("empty");
     // No key of the tree's moved the app anywhere.
     expect(new URL(page.url()).pathname).toBe(path);
@@ -111,10 +108,7 @@ test.skipIf(!usable)(
     // Back in the tree, which still answers its keys.
     await page.keyboard.press("ArrowDown");
     expect(
-      await page.$eval(
-        ".fb-tree",
-        (tree) => tree.querySelector<HTMLElement>('[aria-selected="true"]')?.dataset.path,
-      ),
+      await page.$eval(".fb-tree", (tree) => tree.querySelector<HTMLElement>("[data-cursor]")?.dataset.path),
     ).toBe("prompts");
   },
   45_000,

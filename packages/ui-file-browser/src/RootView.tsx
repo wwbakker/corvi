@@ -16,15 +16,15 @@ import {
   useRef,
 } from "react";
 import { AddressBar } from "./AddressBar.tsx";
-import { initialState, reduce, wantedDirs, type MenuState, type Point } from "./browserState.ts";
-import { DeleteDialog, MoveDialog } from "./dialogs.tsx";
+import { initialState, reduce, targets, wantedDirs, type MenuState, type Point } from "./browserState.ts";
+import { DeleteDialog, MoveDialog, namesOf } from "./dialogs.tsx";
 import { entryActions } from "./entryActions.ts";
 import { Menu, menuItemElements } from "./Menu.tsx";
 import { locate, type Clip } from "./operations.ts";
-import { normalizePath, parentOf } from "./paths.ts";
+import { isWithin, normalizePath, parentOf } from "./paths.ts";
 import type { FileEntry, FileRoot } from "./provider.ts";
-import { belowButton, chord, Toolbar, viewTools } from "./Toolbar.tsx";
-import { treeKeyDown } from "./treeKeys.ts";
+import { belowButton, ClipBanner, Toolbar, viewTools } from "./Toolbar.tsx";
+import { treeClick, treeKeyDown, treeMenuClick, type TreeKeysView } from "./treeKeys.ts";
 import { visibleRows } from "./treeModel.ts";
 import { TreeRows, useCursorInView } from "./TreeRows.tsx";
 import type { FileBrowserHandle, FileBrowserProps } from "./types.ts";
@@ -77,6 +77,9 @@ export function RootView(props: RootViewProps): JSX.Element {
     return null;
   };
   const cursorEntry = entryAt(cursor);
+  const drawn = useMemo(() => rows.flatMap((row) => (row.type === "entry" ? [row.entry] : [])), [rows]);
+  /** What the keys, the menu and the toolbar act on: the selection, or the cursor's entry. */
+  const chosen = targets(state, drawn);
   const run = useOperations(dispatch, reload);
 
   const idBase = useId();
@@ -136,14 +139,14 @@ export function RootView(props: RootViewProps): JSX.Element {
 
   // --- menus -------------------------------------------------------------------------------
 
-  const openEntryMenu = (entry: FileEntry | null, at?: Point): void => {
-    if (actions.entryItems(entry).length === 0) return;
-    const row = entry === null ? null : treeRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+  const openEntryMenu = (entries: readonly FileEntry[], at?: Point): void => {
+    if (actions.entryItems(entries).length === 0) return;
+    const row = entries.length === 0 ? null : treeRef.current?.querySelector<HTMLElement>("[data-cursor]");
     const box = (row ?? treeRef.current)?.getBoundingClientRect();
     const anchor =
       at ??
       (box === undefined ? { x: 0, y: 0 } : { x: box.left + 24, y: row === null ? box.top : box.bottom });
-    dispatch({ type: "menuToggled", menu: { kind: "entry", at: anchor, entry } });
+    dispatch({ type: "menuToggled", menu: { kind: "entry", at: anchor, entries } });
   };
   const toggleMenu = (next: MenuState): void => dispatch({ type: "menuToggled", menu: next });
   const closeMenu = useCallback(() => {
@@ -160,19 +163,20 @@ export function RootView(props: RootViewProps): JSX.Element {
 
   // --- the keyboard ------------------------------------------------------------------------
 
-  const onTreeKeyDown = (event: KeyboardEvent<HTMLDivElement>): void =>
-    treeKeyDown(event, {
-      state,
-      rows,
-      cursorEntry,
-      clip,
-      directoriesOnly,
-      typed,
-      actions,
-      dispatch,
-      onClip: props.onClip,
-      openMenu: openEntryMenu,
-    });
+  const pointer: TreeKeysView = {
+    state,
+    rows,
+    cursorEntry,
+    targets: chosen,
+    clip,
+    directoriesOnly,
+    typed,
+    actions,
+    dispatch,
+    onClip: props.onClip,
+    openMenu: openEntryMenu,
+    focusTree,
+  };
 
   // --- the address bar ---------------------------------------------------------------------
 
@@ -202,11 +206,11 @@ export function RootView(props: RootViewProps): JSX.Element {
 
   const tools = viewTools({
     dir: actions.targetDir(cursorEntry),
-    entry: cursorEntry,
+    entries: chosen,
     readOnly,
     directoriesOnly,
     hasTemplates: (dir) => (props.templates?.(dir).length ?? 0) > 0,
-    hasActions: actions.entryItems(cursorEntry).length > 0,
+    hasActions: actions.entryItems(chosen).length > 0,
     anyOpen: expanded.size > 0,
     startNew: actions.startNew,
     openMenu: (button, next) => toggleMenu({ ...next, at: belowButton(button), trigger: button }),
@@ -288,50 +292,41 @@ export function RootView(props: RootViewProps): JSX.Element {
         onKeys={() => dispatch({ type: "keysToggled" })}
         directoriesOnly={directoriesOnly}
       />
-      {clip !== null && (
-        <p className="fb-clip">
-          {clip.mode === "cut" ? "Cut" : "Copied"} <code>{clip.path}</code> — paste with {chord("V")}, Escape
-          to clear
-        </p>
-      )}
+      <ClipBanner clip={clip} />
       <div
         ref={treeRef}
         className="fb-tree"
         role="tree"
         aria-label={props.label ?? `Files in ${root.label}`}
+        aria-multiselectable={directoriesOnly ? undefined : true}
         aria-activedescendant={cursorIndex >= 0 ? rowId(cursorIndex) : undefined}
         tabIndex={0}
-        onKeyDown={onTreeKeyDown}
+        onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => treeKeyDown(event, pointer)}
         onContextMenu={(event) => {
           event.preventDefault();
-          openEntryMenu(null, { x: event.clientX, y: event.clientY });
+          openEntryMenu([], { x: event.clientX, y: event.clientY });
         }}
       >
         <TreeRows
           rows={rows}
           top={top}
           cursor={cursor}
+          selection={state.selection}
           selected={props.selected}
           filter={filter}
           naming={naming}
           namingError={state.namingError}
           rootLabel={root.label}
-          cut={clip?.mode === "cut" ? clip.path : null}
+          cut={clip?.mode === "cut" ? clip.entries.map((entry) => entry.path) : []}
           rowId={rowId}
           decorate={decorate}
           iconFor={props.iconFor}
-          onClick={(entry) => {
-            dispatch({ type: "cursorSet", path: entry.path });
-            focusTree();
-            actions.openEntry(entry, "click");
-          }}
+          onClick={(entry, how) => treeClick(entry, how, pointer)}
           onDoubleClick={(entry) => {
-            if (directoriesOnly && entry.kind === "directory") host.current.onPick?.(entry.path);
+            if (directoriesOnly && entry.kind === "directory" && !actions.disabledEntry(entry))
+              host.current.onPick?.(entry.path);
           }}
-          onMenu={(entry, at) => {
-            dispatch({ type: "cursorSet", path: entry.path });
-            openEntryMenu(entry, at);
-          }}
+          onMenu={(entry, at) => treeMenuClick(entry, at, pointer)}
           onSubmitName={actions.submitName}
           onCancelName={actions.finishNaming}
         />
@@ -344,12 +339,8 @@ export function RootView(props: RootViewProps): JSX.Element {
       {menu?.kind === "entry" && (
         <Menu
           {...menuProps}
-          label={
-            menu.entry === null
-              ? `Actions for ${top === "" ? root.label : top}`
-              : `Actions for ${menu.entry.name}`
-          }
-          items={actions.entryItems(menu.entry)}
+          label={`Actions for ${menu.entries.length === 0 ? (top === "" ? root.label : top) : namesOf(menu.entries)}`}
+          items={actions.entryItems(menu.entries)}
           container={menuContainer()}
         />
       )}
@@ -378,9 +369,9 @@ export function RootView(props: RootViewProps): JSX.Element {
       )}
       {dialog?.kind === "delete" && (
         <DeleteDialog
-          entry={dialog.entry}
+          entries={dialog.entries}
           busy={state.busy}
-          onConfirm={() => actions.deleteNow(dialog.entry)}
+          onConfirm={() => actions.deleteNow(dialog.entries)}
           onCancel={() => {
             dispatch({ type: "dialogClosed" });
             focusTree();
@@ -389,11 +380,11 @@ export function RootView(props: RootViewProps): JSX.Element {
       )}
       {dialog?.kind === "move" && (
         <MoveDialog
-          entry={dialog.entry}
+          entries={dialog.entries}
           target={dialog.target}
           error={dialog.error}
           busy={state.busy}
-          onMove={() => actions.moveNow(dialog.entry, dialog.target)}
+          onMove={() => actions.moveNow(dialog.entries, dialog.target)}
           onCancel={() => {
             dispatch({ type: "dialogClosed" });
             focusTree();
@@ -401,10 +392,10 @@ export function RootView(props: RootViewProps): JSX.Element {
         >
           <Picker
             root={root}
-            from={dialog.entry}
+            moving={dialog.entries}
             reload={reload}
             onTarget={(dir) => dispatch({ type: "moveTargetChanged", dir })}
-            onPick={(dir) => actions.moveNow(dialog.entry, dir)}
+            onPick={(dir) => actions.moveNow(dialog.entries, dir)}
             onChanged={(change) => host.current.onChanged?.(change)}
           />
         </MoveDialog>
@@ -414,17 +405,20 @@ export function RootView(props: RootViewProps): JSX.Element {
 }
 
 /** The Move dialog's picker: a view of the same root in directories-only mode, starting at the
- * entry's folder. A folder made in it is made in this view's root too: this view lists it again,
- * and the host hears of it as of any other. */
+ * first entry's folder. A folder being moved, and what is inside it, is drawn disabled: nothing
+ * moves into itself. A folder made in the picker is made in this view's root too: this view lists
+ * it again, and the host hears of it as of any other. */
 function Picker(props: {
   readonly root: FileRoot;
-  readonly from: FileEntry;
+  readonly moving: readonly FileEntry[];
   readonly reload: () => void;
   readonly onTarget: (dir: string) => void;
   readonly onPick: (dir: string) => void;
   readonly onChanged: NonNullable<FileBrowserProps["onChanged"]>;
 }): JSX.Element {
-  const parent = parentOf(props.from.path);
+  const parent = parentOf(props.moving[0]?.path ?? "");
+  const inside = (entry: FileEntry): boolean =>
+    props.moving.some((moving) => moving.kind === "directory" && isWithin(entry.path, moving.path));
   return (
     <RootView
       roots={[props.root]}
@@ -432,6 +426,7 @@ function Picker(props: {
       mode="directories"
       label={`Folders in ${props.root.label}`}
       selected={parent === "" ? null : parent}
+      decorate={(entry) => (inside(entry) ? { disabled: true, title: "Being moved" } : undefined)}
       onCursorChange={(entry, pickerTop) => props.onTarget(entry?.path ?? pickerTop)}
       onPick={props.onPick}
       onChanged={(change) => {

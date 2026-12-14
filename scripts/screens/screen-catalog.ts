@@ -404,6 +404,21 @@ export const SURFACES: readonly Surface[] = [
     },
   },
   {
+    // Three rows selected with Shift, and the menu that acts on all of them.
+    name: "file-browser-select",
+    route: "/sandbox/file-browser",
+    ready: ".sandbox-page .fb-tree [role='treeitem']",
+    setup: async (page: Page): Promise<void> => {
+      await page.locator('.fb-tree [data-path="src"]').click();
+      await page.locator('.fb-tree [data-path="src/app.ts"]').waitFor();
+      await page.locator('.fb-tree [data-path="src/app.ts"]').click();
+      await page.keyboard.press("Shift+ArrowDown");
+      await page.keyboard.press("Shift+ArrowDown");
+      await page.locator(".fb-tree [data-cursor]").click({ button: "right" });
+      await page.locator(".fb-menu").waitFor();
+    },
+  },
+  {
     // The directories no change owns. Arrival is the page itself, not a row: a changes root with
     // nothing left behind is the page's normal state, and the data wait (`waitForData`) is what
     // says its "loading…" has gone — replaced by the listing or by "nothing left behind".

@@ -27,6 +27,7 @@ type Seam = {
   hold: (operation: string, path: string, root?: string) => void;
   release: (operation: string, path: string, root?: string) => void;
   dieOnDelete: (path: string) => void;
+  refuseDelete: (path: string) => void;
   refCalls: readonly string[];
   handle: { controls: () => readonly { label: string }[] } | null;
   pending: (root?: string) => readonly string[];
@@ -69,9 +70,15 @@ const cursorSettles = (page: Page, want: string | null): Promise<string | null> 
 const cursor = (page: Page): Promise<string | null> =>
   page.$eval(
     '[role="tree"]',
-    (tree) => tree.querySelector<HTMLElement>('[aria-selected="true"]')?.dataset.path ?? null,
+    (tree) => tree.querySelector<HTMLElement>("[data-cursor]")?.dataset.path ?? null,
   );
 const focusTree = (page: Page): Promise<void> => page.focus('[role="tree"]');
+/** The selected rows' paths, in row order. */
+const selected = (page: Page): Promise<readonly string[]> =>
+  page.$$eval('[role="tree"] [role="treeitem"][aria-selected="true"]', (items) =>
+    items.map((item) => (item as HTMLElement).dataset.path ?? ""),
+  );
+const pending = (page: Page): Promise<readonly string[]> => seam(page, (s) => s.pending());
 /** Put the cursor on a row by clicking it (a click on a file opens it too, which tests ignore). */
 const pointAt = async (page: Page, path: string): Promise<void> => {
   await page.click(`[role="treeitem"][data-path="${path}"]`);
@@ -963,5 +970,197 @@ describe.skipIf(!harness.usable)("the file browser", () => {
         .files()
         .then((all) => !all.includes("notes.txt")),
     );
+  });
+  describe("several rows", () => {
+    test("Shift with the arrows selects a range from where it started", async () => {
+      const page = await harness.open();
+      await pointAt(page, "notes.txt");
+      await page.keyboard.press("Shift+ArrowUp");
+      await page.keyboard.press("Shift+ArrowUp");
+      expect(await selected(page)).toEqual(["src", "locked.md", "notes.txt"]);
+      expect(await cursor(page)).toBe("src");
+      await page.keyboard.press("Shift+ArrowDown");
+      expect(await selected(page)).toEqual(["locked.md", "notes.txt"]);
+      // A plain move selects the cursor's row alone again.
+      await page.keyboard.press("ArrowDown");
+      expect(await selected(page)).toEqual(["notes.txt"]);
+    });
+
+    test("Ctrl+click adds a row and takes it away again, without opening it", async () => {
+      const page = await harness.open();
+      await pointAt(page, "notes.txt");
+      const opened = await seam(page, (s) => s.opened.length);
+      await page.click('[data-path="README.md"]', { modifiers: ["Control"] });
+      expect(await selected(page)).toEqual(["notes.txt", "README.md"]);
+      expect(await seam(page, (s) => s.opened.length)).toBe(opened);
+      await page.click('[data-path="notes.txt"]', { modifiers: ["Control"] });
+      expect(await selected(page)).toEqual(["README.md"]);
+    });
+
+    test("Shift+click selects the drawn rows between, an open folder's included", async () => {
+      const page = await harness.open();
+      await pointAt(page, "src");
+      await page.waitForSelector('[data-path="src/app.ts"]');
+      await page.click('[data-path="notes.txt"]', { modifiers: ["Shift"] });
+      expect(await selected(page)).toEqual(["src", "src/lib", "src/app.ts", "locked.md", "notes.txt"]);
+    });
+
+    test("Ctrl+A selects every drawn row, and Escape clears the filter, then the selection", async () => {
+      const page = await harness.open();
+      await focusTree(page);
+      await page.keyboard.press("Control+a");
+      expect(await selected(page)).toEqual(await rows(page));
+      await page.fill('input[aria-label="Filter the loaded files"]', "o");
+      await focusTree(page);
+      await page.keyboard.press("Escape");
+      expect(await page.inputValue('input[aria-label="Filter the loaded files"]')).toBe("");
+      expect((await selected(page)).length).toBeGreaterThan(1);
+      await page.keyboard.press("Escape");
+      expect((await selected(page)).length).toBe(1);
+    });
+
+    test("Delete asks once for every selected row, and deletes them all", async () => {
+      const page = await harness.open();
+      await pointAt(page, "docs");
+      await page.click('[data-path="notes.txt"]', { modifiers: ["Control"] });
+      expect(await selected(page)).toEqual(["docs", "notes.txt"]);
+      await page.keyboard.press("Delete");
+      await page.waitForSelector('dialog.fb-delete-dialog h2:has-text("Delete 2 items?")');
+      expect(
+        await page.$$eval("dialog .fb-dialog-list li", (items) => items.map((i) => i.textContent)),
+      ).toEqual(["docs", "notes.txt"]);
+      await page.click('dialog button:has-text("Delete")');
+      await page.waitForSelector("dialog.fb-delete-dialog", { state: "detached" });
+      const left = await files(page);
+      expect(left).not.toContain("notes.txt");
+      expect(left.some((path) => path.startsWith("docs"))).toBe(false);
+      expect(await seam(page, (s) => s.changes)).toEqual([
+        { type: "deleted", path: "docs" },
+        { type: "deleted", path: "notes.txt" },
+      ]);
+    });
+
+    test("a host's delete question is asked once for all of them", async () => {
+      const page = await harness.open("?hostDelete");
+      await pointAt(page, "notes.txt");
+      await page.keyboard.press("Shift+ArrowDown");
+      await page.keyboard.press("Delete");
+      await poll(
+        () => files(page),
+        (all) => !all.includes("README.md"),
+      );
+      expect(await seam(page, (s) => s.asked)).toEqual(["notes.txt,README.md"]);
+      expect(await files(page)).not.toContain("notes.txt");
+    });
+
+    test("Move to… moves every selected row into the folder", async () => {
+      const page = await harness.open();
+      await pointAt(page, "notes.txt");
+      await page.keyboard.press("Shift+ArrowDown");
+      await page.click('[data-path="README.md"]', { button: "right" });
+      expect(await selected(page)).toEqual(["notes.txt", "README.md"]);
+      await page.click('[role="menuitem"]:has-text("Move to…")');
+      const dialog = page.locator("dialog.fb-move-dialog");
+      await dialog.locator('h2:has-text("Move 2 items to…")').waitFor();
+      await dialog.locator('[data-path="docs"]').click();
+      await dialog.locator(".fb-move-target:has-text('into docs/')").waitFor();
+      await dialog.locator('button:has-text("Move here")').click();
+      await page.waitForSelector("dialog.fb-move-dialog", { state: "detached" });
+      await waitForFile(page, "docs/README.md");
+      expect(await files(page)).toContain("docs/notes.txt");
+      expect(await selected(page)).toEqual(["docs/notes.txt", "docs/README.md"]);
+    });
+
+    test("a folder being moved cannot be picked as where it goes", async () => {
+      const page = await harness.open();
+      await pointAt(page, "docs");
+      await page.click('[data-path="src"]', { modifiers: ["Control"] });
+      await page.keyboard.press("Shift+F10");
+      await page.click('[role="menuitem"]:has-text("Move to…")');
+      const dialog = page.locator("dialog.fb-move-dialog");
+      await dialog.locator('[data-path="src"][aria-disabled="true"]').waitFor();
+      expect(await dialog.locator('[data-path="agents"]').getAttribute("aria-disabled")).toBeNull();
+      // Picked anyway, by Enter or Move here: nothing moves, and the dialog says why.
+      await dialog.locator('[data-path="src"]').click({ force: true });
+      await page.keyboard.press("Enter");
+      await dialog.locator('button:has-text("Move here")').click();
+      await dialog.locator('[role="alert"]:has-text("src cannot be moved inside itself.")').waitFor();
+      const all = await files(page);
+      expect(all.some((path) => path.startsWith("src/docs"))).toBe(false);
+      expect(all).toContain("docs/guide.md");
+    });
+
+    test("Ctrl+X on several rows and Ctrl+V in a folder moves them all", async () => {
+      const page = await harness.open();
+      await pointAt(page, "notes.txt");
+      await page.keyboard.press("Shift+ArrowDown");
+      await page.keyboard.press("Control+x");
+      await page.waitForSelector('.fb-clip:has-text("Cut 2 items")');
+      expect(await page.$$eval(".fb-cut", (items) => items.length)).toBe(2);
+      await pointAt(page, "docs");
+      await page.keyboard.press("Control+v");
+      await waitForFile(page, "docs/notes.txt");
+      expect(await files(page)).toContain("docs/README.md");
+      expect(await page.$(".fb-clip")).toBeNull();
+    });
+
+    test("a delete of three that fails at the second keeps the first deleted and says so", async () => {
+      const page = await harness.open();
+      await pointAt(page, "docs");
+      await page.click('[data-path="README.md"]', { modifiers: ["Control"] });
+      await page.click('[data-path="notes.txt"]', { modifiers: ["Control"] });
+      await page.click('[data-path="docs"]', { modifiers: ["Control"] });
+      await page.click('[data-path="docs"]', { modifiers: ["Control"] });
+      expect(await selected(page)).toEqual(["docs", "notes.txt", "README.md"]);
+      await seam(page, (s) => s.hold("delete", "notes.txt"));
+      await page.keyboard.press("Delete");
+      await page.click('dialog button:has-text("Delete")');
+      await page.waitForFunction(() =>
+        (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest
+          .pending()
+          .includes("delete notes.txt"),
+      );
+      expect(await pending(page)).toEqual(["delete notes.txt"]);
+      await seam(page, (s) => s.refuseDelete("notes.txt"));
+      await seam(page, (s) => s.release("delete", "notes.txt"));
+      await page.waitForSelector(
+        '[role="alert"]:has-text("Deleted 1 of 3. notes.txt failed: notes.txt is locked.")',
+      );
+      const left = await files(page);
+      expect(left.some((path) => path.startsWith("docs"))).toBe(false);
+      expect(left).toContain("notes.txt");
+      expect(left).toContain("README.md");
+      expect(await cursor(page)).toBe("notes.txt");
+    });
+
+    test("Ctrl+click taking the cursor's row away acts on the rows still selected", async () => {
+      const page = await harness.open();
+      await pointAt(page, "docs");
+      await page.click('[data-path="notes.txt"]', { modifiers: ["Control"] });
+      await page.click('[data-path="README.md"]', { modifiers: ["Control"] });
+      await page.click('[data-path="README.md"]', { modifiers: ["Control"] });
+      expect(await selected(page)).toEqual(["docs", "notes.txt"]);
+      await page.keyboard.press("Delete");
+      await page.waitForSelector('dialog.fb-delete-dialog h2:has-text("Delete 2 items?")');
+    });
+
+    test("deleting the first and the last row leaves the cursor on a row between", async () => {
+      const page = await harness.open();
+      await pointAt(page, "agents");
+      await page.click('[data-path="README.md"]', { modifiers: ["Control"] });
+      await page.keyboard.press("Delete");
+      await page.click('dialog button:has-text("Delete")');
+      await cursorSettles(page, "notes.txt");
+    });
+
+    test("the picker stays single-select", async () => {
+      const page = await harness.open("?mode=directories");
+      await pointAt(page, "docs");
+      await page.click('[data-path="src"]', { modifiers: ["Control"] });
+      await page.keyboard.press("Shift+ArrowDown");
+      await page.keyboard.press("Control+a");
+      expect((await selected(page)).length).toBe(1);
+      expect(await page.getAttribute('[role="tree"]', "aria-multiselectable")).toBeNull();
+    });
   });
 });

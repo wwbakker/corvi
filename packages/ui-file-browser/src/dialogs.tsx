@@ -6,6 +6,13 @@
 import { type JSX, type ReactNode, useEffect, useRef } from "react";
 import type { FileEntry } from "./provider.ts";
 
+/** How a title names entries: the one entry's name, or how many there are. */
+export const namesOf = (entries: readonly FileEntry[]): string =>
+  entries.length === 1 ? (entries[0]?.name ?? "") : `${entries.length} items`;
+
+/** At most this many names are listed in a question about several entries. */
+const LISTED = 5;
+
 /** Escape while an operation runs: the dialog waits for it. */
 const ignore = (): void => undefined;
 
@@ -49,29 +56,41 @@ function Modal({
 }
 
 export function DeleteDialog({
-  entry,
+  entries,
   onConfirm,
   busy,
   onCancel,
 }: {
-  readonly entry: FileEntry;
+  readonly entries: readonly FileEntry[];
   readonly onConfirm: () => void;
   /** The delete is running. */
   readonly busy: boolean;
   readonly onCancel: () => void;
 }): JSX.Element {
+  const named = namesOf(entries);
+  const folders = entries.some((entry) => entry.kind === "directory");
   return (
     <Modal
-      label={`Delete ${entry.name}`}
+      label={`Delete ${named}`}
       className="fb-delete-dialog"
       focus=".fb-danger"
       // While the delete runs, the dialog stays: its answer is this dialog's to show.
       onCancel={busy ? ignore : onCancel}
     >
-      <h2 className="fb-dialog-title">Delete {entry.name}?</h2>
+      <h2 className="fb-dialog-title">Delete {named}?</h2>
+      {entries.length > 1 && (
+        <ul className="fb-dialog-list">
+          {entries.slice(0, LISTED).map((entry) => (
+            <li key={entry.path}>
+              <code>{entry.path}</code>
+            </li>
+          ))}
+          {entries.length > LISTED && <li>and {entries.length - LISTED} more</li>}
+        </ul>
+      )}
       <p className="fb-dialog-text">
-        {entry.kind === "directory"
-          ? "The folder and everything in it are deleted. This cannot be undone."
+        {folders
+          ? `${entries.length === 1 ? "The folder" : "Each folder"} and everything in it are deleted. This cannot be undone.`
           : "This cannot be undone."}
       </p>
       <div className="fb-dialog-buttons">
@@ -87,7 +106,7 @@ export function DeleteDialog({
 }
 
 export function MoveDialog({
-  entry,
+  entries,
   target,
   error,
   onMove,
@@ -95,7 +114,7 @@ export function MoveDialog({
   onCancel,
   children,
 }: {
-  readonly entry: FileEntry;
+  readonly entries: readonly FileEntry[];
   /** The folder the picker points at now; `""` is the root. */
   readonly target: string;
   readonly error: string | null;
@@ -108,13 +127,13 @@ export function MoveDialog({
 }): JSX.Element {
   return (
     <Modal
-      label={`Move ${entry.name}`}
+      label={`Move ${namesOf(entries)}`}
       className="fb-move-dialog"
       focus='[role="tree"]'
       // While the move runs, the dialog stays: its answer (an error, say) is this dialog's to show.
       onCancel={busy ? ignore : onCancel}
     >
-      <h2 className="fb-dialog-title">Move {entry.name} to…</h2>
+      <h2 className="fb-dialog-title">Move {namesOf(entries)} to…</h2>
       <div className="fb-move-picker">{children}</div>
       {error !== null && (
         <p className="fb-dialog-error" role="alert">

@@ -1,6 +1,6 @@
 /**
- * A row's context menu, or its folder's when it is opened on no row: the browser's own entries,
- * then the host's. A read-only root offers nothing that changes it; a picker (directories-only)
+ * A row's context menu, the menu of several selected rows, or the folder's when it is opened on
+ * no row: the browser's own entries, then the host's. Rename takes one row only. A read-only root offers nothing that changes it; a picker (directories-only)
  * offers only a new folder, the path and the host's entries — it chooses a folder, it does not
  * manage files.
  */
@@ -11,13 +11,13 @@ import { chord } from "./Toolbar.tsx";
 import type { FileTemplate, HostMenuItem } from "./types.ts";
 
 export type EntryMenuContext = {
-  /** The row, or none for the folder the tree starts from. */
-  readonly entry: FileEntry | null;
+  /** The rows acted on, in row order; none for the folder the tree starts from. */
+  readonly entries: readonly FileEntry[];
   /** The folder a new entry or a paste goes into. */
   readonly dir: string;
   readonly readOnly: boolean;
   readonly directoriesOnly: boolean;
-  /** The row may be renamed, moved, cut and deleted (not disabled by the host). */
+  /** Every row may be renamed, moved, cut and deleted (none disabled by the host). */
   readonly changeable: boolean;
   readonly canPaste: boolean;
   readonly templates: readonly FileTemplate[];
@@ -27,11 +27,11 @@ export type EntryMenuContext = {
 export type EntryMenuActions = {
   readonly create: (dir: string, kind: EntryKind, template?: FileTemplate) => void;
   readonly rename: (entry: FileEntry) => void;
-  readonly move: (entry: FileEntry) => void;
-  readonly clip: (entry: FileEntry, mode: Clip["mode"]) => void;
+  readonly move: (entries: readonly FileEntry[]) => void;
+  readonly clip: (entries: readonly FileEntry[], mode: Clip["mode"]) => void;
   readonly paste: (dir: string) => void;
-  readonly copyPath: (entry: FileEntry) => void;
-  readonly remove: (entry: FileEntry) => void;
+  readonly copyPath: (entries: readonly FileEntry[]) => void;
+  readonly remove: (entries: readonly FileEntry[]) => void;
 };
 
 /** The host's entries after the browser's, set apart by a line. */
@@ -43,12 +43,14 @@ const tidy = (items: readonly MenuItem[]): readonly MenuItem[] =>
   items.map((item, index) => (index === 0 ? { ...item, separatorBefore: false } : item));
 
 export const entryMenu = (context: EntryMenuContext, actions: EntryMenuActions): readonly MenuItem[] => {
-  const { entry, dir, readOnly, changeable } = context;
+  const { entries, dir, readOnly, changeable } = context;
+  const some = entries.length > 0;
+  const one = entries.length === 1 ? entries[0] : undefined;
   if (context.directoriesOnly)
     return tidy([
       ...(readOnly ? [] : [{ label: "New folder", run: () => actions.create(dir, "directory") }]),
-      ...(entry === null ? [] : [{ label: "Copy path", run: () => actions.copyPath(entry) }]),
-      ...(entry === null ? [] : hostEntries(context.hostItems)),
+      ...(some ? [{ label: "Copy path", run: () => actions.copyPath(entries) }] : []),
+      ...(some ? hostEntries(context.hostItems) : []),
     ]);
   const items: MenuItem[] = [];
   if (!readOnly) {
@@ -57,24 +59,26 @@ export const entryMenu = (context: EntryMenuContext, actions: EntryMenuActions):
     for (const template of context.templates)
       items.push({ label: `New ${template.label}`, run: () => actions.create(dir, "file", template) });
   }
-  if (entry !== null) {
+  if (some) {
     if (!readOnly)
       items.push(
         {
           label: "Rename",
           hint: "F2",
-          run: () => actions.rename(entry),
-          disabled: !changeable,
+          run: () => {
+            if (one !== undefined) actions.rename(one);
+          },
+          disabled: !changeable || one === undefined,
           separatorBefore: true,
         },
-        { label: "Move to…", run: () => actions.move(entry), disabled: !changeable },
+        { label: "Move to…", run: () => actions.move(entries), disabled: !changeable },
       );
-    items.push({ label: "Copy", hint: chord("C"), run: () => actions.clip(entry, "copy") });
+    items.push({ label: "Copy", hint: chord("C"), run: () => actions.clip(entries, "copy") });
     if (!readOnly)
       items.push({
         label: "Cut",
         hint: chord("X"),
-        run: () => actions.clip(entry, "cut"),
+        run: () => actions.clip(entries, "cut"),
         disabled: !changeable,
       });
   }
@@ -84,15 +88,15 @@ export const entryMenu = (context: EntryMenuContext, actions: EntryMenuActions):
       hint: chord("V"),
       run: () => actions.paste(dir),
       disabled: !context.canPaste,
-      separatorBefore: entry === null,
+      separatorBefore: !some,
     });
-  if (entry !== null) {
-    items.push({ label: "Copy path", run: () => actions.copyPath(entry), separatorBefore: true });
+  if (some) {
+    items.push({ label: "Copy path", run: () => actions.copyPath(entries), separatorBefore: true });
     if (!readOnly)
       items.push({
         label: "Delete",
         hint: "Del",
-        run: () => actions.remove(entry),
+        run: () => actions.remove(entries),
         disabled: !changeable,
         separatorBefore: true,
       });

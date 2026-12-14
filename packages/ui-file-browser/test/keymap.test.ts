@@ -30,9 +30,17 @@ describe("commandOf", () => {
   });
 
   test("the tree's plain keys", () => {
-    expect(commandOf(press("ArrowDown", "ArrowDown"))).toEqual({ type: "cursor", key: "down" });
-    expect(commandOf(press("ArrowLeft", "ArrowLeft"))).toEqual({ type: "cursor", key: "left" });
-    expect(commandOf(press("Home", "Home"))).toEqual({ type: "cursor", key: "home" });
+    expect(commandOf(press("ArrowDown", "ArrowDown"))).toEqual({
+      type: "cursor",
+      key: "down",
+      extend: false,
+    });
+    expect(commandOf(press("ArrowLeft", "ArrowLeft"))).toEqual({
+      type: "cursor",
+      key: "left",
+      extend: false,
+    });
+    expect(commandOf(press("Home", "Home"))).toEqual({ type: "cursor", key: "home", extend: false });
     expect(commandOf(press("Enter", "Enter"))).toEqual({ type: "open" });
     expect(commandOf(press("F2", "F2"))).toEqual({ type: "rename" });
     expect(commandOf(press("Delete", "Delete"))).toEqual({ type: "delete" });
@@ -51,5 +59,20 @@ describe("commandOf", () => {
     expect(commandOf(press("n", "KeyN", { ctrlKey: true }))).toBeUndefined();
     expect(commandOf(press(" ", "Space"))).toBeUndefined();
     expect(commandOf(press("Shift", "ShiftLeft", { shiftKey: true }))).toBeUndefined();
+  });
+
+  test("Shift extends along the rows only, and Ctrl/Cmd+A selects all", () => {
+    expect(commandOf(press("ArrowDown", "ArrowDown", { shiftKey: true }))).toEqual({
+      type: "cursor",
+      key: "down",
+      extend: true,
+    });
+    expect(commandOf(press("ArrowLeft", "ArrowLeft", { shiftKey: true }))).toEqual({
+      type: "cursor",
+      key: "left",
+      extend: false,
+    });
+    for (const mod of [{ ctrlKey: true }, { metaKey: true }])
+      expect(commandOf(press("a", "KeyA", mod))).toEqual({ type: "selectAll" });
   });
 });

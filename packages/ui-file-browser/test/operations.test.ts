@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, Exit } from "effect";
 import { memoryProvider } from "../src/memoryProvider.ts";
-import { copyName, createEntry, freeName, locate, moveInto, paste, renameEntry } from "../src/operations.ts";
+import {
+  copyName,
+  createEntry,
+  freeName,
+  inTurn,
+  locate,
+  moveInto,
+  pasteOne as paste,
+  renameEntry,
+} from "../src/operations.ts";
 import type { FileBrowserError, FileProvider } from "../src/provider.ts";
 
 /** Every path a provider holds, directories with a trailing slash. */
@@ -155,5 +164,50 @@ describe("locate", () => {
   test("a path that is neither fails as the folder it was asked as, even with its parent missing", () => {
     expect(kind("src/nope")).toBe("FileNotFoundError");
     expect(kind("gone/nope")).toBe("FileNotFoundError");
+  });
+});
+
+describe("inTurn", () => {
+  test("runs each in order and stops at the first failure, keeping what was done", () => {
+    const provider = seeded();
+    const result = run(inTurn(["top.md", "nope.md", "a/b/c.txt"], (path) => provider.delete(path)));
+    expect(result.done.map(({ item }) => item)).toEqual(["top.md"]);
+    expect(result.failed?.item).toBe("nope.md");
+    expect(run(all(provider))).toContain("a/b/c.txt");
+    expect(run(all(provider))).not.toContain("top.md");
+  });
+
+  test("with no failure, everything is done", () => {
+    const provider = seeded();
+    const result = run(inTurn(["top.md", "a/b/c.txt"], (path) => provider.delete(path)));
+    expect(result.failed).toBeUndefined();
+    expect(result.done).toHaveLength(2);
+  });
+
+  test("pastes a clip of several, copying and cutting", () => {
+    const provider = seeded();
+    const copied = run(
+      inTurn(
+        [
+          { path: "top.md", kind: "file" as const },
+          { path: "a/b", kind: "directory" as const },
+        ],
+        (entry) => paste(provider, { mode: "copy", ...entry }, "empty"),
+      ),
+    );
+    expect(copied.done.map(({ value }) => value)).toEqual(["empty/top.md", "empty/b"]);
+    expect(run(all(provider))).toContain("empty/b/c.txt");
+    const cut = run(
+      inTurn(
+        [
+          { path: "top.md", kind: "file" as const },
+          { path: "a/reviewer.subagent.md", kind: "file" as const },
+        ],
+        (entry) => paste(provider, { mode: "cut", ...entry }, "a/b"),
+      ),
+    );
+    expect(cut.failed).toBeUndefined();
+    expect(run(all(provider))).toEqual(expect.arrayContaining(["a/b/top.md", "a/b/reviewer.subagent.md"]));
+    expect(run(all(provider))).not.toContain("top.md");
   });
 });

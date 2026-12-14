@@ -235,7 +235,9 @@
   background: var(--selection);
 }
 
-.fb-row.fb-cursor {
+/* The selected rows share the cursor's background; the cursor among them wears the ring. */
+.fb-row.fb-cursor,
+.fb-row.fb-selected {
   background: var(--selection);
 }
 
@@ -472,6 +474,13 @@
 .fb-dialog-title {
   margin: 0 0 10px;
   font-size: 15px;
+}
+
+.fb-dialog-list {
+  margin: 0 0 8px;
+  padding-inline-start: 18px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .fb-dialog-text {

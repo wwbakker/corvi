@@ -4,6 +4,7 @@
  */
 import type { JSX, RefObject } from "react";
 import { ToolIcon, type ToolGlyph } from "./icons.tsx";
+import type { Clip } from "./operations.ts";
 import type { EntryKind, FileEntry } from "./provider.ts";
 
 export type Tool = {
@@ -19,8 +20,8 @@ export type Tool = {
 export type ToolsContext = {
   /** The folder a new entry goes into. */
   readonly dir: string;
-  /** The cursor's entry, whose actions the actions tool opens. */
-  readonly entry: FileEntry | null;
+  /** The entries the actions tool acts on (the selection, or the cursor's); none for the folder. */
+  readonly entries: readonly FileEntry[];
   readonly readOnly: boolean;
   readonly directoriesOnly: boolean;
   readonly hasTemplates: (dir: string) => boolean;
@@ -32,7 +33,7 @@ export type ToolsContext = {
     button: HTMLButtonElement | null,
     menu:
       | { readonly kind: "templates"; readonly dir: string }
-      | { readonly kind: "entry"; readonly entry: FileEntry | null },
+      | { readonly kind: "entry"; readonly entries: readonly FileEntry[] },
   ) => void;
   readonly collapseAll: () => void;
 };
@@ -40,7 +41,7 @@ export type ToolsContext = {
 /** The view's tools, in the order they are laid out: a read-only root makes nothing, and a picker
  * makes only folders. */
 export const viewTools = (context: ToolsContext): readonly Tool[] => {
-  const { dir, entry, readOnly, directoriesOnly } = context;
+  const { dir, entries, readOnly, directoriesOnly } = context;
   const tools: Tool[] = [];
   if (!readOnly && !directoriesOnly)
     tools.push({
@@ -71,8 +72,13 @@ export const viewTools = (context: ToolsContext): readonly Tool[] => {
     {
       id: "actions",
       glyph: "actions",
-      label: entry === null ? "Actions for the folder" : `Actions for ${entry.name}`,
-      run: (button) => context.openMenu(button, { kind: "entry", entry }),
+      label:
+        entries.length === 0
+          ? "Actions for the folder"
+          : entries.length === 1
+            ? `Actions for ${entries[0]?.name ?? ""}`
+            : `Actions for ${entries.length} items`,
+      run: (button) => context.openMenu(button, { kind: "entry", entries }),
       // A read-only root's folder has no actions: nothing to make, and nothing chosen to copy.
       disabled: !context.hasActions,
       menu: true,
@@ -182,13 +188,16 @@ function KeyList({ directoriesOnly }: { readonly directoriesOnly: boolean }): JS
     ...(directoriesOnly
       ? []
       : ([
+          ["Shift+↑ ↓", "select a range"],
+          [`${isMac() ? "⌘" : "Ctrl"}+click`, "add or take away a row"],
+          [chord("A"), "select every row"],
           ["F2", "rename"],
           ["Del", "delete"],
           [`${chord("C")} ${chord("X")} ${chord("V")}`, "copy, cut, paste"],
         ] as const)),
     ["Shift+F10", "the menu"],
     ["a–z", "jump to a name"],
-    ["Esc", directoriesOnly ? "clear the filter" : "clear the filter, then the cut"],
+    ["Esc", directoriesOnly ? "clear the filter" : "clear the filter, the selection, then the cut"],
   ];
   return (
     <dl className="fb-keys">
@@ -201,5 +210,18 @@ function KeyList({ directoriesOnly }: { readonly directoriesOnly: boolean }): JS
         </div>
       ))}
     </dl>
+  );
+}
+
+/** What the clip holds, under the toolbar, while there is one for this root. */
+export function ClipBanner({ clip }: { readonly clip: Clip | null }): JSX.Element | null {
+  if (clip === null) return null;
+  const only = clip.entries.length === 1 ? clip.entries[0] : undefined;
+  return (
+    <p className="fb-clip">
+      {clip.mode === "cut" ? "Cut" : "Copied"}{" "}
+      {only === undefined ? `${clip.entries.length} items` : <code>{only.path}</code>} — paste with{" "}
+      {chord("V")}, Escape to clear
+    </p>
   );
 }

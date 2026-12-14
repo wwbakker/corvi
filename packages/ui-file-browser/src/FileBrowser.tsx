@@ -41,6 +41,18 @@ const rootKey = (root: FileRoot): string => {
   return `${number}:${root.id}`;
 };
 
+/** The clip once `path` (in the root `key`) is gone: what was inside it leaves the clip. */
+const withoutGone = (
+  held: { readonly key: string; readonly clip: Clip } | null,
+  key: string,
+  path: string,
+): { readonly key: string; readonly clip: Clip } | null => {
+  if (held === null || held.key !== key) return held;
+  const entries = held.clip.entries.filter((entry) => !isWithin(entry.path, path));
+  if (entries.length === held.clip.entries.length) return held;
+  return entries.length === 0 ? null : { key, clip: { ...held.clip, entries } };
+};
+
 /** The shell: which root is shown, and the clip, which outlives a visit to another root and
  * pastes only into the one it was taken from. Each root is a `RootView` of its own, remounted when
  * the root (or its provider) changes, so nothing of one root's place reaches another's. */
@@ -90,9 +102,7 @@ export function FileBrowser(props: FileBrowserProps): JSX.Element {
       root={root}
       clip={clipHere}
       onClip={(next) => setClip(next === null ? null : { key, clip: next })}
-      onClipGone={(path) =>
-        setClip((held) => (held !== null && held.key === key && isWithin(held.clip.path, path) ? null : held))
-      }
+      onClipGone={(path) => setClip((held) => withoutGone(held, key, path))}
       onRootChosen={(id) => {
         const next = roots.find((candidate) => candidate.id === id);
         if (next !== undefined) chosen.current = rootKey(next);

@@ -48,6 +48,11 @@ does. Browser-only (`"browser": true` in
   The view's state changes only through `browserState.ts`'s pure `reduce`.
 - A menu is drawn in the browser's dialog or the body, never inside the browser, and corrects its
   position for the containing block it lands in.
+- The selection acts only on rows that are drawn (`targets` in `browserState.ts`): a row hidden by
+  a fold or the filter is never deleted, moved or cut. An entry inside a selected folder goes with
+  the folder, never on its own. Several entries run in turn and stop at the first failure; what
+  was done stays done, and the notice says how far it got.
+- A host's `menuItems` and `confirmDelete` get every target at once, in row order.
 - Focus alone puts the cursor on no row: with none, the tree's top folder is what a new entry, a
   paste or a picker's choice applies to.
 

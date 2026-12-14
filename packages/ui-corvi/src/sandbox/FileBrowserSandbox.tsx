@@ -109,7 +109,12 @@ export function FileBrowserSandbox(): JSX.Element {
             }}
             selected={open?.path ?? null}
             decorate={decorate}
-            menuItems={(entry) => [{ label: "Show in the log", run: () => say(`asked about ${entry.path}`) }]}
+            menuItems={(entries) => [
+              {
+                label: "Show in the log",
+                run: () => say(`asked about ${entries.map((entry) => entry.path).join(", ")}`),
+              },
+            ]}
             templates={(dir) => [
               {
                 label: "prompt",

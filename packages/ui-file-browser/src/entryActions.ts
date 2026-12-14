@@ -1,6 +1,7 @@
 /**
  * What a view does to its entries: new, rename, clip and paste, delete, move, open, copy the path,
- * and the context menu that offers them. Each answer goes back to the view as an action; the view
+ * and the context menu that offers them. Delete, move, clip and paste take every target (the
+ * selection); several run in turn and stop at the first failure, and what was done stays done. Each answer goes back to the view as an action; the view
  * hands in what it is now (its state, its rows, the clip) and what it reaches (the provider, the
  * operations runner, the host).
  */
@@ -8,9 +9,17 @@ import type { RefObject } from "react";
 import type { Action, ViewState } from "./browserState.ts";
 import { entryMenu } from "./entryMenu.ts";
 import type { MenuItem } from "./Menu.tsx";
-import { createEntry, moveInto, paste, renameEntry, type Clip } from "./operations.ts";
+import {
+  createEntry,
+  inTurn,
+  moveInto,
+  pasteOne,
+  renameEntry,
+  type Clip,
+  type InTurn,
+} from "./operations.ts";
 import { isWithin, nameOf, parentOf } from "./paths.ts";
-import type { EntryKind, FileEntry, FileRoot } from "./provider.ts";
+import { errorMessage, type EntryKind, type FileEntry, type FileRoot } from "./provider.ts";
 import type { Row } from "./treeModel.ts";
 import type { FileBrowserProps, FileTemplate } from "./types.ts";
 import type { Run } from "./useOperations.ts";
@@ -39,19 +48,35 @@ export type EntryActions = {
   /** The folder a new entry or a paste goes into: the entry's folder, or the entry's own. */
   readonly targetDir: (entry: FileEntry | null) => string;
   readonly disabledEntry: (entry: FileEntry | null) => boolean;
-  readonly canChange: (entry: FileEntry | null) => boolean;
+  /** Every entry may be renamed, moved, cut and deleted; none is no target. */
+  readonly canChange: (entries: readonly FileEntry[]) => boolean;
   readonly startNew: (dir: string, entryKind: EntryKind, template?: FileTemplate) => void;
   readonly startRename: (entry: FileEntry | null) => void;
   readonly finishNaming: () => void;
   readonly submitName: (name: string) => void;
-  readonly takeClip: (entry: FileEntry | null, mode: Clip["mode"]) => void;
+  readonly takeClip: (entries: readonly FileEntry[], mode: Clip["mode"]) => void;
   readonly pasteInto: (dir: string) => void;
-  readonly requestDelete: (entry: FileEntry | null) => void;
-  readonly deleteNow: (entry: FileEntry) => void;
-  readonly startMove: (entry: FileEntry | null) => void;
-  readonly moveNow: (entry: FileEntry, dir: string) => void;
+  readonly requestDelete: (entries: readonly FileEntry[]) => void;
+  readonly deleteNow: (entries: readonly FileEntry[]) => void;
+  readonly startMove: (entries: readonly FileEntry[]) => void;
+  readonly moveNow: (entries: readonly FileEntry[], dir: string) => void;
   readonly openEntry: (entry: FileEntry, how: "key" | "click") => void;
-  readonly entryItems: (entry: FileEntry | null) => readonly MenuItem[];
+  readonly entryItems: (entries: readonly FileEntry[]) => readonly MenuItem[];
+};
+
+/** What a run of several says when one failed: how many went before it, and why it failed. One
+ * alone says only the provider's words, as a single operation always has. */
+const partly = <I, B>(
+  verb: string,
+  total: number,
+  result: InTurn<I, B>,
+  pathOf: (item: I) => string,
+): string | null => {
+  const { failed } = result;
+  if (failed === undefined) return null;
+  const why = errorMessage(failed.error);
+  if (total === 1) return why;
+  return `${verb} ${result.done.length} of ${total}. ${nameOf(pathOf(failed.item))} failed: ${why}`;
 };
 
 export const entryActions = (view: EntryActionsView): EntryActions => {
@@ -59,14 +84,14 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
   const { top, naming } = state;
   const provider = view.root.provider;
   const readOnly = view.root.readOnly === true;
+  const host = (): EntryActionsView["host"]["current"] => view.host.current;
 
-  /** The folder a new entry or a paste goes into: the cursor's folder, or the cursor's own. */
   const targetDir = (entry: FileEntry | null): string =>
     entry === null ? top : entry.kind === "directory" ? entry.path : parentOf(entry.path);
   const disabledEntry = (entry: FileEntry | null): boolean =>
     entry !== null && decorate?.(entry)?.disabled === true;
-  const canChange = (entry: FileEntry | null): boolean =>
-    !readOnly && entry !== null && !disabledEntry(entry);
+  const canChange = (entries: readonly FileEntry[]): boolean =>
+    !readOnly && entries.length > 0 && entries.every((entry) => !disabledEntry(entry));
   const canPaste = clip !== null && !readOnly;
 
   const startNew = (dir: string, entryKind: EntryKind, template?: FileTemplate): void => {
@@ -77,7 +102,7 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
     });
   };
   const startRename = (entry: FileEntry | null): void => {
-    if (entry === null || !canChange(entry)) return;
+    if (entry === null || !canChange([entry])) return;
     dispatch({ type: "namingStarted", naming: { kind: "rename", entry } });
   };
   const finishNaming = (): void => {
@@ -85,13 +110,17 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
     focusTree();
   };
 
-  /** After a move: the cursor and the open folders follow the entry to its new place, what was
-   * listed under the old place is forgotten, and a clip of it is gone. */
-  const followMove = (from: string, to: string): void => {
-    forget(from);
-    dispatch({ type: "moved", from, to });
-    view.onClipGone(from);
-    view.host.current.onChanged?.({ type: "moved", from, to });
+  /** After moves: the cursor, the selection and the open folders follow the entries to their new
+   * places, what was listed under the old ones is forgotten, and a clip of them is gone. */
+  const followMoves = (moves: readonly { readonly from: string; readonly to: string }[]): void => {
+    const real = moves.filter(({ from, to }) => from !== to);
+    if (real.length === 0) return;
+    for (const { from } of real) forget(from);
+    dispatch({ type: "moved", moves: real });
+    for (const { from, to } of real) {
+      view.onClipGone(from);
+      host().onChanged?.({ type: "moved", from, to });
+    }
   };
 
   const submitName = (name: string): void => {
@@ -104,9 +133,9 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
         onSuccess: (path) => {
           dispatch({ type: "created", path });
           focusTree();
-          view.host.current.onChanged?.({ type: "created", path, kind: entryKind });
+          host().onChanged?.({ type: "created", path, kind: entryKind });
           if (entryKind === "file" && !directoriesOnly)
-            view.host.current.onOpen?.({ name: nameOf(path), path, kind: "file" });
+            host().onOpen?.({ name: nameOf(path), path, kind: "file" });
         },
         onFailure: refused,
       });
@@ -115,114 +144,161 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
       run(renameEntry(provider, from, name), {
         onSuccess: (to) => {
           finishNaming();
-          if (to !== from) followMove(from, to);
+          followMoves([{ from, to }]);
         },
         onFailure: refused,
       });
     }
   };
 
-  const takeClip = (entry: FileEntry | null, mode: Clip["mode"]): void => {
-    if (entry === null) return;
-    if (mode === "cut" && !canChange(entry)) return;
-    view.onClip({ mode, path: entry.path, kind: entry.kind });
+  const takeClip = (entries: readonly FileEntry[], mode: Clip["mode"]): void => {
+    if (entries.length === 0) return;
+    if (mode === "cut" && !canChange(entries)) return;
+    view.onClip({ mode, entries: entries.map(({ path, kind }) => ({ path, kind })) });
     dispatch({ type: "noticed", message: null });
   };
   const pasteInto = (dir: string): void => {
     if (clip === null || !canPaste) return;
     const held = clip;
-    run(paste(provider, held, dir), {
-      onSuccess: (to) => {
-        if (held.mode === "cut") {
-          view.onClip(null);
-          if (to !== held.path) followMove(held.path, to);
-        } else {
-          dispatch({ type: "copied", into: dir, to });
-          view.host.current.onChanged?.({ type: "copied", from: held.path, to });
-        }
+    run(
+      inTurn(held.entries, (entry) => pasteOne(provider, { mode: held.mode, ...entry }, dir)),
+      {
+        onSuccess: (result) => {
+          const moves = result.done.map(({ item, value }) => ({ from: item.path, to: value }));
+          if (held.mode === "cut") {
+            // What moved leaves the clip; what did not stays on it, to paste again.
+            const left = held.entries.filter((entry) => !result.done.some(({ item }) => item === entry));
+            view.onClip(left.length === 0 ? null : { mode: "cut", entries: left });
+            followMoves(moves);
+          } else {
+            dispatch({ type: "copied", into: dir, made: moves.map(({ to }) => to) });
+            for (const { from, to } of moves) host().onChanged?.({ type: "copied", from, to });
+          }
+          const message = partly("Pasted", held.entries.length, result, (entry) => entry.path);
+          if (message !== null) dispatch({ type: "noticed", message });
+        },
       },
-    });
+    );
   };
 
-  const deleteNow = (entry: FileEntry): void => {
-    // The cursor goes to the row after the entry's subtree, or the one before, or its parent.
-    const entries = rows.filter((row): row is Extract<Row, { type: "entry" }> => row.type === "entry");
-    const index = entries.findIndex((row) => row.entry.path === entry.path);
-    const after = entries.slice(index + 1).find((row) => !isWithin(row.entry.path, entry.path));
-    const before = index > 0 ? entries[index - 1] : undefined;
-    const next = after?.entry.path ?? before?.entry.path ?? null;
-    run(provider.delete(entry.path), {
-      holds: true,
-      onSuccess: () => {
-        dispatch({ type: "dialogClosed" });
-        forget(entry.path);
-        dispatch({ type: "deleted", path: entry.path, next });
-        view.onClipGone(entry.path);
-        view.host.current.onChanged?.({ type: "deleted", path: entry.path });
-        focusTree();
-      },
-      onFailure: (message) => {
-        dispatch({ type: "dialogClosed" });
-        dispatch({ type: "noticed", message });
-      },
-    });
+  /** Where the cursor goes after a delete: the row after the last deleted one's subtree, or the
+   * row before the first, or nowhere. */
+  const afterDelete = (entries: readonly FileEntry[]): string | null => {
+    const drawn = rows.flatMap((row) => (row.type === "entry" ? [row.entry.path] : []));
+    const gone = (path: string): boolean => entries.some((entry) => isWithin(path, entry.path));
+    const indexes = entries.map((entry) => drawn.indexOf(entry.path)).filter((index) => index >= 0);
+    if (indexes.length === 0) return null;
+    const after = drawn.slice(Math.max(...indexes) + 1).find((path) => !gone(path));
+    // Before the last one, so a row left between two deleted ones is found too.
+    const before = drawn
+      .slice(0, Math.max(...indexes))
+      .reverse()
+      .find((path) => !gone(path));
+    return after ?? before ?? null;
   };
-  const requestDelete = (entry: FileEntry | null): void => {
-    if (entry === null || !canChange(entry)) return;
+
+  const deleteNow = (entries: readonly FileEntry[]): void => {
+    const next = afterDelete(entries);
+    run(
+      inTurn(entries, (entry) => provider.delete(entry.path)),
+      {
+        holds: true,
+        onSuccess: (result) => {
+          dispatch({ type: "dialogClosed" });
+          const paths = result.done.map(({ item }) => item.path);
+          for (const path of paths) forget(path);
+          // A delete that stopped part way keeps the cursor on the entry it stopped at.
+          dispatch({ type: "deleted", paths, next: result.failed?.item.path ?? next });
+          for (const path of paths) {
+            view.onClipGone(path);
+            host().onChanged?.({ type: "deleted", path });
+          }
+          const message = partly("Deleted", entries.length, result, (entry) => entry.path);
+          if (message !== null) dispatch({ type: "noticed", message });
+          focusTree();
+        },
+        // A provider that died: the dialog goes, and the notice says so.
+        onFailure: (message) => {
+          dispatch({ type: "dialogClosed" });
+          dispatch({ type: "noticed", message });
+        },
+      },
+    );
+  };
+  const requestDelete = (entries: readonly FileEntry[]): void => {
+    if (!canChange(entries)) return;
     const ask = view.confirmDelete;
-    if (ask === undefined) dispatch({ type: "dialogOpened", dialog: { kind: "delete", entry } });
+    if (ask === undefined) dispatch({ type: "dialogOpened", dialog: { kind: "delete", entries } });
     // The question changes nothing: no reload for it.
-    else run(ask(entry), { changes: false, onSuccess: (yes) => yes && deleteNow(entry) });
+    else run(ask(entries), { changes: false, onSuccess: (yes) => yes && deleteNow(entries) });
   };
 
-  const startMove = (entry: FileEntry | null): void => {
-    if (entry === null || !canChange(entry)) return;
+  const startMove = (entries: readonly FileEntry[]): void => {
+    const first = entries[0];
+    if (first === undefined || !canChange(entries)) return;
     dispatch({
       type: "dialogOpened",
-      dialog: { kind: "move", entry, target: parentOf(entry.path), error: null },
+      dialog: { kind: "move", entries, target: parentOf(first.path), error: null },
     });
   };
-  const moveNow = (entry: FileEntry, dir: string): void => {
-    run(moveInto(provider, entry.path, dir), {
-      holds: true,
-      onSuccess: (to) => {
-        dispatch({ type: "dialogClosed" });
-        if (to !== entry.path) followMove(entry.path, to);
-        focusTree();
+  const moveNow = (entries: readonly FileEntry[], dir: string): void => {
+    // A folder being moved, or one inside it, is no place to move to: nothing is moved at all.
+    const into = entries.find((entry) => entry.kind === "directory" && isWithin(dir, entry.path));
+    if (into !== undefined) {
+      dispatch({ type: "moveFailed", message: `${into.path} cannot be moved inside itself.` });
+      return;
+    }
+    run(
+      inTurn(entries, (entry) => moveInto(provider, entry.path, dir)),
+      {
+        holds: true,
+        onSuccess: (result) => {
+          const message = partly("Moved", entries.length, result, (entry) => entry.path);
+          // Nothing moved: the dialog stays, with the reason, for another folder.
+          if (message !== null && result.done.length === 0) {
+            dispatch({ type: "moveFailed", message });
+            return;
+          }
+          dispatch({ type: "dialogClosed" });
+          followMoves(result.done.map(({ item, value }) => ({ from: item.path, to: value })));
+          if (message !== null) dispatch({ type: "noticed", message });
+          focusTree();
+        },
+        onFailure: (message) => dispatch({ type: "moveFailed", message }),
       },
-      onFailure: (message) => dispatch({ type: "moveFailed", message }),
-    });
+    );
   };
 
   /** Enter on a row: a file opens, a folder folds or unfolds — or, in a picker, is the pick. A
    * click is the same but never picks: a picker's click only points at the folder. */
   const openEntry = (entry: FileEntry, how: "key" | "click"): void => {
     if (entry.kind === "directory") {
-      if (directoriesOnly && how === "key") view.host.current.onPick?.(entry.path);
-      else dispatch({ type: "toggled", dir: entry.path });
+      if (directoriesOnly && how === "key") {
+        if (!disabledEntry(entry)) host().onPick?.(entry.path);
+      } else dispatch({ type: "toggled", dir: entry.path });
       return;
     }
-    if (!disabledEntry(entry)) view.host.current.onOpen?.(entry);
+    if (!disabledEntry(entry)) host().onOpen?.(entry);
   };
 
-  const copyPath = (entry: FileEntry): void => {
+  const copyPath = (entries: readonly FileEntry[]): void => {
     void navigator.clipboard
-      ?.writeText(entry.path)
+      ?.writeText(entries.map((entry) => entry.path).join("\n"))
       .catch(() => dispatch({ type: "noticed", message: "The path could not be copied." }));
   };
 
-  const entryItems = (entry: FileEntry | null): readonly MenuItem[] => {
-    const dir = targetDir(entry);
+  const entryItems = (entries: readonly FileEntry[]): readonly MenuItem[] => {
+    const dir = targetDir(entries.find((entry) => entry.path === state.cursor) ?? entries[0] ?? null);
     return entryMenu(
       {
-        entry,
+        entries,
         dir,
         readOnly,
         directoriesOnly,
-        changeable: canChange(entry),
+        changeable: canChange(entries),
         canPaste,
         templates: readOnly ? [] : (view.templates?.(dir) ?? []),
-        hostItems: entry === null ? [] : (view.menuItems?.(entry) ?? []),
+        hostItems: entries.length === 0 ? [] : (view.menuItems?.(entries) ?? []),
       },
       {
         create: startNew,
