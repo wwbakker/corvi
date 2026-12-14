@@ -393,6 +393,11 @@ success or falling back to live infrastructure. Prefer Effect test clocks and re
 (Deferred, events, received requests) to arbitrary sleeps. Keep Promise execution in a small test
 harness; tests can compose Effects directly without publishing Promise wrappers from production.
 
+A test written for a fix must fail without the fix. Check it once by hand: take the fix out, run
+that one test, see it fail, and put the fix back. A test that passes either way proves nothing,
+however close it looks to the bug. A fake that lets through what the real server refuses is the
+usual cause, so give the fake the server's rule, and share the rule when you can.
+
 ## Required architecture checks
 
 These are **refactor deliverables**, not checks already implemented by the current lint config.

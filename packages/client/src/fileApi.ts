@@ -24,13 +24,14 @@ import {
   type TreeListing,
 } from "@corvi/contracts/files";
 
-import { request, type Send } from "./transport.ts";
+import { request, type RequestOptions, type Send } from "./transport.ts";
 
-/** The file API for one context. */
+/** The file API for one context. A read can be called off (`options.signal`); a write, once sent,
+ * is heard to the end: aborting its request would not take back what the server did. */
 export interface FileApi {
-  readonly list: (root: FileRootRef, dir: string) => Promise<TreeListing>;
-  readonly all: (root: FileRootRef) => Promise<FileList>;
-  readonly read: (root: FileRootRef, file: string) => Promise<FileContent>;
+  readonly list: (root: FileRootRef, dir: string, options?: RequestOptions) => Promise<TreeListing>;
+  readonly all: (root: FileRootRef, options?: RequestOptions) => Promise<FileList>;
+  readonly read: (root: FileRootRef, file: string, options?: RequestOptions) => Promise<FileContent>;
   /** Refused with a 409 when the file changed since `baseRevision` was read. */
   readonly save: (root: FileRootRef, file: string, text: string, baseRevision?: string) => Promise<FileSaved>;
   readonly create: (
@@ -43,7 +44,7 @@ export interface FileApi {
   readonly move: (root: FileRootRef, from: string, to: string, git?: boolean) => Promise<FilePlaced>;
   readonly copy: (root: FileRootRef, from: string, to: string) => Promise<FilePlaced>;
   /** What deleting `file` would lose, and the revision a delete of it names. */
-  readonly assess: (root: FileRootRef, file: string) => Promise<DeletionAssessment>;
+  readonly assess: (root: FileRootRef, file: string, options?: RequestOptions) => Promise<DeletionAssessment>;
   /** Refused with a 409 when what would be lost is no longer what `revision` assessed. */
   readonly remove: (root: FileRootRef, file: string, revision: string) => Promise<void>;
 }
@@ -72,9 +73,11 @@ export const makeFilesApi = (send: Send): FilesApi => ({
       return workspace === undefined ? "" : `?workspace=${encodeURIComponent(workspace)}`;
     };
     return {
-      list: (root, dir) => request(send, "GET", `/files/list?${query(root, { dir })}`, TreeListingSchema),
-      all: (root) => request(send, "GET", `/files/all?${query(root)}`, FileListSchema),
-      read: (root, file) => request(send, "GET", `/files/read?${query(root, { file })}`, FileContentSchema),
+      list: (root, dir, options) =>
+        request(send, "GET", `/files/list?${query(root, { dir })}`, TreeListingSchema, options),
+      all: (root, options) => request(send, "GET", `/files/all?${query(root)}`, FileListSchema, options),
+      read: (root, file, options) =>
+        request(send, "GET", `/files/read?${query(root, { file })}`, FileContentSchema, options),
       save: (root, file, text, baseRevision) =>
         request(send, "PUT", `/files/save${context(root)}`, FileSavedSchema, {
           body: { root, file, text, ...(baseRevision === undefined ? {} : { baseRevision }) },
@@ -89,8 +92,8 @@ export const makeFilesApi = (send: Send): FilesApi => ({
         }),
       copy: (root, from, to) =>
         request(send, "POST", `/files/copy${context(root)}`, FilePlacedSchema, { body: { root, from, to } }),
-      assess: (root, file) =>
-        request(send, "GET", `/files/deletion?${query(root, { file })}`, DeletionAssessmentSchema),
+      assess: (root, file, options) =>
+        request(send, "GET", `/files/deletion?${query(root, { file })}`, DeletionAssessmentSchema, options),
       remove: async (root, file, revision) => {
         await request(send, "DELETE", `/files?${query(root, { file, revision })}`, Schema.Struct({}));
       },

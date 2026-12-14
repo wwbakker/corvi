@@ -9,6 +9,7 @@
  *                       It passes the workspace gate as `ask <path>`, so a test can hold it.
  *   ?selected=<path>    the host's open file, revealed
  *   ?expanded=<a,b>     the folders the host remembered open
+ *   ?checkPath          the host refuses any path ending in `.lock`, saying `<path> is kept`
  *   ?readOnlyDocs       the folder `docs` decorated read-only (what is in it, only through it),
  *                       and the file `README.md`
  *   ?picks=<a,b>        in the pickers' mode, only these folders are picks: the rest answer
@@ -212,6 +213,9 @@ function Page(): JSX.Element {
                 }).pipe(Effect.andThen((yes) => Effect.as(gates.workspace.pass("ask", asked), yes)));
               }
         }
+        {...(params.has("checkPath")
+          ? { checkPath: (path: string) => (path.endsWith(".lock") ? `${path} is kept` : undefined) }
+          : {})}
         onOpen={(entry) => seam.opened.push(entry.path)}
         {...(params.has("expanded")
           ? { expanded: new Set((params.get("expanded") ?? "").split(",").filter(Boolean)) }

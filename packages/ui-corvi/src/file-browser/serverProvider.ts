@@ -28,8 +28,16 @@ const refusal =
     return new FileOperationError({ message: messageOf(cause) });
   };
 
-const call = <A>(work: () => Promise<A>, path: string, taken = false): Effect.Effect<A, FileBrowserError> =>
-  Effect.tryPromise({ try: work, catch: refusal(path, taken) });
+/** One request, refused in the browser's words. `work` hears the effect's signal, aborted when the
+ * effect is interrupted (a listing nobody waits for any more); the reads pass it on, the writes do
+ * not, so a write that was sent is heard to the end. */
+const call = <A>(
+  work: (signal: AbortSignal) => Promise<A>,
+  path: string,
+  taken = false,
+): Effect.Effect<A, FileBrowserError> =>
+  // The thunk declares its parameter: Effect hands such a thunk the signal (effect 4, `tryPromise`).
+  Effect.tryPromise({ try: (signal) => work(signal), catch: refusal(path, taken) });
 
 /** The revisions a delete is to name, per path: the host's delete question puts what it showed
  * here, and the delete it said yes to sends it, so a file that changed since is not deleted. */
@@ -54,12 +62,12 @@ export const serverProvider = (
   return {
     list: (dir) =>
       Effect.map(
-        call(() => api.list(root, dir), dir),
+        call((signal) => api.list(root, dir, { signal }), dir),
         (listing) => listing.entries,
       ),
     read: (path) =>
       Effect.flatMap(
-        call(() => api.read(root, path), path),
+        call((signal) => api.read(root, path, { signal }), path),
         (content) => {
           if (content._tag !== "Text") {
             return Effect.fail(new FileOperationError({ message: `${path} is not a text file` }));

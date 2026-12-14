@@ -19,7 +19,8 @@ import { FileBrowserPane } from "../../file-browser/FileBrowserPane.tsx";
 import type { FileApi } from "@corvi/client";
 import { serverProvider, type DeletionRevisions } from "../../file-browser/serverProvider.ts";
 import { DeleteDialog } from "./DeleteDialog.tsx";
-import { isShelfFile, isStoreRecord, rootOf } from "./treePaths.ts";
+import { isChangeRecord, isChangeShelf } from "@corvi/contracts/files";
+import { rootOf } from "./treePaths.ts";
 
 /** The letter a file's row and its place in the tree carry: what happened to it in the working
  * tree, else in the index. */
@@ -148,8 +149,8 @@ export function ChangeFiles({
     // The change folder's records and shelves open, but the browser offers nothing the server
     // refuses for them: their own pages (the record's fields, the Shelves list) change them.
     if (repo === undefined) {
-      const record = entry.kind === "file" && isStoreRecord(entry.path);
-      return record || isShelfFile(entry.path) ? { readOnly: true } : undefined;
+      const record = entry.kind === "file" && isChangeRecord(entry.path);
+      return record || isChangeShelf(entry.path) ? { readOnly: true } : undefined;
     }
     if (entry.kind === "directory") {
       return holdsChange(entry.path, changed)
@@ -216,6 +217,14 @@ export function ChangeFiles({
         onExpandedChange={(open) => seeOpenFolders(memory, open)}
         onOpen={(entry) => onOpen(repo, entry.path)}
         decorate={decorate}
+        // The store's names in the change folder (records, shelves): refused before the server would.
+        checkPath={(path) =>
+          repo === undefined && isChangeRecord(path)
+            ? `${path} is a name the change's own records take`
+            : repo === undefined && isChangeShelf(path)
+              ? `${path} is where the change keeps its shelves`
+              : undefined
+        }
         confirmDelete={confirmDelete}
         onChanged={changedHere}
       />

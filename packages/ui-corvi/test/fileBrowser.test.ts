@@ -6,13 +6,7 @@ import { fencedCodeLanguages, languageForFile, markdownSource } from "../src/edi
 import { holdsChange, letterOf } from "../src/integrations/review/ChangeFiles.tsx";
 import { deletionSummary, severalSummary } from "../src/integrations/review/DeleteDialog.tsx";
 import { documentKey, forgetChange, openFoldersOf, seeOpenFolders } from "../src/app-root/remember.ts";
-import {
-  goneWith,
-  isShelfFile,
-  isStoreRecord,
-  movedPath,
-  rootOf,
-} from "../src/integrations/review/treePaths.ts";
+import { goneWith, movedPath, rootOf } from "../src/integrations/review/treePaths.ts";
 import { nameSelection } from "../src/integrations/review/NameField.tsx";
 import { fuzzyMatch, rankPaths } from "../src/integrations/review/quickOpen.ts";
 import { inBatches } from "../src/integrations/review/FocusPane.tsx";
@@ -77,17 +71,6 @@ test("a tree's open folders are remembered with the change and forgotten with it
   expect([...openFoldersOf(tree)]).toEqual(["src"]);
   forgetChange(change);
   expect(openFoldersOf(tree).size).toBe(0);
-});
-
-test("the change folder's own records open read-only; the rest of it is editable", () => {
-  expect(isStoreRecord("change.json")).toBe(true);
-  expect(isStoreRecord("operations.json")).toBe(true);
-  // The shelves are the Shelves list's: read-only in the editor too.
-  expect(isShelfFile("shelves/api/kept.patch")).toBe(true);
-  expect(isShelfFile("notes/shelves.md")).toBe(false);
-  expect(isStoreRecord("PLAN.md")).toBe(false);
-  expect(isStoreRecord("workflow.yaml")).toBe(false);
-  expect(isStoreRecord("extensions/notes/data.json")).toBe(false);
 });
 
 test("a repository's diffs are asked for a few at a time, and come back in order", async () => {

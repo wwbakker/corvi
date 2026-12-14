@@ -135,6 +135,16 @@ export const DeletionAssessmentSchema = Schema.Struct({
 });
 export type DeletionAssessment = typeof DeletionAssessmentSchema.Type;
 
+/** Whether a path of a change's folder is one of the store's own records: a JSON file at the top
+ * (`change.json`, `operations.json`, …). The server refuses to write, move, delete or make one
+ * there; the Files tab offers none of it. One rule for both. */
+export const isChangeRecord = (path: string): boolean =>
+  !path.includes("/") && path.toLowerCase().endsWith(".json");
+
+/** Whether a path of a change's folder is its shelves, or in them: the Shelves list applies and
+ * deletes those, never the file API. */
+export const isChangeShelf = (path: string): boolean => path.split("/")[0]?.toLowerCase() === "shelves";
+
 /** A root as query parameters, for the routes that take no body: `root` names the kind, and the
  * kind's own fields follow under their names. */
 export const rootQuery = (root: FileRootRef): URLSearchParams => {

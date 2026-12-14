@@ -106,3 +106,20 @@ test("without a context, or an empty one, the server's default runs every call",
     ]);
   }
 });
+
+test("a read can be called off: its signal reaches the request", async () => {
+  const signals: (AbortSignal | null | undefined)[] = [];
+  const client = makeCorviClient({
+    baseUrl: "http://x",
+    fetch: async (input, init) => {
+      signals.push(init?.signal);
+      const path = new URL(String(input)).pathname;
+      return Response.json(path.endsWith("/all") ? { files: [], truncated: false } : { entries: [] });
+    },
+  });
+  const stop = new AbortController();
+  const files = client.files.within();
+  await files.list(CHANGE, "", { signal: stop.signal });
+  await files.all(CHANGE, { signal: stop.signal });
+  expect(signals).toEqual([stop.signal, stop.signal]);
+});

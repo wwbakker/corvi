@@ -138,6 +138,7 @@ export function RootView(props: RootViewProps): JSX.Element {
     templates: props.templates,
     menuItems: props.menuItems,
     confirmDelete: props.confirmDelete,
+    checkPath: props.checkPath,
     onClip: props.onClip,
     onClipGone: props.onClipGone,
   });
@@ -365,6 +366,7 @@ export function RootView(props: RootViewProps): JSX.Element {
             root={root}
             moving={dialog.entries}
             closed={actions.closedDir}
+            checkPath={props.checkPath}
             reload={reload}
             onTarget={(dir) => dispatch({ type: "moveTargetChanged", dir })}
             onPick={(dir) => actions.moveNow(dialog.entries, dir)}
@@ -386,6 +388,8 @@ function Picker(props: {
   readonly moving: readonly FileEntry[];
   /** The host's read-only folders, as the view moved from sees them. */
   readonly closed: (dir: string) => boolean;
+  /** The host's refusals, for a folder made in the picker. */
+  readonly checkPath: FileBrowserProps["checkPath"];
   readonly reload: () => void;
   readonly onTarget: (dir: string) => void;
   readonly onPick: (dir: string) => void;
@@ -414,6 +418,7 @@ function Picker(props: {
         props.reload();
         props.onChanged(change);
       }}
+      {...(props.checkPath === undefined ? {} : { checkPath: props.checkPath })}
       clip={null}
       onClip={ignore}
       onClipGone={ignore}

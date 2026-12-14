@@ -75,10 +75,12 @@ export function QuickOpenDialog({
 
   useEffect(() => {
     let alive = true;
+    // Closed before a large checkout is listed, the dialog stops its listing too.
+    const stop = new AbortController();
     const api = client.files.within(workspace);
     for (const root of roots) {
       api
-        .all(rootOf(changeId, root))
+        .all(rootOf(changeId, root), { signal: stop.signal })
         .then((list) => {
           if (alive) {
             setLists((all) =>
@@ -92,6 +94,7 @@ export function QuickOpenDialog({
     }
     return () => {
       alive = false;
+      stop.abort();
     };
   }, [changeId, workspace, client, roots]);
 

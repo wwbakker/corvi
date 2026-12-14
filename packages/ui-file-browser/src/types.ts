@@ -111,6 +111,10 @@ export type FileBrowserProps = {
    * all there is to say of a folder no version control keeps (a workspace's or the shipped files).
    * A host that can say more asks its own: Corvi's Files tab names what git cannot bring back. */
   readonly confirmDelete?: (entries: readonly FileEntry[]) => Effect.Effect<boolean>;
+  /** The host's reason to refuse a path for a new, renamed, moved, pasted or dropped entry (a name
+   * its server keeps for itself), checked before anything is sent; undefined when it is fine. The
+   * reason is shown where the browser shows its own refusals. */
+  readonly checkPath?: (path: string) => string | undefined;
   readonly onChanged?: (change: FileChange) => void;
   /** A menu opened or closed, for a keyboard layer that numbers it. */
   readonly onMenuChange?: (open: boolean) => void;

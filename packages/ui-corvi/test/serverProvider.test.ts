@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
 import { makeCorviClient, type FileApi } from "@corvi/client";
 import type { FileRootRef } from "@corvi/contracts/files";
 import { serverProvider } from "../src/file-browser/serverProvider.ts";
@@ -34,6 +34,31 @@ const refusal = (status: number, error: string): Response => Response.json({ err
 const failure = <A, E>(effect: Effect.Effect<A, E>): Promise<E> => Effect.runPromise(Effect.flip(effect));
 
 describe("the file API as a provider", () => {
+  test("a listing nobody waits for any more is called off", async () => {
+    const reached = Deferred.makeUnsafe<AbortSignal | undefined>();
+    const client = makeCorviClient({
+      baseUrl: "http://corvi.test",
+      // The server never answers: only the signal ends the request.
+      fetch: ((_input: string | URL | Request, init?: RequestInit) => {
+        Deferred.doneUnsafe(reached, Effect.succeed(init?.signal ?? undefined));
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        });
+      }) as typeof fetch,
+    });
+    const provider = serverProvider(client.files.within("client"), root);
+    const signal = await Effect.runPromise(
+      Effect.gen(function* () {
+        const listing = yield* Effect.forkChild(provider.list("src"));
+        // Interrupted once its request is out, not before.
+        const sent = yield* Deferred.await(reached);
+        yield* Fiber.interrupt(listing);
+        return sent;
+      }),
+    );
+    expect(signal?.aborted).toBe(true);
+  });
+
   test("a listing names its root, its folder and the context it runs as", async () => {
     const { api, sent } = scripted(() =>
       Response.json({ entries: [{ name: "a.ts", path: "src/a.ts", kind: "file" }] }),

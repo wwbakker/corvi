@@ -221,6 +221,42 @@ describe.skipIf(!harness.usable)("the file browser", () => {
     await page.waitForSelector('[data-path="src/more"]');
   });
 
+  test("a path the host refuses is refused in the field or as a notice, and nothing is sent", async () => {
+    const page = await harness.open("?checkPath");
+    const before = await files(page);
+    // A new file.
+    await page.click('button[aria-label="New file"]');
+    await page.keyboard.type("held.lock");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('.fb-name-error:has-text("held.lock is kept")');
+    await page.keyboard.press("Escape");
+    // A rename, typed as a path too.
+    await typeTo(page, "notes");
+    await page.keyboard.press("F2");
+    await page.keyboard.press("Control+a");
+    await page.keyboard.type("src/notes.lock");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('.fb-name-error:has-text("src/notes.lock is kept")');
+    await page.keyboard.press("Escape");
+    expect(await files(page)).toEqual(before);
+    // A folder made in the Move to… picker is checked as well.
+    await page.click('[data-path="notes.txt"]', { button: "right" });
+    await page.click('[role="menuitem"]:has-text("Move to…")');
+    const dialog = page.locator("dialog.fb-move-dialog");
+    await dialog.locator('button[aria-label="New folder"]').click();
+    await page.keyboard.type("box.lock");
+    await page.keyboard.press("Enter");
+    await dialog.locator('.fb-name-error:has-text("box.lock is kept")').waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.locator('button:has-text("Cancel")').click();
+    expect(await files(page)).toEqual(before);
+    // A name that is fine is made as ever.
+    await page.click('button[aria-label="New file"]');
+    await page.keyboard.type("held.txt");
+    await page.keyboard.press("Enter");
+    await waitForFile(page, "held.txt");
+  });
+
   test("new from a template: its name to start from, and its content", async () => {
     const page = await harness.open();
     await page.click('button[aria-label="New from a template"]');

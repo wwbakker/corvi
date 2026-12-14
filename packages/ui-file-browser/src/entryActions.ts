@@ -41,6 +41,7 @@ export type EntryActionsView = {
   readonly templates: FileBrowserProps["templates"];
   readonly menuItems: FileBrowserProps["menuItems"];
   readonly confirmDelete: FileBrowserProps["confirmDelete"];
+  readonly checkPath: FileBrowserProps["checkPath"];
   readonly onClip: (clip: Clip | null) => void;
   readonly onClipGone: (path: string) => void;
 };
@@ -154,7 +155,7 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
     const refused = (message: string): void => dispatch({ type: "namingRefused", message });
     if (naming.kind === "new") {
       const { dir, entryKind } = naming;
-      run(createEntry(provider, dir, name, entryKind, naming.content), {
+      run(createEntry(provider, dir, name, entryKind, naming.content, view.checkPath), {
         onSuccess: (path) => {
           dispatch({ type: "created", path });
           focusTree();
@@ -166,7 +167,7 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
       });
     } else {
       const from = naming.entry.path;
-      run(renameEntry(provider, from, name), {
+      run(renameEntry(provider, from, name, view.checkPath), {
         onSuccess: (to) => {
           finishNaming();
           followMoves([{ from, to }]);
@@ -194,7 +195,7 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
   ): void => {
     if (closedDir(dir)) return;
     run(
-      inTurn(entries, (entry) => pasteOne(provider, { mode, ...entry }, dir)),
+      inTurn(entries, (entry) => pasteOne(provider, { mode, ...entry }, dir, view.checkPath)),
       {
         onSuccess: (result) => {
           const moves = result.done.map(({ item, value }) => ({ from: item.path, to: value }));
@@ -312,7 +313,7 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
       return;
     }
     run(
-      inTurn(entries, (entry) => moveInto(provider, entry.path, dir)),
+      inTurn(entries, (entry) => moveInto(provider, entry.path, dir, view.checkPath)),
       {
         holds: true,
         onSuccess: (result) => {

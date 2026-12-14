@@ -2,7 +2,13 @@ import { expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
 import type { ChangeWireDto } from "@corvi/contracts/api";
 import type { LocalStatus } from "@corvi/contracts/integrations/review";
-import type { DeletionAssessment, FileContent, FileRootRef, TreeListing } from "@corvi/contracts/files";
+import {
+  isChangeRecord,
+  type DeletionAssessment,
+  type FileContent,
+  type FileRootRef,
+  type TreeListing,
+} from "@corvi/contracts/files";
 import { budget, until } from "@corvi/test-support/wait";
 import { change, changePage } from "./page/answers.ts";
 import { usePageHarness } from "./page/harness.ts";
@@ -110,7 +116,7 @@ const answer = (request: FakeRequest): unknown => {
     return body?.file === "ignored.log" ? { file: body.file, ignored: true } : { file: body?.file };
   }
   // The change folder's top-level JSON names are its records', as on the server.
-  if ((route === "/move" || route === "/copy") && root === "change" && /^[^/]+\.json$/.test(body?.to ?? ""))
+  if ((route === "/move" || route === "/copy") && root === "change" && isChangeRecord(body?.to ?? ""))
     return Response.json({ error: `${body?.to} is a name the change's own records take` }, { status: 400 });
   if (route === "/move" || route === "/copy") return { file: body?.to };
   if (route === "/all") {
@@ -363,6 +369,46 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
+  "a repository that leaves the change while the tab is open leaves the browser on the change folder",
+  async () => {
+    const page = await openTab();
+    await switchTo(page, "api");
+    await row(page, "src").waitFor();
+    // A rename answers with the change as it is now: without the repository.
+    const without: ChangeWireDto = {
+      ...change,
+      title: "Renamed",
+      checkouts: [],
+      revision: (change.revision ?? 0) + 1,
+    };
+    fake().override({
+      answers: tabAnswers(without),
+      handle: (request) =>
+        request.method === "PATCH" && request.path === `/api/changes/${CHANGE.id}`
+          ? without
+          : answer(request),
+    });
+    await page.locator(".change-bar button", { hasText: "Actions" }).click();
+    await page.getByRole("button", { name: "Rename change" }).click();
+    await page.locator(".change-bar input.subject").fill("Renamed");
+    await page.keyboard.press("Enter");
+    await page.locator(".change-bar .change-name", { hasText: "Renamed" }).waitFor();
+    // What the browser shows, decorates and opens is the change folder's.
+    await row(page, "change.json").waitFor();
+    expect(await browser(page).locator(".fb-root").innerText()).toContain("Change folder");
+    await row(page, "change.json").click({ button: "right" });
+    expect(await page.locator('[role="menu"] [role="menuitem"]', { hasText: "Rename" }).isDisabled()).toBe(
+      true,
+    );
+    await page.keyboard.press("Escape");
+    await row(page, "PLAN.md").click();
+    await page.locator(".local .viewer-path", { hasText: "PLAN.md" }).waitFor();
+    expect(requests("/read").at(-1)?.search.get("root")).toBe("change");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
   "the change's records and shelves are offered nothing the server would refuse",
   async () => {
     const page = await openTab();
@@ -385,17 +431,26 @@ test.skipIf(!usable)(
         "Delete (disabled)",
       ]),
     );
-    // A copy only reads it, so it is asked of the server; beside the records it would take a
-    // record's name, and the server's refusal is what the page shows.
+    // Copied beside the records it would take a record's name: the page says so, and asks nothing
+    // of the server.
     await page.locator('[role="menu"] [role="menuitem"]', { hasText: /^Copy/ }).first().click();
     await row(page, "PLAN.md").click();
+    const copies = requests("/copy", "POST").length;
     await page.keyboard.press("Control+v");
-    const copiedFrom = async (): Promise<string | undefined> =>
-      (requests("/copy", "POST").at(-1)?.body as { from?: string } | undefined)?.from;
-    expect(await until(copiedFrom, "change.json", budget(10_000))).toBe("change.json");
     await browser(page)
-      .locator(".fb-notice-error", { hasText: "a name the change's own records take" })
+      .locator(".fb-notice-error", { hasText: "change copy.json is a name the change's own records take" })
       .waitFor();
+    expect(requests("/copy", "POST").length).toBe(copies);
+    // A folder named as the shelves is refused in its field, with nothing sent.
+    const creates = requests("/create", "POST").length;
+    await browser(page).locator('button[aria-label="New folder"]').click();
+    await page.keyboard.type("shelves");
+    await page.keyboard.press("Enter");
+    await browser(page)
+      .locator('.fb-name-error:has-text("shelves is where the change keeps its shelves")')
+      .waitFor();
+    await page.keyboard.press("Escape");
+    expect(requests("/create", "POST").length).toBe(creates);
     // It still opens, read-only.
     await row(page, "change.json").click();
     await page.locator(".local .viewer-path", { hasText: "change.json" }).waitFor();

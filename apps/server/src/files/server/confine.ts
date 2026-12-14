@@ -8,7 +8,7 @@
  */
 import type { Stats } from "node:fs";
 import { lstat, realpath, stat } from "node:fs/promises";
-import { basename, extname, isAbsolute, join, normalize, sep } from "node:path";
+import { basename, isAbsolute, join, normalize, sep } from "node:path";
 import { Effect } from "effect";
 import {
   BadRequestError,
@@ -17,6 +17,7 @@ import {
   NotFoundError,
   type DecodeError,
 } from "@corvi/contracts/errors";
+import { isChangeRecord, isChangeShelf } from "@corvi/contracts/files";
 import { Changes } from "../../integrations/api/capabilities.ts";
 import { real, type ResolvedRoot } from "./roots.ts";
 
@@ -166,12 +167,12 @@ export const resolveNew = (
 
 /** A file at the top of the change folder that the store owns: its record and its journals. */
 export const storeOwned = (root: ResolvedRoot, inside: string): boolean =>
-  root.ref._tag === "change" && !inside.includes("/") && extname(inside).toLowerCase() === ".json";
+  root.ref._tag === "change" && isChangeRecord(inside);
 
 /** Whether a path is the change's shelves, or one of them: the Shelves list applies and deletes
  * those. */
 export const isShelf = (root: ResolvedRoot, inside: string): boolean =>
-  root.ref._tag === "change" && inside.split("/")[0]?.toLowerCase() === "shelves";
+  root.ref._tag === "change" && isChangeShelf(inside);
 
 /** A refusal for a new path (a create, a move's or a copy's target) the root keeps for itself. */
 export const reservedTarget = (

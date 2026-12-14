@@ -7,7 +7,7 @@ import { useChangeWireClient } from "../../app-root/sources/sources.ts";
 import { FileViewer } from "./FileViewer.tsx";
 import { Diff } from "./LocalRows.tsx";
 import { reviewUrl } from "./reviewUrl.ts";
-import { isShelfFile, isStoreRecord } from "./treePaths.ts";
+import { isChangeRecord, isChangeShelf } from "@corvi/contracts/files";
 
 /** What the right-hand pane is showing: one file's diff, a whole repository's, a file of a
  * checkout as it is, or a shelf's patch. One of them at a time, so picking one is leaving the
@@ -169,7 +169,8 @@ export function FocusPane({
           repo={focus.repo}
           file={focus.file}
           readOnly={
-            finished || (focus.repo === undefined && (isStoreRecord(focus.file) || isShelfFile(focus.file)))
+            finished ||
+            (focus.repo === undefined && (isChangeRecord(focus.file) || isChangeShelf(focus.file)))
           }
           onRenamed={(placed) => onRenamed(focus.repo, placed)}
           onDeleted={() => onDeleted(focus.repo, focus.file)}

@@ -11,8 +11,9 @@ operations as Effect programs over a provider (`operations.ts`), its icons and i
 
 Where files live or how they are reached: a host passes each root's `FileProvider`. What a row
 means to the host (git status, problems, a switched-off file), its extra menu entries, "New…"
-templates, its own icons and its own delete question: the host passes them as props
-(`decorate`, `menuItems`, `templates`, `iconFor`, `confirmDelete`). Leader mode: the browser hands
+templates, its own icons, its own delete question and the paths it refuses (a name its server
+keeps for itself): the host passes them as props (`decorate`, `menuItems`, `templates`, `iconFor`,
+`confirmDelete`, `checkPath`). Leader mode: the browser hands
 its controls and open menu over through `FileBrowserHandle`, and Corvi's `FileBrowserPane`
 (`packages/ui-corvi/src/file-browser/`) registers them. Colours: the stylesheet reads the host's
 tokens by name (`--text`, `--line`, `--accent`, …) and defines none.
