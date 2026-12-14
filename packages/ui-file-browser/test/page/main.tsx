@@ -53,7 +53,7 @@ const files = memoryProvider({
 const failing = new Set<string>();
 /** Paths whose next delete dies once (a provider that throws). */
 const dying = new Set<string>();
-/** Paths whose next delete is refused once. */
+/** Paths whose next delete or move is refused once. */
 const refusing = new Set<string>();
 const gates = { workspace: gate(), builtin: gate() };
 const workspace: FileProvider = gated(
@@ -69,6 +69,10 @@ const workspace: FileProvider = gated(
         : refusing.delete(path)
           ? Effect.fail(new FileOperationError({ message: `${path} is locked.` }))
           : files.delete(path),
+    move: (from, to) =>
+      refusing.delete(from)
+        ? Effect.fail(new FileOperationError({ message: `${from} is locked.` }))
+        : files.move(from, to),
   },
   gates.workspace,
 );
@@ -96,13 +100,15 @@ type TestSeam = {
   readonly opened: string[];
   readonly picked: string[];
   readonly hostMenu: string[];
+  /** What was written to the clipboard: the page has no clipboard permission. */
+  readonly copied: string[];
   readonly asked: string[];
   readonly files: () => Promise<readonly string[]>;
   readonly read: (path: string) => Promise<string>;
   readonly addFile: (path: string) => Promise<void>;
   readonly failList: (dir: string) => void;
   readonly dieOnDelete: (path: string) => void;
-  readonly refuseDelete: (path: string) => void;
+  readonly refuse: (path: string) => void;
   /** With `?callbackRef`: each call of the host's callback ref, and the handle it got last. */
   readonly refCalls: ("handle" | "null")[];
   handle: FileBrowserHandle | null;
@@ -117,6 +123,7 @@ const seam: TestSeam = {
   opened: [],
   picked: [],
   hostMenu: [],
+  copied: [],
   asked: [],
   files: () => Effect.runPromise(all(workspace)),
   read: (path) => Effect.runPromise(workspace.read(path)),
@@ -127,7 +134,7 @@ const seam: TestSeam = {
   dieOnDelete: (path) => {
     dying.add(path);
   },
-  refuseDelete: (path) => {
+  refuse: (path) => {
     refusing.add(path);
   },
   refCalls: [],
@@ -138,6 +145,14 @@ const seam: TestSeam = {
   pending: (root = "workspace") => gates[root].pending(),
 };
 (window as unknown as { fileBrowserTest: TestSeam }).fileBrowserTest = seam;
+Object.defineProperty(navigator, "clipboard", {
+  value: {
+    writeText: (text: string): Promise<void> => {
+      seam.copied.push(text);
+      return Promise.resolve();
+    },
+  },
+});
 
 const recordHandle = (handle: FileBrowserHandle | null): void => {
   seam.refCalls.push(handle === null ? "null" : "handle");

@@ -21,13 +21,14 @@ type Seam = {
   opened: string[];
   picked: string[];
   hostMenu: string[];
+  copied: string[];
   asked: string[];
   files: () => Promise<readonly string[]>;
   read: (path: string) => Promise<string>;
   hold: (operation: string, path: string, root?: string) => void;
   release: (operation: string, path: string, root?: string) => void;
   dieOnDelete: (path: string) => void;
-  refuseDelete: (path: string) => void;
+  refuse: (path: string) => void;
   refCalls: readonly string[];
   handle: { controls: () => readonly { label: string }[] } | null;
   pending: (root?: string) => readonly string[];
@@ -1121,7 +1122,7 @@ describe.skipIf(!harness.usable)("the file browser", () => {
           .includes("delete notes.txt"),
       );
       expect(await pending(page)).toEqual(["delete notes.txt"]);
-      await seam(page, (s) => s.refuseDelete("notes.txt"));
+      await seam(page, (s) => s.refuse("notes.txt"));
       await seam(page, (s) => s.release("delete", "notes.txt"));
       await page.waitForSelector(
         '[role="alert"]:has-text("Deleted 1 of 3. notes.txt failed: notes.txt is locked.")',
@@ -1150,7 +1151,7 @@ describe.skipIf(!harness.usable)("the file browser", () => {
       await page.click('[data-path="README.md"]', { modifiers: ["Control"] });
       await page.keyboard.press("Delete");
       await page.click('dialog button:has-text("Delete")');
-      await cursorSettles(page, "notes.txt");
+      expect(await cursorSettles(page, "notes.txt")).toBe("notes.txt");
     });
 
     test("the picker stays single-select", async () => {
@@ -1161,6 +1162,50 @@ describe.skipIf(!harness.usable)("the file browser", () => {
       await page.keyboard.press("Control+a");
       expect((await selected(page)).length).toBe(1);
       expect(await page.getAttribute('[role="tree"]', "aria-multiselectable")).toBeNull();
+    });
+
+    test("a move of several counts only what moved, so one already there is no progress", async () => {
+      const page = await harness.open();
+      await pointAt(page, "docs");
+      await page.waitForSelector('[data-path="docs/guide.md"]');
+      await pointAt(page, "docs/guide.md");
+      await page.click('[data-path="notes.txt"]', { modifiers: ["Control"] });
+      await seam(page, (s) => s.refuse("notes.txt"));
+      await page.keyboard.press("Shift+F10");
+      await page.click('[role="menuitem"]:has-text("Move to…")');
+      const dialog = page.locator("dialog.fb-move-dialog");
+      await dialog.locator(".fb-move-target:has-text('into docs/')").waitFor();
+      await dialog.locator('button:has-text("Move here")').click();
+      // guide.md is in docs already, and notes.txt is refused: nothing moved, and the dialog stays.
+      await dialog
+        .locator('[role="alert"]:has-text("Moved 0 of 2. notes.txt failed: notes.txt is locked.")')
+        .waitFor();
+      expect(await files(page)).toContain("notes.txt");
+    });
+
+    test("a delete of six lists five and says how many more", async () => {
+      const page = await harness.open();
+      await pointAt(page, "agents");
+      for (const path of ["docs", "empty", "src", "notes.txt", "README.md"])
+        await page.click(`[data-path="${path}"]`, { modifiers: ["Control"] });
+      await page.keyboard.press("Delete");
+      await page.waitForSelector('dialog.fb-delete-dialog h2:has-text("Delete 6 items?")');
+      expect(
+        await page.$$eval("dialog .fb-dialog-list li", (items) => items.map((i) => i.textContent)),
+      ).toEqual(["agents", "docs", "empty", "src", "notes.txt", "and 1 more"]);
+    });
+
+    test("Copy path on several rows copies one path a line", async () => {
+      const page = await harness.open();
+      await pointAt(page, "notes.txt");
+      await page.keyboard.press("Shift+ArrowDown");
+      await page.keyboard.press("Shift+F10");
+      await page.click('[role="menuitem"]:has-text("Copy path")');
+      await poll(
+        () => seam(page, (s) => s.copied),
+        (copied) => copied.length > 0,
+      );
+      expect(await seam(page, (s) => s.copied)).toEqual(["notes.txt\nREADME.md"]);
     });
   });
 });

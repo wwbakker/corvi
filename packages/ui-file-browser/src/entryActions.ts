@@ -64,11 +64,13 @@ export type EntryActions = {
   readonly entryItems: (entries: readonly FileEntry[]) => readonly MenuItem[];
 };
 
-/** What a run of several says when one failed: how many went before it, and why it failed. One
- * alone says only the provider's words, as a single operation always has. */
+/** What a run of several says when one failed: how many of those before it changed something
+ * (`done`), and why it failed. One alone says only the provider's words, as a single operation
+ * always has. */
 const partly = <I, B>(
   verb: string,
   total: number,
+  done: number,
   result: InTurn<I, B>,
   pathOf: (item: I) => string,
 ): string | null => {
@@ -76,7 +78,7 @@ const partly = <I, B>(
   if (failed === undefined) return null;
   const why = errorMessage(failed.error);
   if (total === 1) return why;
-  return `${verb} ${result.done.length} of ${total}. ${nameOf(pathOf(failed.item))} failed: ${why}`;
+  return `${verb} ${done} of ${total}. ${nameOf(pathOf(failed.item))} failed: ${why}`;
 };
 
 export const entryActions = (view: EntryActionsView): EntryActions => {
@@ -165,16 +167,24 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
       {
         onSuccess: (result) => {
           const moves = result.done.map(({ item, value }) => ({ from: item.path, to: value }));
+          // A cut pasted where it already is changes nothing, and does not count.
+          const changed = held.mode === "cut" ? moves.filter(({ from, to }) => from !== to) : moves;
           if (held.mode === "cut") {
             // What moved leaves the clip; what did not stays on it, to paste again.
             const left = held.entries.filter((entry) => !result.done.some(({ item }) => item === entry));
             view.onClip(left.length === 0 ? null : { mode: "cut", entries: left });
-            followMoves(moves);
+            followMoves(changed);
           } else {
             dispatch({ type: "copied", into: dir, made: moves.map(({ to }) => to) });
             for (const { from, to } of moves) host().onChanged?.({ type: "copied", from, to });
           }
-          const message = partly("Pasted", held.entries.length, result, (entry) => entry.path);
+          const message = partly(
+            "Pasted",
+            held.entries.length,
+            changed.length,
+            result,
+            (entry) => entry.path,
+          );
           if (message !== null) dispatch({ type: "noticed", message });
         },
       },
@@ -213,7 +223,13 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
             view.onClipGone(path);
             host().onChanged?.({ type: "deleted", path });
           }
-          const message = partly("Deleted", entries.length, result, (entry) => entry.path);
+          const message = partly(
+            "Deleted",
+            entries.length,
+            result.done.length,
+            result,
+            (entry) => entry.path,
+          );
           if (message !== null) dispatch({ type: "noticed", message });
           focusTree();
         },
@@ -253,14 +269,17 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
       {
         holds: true,
         onSuccess: (result) => {
-          const message = partly("Moved", entries.length, result, (entry) => entry.path);
+          const moves = result.done.map(({ item, value }) => ({ from: item.path, to: value }));
+          // An entry already in the folder is not moved, and does not count.
+          const moved = moves.filter(({ from, to }) => from !== to);
+          const message = partly("Moved", entries.length, moved.length, result, (entry) => entry.path);
           // Nothing moved: the dialog stays, with the reason, for another folder.
-          if (message !== null && result.done.length === 0) {
+          if (message !== null && moved.length === 0) {
             dispatch({ type: "moveFailed", message });
             return;
           }
           dispatch({ type: "dialogClosed" });
-          followMoves(result.done.map(({ item, value }) => ({ from: item.path, to: value })));
+          followMoves(moved);
           if (message !== null) dispatch({ type: "noticed", message });
           focusTree();
         },
