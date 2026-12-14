@@ -18,6 +18,10 @@ export type Decoration = {
   readonly dimmed?: boolean;
   /** Cannot be opened, renamed, moved or deleted; it can still be copied. */
   readonly disabled?: boolean;
+  /** Opens and is copied, but is not renamed, moved, cut or deleted; and on a folder, nothing is
+   * made, pasted, dropped or moved into it. A host's record it shows but the provider refuses to
+   * change, rather than an offer that ends in a refusal. */
+  readonly readOnly?: boolean;
   /** The row's tooltip, in place of its path. */
   readonly title?: string;
 };
@@ -82,6 +86,11 @@ export type FileBrowserProps = {
   /** The folder the tree starts from when a root's view comes in (its top, as the address bar
    * shows it); the root itself when absent. A picker opens on the directory it was asked for. */
   readonly start?: string;
+  /** The folders open when a root's view comes in, beside those leading to `selected`: what the
+   * host remembered of this root (`onExpandedChange`). Read once per root, like `start`. */
+  readonly expanded?: ReadonlySet<string>;
+  /** The folders open now, each time that changes: for the host to remember. */
+  readonly onExpandedChange?: (open: ReadonlySet<string>) => void;
   /** Changes when the files may have changed (the host's polling): open folders are read again. */
   readonly generation?: string | number;
   readonly onOpen?: (entry: FileEntry) => void;
@@ -98,7 +107,9 @@ export type FileBrowserProps = {
   /** The host's icon for an entry; the browser's own when it gives none. */
   readonly iconFor?: (entry: FileEntry, expanded: boolean) => ReactNode | undefined;
   /** The host's question before a delete, asked once for every entry about to go; the browser
-   * asks its own when there is none. */
+   * asks its own when there is none. Its own says only that the delete cannot be undone, which is
+   * all there is to say of a folder no version control keeps (a workspace's or the shipped files).
+   * A host that can say more asks its own: Corvi's Files tab names what git cannot bring back. */
   readonly confirmDelete?: (entries: readonly FileEntry[]) => Effect.Effect<boolean>;
   readonly onChanged?: (change: FileChange) => void;
   /** A menu opened or closed, for a keyboard layer that numbers it. */

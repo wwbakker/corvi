@@ -10,17 +10,9 @@ import { Bus, Changes } from "../src/integrations/api/capabilities.ts";
 import { provisionRepositories } from "../src/change/provisioning.ts";
 import { filesRoutes } from "../src/files/routes.ts";
 import { relativeInside } from "../src/files/server/confine.ts";
-import {
-  createPath,
-  deletePath,
-  levelOf,
-  listAllFiles,
-  LOST_LIMIT,
-  movePath,
-  saveFile,
-  TEXT_LIMIT,
-  type HardLink,
-} from "../src/files/server/operations.ts";
+import { createPath, movePath, type HardLink } from "../src/files/server/place.ts";
+import { levelOf, listAllFiles, saveFile, TEXT_LIMIT } from "../src/files/server/read.ts";
+import { deletePath, LOST_LIMIT } from "../src/files/server/remove.ts";
 import type { Change } from "@corvi/changes/record";
 import {
   rootQuery,
@@ -568,6 +560,21 @@ test("in a checkout a rename can be git mv, staged, and the answer says when git
   expect(refused.status).toBe(400);
   expect(((await refused.json()) as { error: string }).error).toMatch(/not under version control/);
   expect(await exists(join(worktree, "loose.ts"))).toBe(true);
+  // Refused on its way into new folders, it takes them back, but not one that has something in it.
+  await mkdir(join(worktree, "kept"), { recursive: true });
+  await writeFile(join(worktree, "kept", "there.md"), "there\n");
+  for (const to of ["fresh/deeper/loose.ts", "kept/new/loose.ts"]) {
+    const deeper = await send("move", "POST", {
+      root: rootOf(change.id, repo),
+      from: "loose.ts",
+      to,
+      git: true,
+    });
+    expect([to, deeper.status]).toEqual([to, 400]);
+  }
+  expect(await exists(join(worktree, "fresh"))).toBe(false);
+  expect(await exists(join(worktree, "kept", "new"))).toBe(false);
+  expect(await exists(join(worktree, "kept", "there.md"))).toBe(true);
   // Not in the change folder, which is no repository.
   expect(
     (

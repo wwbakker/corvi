@@ -1,20 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
-import { makeWireClient } from "@corvi/client";
+import { makeCorviClient, type FileApi } from "@corvi/client";
 import type { FileRootRef } from "@corvi/contracts/files";
-import { fileApi, serverProvider } from "../src/file-browser/serverProvider.ts";
+import { serverProvider } from "../src/file-browser/serverProvider.ts";
 
 /**
- * The file API as the browser package's `FileProvider`, over a real wire client whose `fetch` is
+ * The file API as the browser package's `FileProvider`, over a real client whose `fetch` is
  * scripted: which request each operation sends, and what each refusal becomes in the browser's
  * words. The routes themselves are the server's (`apps/server/test/fileApi*.test.ts`).
  */
 type Sent = { readonly method: string; readonly url: URL; readonly body: unknown };
 
 /** A wire whose server answers `respond`, recording what it was sent. */
-const scripted = (respond: (sent: Sent) => Response): { api: ReturnType<typeof fileApi>; sent: Sent[] } => {
+const scripted = (respond: (sent: Sent) => Response): { api: FileApi; sent: Sent[] } => {
   const sent: Sent[] = [];
-  const wire = makeWireClient({
+  const client = makeCorviClient({
     baseUrl: "http://corvi.test",
     fetch: (async (input: string | URL | Request, init?: RequestInit) => {
       const request = {
@@ -26,7 +26,7 @@ const scripted = (respond: (sent: Sent) => Response): { api: ReturnType<typeof f
       return respond(request);
     }) as typeof fetch,
   });
-  return { api: fileApi(wire, "client"), sent };
+  return { api: client.files.within("client"), sent };
 };
 
 const root: FileRootRef = { _tag: "checkout", change: "demo", repo: "/repos/api" };

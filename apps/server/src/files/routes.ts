@@ -14,17 +14,9 @@ import { bodyAs, guard, json } from "../capabilities/web.ts";
 import type { Capabilities } from "../integrations/api/capabilities.ts";
 import { capabilitiesLayer } from "../integrations/services.ts";
 import { workspaceById } from "../workspace/server/index.ts";
-import {
-  assessDeletion,
-  copyPath,
-  createPath,
-  deletePath,
-  listAllFiles,
-  listDirectory,
-  movePath,
-  readFileOf,
-  saveFile,
-} from "./server/operations.ts";
+import { copyPath, createPath, movePath } from "./server/place.ts";
+import { listAllFiles, listDirectory, readFileOf, saveFile } from "./server/read.ts";
+import { assessDeletion, deletePath } from "./server/remove.ts";
 
 /**
  * The file API: one set of operations over named roots (`@corvi/contracts/files`). A GET or a

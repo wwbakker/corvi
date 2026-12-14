@@ -1,5 +1,10 @@
 import { type JSX, useEffect, useMemo, useState } from "react";
-import { changeKey, useChangeWireClient, useSource } from "../../app-root/sources/sources.ts";
+import {
+  changeKey,
+  useChangeClient,
+  useChangeWireClient,
+  useSource,
+} from "../../app-root/sources/sources.ts";
 import { Schema } from "effect";
 import type { Change } from "../../domain/change.ts";
 import { repoPathsOf } from "../../domain/change.ts";
@@ -14,7 +19,6 @@ import {
 import { type FilePlaced } from "@corvi/contracts/files";
 import { FileRow, applied } from "./LocalRows.tsx";
 import { ChangeFiles } from "./ChangeFiles.tsx";
-import { fileApi } from "../../file-browser/serverProvider.ts";
 import { FocusPane, fingerprintOf, type Focus } from "./FocusPane.tsx";
 import { QuickOpenDialog } from "./QuickOpenDialog.tsx";
 import { reviewUrl } from "./reviewUrl.ts";
@@ -53,7 +57,8 @@ export const summarise = (status?: LocalStatus): { text: string; state: string }
  */
 export function LocalPane({ change, workspace }: { change: Change; workspace?: string }): JSX.Element {
   const wire = useChangeWireClient();
-  const api = useMemo(() => fileApi(wire, workspace), [wire, workspace]);
+  const client = useChangeClient();
+  const api = useMemo(() => client.files.within(workspace), [client, workspace]);
   // The tab stays mounted when the page moves to another change, so what is shown and what is
   // remembered are keyed by which change, on which server, this is.
   const source = useSource();

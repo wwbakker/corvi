@@ -60,6 +60,9 @@ bun run test
 `bun run test --affected` runs only the tests your changes need, chosen from the workspace
 dependency graph ([testing](docs/guides/testing.md)). Use `bun run test`, not bare `bun test`: the
 script isolates data and cleans up owned test resources. Report failures and skips honestly.
+The full suite takes about ten minutes, longer than an agent shell's foreground limit: run it in the
+background and wait for it. Do not save sources while it runs: it builds the page bundle first, and
+its page tests refuse a bundle older than its sources ("apps/web/dist is stale").
 A fresh checkout or worktree needs `bun run setup` first (dependencies, Playwright's Chromium and
 the Electron binary; quick and safe to repeat). Corvi runs it in the new worktrees it makes for a change
 (creation, a repository added later, a retried checkout, a reopen), in a window of its own
@@ -74,8 +77,8 @@ When the change affects the UI, look at it before calling it done: start an isol
 capture against it with `CORVI_URL=<url> bun run shot [surface…] [--click <selector>]` — words pick catalog surfaces,
 clicks drive the one picked into a state such as a tab or a settings section; `CORVI_HEADED=1`
 when shots come out stale. For agent states (a tab or sidebar icon that is working, done or needs
-input), start it with `--agents working,done,input`. For one dialog or surface, `bun run shot:fake <route> --click <selector>`
-captures it against the page tests' fake, with no instance to run, and `--theme <id>` in another theme
+input), start it with `--agents working,done,input`. For one dialog or surface, `bun run shot:fake <route> --click <selector> --wait <selector>`
+captures it against the page tests' fake (`--wait` holds the picture until a state is there), with no instance to run, and `--theme <id>` in another theme
 ([interface](docs/manual/interface.md)). Use these rather than a Playwright script of your own:
 bun resolves `playwright` from a script's directory, so one outside the repository cannot import it.
 Judge what you see as a user would — every control named, nothing truncated into a scrollbar —

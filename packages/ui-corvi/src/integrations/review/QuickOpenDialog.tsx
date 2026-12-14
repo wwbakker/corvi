@@ -4,10 +4,9 @@
  * Mounted while it is open: each opening reads the lists afresh, since files come and go.
  */
 import { type JSX, useEffect, useMemo, useRef, useState } from "react";
-import { useChangeWireClient } from "../../app-root/sources/sources.ts";
+import { useChangeClient } from "../../app-root/sources/sources.ts";
 import { useDialog } from "../../app-root/ui/useDialog.ts";
 import { rankPaths } from "./quickOpen.ts";
-import { fileApi } from "../../file-browser/serverProvider.ts";
 import { rootOf } from "./treePaths.ts";
 
 /** How many matches are listed: enough to scroll through, few enough to render on every key. */
@@ -63,7 +62,7 @@ export function QuickOpenDialog({
   onPick: (repo: string | undefined, file: string) => void;
   onClose: () => void;
 }): JSX.Element {
-  const wire = useChangeWireClient();
+  const client = useChangeClient();
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const ref = useDialog(true, inputRef);
@@ -76,7 +75,7 @@ export function QuickOpenDialog({
 
   useEffect(() => {
     let alive = true;
-    const api = fileApi(wire, workspace);
+    const api = client.files.within(workspace);
     for (const root of roots) {
       api
         .all(rootOf(changeId, root))
@@ -94,7 +93,7 @@ export function QuickOpenDialog({
     return () => {
       alive = false;
     };
-  }, [changeId, workspace, wire, roots]);
+  }, [changeId, workspace, client, roots]);
 
   const candidates = useMemo(
     () =>

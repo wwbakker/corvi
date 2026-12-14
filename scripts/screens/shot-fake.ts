@@ -3,6 +3,7 @@
  *
  *   bun run shot:fake /changes/demo/dashboard
  *   bun run shot:fake /changes/demo/dashboard --click '.card .edit' --answers repos.ts
+ *   bun run shot:fake /changes/demo/review --click '[data-path="src"]' --wait '[data-path="src/main.ts"]'
  *   bun run shot:fake /changes/demo/plan --theme spaces
  *   CORVI_HEADED=1 bun run shot:fake / --viewport 900x700 --out /tmp/home.png
  *
@@ -67,6 +68,8 @@ const settle = async (page: Page): Promise<void> => {
 /** Capture what the arguments ask for, into `out`. */
 const capture = async (page: Page, args: ShotFakeArgs, out: string): Promise<void> => {
   await clickThrough(page, args.clicks, settle);
+  for (const selector of args.waits ?? []) await appeared(page, selector, "--wait");
+  if (args.waits !== undefined) await settle(page);
   if (args.element !== undefined) {
     await appeared(page, args.element, "--element");
     await page.locator(args.element).first().screenshot({ path: out, animations: "disabled" });

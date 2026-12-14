@@ -32,6 +32,11 @@ describe("the view's state", () => {
     expect(initialState(null).top).toBe("");
   });
 
+  test("starts with the folders the host remembered open, and the shown file's", () => {
+    const state = initialState("src/lib/deep.ts", "", new Set(["docs"]));
+    expect(open(state)).toEqual(["docs", "src", "src/lib"]);
+  });
+
   test("opening a folder opens the folders above it, below the top", () => {
     const state = after(initialState(null), { type: "wentUp", dir: "a" }, { type: "opened", dir: "a/b/c" });
     expect(open(state)).toEqual(["a/b", "a/b/c"]);

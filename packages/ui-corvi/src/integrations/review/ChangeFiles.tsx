@@ -13,10 +13,13 @@ import { Effect } from "effect";
 import type { DeletionAssessment, FilePlaced, FileRootRef } from "@corvi/contracts/files";
 import type { LocalStatus } from "@corvi/contracts/integrations/review";
 import type { Decoration, FileChange, FileEntry, FileRoot, MarkTone } from "@corvi/ui-file-browser/browser";
+import { documentKey, openFoldersOf, seeOpenFolders } from "../../app-root/remember.ts";
+import { changeKey, useSource } from "../../app-root/sources/sources.ts";
 import { FileBrowserPane } from "../../file-browser/FileBrowserPane.tsx";
-import { serverProvider, type DeletionRevisions, type FileApi } from "../../file-browser/serverProvider.ts";
+import type { FileApi } from "@corvi/client";
+import { serverProvider, type DeletionRevisions } from "../../file-browser/serverProvider.ts";
 import { DeleteDialog } from "./DeleteDialog.tsx";
-import { rootOf } from "./treePaths.ts";
+import { isShelfFile, isStoreRecord, rootOf } from "./treePaths.ts";
 
 /** The letter a file's row and its place in the tree carry: what happened to it in the working
  * tree, else in the index. */
@@ -131,7 +134,10 @@ export function ChangeFiles({
       })),
     [api, changeId, key, finished],
   );
-  const repo = repoOf(rootId);
+  // A repository taken out of the change leaves the browser on the change folder: what is decorated,
+  // remembered and opened follows what it shows.
+  const rootShown = roots.some((root) => root.id === rootId) ? rootId : rootIdOf(undefined);
+  const repo = repoOf(rootShown);
 
   const changed = useMemo(
     () =>
@@ -139,6 +145,12 @@ export function ChangeFiles({
     [repo, statuses],
   );
   const decorate = (entry: FileEntry): Decoration | undefined => {
+    // The change folder's records and shelves open, but the browser offers nothing the server
+    // refuses for them: their own pages (the record's fields, the Shelves list) change them.
+    if (repo === undefined) {
+      const record = entry.kind === "file" && isStoreRecord(entry.path);
+      return record || isShelfFile(entry.path) ? { readOnly: true } : undefined;
+    }
     if (entry.kind === "directory") {
       return holdsChange(entry.path, changed)
         ? { mark: { text: "•", tone: "mod", label: "holds uncommitted changes" } }
@@ -147,6 +159,9 @@ export function ChangeFiles({
     const letter = changed.get(entry.path);
     return letter === undefined ? undefined : { mark: { text: letter, tone: toneOf(letter) } };
   };
+  // The open folders of each root, remembered with the change: under its source as well as its
+  // id, the key `forgetChange` drops.
+  const memory = documentKey(`tree:${repo ?? ""}`, changeKey(useSource(), changeId));
 
   /** The tab's own question, for the browser to wait on: yes puts each answer's revision where the
    * provider's delete takes it from. */
@@ -156,7 +171,7 @@ export function ChangeFiles({
       let answered = false;
       setAsking({
         root: rootOf(changeId, repo),
-        revisions: revisionsOf(rootId),
+        revisions: revisionsOf(rootShown),
         files: entries.map((entry) => entry.path),
         answer: (yes) => {
           if (answered) return;
@@ -169,7 +184,7 @@ export function ChangeFiles({
 
   /** Where the server said `path` landed; just the path when it did not say. */
   const placedAt = (path: string): FilePlaced => {
-    const id = `${rootId}\n${path}`;
+    const id = `${rootShown}\n${path}`;
     const placed = landed.current.get(id) ?? { file: path };
     landed.current.delete(id);
     return placed;
@@ -193,10 +208,12 @@ export function ChangeFiles({
         leaderGroup="change-files"
         label="The change's files"
         roots={roots}
-        root={rootId}
+        root={rootShown}
         onRootChange={setRootId}
-        selected={!switching && shown !== null && rootIdOf(shown.repo) === rootId ? shown.file : null}
+        selected={!switching && shown !== null && rootIdOf(shown.repo) === rootShown ? shown.file : null}
         generation={generationOf(repo)}
+        expanded={openFoldersOf(memory)}
+        onExpandedChange={(open) => seeOpenFolders(memory, open)}
         onOpen={(entry) => onOpen(repo, entry.path)}
         decorate={decorate}
         confirmDelete={confirmDelete}

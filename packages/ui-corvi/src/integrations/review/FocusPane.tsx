@@ -7,6 +7,7 @@ import { useChangeWireClient } from "../../app-root/sources/sources.ts";
 import { FileViewer } from "./FileViewer.tsx";
 import { Diff } from "./LocalRows.tsx";
 import { reviewUrl } from "./reviewUrl.ts";
+import { isShelfFile, isStoreRecord } from "./treePaths.ts";
 
 /** What the right-hand pane is showing: one file's diff, a whole repository's, a file of a
  * checkout as it is, or a shelf's patch. One of them at a time, so picking one is leaving the
@@ -17,16 +18,6 @@ export type Focus =
   /** A file of a repository's checkout, or — with no repository — of the change's own folder. */
   | { readonly kind: "file"; readonly repo: string | undefined; readonly file: string }
   | { readonly kind: "shelf"; readonly id: string };
-
-/** Whether a file of the change folder is the store's own record — `change.json` and the other
- * JSON at its top — which the server refuses to write, so the editor does not offer to. */
-export const isStoreRecord = (file: string): boolean =>
-  !file.includes("/") && file.toLowerCase().endsWith(".json");
-
-/** Whether a file of the change folder is one of its shelves, which the Shelves list applies and
- * deletes: the server writes, renames and deletes none of them from here, so the editor does not
- * offer to. */
-export const isShelfFile = (file: string): boolean => file.split("/")[0]?.toLowerCase() === "shelves";
 
 /** How many diffs a repository's heading asks for at once: the page shares its few connections
  * to the server with the event stream and the terminals. */

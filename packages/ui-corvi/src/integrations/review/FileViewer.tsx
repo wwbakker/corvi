@@ -8,7 +8,7 @@ import { ClientError } from "@corvi/client";
 import type { FileContent, FilePlaced, FileRootRef } from "@corvi/contracts/files";
 import {
   changeKey,
-  useChangeWireClient,
+  useChangeClient,
   useSource,
   useSourceAvailability,
 } from "../../app-root/sources/sources.ts";
@@ -18,7 +18,7 @@ import { languageForFile } from "../../editor/client/languages.ts";
 import { useSavedText } from "../../editor/client/useSavedText.ts";
 import { DeleteDialog } from "./DeleteDialog.tsx";
 import { NameField } from "./NameField.tsx";
-import { fileApi, type FileApi } from "../../file-browser/serverProvider.ts";
+import type { FileApi } from "@corvi/client";
 import { rootOf } from "./treePaths.ts";
 
 /** A size the way people say it. */
@@ -123,8 +123,8 @@ export function FileViewer({
   /** The file was deleted: the pane has nothing of it to show any more. */
   onDeleted: () => void;
 }): JSX.Element {
-  const wire = useChangeWireClient();
-  const api = useMemo(() => fileApi(wire, workspace), [wire, workspace]);
+  const client = useChangeClient();
+  const api = useMemo(() => client.files.within(workspace), [client, workspace]);
   const root = useMemo(() => rootOf(changeId, repo), [changeId, repo]);
   const [content, setContent] = useState<FileContent | null>(null);
   const [error, setError] = useState<string | null>(null);

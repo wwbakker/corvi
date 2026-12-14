@@ -62,8 +62,9 @@ is no longer installed globally; `extension:install:pi` retires an old link.
 checkouts, a workspace's own folder, and the shipped (builtin) files, read-only. `server/roots.ts`
 resolves a root to a directory and its rules (fenced checkouts, read-only when finished or
 builtin, git or disk listing); `server/confine.ts` keeps every path inside it (realpath, the
-change's records and shelves, `.git`, links to checkouts); `server/operations.ts` does the work,
-announcing what it changed. Answers: 404 nothing there, 409 taken or stale, 400 any other refusal.
+change's records and shelves, `.git`, links to checkouts); `server/read.ts` lists, reads and saves,
+`server/place.ts` creates, moves and copies, and `server/remove.ts` assesses and deletes, announcing
+what they changed (`server/common.ts` holds what they share). Answers: 404 nothing there, 409 taken or stale, 400 any other refusal.
 The Files tab and the configuration pages read files only through it.
 
 Public entrypoint: `src/server.ts` (`bun run dev`, `bun run start`).

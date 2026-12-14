@@ -109,6 +109,9 @@ const answer = (request: FakeRequest): unknown => {
       return Response.json({ error: "src/main.ts is there already" }, { status: 409 });
     return body?.file === "ignored.log" ? { file: body.file, ignored: true } : { file: body?.file };
   }
+  // The change folder's top-level JSON names are its records', as on the server.
+  if ((route === "/move" || route === "/copy") && root === "change" && /^[^/]+\.json$/.test(body?.to ?? ""))
+    return Response.json({ error: `${body?.to} is a name the change's own records take` }, { status: 400 });
   if (route === "/move" || route === "/copy") return { file: body?.to };
   if (route === "/all") {
     if (root === "change") return { files: ["PLAN.md", "change.json"], truncated: false };
@@ -120,16 +123,16 @@ const answer = (request: FakeRequest): unknown => {
   return undefined;
 };
 
+/** The answers of the change's Files tab, with the change as `shown`. */
+const tabAnswers = (shown: ChangeWireDto): Readonly<Record<string, unknown>> => ({
+  "/api/changes": [shown],
+  [`/api/changes/${CHANGE.id}`]: shown,
+  ...changePage(CHANGE.id, CHANGE.title),
+  [`/api/changes/${CHANGE.id}/tabs`]: { tabs: [{ id: "review", title: "Files", extension: "review" }] },
+});
+
 const openTab = (shown: ChangeWireDto = withCheckout): Promise<Page> =>
-  open(`/changes/${CHANGE.id}/review`, {
-    answers: {
-      "/api/changes": [shown],
-      [`/api/changes/${CHANGE.id}`]: shown,
-      ...changePage(CHANGE.id, CHANGE.title),
-      [`/api/changes/${CHANGE.id}/tabs`]: { tabs: [{ id: "review", title: "Files", extension: "review" }] },
-    },
-    handle: answer,
-  });
+  open(`/changes/${CHANGE.id}/review`, { answers: tabAnswers(shown), handle: answer });
 
 const browser = (page: Page): Locator => page.locator(".local .change-files");
 const row = (page: Page, path: string): Locator => browser(page).locator(`.fb-tree [data-path="${path}"]`);
@@ -332,6 +335,74 @@ test.skipIf(!usable)(
       "src/app.ts",
       budget(10_000),
     );
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "open folders are remembered per root, across a switch of root and of tab",
+  async () => {
+    const page = await openTab();
+    await switchTo(page, "api");
+    await row(page, "src").click();
+    await row(page, "src/main.ts").waitFor();
+    await switchTo(page, "Change folder");
+    await row(page, "PLAN.md").waitFor();
+    await switchTo(page, "api");
+    await until(async () => await row(page, "src").getAttribute("aria-expanded"), "true", budget(10_000));
+
+    // Away to another tab and back: the tab is drawn anew, and the folders come back open.
+    await page.locator('.tool-strip .tool-tab[title="Plan"]').click();
+    await browser(page).waitFor({ state: "detached" });
+    await page.locator('.tool-strip .tool-tab[title="Files"]').click();
+    await switchTo(page, "api");
+    await until(async () => await row(page, "src").getAttribute("aria-expanded"), "true", budget(10_000));
+    await row(page, "src/main.ts").waitFor();
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the change's records and shelves are offered nothing the server would refuse",
+  async () => {
+    const page = await openTab();
+    /** The menu's entries, each with whether it can be used. */
+    const menu = (): Promise<readonly string[]> =>
+      page.$$eval('[role="menu"] [role="menuitem"]', (items) =>
+        items.map(
+          (item) =>
+            `${item.querySelector(".fb-menu-label")?.textContent ?? ""}${(item as HTMLButtonElement).disabled ? " (disabled)" : ""}`,
+        ),
+      );
+    await row(page, "change.json").click({ button: "right" });
+    const items = await menu();
+    // What would change it is there, and says it cannot be used.
+    expect(items).toEqual(
+      expect.arrayContaining([
+        "Rename (disabled)",
+        "Move to… (disabled)",
+        "Cut (disabled)",
+        "Delete (disabled)",
+      ]),
+    );
+    // A copy only reads it, so it is asked of the server; beside the records it would take a
+    // record's name, and the server's refusal is what the page shows.
+    await page.locator('[role="menu"] [role="menuitem"]', { hasText: /^Copy/ }).first().click();
+    await row(page, "PLAN.md").click();
+    await page.keyboard.press("Control+v");
+    const copiedFrom = async (): Promise<string | undefined> =>
+      (requests("/copy", "POST").at(-1)?.body as { from?: string } | undefined)?.from;
+    expect(await until(copiedFrom, "change.json", budget(10_000))).toBe("change.json");
+    await browser(page)
+      .locator(".fb-notice-error", { hasText: "a name the change's own records take" })
+      .waitFor();
+    // It still opens, read-only.
+    await row(page, "change.json").click();
+    await page.locator(".local .viewer-path", { hasText: "change.json" }).waitFor();
+    expect((await page.locator(".local .viewer-heading-row .summary").innerText()).trim()).toBe("read-only");
+    // An ordinary file of the change folder is renamed and deleted as before.
+    await row(page, "PLAN.md").click({ button: "right" });
+    expect(await menu()).toEqual(expect.arrayContaining(["Rename", "Delete"]));
   },
   60_000,
 );

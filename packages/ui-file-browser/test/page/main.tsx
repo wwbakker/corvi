@@ -8,6 +8,9 @@
  *   ?hostDelete         the host's own delete question, which says yes (`?hostDelete=no`: no).
  *                       It passes the workspace gate as `ask <path>`, so a test can hold it.
  *   ?selected=<path>    the host's open file, revealed
+ *   ?expanded=<a,b>     the folders the host remembered open
+ *   ?readOnlyDocs       the folder `docs` decorated read-only (what is in it, only through it),
+ *                       and the file `README.md`
  *   ?picks=<a,b>        in the pickers' mode, only these folders are picks: the rest answer
  *                       `false`, and open instead
  *
@@ -101,6 +104,8 @@ type TestSeam = {
   readonly changes: FileChange[];
   readonly opened: string[];
   readonly picked: string[];
+  /** Each report of the open folders, sorted. */
+  readonly expanded: string[][];
   readonly hostMenu: string[];
   /** What was written to the clipboard: the page has no clipboard permission. */
   readonly copied: string[];
@@ -124,6 +129,7 @@ const seam: TestSeam = {
   changes: [],
   opened: [],
   picked: [],
+  expanded: [],
   hostMenu: [],
   copied: [],
   asked: [],
@@ -165,6 +171,8 @@ const decorate = (entry: FileEntry): Decoration | undefined => {
   if (entry.path === "src/app.ts") return { mark: { text: "M", tone: "mod", label: "modified" } };
   if (entry.path === "docs/guide.md") return { mark: { text: "2", tone: "error", label: "2 problems" } };
   if (entry.path === "locked.md") return { disabled: true, title: "locked by the host" };
+  if (params.has("readOnlyDocs") && (entry.path === "docs" || entry.path === "README.md"))
+    return { readOnly: true };
   return undefined;
 };
 
@@ -205,6 +213,10 @@ function Page(): JSX.Element {
               }
         }
         onOpen={(entry) => seam.opened.push(entry.path)}
+        {...(params.has("expanded")
+          ? { expanded: new Set((params.get("expanded") ?? "").split(",").filter(Boolean)) }
+          : {})}
+        onExpandedChange={(open) => seam.expanded.push([...open].sort())}
         onPick={(dir) => {
           const picks = params.get("picks");
           if (picks !== null && !picks.split(",").includes(dir)) return false;

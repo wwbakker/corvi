@@ -122,7 +122,21 @@ export const resolveNew = (
     while (folder === undefined) {
       const candidate = join(root.directory, ...parts.slice(0, existing));
       folder = yield* Effect.promise(() => realpath(candidate).catch(() => undefined));
-      if (folder === undefined) existing -= 1;
+      if (folder === undefined) {
+        // Not resolved, yet something is there: a link that leads nowhere is no folder to make.
+        const dangling = yield* Effect.promise(() =>
+          lstat(candidate).then(
+            (info) => info.isSymbolicLink(),
+            () => false,
+          ),
+        );
+        if (dangling) {
+          return yield* badRequest(
+            `${relative}: ${parts.slice(0, existing).join("/")} is a link that leads nowhere`,
+          );
+        }
+        existing -= 1;
+      }
       if (existing < 0) return yield* badRequest(`${relative}: its folder is not there`);
     }
     const isFolder = yield* Effect.promise(() =>
@@ -213,10 +227,13 @@ export const linkRefusal = (
 /** An entry that is to be moved, copied or deleted as it is: its folder resolved, its own name not
  * followed, so a link is the link. Refused where the root may not show it; for the change's own
  * records — a link to one is as read-only as the record — and its shelves; and, in the change
- * folder, for a link to one of the change's repositories or checkouts. */
+ * folder, for a link to one of the change's repositories or checkouts. An entry that is only read
+ * (`only: "read"`, a copy's source) may be a record or a shelf: what is made of it is checked where
+ * it lands. */
 export const resolveEntry = (
   root: ResolvedRoot,
   relative: string,
+  only?: "read",
 ): Effect.Effect<
   { readonly target: string; readonly inside: string; readonly info: Stats },
   FileError,
@@ -232,8 +249,8 @@ export const resolveEntry = (
     if (typeof inside !== "string") return yield* badRequest(`${relative}: ${inside.message}`);
     const info = yield* io(relative, () => lstat(target));
     const record = badRequest(`${relative} is the change's own record: it is read-only here`);
-    if (storeOwned(root, inside)) return yield* record;
-    if (isShelf(root, inside)) {
+    if (only !== "read" && storeOwned(root, inside)) return yield* record;
+    if (only !== "read" && isShelf(root, inside)) {
       return yield* badRequest(`${relative}: the change's shelves are managed from the Shelves list`);
     }
     if (info.isSymbolicLink()) {

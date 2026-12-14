@@ -175,10 +175,14 @@ export const targets = (state: ViewState, drawn: readonly FileEntry[]): readonly
 };
 
 /** A view that starts on the host's open file — its folders open and the cursor on it — with the
- * tree starting from `start` (the root by default). */
-export const initialState = (selected: string | null, start = ""): ViewState => ({
+ * tree starting from `start` (the root by default) and the folders the host remembered open. */
+export const initialState = (
+  selected: string | null,
+  start = "",
+  expanded: ReadonlySet<string> = new Set(),
+): ViewState => ({
   top: start,
-  expanded: new Set(selected === null ? [] : ancestorsOf(selected)),
+  expanded: new Set([...expanded, ...(selected === null ? [] : ancestorsOf(selected))]),
   cursor: selected,
   selection: only(selected),
   anchor: selected,

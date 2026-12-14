@@ -10,7 +10,7 @@
 import { type JSX, useEffect, useRef, useState } from "react";
 import { ClientError } from "@corvi/client";
 import type { DeletionAssessment, FileRootRef, LostPath } from "@corvi/contracts/files";
-import type { FileApi } from "../../file-browser/serverProvider.ts";
+import type { FileApi } from "@corvi/client";
 
 const REASONS: Readonly<Record<LostPath["reason"], string | undefined>> = {
   modified: "unstaged edits",

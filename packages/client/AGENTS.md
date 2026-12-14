@@ -18,7 +18,8 @@ by callers (`api<T>(path)`-style generics are not part of the API).
 
 - `@corvi/client`: `makeCorviClient`/`CorviClient` with the domain namespaces, `makeWireClient`/
   `WireClient` (for extension-local DTOs), `directoryListingQuery`, `ClientError` (status and
-  structured body)
+  structured body). `client.files` is the file API over named roots: `client.files.within(workspace)`
+  gives one context's `FileApi`.
 
 ## Dependencies
 

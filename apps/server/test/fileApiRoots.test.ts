@@ -6,7 +6,7 @@ import { createChange } from "../src/change/server/index.ts";
 import { checkoutFor } from "../src/change/checkouts.ts";
 import { provisionRepositories } from "../src/change/provisioning.ts";
 import { filesRoutes } from "../src/files/routes.ts";
-import { copyPath } from "../src/files/server/operations.ts";
+import { copyPath } from "../src/files/server/place.ts";
 import { Changes } from "../src/integrations/api/capabilities.ts";
 import { configPath } from "../src/workspace/server/index.ts";
 import type { Change } from "@corvi/changes/record";
@@ -339,6 +339,13 @@ test("a new path is confined before anything there is looked at", async () => {
     const made = await send("create", "POST", { root: checkoutRoot(), file });
     expect([file, made.status]).toEqual([file, 400]);
   }
+  // A link that leads nowhere is no folder to make things in: a refusal, not a failure.
+  await symlink(join(tmp, "nowhere", "missing"), join(worktree, "dangling"));
+  for (const file of ["dangling/child.txt", "dangling/sub/child.txt"]) {
+    const made = await send("create", "POST", { root: checkoutRoot(), file });
+    expect([file, made.status]).toEqual([file, 400]);
+    expect(await errorOf(made)).toMatch(/leads nowhere/);
+  }
   // In the change folder a record that is there is refused as a record, not as taken.
   const record = await send("create", "POST", { root: changeRoot(), file: "change.json" });
   expect(record.status).toBe(400);
@@ -364,14 +371,26 @@ test("in a checkout a copy git ignores says so", async () => {
   expect(await copied.json()).toEqual({ file: "build/main.ts", ignored: true });
 });
 
-test("in the change folder a copy keeps off the records, the shelves and the checkouts", async () => {
+test("in the change folder a copy lands off the records, the shelves and the checkouts", async () => {
   const folder = join(worktree, "..");
   await writeFile(join(folder, "notes.md"), "notes\n");
   expect((await copy(changeRoot(), "notes.md", "notes-copy.md")).status).toBe(200);
   expect(await Bun.file(join(folder, "notes-copy.md")).text()).toBe("notes\n");
   expect((await copy(changeRoot(), "notes.md", "plan.json")).status).toBe(400);
   expect((await copy(changeRoot(), "notes.md", "shelves/notes.md")).status).toBe(400);
-  expect((await copy(changeRoot(), "change.json", "record.md")).status).toBe(400);
+  // A record or a shelf is only read by a copy: copied out, it is a file like any other.
+  expect((await copy(changeRoot(), "change.json", "notes/record.json")).status).toBe(200);
+  expect(await Bun.file(join(folder, "notes", "record.json")).text()).toBe(
+    await Bun.file(join(folder, "change.json")).text(),
+  );
+  await mkdir(join(folder, "shelves", "kept"), { recursive: true });
+  await writeFile(join(folder, "shelves", "kept", "a.patch"), "diff\n");
+  expect((await copy(changeRoot(), "shelves/kept/a.patch", "a.patch")).status).toBe(200);
+  expect((await copy(changeRoot(), "shelves/kept/a.patch", "shelves/kept/b.patch")).status).toBe(400);
+  // Moved, a record and a shelf stay where they are.
+  const moved = await send("move", "POST", { root: changeRoot(), from: "change.json", to: "record.json" });
+  expect(moved.status).toBe(400);
+  expect(await exists(join(folder, "record.json"))).toBe(false);
   const checkout = worktree.slice(folder.length + 1);
   expect((await copy(changeRoot(), checkout, "checkout-copy")).status).toBe(400);
   expect((await copy(changeRoot(), "notes.md", `${checkout}/notes.md`)).status).toBe(400);

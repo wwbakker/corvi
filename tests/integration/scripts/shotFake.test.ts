@@ -20,6 +20,8 @@ test("clicks are kept in the order given, and every flag takes its value spaced 
       "--click",
       'button[title="Edit Local changes"]',
       "--click=dialog[open] button.keys",
+      "--wait",
+      '[data-path="src/main.ts"]',
       "--element",
       "dialog[open]",
       "--answers=repos.ts",
@@ -32,6 +34,7 @@ test("clicks are kept in the order given, and every flag takes its value spaced 
   ).toEqual({
     route: "/changes/demo/dashboard",
     clicks: ['button[title="Edit Local changes"]', "dialog[open] button.keys"],
+    waits: ['[data-path="src/main.ts"]'],
     element: "dialog[open]",
     answers: "repos.ts",
     theme: "spaces",
@@ -43,6 +46,7 @@ test("clicks are kept in the order given, and every flag takes its value spaced 
 test("a typo, a missing value or a missing route is refused rather than guessed", () => {
   expect(parseShotFakeArgs(["/", "--clik", "x"])).toEqual({ error: "unknown flag --clik" });
   expect(parseShotFakeArgs(["/", "--click"])).toEqual({ error: "--click needs a value" });
+  expect(parseShotFakeArgs(["/", "--wait"])).toEqual({ error: "--wait needs a value" });
   expect(parseShotFakeArgs(["/", "--click", "--element", "dialog"])).toEqual({
     error: "--click needs a value",
   });

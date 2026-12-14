@@ -16,6 +16,7 @@ import { makeOrchestratorApi, type OrchestratorApi } from "./orchestrator.ts";
 import { makePowerApi, type PowerApi } from "./power.ts";
 import { makeQuestionsApi, type QuestionsApi } from "./questions.ts";
 import { makeRemotesApi, type RemotesApi } from "./remotes.ts";
+import { makeFilesApi, type FilesApi } from "./fileApi.ts";
 import { makeRepositoriesApi, type RepositoriesApi } from "./repositories.ts";
 import { makeServerApi, type ServerApi } from "./server.ts";
 import { makeSettingsApi, type SettingsApi } from "./settings.ts";
@@ -34,6 +35,7 @@ export interface CorviClient {
   readonly dashboard: DashboardApi;
   readonly devices: DevicesApi;
   readonly feedback: FeedbackApi;
+  readonly files: FilesApi;
   readonly orchestrator: OrchestratorApi;
   readonly power: PowerApi;
   readonly questions: QuestionsApi;
@@ -60,6 +62,7 @@ export const makeCorviClient = (options: ClientOptions): CorviClient => {
     dashboard: makeDashboardApi(send),
     devices: makeDevicesApi(send),
     feedback: makeFeedbackApi(send),
+    files: makeFilesApi(send),
     orchestrator: makeOrchestratorApi(send),
     power: makePowerApi(send),
     questions: makeQuestionsApi(send),
@@ -83,3 +86,4 @@ export { ClientError, directoryListingQuery, makeWireClient } from "./transport.
 export type { ClientOptions, FetchLike, RequestOptions, WireClient } from "./transport.ts";
 export type { DirectoryListingSpec, WidgetItemDto } from "@corvi/contracts/api";
 export type { FeedbackTarget } from "./feedback.ts";
+export type { FileApi, FilesApi } from "./fileApi.ts";

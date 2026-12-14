@@ -15,9 +15,14 @@ export type EntryMenuContext = {
   readonly entries: readonly FileEntry[];
   /** The folder a new entry or a paste goes into. */
   readonly dir: string;
+  /** The whole root is read-only: nothing that changes it is offered at all. */
   readonly readOnly: boolean;
+  /** Nothing may be made in `dir` (the root is read-only, or the host closed the folder): no New
+   * entries; Paste is there, disabled through `canPaste`. */
+  readonly closed: boolean;
   readonly directoriesOnly: boolean;
-  /** Every row may be renamed, moved, cut and deleted (none disabled by the host). */
+  /** Every row may be renamed, moved, cut and deleted (none locked by the host, as disabled or
+   * read-only, itself or through its folder): otherwise those are there, disabled. */
   readonly changeable: boolean;
   readonly canPaste: boolean;
   readonly templates: readonly FileTemplate[];
@@ -43,17 +48,17 @@ const tidy = (items: readonly MenuItem[]): readonly MenuItem[] =>
   items.map((item, index) => (index === 0 ? { ...item, separatorBefore: false } : item));
 
 export const entryMenu = (context: EntryMenuContext, actions: EntryMenuActions): readonly MenuItem[] => {
-  const { entries, dir, readOnly, changeable } = context;
+  const { entries, dir, readOnly, closed, changeable } = context;
   const some = entries.length > 0;
   const one = entries.length === 1 ? entries[0] : undefined;
   if (context.directoriesOnly)
     return tidy([
-      ...(readOnly ? [] : [{ label: "New folder", run: () => actions.create(dir, "directory") }]),
+      ...(closed ? [] : [{ label: "New folder", run: () => actions.create(dir, "directory") }]),
       ...(some ? [{ label: "Copy path", run: () => actions.copyPath(entries) }] : []),
       ...(some ? hostEntries(context.hostItems) : []),
     ]);
   const items: MenuItem[] = [];
-  if (!readOnly) {
+  if (!closed) {
     items.push({ label: "New file", run: () => actions.create(dir, "file") });
     items.push({ label: "New folder", run: () => actions.create(dir, "directory") });
     for (const template of context.templates)

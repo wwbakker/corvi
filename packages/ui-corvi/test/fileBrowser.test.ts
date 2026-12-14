@@ -5,10 +5,17 @@ import type { DeletionAssessment, LostPath } from "@corvi/contracts/files";
 import { fencedCodeLanguages, languageForFile, markdownSource } from "../src/editor/client/languages.ts";
 import { holdsChange, letterOf } from "../src/integrations/review/ChangeFiles.tsx";
 import { deletionSummary, severalSummary } from "../src/integrations/review/DeleteDialog.tsx";
-import { goneWith, movedPath, rootOf } from "../src/integrations/review/treePaths.ts";
+import { documentKey, forgetChange, openFoldersOf, seeOpenFolders } from "../src/app-root/remember.ts";
+import {
+  goneWith,
+  isShelfFile,
+  isStoreRecord,
+  movedPath,
+  rootOf,
+} from "../src/integrations/review/treePaths.ts";
 import { nameSelection } from "../src/integrations/review/NameField.tsx";
 import { fuzzyMatch, rankPaths } from "../src/integrations/review/quickOpen.ts";
-import { inBatches, isShelfFile, isStoreRecord } from "../src/integrations/review/FocusPane.tsx";
+import { inBatches } from "../src/integrations/review/FocusPane.tsx";
 import { bytesOf } from "../src/integrations/review/FileViewer.tsx";
 
 /**
@@ -60,6 +67,16 @@ test("sizes read the way people say them", () => {
   expect(bytesOf(5)).toBe("5 B");
   expect(bytesOf(2048)).toBe("2.0 KB");
   expect(bytesOf(3 * 1024 * 1024)).toBe("3.0 MB");
+});
+
+test("a tree's open folders are remembered with the change and forgotten with it", () => {
+  // Keyed the way the page keys a change, `changeKey(source, id)`: what `forgetChange` is given.
+  const change = "\nPROJ-TREE";
+  const tree = documentKey("tree:/repos/corvi", change);
+  seeOpenFolders(tree, new Set(["src"]));
+  expect([...openFoldersOf(tree)]).toEqual(["src"]);
+  forgetChange(change);
+  expect(openFoldersOf(tree).size).toBe(0);
 });
 
 test("the change folder's own records open read-only; the rest of it is editable", () => {

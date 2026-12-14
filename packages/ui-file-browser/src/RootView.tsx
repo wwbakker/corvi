@@ -62,7 +62,7 @@ export function RootView(props: RootViewProps): JSX.Element {
   host.current = props;
 
   const [state, dispatch] = useReducer(reduce, props.selected, (selected) =>
-    initialState(selected === props.carried ? null : startAt(selected), props.start),
+    initialState(selected === props.carried ? null : startAt(selected), props.start, props.expanded),
   );
   const { top, expanded, cursor, filter, naming, menu, dialog } = state;
 
@@ -110,6 +110,11 @@ export function RootView(props: RootViewProps): JSX.Element {
     if (cursor !== null && cursorEntry === null) return;
     host.current.onCursorChange?.(cursorEntry, top);
   }, [cursor, cursorEntry, top]);
+
+  // The open folders, for a host that remembers them; the first report is what it seeded.
+  useEffect(() => {
+    host.current.onExpandedChange?.(expanded);
+  }, [expanded]);
 
   useCursorInView(treeRef, cursor, rows);
 
@@ -187,10 +192,11 @@ export function RootView(props: RootViewProps): JSX.Element {
 
   // --- the controls, for the host's keyboard layer ----------------------------------------
 
+  const toolDir = actions.targetDir(cursorEntry);
   const tools = viewTools({
-    dir: actions.targetDir(cursorEntry),
+    dir: toolDir,
     entries: chosen,
-    readOnly,
+    readOnly: actions.closedDir(toolDir),
     directoriesOnly,
     hasTemplates: (dir) => (props.templates?.(dir).length ?? 0) > 0,
     hasActions: actions.entryItems(chosen).length > 0,
@@ -358,6 +364,7 @@ export function RootView(props: RootViewProps): JSX.Element {
           <Picker
             root={root}
             moving={dialog.entries}
+            closed={actions.closedDir}
             reload={reload}
             onTarget={(dir) => dispatch({ type: "moveTargetChanged", dir })}
             onPick={(dir) => actions.moveNow(dialog.entries, dir)}
@@ -371,11 +378,14 @@ export function RootView(props: RootViewProps): JSX.Element {
 
 /** The Move dialog's picker: a view of the same root in directories-only mode, starting at the
  * first entry's folder. A folder being moved, and what is inside it, is drawn disabled: nothing
- * moves into itself. A folder made in the picker is made in this view's root too: this view lists
+ * moves into itself. So is a folder the host made read-only, and all in it, where nothing is moved
+ * or made. A folder made in the picker is made in this view's root too: this view lists
  * it again, and the host hears of it as of any other. */
 function Picker(props: {
   readonly root: FileRoot;
   readonly moving: readonly FileEntry[];
+  /** The host's read-only folders, as the view moved from sees them. */
+  readonly closed: (dir: string) => boolean;
   readonly reload: () => void;
   readonly onTarget: (dir: string) => void;
   readonly onPick: (dir: string) => void;
@@ -391,7 +401,13 @@ function Picker(props: {
       mode="directories"
       label={`Folders in ${props.root.label}`}
       selected={parent === "" ? null : parent}
-      decorate={(entry) => (inside(entry) ? { disabled: true, title: "Being moved" } : undefined)}
+      decorate={(entry) =>
+        inside(entry)
+          ? { disabled: true, title: "Being moved" }
+          : props.closed(entry.path)
+            ? { disabled: true, readOnly: true, title: "Read-only" }
+            : undefined
+      }
       onCursorChange={(entry, pickerTop) => props.onTarget(entry?.path ?? pickerTop)}
       onPick={props.onPick}
       onChanged={(change) => {
