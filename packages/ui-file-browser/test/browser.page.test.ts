@@ -98,14 +98,22 @@ const menuItems = (page: Page): Promise<readonly string[]> =>
         `${item.querySelector(".fb-menu-label")?.textContent ?? ""}${(item as HTMLButtonElement).disabled ? " (disabled)" : ""}`,
     ),
   );
-const waitForFile = (page: Page, path: string): Promise<unknown> =>
-  page.waitForFunction(
-    (want) =>
-      (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest
-        .files()
-        .then((all) => all.includes(want)),
-    path,
+/** Once the provider's files are as `want` says. */
+const filesSettle = async (page: Page, want: (all: readonly string[]) => boolean): Promise<void> => {
+  const all = await poll(() => files(page), want, budget(5_000), 50);
+  expect(want(all)).toBe(true);
+};
+/** Once the provider holds `path`. (An in-page predicate that returns the files' promise would
+ * not wait: a promise is truthy.) */
+const waitForFile = async (page: Page, path: string): Promise<void> => {
+  const all = await poll(
+    () => files(page),
+    (got) => got.includes(path),
+    budget(5_000),
+    50,
   );
+  expect(all).toContain(path);
+};
 
 const ROOT_ROWS = ["agents", "docs", "empty", "src", "locked.md", "notes.txt", "README.md"];
 
@@ -332,11 +340,7 @@ describe.skipIf(!harness.usable)("the file browser", () => {
     await focusTree(page);
     await page.keyboard.press("Delete");
     await page.click('dialog button:has-text("Delete")');
-    await page.waitForFunction(() =>
-      (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest
-        .files()
-        .then((all) => !all.includes("notes.txt")),
-    );
+    await filesSettle(page, (all) => !all.includes("notes.txt"));
     expect(await seam(page, (s) => s.changes)).toEqual([{ type: "deleted", path: "notes.txt" }]);
     // The cursor moved on to the next row.
     expect(await cursorSettles(page, "README.md")).toBe("README.md");
@@ -348,22 +352,14 @@ describe.skipIf(!harness.usable)("the file browser", () => {
     await page.keyboard.press("Delete");
     await page.waitForSelector('dialog:has-text("everything in it")');
     await page.click('dialog button:has-text("Delete")');
-    await page.waitForFunction(() =>
-      (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest
-        .files()
-        .then((all) => !all.some((p) => p.startsWith("src"))),
-    );
+    await filesSettle(page, (all) => !all.some((p) => p.startsWith("src")));
   });
 
   test("the host's delete question replaces the browser's", async () => {
     const page = await harness.open("?hostDelete");
     await typeTo(page, "notes");
     await page.keyboard.press("Delete");
-    await page.waitForFunction(() =>
-      (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest
-        .files()
-        .then((all) => !all.includes("notes.txt")),
-    );
+    await filesSettle(page, (all) => !all.includes("notes.txt"));
     expect(await page.$("dialog")).toBeNull();
     expect(await seam(page, (s) => s.asked)).toEqual(["notes.txt"]);
   });
@@ -966,11 +962,7 @@ describe.skipIf(!harness.usable)("the file browser", () => {
     await pointAt(page, "notes.txt");
     await page.keyboard.press("Delete");
     await page.click('dialog button:has-text("Delete")');
-    await page.waitForFunction(() =>
-      (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest
-        .files()
-        .then((all) => !all.includes("notes.txt")),
-    );
+    await filesSettle(page, (all) => !all.includes("notes.txt"));
   });
   describe("several rows", () => {
     test("Shift with the arrows selects a range from where it started", async () => {
