@@ -12,14 +12,21 @@ import { useLeaderGroup, useLeaderMenu } from "../app-root/keyboard/leader.tsx";
 export function FileBrowserPane({
   leaderGroup,
   leaderKeys = "asdfghjkl",
+  autoFocus = false,
   ...props
 }: Omit<FileBrowserProps, "ref" | "onMenuChange"> & {
   /** The leader group's id: unique on the page. */
   readonly leaderGroup: string;
   /** The keys the controls take, in order: a page's own row by default. */
   readonly leaderKeys?: string;
+  /** The tree takes the keyboard when the pane comes in: a dialog that opens on it. */
+  readonly autoFocus?: boolean;
 }): JSX.Element {
   const handle = useRef<FileBrowserHandle>(null);
+  const focusFirst = useRef(autoFocus);
+  useEffect(() => {
+    if (focusFirst.current) handle.current?.focusTree();
+  }, []);
   const [menuOpen, setMenuOpen] = useState(false);
 
   useLeaderGroup(leaderGroup, leaderKeys, () =>

@@ -25,11 +25,15 @@ plan's heading — while that heading is still the template's; your own words ar
 Both issue integrations can be used together. Below them: the workspace, the change id and
 branch, and the repositories as a small list of what is picked, with the same kind of edit
 button over the directory browser. Repositories are optional for an idea; the browser starts at
-`repositoriesDirectory` and can navigate up to `/`. It is driven from the keyboard as well: it
-opens with the cursor in the filter and the first row selected, `↑`/`↓` move the selection (round
-the ends), `Enter` walks into it, `Alt+↑` goes up a directory, and `Shift+Enter` presses the row's
-button. The keyboard mark beside the hidden-directories switch lists the same chords, and the settings'
-directory picker behaves the same way. Above the listing, **Recent** offers the repositories this
+`repositoriesDirectory` and can go up to `/` through the path above the tree. It is the file
+browser of the Files tab showing directories only, and it changes nothing on disk. A repository
+carries a **repo** mark (**added** once it is in the change); `Enter` or a double-click on one adds
+it, and again takes it out, as its menu's **Add to the change** and **Remove from the change** do;
+on a plain directory they open it.
+`↑`/`↓` move, `→` and `←` open and close a directory, and the keyboard mark beside the filter lists
+the rest. **Show hidden directories** lists dot-directories too. The settings' directory picker is
+the same browser: the directory under the cursor (or, with none, the one the tree shows) is the
+choice, and `Enter`, a double-click or `Ctrl+Enter` uses it. Above the tree, **Recent** offers the repositories this
 workspace's changes used, the most recently active change first: the latest of when it was
 created, started or finished (up to eight, only those still on disk). A click adds one, and so does
 `Alt` with the number on its chip, from anywhere in the browser; one already selected shows a ✓.

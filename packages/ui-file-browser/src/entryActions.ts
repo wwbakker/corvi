@@ -41,6 +41,7 @@ export type EntryActionsView = {
   readonly templates: FileBrowserProps["templates"];
   readonly menuItems: FileBrowserProps["menuItems"];
   readonly confirmDelete: FileBrowserProps["confirmDelete"];
+  readonly checkPath: FileBrowserProps["checkPath"];
   readonly onClip: (clip: Clip | null) => void;
   readonly onClipGone: (path: string) => void;
 };
@@ -49,6 +50,9 @@ export type EntryActions = {
   /** The folder a new entry or a paste goes into: the entry's folder, or the entry's own. */
   readonly targetDir: (entry: FileEntry | null) => string;
   readonly disabledEntry: (entry: FileEntry | null) => boolean;
+  /** Whether nothing may be put into `dir`: the root is read-only, or the folder (or one around
+   * it) is decorated `readOnly`. */
+  readonly closedDir: (dir: string) => boolean;
   /** Every entry may be renamed, moved, cut and deleted; none is no target. */
   readonly canChange: (entries: readonly FileEntry[]) => boolean;
   readonly startNew: (dir: string, entryKind: EntryKind, template?: FileTemplate) => void;
@@ -97,12 +101,27 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
     entry === null ? top : entry.kind === "directory" ? entry.path : parentOf(entry.path);
   const disabledEntry = (entry: FileEntry | null): boolean =>
     entry !== null && decorate?.(entry)?.disabled === true;
+  const closedDir = (dir: string): boolean => {
+    if (readOnly) return true;
+    if (dir === "") return false;
+    const parts = dir.split("/");
+    return parts.some((_, index) => {
+      const path = parts.slice(0, index + 1).join("/");
+      return decorate?.({ name: parts[index] ?? path, path, kind: "directory" })?.readOnly === true;
+    });
+  };
+  /** Not to be renamed, moved, cut or deleted: the host disabled it or made it read-only, or it is
+   * in a folder the host made read-only — by any way in, the menu, a key or a drag. */
+  const lockedEntry = (entry: FileEntry): boolean => {
+    const decoration = decorate?.(entry);
+    return decoration?.disabled === true || decoration?.readOnly === true || closedDir(parentOf(entry.path));
+  };
   const canChange = (entries: readonly FileEntry[]): boolean =>
-    !readOnly && entries.length > 0 && entries.every((entry) => !disabledEntry(entry));
-  const canPaste = clip !== null && !readOnly;
+    !readOnly && entries.length > 0 && entries.every((entry) => !lockedEntry(entry));
+  const canPasteInto = (dir: string): boolean => clip !== null && !closedDir(dir);
 
   const startNew = (dir: string, entryKind: EntryKind, template?: FileTemplate): void => {
-    if (readOnly) return;
+    if (closedDir(dir)) return;
     dispatch({
       type: "namingStarted",
       naming: { kind: "new", dir, entryKind, initial: template?.name ?? "", content: template?.content },
@@ -136,7 +155,7 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
     const refused = (message: string): void => dispatch({ type: "namingRefused", message });
     if (naming.kind === "new") {
       const { dir, entryKind } = naming;
-      run(createEntry(provider, dir, name, entryKind, naming.content), {
+      run(createEntry(provider, dir, name, entryKind, naming.content, view.checkPath), {
         onSuccess: (path) => {
           dispatch({ type: "created", path });
           focusTree();
@@ -148,7 +167,7 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
       });
     } else {
       const from = naming.entry.path;
-      run(renameEntry(provider, from, name), {
+      run(renameEntry(provider, from, name, view.checkPath), {
         onSuccess: (to) => {
           finishNaming();
           followMoves([{ from, to }]);
@@ -174,8 +193,9 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
     dir: string,
     onDone?: (put: readonly ClipEntry[]) => void,
   ): void => {
+    if (closedDir(dir)) return;
     run(
-      inTurn(entries, (entry) => pasteOne(provider, { mode, ...entry }, dir)),
+      inTurn(entries, (entry) => pasteOne(provider, { mode, ...entry }, dir, view.checkPath)),
       {
         onSuccess: (result) => {
           const moves = result.done.map(({ item, value }) => ({ from: item.path, to: value }));
@@ -195,7 +215,9 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
   };
 
   const canDropInto = (entries: readonly FileEntry[], dir: string): boolean =>
-    canChange(entries) && !entries.some((entry) => entry.kind === "directory" && isWithin(dir, entry.path));
+    canChange(entries) &&
+    !closedDir(dir) &&
+    !entries.some((entry) => entry.kind === "directory" && isWithin(dir, entry.path));
   const dropInto = (entries: readonly FileEntry[], dir: string, copy: boolean): void => {
     if (!canDropInto(entries, dir)) return;
     putInto(copy ? "Copied" : "Moved", copy ? "copy" : "cut", entries, dir);
@@ -203,7 +225,7 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
   };
 
   const pasteInto = (dir: string): void => {
-    if (clip === null || !canPaste) return;
+    if (clip === null || !canPasteInto(dir)) return;
     const held = clip;
     putInto("Pasted", held.mode, held.entries, dir, (put) => {
       if (held.mode !== "cut") return;
@@ -280,6 +302,10 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
     });
   };
   const moveNow = (entries: readonly FileEntry[], dir: string): void => {
+    if (closedDir(dir)) {
+      dispatch({ type: "moveFailed", message: `${dir} is read-only: nothing is moved into it.` });
+      return;
+    }
     // A folder being moved, or one inside it, is no place to move to: nothing is moved at all.
     const into = entries.find((entry) => entry.kind === "directory" && isWithin(dir, entry.path));
     if (into !== undefined) {
@@ -287,7 +313,7 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
       return;
     }
     run(
-      inTurn(entries, (entry) => moveInto(provider, entry.path, dir)),
+      inTurn(entries, (entry) => moveInto(provider, entry.path, dir, view.checkPath)),
       {
         holds: true,
         onSuccess: (result) => {
@@ -315,7 +341,8 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
   const openEntry = (entry: FileEntry, how: "key" | "click"): void => {
     if (entry.kind === "directory") {
       if (directoriesOnly && how === "key") {
-        if (!disabledEntry(entry)) host().onPick?.(entry.path);
+        if (disabledEntry(entry)) return;
+        if (host().onPick?.(entry.path) === false) dispatch({ type: "toggled", dir: entry.path });
       } else dispatch({ type: "toggled", dir: entry.path });
       return;
     }
@@ -335,10 +362,11 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
         entries,
         dir,
         readOnly,
+        closed: closedDir(dir),
         directoriesOnly,
         changeable: canChange(entries),
-        canPaste,
-        templates: readOnly ? [] : (view.templates?.(dir) ?? []),
+        canPaste: canPasteInto(dir),
+        templates: closedDir(dir) ? [] : (view.templates?.(dir) ?? []),
         hostItems: entries.length === 0 ? [] : (view.menuItems?.(entries) ?? []),
       },
       {
@@ -356,6 +384,7 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
   return {
     targetDir,
     disabledEntry,
+    closedDir,
     canChange,
     startNew,
     startRename,

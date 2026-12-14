@@ -1,4 +1,4 @@
-import { type JSX, useRef, useState } from "react";
+import { type JSX, useState } from "react";
 import type { CorviClient } from "@corvi/client";
 import type { Entry, Selection } from "../../app-root/api.ts";
 import { useConfirmShortcut } from "../../app-root/keyboard/confirmShortcut.ts";
@@ -37,8 +37,7 @@ export function ReposField({
   onChange: (path: string, patch: Partial<Selection>) => void;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
-  const filter = useRef<HTMLInputElement>(null);
-  const ref = useDialog(open, filter);
+  const ref = useDialog(open);
   useConfirmShortcut(ref, open, () => setOpen(false));
 
   return (
@@ -90,10 +89,9 @@ export function ReposField({
           <i>starts from</i> says, and a pull request merges into <i>merges into</i>.
         </p>
         {/* Mounted only while the dialog is open, so every opening starts the browser over: the
-            start directory, an empty filter, the first row selected. */}
+            start directory, and the tree takes the keyboard. */}
         {open && (
           <RepoBrowser
-            filterRef={filter}
             workspace={workspace}
             client={client}
             selected={repos}

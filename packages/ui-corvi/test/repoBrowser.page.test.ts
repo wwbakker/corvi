@@ -6,16 +6,17 @@ import type {
   DirectoryListingDto,
   RecentRepositoriesDto,
 } from "@corvi/contracts/api";
+import { budget, until } from "@corvi/test-support/wait";
 import { usePageHarness } from "./page/harness.ts";
 import { CHANGE } from "./page/server.ts";
 
 /**
- * The repository browser as a keyboard drives it: it opens in the filter with a row selected, the
- * arrows walk the list and wrap, Enter goes in, Alt+↑ comes back out, and Shift+Enter presses the
- * row's Add. What the server answers for a listing is pinned in `apps/server/test/repos*.test.ts`;
- * this is the way through the dialog, which is where the keys live. The fake lists three
- * directories, two of them repositories, and the change has none yet, so every row has something
- * to offer.
+ * The repository browser: the disk in the file browser's directories mode, a mark on each
+ * repository, Enter or the menu's entry adding one (and taking it out again), and the recent strip
+ * with its Alt chords. What the server answers for a listing is pinned in
+ * `apps/server/test/repos*.test.ts`, and the browser's own keys in its package's page test; this is
+ * the way through the dialog. The fake lists three directories, two of them repositories, and the
+ * change has none yet.
  */
 const { usable, open } = await usePageHarness("repo-browser");
 
@@ -31,10 +32,30 @@ const listings: Record<string, DirectoryListingDto> = {
       { path: `${REPOS}/plain`, name: "plain", isRepo: false },
     ],
   },
-  [`${REPOS}/plain`]: { path: `${REPOS}/plain`, entries: [] },
+  [`${REPOS}/plain`]: {
+    path: `${REPOS}/plain`,
+    entries: [{ path: `${REPOS}/plain/inner`, name: "inner", isRepo: true }],
+  },
+  [`${REPOS}/plain/inner`]: { path: `${REPOS}/plain/inner`, entries: [] },
+  "/home/me": {
+    path: "/home/me",
+    entries: [
+      { path: "/home/me/.config", name: ".config", isRepo: false },
+      { path: REPOS, name: "repos", isRepo: false },
+    ],
+  },
   [`${REPOS}/alpha`]: { path: `${REPOS}/alpha`, entries: [] },
   [`${REPOS}/beta`]: { path: `${REPOS}/beta`, entries: [] },
 };
+
+/** A listing as the route answers it: dot-directories only when asked for. */
+const hiddenOnly = (
+  listing: DirectoryListingDto | undefined,
+  hidden: boolean,
+): DirectoryListingDto | undefined =>
+  listing === undefined
+    ? undefined
+    : { ...listing, entries: listing.entries.filter((entry) => hidden || !entry.name.startsWith(".")) };
 
 /** The repositories recent changes used, as the server answers them: one in the listing, two
  * elsewhere — the strip is how those are reached without walking there. Three, so the chord can be
@@ -58,7 +79,7 @@ const openDashboard = async (
     },
     handle: (request) =>
       request.path === "/api/repos"
-        ? listings[request.search.get("path") ?? REPOS]
+        ? hiddenOnly(listings[request.search.get("path") ?? REPOS], request.search.get("hidden") === "1")
         : request.path === "/api/repos/recent"
           ? recentAnswer()
           : request.path === "/api/repos/branches"
@@ -68,19 +89,13 @@ const openDashboard = async (
   return page;
 };
 
-/** The dialog's own pane: the listing on the left, the chosen repositories on the right. */
-const listing = (page: Page): Locator => page.locator("dialog[open] .browser .listing");
-const filter = (page: Page): Locator => listing(page).locator("input.filter");
-const rows = (page: Page): Locator => listing(page).locator(".entries button.dir");
-
-/** The row the keyboard is on, by its name. */
-const selected = async (page: Page): Promise<string> => {
-  const row = listing(page).locator(".entries button.dir.selected");
-  expect(await row.count()).toBe(1);
-  // The row a keypress would act on is the row with the cursor, and it says so to a screen reader.
-  expect(await row.getAttribute("aria-current")).toBe("true");
-  // A row reads "alpha/" with the repo tag after it; the name is what the list is about.
-  return (await row.innerText()).split("\n")[0]!.trim();
+/** The dialog's tree, and a directory's row in it: the browser names it by its path below `/`. */
+const tree = (page: Page): Locator => page.locator("dialog[open] .browser .fb-tree");
+const row = (page: Page, absolute: string): Locator =>
+  tree(page).locator(`[data-path="${absolute.slice(1)}"]`);
+const markOf = async (page: Page, absolute: string): Promise<string> => {
+  const mark = row(page, absolute).locator(".fb-mark");
+  return (await mark.count()) === 0 ? "" : (await mark.innerText()).trim();
 };
 
 /** How many repositories the dialog holds so far. */
@@ -89,110 +104,113 @@ const chosen = async (page: Page): Promise<number> => {
   return Number(heading.replace(/\D/g, ""));
 };
 
-/** Where the keyboard is: the filter's own name is what says the browser opened in it. */
-const focusedName = (page: Page): Promise<string | null> =>
-  page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? null);
+const openBrowser = async (page: Page): Promise<void> => {
+  await page.waitForSelector('button[title="Edit Local changes"]');
+  await page.locator('button[title="Edit Local changes"]').click();
+  await row(page, `${REPOS}/alpha`).waitFor();
+};
+
+const focusedRole = (page: Page): Promise<string | null> =>
+  page.evaluate(() => document.activeElement?.getAttribute("role") ?? null);
 
 test.skipIf(!usable)(
-  "the browser opens in the filter, on the first row, and walks from there",
+  "the browser opens on the repositories directory with the tree's keyboard, and marks repositories",
   async () => {
-    {
-      const page = await openDashboard();
-      await page.waitForSelector('button[title="Edit Local changes"]');
-      await page.locator('button[title="Edit Local changes"]').click();
-      await rows(page).first().waitFor();
-
-      // Open, the keyboard is in the filter rather than on the dialog or the breadcrumb.
-      expect(await focusedName(page)).toBe("Filter directories");
-      expect(await selected(page)).toBe("alpha/");
-
-      // Down and Up walk the list and wrap at both ends.
-      await page.keyboard.press("ArrowDown");
-      expect(await selected(page)).toBe("beta/");
-      await page.keyboard.press("ArrowDown");
-      expect(await selected(page)).toBe("plain/");
-      await page.keyboard.press("ArrowDown");
-      expect(await selected(page)).toBe("alpha/");
-      await page.keyboard.press("ArrowUp");
-      expect(await selected(page)).toBe("plain/");
-
-      // Enter walks into the selected directory, and the pane says it is empty rather than stuck.
-      await page.keyboard.press("Enter");
-      await listing(page).locator(".entries .hint", { hasText: "empty" }).waitFor();
-      expect(await listing(page).locator(".breadcrumb").innerText()).toContain("repos/plain");
-
-      // Alt+↑ walks back out, and the selection starts over at the top of the new listing.
-      await page.keyboard.press("Alt+ArrowUp");
-      await rows(page).first().waitFor();
-      expect(await listing(page).locator(".breadcrumb").innerText()).toContain("repos");
-      expect(await selected(page)).toBe("alpha/");
-
-      // The filter narrows the list and the selection goes back to what is left.
-      await filter(page).fill("bet");
-      expect(await rows(page).count()).toBe(1);
-      expect(await selected(page)).toBe("beta/");
-      await filter(page).fill("");
-      expect(await selected(page)).toBe("alpha/");
-    }
+    const page = await openDashboard();
+    await openBrowser(page);
+    expect(await focusedRole(page)).toBe("tree");
+    expect(await markOf(page, `${REPOS}/alpha`)).toBe("repo");
+    expect(await markOf(page, `${REPOS}/beta`)).toBe("repo");
+    expect(await markOf(page, `${REPOS}/plain`)).toBe("");
+    expect(await row(page, `${REPOS}/alpha`).getAttribute("aria-label")).toBe("alpha, a repository");
+    // It can walk anywhere from there: up to the disk's root.
+    expect(await page.locator("dialog[open] .fb-crumb").first().innerText()).toBe("/");
   },
   120_000,
 );
 
 test.skipIf(!usable)(
-  "Shift+Enter presses the row's Add, and only where the button could be pressed",
+  "Enter adds the repository under the cursor and takes it out again, and a plain directory is not added",
   async () => {
-    {
-      const page = await openDashboard();
-      await page.waitForSelector('button[title="Edit Local changes"]');
-      await page.locator('button[title="Edit Local changes"]').click();
-      await rows(page).first().waitFor();
+    const page = await openDashboard();
+    await openBrowser(page);
 
-      // A directory that is not a repository: the Add button is disabled, and so is the key.
-      await filter(page).fill("plain");
-      await page.keyboard.press("Shift+Enter");
-      expect(await chosen(page)).toBe(0);
-      expect(
-        await page.locator("dialog[open] .selected-pane").getByText("no repositories selected").count(),
-      ).toBe(1);
+    // The first row: alpha, a repository.
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await page.locator("dialog[open] .selected-pane .selection").first().waitFor();
+    expect(await chosen(page)).toBe(1);
+    expect(await page.locator("dialog[open] .selected-pane .path").innerText()).toBe(`${REPOS}/alpha`);
+    expect(await markOf(page, `${REPOS}/alpha`)).toBe("added");
+    // The tree keeps the keyboard.
+    expect(await focusedRole(page)).toBe("tree");
 
-      // A repository: the key adds it, and the row says so — one Add, not a toggle.
-      await filter(page).fill("alpha");
-      await page.keyboard.press("Shift+Enter");
-      await page.locator("dialog[open] .selected-pane .selection").first().waitFor();
-      expect(await chosen(page)).toBe(1);
-      const add = listing(page).locator(".entries li", { hasText: "alpha" }).getByRole("button", {
-        name: "Added",
-      });
-      expect(await add.count()).toBe(1);
-      expect(await add.isDisabled()).toBe(true);
+    await page.keyboard.press("Enter");
+    await until(async () => await chosen(page), 0, budget(10_000));
+    expect(await markOf(page, `${REPOS}/alpha`)).toBe("repo");
 
-      // The same key on the same row is a disabled button: nothing happens, nothing is removed.
-      await page.keyboard.press("Shift+Enter");
-      expect(await chosen(page)).toBe(1);
+    // plain is not a repository: Enter on it adds nothing.
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    expect(await chosen(page)).toBe(0);
 
-      // The keymap names what this pane can do, including the chord it just used.
-      await page.locator("dialog[open] button.keys").click();
-      const keymap = page.locator("dialog[open] .keymap");
-      await keymap.waitFor();
-      const lines = await keymap.innerText();
-      expect(lines).toContain("choose");
-      expect(lines).toContain("open");
-      expect(lines).toContain("up");
-      expect(lines).toContain("add");
-      // The recent strip's chord is listed with the listing's own, so there is one keymap to read.
-      expect(lines).toContain("add recent");
-      // Nothing in the pane is left looking truncated or unnamed.
-      expect(await keymap.locator("li").count()).toBe(5);
+    // Closing and opening again starts the browser over.
+    await page.locator("dialog[open]").getByRole("button", { name: "Cancel" }).click();
+    await page.waitForSelector("dialog[open]", { state: "hidden" });
+    await openBrowser(page);
+    expect(await focusedRole(page)).toBe("tree");
+  },
+  120_000,
+);
 
-      // Closing and opening again starts the browser over: the start directory, an empty
-      // filter, the first row selected — the same place the first opening was.
-      await page.locator("dialog[open]").getByRole("button", { name: "Cancel" }).click();
-      await page.waitForSelector("dialog[open]", { state: "hidden" });
-      await page.locator('button[title="Edit Local changes"]').click();
-      await rows(page).first().waitFor();
-      expect(await focusedName(page)).toBe("Filter directories");
-      expect(await selected(page)).toBe("alpha/");
-    }
+test.skipIf(!usable)(
+  "a plain folder opens on Enter, the crumbs walk up past the start, and hidden directories come in when asked",
+  async () => {
+    const page = await openDashboard();
+    await openBrowser(page);
+
+    // plain is not a repository: Enter opens it, and the repository inside can be added.
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await row(page, `${REPOS}/plain/inner`).waitFor();
+    expect(await chosen(page)).toBe(0);
+    await row(page, `${REPOS}/plain/inner`).dblclick();
+    await page.locator("dialog[open] .selected-pane .selection").first().waitFor();
+    expect(await page.locator("dialog[open] .selected-pane .path").innerText()).toBe(`${REPOS}/plain/inner`);
+
+    // Up past where it opened, to the home directory.
+    await page.locator("dialog[open] .fb-crumb", { hasText: /^me$/ }).click();
+    await row(page, REPOS).waitFor();
+    expect(await row(page, "/home/me/.config").count()).toBe(0);
+    await page.locator("dialog[open]").getByLabel("Show hidden directories").check();
+    await row(page, "/home/me/.config").waitFor();
+    // The same folder, listed again with them.
+    await row(page, REPOS).waitFor();
+  },
+  120_000,
+);
+
+test.skipIf(!usable)(
+  "a repository's menu adds it and removes it; a plain directory's offers neither",
+  async () => {
+    const page = await openDashboard();
+    await openBrowser(page);
+    const menu = page.locator('[role="menu"] [role="menuitem"]');
+
+    await row(page, `${REPOS}/beta`).click({ button: "right" });
+    await menu.filter({ hasText: "Add to the change" }).click();
+    await page.locator("dialog[open] .selected-pane .selection").first().waitFor();
+    expect(await page.locator("dialog[open] .selected-pane .path").innerText()).toBe(`${REPOS}/beta`);
+
+    await row(page, `${REPOS}/beta`).click({ button: "right" });
+    await menu.filter({ hasText: "Remove from the change" }).click();
+    await until(async () => await chosen(page), 0, budget(10_000));
+
+    await row(page, `${REPOS}/plain`).click({ button: "right" });
+    await menu.first().waitFor();
+    expect((await menu.allInnerTexts()).some((item) => /Add to|Remove from/.test(item))).toBe(false);
+    // Nothing here writes to the disk.
+    expect((await menu.allInnerTexts()).some((item) => /Rename|Delete|New/.test(item))).toBe(false);
   },
   120_000,
 );
@@ -200,38 +218,34 @@ test.skipIf(!usable)(
 test.skipIf(!usable)(
   "the recent strip adds a repository with one click, and says which are added",
   async () => {
-    {
-      const page = await openDashboard();
-      await page.waitForSelector('button[title="Edit Local changes"]');
-      await page.locator('button[title="Edit Local changes"]').click();
-      const strip = page.locator('dialog[open] .browser [aria-label="Recent repositories"]');
-      await strip.locator("button.chip").first().waitFor();
+    const page = await openDashboard();
+    await page.waitForSelector('button[title="Edit Local changes"]');
+    await page.locator('button[title="Edit Local changes"]').click();
+    const strip = page.locator('dialog[open] .browser [aria-label="Recent repositories"]');
+    await strip.locator("button.chip").first().waitFor();
+    await row(page, `${REPOS}/alpha`).waitFor();
+    // The strip does not take the keyboard: the tree has it.
+    expect(await focusedRole(page)).toBe("tree");
 
-      // The strip does not take the keyboard: the browser still opens in the filter.
-      await rows(page).first().waitFor();
-      expect(await focusedName(page)).toBe("Filter directories");
+    // Each chip is a repository by name and numbered for its chord, with its full path on hover.
+    const gamma = strip.getByRole("button", { name: "gamma" });
+    expect(await strip.locator("button.chip").allInnerTexts()).toEqual(["1gamma", "2alpha", "3delta"]);
+    expect(await gamma.getAttribute("title")).toBe("/work/gamma · Alt+1");
+    expect(await gamma.getAttribute("aria-keyshortcuts")).toBe("Alt+1");
 
-      // Each chip is a repository by name and numbered for its chord, with its full path on hover.
-      const gamma = strip.getByRole("button", { name: "gamma" });
-      // The number is its own key beside the name, so the text runs them together.
-      expect(await strip.locator("button.chip").allInnerTexts()).toEqual(["1gamma", "2alpha", "3delta"]);
-      expect(await gamma.getAttribute("title")).toBe("/work/gamma · Alt+1");
-      expect(await gamma.getAttribute("aria-keyshortcuts")).toBe("Alt+1");
+    // A click adds it, outside the directory on screen, and the chip then says it is added.
+    await gamma.click();
+    await page.locator("dialog[open] .selected-pane .selection").first().waitFor();
+    expect(await chosen(page)).toBe(1);
+    expect(await page.locator("dialog[open] .selected-pane .path").innerText()).toBe("/work/gamma");
+    expect(await gamma.isDisabled()).toBe(true);
+    expect(await gamma.innerText()).toContain("✓");
 
-      // A click adds it, outside the directory on screen, and the chip then says it is added.
-      await gamma.click();
-      await page.locator("dialog[open] .selected-pane .selection").first().waitFor();
-      expect(await chosen(page)).toBe(1);
-      expect(await page.locator("dialog[open] .selected-pane .path").innerText()).toBe("/work/gamma");
-      expect(await gamma.isDisabled()).toBe(true);
-      expect(await gamma.innerText()).toContain("✓");
-
-      // Adding from the listing marks the same repository's chip, so the two never disagree.
-      await filter(page).fill("alpha");
-      await page.keyboard.press("Shift+Enter");
-      await page.waitForFunction(() => document.querySelectorAll("dialog[open] .selection").length === 2);
-      expect(await strip.getByRole("button", { name: "alpha" }).isDisabled()).toBe(true);
-    }
+    // Adding from the tree marks the same repository's chip, so the two never disagree.
+    await row(page, `${REPOS}/alpha`).dblclick();
+    await page.waitForFunction(() => document.querySelectorAll("dialog[open] .selection").length === 2);
+    expect(await strip.getByRole("button", { name: "alpha" }).isDisabled()).toBe(true);
+    expect(await markOf(page, `${REPOS}/alpha`)).toBe("added");
   },
   120_000,
 );
@@ -239,51 +253,43 @@ test.skipIf(!usable)(
 test.skipIf(!usable)(
   "Alt and a chip's number add that recent repository from anywhere in the browser",
   async () => {
-    {
-      const page = await openDashboard();
-      await page.waitForSelector('button[title="Edit Local changes"]');
-      await page.locator('button[title="Edit Local changes"]').click();
-      const strip = page.locator('dialog[open] .browser [aria-label="Recent repositories"]');
-      await strip.locator("button.chip").first().waitFor();
-      await rows(page).first().waitFor();
+    const page = await openDashboard();
+    await page.waitForSelector('button[title="Edit Local changes"]');
+    await page.locator('button[title="Edit Local changes"]').click();
+    const strip = page.locator('dialog[open] .browser [aria-label="Recent repositories"]');
+    await strip.locator("button.chip").first().waitFor();
+    await row(page, `${REPOS}/alpha`).waitFor();
 
-      // The keymap lists the chord, numbered as far as the strip goes.
-      expect(await listing(page).locator("button.keys").getAttribute("title")).toContain(
-        "Alt+1–3 add recent",
-      );
+    // From the tree, Alt+2 adds the second chip's repository; the keyboard stays where it was.
+    await page.keyboard.press("Alt+Digit2");
+    await page.locator("dialog[open] .selected-pane .selection").first().waitFor();
+    expect(await chosen(page)).toBe(1);
+    expect(await page.locator("dialog[open] .selected-pane .path").innerText()).toBe(`${REPOS}/alpha`);
+    expect(await strip.getByRole("button", { name: "alpha" }).isDisabled()).toBe(true);
+    expect(await focusedRole(page)).toBe("tree");
 
-      // From the filter, Alt+2 adds the second chip's repository; the keyboard stays where it was.
-      await filter(page).focus();
-      await page.keyboard.press("Alt+Digit2");
-      await page.locator("dialog[open] .selected-pane .selection").first().waitFor();
-      expect(await chosen(page)).toBe(1);
-      expect(await page.locator("dialog[open] .selected-pane .path").innerText()).toBe(`${REPOS}/alpha`);
-      expect(await strip.getByRole("button", { name: "alpha" }).isDisabled()).toBe(true);
-      expect(await focusedName(page)).toBe("Filter directories");
+    // Again on an added chip, or on a number with no chip, adds nothing.
+    await page.keyboard.press("Alt+Digit2");
+    await page.keyboard.press("Alt+Digit5");
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    expect(await chosen(page)).toBe(1);
 
-      // Again on an added chip, or on a number with no chip, adds nothing.
-      await page.keyboard.press("Alt+Digit2");
-      await page.keyboard.press("Alt+Digit5");
-      await page.evaluate(
-        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-      );
-      expect(await chosen(page)).toBe(1);
+    // An added chip no longer advertises the chord it would ignore.
+    expect(await strip.getByRole("button", { name: "alpha" }).getAttribute("aria-keyshortcuts")).toBeNull();
 
-      // An added chip no longer advertises the chord it would ignore.
-      expect(await strip.getByRole("button", { name: "alpha" }).getAttribute("aria-keyshortcuts")).toBeNull();
+    // From a chip itself, Alt+1 adds the first one.
+    await strip.getByRole("button", { name: "gamma" }).focus();
+    await page.keyboard.press("Alt+Digit1");
+    await page.waitForFunction(() => document.querySelectorAll("dialog[open] .selection").length === 2);
+    expect(await strip.getByRole("button", { name: "gamma" }).isDisabled()).toBe(true);
 
-      // From a chip itself, Alt+1 adds the first one.
-      await strip.getByRole("button", { name: "gamma" }).focus();
-      await page.keyboard.press("Alt+Digit1");
-      await page.waitForFunction(() => document.querySelectorAll("dialog[open] .selection").length === 2);
-      expect(await strip.getByRole("button", { name: "gamma" }).isDisabled()).toBe(true);
-
-      // And from a row of the listing, Alt+3 adds the third.
-      await rows(page).first().focus();
-      await page.keyboard.press("Alt+Digit3");
-      await page.waitForFunction(() => document.querySelectorAll("dialog[open] .selection").length === 3);
-      expect(await strip.getByRole("button", { name: "delta" }).isDisabled()).toBe(true);
-    }
+    // And from the browser's filter, Alt+3 adds the third.
+    await page.locator("dialog[open] .fb-filter").focus();
+    await page.keyboard.press("Alt+Digit3");
+    await page.waitForFunction(() => document.querySelectorAll("dialog[open] .selection").length === 3);
+    expect(await strip.getByRole("button", { name: "delta" }).isDisabled()).toBe(true);
   },
   120_000,
 );
@@ -297,21 +303,17 @@ test.skipIf(!usable)(
     ]) {
       const page = await openDashboard(answer);
       await page.waitForSelector('button[title="Edit Local changes"]');
-      // The strip's request is independent of the listing's, so an absence only means something
-      // once its answer has arrived and the page has drawn what it made of it.
       const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/repos/recent");
       await page.locator('button[title="Edit Local changes"]').click();
       await answered;
-      await rows(page).first().waitFor();
+      await row(page, `${REPOS}/alpha`).waitFor();
       await page.evaluate(
         () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
       );
-      // The listing is there and usable; the strip is simply absent, and nothing is reported.
+      // The tree is there and usable; the strip is simply absent, and nothing is reported.
       expect(await page.locator("dialog[open] .browser .recent-repositories").count()).toBe(0);
       expect(await page.locator("dialog[open] .error-banner").count()).toBe(0);
-      expect(await focusedName(page)).toBe("Filter directories");
-      // And no chord for chips that are not there.
-      expect(await listing(page).locator("button.keys").getAttribute("title")).not.toContain("add recent");
+      expect(await focusedRole(page)).toBe("tree");
     }
   },
   120_000,

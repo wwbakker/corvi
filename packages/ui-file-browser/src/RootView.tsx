@@ -62,7 +62,7 @@ export function RootView(props: RootViewProps): JSX.Element {
   host.current = props;
 
   const [state, dispatch] = useReducer(reduce, props.selected, (selected) =>
-    initialState(selected === props.carried ? null : startAt(selected)),
+    initialState(selected === props.carried ? null : startAt(selected), props.start, props.expanded),
   );
   const { top, expanded, cursor, filter, naming, menu, dialog } = state;
 
@@ -111,6 +111,11 @@ export function RootView(props: RootViewProps): JSX.Element {
     host.current.onCursorChange?.(cursorEntry, top);
   }, [cursor, cursorEntry, top]);
 
+  // The open folders, for a host that remembers them; the first report is what it seeded.
+  useEffect(() => {
+    host.current.onExpandedChange?.(expanded);
+  }, [expanded]);
+
   useCursorInView(treeRef, cursor, rows);
 
   const menuOpen = menu !== null;
@@ -133,6 +138,7 @@ export function RootView(props: RootViewProps): JSX.Element {
     templates: props.templates,
     menuItems: props.menuItems,
     confirmDelete: props.confirmDelete,
+    checkPath: props.checkPath,
     onClip: props.onClip,
     onClipGone: props.onClipGone,
   });
@@ -187,10 +193,11 @@ export function RootView(props: RootViewProps): JSX.Element {
 
   // --- the controls, for the host's keyboard layer ----------------------------------------
 
+  const toolDir = actions.targetDir(cursorEntry);
   const tools = viewTools({
-    dir: actions.targetDir(cursorEntry),
+    dir: toolDir,
     entries: chosen,
-    readOnly,
+    readOnly: actions.closedDir(toolDir),
     directoriesOnly,
     hasTemplates: (dir) => (props.templates?.(dir).length ?? 0) > 0,
     hasActions: actions.entryItems(chosen).length > 0,
@@ -309,8 +316,10 @@ export function RootView(props: RootViewProps): JSX.Element {
           iconFor={props.iconFor}
           onClick={(entry, how) => treeClick(entry, how, pointer)}
           onDoubleClick={(entry) => {
-            if (directoriesOnly && entry.kind === "directory" && !actions.disabledEntry(entry))
-              host.current.onPick?.(entry.path);
+            if (directoriesOnly && entry.kind === "directory" && !actions.disabledEntry(entry)) {
+              // Its two clicks folded and unfolded it: a folder that is not a pick ends up opened.
+              if (host.current.onPick?.(entry.path) === false) dispatch({ type: "toggled", dir: entry.path });
+            }
           }}
           onMenu={(entry, at) => treeMenuClick(entry, at, pointer)}
           onSubmitName={actions.submitName}
@@ -356,6 +365,8 @@ export function RootView(props: RootViewProps): JSX.Element {
           <Picker
             root={root}
             moving={dialog.entries}
+            closed={actions.closedDir}
+            checkPath={props.checkPath}
             reload={reload}
             onTarget={(dir) => dispatch({ type: "moveTargetChanged", dir })}
             onPick={(dir) => actions.moveNow(dialog.entries, dir)}
@@ -369,11 +380,16 @@ export function RootView(props: RootViewProps): JSX.Element {
 
 /** The Move dialog's picker: a view of the same root in directories-only mode, starting at the
  * first entry's folder. A folder being moved, and what is inside it, is drawn disabled: nothing
- * moves into itself. A folder made in the picker is made in this view's root too: this view lists
+ * moves into itself. So is a folder the host made read-only, and all in it, where nothing is moved
+ * or made. A folder made in the picker is made in this view's root too: this view lists
  * it again, and the host hears of it as of any other. */
 function Picker(props: {
   readonly root: FileRoot;
   readonly moving: readonly FileEntry[];
+  /** The host's read-only folders, as the view moved from sees them. */
+  readonly closed: (dir: string) => boolean;
+  /** The host's refusals, for a folder made in the picker. */
+  readonly checkPath: FileBrowserProps["checkPath"];
   readonly reload: () => void;
   readonly onTarget: (dir: string) => void;
   readonly onPick: (dir: string) => void;
@@ -389,13 +405,20 @@ function Picker(props: {
       mode="directories"
       label={`Folders in ${props.root.label}`}
       selected={parent === "" ? null : parent}
-      decorate={(entry) => (inside(entry) ? { disabled: true, title: "Being moved" } : undefined)}
+      decorate={(entry) =>
+        inside(entry)
+          ? { disabled: true, title: "Being moved" }
+          : props.closed(entry.path)
+            ? { disabled: true, readOnly: true, title: "Read-only" }
+            : undefined
+      }
       onCursorChange={(entry, pickerTop) => props.onTarget(entry?.path ?? pickerTop)}
       onPick={props.onPick}
       onChanged={(change) => {
         props.reload();
         props.onChanged(change);
       }}
+      {...(props.checkPath === undefined ? {} : { checkPath: props.checkPath })}
       clip={null}
       onClip={ignore}
       onClipGone={ignore}

@@ -87,7 +87,7 @@ export const seeScroll = (key: DocumentKey, place: ScrollPlace): void => {
   scrolls.set(key, place);
 };
 
-/** Document key → which folders of a file tree are open, by their path ("" is the tree itself). */
+/** Document key → which folders of a file tree are open, by their root-relative paths. */
 const folders = new Map<DocumentKey, ReadonlySet<string>>();
 
 /** The folders left open in a remembered tree; none when nothing is remembered of it. */

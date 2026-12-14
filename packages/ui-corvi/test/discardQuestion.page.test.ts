@@ -128,7 +128,7 @@ test.skipIf(!usable)(
 
     // The answer was about removing `app`; keeping it after all is not that edit, so the question
     // and its acknowledgement go, and with nothing left to change there is nothing to send.
-    await page.locator("dialog[open]").getByRole("button", { name: "Add", exact: true }).click();
+    await page.locator(`dialog[open] .fb-tree [data-path="${app.path.slice(1)}"]`).dblclick();
     await page.locator("dialog[open] li", { hasText: "untracked files" }).waitFor({ state: "detached" });
     expect(await button(page, "OK").isDisabled()).toBe(true);
     expect(sent).toHaveLength(1);

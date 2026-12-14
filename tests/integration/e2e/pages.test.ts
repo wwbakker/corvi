@@ -2662,11 +2662,10 @@ test.skipIf(!usable)(
         await page.locator(".wizard-sections .repos-field").getByRole("button", { name: "Edit…" }).click();
         await page.waitForSelector("dialog .browser");
 
-        // The fixture repository is in the configured start directory, one Add away.
+        // The fixture repository is in the configured start directory, one double-click away.
         await page
-          .locator(".listing .entries li", { hasText: "example-api" })
-          .getByRole("button", { name: "Add", exact: true })
-          .click();
+          .locator('dialog .browser .fb-tree [role="treeitem"]', { hasText: "example-api" })
+          .dblclick();
         const row = page.locator(".selected-pane li.selection");
         await row.waitFor();
 

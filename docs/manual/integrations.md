@@ -85,13 +85,15 @@ output that should be ignored. Nothing is discarded until the shelf is written, 
 is checked again just before: a file that changed in between stops the shelving with nothing lost.
 
 Selecting a repository's name shows every uncommitted diff in it at once, staged first.
-**Change folder**, at the top, opens the change's own folder as a tree: its plan, its workflow,
-its record and anything else kept there, without the checkouts, which have their own trees.
-The `.json` files at its top are the change's own records and open read-only. Under each
-repository, **Files** opens the change's checkout as a tree. The tree lists what git would
-show: tracked files and untracked files that are not ignored, so `node_modules`, build output and
-`.git` are left out. Files with uncommitted changes carry their status letter, and folders that
-contain one carry a dot. Selecting a file opens it on the right:
+**Files**, under the repositories, is one file browser over the change: its root switcher, at the
+left of the path, chooses between the **Change folder** and each checkout. The change folder holds
+the plan, the workflow, the record and anything else kept there, without the checkouts, which are
+roots of their own; the `.json` files at its top are the change's own records and open read-only. A
+checkout lists what git would show: tracked files and untracked files that are not ignored, so
+`node_modules`, build output and `.git` are left out. Files with uncommitted changes carry their
+status letter, and folders that contain one carry a dot. Selecting a file in the status list above,
+or in **Go to file…**, takes the browser to its root and opens the folders to it. Selecting a file
+opens it on the right:
 
 - An image (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, SVG) is shown at most at its own size,
   with its dimensions underneath.
@@ -102,37 +104,42 @@ contain one carry a dot. Selecting a file opens it on the right:
 - A binary file, a text file over 1 MB, or an image over 10 MB is described but not opened.
 
 **Go to file…**, in the toolbar, finds a file anywhere in the change — the change folder and every
-checkout, as their trees list them — by a few characters of its name, typed in order: `rvfl`
+checkout, as the browser lists them — by a few characters of its name, typed in order: `rvfl`
 finds `review/files.ts`. Matches in the file's own name and at the starts of words rank first.
-Arrow keys move, Enter opens the file, and its tree opens to it.
+Arrow keys move, and Enter opens the file.
 
-**New file…** and **New folder…**, beside a tree's **Files**, make an empty file or folder. The
-path starts as the folder of the file being looked at; folders that do not exist yet are made.
-Something already there is never overwritten: the field says so and stays open. Git lists neither
-an empty folder nor what it ignores, so in a checkout a new folder is followed by the field for a
-file in it, and a new path git ignores is made with a note that the tree will not show it.
+The browser's toolbar makes a **New file** or **New folder** in the folder the cursor is in, and its
+menu (right-click, or the keyboard's menu key) renames, moves, copies, pastes and deletes; its
+keyboard mark lists the keys. Something already there is never overwritten: the name field says so
+and stays open. Git lists neither an empty folder nor what it ignores, so a new path git ignores is
+made with a note that the browser will not show it. A copy keeps each file's mode and copies a
+folder's links as links. A copy or a move that would leave a link pointing outside the root, at
+the change's records or shelves, or at one of its repositories is refused and nothing is left of
+it; neither carries a folder holding a repository of its own. The shelves open read-only.
 
-**Rename…** renames or moves a file (beside an open file's path) or a folder (on the folder's row,
-when it is pointed at) within the same checkout or folder, never over something already there and
-never into itself. In a checkout it is a plain rename by default: git shows the old path deleted
-and the new one untracked until you commit both. Tick **git mv** to rename the way `git mv` does,
-with the rename staged; git refuses a path it does not track, in its own words. The change's
-`.json` records are neither renamed nor made, and nothing is made in or moved into its shelves. In
-the change folder, the shelves, a link to one of the change's repositories or checkouts, and a folder
-holding a checkout stay where they are.
+An open file's **Rename…**, beside its path, renames or moves it within its root. In a checkout it
+is a plain rename by default: git shows the old path deleted and the new one untracked until you
+commit both. Tick **git mv** to rename the way `git mv` does, with the rename staged; git refuses a
+path it does not track, in its own words. The change's `.json` records are neither renamed nor
+made, and nothing is made in, copied into or moved into its shelves. In the change folder, the
+shelves, a link to one of the change's repositories or checkouts, and a folder holding a checkout
+stay where they are.
 
-**Delete…** deletes a file (beside an open file's path) or a folder with everything in it (on the
-folder's row, when it is pointed at). There is no trash, so it asks first, and names what git cannot
-bring back: unstaged edits, untracked files, and ignored files, which the tree does not show. In the
-change folder, which is not in git, that is everything. When those files change before you
-confirm, nothing is deleted and it asks again. A tracked file then shows as deleted, to commit like
-any other change. A link is deleted, never what it points at. Not deleted from here: the change's
-`.json` records, its shelves (the Shelves list deletes those), and a folder holding a checkout, a
-link to one of the change's repositories or checkouts, or another repository.
+**Delete** (the browser's, or **Delete…** beside an open file's path) deletes a file or a folder
+with everything in it. There is no trash, so it asks first, and names what git cannot bring back:
+unstaged edits, untracked files, and ignored files, which the browser does not show. In the change
+folder, which is not in git, that is everything. When those files change before you confirm,
+nothing is deleted and the browser says so; asked again, the question names what is at stake now.
+A tracked file then shows as deleted, to commit like any other change. A link is deleted, never
+what it points at. Not deleted from here: the change's `.json` records, its shelves (the Shelves
+list deletes those), and a folder holding a checkout, a link to one of the change's repositories or
+checkouts, or another repository.
 
-A finished change's files are read-only: nothing is saved, made, renamed or deleted. Paths are
-confined to the checkout: nothing outside it, or inside `.git`, is read or written, even through a
-symlink.
+A finished change's files are read-only: nothing is saved, made, renamed, copied or deleted. Paths
+are confined to their root: nothing outside it, or inside `.git`, is read or written, even through
+a symlink. The same file API (`/api/files/…`) also serves a workspace's own folder and Corvi's
+shipped files (read-only), for the configuration pages that follow; through a remote workspace it
+reaches that workspace's server.
 
 The **Shelves** list shows every shelf of the change; selecting one shows its patch. **Apply**
 puts the work back on a clean checkout, with a three-way merge when the branch has moved since; a

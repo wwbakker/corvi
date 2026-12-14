@@ -20,6 +20,7 @@ type Seam = {
   changes: unknown[];
   opened: string[];
   picked: string[];
+  expanded: string[][];
   hostMenu: string[];
   copied: string[];
   asked: string[];
@@ -218,6 +219,42 @@ describe.skipIf(!harness.usable)("the file browser", () => {
     await page.keyboard.press("Enter");
     await waitForFile(page, "src/more/");
     await page.waitForSelector('[data-path="src/more"]');
+  });
+
+  test("a path the host refuses is refused in the field or as a notice, and nothing is sent", async () => {
+    const page = await harness.open("?checkPath");
+    const before = await files(page);
+    // A new file.
+    await page.click('button[aria-label="New file"]');
+    await page.keyboard.type("held.lock");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('.fb-name-error:has-text("held.lock is kept")');
+    await page.keyboard.press("Escape");
+    // A rename, typed as a path too.
+    await typeTo(page, "notes");
+    await page.keyboard.press("F2");
+    await page.keyboard.press("Control+a");
+    await page.keyboard.type("src/notes.lock");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('.fb-name-error:has-text("src/notes.lock is kept")');
+    await page.keyboard.press("Escape");
+    expect(await files(page)).toEqual(before);
+    // A folder made in the Move to… picker is checked as well.
+    await page.click('[data-path="notes.txt"]', { button: "right" });
+    await page.click('[role="menuitem"]:has-text("Move to…")');
+    const dialog = page.locator("dialog.fb-move-dialog");
+    await dialog.locator('button[aria-label="New folder"]').click();
+    await page.keyboard.type("box.lock");
+    await page.keyboard.press("Enter");
+    await dialog.locator('.fb-name-error:has-text("box.lock is kept")').waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.locator('button:has-text("Cancel")').click();
+    expect(await files(page)).toEqual(before);
+    // A name that is fine is made as ever.
+    await page.click('button[aria-label="New file"]');
+    await page.keyboard.type("held.txt");
+    await page.keyboard.press("Enter");
+    await waitForFile(page, "held.txt");
   });
 
   test("new from a template: its name to start from, and its content", async () => {
@@ -450,12 +487,99 @@ describe.skipIf(!harness.usable)("the file browser", () => {
     expect(await page.inputValue(".fb-filter")).toBe("");
   });
 
+  test("an entry decorated read-only opens and copies, but nothing changes it or goes into it", async () => {
+    const page = await harness.open("?readOnlyDocs");
+    // What would change it is there, disabled; nothing is made in it, and nothing can be pasted.
+    const locked = [
+      "Rename (disabled)",
+      "Move to… (disabled)",
+      "Copy",
+      "Cut (disabled)",
+      "Paste (disabled)",
+      "Copy path",
+      "Delete (disabled)",
+      "Host action",
+    ];
+    await page.click('[data-path="docs"]', { button: "right" });
+    expect(await menuItems(page)).toEqual(locked);
+    await page.keyboard.press("Escape");
+    // A file only the folder is read-only for is as locked, and still opens.
+    await page.click('[data-path="docs"]');
+    await page.click('[data-path="docs/guide.md"]');
+    expect(await seam(page, (s) => s.opened)).toContain("docs/guide.md");
+    await page.click('[data-path="docs/guide.md"]', { button: "right" });
+    expect(await menuItems(page)).toEqual(locked);
+    await page.keyboard.press("Escape");
+    // No key gets round it.
+    await page.click('[data-path="docs/guide.md"]');
+    for (const key of ["F2", "Delete", "Control+x"]) await page.keyboard.press(key);
+    expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("INPUT");
+    expect(await page.$("dialog.fb-delete-dialog")).toBeNull();
+    expect(await page.$('[data-path="docs/guide.md"].fb-cut')).toBeNull();
+    // The cursor's folder is docs: nothing is made there.
+    expect(await page.$('button[aria-label="New file"]')).toBeNull();
+    expect(await page.$('button[aria-label="New folder"]')).toBeNull();
+    // A read-only file in a folder that takes things: the same entries, and New is there.
+    await page.click('[data-path="README.md"]', { button: "right" });
+    expect(await menuItems(page)).toEqual(["New file", "New folder", "New note", ...locked]);
+    await page.keyboard.press("Escape");
+  });
+
+  test("Move to… offers no read-only folder, and moves nothing into one", async () => {
+    const page = await harness.open("?readOnlyDocs");
+    await page.click('[data-path="notes.txt"]', { button: "right" });
+    await page.click('[role="menuitem"]:has-text("Move to…")');
+    const dialog = page.locator("dialog.fb-move-dialog");
+    await dialog.locator('[data-path="docs"]').waitFor();
+    expect(await dialog.locator('[data-path="docs"]').getAttribute("aria-disabled")).toBe("true");
+    expect(await dialog.locator('[data-path="src"]').getAttribute("aria-disabled")).toBeNull();
+    // Chosen anyway, nothing is made there and nothing moves into it: the dialog stays, saying why.
+    await dialog.locator('[data-path="docs"]').click({ force: true });
+    await dialog.locator(".fb-move-target:has-text('docs/')").waitFor();
+    expect(await dialog.locator('button[aria-label="New folder"]').count()).toBe(0);
+    await dialog.locator('button:has-text("Move here")').click();
+    await dialog
+      .locator(".fb-dialog-error", { hasText: "docs is read-only: nothing is moved into it." })
+      .waitFor();
+    expect(await files(page)).toContain("notes.txt");
+    // Another folder takes it.
+    await dialog.locator('[data-path="src"]').click();
+    await dialog.locator(".fb-move-target:has-text('src/')").waitFor();
+    await dialog.locator('button:has-text("Move here")').click();
+    await waitForFile(page, "src/notes.txt");
+    expect(await files(page)).not.toContain("notes.txt");
+  });
+
+  test("the folders a host remembered come in open, and each change of them is reported", async () => {
+    const page = await harness.open("?expanded=docs");
+    await page.waitForSelector('[data-path="docs"][aria-expanded="true"]');
+    expect(await seam(page, (s) => s.expanded.at(-1))).toEqual(["docs"]);
+    await page.click('[data-path="src"]');
+    await page.waitForSelector('[data-path="src"][aria-expanded="true"]');
+    expect(await seam(page, (s) => s.expanded.at(-1))).toEqual(["docs", "src"]);
+  });
+
   test("directories-only mode: folders, and Enter picks one", async () => {
     const page = await harness.open("?mode=directories");
     expect(await rows(page)).toEqual(["agents", "docs", "empty", "src"]);
     expect(await page.$('button[aria-label="New file"]')).toBeNull();
     await typeTo(page, "src");
     await page.keyboard.press("Enter");
+    expect(await seam(page, (s) => s.picked)).toEqual(["src"]);
+  });
+
+  test("directories-only mode: a folder that is not a pick opens on Enter and on a double-click", async () => {
+    const page = await harness.open("?mode=directories&picks=src");
+    await typeTo(page, "docs");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('[data-path="docs"][aria-expanded="true"]');
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('[data-path="docs"][aria-expanded="false"]');
+    await page.dblclick('[data-path="agents"]');
+    await page.waitForSelector('[data-path="agents"][aria-expanded="true"]');
+    expect(await seam(page, (s) => s.picked)).toEqual([]);
+    // A pick is still a pick.
+    await page.dblclick('[data-path="src"]');
     expect(await seam(page, (s) => s.picked)).toEqual(["src"]);
   });
   test("a template's starting name is accepted as it is", async () => {

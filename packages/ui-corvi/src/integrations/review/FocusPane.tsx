@@ -1,11 +1,13 @@
 import { type JSX, useEffect, useState } from "react";
 import { ClientError } from "@corvi/client";
 import { TextSchema } from "@corvi/contracts/api";
-import type { FilePlaced, LocalStatus, Selection } from "@corvi/contracts/integrations/review";
+import type { LocalStatus, Selection } from "@corvi/contracts/integrations/review";
+import type { FilePlaced } from "@corvi/contracts/files";
 import { useChangeWireClient } from "../../app-root/sources/sources.ts";
 import { FileViewer } from "./FileViewer.tsx";
 import { Diff } from "./LocalRows.tsx";
 import { reviewUrl } from "./reviewUrl.ts";
+import { isChangeRecord, isChangeShelf } from "@corvi/contracts/files";
 
 /** What the right-hand pane is showing: one file's diff, a whole repository's, a file of a
  * checkout as it is, or a shelf's patch. One of them at a time, so picking one is leaving the
@@ -16,11 +18,6 @@ export type Focus =
   /** A file of a repository's checkout, or — with no repository — of the change's own folder. */
   | { readonly kind: "file"; readonly repo: string | undefined; readonly file: string }
   | { readonly kind: "shelf"; readonly id: string };
-
-/** Whether a file of the change folder is the store's own record — `change.json` and the other
- * JSON at its top — which the server refuses to write, so the editor does not offer to. */
-export const isStoreRecord = (file: string): boolean =>
-  !file.includes("/") && file.toLowerCase().endsWith(".json");
 
 /** How many diffs a repository's heading asks for at once: the page shares its few connections
  * to the server with the event stream and the terminals. */
@@ -171,7 +168,10 @@ export function FocusPane({
           workspace={workspace}
           repo={focus.repo}
           file={focus.file}
-          readOnly={finished || (focus.repo === undefined && isStoreRecord(focus.file))}
+          readOnly={
+            finished ||
+            (focus.repo === undefined && (isChangeRecord(focus.file) || isChangeShelf(focus.file)))
+          }
           onRenamed={(placed) => onRenamed(focus.repo, placed)}
           onDeleted={() => onDeleted(focus.repo, focus.file)}
         />
@@ -201,8 +201,8 @@ export function FocusPane({
         )
       ) : (
         <p className="hint">
-          select a file to see what changed in it, a repository for all of it, or open its Files to browse the
-          checkout
+          select a file to see what changed in it, a repository for all of it, or a file under Files to open
+          it
         </p>
       )}
     </div>

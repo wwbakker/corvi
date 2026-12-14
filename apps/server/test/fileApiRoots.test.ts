@@ -1,0 +1,432 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { chmod, lstat, mkdir, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { Effect } from "effect";
+import { createChange } from "../src/change/server/index.ts";
+import { checkoutFor } from "../src/change/checkouts.ts";
+import { provisionRepositories } from "../src/change/provisioning.ts";
+import { filesRoutes } from "../src/files/routes.ts";
+import { copyPath } from "../src/files/server/place.ts";
+import { Changes } from "../src/integrations/api/capabilities.ts";
+import { configPath } from "../src/workspace/server/index.ts";
+import type { Change } from "@corvi/changes/record";
+import {
+  rootQuery,
+  type FileContent,
+  type FilePlaced,
+  type FileRootRef,
+  type TreeListing,
+} from "@corvi/contracts/files";
+import {
+  checkoutsOf,
+  gitRepo,
+  routeFetchOf,
+  runEffect,
+  runSh,
+  useOwnChangeRoot,
+  writeTestConfig,
+} from "./helpers.ts";
+
+/**
+ * The file API's other roots — a workspace's configuration directory and the shipped files — and
+ * copy in every root that may change. Each kind of root is held to its folder the same way: no
+ * absolute path, no `..` out, no `.git`, no symlink that leaves it. The change folder's and a
+ * checkout's own rules are `fileApi.test.ts`.
+ */
+let tmp: string;
+let change: Change;
+let repo: string;
+let worktree: string;
+let workspaceDir: string;
+
+const fetchRoute = routeFetchOf(filesRoutes);
+
+const HOME: FileRootRef = { _tag: "workspace", workspace: "home" };
+const BUILTIN: FileRootRef = { _tag: "builtin" };
+const checkoutRoot = (): FileRootRef => ({ _tag: "checkout", change: change.id, repo });
+const changeRoot = (): FileRootRef => ({ _tag: "change", change: change.id });
+
+const get = (route: string, root: FileRootRef, query = "", method = "GET"): Promise<Response> =>
+  fetchRoute(
+    `/api/files${route ? `/${route}` : ""}?${rootQuery(root).toString()}${query ? `&${query}` : ""}`,
+    {
+      method,
+    },
+  );
+const send = (route: string, method: string, body: object): Promise<Response> =>
+  fetchRoute(`/api/files/${route}`, {
+    method,
+    body: JSON.stringify(body),
+    headers: { "content-type": "application/json" },
+  });
+const list = async (root: FileRootRef, dir = ""): Promise<readonly string[]> => {
+  const answer = await get("list", root, `dir=${encodeURIComponent(dir)}`);
+  expect(answer.status).toBe(200);
+  return ((await answer.json()) as TreeListing).entries.map((entry) => `${entry.kind}:${entry.name}`);
+};
+const read = (root: FileRootRef, file: string): Promise<Response> =>
+  get("read", root, `file=${encodeURIComponent(file)}`);
+const copy = (root: FileRootRef, from: string, to: string): Promise<Response> =>
+  send("copy", "POST", { root, from, to });
+const errorOf = async (response: Response): Promise<string> =>
+  ((await response.json()) as { error: string }).error;
+const exists = (path: string): Promise<boolean> =>
+  lstat(path).then(
+    () => true,
+    () => false,
+  );
+
+beforeAll(async () => {
+  tmp = await useOwnChangeRoot("file-api-roots");
+  writeTestConfig({
+    workspaces: [
+      { id: "home", name: "Home" },
+      { id: "far", name: "Far", remote: { url: "https://far.example", workspace: "x", token: "t" } },
+    ],
+  });
+  workspaceDir = join(dirname(configPath()), "workspaces", "home");
+  await rm(workspaceDir, { recursive: true, force: true });
+  await writeFile(join(tmp, "secret.txt"), "outside\n");
+
+  repo = await gitRepo(tmp, "copies");
+  change = await runEffect(
+    createChange({ id: "PROJ-COPY", branch: "PROJ-COPY-work", checkouts: checkoutsOf([repo]) }),
+  );
+  await runEffect(provisionRepositories(change));
+  worktree = (await runEffect(checkoutFor(change, repo)))!;
+  await writeFile(join(worktree, ".gitignore"), "build/\n");
+  await mkdir(join(worktree, "src", "deep"), { recursive: true });
+  await writeFile(join(worktree, "src", "main.ts"), "export {};\n");
+  await writeFile(join(worktree, "src", "deep", "notes.md"), "# Notes\n");
+  await writeFile(join(worktree, "run.sh"), "#!/bin/sh\n");
+  await chmod(join(worktree, "run.sh"), 0o755);
+  await symlink("main.ts", join(worktree, "src", "alias.ts"));
+  await runSh(["git", "add", "-A"], worktree);
+});
+
+afterAll(async () => {
+  await rm(workspaceDir, { recursive: true, force: true });
+  await rm(tmp, { recursive: true, force: true });
+});
+
+test("a workspace without files yet lists empty, and its first file makes its folder", async () => {
+  expect(await list(HOME)).toEqual([]);
+  // A refused request leaves no folder behind.
+  expect((await send("create", "POST", { root: HOME, file: "../made.txt" })).status).toBe(400);
+  expect((await send("save", "PUT", { root: HOME, file: "nothing.md", text: "x" })).status).toBe(404);
+  expect((await copy(HOME, "nothing.md", "something.md")).status).toBe(404);
+  expect(await exists(workspaceDir)).toBe(false);
+  const made = await send("create", "POST", {
+    root: HOME,
+    file: "agents/reviewer.md",
+    content: "# Reviewer\n",
+  });
+  expect(made.status).toBe(200);
+  expect(((await made.json()) as FilePlaced).file).toBe("agents/reviewer.md");
+  expect(await list(HOME)).toEqual(["directory:agents"]);
+  const text = (await (await read(HOME, "agents/reviewer.md")).json()) as FileContent;
+  expect(text).toMatchObject({ _tag: "Text", text: "# Reviewer\n" });
+  if (text._tag !== "Text") throw new Error("expected text");
+  const saved = await send("save", "PUT", {
+    root: HOME,
+    file: "agents/reviewer.md",
+    text: "# Reviewer\n\nCareful.\n",
+    baseRevision: text.revision,
+  });
+  expect(saved.status).toBe(200);
+  const moved = await send("move", "POST", {
+    root: HOME,
+    from: "agents/reviewer.md",
+    to: "agents/review/reviewer.md",
+  });
+  expect(moved.status).toBe(200);
+  expect(await Bun.file(join(workspaceDir, "agents", "review", "reviewer.md")).text()).toBe(
+    "# Reviewer\n\nCareful.\n",
+  );
+});
+
+test("a workspace's files cannot be reached out of, through any path", async () => {
+  await mkdir(workspaceDir, { recursive: true });
+  await symlink(join(tmp, "secret.txt"), join(workspaceDir, "escape.txt"));
+  await mkdir(join(workspaceDir, ".git"), { recursive: true });
+  expect(await list(HOME)).not.toContain("file:escape.txt");
+  expect(await list(HOME)).not.toContain("directory:.git");
+  for (const path of [
+    "/etc/passwd",
+    "../secret.txt",
+    "agents/../../secret.txt",
+    ".git/config",
+    "escape.txt",
+  ]) {
+    expect([path, (await read(HOME, path)).status]).toEqual([path, 400]);
+  }
+  expect((await send("save", "PUT", { root: HOME, file: "escape.txt", text: "x" })).status).toBe(400);
+  expect((await send("create", "POST", { root: HOME, file: "../made.txt" })).status).toBe(400);
+  expect((await copy(HOME, "escape.txt", "kept.txt")).status).toBe(400);
+  expect(await Bun.file(join(tmp, "secret.txt")).text()).toBe("outside\n");
+  expect(await exists(join(workspaceDir, "kept.txt"))).toBe(false);
+});
+
+test("only a workspace this server holds is a root: an unknown one is not there, a remote one is its server's", async () => {
+  expect((await get("list", { _tag: "workspace", workspace: "nowhere" })).status).toBe(404);
+  const remote = await get("list", { _tag: "workspace", workspace: "far" });
+  expect(remote.status).toBe(400);
+  expect(await errorOf(remote)).toMatch(/remote workspace/);
+  expect((await fetchRoute("/api/files/list?root=elsewhere")).status).toBe(400);
+  expect((await fetchRoute("/api/files/list?root=workspace")).status).toBe(400);
+});
+
+test("the shipped files are one folder per kind, readable", async () => {
+  expect(await list(BUILTIN)).toEqual([
+    "directory:actions",
+    "directory:harness-profiles",
+    "directory:subagents",
+    "directory:workflow-steps",
+    "directory:workflow-templates",
+  ]);
+  expect(await list(BUILTIN, "actions")).toContain("file:brief.md");
+  const brief = (await (await read(BUILTIN, "actions/brief.md")).json()) as FileContent;
+  expect(brief._tag).toBe("Text");
+  const all = (await (await get("all", BUILTIN)).json()) as { files: string[] };
+  expect(all.files).toContain("actions/brief.md");
+  expect((await read(BUILTIN, "nothing/brief.md")).status).toBe(404);
+});
+
+test("the shipped files change for nothing, and are held to their folders", async () => {
+  const brief = (await (await read(BUILTIN, "actions/brief.md")).json()) as FileContent;
+  if (brief._tag !== "Text") throw new Error("expected text");
+  const refusals = await Promise.all([
+    send("save", "PUT", { root: BUILTIN, file: "actions/brief.md", text: "x", baseRevision: brief.revision }),
+    send("create", "POST", { root: BUILTIN, file: "actions/new.md" }),
+    send("move", "POST", { root: BUILTIN, from: "actions/brief.md", to: "actions/b.md" }),
+    copy(BUILTIN, "actions/brief.md", "actions/copy.md"),
+    get("deletion", BUILTIN, "file=actions/brief.md"),
+    get("", BUILTIN, "file=actions/brief.md&revision=x", "DELETE"),
+  ]);
+  for (const refused of refusals) {
+    expect(refused.status).toBe(400);
+    expect(await errorOf(refused)).toMatch(/read-only/);
+  }
+  for (const path of ["/etc/passwd", "../secret.txt", "actions/../../secret.txt", "actions/.git/HEAD"]) {
+    expect([path, (await read(BUILTIN, path)).status]).toEqual([path, 400]);
+  }
+  expect((await read(BUILTIN, "actions/../workflow-steps")).status).not.toBe(200);
+});
+
+test("a copied file keeps its mode, and is never written over something", async () => {
+  const copied = await copy(checkoutRoot(), "run.sh", "tools/run-again.sh");
+  expect(copied.status).toBe(200);
+  expect(((await copied.json()) as FilePlaced).file).toBe("tools/run-again.sh");
+  expect((await stat(join(worktree, "tools", "run-again.sh"))).mode & 0o777).toBe(0o755);
+  expect(await Bun.file(join(worktree, "run.sh")).text()).toBe("#!/bin/sh\n");
+
+  await writeFile(join(worktree, "taken.txt"), "mine\n");
+  expect((await copy(checkoutRoot(), "run.sh", "taken.txt")).status).toBe(409);
+  expect((await copy(checkoutRoot(), "run.sh", "run.sh")).status).toBe(409);
+  expect(await Bun.file(join(worktree, "taken.txt")).text()).toBe("mine\n");
+  expect((await copy(checkoutRoot(), "nothing.txt", "something.txt")).status).toBe(404);
+});
+
+test("a copied folder takes everything in it, its links as links, never into itself", async () => {
+  const copied = await copy(checkoutRoot(), "src", "lib/src");
+  expect(copied.status).toBe(200);
+  expect(await Bun.file(join(worktree, "lib", "src", "deep", "notes.md")).text()).toBe("# Notes\n");
+  expect(await readlink(join(worktree, "lib", "src", "alias.ts"))).toBe("main.ts");
+  expect((await copy(checkoutRoot(), "src", "src/inner")).status).toBe(400);
+  expect(await exists(join(worktree, "src", "inner"))).toBe(false);
+  expect((await copy(checkoutRoot(), "", "everything")).status).toBe(400);
+});
+
+test("a copy that would carry anything out of its folder is refused before anything is written", async () => {
+  await mkdir(join(worktree, "leaky"), { recursive: true });
+  await writeFile(join(worktree, "leaky", "fine.txt"), "fine\n");
+  await symlink(join(tmp, "secret.txt"), join(worktree, "leaky", "out.txt"));
+  const leak = await copy(checkoutRoot(), "leaky", "leaky-copy");
+  expect(leak.status).toBe(400);
+  expect(await errorOf(leak)).toMatch(/links outside/);
+  expect(await exists(join(worktree, "leaky-copy"))).toBe(false);
+
+  // A relative link that stays inside where it is, but would point out from where the copy goes.
+  await mkdir(join(worktree, "nested", "a"), { recursive: true });
+  await symlink("../../README.md", join(worktree, "nested", "a", "readme"));
+  const shifted = await copy(checkoutRoot(), "nested/a", "a");
+  expect(shifted.status).toBe(400);
+  expect(await errorOf(shifted)).toMatch(/would link outside/);
+  expect(await exists(join(worktree, "a"))).toBe(false);
+
+  // Nested further down, the same link still lands inside: copied as the link.
+  expect((await copy(checkoutRoot(), "nested/a", "nested/b")).status).toBe(200);
+  expect(await readlink(join(worktree, "nested", "b", "readme"))).toBe("../../README.md");
+});
+
+test("links placed beside each other cannot lead out together, and a copy that tried is taken back", async () => {
+  // Each link stays inside where it is: `a` is `deep`, and `b`, through `a`, is the checkout. Copied
+  // one folder up, `a` is the checkout and `b` through it the change folder above.
+  await mkdir(join(worktree, "chain", "dir"), { recursive: true });
+  await symlink("..", join(worktree, "chain", "dir", "a"));
+  await symlink("a/..", join(worktree, "chain", "dir", "b"));
+  const chained = await copy(checkoutRoot(), "chain/dir", "chained");
+  expect(chained.status).toBe(400);
+  expect(await errorOf(chained)).toMatch(/would link outside its folder from chained/);
+  expect(await exists(join(worktree, "chained"))).toBe(false);
+  // Into a folder made on the way, that folder goes too: a link three levels down that leads to
+  // the top leads above it from two.
+  await mkdir(join(worktree, "three", "x", "a"), { recursive: true });
+  await symlink("../../../README.md", join(worktree, "three", "x", "a", "readme"));
+  expect((await copy(checkoutRoot(), "three/x/a", "new-parent/a")).status).toBe(400);
+  expect(await exists(join(worktree, "new-parent"))).toBe(false);
+
+  // A link to a file that is not there yet, under a link that leaves the root: lexically inside,
+  // really outside.
+  await mkdir(join(worktree, "dst"), { recursive: true });
+  await symlink(tmp, join(worktree, "dst", "away"));
+  await mkdir(join(worktree, "srcs", "away"), { recursive: true });
+  await mkdir(join(worktree, "srcs", "sub"), { recursive: true });
+  await writeFile(join(worktree, "srcs", "away", "f.txt"), "f\n");
+  await symlink("../away/f.txt", join(worktree, "srcs", "sub", "link"));
+  const throughLink = await copy(checkoutRoot(), "srcs/sub", "dst/sub");
+  expect(throughLink.status).toBe(400);
+  expect(await exists(join(worktree, "dst", "sub"))).toBe(false);
+});
+
+test("a copy keeps a repository of its own and a checkout where they are", async () => {
+  await mkdir(join(worktree, "vendor", "own", ".git"), { recursive: true });
+  await writeFile(join(worktree, "vendor", "own", "a.txt"), "a\n");
+  const nested = await copy(checkoutRoot(), "vendor", "vendor-copy");
+  expect(nested.status).toBe(400);
+  expect(await errorOf(nested)).toMatch(/repository of its own/);
+  expect(await exists(join(worktree, "vendor-copy"))).toBe(false);
+});
+
+test("a workspace's files copy like any root's", async () => {
+  await mkdir(join(workspaceDir, "agents"), { recursive: true });
+  await writeFile(join(workspaceDir, "agents", "one.md"), "# One\n");
+  expect((await copy(HOME, "agents", "agents-copy")).status).toBe(200);
+  expect(await Bun.file(join(workspaceDir, "agents-copy", "one.md")).text()).toBe("# One\n");
+  expect((await copy(HOME, "agents/one.md", "agents/one.md")).status).toBe(409);
+});
+
+test("a move carries its links only where they still stay inside, and leaves repositories alone", async () => {
+  await mkdir(join(worktree, "movable", "a"), { recursive: true });
+  await symlink("../../README.md", join(worktree, "movable", "a", "readme"));
+  const shifted = await send("move", "POST", { root: checkoutRoot(), from: "movable/a", to: "moved-a" });
+  expect(shifted.status).toBe(400);
+  expect(await errorOf(shifted)).toMatch(/would link outside its folder from moved-a: it is not moved/);
+  // Put back where it was.
+  expect(await readlink(join(worktree, "movable", "a", "readme"))).toBe("../../README.md");
+  expect(await exists(join(worktree, "moved-a"))).toBe(false);
+  expect(
+    (await send("move", "POST", { root: checkoutRoot(), from: "three/x/a", to: "new-home/a" })).status,
+  ).toBe(400);
+  expect(await exists(join(worktree, "new-home"))).toBe(false);
+  expect(await readlink(join(worktree, "three", "x", "a", "readme"))).toBe("../../../README.md");
+  // One level down instead, the link still lands inside: moved as the link.
+  expect(
+    (await send("move", "POST", { root: checkoutRoot(), from: "movable/a", to: "movable/b" })).status,
+  ).toBe(200);
+  expect(await readlink(join(worktree, "movable", "b", "readme"))).toBe("../../README.md");
+
+  const nested = await send("move", "POST", { root: checkoutRoot(), from: "vendor", to: "vendored" });
+  expect(nested.status).toBe(400);
+  expect(await errorOf(nested)).toMatch(/repository of its own/);
+  expect(await exists(join(worktree, "vendor", "own", ".git"))).toBe(true);
+});
+
+test("a new path is confined before anything there is looked at", async () => {
+  // The same answer whether or not the file outside is there: no 409 through a link out.
+  await symlink(tmp, join(worktree, "outward"));
+  for (const file of ["outward/secret.txt", "outward/not-there.txt"]) {
+    const made = await send("create", "POST", { root: checkoutRoot(), file });
+    expect([file, made.status]).toEqual([file, 400]);
+  }
+  // A link that leads nowhere is no folder to make things in: a refusal, not a failure.
+  await symlink(join(tmp, "nowhere", "missing"), join(worktree, "dangling"));
+  for (const file of ["dangling/child.txt", "dangling/sub/child.txt"]) {
+    const made = await send("create", "POST", { root: checkoutRoot(), file });
+    expect([file, made.status]).toEqual([file, 400]);
+    expect(await errorOf(made)).toMatch(/leads nowhere/);
+  }
+  // In the change folder a record that is there is refused as a record, not as taken.
+  const record = await send("create", "POST", { root: changeRoot(), file: "change.json" });
+  expect(record.status).toBe(400);
+});
+
+test("a shelf is not saved over from here", async () => {
+  const shelf = join(worktree, "..", "shelves", "copies", "kept.patch");
+  await mkdir(dirname(shelf), { recursive: true });
+  await writeFile(shelf, "diff\n");
+  const saved = await send("save", "PUT", {
+    root: changeRoot(),
+    file: "shelves/copies/kept.patch",
+    text: "x",
+  });
+  expect(saved.status).toBe(400);
+  expect(await errorOf(saved)).toMatch(/Shelves list/);
+  expect(await Bun.file(shelf).text()).toBe("diff\n");
+});
+
+test("in a checkout a copy git ignores says so", async () => {
+  const copied = await copy(checkoutRoot(), "src/main.ts", "build/main.ts");
+  expect(copied.status).toBe(200);
+  expect(await copied.json()).toEqual({ file: "build/main.ts", ignored: true });
+});
+
+test("in the change folder a copy lands off the records, the shelves and the checkouts", async () => {
+  const folder = join(worktree, "..");
+  await writeFile(join(folder, "notes.md"), "notes\n");
+  expect((await copy(changeRoot(), "notes.md", "notes-copy.md")).status).toBe(200);
+  expect(await Bun.file(join(folder, "notes-copy.md")).text()).toBe("notes\n");
+  expect((await copy(changeRoot(), "notes.md", "plan.json")).status).toBe(400);
+  expect((await copy(changeRoot(), "notes.md", "shelves/notes.md")).status).toBe(400);
+  // A record or a shelf is only read by a copy: copied out, it is a file like any other.
+  expect((await copy(changeRoot(), "change.json", "notes/record.json")).status).toBe(200);
+  expect(await Bun.file(join(folder, "notes", "record.json")).text()).toBe(
+    await Bun.file(join(folder, "change.json")).text(),
+  );
+  await mkdir(join(folder, "shelves", "kept"), { recursive: true });
+  await writeFile(join(folder, "shelves", "kept", "a.patch"), "diff\n");
+  expect((await copy(changeRoot(), "shelves/kept/a.patch", "a.patch")).status).toBe(200);
+  expect((await copy(changeRoot(), "shelves/kept/a.patch", "shelves/kept/b.patch")).status).toBe(400);
+  // Moved, a record and a shelf stay where they are.
+  const moved = await send("move", "POST", { root: changeRoot(), from: "change.json", to: "record.json" });
+  expect(moved.status).toBe(400);
+  expect(await exists(join(folder, "record.json"))).toBe(false);
+  const checkout = worktree.slice(folder.length + 1);
+  expect((await copy(changeRoot(), checkout, "checkout-copy")).status).toBe(400);
+  expect((await copy(changeRoot(), "notes.md", `${checkout}/notes.md`)).status).toBe(400);
+  expect(await exists(join(worktree, "notes.md"))).toBe(false);
+  // A folder holding a link to the checkout: refused, the link named for what it is.
+  await mkdir(join(folder, "links"), { recursive: true });
+  await symlink(worktree, join(folder, "links", "checkout"));
+  const linked = await copy(changeRoot(), "links", "links-copy");
+  expect(linked.status).toBe(400);
+  expect(await errorOf(linked)).toMatch(/links\/checkout links to a repository of this change/);
+  expect(await exists(join(folder, "links-copy"))).toBe(false);
+});
+
+test("a finished change's roots copy nothing", async () => {
+  const finishedChanges = Effect.gen(function* () {
+    const changes = yield* Changes;
+    return {
+      ...changes,
+      read: (id: string) =>
+        Effect.map(changes.read(id), (found) =>
+          found ? { ...found, completedAt: "2026-01-02T00:00:00Z" } : found,
+        ),
+    };
+  });
+  for (const root of [changeRoot(), checkoutRoot()]) {
+    const outcome = await runEffect(
+      Effect.gen(function* () {
+        const changes = yield* finishedChanges;
+        return yield* copyPath(root, { from: "README.md", to: "README-copy.md" }).pipe(
+          Effect.provideService(Changes, changes),
+          Effect.map(() => "copied"),
+          Effect.catch((error) => Effect.succeed(error.message)),
+        );
+      }),
+    );
+    expect([root._tag, outcome]).toEqual([root._tag, expect.stringMatching(/finished/)]);
+  }
+  expect(await exists(join(worktree, "README-copy.md"))).toBe(false);
+});

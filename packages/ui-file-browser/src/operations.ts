@@ -64,6 +64,7 @@ export const pasteOne = (
   provider: FileProvider,
   clip: { readonly mode: Clip["mode"] } & ClipEntry,
   dir: string,
+  check?: PathCheck,
 ): Effect.Effect<string, FileBrowserError> =>
   Effect.gen(function* () {
     if (clip.kind === "directory" && isWithin(dir, clip.path))
@@ -73,10 +74,12 @@ export const pasteOne = (
     if (clip.mode === "cut") {
       if (parentOf(clip.path) === dir) return clip.path;
       const to = joinPath(dir, nameOf(clip.path));
+      yield* checked(to, check);
       yield* provider.move(clip.path, to);
       return to;
     }
     const to = joinPath(dir, yield* freeName(provider, dir, nameOf(clip.path)));
+    yield* checked(to, check);
     yield* provider.copy(clip.path, to);
     return to;
   });
@@ -88,9 +91,11 @@ export const createEntry = (
   name: string,
   kind: EntryKind,
   content?: Effect.Effect<string, FileBrowserError>,
+  check?: PathCheck,
 ): Effect.Effect<string, FileBrowserError> =>
   Effect.gen(function* () {
     const path = joinPath(dir, yield* validName(name));
+    yield* checked(path, check);
     const text = content === undefined ? undefined : yield* content;
     yield* provider.create(path, kind, text);
     return path;
@@ -101,6 +106,7 @@ export const renameEntry = (
   provider: FileProvider,
   from: string,
   typed: string,
+  check?: PathCheck,
 ): Effect.Effect<string, FileBrowserError> =>
   Effect.gen(function* () {
     const trimmed = typed.trim();
@@ -110,6 +116,7 @@ export const renameEntry = (
     if (to === from) return from;
     if (to.split("/").some((part) => part === "" || part === "." || part === ".."))
       return yield* new FileOperationError({ message: `${typed} is not a path inside the root.` });
+    yield* checked(to, check);
     yield* provider.move(from, to);
     return to;
   });
@@ -119,8 +126,18 @@ export const moveInto = (
   provider: FileProvider,
   from: string,
   dir: string,
+  check?: PathCheck,
 ): Effect.Effect<string, FileBrowserError> =>
-  pasteOne(provider, { mode: "cut", path: from, kind: "directory" }, dir);
+  pasteOne(provider, { mode: "cut", path: from, kind: "directory" }, dir, check);
+
+/** A host's reason to refuse a path (`FileBrowserProps.checkPath`). */
+export type PathCheck = (path: string) => string | undefined;
+
+/** Refused, with the host's reason, before anything is sent. */
+const checked = (path: string, check: PathCheck | undefined): Effect.Effect<void, FileBrowserError> => {
+  const reason = check?.(path);
+  return reason === undefined ? Effect.void : Effect.fail(new FileOperationError({ message: reason }));
+};
 
 const validName = (name: string): Effect.Effect<string, FileBrowserError> => {
   const trimmed = name.trim();

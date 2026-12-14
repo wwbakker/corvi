@@ -6,66 +6,90 @@ import { createChange } from "../src/change/server/index.ts";
 import { readSidecar } from "../src/change/server/store.ts";
 import { textRevision } from "../src/capabilities/files.ts";
 import { checkoutFor } from "../src/change/checkouts.ts";
-import { Bus } from "../src/integrations/api/capabilities.ts";
-import { dispatchIntegrationRoute } from "../src/integrations/index.ts";
-import { serverRequest } from "../src/capabilities/request.ts";
+import { Bus, Changes } from "../src/integrations/api/capabilities.ts";
 import { provisionRepositories } from "../src/change/provisioning.ts";
-import {
-  createPath,
-  deletePath,
-  filesOf,
-  levelOf,
-  LOST_LIMIT,
-  relativeInside,
-  renamePath,
-  saveFile,
-  TEXT_LIMIT,
-  type HardLink,
-} from "../src/integrations/review/files.ts";
+import { filesRoutes } from "../src/files/routes.ts";
+import { relativeInside } from "../src/files/server/confine.ts";
+import { createPath, movePath, type HardLink } from "../src/files/server/place.ts";
+import { levelOf, listAllFiles, saveFile, TEXT_LIMIT } from "../src/files/server/read.ts";
+import { deletePath, LOST_LIMIT } from "../src/files/server/remove.ts";
 import type { Change } from "@corvi/changes/record";
-import type {
-  DeletionAssessment,
-  FileContent,
-  FileList,
-  FilePlaced,
-  FileSaved,
-  TreeListing,
-} from "@corvi/contracts/integrations/review";
-import { checkoutsOf, commitIn, runEffect, runSh, useOwnChangeRoot, gitRepo } from "./helpers.ts";
+import {
+  rootQuery,
+  type DeletionAssessment,
+  type FileContent,
+  type FileList,
+  type FilePlaced,
+  type FileRootRef,
+  type FileSaved,
+  type TreeListing,
+} from "@corvi/contracts/files";
+import {
+  checkoutsOf,
+  commitIn,
+  routeFetchOf,
+  runEffect,
+  runSh,
+  useOwnChangeRoot,
+  gitRepo,
+} from "./helpers.ts";
 
 /**
- * The review tab's file browser over the extension's routes: a checkout's tree as git sees it,
- * one file as text, image or neither, and saving text against the revision it was read at —
- * every path confined to the change's checkout.
+ * The file API over a change's two roots: a checkout's tree as git sees it, the change folder as
+ * the disk has it without its checkouts, one file as text, image or neither, saving against the
+ * revision it was read at, and making, moving and deleting — every path confined to its root. The
+ * other root kinds and copy are `fileApiRoots.test.ts`.
  */
 let tmp: string;
 let change: Change;
 let repo: string;
 let worktree: string;
 
-const ext = async (path: string, method = "GET", body?: unknown): Promise<Response> => {
-  const response = dispatchIntegrationRoute(
-    serverRequest(`http://localhost/api/ext/review/${path}`, {
+const fetchRoute = routeFetchOf(filesRoutes);
+
+/** The change folder, or — with a repository — the change's checkout of it. */
+const rootOf = (id: string, repository?: string | null): FileRootRef =>
+  repository ? { _tag: "checkout", change: id, repo: repository } : { _tag: "change", change: id };
+
+const get = (route: string, root: FileRootRef, query = "", method = "GET"): Promise<Response> =>
+  fetchRoute(
+    `/api/files${route ? `/${route}` : ""}?${rootQuery(root).toString()}${query ? `&${query}` : ""}`,
+    {
       method,
-      ...(body === undefined
-        ? {}
-        : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
-    }),
+    },
   );
-  if (!response) throw new Error(`no route: ${method} ${path}`);
-  return response;
-};
+const send = (route: string, method: string, body: object): Promise<Response> =>
+  fetchRoute(`/api/files/${route}`, {
+    method,
+    body: JSON.stringify(body),
+    headers: { "content-type": "application/json" },
+  });
 
 const tree = (dir = ""): Promise<Response> =>
-  ext(`changes/${change.id}/tree?path=${encodeURIComponent(repo)}&dir=${encodeURIComponent(dir)}`);
+  get("list", rootOf(change.id, repo), `dir=${encodeURIComponent(dir)}`);
 const file = (name: string): Promise<Response> =>
-  ext(`changes/${change.id}/file?path=${encodeURIComponent(repo)}&file=${encodeURIComponent(name)}`);
+  get("read", rootOf(change.id, repo), `file=${encodeURIComponent(name)}`);
 const save = (name: string, text: string, baseRevision?: string): Promise<Response> =>
-  ext(`changes/${change.id}/file`, "PUT", {
-    path: repo,
+  send("save", "PUT", {
+    root: rootOf(change.id, repo),
     file: name,
     text,
     ...(baseRevision === undefined ? {} : { baseRevision }),
+  });
+
+/** The effect as it runs for a change that is finished: the store reads it with a completion. */
+const asFinished = <A, E>(effect: Effect.Effect<A, E, Changes | Bus>): Effect.Effect<A, E, Changes | Bus> =>
+  Effect.gen(function* () {
+    const changes = yield* Changes;
+    return yield* effect.pipe(
+      Effect.provideService(Changes, {
+        ...changes,
+        read: (id) =>
+          Effect.map(changes.read(id), (found) =>
+            found ? { ...found, completedAt: "2026-01-02T00:00:00Z" } : found,
+          ),
+      }),
+    );
   });
 
 beforeAll(async () => {
@@ -200,11 +224,7 @@ test("a save is based on the revision it read, and keeps the file's mode", async
 
 test("a finished change's files are read-only", async () => {
   const outcome = await runEffect(
-    saveFile(
-      { ...change, completedAt: "2026-01-02T00:00:00Z" },
-      { kind: "repository", repo },
-      { file: "run.sh", text: "x" },
-    ).pipe(
+    asFinished(saveFile(rootOf(change.id, repo), { file: "run.sh", text: "x" })).pipe(
       Effect.map(() => "saved"),
       Effect.catch((error) => Effect.succeed(error.message)),
     ),
@@ -213,7 +233,7 @@ test("a finished change's files are read-only", async () => {
 });
 
 test("without a repository, the tree is the change's own folder, without its checkouts", async () => {
-  const folder = (await (await ext(`changes/${change.id}/tree?dir=`)).json()) as TreeListing;
+  const folder = (await (await get("list", rootOf(change.id))).json()) as TreeListing;
   const names = folder.entries.map((entry) => `${entry.kind}:${entry.name}`);
   expect(names).toContain("file:change.json");
   // The checkout is browsed under its repository, through git, not here.
@@ -221,9 +241,10 @@ test("without a repository, the tree is the change's own folder, without its che
 
   // The plan reads and saves like any text file, on the plan route's own revision.
   await writeFile(join(worktree, "..", "PLAN.md"), "# Plan\n");
-  const plan = (await (await ext(`changes/${change.id}/file?file=PLAN.md`)).json()) as FileContent;
+  const plan = (await (await get("read", rootOf(change.id), `file=PLAN.md`)).json()) as FileContent;
   if (plan._tag !== "Text") throw new Error(`expected text, got ${plan._tag}`);
-  const saved = await ext(`changes/${change.id}/file`, "PUT", {
+  const saved = await send("save", "PUT", {
+    root: rootOf(change.id),
     file: "PLAN.md",
     text: "# Plan\n\nEdited in the browser.\n",
     baseRevision: plan.revision,
@@ -234,14 +255,14 @@ test("without a repository, the tree is the change's own folder, without its che
   expect(textRevision(stored)).toBe(((await saved.json()) as FileSaved).revision);
 
   // The change's record is the store's: readable here, never written from here.
-  expect((await ext(`changes/${change.id}/file?file=change.json`)).status).toBe(200);
-  const record = (await (await ext(`changes/${change.id}/file?file=change.json`)).json()) as FileContent;
-  const refused = await ext(`changes/${change.id}/file`, "PUT", { file: "change.json", text: "{}" });
+  expect((await get("read", rootOf(change.id), `file=change.json`)).status).toBe(200);
+  const record = (await (await get("read", rootOf(change.id), `file=change.json`)).json()) as FileContent;
+  const refused = await send("save", "PUT", { root: rootOf(change.id), file: "change.json", text: "{}" });
   expect(refused.status).toBe(400);
   expect(record._tag).toBe("Text");
 
   // Confined like a checkout.
-  expect((await ext(`changes/${change.id}/file?file=${encodeURIComponent("../secret.txt")}`)).status).toBe(
+  expect((await get("read", rootOf(change.id), `file=${encodeURIComponent("../secret.txt")}`)).status).toBe(
     400,
   );
 });
@@ -249,9 +270,9 @@ test("without a repository, the tree is the change's own folder, without its che
 test("the change folder does not reach into its checkouts, nor list a link that leaves it", async () => {
   // The checkout is browsed under its repository: from the change folder it is fenced off, its
   // ignored files included.
-  expect((await ext(`changes/${change.id}/tree?dir=browse`)).status).toBe(400);
+  expect((await get("list", rootOf(change.id), `dir=browse`)).status).toBe(400);
   expect(
-    (await ext(`changes/${change.id}/file?file=${encodeURIComponent("browse/build/out.js")}`)).status,
+    (await get("read", rootOf(change.id), `file=${encodeURIComponent("browse/build/out.js")}`)).status,
   ).toBe(400);
 
   // An in-place checkout leaves a link to the repository in the change folder: it is not listed,
@@ -265,11 +286,11 @@ test("the change folder does not reach into its checkouts, nor list a link that 
     }),
   );
   await runEffect(provisionRepositories(inPlace));
-  const folder = (await (await ext(`changes/${inPlace.id}/tree?dir=`)).json()) as TreeListing;
+  const folder = (await (await get("list", rootOf(inPlace.id))).json()) as TreeListing;
   expect(folder.entries.map((entry) => entry.name)).not.toContain("in-place");
-  expect((await ext(`changes/${inPlace.id}/tree?dir=in-place`)).status).toBe(400);
+  expect((await get("list", rootOf(inPlace.id), `dir=in-place`)).status).toBe(400);
   // Under its repository it is browsable as ever.
-  const checkout = await ext(`changes/${inPlace.id}/tree?dir=&path=${encodeURIComponent(original)}`);
+  const checkout = await get("list", rootOf(inPlace.id, original));
   expect(checkout.status).toBe(200);
 });
 
@@ -278,7 +299,7 @@ test("a link to the change's record is as read-only as the record", async () => 
   const before = await Bun.file(join(folder, "change.json")).text();
   await mkdir(join(folder, "notes"), { recursive: true });
   await symlink(join(folder, "change.json"), join(folder, "notes", "alias.txt"));
-  const refused = await ext(`changes/${change.id}/file`, "PUT", { file: "notes/alias.txt", text: "{}" });
+  const refused = await send("save", "PUT", { root: rootOf(change.id), file: "notes/alias.txt", text: "{}" });
   expect(refused.status).toBe(400);
   expect(((await refused.json()) as { error: string }).error).toMatch(/own record/);
   expect(await Bun.file(join(folder, "change.json")).text()).toBe(before);
@@ -289,20 +310,12 @@ test("odd requests are refused for what they are, never answered with something 
   await symlink(join(worktree, ".git"), join(worktree, "git-link")).catch(() => undefined);
   expect((await file("git-link")).status).toBe(400);
   // Absolute paths, through the routes.
-  expect(
-    (
-      await ext(
-        `changes/${change.id}/tree?dir=${encodeURIComponent("/etc")}&path=${encodeURIComponent(repo)}`,
-      )
-    ).status,
-  ).toBe(400);
+  expect((await tree("/etc")).status).toBe(400);
   expect((await file("/etc/passwd")).status).toBe(400);
   // A file is not a folder to list.
-  expect((await ext(`changes/${change.id}/tree?dir=change.json`)).status).toBe(400);
+  expect((await get("list", rootOf(change.id), `dir=change.json`)).status).toBe(400);
   // A repository this change does not have.
-  expect((await ext(`changes/${change.id}/tree?dir=&path=${encodeURIComponent("/nowhere")}`)).status).toBe(
-    400,
-  );
+  expect((await get("list", rootOf(change.id, "/nowhere"))).status).toBe(400);
   // Not UTF-8, though there is no NUL in it: binary, and not written over.
   await writeFile(join(worktree, "latin1.txt"), Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
   expect(await (await file("latin1.txt")).json()).toEqual({ _tag: "Binary", bytes: 5 });
@@ -312,9 +325,9 @@ test("odd requests are refused for what they are, never answered with something 
 
 /** In the checkout, or — with `null` — in the change folder. */
 const create = (name: string, root: string | null = repo): Promise<Response> =>
-  ext(`changes/${change.id}/file`, "POST", { ...(root === null ? {} : { path: root }), file: name });
+  send("create", "POST", { root: rootOf(change.id, root), file: name });
 const move = (from: string, to: string, root: string | null = repo): Promise<Response> =>
-  ext(`changes/${change.id}/file/rename`, "POST", { ...(root === null ? {} : { path: root }), from, to });
+  send("move", "POST", { root: rootOf(change.id, root), from, to });
 const exists = (path: string): Promise<boolean> =>
   lstat(path).then(
     () => true,
@@ -322,9 +335,7 @@ const exists = (path: string): Promise<boolean> =>
   );
 
 test("quick open lists every file of a root: git's list in a checkout, the disk's in the change folder", async () => {
-  const checkout = (await (
-    await ext(`changes/${change.id}/files?path=${encodeURIComponent(repo)}`)
-  ).json()) as FileList;
+  const checkout = (await (await get("all", rootOf(change.id, repo))).json()) as FileList;
   expect(checkout.truncated).toBe(false);
   expect(checkout.files).toContain("src/deep/notes.md");
   expect(checkout.files).toContain("pixel.png");
@@ -336,7 +347,7 @@ test("quick open lists every file of a root: git's list in a checkout, the disk'
   await writeFile(join(folder, "notes", "deeper", "idea.md"), "idea\n");
   // A link back up does not walk forever.
   await symlink(folder, join(folder, "notes", "loop")).catch(() => undefined);
-  const own = (await (await ext(`changes/${change.id}/files`)).json()) as FileList;
+  const own = (await (await get("all", rootOf(change.id))).json()) as FileList;
   expect(own.files).toContain("change.json");
   expect(own.files).toContain("notes/deeper/idea.md");
   // The checkout is fenced off from the change folder, its files included.
@@ -412,7 +423,7 @@ test("a file is renamed within its root, never over another, and only a file", a
 /** A rename where hard-linking goes as `hardLink` says: the new path, or the error's tag. */
 const moveLinking = (from: string, to: string, hardLink: HardLink): Promise<string> =>
   runEffect(
-    renamePath(change, { kind: "repository", repo }, { from, to }, hardLink).pipe(
+    movePath(rootOf(change.id, repo), { from, to }, hardLink).pipe(
       Effect.map((placed) => placed.file),
       Effect.catch((error) => Effect.succeed(error._tag)),
     ),
@@ -463,49 +474,44 @@ test("a hard link that fails for another reason fails the rename, and moves noth
 });
 
 test("a finished change makes and renames nothing", async () => {
-  const finished = { ...change, completedAt: "2026-01-02T00:00:00Z" };
   const outcome = (effect: ReturnType<typeof createPath>): Promise<string> =>
     runEffect(
-      effect.pipe(
+      asFinished(effect).pipe(
         Effect.map(() => "done"),
         Effect.catch((error) => Effect.succeed(error.message)),
       ),
     );
-  expect(await outcome(createPath(finished, { kind: "repository", repo }, { file: "late.ts" }))).toMatch(
-    /finished/,
-  );
+  expect(await outcome(createPath(rootOf(change.id, repo), { file: "late.ts" }))).toMatch(/finished/);
   expect(
-    await outcome(
-      renamePath(finished, { kind: "repository", repo }, { from: "src/main.ts", to: "src/late.ts" }, link),
-    ),
+    await outcome(movePath(rootOf(change.id, repo), { from: "src/main.ts", to: "src/late.ts" }, link)),
   ).toMatch(/finished/);
   expect(await exists(join(worktree, "late.ts"))).toBe(false);
   expect(await exists(join(worktree, "src", "main.ts"))).toBe(true);
 });
 
 test("quick open's list stops at its limit and says it was cut, in both roots", async () => {
-  const checkout = await runEffect(filesOf(change, { kind: "repository", repo }, 2));
+  const checkout = await runEffect(listAllFiles(rootOf(change.id, repo), 2));
   expect(checkout.files.length).toBe(2);
   expect(checkout.truncated).toBe(true);
-  const own = await runEffect(filesOf(change, { kind: "change" }, 1));
+  const own = await runEffect(listAllFiles(rootOf(change.id), 1));
   expect(own.files.length).toBe(1);
   expect(own.truncated).toBe(true);
-  const whole = await runEffect(filesOf(change, { kind: "change" }, 10_000));
+  const whole = await runEffect(listAllFiles(rootOf(change.id), 10_000));
   expect(whole.truncated).toBe(false);
 });
 
 test("a folder is made empty, renamed with what is in it, never into itself or over something", async () => {
   expect(
-    (await ext(`changes/${change.id}/file`, "POST", { path: repo, file: "assets/icons", kind: "folder" }))
+    (await send("create", "POST", { root: rootOf(change.id, repo), file: "assets/icons", kind: "folder" }))
       .status,
   ).toBe(200);
   expect((await stat(join(worktree, "assets", "icons"))).isDirectory()).toBe(true);
   expect(
-    (await ext(`changes/${change.id}/file`, "POST", { path: repo, file: "assets/icons", kind: "folder" }))
+    (await send("create", "POST", { root: rootOf(change.id, repo), file: "assets/icons", kind: "folder" }))
       .status,
   ).toBe(409);
   expect(
-    (await ext(`changes/${change.id}/file`, "POST", { path: repo, file: "../outside", kind: "folder" }))
+    (await send("create", "POST", { root: rootOf(change.id, repo), file: "../outside", kind: "folder" }))
       .status,
   ).toBe(400);
 
@@ -528,8 +534,8 @@ test("in a checkout a rename can be git mv, staged, and the answer says when git
   await writeFile(join(worktree, "tracked.ts"), "tracked\n");
   await runSh(["git", "add", "tracked.ts"], worktree);
   await commitIn(worktree, "tracked");
-  const moved = await ext(`changes/${change.id}/file/rename`, "POST", {
-    path: repo,
+  const moved = await send("move", "POST", {
+    root: rootOf(change.id, repo),
     from: "tracked.ts",
     to: "lib/tracked.ts",
     git: true,
@@ -545,8 +551,8 @@ test("in a checkout a rename can be git mv, staged, and the answer says when git
 
   // git refuses a file it does not track, in its own words; nothing moves.
   await writeFile(join(worktree, "loose.ts"), "loose\n");
-  const refused = await ext(`changes/${change.id}/file/rename`, "POST", {
-    path: repo,
+  const refused = await send("move", "POST", {
+    root: rootOf(change.id, repo),
     from: "loose.ts",
     to: "loose2.ts",
     git: true,
@@ -554,10 +560,26 @@ test("in a checkout a rename can be git mv, staged, and the answer says when git
   expect(refused.status).toBe(400);
   expect(((await refused.json()) as { error: string }).error).toMatch(/not under version control/);
   expect(await exists(join(worktree, "loose.ts"))).toBe(true);
+  // Refused on its way into new folders, it takes them back, but not one that has something in it.
+  await mkdir(join(worktree, "kept"), { recursive: true });
+  await writeFile(join(worktree, "kept", "there.md"), "there\n");
+  for (const to of ["fresh/deeper/loose.ts", "kept/new/loose.ts"]) {
+    const deeper = await send("move", "POST", {
+      root: rootOf(change.id, repo),
+      from: "loose.ts",
+      to,
+      git: true,
+    });
+    expect([to, deeper.status]).toEqual([to, 400]);
+  }
+  expect(await exists(join(worktree, "fresh"))).toBe(false);
+  expect(await exists(join(worktree, "kept", "new"))).toBe(false);
+  expect(await exists(join(worktree, "kept", "there.md"))).toBe(true);
   // Not in the change folder, which is no repository.
   expect(
     (
-      await ext(`changes/${change.id}/file/rename`, "POST", {
+      await send("move", "POST", {
+        root: rootOf(change.id),
         from: "notes/done.md",
         to: "notes/x.md",
         git: true,
@@ -584,7 +606,7 @@ test("from the change folder, a folder holding one of the change's checkouts is 
   await rename(where, join(folder, "deep", "inner"));
   await symlink(join(folder, "deep", "inner"), where);
 
-  const refused = await ext(`changes/${nested.id}/file/rename`, "POST", { from: "deep", to: "shallow" });
+  const refused = await send("move", "POST", { root: rootOf(nested.id), from: "deep", to: "shallow" });
   expect(refused.status).toBe(400);
   expect(((await refused.json()) as { error: string }).error).toMatch(/holds the checkout deep\/inner/);
   const kept = await assess("deep", null, nested.id);
@@ -593,17 +615,15 @@ test("from the change folder, a folder holding one of the change's checkouts is 
   expect(await exists(join(folder, "deep", "inner"))).toBe(true);
 });
 
-const deletionQuery = (name: string, root: string | null): string =>
-  `file=${encodeURIComponent(name)}${root === null ? "" : `&path=${encodeURIComponent(root)}`}`;
 const assess = (name: string, root: string | null = repo, id: string = change.id): Promise<Response> =>
-  ext(`changes/${id}/file/deletion?${deletionQuery(name, root)}`);
+  get("deletion", rootOf(id, root), `file=${encodeURIComponent(name)}`);
 const assessed = async (name: string, root: string | null = repo): Promise<DeletionAssessment> => {
   const answer = await assess(name, root);
   expect(answer.status).toBe(200);
   return (await answer.json()) as DeletionAssessment;
 };
 const remove = (name: string, revision: string, root: string | null = repo): Promise<Response> =>
-  ext(`changes/${change.id}/file?${deletionQuery(name, root)}&revision=${revision}`, "DELETE");
+  get("", rootOf(change.id, root), `file=${encodeURIComponent(name)}&revision=${revision}`, "DELETE");
 const errorOf = async (response: Response): Promise<string> =>
   ((await response.json()) as { error: string }).error;
 
@@ -728,9 +748,9 @@ test("what is not the browser's to delete is refused, and the shelves and checko
   expect(await exists(join(folder, "aliases", "checkout"))).toBe(true);
 
   // Never without the revision of an assessment.
-  expect((await ext(`changes/${change.id}/file?${deletionQuery("run.sh", repo)}`, "DELETE")).status).toBe(
-    400,
-  );
+  expect(
+    (await get("", rootOf(change.id, repo), `file=${encodeURIComponent("run.sh")}`, "DELETE")).status,
+  ).toBe(400);
   expect(await exists(join(worktree, "run.sh"))).toBe(true);
 });
 
@@ -759,7 +779,7 @@ test.skipIf(process.getuid?.() === 0)("a delete that fails part-way says so, and
     const outcome = await runEffect(
       Effect.gen(function* () {
         const bus = yield* Bus;
-        return yield* deletePath(change, { kind: "repository", repo }, { file: "partly", revision }).pipe(
+        return yield* deletePath(rootOf(change.id, repo), { file: "partly", revision }).pipe(
           Effect.provideService(Bus, {
             ...bus,
             announce: (topic) => Effect.sync(() => void announced.push(topic)),
@@ -780,11 +800,7 @@ test.skipIf(process.getuid?.() === 0)("a delete that fails part-way says so, and
 test("a finished change deletes nothing", async () => {
   const { revision } = await assessed("run.sh");
   const outcome = await runEffect(
-    deletePath(
-      { ...change, completedAt: "2026-01-02T00:00:00Z" },
-      { kind: "repository", repo },
-      { file: "run.sh", revision },
-    ).pipe(
+    asFinished(deletePath(rootOf(change.id, repo), { file: "run.sh", revision })).pipe(
       Effect.map(() => "deleted"),
       Effect.catch((error) => Effect.succeed(error.message)),
     ),

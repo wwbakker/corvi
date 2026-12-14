@@ -5,16 +5,10 @@
  */
 import { type JSX, useEffect, useMemo, useState } from "react";
 import { ClientError } from "@corvi/client";
-import {
-  FileContentSchema,
-  FilePlacedSchema,
-  FileSavedSchema,
-  type FileContent,
-  type FilePlaced,
-} from "@corvi/contracts/integrations/review";
+import type { FileContent, FilePlaced, FileRootRef } from "@corvi/contracts/files";
 import {
   changeKey,
-  useChangeWireClient,
+  useChangeClient,
   useSource,
   useSourceAvailability,
 } from "../../app-root/sources/sources.ts";
@@ -24,7 +18,8 @@ import { languageForFile } from "../../editor/client/languages.ts";
 import { useSavedText } from "../../editor/client/useSavedText.ts";
 import { DeleteDialog } from "./DeleteDialog.tsx";
 import { NameField } from "./NameField.tsx";
-import { reviewUrl } from "./reviewUrl.ts";
+import type { FileApi } from "@corvi/client";
+import { rootOf } from "./treePaths.ts";
 
 /** A size the way people say it. */
 export const bytesOf = (bytes: number): string =>
@@ -33,9 +28,6 @@ export const bytesOf = (bytes: number): string =>
     : bytes < 1024 * 1024
       ? `${(bytes / 1024).toFixed(1)} KB`
       : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-
-const withWorkspace = (path: string, workspace?: string): string =>
-  workspace ? `${path}&workspace=${encodeURIComponent(workspace)}` : path;
 
 /** A file's path above it, its size, and — where it may be changed — Rename…, which turns the path
  * into the browser's path field, and Delete…, which asks first. */
@@ -131,47 +123,38 @@ export function FileViewer({
   /** The file was deleted: the pane has nothing of it to show any more. */
   onDeleted: () => void;
 }): JSX.Element {
-  const wire = useChangeWireClient();
+  const client = useChangeClient();
+  const api = useMemo(() => client.files.within(workspace), [client, workspace]);
+  const root = useMemo(() => rootOf(changeId, repo), [changeId, repo]);
   const [content, setContent] = useState<FileContent | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const url = withWorkspace(
-    `/ext/review/changes/${changeId}/file?file=${encodeURIComponent(file)}` +
-      (repo === undefined ? "" : `&path=${encodeURIComponent(repo)}`),
-    workspace,
-  );
+  // What the file is, as one string: a new one is read afresh.
+  const identity = `${changeId}\n${repo ?? ""}\n${file}\n${workspace ?? ""}`;
 
   useEffect(() => {
     let alive = true;
     setContent(null);
     setError(null);
-    wire
-      .request("GET", url, FileContentSchema)
+    api
+      .read(root, file)
       .then((next) => alive && setContent(next))
       .catch((e: Error) => alive && setError(e.message));
     return () => {
       alive = false;
     };
-  }, [url, wire]);
+  }, [identity, api]);
 
-  const rename = (to: string, git: boolean): Promise<void> =>
-    wire
-      .request(
-        "POST",
-        reviewUrl(`/ext/review/changes/${changeId}/file/rename`, workspace),
-        FilePlacedSchema,
-        {
-          body: { ...(repo === undefined ? {} : { path: repo }), from: file, to, ...(git ? { git } : {}) },
-        },
-      )
-      .then(onRenamed);
+  const rename = (to: string, git: boolean): Promise<void> => api.move(root, file, to, git).then(onRenamed);
   const deletion = (close: () => void): JSX.Element => (
     <DeleteDialog
-      changeId={changeId}
-      workspace={workspace}
-      repo={repo}
-      file={file}
+      api={api}
+      root={root}
+      files={[file]}
       onClose={close}
-      onDeleted={onDeleted}
+      onConfirm={async (assessments) => {
+        for (const { file: path, revision } of assessments) await api.remove(root, path, revision);
+        onDeleted();
+      }}
     />
   );
   /** The heading, with Rename… and Delete… unless the file is read-only here; `blocked` disables
@@ -213,11 +196,11 @@ export function FileViewer({
     case "Text":
       return (
         <TextFile
-          key={url}
-          url={url}
+          key={identity}
+          api={api}
+          root={root}
           first={content}
           changeId={changeId}
-          workspace={workspace}
           repo={repo}
           file={file}
           readOnly={readOnly}
@@ -251,28 +234,27 @@ function ImageView({ mime, base64, name }: { mime: string; base64: string; name:
 /** A text file in the source editor, over the plan's save contract: debounced saves, each based on
  * the revision it read, and the banner when the file moved underneath while it was being edited. */
 function TextFile({
-  url,
+  api,
+  root,
   first,
   changeId,
-  workspace,
   repo,
   file,
   readOnly,
   heading,
 }: {
-  url: string;
+  api: FileApi;
+  root: FileRootRef;
   /** What the viewer already read: the editor starts from it, and its revision, rather than
    * reading the file a second time before anything can be typed. */
   first: { readonly text: string; readonly revision: string };
   changeId: string;
-  workspace?: string;
   repo: string | undefined;
   file: string;
   readOnly: boolean;
   /** The heading, given why it may not rename or delete just now, if it may not. */
   heading: (blocked?: string) => JSX.Element;
 }): JSX.Element {
-  const wire = useChangeWireClient();
   const language = useMemo(() => languageForFile(file), [file]);
   // Keyed like the plan: by the change's source — two servers can mint the same change id — and
   // the source's generation, so a same-id retarget never shows or saves the old target's text.
@@ -289,26 +271,14 @@ function TextFile({
     // before anything can be typed; every later read asks the server.
     initial: first,
     load: () =>
-      wire.request("GET", url, FileContentSchema).then((content) => {
+      api.read(root, file).then((content) => {
         // A file that stopped being text is not loaded over the editor's buffer.
         if (content._tag !== "Text") throw new Error(`${file} is no longer a text file`);
         return { text: content.text, revision: content.revision };
       }),
     save: (value, baseRevision) =>
-      wire
-        .request(
-          "PUT",
-          `/ext/review/changes/${changeId}/file${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ""}`,
-          FileSavedSchema,
-          {
-            body: {
-              ...(repo === undefined ? {} : { path: repo }),
-              file,
-              text: value,
-              ...(baseRevision !== undefined ? { baseRevision } : {}),
-            },
-          },
-        )
+      api
+        .save(root, file, value, baseRevision)
         .then(({ revision }) => ({ revision }))
         .catch((e: unknown) => {
           // The file changed on disk since it was read: nothing was written, and the banner asks.

@@ -1,0 +1,248 @@
+/**
+ * The Files tab's file browser: one browser over the change's own folder and each of its
+ * checkouts, a root per place, switched in the address bar. A checkout's files carry git's letter
+ * for what is uncommitted in them, and a folder that holds such a file a dot. Opening a file shows
+ * it in the pane; a file the pane shows from elsewhere (a status row, quick open) switches the
+ * browser to its root and reveals it there.
+ *
+ * Deleting asks the tab's own question first (`DeleteDialog`): what would be lost, as the server
+ * sees it, and the delete names that answer's revision.
+ */
+import { type JSX, useEffect, useMemo, useRef, useState } from "react";
+import { Effect } from "effect";
+import type { DeletionAssessment, FilePlaced, FileRootRef } from "@corvi/contracts/files";
+import type { LocalStatus } from "@corvi/contracts/integrations/review";
+import type { Decoration, FileChange, FileEntry, FileRoot, MarkTone } from "@corvi/ui-file-browser/browser";
+import { documentKey, openFoldersOf, seeOpenFolders } from "../../app-root/remember.ts";
+import { changeKey, useSource } from "../../app-root/sources/sources.ts";
+import { FileBrowserPane } from "../../file-browser/FileBrowserPane.tsx";
+import type { FileApi } from "@corvi/client";
+import { serverProvider, type DeletionRevisions } from "../../file-browser/serverProvider.ts";
+import { DeleteDialog } from "./DeleteDialog.tsx";
+import { isChangeRecord, isChangeShelf } from "@corvi/contracts/files";
+import { rootOf } from "./treePaths.ts";
+
+/** The letter a file's row and its place in the tree carry: what happened to it in the working
+ * tree, else in the index. */
+export const letterOf = (file: LocalStatus["files"][number]): string =>
+  file.untracked ? "?" : file.worktree !== "." ? file.worktree : file.index;
+
+/** The tone a changed file's letter is coloured with, as the changed-file rows colour it. */
+const toneOf = (letter: string): MarkTone =>
+  (({ A: "add", "?": "add", D: "del", R: "move", C: "move", U: "conflict" }) as Record<string, MarkTone>)[
+    letter
+  ] ?? "mod";
+
+/** Whether a folder has a changed file somewhere below it. */
+export const holdsChange = (folder: string, changed: ReadonlyMap<string, string>): boolean => {
+  for (const path of changed.keys()) if (path.startsWith(`${folder}/`)) return true;
+  return false;
+};
+
+/** The browser's id for a root: the change folder, or a repository as the change names it. */
+const CHANGE_FOLDER = "change";
+export const rootIdOf = (repo: string | undefined): string =>
+  repo === undefined ? CHANGE_FOLDER : `repo:${repo}`;
+const repoOf = (id: string): string | undefined =>
+  id === CHANGE_FOLDER ? undefined : id.slice("repo:".length);
+
+/** The delete question that is open: for which entries, and how the browser hears the answer. */
+type Asking = {
+  readonly root: FileRootRef;
+  readonly revisions: DeletionRevisions;
+  readonly files: readonly string[];
+  readonly answer: (yes: boolean) => void;
+};
+
+export function ChangeFiles({
+  api,
+  changeId,
+  repos,
+  statuses,
+  generationOf,
+  finished,
+  shown,
+  shownBy,
+  onOpen,
+  onPlaced,
+  onMoved,
+  onDeleted,
+}: {
+  api: FileApi;
+  changeId: string;
+  /** The change's repositories, as it names them. */
+  repos: readonly string[];
+  statuses: Readonly<Record<string, LocalStatus>>;
+  /** Per root, what moves when its files may have come or gone: the tab's polling for the change
+   * folder, which no git status speaks for, and a checkout's status. */
+  generationOf: (repo: string | undefined) => string;
+  /** A finished change's files are a record: nothing is offered that would change them. */
+  finished: boolean;
+  /** The file the pane shows, if it is one of the change's files. */
+  shown: { readonly repo: string | undefined; readonly file: string } | null;
+  /** What asked for it to be shown: a new value each time something picks a file (a status row,
+   * Go to file…, the browser itself), even the one shown already. */
+  shownBy: unknown;
+  onOpen: (repo: string | undefined, file: string) => void;
+  /** Something was made (a file or a folder) or copied, and where it landed. */
+  onPlaced: (repo: string | undefined, placed: FilePlaced, kind: "file" | "folder" | "copied") => void;
+  /** Something was renamed or moved: the pane follows a file it shows from inside it. */
+  onMoved: (repo: string | undefined, from: string, to: string, placed: FilePlaced) => void;
+  onDeleted: (repo: string | undefined, path: string) => void;
+}): JSX.Element {
+  const [rootId, setRootId] = useState(rootIdOf(shown?.repo));
+  // Each pick of a file in another root takes the browser there — a pick, not a render, so the
+  // person can still switch away from the shown file's root, and the same pick again comes back.
+  const [lastPick, setLastPick] = useState(shownBy);
+  // The file that switched the root is held back for that one render: the new root's view then
+  // hears of it as news and reveals it, even where the root before had a file of the same name.
+  const [switching, setSwitching] = useState(false);
+  if (shownBy !== lastPick) {
+    setLastPick(shownBy);
+    if (shown !== null && rootIdOf(shown.repo) !== rootId) {
+      setRootId(rootIdOf(shown.repo));
+      setSwitching(true);
+    }
+  }
+  useEffect(() => {
+    if (switching) setSwitching(false);
+  }, [switching]);
+  const [asking, setAsking] = useState<Asking | null>(null);
+  // Per root: the revisions the delete question answered with, which the provider's delete names,
+  // and where the server said the last create, move or copy landed (with git's ignore note).
+  const revisions = useRef(new Map<string, DeletionRevisions>());
+  const landed = useRef(new Map<string, FilePlaced>());
+  const revisionsOf = (id: string): DeletionRevisions => {
+    let held = revisions.current.get(id);
+    if (held === undefined) {
+      held = new Map();
+      revisions.current.set(id, held);
+    }
+    return held;
+  };
+
+  const key = repos.join("\n");
+  const roots: readonly FileRoot[] = useMemo(
+    () =>
+      [undefined, ...repos].map((repo) => ({
+        id: rootIdOf(repo),
+        label: repo === undefined ? "Change folder" : (repo.split("/").pop() ?? repo),
+        readOnly: finished,
+        provider: serverProvider(api, rootOf(changeId, repo), {
+          revisions: revisionsOf(rootIdOf(repo)),
+          onPlaced: (placed) => void landed.current.set(`${rootIdOf(repo)}\n${placed.file}`, placed),
+        }),
+      })),
+    [api, changeId, key, finished],
+  );
+  // A repository taken out of the change leaves the browser on the change folder: what is decorated,
+  // remembered and opened follows what it shows.
+  const rootShown = roots.some((root) => root.id === rootId) ? rootId : rootIdOf(undefined);
+  const repo = repoOf(rootShown);
+
+  const changed = useMemo(
+    () =>
+      new Map((repo === undefined ? [] : (statuses[repo]?.files ?? [])).map((f) => [f.path, letterOf(f)])),
+    [repo, statuses],
+  );
+  const decorate = (entry: FileEntry): Decoration | undefined => {
+    // The change folder's records and shelves open, but the browser offers nothing the server
+    // refuses for them: their own pages (the record's fields, the Shelves list) change them.
+    if (repo === undefined) {
+      const record = entry.kind === "file" && isChangeRecord(entry.path);
+      return record || isChangeShelf(entry.path) ? { readOnly: true } : undefined;
+    }
+    if (entry.kind === "directory") {
+      return holdsChange(entry.path, changed)
+        ? { mark: { text: "•", tone: "mod", label: "holds uncommitted changes" } }
+        : undefined;
+    }
+    const letter = changed.get(entry.path);
+    return letter === undefined ? undefined : { mark: { text: letter, tone: toneOf(letter) } };
+  };
+  // The open folders of each root, remembered with the change: under its source as well as its
+  // id, the key `forgetChange` drops.
+  const memory = documentKey(`tree:${repo ?? ""}`, changeKey(useSource(), changeId));
+
+  /** The tab's own question, for the browser to wait on: yes puts each answer's revision where the
+   * provider's delete takes it from. */
+  const confirmDelete = (entries: readonly FileEntry[]): Effect.Effect<boolean> =>
+    Effect.callback<boolean>((resume) => {
+      // The dialog closes after a yes too: only the first answer is the one.
+      let answered = false;
+      setAsking({
+        root: rootOf(changeId, repo),
+        revisions: revisionsOf(rootShown),
+        files: entries.map((entry) => entry.path),
+        answer: (yes) => {
+          if (answered) return;
+          answered = true;
+          resume(Effect.succeed(yes));
+        },
+      });
+      return Effect.sync(() => setAsking(null));
+    });
+
+  /** Where the server said `path` landed; just the path when it did not say. */
+  const placedAt = (path: string): FilePlaced => {
+    const id = `${rootShown}\n${path}`;
+    const placed = landed.current.get(id) ?? { file: path };
+    landed.current.delete(id);
+    return placed;
+  };
+  const changedHere = (change: FileChange): void => {
+    switch (change.type) {
+      case "created":
+        return onPlaced(repo, placedAt(change.path), change.kind === "directory" ? "folder" : "file");
+      case "copied":
+        return onPlaced(repo, placedAt(change.to), "copied");
+      case "moved":
+        return onMoved(repo, change.from, change.to, placedAt(change.to));
+      case "deleted":
+        return onDeleted(repo, change.path);
+    }
+  };
+
+  return (
+    <>
+      <FileBrowserPane
+        leaderGroup="change-files"
+        label="The change's files"
+        roots={roots}
+        root={rootShown}
+        onRootChange={setRootId}
+        selected={!switching && shown !== null && rootIdOf(shown.repo) === rootShown ? shown.file : null}
+        generation={generationOf(repo)}
+        expanded={openFoldersOf(memory)}
+        onExpandedChange={(open) => seeOpenFolders(memory, open)}
+        onOpen={(entry) => onOpen(repo, entry.path)}
+        decorate={decorate}
+        // The store's names in the change folder (records, shelves): refused before the server would.
+        checkPath={(path) =>
+          repo === undefined && isChangeRecord(path)
+            ? `${path} is a name the change's own records take`
+            : repo === undefined && isChangeShelf(path)
+              ? `${path} is where the change keeps its shelves`
+              : undefined
+        }
+        confirmDelete={confirmDelete}
+        onChanged={changedHere}
+      />
+      {asking && (
+        <DeleteDialog
+          api={api}
+          root={asking.root}
+          files={asking.files}
+          onClose={() => {
+            asking.answer(false);
+            setAsking(null);
+          }}
+          onConfirm={async (answers: readonly DeletionAssessment[]) => {
+            for (const { file, revision } of answers) asking.revisions.set(file, revision);
+            asking.answer(true);
+          }}
+        />
+      )}
+    </>
+  );
+}

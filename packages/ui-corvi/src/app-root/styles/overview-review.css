@@ -742,70 +742,12 @@ dialog .hint.error {
   background: var(--selection);
 }
 
-/* The checkout's files under its changes: folded until opened, one row per entry, indented by
-   depth. */
-.local .tree {
-  margin-top: 4px;
+/* The change's files: the file browser over the change folder and its checkouts, as tall as
+   the column lets it be without crowding the shelves below it. */
+.local .change-files .fb {
+  height: clamp(240px, 50vh, 480px);
 }
 
-.local .tree-toggle {
-  background: transparent;
-  border: 0;
-  padding: 2px 6px;
-  color: var(--muted);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.local .tree-toggle:hover {
-  color: var(--text);
-}
-
-.local .tree .chevron {
-  display: inline-flex;
-  flex: 0 0 13px;
-  width: 13px;
-  align-self: center;
-  color: var(--muted);
-  transform: rotate(-90deg);
-  transition: transform 0.12s ease;
-}
-
-.local .tree .chevron.open {
-  transform: none;
-}
-
-.local .tree-row .mark {
-  margin-left: auto;
-}
-
-.local .tree .hint,
-.local .tree .state {
-  margin: 2px 6px;
-  font-size: 12px;
-}
-
-/* New file: a quiet link beside Files, and the path field it opens under it. */
-.local .tree-new {
-  background: transparent;
-  border: 0;
-  padding: 2px 6px;
-  color: var(--muted);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.local .tree-new:hover {
-  color: var(--text);
-}
-
-.local .tree-head {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-}
-
-/* The browser's path field, for New file, New folder and Rename. */
 .local .name-field {
   display: flex;
   flex: 1;
@@ -836,39 +778,6 @@ dialog .hint.error {
   margin: 0;
 }
 
-/* A folder's row, with its Rename… and Delete… at the right, shown while the row is pointed at or
- * focused; until then they take no room from its name. */
-.local .tree-line {
-  display: flex;
-  align-items: center;
-}
-
-.local .tree-line > .tree-row {
-  flex: 1;
-  min-width: 0;
-}
-
-.local .tree-action {
-  display: none;
-  flex: none;
-  background: transparent;
-  border: 0;
-  padding: 0 6px;
-  color: var(--muted);
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.local .tree-line:hover .tree-action,
-.local .tree-line:focus-within .tree-action {
-  display: block;
-}
-
-.local .tree-action:hover {
-  color: var(--text);
-}
-
-/* A file of the checkout fills the right pane: its path, then the editor or the image. */
 .local .diff-pane.showing-file {
   display: flex;
   flex-direction: column;

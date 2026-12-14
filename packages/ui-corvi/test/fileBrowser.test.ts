@@ -1,23 +1,21 @@
 import { expect, test } from "bun:test";
 import type { Extension } from "@codemirror/state";
-import type { DeletionAssessment, LostPath } from "@corvi/contracts/integrations/review";
+import type { DeletionAssessment, LostPath } from "@corvi/contracts/files";
 
 import { fencedCodeLanguages, languageForFile, markdownSource } from "../src/editor/client/languages.ts";
+import { holdsChange, letterOf } from "../src/integrations/review/ChangeFiles.tsx";
+import { deletionSummary, severalSummary } from "../src/integrations/review/DeleteDialog.tsx";
 import { documentKey, forgetChange, openFoldersOf, seeOpenFolders } from "../src/app-root/remember.ts";
-import { holdsChange } from "../src/integrations/review/FileTree.tsx";
-import { deletionSummary } from "../src/integrations/review/DeleteDialog.tsx";
-import { foldersOf, goneWith, movedPath } from "../src/integrations/review/treePaths.ts";
-import { newFileStart } from "../src/integrations/review/usePathNaming.ts";
+import { goneWith, movedPath, rootOf } from "../src/integrations/review/treePaths.ts";
 import { nameSelection } from "../src/integrations/review/NameField.tsx";
 import { fuzzyMatch, rankPaths } from "../src/integrations/review/quickOpen.ts";
-import { inBatches, isStoreRecord } from "../src/integrations/review/FocusPane.tsx";
-import { letterOf } from "../src/integrations/review/LocalPane.tsx";
+import { inBatches } from "../src/integrations/review/FocusPane.tsx";
 import { bytesOf } from "../src/integrations/review/FileViewer.tsx";
 
 /**
  * The Files tab's file browser, without a renderer: which grammar a file opens with, which
  * folders show that something below them changed, the letter a changed file carries, and the
- * open folders remembered with — and forgotten with — the change.
+ * root a file of the tab is in.
  */
 
 const support = (name: string): Extension => {
@@ -69,18 +67,10 @@ test("a tree's open folders are remembered with the change and forgotten with it
   // Keyed the way the page keys a change, `changeKey(source, id)`: what `forgetChange` is given.
   const change = "\nPROJ-TREE";
   const tree = documentKey("tree:/repos/corvi", change);
-  seeOpenFolders(tree, new Set(["", "src"]));
-  expect([...openFoldersOf(tree)]).toEqual(["", "src"]);
+  seeOpenFolders(tree, new Set(["src"]));
+  expect([...openFoldersOf(tree)]).toEqual(["src"]);
   forgetChange(change);
   expect(openFoldersOf(tree).size).toBe(0);
-});
-
-test("the change folder's own records open read-only; the rest of it is editable", () => {
-  expect(isStoreRecord("change.json")).toBe(true);
-  expect(isStoreRecord("operations.json")).toBe(true);
-  expect(isStoreRecord("PLAN.md")).toBe(false);
-  expect(isStoreRecord("workflow.yaml")).toBe(false);
-  expect(isStoreRecord("extensions/notes/data.json")).toBe(false);
 });
 
 test("a repository's diffs are asked for a few at a time, and come back in order", async () => {
@@ -125,12 +115,9 @@ test("quick open ranks the file's own name, word starts and runs above stray let
   expect(rankPaths("zzz", paths, 10)).toEqual([]);
 });
 
-test("a file's folders open around it, and a new file starts in the folder being looked at", () => {
-  expect(foldersOf("README.md")).toEqual([""]);
-  expect(foldersOf("src/deep/notes.md")).toEqual(["", "src", "src/deep"]);
-  expect(newFileStart(null)).toBe("");
-  expect(newFileStart("README.md")).toBe("");
-  expect(newFileStart("src/deep/notes.md")).toBe("src/deep/");
+test("a file of the tab is in the change's folder, or in the checkout of its repository", () => {
+  expect(rootOf("PROJ-1", undefined)).toEqual({ _tag: "change", change: "PROJ-1" });
+  expect(rootOf("PROJ-1", "/repos/api")).toEqual({ _tag: "checkout", change: "PROJ-1", repo: "/repos/api" });
 });
 
 test("a renamed folder takes the paths inside it along, and nothing else", () => {
@@ -173,4 +160,19 @@ test("a delete's question says whether it can be undone, and why not", () => {
   );
   expect(deletionSummary({ ...file, ...lost("ignored") }, true)).toMatch(/ignored by git: this cannot/);
   expect(deletionSummary({ ...file, ...lost("not-in-git") }, false)).toMatch(/not in git: this cannot/);
+});
+
+test("several entries deleted at once are asked about together, counted across them", () => {
+  const folder = { file: "src", kind: "folder", files: 3, lost: [], lostCount: 0, revision: "r" } as const;
+  const file = { ...folder, file: "a.ts", kind: "file", files: 1 } as const;
+  expect(severalSummary([folder, file], true)).toBe(
+    "2 entries and the 4 files in them are deleted. Git has it all, so it can be restored.",
+  );
+  const losing = { ...file, lost: [{ path: "a.ts", reason: "untracked" as const }], lostCount: 1 };
+  expect(severalSummary([folder, losing], true)).toBe(
+    "2 entries and the 4 files in them are deleted. Git cannot bring these back:",
+  );
+  expect(severalSummary([folder, losing], false)).toMatch(
+    /The change folder is not in git: this cannot be undone\.$/,
+  );
 });

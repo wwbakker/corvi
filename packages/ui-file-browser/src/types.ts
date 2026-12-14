@@ -18,6 +18,10 @@ export type Decoration = {
   readonly dimmed?: boolean;
   /** Cannot be opened, renamed, moved or deleted; it can still be copied. */
   readonly disabled?: boolean;
+  /** Opens and is copied, but is not renamed, moved, cut or deleted; and on a folder, nothing is
+   * made, pasted, dropped or moved into it. A host's record it shows but the provider refuses to
+   * change, rather than an offer that ends in a refusal. */
+  readonly readOnly?: boolean;
   /** The row's tooltip, in place of its path. */
   readonly title?: string;
 };
@@ -79,13 +83,23 @@ export type FileBrowserProps = {
   readonly label?: string;
   /** The file the host shows: marked, and revealed (its folders opened) when it changes. */
   readonly selected?: string | null;
+  /** The folder the tree starts from when a root's view comes in (its top, as the address bar
+   * shows it); the root itself when absent. A picker opens on the directory it was asked for. */
+  readonly start?: string;
+  /** The folders open when a root's view comes in, beside those leading to `selected`: what the
+   * host remembered of this root (`onExpandedChange`). Read once per root, like `start`. */
+  readonly expanded?: ReadonlySet<string>;
+  /** The folders open now, each time that changes: for the host to remember. */
+  readonly onExpandedChange?: (open: ReadonlySet<string>) => void;
   /** Changes when the files may have changed (the host's polling): open folders are read again. */
   readonly generation?: string | number;
   readonly onOpen?: (entry: FileEntry) => void;
   /** The cursor moved: the entry it is on (or none), and the folder the tree starts from. */
   readonly onCursorChange?: (entry: FileEntry | null, top: string) => void;
-  /** In `directories` mode: Enter or a double-click on a folder. */
-  readonly onPick?: (dir: string) => void;
+  /** In `directories` mode: Enter or a double-click on a folder. `false` says it is not a pick
+   * (a repository browser's plain folder, say), and the folder opens or closes as it would on Enter
+   * outside a picker. */
+  readonly onPick?: (dir: string) => boolean | void;
   readonly decorate?: (entry: FileEntry) => Decoration | undefined;
   /** The host's entries for the menu of one row or of several selected (in row order). */
   readonly menuItems?: (entries: readonly FileEntry[]) => readonly HostMenuItem[];
@@ -93,8 +107,14 @@ export type FileBrowserProps = {
   /** The host's icon for an entry; the browser's own when it gives none. */
   readonly iconFor?: (entry: FileEntry, expanded: boolean) => ReactNode | undefined;
   /** The host's question before a delete, asked once for every entry about to go; the browser
-   * asks its own when there is none. */
+   * asks its own when there is none. Its own says only that the delete cannot be undone, which is
+   * all there is to say of a folder no version control keeps (a workspace's or the shipped files).
+   * A host that can say more asks its own: Corvi's Files tab names what git cannot bring back. */
   readonly confirmDelete?: (entries: readonly FileEntry[]) => Effect.Effect<boolean>;
+  /** The host's reason to refuse a path for a new, renamed, moved, pasted or dropped entry (a name
+   * its server keeps for itself), checked before anything is sent; undefined when it is fine. The
+   * reason is shown where the browser shows its own refusals. */
+  readonly checkPath?: (path: string) => string | undefined;
   readonly onChanged?: (change: FileChange) => void;
   /** A menu opened or closed, for a keyboard layer that numbers it. */
   readonly onMenuChange?: (open: boolean) => void;

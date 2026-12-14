@@ -1,5 +1,10 @@
-import { type JSX, useEffect, useState } from "react";
-import { changeKey, useChangeWireClient, useSource } from "../../app-root/sources/sources.ts";
+import { type JSX, useEffect, useMemo, useState } from "react";
+import {
+  changeKey,
+  useChangeClient,
+  useChangeWireClient,
+  useSource,
+} from "../../app-root/sources/sources.ts";
 import { Schema } from "effect";
 import type { Change } from "../../domain/change.ts";
 import { repoPathsOf } from "../../domain/change.ts";
@@ -9,21 +14,16 @@ import { ApplyShelfResultSchema, ShelfListSchema, type ShelfDto } from "@corvi/c
 import {
   CommitResultSchema,
   LocalStatusSchema,
-  type FilePlaced,
   type LocalStatus,
 } from "@corvi/contracts/integrations/review";
+import { type FilePlaced } from "@corvi/contracts/files";
 import { FileRow, applied } from "./LocalRows.tsx";
-import { FileTree } from "./FileTree.tsx";
+import { ChangeFiles } from "./ChangeFiles.tsx";
 import { FocusPane, fingerprintOf, type Focus } from "./FocusPane.tsx";
 import { QuickOpenDialog } from "./QuickOpenDialog.tsx";
 import { reviewUrl } from "./reviewUrl.ts";
 import { ShelvesList } from "./ShelvesList.tsx";
 import { goneWith, movedPath } from "./treePaths.ts";
-
-/** The letter a file's row and its place in the tree carry: what happened to it in the working
- * tree, else in the index. */
-export const letterOf = (file: LocalStatus["files"][number]): string =>
-  file.untracked ? "?" : file.worktree !== "." ? file.worktree : file.index;
 
 /** The transport: the page's classified `ClientError`, with this extension's own DTOs. */
 const commitResultsSchema = Schema.mutable(Schema.Array(CommitResultSchema));
@@ -57,6 +57,8 @@ export const summarise = (status?: LocalStatus): { text: string; state: string }
  */
 export function LocalPane({ change, workspace }: { change: Change; workspace?: string }): JSX.Element {
   const wire = useChangeWireClient();
+  const client = useChangeClient();
+  const api = useMemo(() => client.files.within(workspace), [client, workspace]);
   // The tab stays mounted when the page moves to another change, so what is shown and what is
   // remembered are keyed by which change, on which server, this is.
   const source = useSource();
@@ -134,7 +136,7 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
   const placedIn = (
     repo: string | undefined,
     placed: FilePlaced,
-    kind: "file" | "folder" | "moved",
+    kind: "file" | "folder" | "copied" | "moved",
   ): void => {
     if (kind === "file") setFocus({ kind: "file", repo, file: placed.file });
     setPlacements((n) => n + 1);
@@ -312,27 +314,6 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
             setReload((n) => n + 1);
           }}
         />
-        {/* The change's own folder — its plan, its workflow, its record — above its repositories:
-            the checkouts inside it are browsed under their repositories, through git. */}
-        <div className="group change-folder">
-          <div className="heading">
-            <h4>Change folder</h4>
-          </div>
-          <FileTree
-            key={thisChange}
-            changeId={changeId}
-            workspace={workspace}
-            repo={undefined}
-            changed={new Map()}
-            generation={`${polls}#${placements}`}
-            selected={focus?.kind === "file" && focus.repo === undefined ? focus.file : null}
-            canEdit={!finished}
-            onOpen={(file) => setFocus({ kind: "file", repo: undefined, file })}
-            onCreated={(placed, kind) => placedIn(undefined, placed, kind)}
-            onFolderRenamed={(from, to, placed) => folderRenamed(undefined, from, to, placed)}
-            onFolderDeleted={(folder) => deletedIn(undefined, folder)}
-          />
-        </div>
         {repos.map((repo) => {
           const status = statuses[repo];
           const { text, state } = summarise(status);
@@ -390,23 +371,37 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
                   }
                 />
               ))}
-              <FileTree
-                key={`${thisChange}\n${repo}`}
-                changeId={changeId}
-                workspace={workspace}
-                repo={repo}
-                changed={new Map((status?.files ?? []).map((f) => [f.path, letterOf(f)]))}
-                generation={`${fingerprint(repo)}#${placements}`}
-                selected={focus?.kind === "file" && focus.repo === repo ? focus.file : null}
-                canEdit={!finished}
-                onOpen={(file) => setFocus({ kind: "file", repo, file })}
-                onCreated={(placed, kind) => placedIn(repo, placed, kind)}
-                onFolderRenamed={(from, to, placed) => folderRenamed(repo, from, to, placed)}
-                onFolderDeleted={(folder) => deletedIn(repo, folder)}
-              />
             </div>
           );
         })}
+        {/* The change's own folder — its plan, its workflow, its record — and each checkout, one
+            root each: the checkouts inside the folder are browsed as their own roots, through git. */}
+        <div className="group change-files">
+          <div className="heading">
+            <h4>Files</h4>
+          </div>
+          <ChangeFiles
+            key={thisChange}
+            api={api}
+            changeId={changeId}
+            repos={repos}
+            statuses={statuses}
+            generationOf={(repo) => `${repo === undefined ? polls : fingerprint(repo)}#${placements}`}
+            finished={finished}
+            shown={
+              focus?.kind === "file"
+                ? { repo: focus.repo, file: focus.file }
+                : focus?.kind === "diff"
+                  ? { repo: focus.selection.repo, file: focus.selection.file }
+                  : null
+            }
+            shownBy={focus}
+            onOpen={(repo, file) => setFocus({ kind: "file", repo, file })}
+            onPlaced={(repo, placed, kind) => placedIn(repo, placed, kind)}
+            onMoved={(repo, from, to, placed) => folderRenamed(repo, from, to, placed)}
+            onDeleted={(repo, path) => deletedIn(repo, path)}
+          />
+        </div>
         <ShelvesList
           shelves={shelves}
           viewing={viewing}

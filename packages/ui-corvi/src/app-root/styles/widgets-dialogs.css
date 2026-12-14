@@ -498,30 +498,6 @@ dialog textarea.message {
   overflow-wrap: anywhere;
 }
 
-/* The directory name is the browse action; the button beside it is the select action. */
-.entries li button.dir {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  padding: 5px 8px;
-  border-radius: 6px;
-  background: transparent;
-  border: 1px solid transparent;
-  text-align: left;
-}
-
-.entries li button.dir:hover {
-  background: var(--raise);
-}
-
-/* The row the keyboard is on. It outranks the hover, because the hover is the mouse's guess and
-   this is the row a keypress will act on. */
-.entries li button.dir.selected,
-.entries li button.dir.selected:hover {
-  background: var(--selection);
-}
-
 /* The repositories recent changes used: one wrapping row of chips, each adding its repository,
    above the browser's listing and under the feedback forms' field. A long name is cut rather than
    widening the pane. */
@@ -567,68 +543,22 @@ dialog textarea.message {
   font-size: 11px;
 }
 
-.browser .filter {
-  margin-bottom: 8px;
+/* The disk, as the pickers walk it: the file browser over the directories, a bounded height of
+   its own (the dialog does not give it one), and the switch that reveals dot-directories. */
+.disk-browser .fb {
+  height: 420px;
 }
 
-/* The listing pane's own controls: the filter, and the switch that reveals dot-directories. It
-   is the same pane in the repository browser and in the settings' directory picker. */
-.listing-controls {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 8px;
-}
-
-.listing-controls .filter {
-  flex: 1;
-  margin-bottom: 0;
-}
-
-.listing-controls label.check {
+.disk-browser .disk-hidden {
   display: flex;
   align-items: center;
   gap: 6px;
+  margin-top: 8px;
   color: var(--muted);
-  white-space: nowrap;
 }
 
-.listing-controls label.check input {
-  width: auto;
-}
-
-/* The keymap's toggle: a control, but not one competing with the filter beside it. */
-.listing-controls button.keys {
-  color: var(--muted);
-  background: transparent;
-  border-color: transparent;
-}
-
-.listing-controls button.keys:hover,
-.listing-controls button.keys[aria-expanded="true"] {
-  color: var(--text);
-  background: var(--raise);
-}
-
-/* The chords, folded out: one line in the pane's own muted voice, so the rows keep the room. The
-   keys are chips, because an unadorned word in the middle of a sentence is not a key. */
-.keymap {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  list-style: none;
-  margin: 0 0 8px;
-  padding: 0;
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.keymap code {
-  padding: 0 4px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--well);
-  color: var(--text);
+.disk-browser .disk-hidden input {
+  margin: 0;
 }
 
 .selected-pane {

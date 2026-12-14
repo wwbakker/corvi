@@ -10,6 +10,9 @@ export type ShotFakeArgs = {
   readonly route: string;
   /** Selectors to click, in order, each once it is visible. */
   readonly clicks: readonly string[];
+  /** Selectors to wait for after the clicks, each until it is visible: the state the picture is
+   * of (a listing landed, not its "loading…"). */
+  readonly waits?: readonly string[];
   /** The element to capture; when left out, an open dialog, otherwise the viewport. */
   readonly element?: string;
   /** A `.json` path→body map, or a `.ts`/`.js` module whose default export is the fake's
@@ -23,11 +26,19 @@ export type ShotFakeArgs = {
 };
 
 export const SHOT_FAKE_USAGE =
-  "usage: bun run shot:fake <route> [--click <selector>]... [--element <selector>]\n" +
+  "usage: bun run shot:fake <route> [--click <selector>]... [--wait <selector>]... [--element <selector>]\n" +
   "                         [--answers <file.json|file.ts>] [--theme <id>] [--viewport <W>x<H>]\n" +
   "                         [--out <file.png>]";
 
-const VALUED_FLAGS = new Set(["--click", "--element", "--answers", "--theme", "--viewport", "--out"]);
+const VALUED_FLAGS = new Set([
+  "--click",
+  "--wait",
+  "--element",
+  "--answers",
+  "--theme",
+  "--viewport",
+  "--out",
+]);
 
 /** Read `argv` (the arguments after the script). A refusal is the reason, for the command to print
  * beside its usage: an unknown flag is refused rather than ignored, so a typo never becomes a
@@ -35,6 +46,7 @@ const VALUED_FLAGS = new Set(["--click", "--element", "--answers", "--theme", "-
 export const parseShotFakeArgs = (argv: readonly string[]): ShotFakeArgs | { readonly error: string } => {
   let route: string | undefined;
   const clicks: string[] = [];
+  const waits: string[] = [];
   let element: string | undefined;
   let answers: string | undefined;
   let theme: ThemeId | undefined;
@@ -52,6 +64,7 @@ export const parseShotFakeArgs = (argv: readonly string[]): ShotFakeArgs | { rea
       if (value === undefined || value === "" || (inline === undefined && value.startsWith("--")))
         return { error: `${flag} needs a value` };
       if (flag === "--click") clicks.push(value);
+      else if (flag === "--wait") waits.push(value);
       else if (flag === "--element") element = value;
       else if (flag === "--answers") answers = value;
       else if (flag === "--out") out = value;
@@ -76,6 +89,7 @@ export const parseShotFakeArgs = (argv: readonly string[]): ShotFakeArgs | { rea
   return {
     route,
     clicks,
+    ...(waits.length === 0 ? {} : { waits }),
     ...(element === undefined ? {} : { element }),
     ...(answers === undefined ? {} : { answers }),
     ...(theme === undefined ? {} : { theme }),
