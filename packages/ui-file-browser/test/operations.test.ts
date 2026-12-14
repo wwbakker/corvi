@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, Exit } from "effect";
 import { memoryProvider } from "../src/memoryProvider.ts";
-import { copyName, createEntry, freeName, moveInto, paste, renameEntry } from "../src/operations.ts";
+import { copyName, createEntry, freeName, locate, moveInto, paste, renameEntry } from "../src/operations.ts";
 import type { FileBrowserError, FileProvider } from "../src/provider.ts";
 
 /** Every path a provider holds, directories with a trailing slash. */
@@ -133,5 +133,27 @@ describe("operations over the memory provider", () => {
       provider.delete("x.md"),
     ])
       expect(failure(refused)).toContain("ReadOnlyError");
+  });
+});
+
+describe("locate", () => {
+  const files = memoryProvider({ files: { "src/app.ts": "", "src/lib/deep.ts": "" } });
+  const kind = (path: string, options = { files: true }): string =>
+    Effect.runSync(
+      locate(files, path, options).pipe(Effect.catch((error) => Effect.succeed(`${error._tag}`))),
+    );
+
+  test("a folder is a directory, and a file its folder lists is a file", () => {
+    expect(kind("src/lib")).toBe("directory");
+    expect(kind("src/app.ts")).toBe("file");
+  });
+
+  test("a picker takes no file", () => {
+    expect(kind("src/app.ts", { files: false })).not.toBe("file");
+  });
+
+  test("a path that is neither fails as the folder it was asked as, even with its parent missing", () => {
+    expect(kind("src/nope")).toBe("FileNotFoundError");
+    expect(kind("gone/nope")).toBe("FileNotFoundError");
   });
 });

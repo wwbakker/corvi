@@ -42,7 +42,10 @@ does. Browser-only (`"browser": true` in
   `document`.
 - Each folder listing and each operation is a fiber the browser interrupts when it no longer
   wants the answer (a folder closed, the root changed, the browser unmounted), and an answer that
-  arrives anyway is dropped: a listing by its token, an operation by the root it was asked of.
+  arrives anyway is dropped: a listing by its token, an operation once its view is gone.
+- One root is one `RootView` (`FileBrowser.tsx` keys it by the root's id and provider), so a new
+  root starts over by remounting; only the clip outlives it, and pastes only where it was taken.
+  The view's state changes only through `browserState.ts`'s pure `reduce`.
 - A menu is drawn in the browser's dialog or the body, never inside the browser, and corrects its
   position for the containing block it lands in.
 - Focus alone puts the cursor on no row: with none, the tree's top folder is what a new entry, a

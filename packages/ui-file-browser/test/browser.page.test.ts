@@ -24,6 +24,9 @@ type Seam = {
   asked: string[];
   files: () => Promise<readonly string[]>;
   read: (path: string) => Promise<string>;
+  hold: (operation: string, path: string, root?: string) => void;
+  release: (operation: string, path: string, root?: string) => void;
+  pending: (root?: string) => readonly string[];
 };
 const seam = <T>(page: Page, read: (seam: Seam) => T | Promise<T>): Promise<T> =>
   page.evaluate(
@@ -596,6 +599,26 @@ describe.skipIf(!harness.usable)("the file browser", () => {
     await page.keyboard.press("ArrowDown");
     expect(await cursor(page)).toBe("src/lib/deep.ts");
   });
+  test("a root chosen from its menu hands the focus to the new root's tree", async () => {
+    const page = await harness.open();
+    await page.click('button.fb-root:has-text("Workspace")');
+    await page.waitForSelector('[role="menuitem"]:has-text("Built-in")');
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('[data-path="skills"]');
+    await page.waitForFunction(
+      () => document.activeElement?.getAttribute("aria-label") === "Files in Built-in",
+    );
+  });
+  test("a root switched while the host shows a file of the old one does not look for it", async () => {
+    const page = await harness.open("?selected=src/app.ts");
+    await page.waitForSelector('[data-path="src/app.ts"][aria-selected="true"]');
+    await page.click('button.fb-root:has-text("Workspace")');
+    await page.click('[role="menuitem"]:has-text("Built-in")');
+    expect(await rowsSettle(page, ["skills", "setup.script.md"])).toEqual(["skills", "setup.script.md"]);
+    expect(await page.$('[role="alert"]')).toBeNull();
+    expect(await page.locator('button[aria-label="Collapse all folders"]').isDisabled()).toBe(true);
+  });
   test("switching roots with a folder open asks the new root for nothing of the old one's", async () => {
     const page = await harness.open();
     await pointAt(page, "src");
@@ -672,34 +695,42 @@ describe.skipIf(!harness.usable)("the file browser", () => {
     expect(await files(page)).toContain("agents/reviewer.subagent.md");
   });
 
-  test("with a slow provider, the Move target is the file's folder while the picker lists", async () => {
-    const page = await harness.open("?slow");
+  test("the Move target is the file's folder while the picker is still listing", async () => {
+    const page = await harness.open();
     await pointAt(page, "src");
     await page.waitForSelector('[data-path="src/lib"]');
     await pointAt(page, "src/lib");
     await page.waitForSelector('[data-path="src/lib/deep.ts"]');
+    await seam(page, (s) => s.hold("list", "*"));
     await page.click('[data-path="src/lib/deep.ts"]', { button: "right" });
     await page.click('[role="menuitem"]:has-text("Move to…")');
     const dialog = page.locator("dialog.fb-move-dialog");
     await dialog.waitFor();
-    // Before, during and after the picker's listings arrive.
-    for (let i = 0; i < 8; i++) {
-      expect(await dialog.locator(".fb-move-target").textContent()).toContain("into src/lib/");
-      await page.waitForTimeout(100);
-    }
+    // The picker's listings are held: nothing of its tree is drawn yet.
+    await page.waitForFunction(() =>
+      (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest.pending().includes("list "),
+    );
+    expect(await dialog.locator(".fb-move-target").textContent()).toContain("into src/lib/");
+    await seam(page, (s) => s.release("list", "*"));
     await dialog.locator('[data-path="src/lib"][aria-selected="true"]').waitFor();
-  }, 45_000);
+    expect(await dialog.locator(".fb-move-target").textContent()).toContain("into src/lib/");
+  });
 
-  test("with a slow provider, a root switched mid-read shows only the new root", async () => {
-    const page = await harness.open("?slow");
+  test("a root switched while a folder is being listed shows only the new root", async () => {
+    const page = await harness.open();
+    await seam(page, (s) => s.hold("list", "src"));
     await page.click('[data-path="src"]');
+    await page.waitForFunction(() =>
+      (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest.pending().includes("list src"),
+    );
     await page.click('button.fb-root:has-text("Workspace")');
     await page.click('[role="menuitem"]:has-text("Built-in")');
     expect(await rowsSettle(page, ["skills", "setup.script.md"])).toEqual(["skills", "setup.script.md"]);
-    await page.waitForTimeout(600);
-    expect(await rows(page)).toEqual(["skills", "setup.script.md"]);
+    // The old root's listing answers now, into a tree that no longer asks for it.
+    await seam(page, (s) => s.release("list", "src"));
+    expect(await rowsSettle(page, ["skills", "setup.script.md"])).toEqual(["skills", "setup.script.md"]);
     expect(await page.$('[role="alert"]')).toBeNull();
-  }, 45_000);
+  });
   test("a move out of a folder no longer shown leaves no ghost for the filter", async () => {
     const page = await harness.open();
     await page.click('button[aria-label="Type a path"]');
@@ -766,22 +797,24 @@ describe.skipIf(!harness.usable)("the file browser", () => {
     expect(await page.$(".fb-menu")).toBeNull();
   });
 
-  test("with a slow provider, Delete waits for the delete it started", async () => {
-    const page = await harness.open("?slow");
-    await page.waitForSelector('[data-path="notes.txt"]');
+  test("Delete waits for the delete it started", async () => {
+    const page = await harness.open();
     await pointAt(page, "notes.txt");
+    await seam(page, (s) => s.hold("delete", "notes.txt"));
     await page.keyboard.press("Delete");
     const button = page.locator('dialog button:has-text("Delete")');
     await button.click();
+    await page.waitForFunction(() =>
+      (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest.pending().includes("delete notes.txt"),
+    );
     expect(await button.isDisabled()).toBe(true);
+    await seam(page, (s) => s.release("delete", "notes.txt"));
     await page.waitForSelector("dialog", { state: "detached" });
     expect(await files(page)).not.toContain("notes.txt");
     expect(await page.$('[role="alert"]')).toBeNull();
-  }, 45_000);
-  test("with a slow provider, a refresh of a folded folder survives opening another", async () => {
-    // Slow enough that the reload's listings are surely still running when the next folder opens.
-    const page = await harness.open("?slow=1500");
-    await page.waitForSelector('[data-path="src"]');
+  });
+  test("a refresh of a folded folder survives opening another", async () => {
+    const page = await harness.open();
     await pointAt(page, "src");
     await page.waitForSelector('[data-path="src/app.ts"]');
     await pointAt(page, "src/app.ts");
@@ -790,15 +823,18 @@ describe.skipIf(!harness.usable)("the file browser", () => {
     await page.keyboard.press("ArrowLeft");
     await page.waitForSelector('[data-path="src/app.ts"]', { state: "detached" });
     await pointAt(page, "notes.txt");
+    // The paste's reload re-reads the folded src: hold that read, open another folder meanwhile.
+    await seam(page, (s) => s.hold("list", "src"));
     await page.keyboard.press("Control+v");
-    // The clip goes as the move answers, and the reload starts with it: its listings are still on
-    // their way when another folder opens.
-    await page.waitForSelector(".fb-clip", { state: "detached" });
+    await page.waitForFunction(() =>
+      (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest.pending().includes("list src"),
+    );
     await page.click('[data-path="docs"]');
     await page.waitForSelector('[data-path="docs/guide.md"]');
+    await seam(page, (s) => s.release("list", "src"));
     await page.fill(".fb-filter", "app");
     expect(await rowsSettle(page, ["app.ts"])).toEqual(["app.ts"]);
-  }, 45_000);
+  });
 
   test("a folder the filter shows inside a folded one opens and lists", async () => {
     const page = await harness.open();
@@ -814,36 +850,78 @@ describe.skipIf(!harness.usable)("the file browser", () => {
     expect(await page.$(".fb-placeholder")).toBeNull();
   });
 
-  test("with a slow provider, a running move keeps its dialog until it answers", async () => {
-    const page = await harness.open("?slow");
-    await page.waitForSelector('[data-path="notes.txt"]');
+  test("a running move keeps its dialog until it answers", async () => {
+    const page = await harness.open();
     await page.click('[data-path="notes.txt"]', { button: "right" });
     await page.click('[role="menuitem"]:has-text("Move to…")');
     const dialog = page.locator("dialog.fb-move-dialog");
     await dialog.locator('[data-path="docs"]').click();
     await dialog.locator(".fb-move-target:has-text('into docs/')").waitFor();
+    await seam(page, (s) => s.hold("move", "notes.txt"));
     await dialog.locator('button:has-text("Move here")').click();
+    await page.waitForFunction(() =>
+      (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest.pending().includes("move notes.txt"),
+    );
     expect(await dialog.locator('button:has-text("Cancel")').isDisabled()).toBe(true);
     await page.keyboard.press("Escape");
     expect(await page.$("dialog.fb-move-dialog")).not.toBeNull();
+    await seam(page, (s) => s.release("move", "notes.txt"));
     await page.waitForSelector("dialog.fb-move-dialog", { state: "detached" });
     await waitForFile(page, "docs/notes.txt");
-  }, 45_000);
+  });
   test("a host's delete question answered after an earlier delete ended still deletes", async () => {
-    // Deletes take 800 ms and the question is answered 600 ms after it is asked: the second is
-    // asked while the first runs, and answered after it ended.
-    const page = await harness.open("?slow=800&hostDelete=late");
-    await page.waitForSelector('[data-path="notes.txt"]');
+    const page = await harness.open("?hostDelete");
+    // The first delete runs (held) while the second is asked; the second's answer (held) comes
+    // after the first ended.
+    await seam(page, (s) => s.hold("delete", "notes.txt"));
+    await seam(page, (s) => s.hold("ask", "README.md"));
     await pointAt(page, "notes.txt");
     await page.keyboard.press("Delete");
-    await page.waitForTimeout(800); // the first question answered, its delete running
+    await page.waitForFunction(() =>
+      (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest.pending().includes("delete notes.txt"),
+    );
     await pointAt(page, "README.md");
     await page.keyboard.press("Delete");
+    await page.waitForFunction(() =>
+      (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest.pending().includes("ask README.md"),
+    );
+    await seam(page, (s) => s.release("delete", "notes.txt"));
+    await page.waitForFunction(
+      () => (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest.changes.length === 1,
+    );
+    await seam(page, (s) => s.release("ask", "README.md"));
     expect(
       await poll(
         () => files(page),
-        (all) => !all.includes("notes.txt") && !all.includes("README.md"),
+        (all) => !all.includes("README.md"),
       ),
     ).not.toContain("README.md");
-  }, 45_000);
+  });
+  test("a delete the host agrees to while another runs is refused", async () => {
+    const page = await harness.open("?hostDelete");
+    await seam(page, (s) => s.hold("delete", "notes.txt"));
+    await seam(page, (s) => s.hold("ask", "README.md"));
+    await pointAt(page, "notes.txt");
+    await page.keyboard.press("Delete");
+    await page.waitForFunction(() =>
+      (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest.pending().includes("delete notes.txt"),
+    );
+    await pointAt(page, "README.md");
+    await page.keyboard.press("Delete");
+    await page.waitForFunction(() =>
+      (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest.pending().includes("ask README.md"),
+    );
+    // The answer comes while the first delete still runs.
+    await seam(page, (s) => s.release("ask", "README.md"));
+    await page.waitForFunction(
+      () =>
+        !(window as unknown as { fileBrowserTest: Seam }).fileBrowserTest.pending().includes("ask README.md"),
+    );
+    await seam(page, (s) => s.release("delete", "notes.txt"));
+    await page.waitForFunction(
+      () => (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest.changes.length === 1,
+    );
+    expect(await files(page)).toContain("README.md");
+    expect(await files(page)).not.toContain("notes.txt");
+  });
 });

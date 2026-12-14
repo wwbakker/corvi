@@ -5,11 +5,13 @@
  * workspace holds, and what the browser told its host.
  *
  *   ?mode=directories   the pickers' mode
- *   ?hostDelete         the host's own delete question, which says yes (`?hostDelete=no`: no;
- *                       `?hostDelete=late`: yes, 600 ms after it is asked, as a person would)
+ *   ?hostDelete         the host's own delete question, which says yes (`?hostDelete=no`: no).
+ *                       It passes the workspace gate as `ask <path>`, so a test can hold it.
  *   ?selected=<path>    the host's open file, revealed
- *   ?slow[=<ms>]        listings, moves and deletes answer after a while (300 ms), as a real
- *                       provider's would
+ *
+ * Every call of either root's provider passes a gate the test can hold and release
+ * (`hold("list", "src")`, `release(...)`, `pending()`; see `../gatedProvider.ts`): a race is set
+ * up in one order, not timed.
  *
  * `touch()` is the host's polling: a new `generation`. `addFile` changes the files underneath the
  * browser, as another program would, and `failList` makes the next listing of a folder fail once.
@@ -19,6 +21,7 @@ import { createRoot } from "react-dom/client";
 import { Effect } from "effect";
 import { FileBrowser, type Decoration, type FileChange } from "../../src/FileBrowser.tsx";
 import { memoryProvider } from "../../src/memoryProvider.ts";
+import { gate, gated, type GatedOperation } from "../gatedProvider.ts";
 import {
   FileOperationError,
   type FileBrowserError,
@@ -43,29 +46,23 @@ const files = memoryProvider({
 });
 /** Folders whose next listing fails once. */
 const failing = new Set<string>();
-/** How long a slow provider takes: `?slow` is 300 ms, `?slow=<ms>` another time. */
-const delay = `${Number(params.get("slow") || 300)} millis` as const;
-const slow = (provider: FileProvider): FileProvider =>
-  params.has("slow")
-    ? {
-        ...provider,
-        list: (dir) => Effect.delay(provider.list(dir), delay),
-        move: (from, to) => Effect.delay(provider.move(from, to), delay),
-        delete: (path) => Effect.delay(provider.delete(path), delay),
-      }
-    : provider;
-const workspace: FileProvider = slow({
-  ...files,
-  list: (dir) =>
-    failing.delete(dir)
-      ? Effect.fail(new FileOperationError({ message: `${dir} could not be read just now.` }))
-      : files.list(dir),
-});
-const builtin = slow(
+const gates = { workspace: gate(), builtin: gate() };
+const workspace: FileProvider = gated(
+  {
+    ...files,
+    list: (dir) =>
+      failing.delete(dir)
+        ? Effect.fail(new FileOperationError({ message: `${dir} could not be read just now.` }))
+        : files.list(dir),
+  },
+  gates.workspace,
+);
+const builtin = gated(
   memoryProvider(
     { files: { "skills/review/SKILL.md": "# Review\n", "setup.script.md": "echo setup\n" } },
     { readOnly: true },
   ),
+  gates.builtin,
 );
 
 const all = (provider: FileProvider, dir = ""): Effect.Effect<readonly string[], FileBrowserError> =>
@@ -90,6 +87,10 @@ type TestSeam = {
   readonly addFile: (path: string) => Promise<void>;
   readonly failList: (dir: string) => void;
   touch: () => void;
+  /** Hold, release and list the calls at a root's gate (the workspace's unless `root` says). */
+  readonly hold: (operation: GatedOperation, path: string, root?: keyof typeof gates) => void;
+  readonly release: (operation: GatedOperation, path: string, root?: keyof typeof gates) => void;
+  readonly pending: (root?: keyof typeof gates) => readonly string[];
 };
 const seam: TestSeam = {
   changes: [],
@@ -104,6 +105,9 @@ const seam: TestSeam = {
     failing.add(dir);
   },
   touch: () => undefined,
+  hold: (operation, path, root = "workspace") => gates[root].hold(operation, path),
+  release: (operation, path, root = "workspace") => gates[root].release(operation, path),
+  pending: (root = "workspace") => gates[root].pending(),
 };
 (window as unknown as { fileBrowserTest: TestSeam }).fileBrowserTest = seam;
 
@@ -140,7 +144,7 @@ function Page(): JSX.Element {
                 Effect.sync(() => {
                   seam.asked.push(entry.path);
                   return hostDelete !== "no";
-                }).pipe(Effect.delay(hostDelete === "late" ? "600 millis" : "0 millis"))
+                }).pipe(Effect.andThen((yes) => Effect.as(gates.workspace.pass("ask", entry.path), yes)))
         }
         onOpen={(entry) => seam.opened.push(entry.path)}
         onPick={(dir) => seam.picked.push(dir)}

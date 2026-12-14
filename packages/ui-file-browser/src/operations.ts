@@ -104,3 +104,26 @@ const validName = (name: string): Effect.Effect<string, FileBrowserError> => {
     return Effect.fail(new FileOperationError({ message: "A name cannot contain /." }));
   return Effect.succeed(trimmed);
 };
+
+/** What a typed path is: a folder that lists, or else a file its folder lists (when `files`). A
+ * path that is neither fails with the provider's own failure for it as a folder. */
+export const locate = (
+  provider: FileProvider,
+  path: string,
+  { files }: { readonly files: boolean },
+): Effect.Effect<"directory" | "file", FileBrowserError> => {
+  const asFile = (notAFolder: FileBrowserError): Effect.Effect<"file", FileBrowserError> =>
+    provider.list(parentOf(path)).pipe(
+      // A folder above that is missing too: the path itself is what does not exist.
+      Effect.catchTag("FileNotFoundError", () => Effect.fail(notAFolder)),
+      Effect.flatMap((entries) =>
+        entries.some((entry) => entry.path === path && entry.kind === "file")
+          ? Effect.succeed("file" as const)
+          : Effect.fail(notAFolder),
+      ),
+    );
+  return provider.list(path).pipe(
+    Effect.as("directory" as const),
+    Effect.catch((error) => (files ? asFile(error) : Effect.fail(error))),
+  );
+};
