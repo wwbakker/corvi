@@ -26,6 +26,9 @@ type Seam = {
   read: (path: string) => Promise<string>;
   hold: (operation: string, path: string, root?: string) => void;
   release: (operation: string, path: string, root?: string) => void;
+  dieOnDelete: (path: string) => void;
+  refCalls: readonly string[];
+  handle: { controls: () => readonly { label: string }[] } | null;
   pending: (root?: string) => readonly string[];
 };
 const seam = <T>(page: Page, read: (seam: Seam) => T | Promise<T>): Promise<T> =>
@@ -923,5 +926,42 @@ describe.skipIf(!harness.usable)("the file browser", () => {
     );
     expect(await files(page)).toContain("README.md");
     expect(await files(page)).not.toContain("notes.txt");
+  });
+  test("a host's callback ref keeps one handle across a root switch, answering for the new root", async () => {
+    const page = await harness.open("?callbackRef");
+    await page.waitForSelector('[data-path="src"]');
+    const labels = (): Promise<readonly string[]> =>
+      seam(page, (s) => s.handle?.controls().map((control) => control.label) ?? []);
+    expect(await labels()).toContain("New file");
+    const before = await seam(page, (s) => s.refCalls.length);
+    await page.click('button.fb-root:has-text("Workspace")');
+    await page.click('[role="menuitem"]:has-text("Built-in")');
+    await page.waitForSelector('[data-path="skills"]');
+    expect(await seam(page, (s) => s.refCalls.length)).toBe(before);
+    expect(await labels()).not.toContain("New file");
+    expect(await labels()).toContain("Switch root");
+  });
+  test("a delete that dies lets its dialog go, and says so", async () => {
+    const page = await harness.open();
+    await seam(page, (s) => s.hold("delete", "notes.txt"));
+    await pointAt(page, "notes.txt");
+    await page.keyboard.press("Delete");
+    await page.click('dialog button:has-text("Delete")');
+    await page.waitForFunction(() =>
+      (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest.pending().includes("delete notes.txt"),
+    );
+    await seam(page, (s) => s.dieOnDelete("notes.txt"));
+    await seam(page, (s) => s.release("delete", "notes.txt"));
+    await page.waitForSelector("dialog.fb-delete-dialog", { state: "detached" });
+    await page.waitForSelector('[role="alert"]:has-text("Something went wrong in the file provider.")');
+    // The hold was let go: the next delete runs.
+    await pointAt(page, "notes.txt");
+    await page.keyboard.press("Delete");
+    await page.click('dialog button:has-text("Delete")');
+    await page.waitForFunction(() =>
+      (window as unknown as { fileBrowserTest: Seam }).fileBrowserTest
+        .files()
+        .then((all) => !all.includes("notes.txt")),
+    );
   });
 });

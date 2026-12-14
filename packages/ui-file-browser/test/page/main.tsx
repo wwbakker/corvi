@@ -19,7 +19,12 @@
 import { type JSX, StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Effect } from "effect";
-import { FileBrowser, type Decoration, type FileChange } from "../../src/FileBrowser.tsx";
+import {
+  FileBrowser,
+  type Decoration,
+  type FileBrowserHandle,
+  type FileChange,
+} from "../../src/FileBrowser.tsx";
 import { memoryProvider } from "../../src/memoryProvider.ts";
 import { gate, gated, type GatedOperation } from "../gatedProvider.ts";
 import {
@@ -46,6 +51,8 @@ const files = memoryProvider({
 });
 /** Folders whose next listing fails once. */
 const failing = new Set<string>();
+/** Paths whose next delete dies once (a provider that throws). */
+const dying = new Set<string>();
 const gates = { workspace: gate(), builtin: gate() };
 const workspace: FileProvider = gated(
   {
@@ -54,6 +61,8 @@ const workspace: FileProvider = gated(
       failing.delete(dir)
         ? Effect.fail(new FileOperationError({ message: `${dir} could not be read just now.` }))
         : files.list(dir),
+    delete: (path) =>
+      dying.delete(path) ? Effect.die(new Error(`${path}: the disk went away`)) : files.delete(path),
   },
   gates.workspace,
 );
@@ -86,6 +95,10 @@ type TestSeam = {
   readonly read: (path: string) => Promise<string>;
   readonly addFile: (path: string) => Promise<void>;
   readonly failList: (dir: string) => void;
+  readonly dieOnDelete: (path: string) => void;
+  /** With `?callbackRef`: each call of the host's callback ref, and the handle it got last. */
+  readonly refCalls: ("handle" | "null")[];
+  handle: FileBrowserHandle | null;
   touch: () => void;
   /** Hold, release and list the calls at a root's gate (the workspace's unless `root` says). */
   readonly hold: (operation: GatedOperation, path: string, root?: keyof typeof gates) => void;
@@ -104,12 +117,22 @@ const seam: TestSeam = {
   failList: (dir) => {
     failing.add(dir);
   },
+  dieOnDelete: (path) => {
+    dying.add(path);
+  },
+  refCalls: [],
+  handle: null,
   touch: () => undefined,
   hold: (operation, path, root = "workspace") => gates[root].hold(operation, path),
   release: (operation, path, root = "workspace") => gates[root].release(operation, path),
   pending: (root = "workspace") => gates[root].pending(),
 };
 (window as unknown as { fileBrowserTest: TestSeam }).fileBrowserTest = seam;
+
+const recordHandle = (handle: FileBrowserHandle | null): void => {
+  seam.refCalls.push(handle === null ? "null" : "handle");
+  seam.handle = handle;
+};
 
 const decorate = (entry: FileEntry): Decoration | undefined => {
   if (entry.path === "src/app.ts") return { mark: { text: "M", tone: "mod", label: "modified" } };
@@ -149,6 +172,7 @@ function Page(): JSX.Element {
         onOpen={(entry) => seam.opened.push(entry.path)}
         onPick={(dir) => seam.picked.push(dir)}
         onChanged={(change) => seam.changes.push(change)}
+        ref={params.has("callbackRef") ? recordHandle : undefined}
       />
     </div>
   );

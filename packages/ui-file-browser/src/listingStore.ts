@@ -22,6 +22,8 @@
  *   success, a fold or a `forget` clears that. A folded folder whose refresh fails is dropped.
  * - Each read carries a token: only a folder's latest read may answer, so a late answer (its
  *   interruption still on its way) changes nothing.
+ * - Subscribers hear only of a change: a fold, a refresh that starts, or one that finds what was
+ *   listed tells no one.
  * - `forget` drops a folder and everything below it, reads and wants included: it was moved or
  *   deleted, so nothing reads it again until the tree wants it anew.
  * - A read that dies (a provider that throws) fails as a refusal would; one interrupted from
@@ -57,6 +59,13 @@ type Folder =
   | { readonly state: "listed"; readonly entries: readonly FileEntry[] }
   | { readonly state: "refreshing"; readonly entries: readonly FileEntry[]; readonly token: number };
 
+const sameEntries = (a: readonly FileEntry[], b: readonly FileEntry[]): boolean =>
+  a.length === b.length &&
+  a.every((entry, index) => {
+    const other = b[index];
+    return entry.path === other?.path && entry.name === other.name && entry.kind === other.kind;
+  });
+
 export const listingStore = (provider: FileProvider): ListingStore => {
   const folders = new Map<string, Folder>();
   /** The fiber of each read still on its way. */
@@ -67,9 +76,15 @@ export const listingStore = (provider: FileProvider): ListingStore => {
   const listeners = new Set<() => void>();
   let snapshot: ListingSnapshot = { listings: new Map(), failure: null };
 
+  /** A new snapshot for the subscribers, when what they see differs from the last one. */
   const changed = (): void => {
     const listings = new Map<string, readonly FileEntry[]>();
     for (const [dir, folder] of folders) if (folder.state !== "reading") listings.set(dir, folder.entries);
+    const same =
+      failure === snapshot.failure &&
+      listings.size === snapshot.listings.size &&
+      [...listings].every(([dir, entries]) => snapshot.listings.get(dir) === entries);
+    if (same) return;
     snapshot = { listings, failure };
     for (const listener of [...listeners]) listener();
   };
@@ -94,6 +109,13 @@ export const listingStore = (provider: FileProvider): ListingStore => {
     if (folder === undefined || folder.state === "listed" || folder.token !== token) return;
     fibers.delete(dir);
     if (outcome === "drop") folders.delete(dir);
+    // A refresh that finds what was listed keeps the listing it had: nothing to tell.
+    else if (
+      folder.state === "refreshing" &&
+      outcome.state === "listed" &&
+      sameEntries(folder.entries, outcome.entries)
+    )
+      folders.set(dir, { state: "listed", entries: folder.entries });
     else folders.set(dir, outcome);
     if (failed !== undefined) failure = { dir, message: failed };
     else if (failure?.dir === dir) failure = null;

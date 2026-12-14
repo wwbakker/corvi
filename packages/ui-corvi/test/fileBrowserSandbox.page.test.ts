@@ -132,3 +132,35 @@ test.skipIf(!usable)(
   },
   45_000,
 );
+
+test.skipIf(!usable)(
+  "after a root switch the keys press the new root's controls",
+  async () => {
+    const page = await openSandbox();
+    await page.click(".sandbox-page button.fb-root");
+    await page.click('[role="menuitem"]:has-text("Built-in")');
+    await page.waitForSelector('.sandbox-page .fb-tree[aria-label="Files in Built-in"] [role="treeitem"]');
+    await page.locator(".sandbox-page .fb-tree [role='treeitem']:not([aria-expanded])").first().click();
+    await page.keyboard.press("Control+Space");
+    await page.waitForSelector(".leader-layer");
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll(".leader-key")].some((b) => b.textContent === "G"),
+    );
+    // A read-only root makes nothing: root, address, the row's actions, collapse (disabled, so no
+    // key) and the filter. In the workspace D was New file.
+    expect(await keys(page)).toEqual(expect.arrayContaining(["A", "S", "D", "G"]));
+    expect(await keys(page)).not.toContain("F");
+    expect(await keys(page)).not.toContain("H");
+    // D is the row's actions in the new root: the menu opens as a leader layer.
+    await page.keyboard.press("d");
+    await page.waitForSelector(".fb-menu[data-leader-menu]");
+    expect(
+      await page.$$eval(".fb-menu [role='menuitem'] .fb-menu-label", (items) =>
+        items.map((i) => i.textContent),
+      ),
+    ).not.toContain("New file");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".fb-menu", { state: "detached" });
+  },
+  45_000,
+);

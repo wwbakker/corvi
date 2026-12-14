@@ -13,6 +13,8 @@ type Setup = {
   readonly names: (dir: string) => readonly string[] | undefined;
   /** Put a file in the workspace, as another program would. */
   readonly add: (path: string) => void;
+  /** The next end of a listing of `dir`, one already on its way included: answered or interrupted. */
+  readonly ended: (dir: string) => Promise<void>;
 };
 
 const setup = (wrap: (provider: FileProvider) => FileProvider = (provider) => provider): Setup => {
@@ -20,18 +22,40 @@ const setup = (wrap: (provider: FileProvider) => FileProvider = (provider) => pr
     files: { "src/app.ts": "", "src/lib/deep.ts": "", "docs/guide.md": "", "top.md": "" },
   });
   const through: Gate = gate();
-  const store = listingStore(wrap(gated(files, through)));
+  const waiting: { readonly dir: string; readonly done: () => void }[] = [];
+  const inner = wrap(gated(files, through));
+  const store = listingStore({
+    ...inner,
+    list: (dir) =>
+      inner.list(dir).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            for (const waiter of waiting.filter((w) => w.dir === dir)) {
+              waiting.splice(waiting.indexOf(waiter), 1);
+              waiter.done();
+            }
+          }),
+        ),
+      ),
+  });
+  const ended = (dir: string): Promise<void> => new Promise((done) => waiting.push({ dir, done }));
   const names = (dir: string): readonly string[] | undefined =>
     store
       .snapshot()
       .listings.get(dir)
       ?.map((entry) => entry.name);
   const add = (path: string): void => Effect.runSync(files.create(path, "file"));
-  return { gate: through, store, names, add };
+  return { gate: through, store, names, add, ended };
 };
 
-/** Let a released read's fiber run on. */
-const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
+/** The store's next notification. */
+const nextChange = (store: ListingStore): Promise<void> =>
+  new Promise((done) => {
+    const off = store.subscribe(() => {
+      off();
+      done();
+    });
+  });
 
 describe("the listing store", () => {
   test("reads the folders the tree wants, and tells its subscribers", () => {
@@ -47,14 +71,14 @@ describe("the listing store", () => {
   });
 
   test("a folder folded during its first read stops reading and is dropped", async () => {
-    const { store, gate, names } = setup();
+    const { store, gate, names, ended } = setup();
     gate.hold("list", "src");
     store.want(["", "src"]);
     expect(gate.pending()).toEqual(["list src"]);
+    const stopped = ended("src");
     store.want([""]);
     expect(gate.pending()).toEqual([]);
-    gate.release("list", "src");
-    await settle();
+    await stopped;
     expect(names("src")).toBeUndefined();
   });
 
@@ -67,8 +91,9 @@ describe("the listing store", () => {
     store.reload();
     store.want(["", "docs"]); // another folder opens while the refresh is on its way
     add("src/new.ts");
+    const answered = nextChange(store);
     gate.release("list", "src");
-    await settle();
+    await answered;
     expect(names("src")).toEqual(["lib", "app.ts", "new.ts"]);
   });
 
@@ -90,8 +115,9 @@ describe("the listing store", () => {
     gate.hold("list", "src");
     store.want(["", "src"]);
     expect(names("src")).toEqual(["lib", "app.ts"]);
+    const answered = nextChange(store);
     gate.release("list", "src");
-    await settle();
+    await answered;
     expect(names("src")).toEqual(["lib", "app.ts", "new.ts"]);
   });
 
@@ -137,15 +163,16 @@ describe("the listing store", () => {
 
   test("a late answer from a stopped read changes nothing", async () => {
     // A provider that finishes what it started despite the interruption.
-    const { store, gate, names } = setup((provider) => ({
+    const { store, gate, names, ended } = setup((provider) => ({
       ...provider,
       list: (dir) => Effect.uninterruptible(provider.list(dir)),
     }));
     gate.hold("list", "src");
     store.want(["", "src"]);
     store.want([""]);
+    const finished = ended("src");
     gate.release("list", "src");
-    await settle();
+    await finished;
     expect(names("src")).toBeUndefined();
   });
 
@@ -178,7 +205,7 @@ describe("the listing store", () => {
     // The first read of src lists it before a file is added, and answers only once let through.
     const late: Gate = gate();
     let calls = 0;
-    const { store, names, add } = setup((provider) => ({
+    const { store, names, add, ended } = setup((provider) => ({
       ...provider,
       list: (dir) =>
         dir === "src" && calls++ === 0
@@ -192,8 +219,9 @@ describe("the listing store", () => {
     add("src/new.ts");
     store.reload();
     expect(names("src")).toContain("new.ts");
+    const finished = ended("src");
     late.release("list", "src");
-    await settle();
+    await finished;
     expect(names("src")).toContain("new.ts");
   });
 
@@ -222,5 +250,21 @@ describe("the listing store", () => {
     store.want(["", "src"]);
     expect(names("src")).toEqual([]);
     expect(store.snapshot().failure?.dir).toBe("src");
+  });
+
+  test("tells its subscribers only of a change", async () => {
+    const { store, gate, add } = setup();
+    store.want(["", "src"]);
+    let told = 0;
+    store.subscribe(() => (told += 1));
+    store.want([""]); // a listed folder folds: what shows is the same
+    gate.hold("list", "src");
+    store.reload(); // its refresh starts: the same again
+    expect(told).toBe(0);
+    add("src/new.ts");
+    const answered = nextChange(store);
+    gate.release("list", "src");
+    await answered;
+    expect(told).toBe(1);
   });
 });

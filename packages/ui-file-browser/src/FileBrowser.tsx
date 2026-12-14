@@ -9,12 +9,12 @@
  * control the host's keyboard layer can reach: `FileBrowserHandle.controls()` lists them in the
  * order they are laid out, and `menu()` the menu that is open.
  */
-import { type JSX, useEffect, useRef, useState } from "react";
+import { type JSX, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { isWithin } from "./paths.ts";
 import type { Clip } from "./operations.ts";
 import type { FileProvider, FileRoot } from "./provider.ts";
 import { RootView } from "./RootView.tsx";
-import type { FileBrowserProps } from "./types.ts";
+import type { FileBrowserHandle, FileBrowserProps } from "./types.ts";
 
 export type { EntryKind, FileEntry, FileRoot } from "./provider.ts";
 export type {
@@ -56,6 +56,19 @@ export function FileBrowser(props: FileBrowserProps): JSX.Element {
   const [clip, setClip] = useState<{ readonly key: string; readonly clip: Clip } | null>(null);
   const clipHere = clip !== null && clip.key === key ? clip.clip : null;
 
+  // One handle for the host, made once, answering for the view mounted when it is called: a
+  // root switch remounts the view, not the host's handle.
+  const view = useRef<FileBrowserHandle>(null);
+  useImperativeHandle(
+    props.ref,
+    (): FileBrowserHandle => ({
+      controls: () => view.current?.controls() ?? [],
+      menu: () => view.current?.menu() ?? null,
+      focusTree: () => view.current?.focusTree(),
+    }),
+    [],
+  );
+
   /** The person chose the root shown now: its view takes the focus when it comes in, once. */
   const chosen = useRef<string | null>(null);
   useEffect(() => {
@@ -73,6 +86,7 @@ export function FileBrowser(props: FileBrowserProps): JSX.Element {
     <RootView
       key={key}
       {...props}
+      ref={view}
       root={root}
       clip={clipHere}
       onClip={(next) => setClip(next === null ? null : { key, clip: next })}
