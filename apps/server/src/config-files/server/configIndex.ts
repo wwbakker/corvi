@@ -5,40 +5,29 @@
  */
 import { Effect, Result } from "effect";
 
-import { mergeActionFiles } from "@corvi/actions/discovery";
 import {
   describeHarnessProfileError,
-  mergeHarnessProfileFiles,
   resolveHarnessProfileByKey,
 } from "@corvi/agents/harness-profile-discovery";
-import { mergeSubagentProfileFiles } from "@corvi/agents/subagent-profile-discovery";
-import { mergeWorkflowFiles } from "@corvi/change-workflow/discovery";
 import { validateDefinition } from "@corvi/change-workflow/validate";
-import {
-  ACTION_FILE_KINDS,
-  isActionFileType,
-  type ConfigIndex,
-  type ConfigIndexEntry,
-} from "@corvi/contracts/config-files";
+import type { ConfigIndex, ConfigIndexEntry } from "@corvi/contracts/config-files";
 import { BadRequestError, NotFoundError, type DecodeError } from "@corvi/contracts/errors";
 import type { FileRootRef } from "@corvi/contracts/files";
-import { keyOf } from "@corvi/markdown/scoped";
+import { keyOf, type ScopedSkipped } from "@corvi/markdown/scoped";
 import {
   configSourcesFor,
-  discoveryInputOf,
   globalConfigRoot,
-  readRoot,
   workspaceConfigRoot,
   workspaceConfigSources,
   type ConfigSourceRoot,
   type ConfigSources,
-  type DiscoveryInput,
   type TypedFile,
 } from "../../capabilities/configFiles.ts";
 import type { Change } from "@corvi/changes/record";
 import { Changes } from "../../integrations/api/capabilities.ts";
 import { workspaces } from "../../workspace/server/index.ts";
 import { referenceProblems, type Reach } from "./references.ts";
+import { readSources, type ReadSources } from "./sources.ts";
 
 /** A file API root seen as configuration. */
 export type ConfigRoot = {
@@ -96,165 +85,151 @@ export const configRootOf = (
 type KnownKind = TypedFile["type"];
 const knownKey = (kind: KnownKind, key: string): string => `${kind} ${key}`;
 
-/** A discovery's own lines for a reference that names no single file
- * (`steps[0].step: no workflow step "plan"`, `unknown harness profile "x"`): the reference check
- * says the same of that file with the candidates, so the index keeps that one. */
-const UNRESOLVED_LINES: readonly RegExp[] = [
-  /^steps\[\d+\]\.(?:step|workflow): no workflow (?:step|template) "/,
-  // A harness profile's own `basedOnHarnessProfile` (a chain of two): a base's base is its row's.
-  /^unknown harness profile "[^"]*" \(chain: [^→]* → [^→]*\)$/,
-  /^harness profile "[^"]*" names several files/,
-];
-
 /** What one typed file says, by the kind's own discovery over the root's sources. */
 type Known = {
   readonly label?: string;
   readonly enabled?: false;
   readonly problems: readonly string[];
+  /** Those of `problems` that say one of the file's own references names no single file: the
+   * reference check says the same with the candidates, so the index keeps that one. */
+  readonly unresolved?: readonly string[];
   /** Worth a look, never a reason it is not usable: a workflow template's validator warnings. */
   readonly warnings?: readonly string[];
 };
 
-const knownByKey = (
-  sources: ConfigSources,
-  files: readonly TypedFile[],
-): Effect.Effect<ReadonlyMap<string, Known>> =>
-  Effect.gen(function* () {
-    const all = (yield* Effect.forEach(sources.roots, readRoot)).flat();
-    const inputs = (type: TypedFile["type"]): DiscoveryInput[] =>
-      all
-        .filter((file) => file.type === type && (file.source !== "builtin" || type === "harness"))
-        .map(discoveryInputOf);
-    const known = new Map<string, Known>();
-    // A file of another type can share an identity (`review.step.md` beside `review.subagent.md`),
-    // and two action files can share one (a script and a prompt both named `setup`): what is known
-    // is per kind, and what two reports say of one file is both of it.
-    const put = (key: string, value: Known): void => {
-      const before = known.get(key);
-      known.set(
-        key,
-        before === undefined
-          ? value
-          : {
-              ...before,
-              ...value,
-              problems: [...before.problems, ...value.problems],
-              ...(before.warnings === undefined && value.warnings === undefined
-                ? {}
-                : { warnings: [...(before.warnings ?? []), ...(value.warnings ?? [])] }),
-            },
-      );
-    };
-    const skippedFrom = (
-      kind: KnownKind,
-      skipped: readonly { readonly key: string; readonly reasons: readonly string[] }[],
-    ): void => {
-      for (const one of skipped) put(knownKey(kind, one.key), { problems: one.reasons });
-    };
-
-    // Each action type on its own, so a file's label and problems are its own; then the twins,
-    // as discovery tells them: the first of a script and a prompt with one name stands.
-    const actionFiles = all.filter(
-      (file) => isActionFileType(file.type) && file.source !== "builtin" && file.readable,
+const knownOf = (read: ReadSources, files: readonly TypedFile[]): ReadonlyMap<string, Known> => {
+  const known = new Map<string, Known>();
+  // A file of another type can share an identity (`review.step.md` beside `review.subagent.md`),
+  // and two action files can share one (a script and a prompt both named `setup`): what is known
+  // is per kind, and what two reports say of one file is both of it.
+  const put = (key: string, value: Known): void => {
+    const before = known.get(key);
+    known.set(
+      key,
+      before === undefined
+        ? value
+        : {
+            ...before,
+            ...value,
+            problems: [...before.problems, ...value.problems],
+            ...(before.unresolved === undefined && value.unresolved === undefined
+              ? {}
+              : { unresolved: [...(before.unresolved ?? []), ...(value.unresolved ?? [])] }),
+            ...(before.warnings === undefined && value.warnings === undefined
+              ? {}
+              : { warnings: [...(before.warnings ?? []), ...(value.warnings ?? [])] }),
+          },
     );
-    for (const type of ["script", "prompt"] as const) {
-      const actions = mergeActionFiles(
-        actionFiles
-          .filter((file) => file.type === type)
-          .map((file) => ({ ...discoveryInputOf(file), kind: ACTION_FILE_KINDS[type] })),
-      );
-      for (const one of actions.all) {
-        put(knownKey(type, one.key), {
-          label: one.action.label,
-          ...(one.action.enabled ? {} : { enabled: false }),
-          problems: [],
-        });
-      }
-      skippedFrom(type, actions.skipped);
+  };
+  const skippedFrom = (kind: KnownKind, skipped: readonly ScopedSkipped[]): void => {
+    for (const one of skipped) {
+      put(knownKey(kind, one.key), {
+        problems: one.reasons,
+        ...(one.unresolved === undefined ? {} : { unresolved: one.unresolved }),
+      });
     }
-    const firstOfName = new Set<string>();
-    for (const file of actionFiles) {
-      const key = keyOf(file.source, file.origin, file.id);
-      if (!firstOfName.has(key)) firstOfName.add(key);
-      else
-        put(knownKey(file.type, key), {
-          problems: [`a script and a prompt are both named ${file.id} here: rename one`],
-        });
-    }
+  };
 
-    const subagents = mergeSubagentProfileFiles(inputs("subagent"));
-    for (const one of subagents.all) {
-      put(knownKey("subagent", one.key), {
-        label: one.profile.label,
-        ...(one.profile.enabled ? {} : { enabled: false }),
+  // Each action type on its own, so a file's label and problems are its own; then the twins, as
+  // the menu's discovery tells them: the first of a script and a prompt with one name stands, and
+  // the other is skipped under the same key.
+  for (const type of ["script", "prompt"] as const) {
+    const actions = read.actionsOfType[type];
+    for (const one of actions.all) {
+      put(knownKey(type, one.key), {
+        label: one.action.label,
+        ...(one.action.enabled ? {} : { enabled: false }),
         problems: [],
       });
     }
-    skippedFrom("subagent", subagents.skipped);
+    skippedFrom(type, actions.skipped);
+  }
+  for (const one of read.actions.skipped) {
+    if (one.kind !== undefined)
+      put(knownKey(one.kind === "command" ? "script" : "prompt", one.key), { problems: one.reasons });
+  }
 
-    const harnesses = mergeHarnessProfileFiles(inputs("harness"));
-    for (const one of harnesses.all) {
-      const resolved = resolveHarnessProfileByKey(harnesses, one.key);
-      put(knownKey("harness", one.key), {
-        label: one.harnessProfile.label,
-        ...(one.harnessProfile.enabled ? {} : { enabled: false }),
-        problems: Result.isFailure(resolved) ? [describeHarnessProfileError(resolved.failure)] : [],
-      });
-    }
-    skippedFrom("harness", harnesses.skipped);
-
-    const workflows = mergeWorkflowFiles({
-      templates: inputs("workflow").filter((file) => file.readable),
-      steps: inputs("step").filter((file) => file.readable),
+  const subagents = read.subagents;
+  for (const one of subagents.all) {
+    put(knownKey("subagent", one.key), {
+      label: one.profile.label,
+      ...(one.profile.enabled ? {} : { enabled: false }),
+      problems: [],
     });
-    for (const one of workflows.allTemplates) {
-      put(knownKey("workflow", one.key), {
-        label: one.definition.label,
-        ...(one.enabled === false ? { enabled: false } : {}),
-        problems: [],
-        // Of the graph a change copies: references filled in, blocks written out.
-        warnings: validateDefinition(one.definition).warnings,
-      });
-    }
-    for (const one of workflows.allSteps) {
-      put(knownKey("step", one.key), {
-        label: one.step.label,
-        ...(one.step.enabled === false ? { enabled: false } : {}),
-        problems: [],
-      });
-    }
-    skippedFrom("workflow", workflows.skippedTemplates);
-    skippedFrom(
-      "step",
-      workflows.skipped.filter((one) => !workflows.skippedTemplates.includes(one)),
-    );
+  }
+  skippedFrom("subagent", subagents.skipped);
 
-    for (const file of files) {
-      if (!file.readable)
-        put(knownKey(file.type, keyOf(file.source, file.origin, file.id)), {
-          problems: ["cannot read this file"],
-        });
-    }
-    return known;
-  });
+  const harnesses = read.harnesses;
+  for (const one of harnesses.all) {
+    const resolved = resolveHarnessProfileByKey(harnesses, one.key);
+    const problem = Result.isFailure(resolved) ? describeHarnessProfileError(resolved.failure) : undefined;
+    // The profile's own base naming nothing (a chain of two: the profile, then its base); a
+    // base's own base is said on that base's row.
+    const ownBase =
+      Result.isFailure(resolved) &&
+      (resolved.failure.kind === "unknown-harness-profile" ||
+        resolved.failure.kind === "ambiguous-harness-profile") &&
+      resolved.failure.chain.length === 2;
+    put(knownKey("harness", one.key), {
+      label: one.harnessProfile.label,
+      ...(one.harnessProfile.enabled ? {} : { enabled: false }),
+      problems: problem === undefined ? [] : [problem],
+      ...(problem !== undefined && ownBase ? { unresolved: [problem] } : {}),
+    });
+  }
+  skippedFrom("harness", harnesses.skipped);
+
+  const workflows = read.workflows;
+  for (const one of workflows.allTemplates) {
+    put(knownKey("workflow", one.key), {
+      label: one.definition.label,
+      ...(one.enabled === false ? { enabled: false } : {}),
+      problems: [],
+      // Of the graph a change copies: references filled in, blocks written out.
+      warnings: validateDefinition(one.definition).warnings,
+    });
+  }
+  for (const one of workflows.allSteps) {
+    put(knownKey("step", one.key), {
+      label: one.step.label,
+      ...(one.step.enabled === false ? { enabled: false } : {}),
+      problems: [],
+    });
+  }
+  skippedFrom("workflow", workflows.skippedTemplates);
+  skippedFrom(
+    "step",
+    workflows.skipped.filter((one) => !workflows.skippedTemplates.includes(one)),
+  );
+
+  for (const file of files) {
+    if (!file.readable)
+      put(knownKey(file.type, keyOf(file.source, file.origin, file.id)), {
+        problems: ["cannot read this file"],
+      });
+  }
+  return known;
+};
 
 /** Every typed file of a configuration root, with what it says and what is wrong with it. Paths are
  * the file API root's (`.corvi/…` in a checkout). */
 export const configIndexOf = (config: ConfigRoot): Effect.Effect<ConfigIndex> =>
   Effect.gen(function* () {
-    const files = yield* readRoot(config.root);
-    const known = yield* knownByKey(config.sources, files);
-    const references = yield* referenceProblems(config.root, config.sources);
+    // One read of every root the files see; this root's files are among them.
+    const read = yield* readSources(config.sources);
+    const files = read.files.filter(
+      (file) => file.source === config.root.source && file.origin === config.root.origin,
+    );
+    const known = knownOf(read, files);
+    const references = referenceProblems(config.root, read);
     return {
       files: files.map((file): ConfigIndexEntry => {
         const key = keyOf(file.source, file.origin, file.id);
         const said = known.get(knownKey(file.type, key));
         const referenceProblemsHere = references.problems.get(file.relative) ?? [];
+        const unresolved = referenceProblemsHere.length === 0 ? [] : (said?.unresolved ?? []);
         const problems = [
-          ...(said?.problems ?? []).filter(
-            (line) =>
-              referenceProblemsHere.length === 0 || !UNRESOLVED_LINES.some((pattern) => pattern.test(line)),
-          ),
+          ...(said?.problems ?? []).filter((line) => !unresolved.includes(line)),
           ...referenceProblemsHere,
         ];
         const warnings = [...(said?.warnings ?? []), ...(references.warnings.get(file.relative) ?? [])];

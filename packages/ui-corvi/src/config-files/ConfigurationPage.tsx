@@ -12,6 +12,7 @@ import { Effect } from "effect";
 import { ClientError } from "@corvi/client";
 import {
   CONFIG_FILE_LABELS,
+  GLOBAL_FOLDERS,
   configPathProblem,
   typeOf,
   type ConfigFileType,
@@ -453,7 +454,7 @@ export function ConfigurationPage({
               const { place, rest } = splitPath(path);
               if (rest === "") return "Global and the workspaces are not files: make it inside one";
               if (place === GLOBAL && !rest.includes("/"))
-                return "Global keeps its files in its folders: actions, harnesses, subagents, workflow-steps, workflow-templates";
+                return `Global keeps its files in its folders: ${GLOBAL_FOLDERS.join(", ")}`;
               return configPathProblem(rest);
             }}
             onChanged={(change) => {

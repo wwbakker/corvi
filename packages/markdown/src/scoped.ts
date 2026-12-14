@@ -42,6 +42,9 @@ export type ScopedEntry<T, F extends ScopedFileInput = ScopedFileInput> = {
 export type ScopedSkipped = {
   readonly key: string;
   readonly reasons: readonly string[];
+  /** Those of `reasons` that say a reference names no file: a caller that checks references itself
+   * (and names the candidates) can leave these out. */
+  readonly unresolved?: readonly string[];
 };
 
 export type ScopedDiscovery<T, F extends ScopedFileInput = ScopedFileInput> = {
@@ -62,7 +65,8 @@ export const keyOf = (source: ScopedSource, origin: string | undefined, id: stri
 export const nameOf = (id: string): string => id.slice(id.lastIndexOf("/") + 1);
 
 /** A parsed file, or the reasons it is not one. */
-export type ScopedParse<T> = { readonly value: T } | { readonly reasons: readonly string[] };
+export type ScopedParse<T> =
+  { readonly value: T } | { readonly reasons: readonly string[]; readonly unresolved?: readonly string[] };
 
 /** How specific each source is: the higher wins a collision. */
 export const SCOPE_RANK: Readonly<Record<ScopedSource, number>> = {
@@ -86,7 +90,13 @@ export const mergeScopedFiles = <F extends ScopedFileInput, T>(
     const key = keyOf(file.source, file.origin, file.id);
     const result = parse(file);
     if ("reasons" in result) {
-      skipped.push({ key, reasons: result.reasons });
+      skipped.push({
+        key,
+        reasons: result.reasons,
+        ...(result.unresolved === undefined || result.unresolved.length === 0
+          ? {}
+          : { unresolved: result.unresolved }),
+      });
       continue;
     }
     parsed.push({ key, file, value: result.value });
@@ -237,12 +247,12 @@ export const describeReferenceProblem = <E extends { readonly key: string }>(
 /** How a reference to `target` reads once the file moves to `to` (an identity), in the form it was
  * written in: a prefix stays (with the new path), a path becomes the new path, and a bare name the
  * new name — or the prefixed path, when that name would no longer name the moved file alone.
- * `resolvesAlone(reference)` says whether a reference would name the moved file alone. */
+ * `namesMovedFile(reference)` says whether a reference would name the moved file, and it alone. */
 export const rewriteReference = (
   reference: string,
   to: string,
   target: ScopedFileInput,
-  resolvesAlone: (reference: string) => boolean,
+  namesMovedFile: (reference: string) => boolean,
 ): string => {
   const parsed = parseReference(reference);
   switch (parsed.form) {
@@ -250,11 +260,11 @@ export const rewriteReference = (
       return keyOf(target.source, target.origin, to);
     case "path":
       // A path reads the most specific source that has it: kept only while that is the moved file.
-      return resolvesAlone(to) ? to : keyOf(target.source, target.origin, to);
+      return namesMovedFile(to) ? to : keyOf(target.source, target.origin, to);
     case "name": {
       const name = nameOf(to);
-      if (resolvesAlone(name)) return name;
-      return resolvesAlone(to) ? to : keyOf(target.source, target.origin, to);
+      if (namesMovedFile(name)) return name;
+      return namesMovedFile(to) ? to : keyOf(target.source, target.origin, to);
     }
   }
 };

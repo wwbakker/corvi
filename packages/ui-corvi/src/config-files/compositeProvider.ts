@@ -25,6 +25,13 @@ import type { ConfigPlace } from "./configFiles.ts";
 /** What the host answers a move that other files name: rewrite them, leave them, or do not move. */
 export type RewriteAnswer = "rewrite" | "leave" | "cancel";
 
+/** The host's question before a move that other files name; `across` is the place a move to
+ * another one goes to, where the references cannot follow ("leave" moves anyway). */
+export type AskRewrite = (
+  references: readonly ConfigReference[],
+  across?: string,
+) => Effect.Effect<RewriteAnswer>;
+
 const split = (path: string): { readonly place: string; readonly rest: string } => {
   const slash = path.indexOf("/");
   return slash < 0 ? { place: path, rest: "" } : { place: path.slice(0, slash), rest: path.slice(slash + 1) };
@@ -41,7 +48,7 @@ export const moveWithReferences = (
   from: string,
   to: string,
   options: {
-    readonly askRewrite: (references: readonly ConfigReference[]) => Effect.Effect<RewriteAnswer>;
+    readonly askRewrite: AskRewrite;
     readonly onRewritten?: (count: number) => void;
     readonly git?: boolean;
   },
@@ -65,8 +72,8 @@ export const moveWithReferences = (
 export const compositeProvider = (
   places: readonly ConfigPlace[],
   options: {
-    /** Asked before a move within a place that other files, settings or changes name. */
-    readonly askRewrite: (references: readonly ConfigReference[]) => Effect.Effect<RewriteAnswer>;
+    /** Asked before a move that other files, settings or changes name. */
+    readonly askRewrite: AskRewrite;
     /** After a move that rewrote references: how many. */
     readonly onRewritten?: (count: number) => void;
   },
@@ -146,8 +153,18 @@ export const compositeProvider = (
         const source = yield* inside(from);
         const target = yield* inside(to);
         if (source.place.id !== target.place.id) {
-          // What names the file in its old place does not follow it to another: the host's
-          // decorations show the references left without a file.
+          // What names the files in their old place cannot follow them to another: the host is
+          // told what would be left naming nothing, and moves only when told to anyway.
+          const config = source.place.client.config.within(source.place.workspace);
+          const { references } = yield* Effect.tryPromise({
+            try: () => config.references(source.place.root, source.rest),
+            catch: failure,
+          });
+          if (references.length > 0) {
+            const answer = yield* options.askRewrite(references, target.place.label);
+            if (answer === "cancel")
+              return yield* Effect.fail(new FileOperationError({ message: "Not moved." }));
+          }
           yield* copyAcross(source, target);
           return yield* source.provider.delete(source.rest);
         }

@@ -17,16 +17,11 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect, Result } from "effect";
-import { parseActionFile } from "@corvi/actions/model";
-import { BUILTIN_HARNESS_PROFILE_IDS, parseHarnessProfileFile } from "@corvi/agents/harness-profile";
-import { parseSubagentProfileFile } from "@corvi/agents/subagent-profile";
-import { parseWorkflowDefinition, parseWorkflowStepFile } from "@corvi/change-workflow/model";
+import { parseWorkflowDefinition } from "@corvi/change-workflow/model";
 
 import {
-  ACTION_FILE_KINDS,
   CONFIG_FILE_LABELS,
   identityOf,
-  isActionFileType,
   typeOf,
   type ConfigFileType,
   type ConfigReference,
@@ -36,7 +31,6 @@ import { writeField, writeYamlScalars } from "@corvi/markdown/fields";
 import {
   describeReferenceProblem,
   keyOf,
-  nameOf,
   resolveReference,
   rewriteReference,
   type ReferenceMatch,
@@ -57,6 +51,7 @@ import { patchChange } from "../../change/routes.ts";
 import { listChanges } from "../../change/server/index.ts";
 import { readFile as readConfigFile, updateConfigFile } from "../../workspace/server/config.ts";
 import { reloadConfig, workspaceOf, workspaces } from "../../workspace/server/index.ts";
+import { readSources, type ReadSources } from "./sources.ts";
 
 /** One reference as written, before it is resolved. */
 type Written = {
@@ -110,38 +105,17 @@ const candidateOf = (typed: TypedFile): Candidate => ({
 /** Every typed file a context sees, by type, read once. */
 type Seen = ReadonlyMap<ConfigFileType, readonly Candidate[]>;
 
-const builtinHarnessIds: readonly string[] = BUILTIN_HARNESS_PROFILE_IDS;
-
-/** Whether a file reads as its type: discovery skips one that does not, so no reference names it. */
-const parses = (typed: TypedFile): boolean => {
-  if (!typed.readable) return false;
-  const { type, text } = typed;
-  if (isActionFileType(type)) return Result.isSuccess(parseActionFile(text, ACTION_FILE_KINDS[type]));
-  switch (type) {
-    case "subagent":
-      return Result.isSuccess(parseSubagentProfileFile(text));
-    case "harness":
-      // A file of the user's named like a built-in is skipped: the name is the built-in's.
-      if (typed.source !== "builtin" && builtinHarnessIds.includes(nameOf(typed.id))) return false;
-      return Result.isSuccess(parseHarnessProfileFile(text));
-    case "step":
-      return Result.isSuccess(parseWorkflowStepFile(text));
-    case "workflow":
-      return Result.isSuccess(parseWorkflowDefinition(text));
+/** What a context's references can name: the files its discoveries read as their type. */
+const seenOf = (read: ReadSources): Seen => {
+  const byType = new Map<ConfigFileType, Candidate[]>();
+  for (const typed of read.files) {
+    if (!read.counts(typed)) continue;
+    byType.set(typed.type, [...(byType.get(typed.type) ?? []), candidateOf(typed)]);
   }
+  return byType;
 };
 
-const seenIn = (sources: ConfigSources): Effect.Effect<Seen> =>
-  Effect.map(Effect.forEach(sources.roots, readRoot), (all) => {
-    const byType = new Map<ConfigFileType, Candidate[]>();
-    for (const typed of all.flat()) {
-      // Discovery reads only the harness profiles where they ship: the rest are copied into Global.
-      if (typed.source === "builtin" && typed.type !== "harness") continue;
-      if (!parses(typed)) continue;
-      byType.set(typed.type, [...(byType.get(typed.type) ?? []), candidateOf(typed)]);
-    }
-    return byType;
-  });
+const seenIn = (sources: ConfigSources): Effect.Effect<Seen> => Effect.map(readSources(sources), seenOf);
 
 /** Where a reference is, and how to change it. */
 type Holder =
@@ -326,12 +300,12 @@ const matchOf = (found: Pick<Found, "type" | "value" | "viewer" | "seen">): Refe
   resolveReference(found.seen.get(found.type) ?? [], found.value, found.viewer);
 
 /** A move of files within one root: each moved file's identity before and after. */
+/** Where one moved file goes. */
+type Moved = { readonly id: string; readonly relative: string; readonly type: ConfigFileType };
+
 export type MovePlan = {
   readonly root: ConfigSourceRoot;
-  readonly moves: ReadonlyMap<
-    string,
-    { readonly id: string; readonly relative: string; readonly type: ConfigFileType }
-  >;
+  readonly moves: ReadonlyMap<string, Moved>;
 };
 
 /** The typed files a move of `from` to `to` takes along, by their old path within the root. */
@@ -356,16 +330,27 @@ type Rewrite = { readonly found: Found; readonly rewritten: string };
 const sameFile = (one: TypedFile, other: TypedFile): boolean =>
   one.source === other.source && one.origin === other.origin && one.relative === other.relative;
 
-/** The references in `reach` that name a moved file now, with their rewritten values. */
-const rewritesOf = (reach: Reach, plan: MovePlan): Effect.Effect<readonly Rewrite[]> =>
+/** The references in `reach` that name one of the plan's files now, each with the file it names. */
+const namingOf = (
+  reach: Reach,
+  plan: MovePlan,
+): Effect.Effect<readonly { readonly found: Found; readonly target: TypedFile; readonly moved: Moved }[]> =>
   Effect.map(referencesOfReach(reach), (all) =>
-    all.flatMap((found): Rewrite[] => {
+    all.flatMap((found) => {
       const match = matchOf(found);
       if (match.kind !== "one") return [];
       const target = match.entry.typed;
       if (target.source !== plan.root.source || target.origin !== plan.root.origin) return [];
       const moved = plan.moves.get(target.relative);
       if (moved === undefined || moved.type !== target.type) return [];
+      return [{ found, target, moved }];
+    }),
+  );
+
+/** The references in `reach` that name a moved file now, with their rewritten values. */
+const rewritesOf = (reach: Reach, plan: MovePlan): Effect.Effect<readonly Rewrite[]> =>
+  Effect.map(namingOf(reach, plan), (all) =>
+    all.flatMap(({ found, target, moved }): Rewrite[] => {
       // The context once the move is made: the moved files under their new identities.
       const after = (found.seen.get(found.type) ?? []).map((candidate) => {
         const next =
@@ -377,11 +362,11 @@ const rewritesOf = (reach: Reach, plan: MovePlan): Effect.Effect<readonly Rewrit
           : candidateOf({ ...candidate.typed, id: next.id, relative: next.relative });
       });
       const movedTarget = { ...target, id: moved.id, relative: moved.relative };
-      const resolvesAlone = (name: string): boolean => {
-        const again = resolveReference(after, name, found.viewer);
+      const namesMovedFile = (reference: string): boolean => {
+        const again = resolveReference(after, reference, found.viewer);
         return again.kind === "one" && sameFile(again.entry.typed, movedTarget);
       };
-      const rewritten = rewriteReference(found.value, moved.id, target, resolvesAlone);
+      const rewritten = rewriteReference(found.value, moved.id, target, namesMovedFile);
       return rewritten === found.value ? [] : [{ found, rewritten }];
     }),
   );
@@ -394,6 +379,18 @@ export const referencesToMove = (reach: Reach, plan: MovePlan): Effect.Effect<re
       where: found.where,
       value: found.value,
       rewritten,
+    })),
+  );
+
+/** What names the plan's files when they leave the root: nothing can follow them, so each reads as
+ * it does now. */
+export const referencesLeaving = (reach: Reach, plan: MovePlan): Effect.Effect<readonly ConfigReference[]> =>
+  Effect.map(namingOf(reach, plan), (all) =>
+    all.map(({ found }) => ({
+      holder: found.holder.kind,
+      where: found.where,
+      value: found.value,
+      rewritten: found.value,
     })),
   );
 
@@ -517,37 +514,37 @@ export const applyRewrites = (rewrites: readonly Rewrite[], plan: MovePlan): Eff
  * of them, so both are flagged). */
 export const referenceProblems = (
   root: ConfigSourceRoot,
-  sources: ConfigSources,
-): Effect.Effect<{
+  read: ReadSources,
+): {
   readonly problems: ReadonlyMap<string, readonly string[]>;
   readonly warnings: ReadonlyMap<string, readonly string[]>;
-}> =>
-  Effect.gen(function* () {
-    const seen = yield* seenIn(sources);
-    const problems = new Map<string, string[]>();
-    const warnings = new Map<string, string[]>();
-    const add = (map: Map<string, string[]>, path: string, text: string): void => {
-      const list = map.get(path) ?? [];
-      if (!list.includes(text)) list.push(text);
-      map.set(path, list);
-    };
-    for (const file of yield* readRoot(root)) {
-      for (const written of referencesIn(file)) {
-        // `basedOnHarnessProfile: pi` and the like end at a built-in: a name it always has.
-        const match = matchOf({ type: written.type, value: written.value, viewer: file, seen });
-        const problem = describeReferenceProblem(CONFIG_FILE_LABELS[written.type], written.value, match);
-        if (problem !== undefined) add(problems, file.relative, problem);
-        if (match.kind === "ambiguous") {
-          for (const entry of match.entries) {
-            if (entry.typed.source !== root.source || entry.typed.origin !== root.origin) continue;
-            add(
-              warnings,
-              entry.typed.relative,
-              `"${written.value}" in ${file.relative} names this file and ${match.entries.length - 1} other: name one by its path`,
-            );
-          }
+} => {
+  const seen = seenOf(read);
+  const problems = new Map<string, string[]>();
+  const warnings = new Map<string, string[]>();
+  const add = (map: Map<string, string[]>, path: string, text: string): void => {
+    const list = map.get(path) ?? [];
+    if (!list.includes(text)) list.push(text);
+    map.set(path, list);
+  };
+  const ofRoot = read.files.filter((file) => file.source === root.source && file.origin === root.origin);
+  for (const file of ofRoot) {
+    for (const written of referencesIn(file)) {
+      // `basedOnHarnessProfile: pi` and the like end at a built-in: a name it always has.
+      const match = matchOf({ type: written.type, value: written.value, viewer: file, seen });
+      const problem = describeReferenceProblem(CONFIG_FILE_LABELS[written.type], written.value, match);
+      if (problem !== undefined) add(problems, file.relative, problem);
+      if (match.kind === "ambiguous") {
+        for (const entry of match.entries) {
+          if (entry.typed.source !== root.source || entry.typed.origin !== root.origin) continue;
+          add(
+            warnings,
+            entry.typed.relative,
+            `"${written.value}" in ${file.relative} names this file and ${match.entries.length - 1} other: name one by its path`,
+          );
         }
       }
     }
-    return { problems, warnings };
-  });
+  }
+  return { problems, warnings };
+};

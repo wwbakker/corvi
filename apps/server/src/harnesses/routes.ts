@@ -11,7 +11,7 @@ import { subagentsDir } from "@corvi/agents/node";
 import { bodyAs, guard, json, withChange } from "../capabilities/web.ts";
 import { runtimeConfig } from "../workspace/server/index.ts";
 import { runRoute } from "../capabilities/effect/run.ts";
-import { harnessProfilesFor } from "./server/views.ts";
+import { harnessProfileSummaryFor, harnessProfilesFor } from "./server/views.ts";
 import { harnessProfileDiscoveryFor } from "./server/selection.ts";
 import { describeReferenceProblem, resolveReference } from "@corvi/markdown/scoped";
 import { openHarnessWindow } from "./server/env.ts";
@@ -71,7 +71,7 @@ export const harnessProfileRoutes = guard({
           if (match.kind !== "one") {
             return yield* new BadRequestError({ message: problem ?? `no harness profile "${reference}"` });
           }
-          return json(yield* harnessProfilesFor(change, { views, only: match.entry.key }));
+          return json(yield* harnessProfileSummaryFor(change, match.entry.key, { views }));
         }),
       ),
   },

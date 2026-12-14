@@ -14,6 +14,7 @@ import { Effect } from "effect";
 import {
   CONFIG_FILE_LABELS,
   configPathProblem,
+  GLOBAL_FOLDER_OF,
   pathForIdentity,
   type ConfigFileType,
 } from "@corvi/contracts/config-files";
@@ -30,15 +31,6 @@ import {
 import { workspaceOf, workspaces } from "../../workspace/server/index.ts";
 
 /** The Global folder a new file of each type is made in. */
-const GLOBAL_FOLDER: Readonly<Record<ConfigFileType, string>> = {
-  script: "actions",
-  prompt: "actions",
-  harness: "harnesses",
-  subagent: "subagents",
-  step: "workflow-steps",
-  workflow: "workflow-templates",
-};
-
 /** Where a reference puts a file of `type` in one root: the file it names there, or a new one. */
 export type ConfigPlace = {
   /** The path within the root. */
@@ -90,7 +82,7 @@ export const placeIn = (
       return { relative: found.relative, id: found.id, key: match.entry.key, exists: true };
     }
     // In Global a new file goes in its type's folder, named with or without it.
-    const folder = GLOBAL_FOLDER[type];
+    const folder = GLOBAL_FOLDER_OF[type];
     const id = root.source === "global" && !rest.startsWith(`${folder}/`) ? `${folder}/${rest}` : rest;
     return {
       relative: pathForIdentity(id, type),

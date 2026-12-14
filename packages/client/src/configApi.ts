@@ -16,11 +16,12 @@ import { request, type RequestOptions, type Send } from "./transport.ts";
 
 export interface ConfigApi {
   readonly index: (root: FileRootRef, options?: RequestOptions) => Promise<ConfigIndex>;
-  /** What a move of `from` to `to` would rewrite. */
+  /** What a move of `from` to `to` would rewrite; with no `to`, what names the files when they
+   * leave the root (each as it reads now, since nothing can follow them). */
   readonly references: (
     root: FileRootRef,
     from: string,
-    to: string,
+    to?: string,
     options?: RequestOptions,
   ) => Promise<ConfigReferences>;
   /** Move within the root; with `rewrite`, every reference to the moved files is rewritten too. */
@@ -62,7 +63,7 @@ export const makeConfigFilesApi = (send: Send): ConfigFilesApi => ({
         request(
           send,
           "GET",
-          `/config/references?${query(root, { from, to })}`,
+          `/config/references?${query(root, to === undefined ? { from } : { from, to })}`,
           ConfigReferencesSchema,
           options,
         ),

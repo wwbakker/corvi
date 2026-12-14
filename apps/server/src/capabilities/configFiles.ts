@@ -21,20 +21,11 @@ import { basename, dirname, join, sep } from "node:path";
 import { Effect } from "effect";
 
 import { builtinHarnessProfilesDir } from "@corvi/agents/node";
-import { identityOf, typeOf, type ConfigFileType } from "@corvi/contracts/config-files";
+import { GLOBAL_FOLDERS, identityOf, typeOf, type ConfigFileType } from "@corvi/contracts/config-files";
 import type { ScopedSource } from "@corvi/markdown/scoped";
 import type { Change } from "@corvi/changes/record";
 import { checkoutFor } from "../change/checkouts.ts";
 import { configPath, workspaceOf } from "../workspace/server/index.ts";
-
-/** The folders beside the config file that make up the Global root. */
-export const GLOBAL_FOLDERS = [
-  "actions",
-  "harnesses",
-  "subagents",
-  "workflow-steps",
-  "workflow-templates",
-] as const;
 
 /** One root of one source, as discovery walks it. */
 export type ConfigSourceRoot = {

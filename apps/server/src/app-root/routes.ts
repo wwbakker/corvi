@@ -27,6 +27,10 @@ export const appRootRoutes = guard({
     return response ?? new Response("no such font", { status: 404 });
   },
 
+  // An API path no route has is no page: a client asking a route this server does not have (an
+  // older server, a typo) gets an error it can read, not the page's HTML.
+  "/api/*": (req) => Response.json({ error: `no such route: ${new URL(req.url).pathname}` }, { status: 404 }),
+
   // The page, and every one of its own routes: built ahead of time by `bun run build:web`,
   // served from the build directory.
   "/*": (req) => serveClient(new URL(req.url).pathname),

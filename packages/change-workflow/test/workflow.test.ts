@@ -563,7 +563,12 @@ test("discovery resolves a template's references and skips one that names no ste
   });
   expect(discovery.templates.map((one) => one.definition.steps[0]?.label)).toEqual(["Plan here"]);
   expect(discovery.skipped).toEqual([
-    { key: "global:dangling", reasons: ['steps[0].step: no workflow step "gone"'] },
+    // The reason is also marked as a reference naming nothing, for a caller that checks those itself.
+    {
+      key: "global:dangling",
+      reasons: ['steps[0].step: no workflow step "gone"'],
+      unresolved: ['steps[0].step: no workflow step "gone"'],
+    },
   ]);
   // A checkout's template reads its own checkout's step file before another checkout's.
   const repositories = mergeWorkflowFiles({
@@ -621,6 +626,7 @@ test("a template's warnings are given once its references are resolved, and not 
   // A reference that names no file is a reason, with no warnings beside it.
   expect(checkTemplateText(text, "mixed", () => undefined)).toEqual({
     reasons: ['steps[0].step: no workflow step "plan"'],
+    unresolved: ['steps[0].step: no workflow step "plan"'],
   });
 });
 

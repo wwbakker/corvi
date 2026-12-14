@@ -66,6 +66,9 @@ export type WorkflowDiscovery = {
   readonly skipped: readonly ScopedSkipped[];
   /** The templates among them: what attaching one by name can say it was skipped for. */
   readonly skippedTemplates: readonly ScopedSkipped[];
+  /** The keys of every template a `workflow:` block can name: each that parses, a skipped one
+   * too (the block then says why it cannot be used). */
+  readonly nameableTemplates: readonly string[];
 };
 
 /** The workflow step file a template's reference names, as the template's scope sees it — or none. */
@@ -84,23 +87,32 @@ export const resolveTemplate = (
   definition: WorkflowDefinition,
   lookup: StepLookup,
   templates: TemplateLookup = () => undefined,
-): { readonly value: WorkflowDefinition; readonly reasons: readonly string[] } => {
+): {
+  readonly value: WorkflowDefinition;
+  readonly reasons: readonly string[];
+  /** Those of `reasons` that say a reference names no file. */
+  readonly unresolved: readonly string[];
+} => {
   const reasons: string[] = [];
+  const unresolved: string[] = [];
   const steps = definition.steps.map((step, index): WorkflowStep => {
     if (step.workflow !== undefined) {
       const source = templates(step.workflow);
       if (source !== undefined && "definition" in source) return { ...step, label: source.definition.label };
-      reasons.push(
+      const reason =
         source === undefined
           ? `steps[${index}].workflow: no workflow template "${step.workflow}"`
-          : `steps[${index}].workflow: the workflow template "${step.workflow}" cannot be used: ${source.reasons.join("; ")}`,
-      );
+          : `steps[${index}].workflow: the workflow template "${step.workflow}" cannot be used: ${source.reasons.join("; ")}`;
+      reasons.push(reason);
+      if (source === undefined) unresolved.push(reason);
       return step;
     }
     if (step.step === undefined) return step;
     const found = lookup(step.step);
     if (found === undefined) {
-      reasons.push(`steps[${index}].step: no workflow step "${step.step}"`);
+      const reason = `steps[${index}].step: no workflow step "${step.step}"`;
+      reasons.push(reason);
+      unresolved.push(reason);
       return step;
     }
     return {
@@ -116,7 +128,7 @@ export const resolveTemplate = (
       position: step.position,
     };
   });
-  return { value: { ...definition, steps }, reasons };
+  return { value: { ...definition, steps }, reasons, unresolved };
 };
 
 const sameOutcomes = (one: readonly string[] | undefined, other: readonly string[]): boolean =>
@@ -143,7 +155,11 @@ export const matchesStepFile = (
 
 export type CheckedTemplate =
   | { readonly value: WorkflowDefinition; readonly warnings: readonly string[] }
-  | { readonly reasons: readonly string[] };
+  | {
+      readonly reasons: readonly string[];
+      /** Those of `reasons` that say a reference names no file. */
+      readonly unresolved?: readonly string[];
+    };
 
 /** A template parses and is followable, or it is skipped with the reasons. With a lookup its
  * references are resolved and its blocks' steps written out too; without one only the structure is
@@ -165,7 +181,7 @@ export const checkTemplateText = (
     return errors.length > 0 ? { reasons: errors } : { value: parsed.success, warnings: [] };
   }
   const resolved = resolveTemplate(parsed.success, lookup, templates);
-  if (resolved.reasons.length > 0) return { reasons: resolved.reasons };
+  if (resolved.reasons.length > 0) return { reasons: resolved.reasons, unresolved: resolved.unresolved };
   // The graph as written first: its mistakes are said in its own step names.
   const written = validateDefinition(resolved.value);
   if (written.errors.length > 0) return { reasons: written.errors };
@@ -304,6 +320,7 @@ export const mergeWorkflowFiles = (input: {
     allSteps: steps.parsed.map(stepOf),
     skipped: [...templates.skipped, ...steps.skipped],
     skippedTemplates: templates.skipped,
+    nameableTemplates: templateFiles.map((file) => keyOf(file.source, file.origin, file.id)),
   };
 };
 

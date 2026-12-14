@@ -106,24 +106,21 @@ const summaryOf = (
       : { ...base, problem: previewError(preview.failure) };
   });
 
-/** Every harness profile this change can use, with its resolved view and the change's selection.
- * `only` keeps the one profile with that key, a shadowed one too: what a prefixed reference names. */
-export const harnessProfilesFor = (
+/** What the list says of the given profiles: each one resolved (with its view, unless `views` is
+ * false) or with why it does not resolve, and the change's selection. */
+const listOf = (
   change: Change,
-  options: { readonly views?: boolean; readonly only?: string } = {},
+  discovery: Effect.Success<ReturnType<typeof harnessProfileDiscoveryFor>>,
+  profiles: typeof discovery.all,
+  views: boolean,
 ): Effect.Effect<HarnessProfileListResponseDto> =>
   Effect.gen(function* () {
-    const discovery = yield* harnessProfileDiscoveryFor(change);
     const roots = yield* harnessProfileScopeRootsFor(change);
-    const profiles: HarnessProfileSummaryDto[] = [];
-    const listed =
-      options.only === undefined
-        ? discovery.profiles
-        : discovery.all.filter((profile) => profile.key === options.only);
-    for (const found of listed) {
+    const summaries: HarnessProfileSummaryDto[] = [];
+    for (const found of profiles) {
       const resolved = resolveHarnessProfileByKey(discovery, found.key);
       if (Result.isFailure(resolved)) {
-        profiles.push({
+        summaries.push({
           key: found.key,
           id: found.id,
           source: found.source,
@@ -135,15 +132,39 @@ export const harnessProfilesFor = (
         });
         continue;
       }
-      const summary =
-        options.views === false
-          ? summaryBase(resolved.success)
-          : yield* summaryOf(change, resolved.success, harnessProfileScopeRoot(resolved.success, roots));
-      profiles.push(found.harnessProfile.enabled ? summary : { ...summary, enabled: false });
+      const summary = views
+        ? yield* summaryOf(change, resolved.success, harnessProfileScopeRoot(resolved.success, roots))
+        : summaryBase(resolved.success);
+      summaries.push(found.harnessProfile.enabled ? summary : { ...summary, enabled: false });
     }
     return {
-      harnessProfiles: profiles,
+      harnessProfiles: summaries,
       skipped: discovery.skipped.map((file) => ({ key: file.key, reasons: [...file.reasons] })),
       selection: harnessProfileSelectionFor(change),
     };
   });
+
+/** Every harness profile this change can use, with its resolved view and the change's selection. */
+export const harnessProfilesFor = (
+  change: Change,
+  options: { readonly views?: boolean } = {},
+): Effect.Effect<HarnessProfileListResponseDto> =>
+  Effect.flatMap(harnessProfileDiscoveryFor(change), (discovery) =>
+    listOf(change, discovery, discovery.profiles, options.views !== false),
+  );
+
+/** The one profile with this key, a shadowed one too (what a prefixed reference names), as the list
+ * says it. */
+export const harnessProfileSummaryFor = (
+  change: Change,
+  key: string,
+  options: { readonly views?: boolean } = {},
+): Effect.Effect<HarnessProfileListResponseDto> =>
+  Effect.flatMap(harnessProfileDiscoveryFor(change), (discovery) =>
+    listOf(
+      change,
+      discovery,
+      discovery.all.filter((profile) => profile.key === key),
+      options.views !== false,
+    ),
+  );

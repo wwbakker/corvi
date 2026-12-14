@@ -471,3 +471,46 @@ test.skipIf(!usable)(
   },
   60_000,
 );
+
+test.skipIf(!usable)(
+  "a move to another place says what it leaves naming nothing, and moves only when told to",
+  async () => {
+    const { page, files } = await openConfiguration();
+    files.references([
+      {
+        holder: "file",
+        where: "workflow-templates/feature.workflow.yaml",
+        value: "look-over",
+        rewritten: "look-over",
+      },
+    ]);
+    await configRow(page, "Global").click();
+    await configRow(page, "Global/actions").click();
+    const question = page.locator("dialog.move-references-dialog");
+    const moveToWorkspace = async (): Promise<void> => {
+      await menu(page, REVIEW, "Cut");
+      await menu(page, "default", "Paste");
+      await question.waitFor();
+    };
+
+    await moveToWorkspace();
+    expect(await question.locator("li").allInnerTexts()).toEqual([
+      "workflow-templates/feature.workflow.yaml: look-over",
+    ]);
+    expect(await question.getByRole("button", { name: "Move and rewrite" }).count()).toBe(0);
+    await question.getByRole("button", { name: "Cancel" }).click();
+    await question.waitFor({ state: "detached" });
+    expect(files.text("global", "actions/look-over.prompt.md")).toBe(source);
+    expect(files.text({ workspace: "default" }, "look-over.prompt.md")).toBeUndefined();
+
+    await moveToWorkspace();
+    await question.getByRole("button", { name: "Move anyway" }).click();
+    await until(
+      async () => files.text({ workspace: "default" }, "look-over.prompt.md"),
+      source,
+      budget(10_000),
+    );
+    expect(files.text("global", "actions/look-over.prompt.md")).toBeUndefined();
+  },
+  60_000,
+);

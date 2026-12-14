@@ -13,7 +13,13 @@ import type { Capabilities } from "../integrations/api/capabilities.ts";
 import { capabilitiesLayer } from "../integrations/services.ts";
 import { workspaceById } from "../workspace/server/index.ts";
 import { changeConfigIndex, configIndexOf, configRootOf, type ConfigRoot } from "./server/configIndex.ts";
-import { applyRewrites, planMove, prepareRewrites, referencesToMove } from "./server/references.ts";
+import {
+  applyRewrites,
+  planMove,
+  prepareRewrites,
+  referencesLeaving,
+  referencesToMove,
+} from "./server/references.ts";
 
 /**
  * The configuration API, over the file API's roots (`@corvi/contracts/config-files`): what each
@@ -101,7 +107,8 @@ export const configFilesRoutes = guard({
       ),
   },
 
-  // What names the files a move of `from` to `to` takes along, and what each would read after it.
+  // What names the files a move of `from` to `to` takes along, and what each would read after it;
+  // with no `to`, what names them when they leave the root, as it reads now.
   "/api/config/references": {
     GET: (req) =>
       run(
@@ -109,12 +116,21 @@ export const configFilesRoutes = guard({
         Effect.gen(function* () {
           const config = yield* configRootOf(yield* queryRoot(req));
           const from = config === undefined ? undefined : insideConfig(config, yield* required(req, "from"));
-          const to = config === undefined ? undefined : insideConfig(config, yield* required(req, "to"));
+          const leaving = new URL(req.url).searchParams.get("to") === null;
+          const to =
+            config === undefined
+              ? undefined
+              : leaving
+                ? from
+                : insideConfig(config, yield* required(req, "to"));
           if (config === undefined || from === undefined || to === undefined || from === "") {
             return json({ references: [] });
           }
+          const plan = yield* planMove(config.root, from, to);
           return json({
-            references: yield* referencesToMove(config.reach, yield* planMove(config.root, from, to)),
+            references: yield* leaving
+              ? referencesLeaving(config.reach, plan)
+              : referencesToMove(config.reach, plan),
           });
         }),
       ),

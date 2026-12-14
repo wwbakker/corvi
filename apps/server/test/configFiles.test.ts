@@ -354,3 +354,102 @@ test("a move rewrites a profile's base, the orchestrator's profile and the defau
   const running = await getJson<{ effective: ConfigFile }>("/api/settings");
   expect(running.effective.defaultWorkflow).toBe("global:workflow-templates/team/daily");
 });
+
+test("an API path no route has is a 404 a client can read; the app's own paths are the page", async () => {
+  for (const method of ["GET", "POST"]) {
+    const response = await fetch(`${url}/api/no-such-route`, { method });
+    expect(response.status).toBe(404);
+    expect(((await response.json()) as { error: string }).error).toBe("no such route: /api/no-such-route");
+  }
+  const page = await fetch(`${url}/configuration`);
+  expect(page.status).toBe(200);
+  expect(page.headers.get("content-type")).toContain("text/html");
+});
+
+test("a template's step that names no file is said once, by the reference check", async () => {
+  await put(
+    "workflow-templates/orphan.workflow.yaml",
+    "label: Orphan\nsteps:\n  - { id: a, step: nowhere, position: { x: 0, y: 0 } }\nedges: []\n",
+  );
+  const orphan = (await index()).files.find(
+    (file) => file.path === "workflow-templates/orphan.workflow.yaml",
+  );
+  expect(orphan?.problems).toHaveLength(1);
+  expect(orphan?.problems?.[0]).toContain("nowhere");
+  await rm(at("workflow-templates/orphan.workflow.yaml"));
+});
+
+test("the second twin is said to be one when the first does not parse", async () => {
+  await put("actions/deploy.prompt.md", "---\n---\n");
+  await put("actions/deploy.script.md", "---\nlabel: Deploy\n---\necho deploy\n");
+  const files = (await index()).files;
+  const script = files.find((file) => file.path === "actions/deploy.script.md");
+  expect(script?.problems?.join("; ")).toContain("rename one");
+  await rm(at("actions/deploy.prompt.md"));
+  await rm(at("actions/deploy.script.md"));
+});
+
+test("a step name two files have is said once on the template, with both paths", async () => {
+  const label = (name: string): string => `---\nlabel: ${name}\n---\nDo it.\n`;
+  await put("workflow-steps/one/dup.step.md", label("One"));
+  await put("workflow-steps/two/dup.step.md", label("Two"));
+  await put(
+    "workflow-templates/twofold.workflow.yaml",
+    "label: Twofold\nsteps:\n  - { id: a, step: dup, position: { x: 0, y: 0 } }\nedges: []\n",
+  );
+  const files = (await index()).files;
+  const template = files.find((file) => file.path === "workflow-templates/twofold.workflow.yaml");
+  expect(template?.problems).toHaveLength(1);
+  expect(template?.problems?.[0]).toContain("workflow-steps/one/dup");
+  expect(template?.problems?.[0]).toContain("workflow-steps/two/dup");
+  for (const path of ["workflow-steps/one/dup.step.md", "workflow-steps/two/dup.step.md"]) {
+    expect(files.find((file) => file.path === path)?.warnings?.join("; ")).toContain("twofold");
+  }
+  await rm(at("workflow-templates/twofold.workflow.yaml"));
+  await rm(at("workflow-steps/one"), { recursive: true });
+  await rm(at("workflow-steps/two"), { recursive: true });
+});
+
+test("a template that parses but cannot be used is still what a block names", async () => {
+  await put(
+    "workflow-templates/inner-broken.workflow.yaml",
+    "label: Inner\nsteps:\n  - { id: a, step: missing-here, position: { x: 0, y: 0 } }\nedges: []\n",
+  );
+  await put(
+    "workflow-templates/outer-of-broken.workflow.yaml",
+    "label: Outer\nsteps:\n  - { id: run, workflow: inner-broken, position: { x: 0, y: 0 } }\nedges: []\n",
+  );
+  const files = (await index()).files;
+  const outer = files.find((file) => file.path === "workflow-templates/outer-of-broken.workflow.yaml");
+  // Discovery's own reason (the named template cannot be used), not also "no workflow template".
+  expect(outer?.problems).toHaveLength(1);
+  expect(outer?.problems?.[0]).toContain("cannot be used");
+  // A rename finds the block that names it.
+  const found = await referencesOf(
+    "workflow-templates/inner-broken.workflow.yaml",
+    "workflow-templates/inner-fixed.workflow.yaml",
+  );
+  expect(found.references.map((one) => one.rewritten)).toEqual(["inner-fixed"]);
+  await rm(at("workflow-templates/inner-broken.workflow.yaml"));
+  await rm(at("workflow-templates/outer-of-broken.workflow.yaml"));
+});
+
+test("files leaving a root: every reference that names them, as it reads now", async () => {
+  await put("workflow-steps/leaving.step.md", "---\nlabel: Leaving\n---\nGo.\n");
+  await put(
+    "workflow-templates/stays.workflow.yaml",
+    "label: Stays\nsteps:\n  - { id: a, step: leaving, position: { x: 0, y: 0 } }\nedges: []\n",
+  );
+  const leaving = await getJson<ConfigReferences>(
+    `/api/config/references?root=global&from=${encodeURIComponent("workflow-steps/leaving.step.md")}`,
+  );
+  expect(leaving.references.map((one) => [one.where, one.value, one.rewritten])).toEqual([
+    ["workflow-templates/stays.workflow.yaml", "leaving", "leaving"],
+  ]);
+  // A move to the same place rewrites nothing, so it asks nothing.
+  expect(
+    (await referencesOf("workflow-steps/leaving.step.md", "workflow-steps/leaving.step.md")).references,
+  ).toEqual([]);
+  await rm(at("workflow-templates/stays.workflow.yaml"));
+  await rm(at("workflow-steps/leaving.step.md"));
+});

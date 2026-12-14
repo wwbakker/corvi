@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 
 import type { CorviClient } from "@corvi/client";
 import {
+  GLOBAL_FOLDER_OF,
   identityOf,
   pathForIdentity,
   typeOf,
@@ -210,18 +211,9 @@ export const fileNamed = (
 /** Where a new file of `type` named `name` goes in a place: Global keeps each kind in its folder,
  * a workspace takes it at its top. A name with `/` is a path, kept as it is. */
 export const newFilePath = (place: ConfigPlace, type: ConfigFileType, name: string): string => {
-  const identity = name.includes("/") || place.source !== "global" ? name : `${GLOBAL_FOLDERS[type]}/${name}`;
+  const identity =
+    name.includes("/") || place.source !== "global" ? name : `${GLOBAL_FOLDER_OF[type]}/${name}`;
   return `${place.prefix ?? ""}${pathForIdentity(identity, type)}`;
-};
-
-/** Global's folder for each type: Global is those folders. */
-const GLOBAL_FOLDERS: Readonly<Record<ConfigFileType, string>> = {
-  script: "actions",
-  prompt: "actions",
-  harness: "harnesses",
-  subagent: "subagents",
-  step: "workflow-steps",
-  workflow: "workflow-templates",
 };
 
 /** Where a typed file at `rest` goes when it is copied to `to`, the folders it is in kept: into
@@ -230,7 +222,7 @@ export const copyPathIn = (to: ConfigPlace, rest: string): string | undefined =>
   const type = typeOf(rest);
   const identity = identityOf(rest);
   if (type === undefined || identity === undefined) return undefined;
-  const folder = GLOBAL_FOLDERS[type];
+  const folder = GLOBAL_FOLDER_OF[type];
   // Global's files are in their type's folder; a workspace's may be in one of that name too.
   const own = identity.startsWith(`${folder}/`) ? identity.slice(folder.length + 1) : identity;
   return pathForIdentity(to.source === "global" ? `${folder}/${own}` : own, type);

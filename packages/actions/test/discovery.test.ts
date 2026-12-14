@@ -113,6 +113,7 @@ test("a script and a prompt of one name in one source: the first stands, the sec
   expect(merged.skipped).toEqual([
     {
       key: "workspace:tools/setup",
+      kind: "prompt",
       reasons: ["a script and a prompt are both named tools/setup here: rename one"],
     },
   ]);

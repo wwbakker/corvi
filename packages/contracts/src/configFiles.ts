@@ -35,6 +35,19 @@ export const CONFIG_FILE_EXTENSIONS: Readonly<Record<ConfigFileType, string>> = 
   workflow: ".workflow.yaml",
 };
 
+/** Global's folder for each type: Global is these folders, and nothing beside them. */
+export const GLOBAL_FOLDER_OF: Readonly<Record<ConfigFileType, string>> = {
+  script: "actions",
+  prompt: "actions",
+  harness: "harnesses",
+  subagent: "subagents",
+  step: "workflow-steps",
+  workflow: "workflow-templates",
+};
+
+/** The folders that make up Global, once each. */
+export const GLOBAL_FOLDERS: readonly string[] = [...new Set(Object.values(GLOBAL_FOLDER_OF))];
+
 /** How the interface names each type. */
 export const CONFIG_FILE_LABELS: Readonly<Record<ConfigFileType, string>> = {
   script: "script",

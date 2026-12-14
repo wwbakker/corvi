@@ -28,7 +28,7 @@ import { builtinHarnessProfilesDir, builtinSubagentProfilesDir } from "@corvi/ag
 import { builtinWorkflowStepsDir, builtinWorkflowTemplatesDir } from "@corvi/change-workflow/node";
 import { isFinished, type Change } from "@corvi/changes/record";
 import { Changes } from "../../integrations/api/capabilities.ts";
-import { GLOBAL_FOLDERS } from "../../capabilities/configFiles.ts";
+import { GLOBAL_FOLDERS } from "@corvi/contracts/config-files";
 import { configPath, workspaces } from "../../workspace/server/index.ts";
 
 /** A root as it really is. */

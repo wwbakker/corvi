@@ -35,6 +35,8 @@ export type DiscoveredAction = {
 
 export type SkippedActionFile = {
   readonly key: string;
+  /** Set on the second of two twins: which of the two it is, since both have the key. */
+  readonly kind?: ActionKind;
   readonly reasons: readonly string[];
 };
 
@@ -62,7 +64,11 @@ export const mergeActionFiles = (files: readonly ActionFileInput[]): Discovery =
       seen.add(key);
       return true;
     }
-    twins.push({ key, reasons: [`a script and a prompt are both named ${file.id} here: rename one`] });
+    twins.push({
+      key,
+      kind: file.kind,
+      reasons: [`a script and a prompt are both named ${file.id} here: rename one`],
+    });
     return false;
   });
   const merged = mergeScopedFiles<ActionFileInput, Action>(unique, (file) => {

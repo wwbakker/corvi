@@ -22,6 +22,7 @@ import { parseWorkflowStepFile, templateTurnedOff } from "@corvi/change-workflow
 import { builtinWorkflowStepsDir, builtinWorkflowTemplatesDir } from "@corvi/change-workflow/node";
 import {
   ACTION_FILE_KINDS,
+  GLOBAL_FOLDERS,
   identityOf,
   isActionFileType,
   typeOf,
@@ -51,8 +52,6 @@ export type FakeConfigFiles = {
   /** The moves the page asked for, with whether it asked to rewrite. */
   readonly moves: () => readonly { readonly from: string; readonly to: string; readonly rewrite: boolean }[];
 };
-
-const GLOBAL_FOLDERS = ["actions", "harnesses", "subagents", "workflow-steps", "workflow-templates"];
 
 /** The shipped files of one folder, as the server copies them into Global once. */
 const shipped = (dir: string, folder: string): [string, string][] =>
