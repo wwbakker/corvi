@@ -17,7 +17,7 @@ their delivery.
   possible values come from the contracts schemas, so none of it can drift).
 - `./render`: the one placeholder engine (`{id}`, `{title}`, `{branch}`, `{plan}`, `{state}`,
   `{dir}`, `{repos}`, `{checkout}`, `{prompt}`), plain for prompts and shell-escaped for commands. This absorbed
-  `@corvi/agents/prompt`'s `fillBriefing`.
+  the agents package's former `fillBriefing`.
 - `./discovery`: scope precedence by path (repository > workspace > built-in) and keys
   (`repository:orders-api:checks/test`). An action is `<name>.script.md` (a command) or
   `<name>.prompt.md` (a prompt): the extension is its kind.

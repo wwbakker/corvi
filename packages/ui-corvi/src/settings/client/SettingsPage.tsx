@@ -162,6 +162,11 @@ export function SettingsPage({
     setBagValue,
     dropBagValue,
   } = scopeDraft({ draft, effective, selectedScope, lock, set });
+  // The workspace the server knows: one added in this draft and not saved yet has no files or
+  // settings there to ask about.
+  const savedWorkspaceId = view.effective.workspaces.some((saved) => saved.id === workspace?.id)
+    ? workspace?.id
+    : undefined;
 
   // The extensions with a page of their own, in the order they loaded. They sit in the tree at
   // every scope: whether one is enabled in a workspace decides what its page says, not whether
@@ -402,7 +407,7 @@ export function SettingsPage({
               {selectedId === "ideation" && <IdeationSection scope={sectionScope} />}
 
               {selectedId === "harness-defaults" && (
-                <HarnessProfileDefaultsSection scope={sectionScope} workspaceId={workspace?.id} />
+                <HarnessProfileDefaultsSection scope={sectionScope} savedWorkspaceId={savedWorkspaceId} />
               )}
               {selectedId === "environment" && (
                 <EnvironmentSection scope={sectionScope} inheritedEnv={draft.env ?? effective.env} />
@@ -411,15 +416,7 @@ export function SettingsPage({
               {selectedId === "devices" && <DevicesSection />}
 
               {selectedId === "harnesses" && (
-                <HarnessesSection
-                  scope={sectionScope}
-                  savedWorkspaceId={
-                    view.effective.workspaces.some((saved) => saved.id === workspace?.id)
-                      ? workspace?.id
-                      : undefined
-                  }
-                  revision={view}
-                />
+                <HarnessesSection scope={sectionScope} savedWorkspaceId={savedWorkspaceId} revision={view} />
               )}
 
               {selectedId === "remoteAccess" && (

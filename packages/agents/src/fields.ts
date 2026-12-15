@@ -6,7 +6,7 @@
  * Harnesses lists them); `basedOnHarnessProfile` names the harness profile a file is layered on. One
  * key, one meaning.
  *
- * The vocabulary this describes is `./subagent-profile`'s and `./harness-profile-file`'s, and the
+ * The vocabulary this describes is `@corvi/agents/subagent-profile`'s and `@corvi/agents/harness-profile`'s, and the
  * two cannot drift: the entries are keyed by those types (the `satisfies` below fails to compile
  * when the vocabulary learns a field this has not documented, or vice versa), and the possible
  * values are read from the contracts schemas rather than retyped. The words are the manual's

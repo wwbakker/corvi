@@ -28,6 +28,7 @@ import { builtinModules } from "node:module";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import * as ts from "typescript";
 import { findWorkspaceDirs, isProse } from "./graph.ts";
+import { codeReferenceProblems } from "./code-references.ts";
 import { declaredHarnessNames, harnessNameProblems } from "./harness-names.ts";
 
 interface GraphRule {
@@ -727,6 +728,9 @@ export const checkArchitecture = (root: string): readonly string[] => {
   // Only a harness's implementation names it (`scripts/harness-names.ts`): everything else asks the
   // registry, so a harness is added or removed in one place.
   problems.push(...harnessNameProblems(root, packages, declaredHarnessNames(root)));
+  // What a comment or a guide names in backticks is there (`scripts/code-references.ts`): a move
+  // fails here rather than in a reader's hands.
+  problems.push(...codeReferenceProblems(root, packages));
 
   return problems;
 };

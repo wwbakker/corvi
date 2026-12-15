@@ -204,3 +204,45 @@ test.skipIf(!usable)(
   },
   60_000,
 );
+
+test.skipIf(!usable)(
+  "Harness profile defaults on a workspace not saved yet offers Global's profiles, and asks about none of its own",
+  async () => {
+    const view = { ...settings, file: { ...settings.file, workspaces: [ALPHA, BETA] } };
+    view.effective = { ...settings.effective, workspaces: [ALPHA] };
+    const page = await open("/settings#harness-defaults", {
+      handle: (request) => {
+        if (request.path === "/api/harness-profiles") {
+          // The server refuses a workspace it does not have, as it does.
+          const workspace = request.search.get("workspace");
+          if (workspace !== null && workspace !== ALPHA.id) throw new Error(`unknown workspace ${workspace}`);
+          return undefined;
+        }
+        return request.path === "/api/settings" ? view : undefined;
+      },
+    });
+    await page.waitForSelector(".settings-tree");
+    const asked = (): number =>
+      fake().requests.filter((request) => request.path === "/api/harness-profiles").length;
+    await page
+      .getByLabel("Shell panes")
+      .locator("option", { hasText: "Bare Pi" })
+      .waitFor({ state: "attached", timeout: budget(10_000) });
+    const before = asked();
+    await scopeTab(page, "Beta").click();
+    // Beta's own answer, not Global's left over: the section asks again when the scope changes.
+    await until(async () => asked() > before, true);
+    const shell = page.getByLabel("Shell panes");
+    await shell
+      .locator("option", { hasText: "Bare Pi" })
+      .waitFor({ state: "attached", timeout: budget(10_000) });
+    expect(await shell.isDisabled()).toBe(false);
+    expect(await page.getByLabel("New subagents").isDisabled()).toBe(false);
+    expect(
+      fake().requests.some(
+        (request) => request.path === "/api/harness-profiles" && request.search.get("workspace") === BETA.id,
+      ),
+    ).toBe(false);
+  },
+  60_000,
+);

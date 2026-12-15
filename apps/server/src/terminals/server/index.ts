@@ -2,10 +2,10 @@
  * The terminal module's public face: the window registry over host sessions (`windows.ts`) and
  * the pure presentation (`presenter.ts`).
  *
- * The pty bridge (`session.ts`) is deliberately **not** re-exported here: it is the socket
- * boundary, and importing it would drag node-pty into every server consumer of `listWindows`.
- * The files that speak the socket directly (`terminals/routes.ts`, `server.ts`) import
- * `./session.ts` as a leaf instead.
+ * The pty bridge (`@corvi/terminals/node/session`) is deliberately **not** re-exported here: it is
+ * the socket boundary, and importing it would drag node-pty into every server consumer of
+ * `listWindows`. The files that speak the socket directly (`terminals/routes.ts`, `server.ts`)
+ * import it as a leaf instead.
  *
  * `attachments.ts` stores the files a page drops or pastes into a terminal.
  *

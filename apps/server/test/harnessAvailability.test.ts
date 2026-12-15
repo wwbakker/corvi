@@ -1,7 +1,7 @@
 /** Which harnesses this machine offers: installed (its program on the PATH a pane gets) and not
  * turned off in Settings › Harnesses (`src/harnesses/server/availability.ts`). */
 import { expect, test } from "bun:test";
-import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect, Result } from "effect";
 
@@ -9,6 +9,7 @@ import { harnessRegistry } from "@corvi/agents/harnesses";
 import { mergeHarnessProfileFiles, resolveHarnessProfile } from "@corvi/agents/harness-profile-discovery";
 import { HARNESSES } from "../src/harnesses/registry.ts";
 import { echo } from "./support/echoHarness.ts";
+import { HARNESS_PROGRAMS, withHarnessStandIns } from "@corvi/test-support/server";
 import { testTempDir } from "@corvi/test-support/temp";
 import {
   availabilityOf,
@@ -187,4 +188,22 @@ test("a harness added to the registry is offered, can be the default, resolves a
     const resolved = resolveHarnessProfile(discovery, "loud");
     expect(Result.isSuccess(resolved) && resolved.success.harness).toBe("echo");
     expect(Result.isSuccess(resolved) && resolved.success.warnings).toEqual([]);
+  }));
+
+test("a test server's stand-ins are the registry's programs, and an installed program stays the real one", () =>
+  withBin(async (bin) => {
+    expect<readonly string[]>([...HARNESS_PROGRAMS].sort()).toEqual(
+      HARNESSES.all.map((h) => h.program).sort(),
+    );
+    await install(bin, "pi");
+    const tmp = join(bin, "..");
+    const path = withHarnessStandIns(tmp, bin);
+    const standIns = join(tmp, "harness-bin");
+    // Placed last, so a program the machine has wins over its stand-in.
+    expect(path).toBe(`${bin}:${standIns}`);
+    expect((await readdir(standIns)).sort()).toEqual(HARNESS_PROGRAMS.filter((p) => p !== "pi").sort());
+    const inputs = { harnesses: HARNESSES, path, disabled: [] };
+    expect(HARNESSES.all.every((harness) => availabilityOf(harness, inputs).installed)).toBe(true);
+    // Nothing to stand in for: the PATH is returned as it was.
+    expect(withHarnessStandIns(tmp, path)).toBe(path);
   }));

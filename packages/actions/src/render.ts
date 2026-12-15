@@ -1,6 +1,6 @@
 /** Filling an action's body with the change's facts — the one placeholder engine.
  *
- * This absorbs what `@corvi/agents/prompt`'s `fillBriefing` did, so there is a single answer to
+ * This absorbs what the agents package's former `fillBriefing` did, so there is a single answer to
  * "which placeholders exist and how are they escaped". A prompt pasted to a human-read editor
  * gets the values as written; a command run by a shell gets them shell-escaped, because a Jira
  * title can contain anything.
