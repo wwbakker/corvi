@@ -16,7 +16,7 @@ import type { Decoration, FileChange, FileEntry, FileRoot, MarkTone } from "@cor
 import { documentKey, openFoldersOf, seeOpenFolders } from "../../app-root/remember.ts";
 import { changeKey, useChangeClient, useSource } from "../../app-root/sources/sources.ts";
 import { checkoutPlace, type ConfigPlace } from "../../config-files/configFiles.ts";
-import { moveWithReferences } from "../../config-files/compositeProvider.ts";
+import { askBeforeLeaving, moveWithReferences } from "../../config-files/compositeProvider.ts";
 import { useRewriteQuestion } from "../../config-files/MoveReferencesDialog.tsx";
 import type { FileProvider } from "@corvi/ui-file-browser/provider";
 import { FileBrowserPane } from "../../file-browser/FileBrowserPane.tsx";
@@ -50,8 +50,13 @@ export const rootIdOf = (repo: string | undefined): string =>
 const repoOf = (id: string): string | undefined =>
   id === CHANGE_FOLDER ? undefined : id.slice("repo:".length);
 
+/** Whether a checkout path is its configuration: `.corvi` or anything in it. */
+const inConfig = (path: string): boolean => path === ".corvi" || path.startsWith(".corvi/");
+
 /** A checkout's provider whose move of anything in `.corvi/` asks what names the files it takes
- * along first, and rewrites that on asking (`moveWithReferences`). Anything else moves as before. */
+ * along first, and rewrites that on asking (`moveWithReferences`). A move out of `.corvi/` (or of
+ * `.corvi` itself) leaves what names the files naming nothing: it says so and moves only when told
+ * to (`askBeforeLeaving`). Anything else moves as before. */
 const withConfigMoves = (
   provider: FileProvider,
   place: ConfigPlace | undefined,
@@ -63,9 +68,14 @@ const withConfigMoves = (
     : {
         ...provider,
         move: (from, to) =>
-          from.startsWith(".corvi/")
-            ? Effect.map(moveWithReferences(place, from, to, { askRewrite }), onPlaced)
-            : provider.move(from, to),
+          !inConfig(from)
+            ? provider.move(from, to)
+            : from !== ".corvi" && inConfig(to)
+              ? Effect.map(moveWithReferences(place, from, to, { askRewrite }), onPlaced)
+              : Effect.andThen(
+                  askBeforeLeaving(place, from, "the checkout, outside .corvi", askRewrite),
+                  provider.move(from, to),
+                ),
       };
 
 /** The delete question that is open: for which entries, and how the browser hears the answer. */

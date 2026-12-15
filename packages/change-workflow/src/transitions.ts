@@ -243,7 +243,7 @@ const add = (workflow: ChangeWorkflow, after: string | undefined, context: Opera
     anchor === undefined ? { x: 0, y: lowest + 140 } : { x: anchor.position.x, y: anchor.position.y + 140 };
   // The copy remembers its step file, so saving the workflow as a template can point at it again.
   const { enabled: _enabled, ...content } = source.step;
-  // A step file whose path Corvi cannot name (`Code review.step.md`) cannot be named in the file.
+  // A step file whose path cannot be a reference (one with a `:`) cannot be named in the file.
   const step: WorkflowStep = {
     id,
     ...(isFileReference(source.id) ? { step: source.id } : {}),

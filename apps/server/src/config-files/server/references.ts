@@ -313,7 +313,8 @@ export const planMove = (root: ConfigSourceRoot, from: string, to: string): Effe
   Effect.map(readRoot(root), (files) => {
     const moves = new Map<string, { id: string; relative: string; type: ConfigFileType }>();
     for (const file of files) {
-      if (file.relative !== from && !file.relative.startsWith(`${from}/`)) continue;
+      // `from` empty is the configuration root itself: every file of it moves.
+      if (from !== "" && file.relative !== from && !file.relative.startsWith(`${from}/`)) continue;
       const relative = `${to}${file.relative.slice(from.length)}`;
       const id = identityOf(relative);
       const type = typeOf(relative);

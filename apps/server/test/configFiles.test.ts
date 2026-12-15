@@ -5,7 +5,18 @@ import { dirname, join } from "node:path";
 import type { ConfigIndex, ConfigMoved, ConfigReferences } from "@corvi/contracts/config-files";
 import type { ConfigFile } from "@corvi/configuration/config";
 import { withTypedFiles } from "../src/settings/server/typedFiles.ts";
-import { captureErrors, startTestServer, stopTestServer, testTempDir } from "./helpers.ts";
+import { Effect } from "effect";
+import { globalConfigRoot } from "../src/capabilities/configFiles.ts";
+import { planMove, referencesLeaving } from "../src/config-files/server/references.ts";
+import { isolatedEnv } from "@corvi/test-support/isolation";
+import {
+  captureErrors,
+  runEffect,
+  startTestServer,
+  stopTestServer,
+  testTempDir,
+  withEnv,
+} from "./helpers.ts";
 
 /**
  * The configuration API over a running server: the index of Global's typed files, what names a
@@ -452,4 +463,43 @@ test("files leaving a root: every reference that names them, as it reads now", a
   ).toEqual([]);
   await rm(at("workflow-templates/stays.workflow.yaml"));
   await rm(at("workflow-steps/leaving.step.md"));
+});
+
+test("a step renamed to a name with a space is still what the rewritten template names", async () => {
+  await put("workflow-steps/spaced.step.md", "---\nlabel: Spaced\n---\nDo it.\n");
+  await put(
+    "workflow-templates/names-spaced.workflow.yaml",
+    "label: Names spaced\nsteps:\n  - { id: a, step: spaced, position: { x: 0, y: 0 } }\nedges: []\n",
+  );
+  const moved = await move("workflow-steps/spaced.step.md", "workflow-steps/Code Review.step.md", true);
+  expect(moved.rewritten).toBe(1);
+  expect(await read("workflow-templates/names-spaced.workflow.yaml")).toContain("Code Review");
+  const template = (await index()).files.find(
+    (file) => file.path === "workflow-templates/names-spaced.workflow.yaml",
+  );
+  expect(template?.problems).toBeUndefined();
+  await rm(at("workflow-templates/names-spaced.workflow.yaml"));
+  await rm(at("workflow-steps/Code Review.step.md"));
+});
+
+test("the configuration root leaving (a checkout's .corvi moved away): every reference to its files", async () => {
+  await put("workflow-steps/rooted.step.md", "---\nlabel: Rooted\n---\nGo.\n");
+  await put(
+    "workflow-templates/names-rooted.workflow.yaml",
+    "label: Names rooted\nsteps:\n  - { id: a, step: rooted, position: { x: 0, y: 0 } }\nedges: []\n",
+  );
+  // In this process, as the test server reads it: its configuration is `tmp`.
+  const references = await withEnv(isolatedEnv(tmp), () =>
+    runEffect(
+      Effect.flatMap(planMove(globalConfigRoot(), "", ""), (plan) =>
+        referencesLeaving({ kind: "global" }, plan),
+      ),
+    ),
+  );
+  expect(references.map((one) => [one.where, one.value])).toContainEqual([
+    "workflow-templates/names-rooted.workflow.yaml",
+    "rooted",
+  ]);
+  await rm(at("workflow-templates/names-rooted.workflow.yaml"));
+  await rm(at("workflow-steps/rooted.step.md"));
 });

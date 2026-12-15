@@ -117,7 +117,7 @@ export const filesRoutes = guard({
         Effect.gen(function* () {
           const body = yield* bodyAs(req, FileMoveBodySchema);
           const placed = yield* movePath(body.root, body, link);
-          yield* afterConfigChange(body.root, [body.from, placed.file]);
+          yield* afterConfigChange(body.root, [body.from, placed.file], true);
           return json(placed);
         }),
       ),
@@ -131,7 +131,7 @@ export const filesRoutes = guard({
         Effect.gen(function* () {
           const body = yield* bodyAs(req, FileCopyBodySchema);
           const placed = yield* copyPath(body.root, body);
-          yield* afterConfigChange(body.root, [placed.file]);
+          yield* afterConfigChange(body.root, [placed.file], true);
           return json(placed);
         }),
       ),
@@ -157,7 +157,7 @@ export const filesRoutes = guard({
           const root = yield* queryRoot(req);
           const file = yield* required(req, "file");
           yield* deletePath(root, { file, revision: yield* required(req, "revision") });
-          yield* afterConfigChange(root, [file]);
+          yield* afterConfigChange(root, [file], true);
           return json({});
         }),
       ),

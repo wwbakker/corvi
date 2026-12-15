@@ -533,12 +533,12 @@ test("only a more specific step file hides one saved for a template to point to"
 
 test("a reference takes nothing but its id and position from the template", () => {
   const parsed = parseWorkflowDefinition(
-    "steps:\n  - { id: a, step: plan, label: Mine, instructions: Other }\n  - { id: b, step: 'not ok' }\n  - { id: c, step: 'global:workflow-steps/plan' }\n  - { id: d, step: 'other:plan' }\n",
+    "steps:\n  - { id: a, step: plan, label: Mine, instructions: Other }\n  - { id: b, step: 'a//b' }\n  - { id: c, step: 'global:workflow-steps/plan' }\n  - { id: d, step: 'other:plan' }\n",
   );
   expect(Result.isFailure(parsed) && parsed.failure.reasons).toEqual([
     'steps[0].label: not allowed with step (it comes from the workflow step "plan")',
     'steps[0].instructions: not allowed with step (it comes from the workflow step "plan")',
-    'steps[1].step: "not ok" does not name a file (a name, a path of names, or a key)',
+    'steps[1].step: "a//b" does not name a file (a name, a path of names, or a key)',
     // A key or a path names a file as well as a bare name does; an unknown prefix does not.
     'steps[3].step: "other:plan" does not name a file (a name, a path of names, or a key)',
   ]);
@@ -663,14 +663,15 @@ test("a workflow copied from a template remembers each step file, and save-as ca
     instructions: "Plan it.",
     position: { x: 0, y: 280 },
   });
-  // A step file whose name is not a step id is copied without an origin, so the file still reads.
+  // A step file whose name is not a step id is remembered all the same: any name a file can have is
+  // one a reference can name.
   const oddly = applyWorkflowOperation(
     workflow,
     { op: "add", template: "Code review" },
     { ...user, stepTemplate: { id: "Code review", step: file } },
   );
   if (!Result.isSuccess(oddly)) throw new Error(oddly.failure.message);
-  expect(oddly.success.steps.at(-1)?.step).toBeUndefined();
+  expect(oddly.success.steps.at(-1)?.step).toBe("Code review");
   expect(Result.isSuccess(parseChangeWorkflow(serializeChangeWorkflow(oddly.success)))).toBe(true);
   // A step file in a folder (Global's are all in `workflow-steps/`) is remembered by its path.
   const nested = applyWorkflowOperation(

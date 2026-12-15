@@ -69,6 +69,26 @@ export const moveWithReferences = (
     return { file: moved.file, ...(moved.ignored === undefined ? {} : { ignored: moved.ignored }) };
   });
 
+/** Before files leave a place (to another place, or out of a checkout's `.corvi/`): what names them
+ * there is looked up, and with any the host is told it will name nothing (`across`, where they go)
+ * and asked; "cancel" moves nothing. */
+export const askBeforeLeaving = (
+  place: ConfigPlace,
+  from: string,
+  across: string,
+  askRewrite: AskRewrite,
+): Effect.Effect<void, FileBrowserError> =>
+  Effect.gen(function* () {
+    const config = place.client.config.within(place.workspace);
+    const { references } = yield* Effect.tryPromise({
+      try: () => config.references(place.root, from),
+      catch: failure,
+    });
+    if (references.length === 0) return;
+    const answer = yield* askRewrite(references, across);
+    if (answer === "cancel") return yield* Effect.fail(new FileOperationError({ message: "Not moved." }));
+  });
+
 export const compositeProvider = (
   places: readonly ConfigPlace[],
   options: {
@@ -155,16 +175,7 @@ export const compositeProvider = (
         if (source.place.id !== target.place.id) {
           // What names the files in their old place cannot follow them to another: the host is
           // told what would be left naming nothing, and moves only when told to anyway.
-          const config = source.place.client.config.within(source.place.workspace);
-          const { references } = yield* Effect.tryPromise({
-            try: () => config.references(source.place.root, source.rest),
-            catch: failure,
-          });
-          if (references.length > 0) {
-            const answer = yield* options.askRewrite(references, target.place.label);
-            if (answer === "cancel")
-              return yield* Effect.fail(new FileOperationError({ message: "Not moved." }));
-          }
+          yield* askBeforeLeaving(source.place, source.rest, target.place.label, options.askRewrite);
           yield* copyAcross(source, target);
           return yield* source.provider.delete(source.rest);
         }

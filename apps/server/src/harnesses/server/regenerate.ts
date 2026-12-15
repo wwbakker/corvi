@@ -9,6 +9,7 @@ import { resolveHarnessProfileByKey } from "@corvi/agents/harness-profile-discov
 import { generatedEnvironmentDir, harnessProfileScopeRoot } from "@corvi/agents/environment-generation";
 import { generateEnvironment, listInstances } from "@corvi/agents/node";
 import { stateDir } from "@corvi/configuration/node";
+import type { ScopedSource } from "@corvi/markdown/scoped";
 import { changeDir, listChanges } from "../../change/server/index.ts";
 import { subagentHarnessProfileLaunch } from "./env.ts";
 import {
@@ -26,11 +27,22 @@ const exists = (path: string): Effect.Effect<boolean> =>
     Effect.catch(() => Effect.succeed(false)),
   );
 
+/** A harness profile a move gave a new identity: shells started before it still point at the
+ * directory of its old one, so that directory is written from the moved file too, until they
+ * restart (a launch uses the new one). */
+export type MovedHarnessProfile = {
+  readonly from: { readonly source: ScopedSource; readonly origin?: string; readonly id: string };
+  readonly to: string;
+};
+
 /** Regenerate every environment the change currently has state for — the selected ones, dialog
  * windows on any harness, and pinned subagents' own overlay directories — plus any whose chain
  * reaches a saved file. Best-effort: a save must not fail because another environment could not be
  * written; the next launch tries again. */
-export const regenerateAffected = (keys: readonly string[] | "all"): Effect.Effect<void> =>
+export const regenerateAffected = (
+  keys: readonly string[] | "all",
+  moved: readonly MovedHarnessProfile[] = [],
+): Effect.Effect<void> =>
   Effect.gen(function* () {
     // A folder moved or deleted may have held any profile: everything is affected.
     const all = keys === "all";
@@ -45,7 +57,8 @@ export const regenerateAffected = (keys: readonly string[] | "all"): Effect.Effe
         selectedHarnessProfileKey(change, "user"),
         selectedHarnessProfileKey(change, "subagents"),
       ]);
-      for (const found of discovery.profiles) {
+      // Every profile that reads, a shadowed one too: a selection or a chain can name it by its key.
+      for (const found of discovery.all) {
         const resolved = resolveHarnessProfileByKey(discovery, found.key);
         if (Result.isFailure(resolved)) continue;
         const harness = resolved.success;
@@ -55,18 +68,25 @@ export const regenerateAffected = (keys: readonly string[] | "all"): Effect.Effe
         const chainAffected = harness.chain.some((link) => reaches(link.key));
         if (!selected.has(harness.key) && !chainAffected && !(yield* exists(dir))) continue;
         const scopeBase = harnessProfileScopeRoot(harness, roots);
-        yield* generateEnvironment({
-          stateDir: stateDir(),
-          changeId: change.id,
-          harnessProfile: harness,
-          ...(scopeBase === undefined ? {} : { scopeBase }),
-        }).pipe(
-          Effect.catch((error) =>
-            Effect.sync(() =>
-              console.error(`could not regenerate harness "${harness.key}": ${error.message}`),
+        const before = moved
+          .filter((one) => one.to === harness.key)
+          .map((one) => generatedEnvironmentDir(stateDir(), change.id, one.from));
+        for (const target of [dir, ...before]) {
+          if (target !== dir && !(yield* exists(target))) continue;
+          yield* generateEnvironment({
+            stateDir: stateDir(),
+            changeId: change.id,
+            harnessProfile: harness,
+            ...(scopeBase === undefined ? {} : { scopeBase }),
+            ...(target === dir ? {} : { dir: target }),
+          }).pipe(
+            Effect.catch((error) =>
+              Effect.sync(() =>
+                console.error(`could not regenerate harness "${harness.key}": ${error.message}`),
+              ),
             ),
-          ),
-        );
+          );
+        }
       }
       // A subagent's environment is its pinned harness plus the profile's current overlay, in its
       // own directory; a save must reach those too.

@@ -8,7 +8,7 @@ import { keyOf } from "@corvi/markdown/scoped";
 import { runRoute } from "../capabilities/effect/run.ts";
 import { bodyAs, guard, json, withChange } from "../capabilities/web.ts";
 import { movePath } from "../files/server/place.ts";
-import { regenerateAffected } from "../harnesses/server/regenerate.ts";
+import { regenerateAffected, type MovedHarnessProfile } from "../harnesses/server/regenerate.ts";
 import type { Capabilities } from "../integrations/api/capabilities.ts";
 import { capabilitiesLayer } from "../integrations/services.ts";
 import { workspaceById } from "../workspace/server/index.ts";
@@ -75,18 +75,28 @@ const harnessKeys = (config: ConfigRoot | undefined, paths: readonly string[]): 
       });
 
 /** After the file API changed these paths of a root: regenerate the harness environments they
- * reach. Best-effort, as a save is: the next launch regenerates again. */
+ * reach. Best-effort, as a save is: the next launch regenerates again. `folders` is for a move,
+ * copy or delete, whose path can be a folder of profiles; a save or a new file names one file. */
 export const afterConfigChange = (
   ref: FileRootRef,
   paths: readonly string[],
+  folders = false,
+  moved: readonly MovedHarnessProfile[] = [],
 ): Effect.Effect<void, never, Capabilities> =>
   Effect.gen(function* () {
     const config = yield* configRootOf(ref).pipe(Effect.orElseSucceed(() => undefined));
     const keys = harnessKeys(config, paths);
-    // A folder moved or deleted may hold profiles: regenerate as if any had changed.
-    const folder = config !== undefined && paths.some((path) => typeOf(path) === undefined);
-    if (folder) yield* regenerateAffected("all");
-    else if (keys.length > 0) yield* regenerateAffected(keys);
+    // A folder of the configuration moved or deleted may hold profiles: regenerate as if any had
+    // changed. A path outside it (a checkout's `src/`) holds none.
+    const folder =
+      folders &&
+      config !== undefined &&
+      paths.some((path) => {
+        const inside = insideConfig(config, path);
+        return inside !== undefined && typeOf(inside) === undefined;
+      });
+    if (folder) yield* regenerateAffected("all", moved);
+    else if (keys.length > 0) yield* regenerateAffected(keys, moved);
   });
 
 export const configFilesRoutes = guard({
@@ -123,7 +133,9 @@ export const configFilesRoutes = guard({
               : leaving
                 ? from
                 : insideConfig(config, yield* required(req, "to"));
-          if (config === undefined || from === undefined || to === undefined || from === "") {
+          // The configuration root itself (`.corvi` in a checkout) can only leave: it has no place
+          // in itself to go to.
+          if (config === undefined || from === undefined || to === undefined || (from === "" && !leaving)) {
             return json({ references: [] });
           }
           const plan = yield* planMove(config.root, from, to);
@@ -157,7 +169,24 @@ export const configFilesRoutes = guard({
               : [];
           const placed = yield* movePath(body.root, body, link);
           const rewritten = plan === undefined ? 0 : yield* applyRewrites(rewrites, plan);
-          yield* afterConfigChange(body.root, [body.from, body.to]);
+          // The harness profiles the move renamed, by their old identity and new key.
+          const movedProfiles: MovedHarnessProfile[] =
+            plan === undefined
+              ? []
+              : [...plan.moves].flatMap(([relative, next]) => {
+                  const id = identityOf(relative);
+                  // A harness profile before and after: a file renamed into one names another profile.
+                  if (typeOf(relative) !== "harness" || next.type !== "harness" || id === undefined)
+                    return [];
+                  const { source, origin } = plan.root;
+                  return [
+                    {
+                      from: { source, ...(origin === undefined ? {} : { origin }), id },
+                      to: keyOf(source, origin, next.id),
+                    },
+                  ];
+                });
+          yield* afterConfigChange(body.root, [body.from, body.to], true, movedProfiles);
           const moved: ConfigMoved = { ...placed, rewritten };
           return json(moved);
         }),

@@ -1298,3 +1298,74 @@ afterAll(async () => {
   else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
   reloadConfigSync();
 });
+
+test("a moved harness profile refreshes the directory shells started before the move still use", async () => {
+  reloadConfigSync();
+  await writeChangeRecord();
+  await runEffect(
+    writeHarnessProfileFile({
+      scope: "global",
+      id: "before-move",
+      text: reviewHarness("extensions: { mode: none }"),
+    }),
+  );
+  const pinned = { ...change, userHarnessProfile: "global:harnesses/before-move" } as Change;
+  const first = await runEffect(userHarnessProfileLaunch(pinned));
+  if (first.dir === undefined) throw new Error("expected a generated Pi environment");
+
+  // The move, as the configuration API makes it: the file under its new name, then regeneration
+  // told which profile it was.
+  await rm(join(ownerDir(), "harnesses", "before-move.harness.md"));
+  await writeFile(
+    join(ownerDir(), "harnesses", "after-move.harness.md"),
+    reviewHarness("extensions: { mode: none, include: [footer] }"),
+  );
+  await runEffect(
+    regenerateAffected(
+      ["global:harnesses/before-move", "global:harnesses/after-move"],
+      [{ from: { source: "global", id: "harnesses/before-move" }, to: "global:harnesses/after-move" }],
+    ),
+  );
+  expect((await readSettings(first.dir))["extensions"]).toEqual([
+    join(agentDir, "extensions", "footer"),
+    corviExtensionDir(),
+  ]);
+  await rm(join(ownerDir(), "harnesses", "after-move.harness.md"));
+});
+
+test("saving a shadowed harness profile a change names by its key regenerates it", async () => {
+  reloadConfigSync();
+  await writeChangeRecord();
+  // The workspace's file of the same path stands before Global's; the change names Global's by key.
+  const workspaceHarnesses = join(ownerDir(), "workspaces", "default", "harnesses");
+  await mkdir(workspaceHarnesses, { recursive: true });
+  await writeFile(
+    join(workspaceHarnesses, "shadowed.harness.md"),
+    reviewHarness("extensions: { mode: none }"),
+  );
+  await runEffect(
+    writeHarnessProfileFile({
+      scope: "global",
+      id: "shadowed",
+      text: reviewHarness("extensions: { mode: none }"),
+    }),
+  );
+  const pinned = { ...change, userHarnessProfile: "global:harnesses/shadowed" } as Change;
+  const first = await runEffect(userHarnessProfileLaunch(pinned));
+  if (first.dir === undefined) throw new Error("expected a generated Pi environment");
+  expect(first.dir).toContain(join("global", "harnesses-x2fshadowed"));
+
+  await runEffect(
+    writeHarnessProfileFile({
+      scope: "global",
+      id: "shadowed",
+      text: reviewHarness("extensions: { mode: none, include: [footer] }"),
+    }),
+  );
+  expect((await readSettings(first.dir))["extensions"]).toEqual([
+    join(agentDir, "extensions", "footer"),
+    corviExtensionDir(),
+  ]);
+  await rm(join(workspaceHarnesses, "shadowed.harness.md"));
+  await rm(join(ownerDir(), "harnesses", "shadowed.harness.md"));
+});
