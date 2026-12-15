@@ -1,5 +1,6 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
-import { rm } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { type Browser } from "playwright";
 import {
   closePages,
@@ -39,7 +40,13 @@ const BROKEN = "PAGE-broken-harness";
 
 beforeAll(async () => {
   tmp = await testTempDir("harnesses-page");
-  ({ server, url } = await startTestServer(tmp));
+  // pi on the PATH the server's panes get, as on a machine that has it: a profile on a harness that
+  // is not installed is not offered, and whether this machine has pi is not these tests'. Only
+  // shells are started here.
+  const bin = join(tmp, "bin");
+  await mkdir(bin, { recursive: true });
+  await writeFile(join(bin, "pi"), "#!/bin/sh\n", { mode: 0o755 });
+  ({ server, url } = await startTestServer(tmp, { env: { PATH: `${bin}:${process.env.PATH ?? ""}` } }));
   const written = await fetch(`${url}/api/files/create`, {
     method: "POST",
     headers: { "content-type": "application/json" },

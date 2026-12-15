@@ -176,7 +176,12 @@ beforeAll(async () => {
       ],
     }),
   );
-  ({ server, url } = await startTestServer(tmp));
+  // pi on the PATH the server's panes get, as on a machine that has it: the index says a profile on
+  // a harness that is not installed cannot run, and whether this machine has pi is not these tests'.
+  const bin = join(tmp, "bin");
+  await mkdir(bin, { recursive: true });
+  await writeFile(join(bin, "pi"), "#!/bin/sh\n", { mode: 0o755 });
+  ({ server, url } = await startTestServer(tmp, { env: { PATH: `${bin}:${process.env.PATH ?? ""}` } }));
   const created = await send("POST", "/api/changes", {
     id: CHANGE,
     title: "Config moves",
