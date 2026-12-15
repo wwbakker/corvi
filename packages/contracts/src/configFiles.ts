@@ -99,6 +99,9 @@ export const ConfigIndexEntrySchema = Schema.Struct({
   /** Worth a look, never a reason it is skipped (a reference in it that several files answer, a
    * workflow template's validator warnings). */
   warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** A workspace's file of a shipped file's type and identity: the built-in it hides (its key),
+   * and whether its text is still the shipped text. */
+  shadows: Schema.optionalKey(Schema.Struct({ key: Schema.String, same: Schema.Boolean })),
 });
 export type ConfigIndexEntry = typeof ConfigIndexEntrySchema.Type;
 

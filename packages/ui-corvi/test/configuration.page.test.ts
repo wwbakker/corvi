@@ -180,6 +180,70 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
+  "a workspace file that hides a built-in says so, the built-in says where, and Reset to built-in brings it back",
+  async () => {
+    const { page, files } = await openConfiguration();
+    page.on("dialog", (dialog) => void dialog.accept());
+    const BRIEF = "Built-in/brief.prompt.md";
+    const copy = configRow(page, "team/brief.prompt.md");
+    await openConfigFile(page, BRIEF);
+    expect(await configRow(page, BRIEF).getAttribute("class")).not.toContain("fb-dimmed");
+
+    // Copied to Team: the copy is marked as the same as shipped, and the built-in is drawn faint,
+    // saying where it is hidden, also in its view.
+    await menu(page, BRIEF, "Copy to Team");
+    await configRow(page, "team").click();
+    await copy.waitFor({ timeout: budget(10_000) });
+    await until(
+      async () => ((await copy.getAttribute("title")) ?? "").includes("same as shipped"),
+      true,
+      budget(10_000),
+    );
+    await until(
+      async () => ((await configRow(page, BRIEF).getAttribute("class")) ?? "").includes("fb-dimmed"),
+      true,
+      budget(10_000),
+    );
+    expect(await configRow(page, BRIEF).getAttribute("title")).toContain("hidden in Team by brief.prompt.md");
+    await configRow(page, BRIEF).click();
+    await page
+      .locator(".builtin-hidden", { hasText: "Team: brief.prompt.md" })
+      .waitFor({ timeout: budget(10_000) });
+
+    // Edited and saved: "edited", and the editor says what it hides.
+    await copy.click();
+    await editorLoaded(editor(page));
+    const edited = `${files.text(TEAM, "brief.prompt.md") ?? ""}One more line.\n`;
+    await fillEditor(editor(page), edited);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await until(async () => files.text(TEAM, "brief.prompt.md"), edited, budget(10_000));
+    await until(
+      async () => ((await copy.getAttribute("title")) ?? "").includes("hides builtin:brief — edited"),
+      true,
+      budget(10_000),
+    );
+    await page.locator(".configuration-editor", { hasText: "This file hides builtin:brief" }).waitFor();
+
+    // Open the built-in, from the copy's menu: the built-in, with the way back to the copy.
+    await menu(page, "team/brief.prompt.md", "Open the built-in");
+    const view = page.locator(".configuration-editor", { hasText: "builtin:brief" });
+    await view.getByRole("button", { name: "Copy to Team" }).waitFor();
+    await view.getByRole("button", { name: /^Back to/ }).click();
+    await page.locator(".configuration-editor", { hasText: "This file hides builtin:brief" }).waitFor();
+
+    // Reset: the copy goes, and the built-in is read again.
+    await menu(page, "team/brief.prompt.md", "Reset to built-in");
+    await until(async () => files.text(TEAM, "brief.prompt.md") === undefined, true, budget(10_000));
+    await until(
+      async () => ((await configRow(page, BRIEF).getAttribute("class")) ?? "").includes("fb-dimmed"),
+      false,
+      budget(10_000),
+    );
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
   "Save writes the file against the revision it read; one that does not read is marked with why",
   async () => {
     const { page, files } = await openConfiguration();
@@ -347,17 +411,18 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "a workspace's files are indexed only once its folder is opened",
+  "a local workspace's files are indexed before its folder is opened: what it hides is said on Built-in",
   async () => {
     const { page } = await openConfiguration();
     await configRow(page, "team").waitFor();
-    const indexed = (): number =>
-      requests("GET", "/api/config/index").filter((request) => request.search.get("workspace") === "team")
-        .length;
-    await until(async () => requests("GET", "/api/config/index").length > 0, true, budget(10_000));
-    expect(indexed()).toBe(0);
-    await configRow(page, "team").click();
-    await until(async () => indexed() > 0, true, budget(10_000));
+    // Unopened, Team is indexed all the same (a remote workspace is not: see the remote test).
+    expect(await configRow(page, "team").getAttribute("aria-expanded")).not.toBe("true");
+    await until(
+      async () =>
+        requests("GET", "/api/config/index").some((request) => request.search.get("workspace") === "team"),
+      true,
+      budget(10_000),
+    );
   },
   60_000,
 );

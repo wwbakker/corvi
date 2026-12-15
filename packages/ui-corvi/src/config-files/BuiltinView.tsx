@@ -17,12 +17,15 @@ export function BuiltinView({
   file,
   workspaces,
   onCopy,
+  hiddenBy,
   back,
 }: {
   readonly file: ConfigEditorFile;
   /** The places a copy can go. */
   readonly workspaces: readonly ConfigPlace[];
   readonly onCopy: (to: ConfigPlace) => void;
+  /** The workspace files that hide it, each opened by its link. */
+  readonly hiddenBy: readonly { readonly label: string; readonly onOpen: () => void }[];
   /** The file it was opened from (a template whose block points to it). */
   readonly back: { readonly label: string; readonly onBack: () => void } | undefined;
 }): JSX.Element {
@@ -51,6 +54,20 @@ export function BuiltinView({
         <code>{file.key}</code> — a {what} shipped with Corvi, read-only. Copy it to a workspace to change it
         {file.enabled === false ? " or turn it on" : ""}: {copied}.
       </p>
+      {hiddenBy.length > 0 && (
+        <p className="hint builtin-hidden">
+          Hidden by{" "}
+          {hiddenBy.map((one, index) => (
+            <span key={one.label}>
+              {index > 0 && ", "}
+              <button type="button" className="link" onClick={one.onOpen}>
+                {one.label}
+              </button>
+            </span>
+          ))}
+          : there, that file is read instead.
+        </p>
+      )}
       <div className="action-editor">
         <CodeEditor
           fill

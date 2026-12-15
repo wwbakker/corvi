@@ -191,6 +191,14 @@ off (`builtin:<name>` still names the shipped one). A harness profile is copied 
 on the built-in (`basedOnHarnessProfile: <name>`). Make it the base of what names it, or select
 it. Deleting your copy brings the built-in back.
 
+A workspace file that hides a built-in is marked in the tree: **copy** while its text is still
+the shipped one, **edited** once changed (the tooltip and its editor say `hides builtin:<name>`). Its menu has
+**Open the built-in**, to compare, and **Reset to built-in**, which deletes it so the built-in is
+read again; a choice that stored the file's own `workspace:` key then names nothing, and the
+question says so. A later version's text never reaches your copy: reset it, or copy the built-in
+again, to take it. The built-in, in turn, is drawn faint where a workspace hides it, and its view
+links to the file that does.
+
 Before this, Corvi kept a **Global** folder of files beside the config file (`actions/`,
 `harnesses/`, `subagents/`, `workflow-steps/`, `workflow-templates/`). The first start of this
 version moves it: each file you made or edited is copied, at the same path, into every local

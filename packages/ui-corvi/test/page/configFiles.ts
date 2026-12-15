@@ -181,7 +181,19 @@ export const fakeConfigFiles = (
         .map(([path, text]) => {
           const type = typeOf(path)!;
           const id = identityOf(path)!;
-          return { path, type, id, key: keyOf(source, origin, id), ...said(path, text) };
+          // A workspace's file of a shipped one's type and identity hides it, as the server says.
+          const shipped =
+            place === "builtin" || type === "harness" ? undefined : roots.get("builtin")?.get(path);
+          return {
+            path,
+            type,
+            id,
+            key: keyOf(source, origin, id),
+            ...said(path, text),
+            ...(shipped === undefined
+              ? {}
+              : { shadows: { key: keyOf("builtin", undefined, id), same: shipped === text } }),
+          };
         }),
     };
   };

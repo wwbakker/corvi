@@ -283,6 +283,9 @@ test.skipIf(!usable)(
     await saveAs.locator("input").fill("my-review");
     await saveAs.locator("button", { hasText: "Save" }).click();
     await review.locator(".tag", { hasText: "my-review" }).waitFor();
+    // This copy of feature hides the built-in: the page says so, but what the editor just did
+    // comes first.
+    await page.locator(".editor-chrome", { hasText: "saved workflow step workspace:my-review" }).waitFor();
     expect(await review.locator(".tag.copy").count()).toBe(0);
     if (process.env.CORVI_WORKFLOW_SHOTS)
       await page.screenshot({ path: join(process.env.CORVI_WORKFLOW_SHOTS, "template-saved-copy.png") });

@@ -206,7 +206,9 @@ export function TemplateEditor({
     <>
       <EditorChrome
         title={file.label ?? file.id}
-        notice={notice ?? note}
+        // What this editor just did comes first; the page's standing notice (the built-in this
+        // template hides) otherwise.
+        notice={note ?? notice}
         onCancel={onCancel}
         onSave={onSave}
         {...(onDelete === undefined ? {} : { onDelete })}

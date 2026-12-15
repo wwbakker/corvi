@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 
 import type { ConfigIndex, ConfigMoved, ConfigReferences } from "@corvi/contracts/config-files";
 import type { ConfigFile } from "@corvi/configuration/config";
+import { builtinWorkflowStepsDir } from "@corvi/change-workflow/node";
 import { withTypedFiles } from "../src/settings/server/typedFiles.ts";
 import { Effect } from "effect";
 import { workspaceConfigRoot } from "../src/capabilities/configFiles.ts";
@@ -299,6 +300,36 @@ test("the index says each file's own: twins and files of other types sharing a n
   expect(prompt?.problems).toBeUndefined();
   expect(script).toMatchObject({ label: "Twin script" });
   expect(script?.problems?.join("; ")).toContain("rename one");
+});
+
+test("the index says which built-in a workspace file hides, and whether it is still the shipped text", async () => {
+  const shipped = await readFile(join(builtinWorkflowStepsDir(), "human-review.step.md"), "utf8");
+  await put("human-review.step.md", shipped);
+  await put("notes/human-review.step.md", shipped);
+  // At a built-in harness profile's identity: its name is reserved, so it hides nothing.
+  await put("pi.harness.md", "---\nlabel: Team\nharness: pi\n---\n");
+  try {
+    const entryOf = async (path: string): Promise<ConfigIndex["files"][number] | undefined> =>
+      (await index()).files.find((file) => file.path === path);
+    expect((await entryOf("human-review.step.md"))?.shadows).toEqual({
+      key: "builtin:human-review",
+      same: true,
+    });
+    // Another identity hides nothing; neither does a harness profile.
+    expect((await entryOf("notes/human-review.step.md"))?.shadows).toBeUndefined();
+    expect((await entryOf("pi.harness.md"))?.shadows).toBeUndefined();
+    await put("human-review.step.md", shipped.replace("label: Human review", "label: Our review"));
+    expect((await entryOf("human-review.step.md"))?.shadows).toEqual({
+      key: "builtin:human-review",
+      same: false,
+    });
+    // One that does not parse is not read, so the built-in still is: it hides nothing.
+    await put("human-review.step.md", "no frontmatter at all");
+    expect((await entryOf("human-review.step.md"))?.shadows).toBeUndefined();
+  } finally {
+    for (const path of ["human-review.step.md", "notes", "pi.harness.md"])
+      await rm(at(path), { recursive: true, force: true });
+  }
 });
 
 test("a harness profile is found by the reference that names it, as a file's reference reads", async () => {

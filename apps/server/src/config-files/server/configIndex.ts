@@ -229,9 +229,25 @@ export const configIndexOf = (config: ConfigRoot): Effect.Effect<ConfigIndex> =>
     );
     const known = knownOf(read, files);
     const references = referenceProblems(config.root, read);
+    // A workspace's file hides the built-in of its type and identity (a harness profile cannot: the
+    // built-ins' names are reserved, and such a file is not read).
+    const shipped = new Map(
+      read.files
+        .filter((file) => file.source === "builtin" && file.type !== "harness")
+        .map((file) => [`${file.type}\n${file.id}`, file]),
+    );
+    const shadowsOf = (file: (typeof files)[number]): ConfigIndexEntry["shadows"] => {
+      // Only a file discovery reads hides anything: one that does not parse leaves the built-in read.
+      if (config.root.source !== "workspace" || !read.counts(file)) return undefined;
+      const twin = shipped.get(`${file.type}\n${file.id}`);
+      return twin === undefined
+        ? undefined
+        : { key: keyOf(twin.source, twin.origin, twin.id), same: twin.text === file.text };
+    };
     return {
       files: files.map((file): ConfigIndexEntry => {
         const key = keyOf(file.source, file.origin, file.id);
+        const shadows = shadowsOf(file);
         const said = known.get(knownKey(file.type, key));
         const referenceProblemsHere = references.problems.get(file.relative) ?? [];
         const unresolved = referenceProblemsHere.length === 0 ? [] : (said?.unresolved ?? []);
@@ -249,6 +265,7 @@ export const configIndexOf = (config: ConfigRoot): Effect.Effect<ConfigIndex> =>
           ...(said?.enabled === false ? { enabled: false as const } : {}),
           ...(problems.length === 0 ? {} : { problems }),
           ...(warnings.length === 0 ? {} : { warnings }),
+          ...(shadows === undefined ? {} : { shadows }),
         };
       }),
     };
