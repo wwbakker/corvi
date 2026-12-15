@@ -176,8 +176,18 @@ export const compositeProvider = (
           // What names the files in their old place cannot follow them to another: the host is
           // told what would be left naming nothing, and moves only when told to anyway.
           yield* askBeforeLeaving(source.place, source.rest, target.place.label, options.askRewrite);
+          // What is deleted is what was copied: a save made while the copy runs changes the
+          // revision, and the delete is then refused, keeping the source.
+          const files = source.place.client.files.within(source.place.workspace);
+          const { revision } = yield* Effect.tryPromise({
+            try: () => files.assess(source.place.root, source.rest),
+            catch: failure,
+          });
           yield* copyAcross(source, target);
-          return yield* source.provider.delete(source.rest);
+          return yield* Effect.tryPromise({
+            try: () => files.remove(source.place.root, source.rest, revision),
+            catch: failure,
+          });
         }
         yield* moveWithReferences(source.place, source.rest, target.rest, options);
       }),

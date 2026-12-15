@@ -48,7 +48,8 @@ import {
   type TypedFile,
 } from "../../capabilities/configFiles.ts";
 import { patchChange } from "../../change/routes.ts";
-import { listChanges } from "../../change/server/index.ts";
+import { changeDir, listChanges } from "../../change/server/index.ts";
+import { listInstances, mutateRecord } from "@corvi/agents/node";
 import { readFile as readConfigFile, updateConfigFile } from "../../workspace/server/config.ts";
 import { reloadConfig, workspaceOf, workspaces } from "../../workspace/server/index.ts";
 import { readSources, type ReadSources } from "./sources.ts";
@@ -130,6 +131,13 @@ type Holder =
       readonly kind: "change";
       readonly change: Change;
       readonly field: "userHarnessProfile" | "subagentHarnessProfile";
+    }
+  | {
+      /** A subagent's record: the profile it runs and the harness profile it was pinned to. */
+      readonly kind: "instance";
+      readonly change: Change;
+      readonly id: string;
+      readonly field: "profile" | "harnessProfileKey";
     };
 
 /** One reference found, read in its context. */
@@ -232,7 +240,44 @@ const referencesOfReach = (reach: Reach): Effect.Effect<readonly Found[]> =>
         });
       }
     };
-    const changeReferences = (change: Change, seen: Seen): void => {
+    // A change's choices, its subagents' records, and (`checkouts`) its checkouts' own files: what a
+    // move in Global or a workspace reaches in a change, read with the change's sources.
+    const changeReferences = (
+      change: Change,
+      sources: ConfigSources,
+      seen: Seen,
+      checkouts: boolean,
+    ): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        if (checkouts) {
+          for (const root of sources.roots.filter((one) => one.source === "repository")) {
+            yield* fileReferences(root, seen);
+          }
+        }
+        for (const record of yield* listInstances(changeDir(change))) {
+          const pins = [
+            { field: "profile" as const, type: "subagent" as const, value: record.profile },
+            {
+              field: "harnessProfileKey" as const,
+              type: "harness" as const,
+              value: record.harnessProfileKey,
+            },
+          ];
+          for (const { field, type, value } of pins) {
+            if (value === undefined || value === "") continue;
+            found.push({
+              holder: { kind: "instance", change, id: record.id, field },
+              type,
+              value,
+              where: `change ${change.id}: subagent ${record.id}${field === "profile" ? "" : " (its harness)"}`,
+              viewer: undefined,
+              seen,
+            });
+          }
+        }
+        choiceReferences(change, seen);
+      });
+    const choiceReferences = (change: Change, seen: Seen): void => {
       for (const field of ["userHarnessProfile", "subagentHarnessProfile"] as const) {
         const value = change[field];
         if (value === undefined || value === null || value === "") continue;
@@ -257,7 +302,8 @@ const referencesOfReach = (reach: Reach): Effect.Effect<readonly Found[]> =>
         if (own !== undefined) yield* fileReferences(own, seen);
         settingReferences(reach.workspace, seen);
         for (const change of active.filter((one) => workspaceOf(one).id === reach.workspace)) {
-          changeReferences(change, yield* seenIn(yield* configSourcesFor(change)));
+          const changeSources = yield* configSourcesFor(change);
+          yield* changeReferences(change, changeSources, yield* seenIn(changeSources), true);
         }
         return found;
       }
@@ -279,7 +325,10 @@ const referencesOfReach = (reach: Reach): Effect.Effect<readonly Found[]> =>
           if (own !== undefined) yield* fileReferences(own, seen);
           settingReferences(workspace.id, seen);
         }
-        for (const change of active) changeReferences(change, yield* seenIn(yield* configSourcesFor(change)));
+        for (const change of active) {
+          const changeSources = yield* configSourcesFor(change);
+          yield* changeReferences(change, changeSources, yield* seenIn(changeSources), true);
+        }
         return found;
       }
       case "checkout": {
@@ -289,7 +338,7 @@ const referencesOfReach = (reach: Reach): Effect.Effect<readonly Found[]> =>
           (root) => root.source === "repository" && root.origin === reach.repository,
         );
         if (own !== undefined) yield* fileReferences(own, seen);
-        changeReferences(reach.change, seen);
+        yield* changeReferences(reach.change, sources, seen, false);
         return found;
       }
     }
@@ -491,6 +540,27 @@ export const applyRewrites = (rewrites: readonly Rewrite[], plan: MovePlan): Eff
       // The running server reads its settings from the snapshot: the rewritten keys apply now.
       yield* reloadConfig;
       applied += settings.length;
+    }
+
+    // Subagents: each record under its own lock, as the store writes it.
+    for (const { found, rewritten } of rewrites) {
+      if (found.holder.kind !== "instance") continue;
+      const { change, id, field } = found.holder;
+      const written = yield* Effect.result(
+        mutateRecord(changeDir(change), id, (record) =>
+          record[field] === found.value
+            ? { write: true, record: { ...record, [field]: rewritten }, result: true }
+            : { write: false, result: false },
+        ),
+      );
+      if (written._tag === "Failure") {
+        console.error(
+          `subagent ${id} of ${change.id}: its ${field} could not be rewritten: ${written.failure.message}`,
+        );
+        continue;
+      }
+      // Changed meanwhile: what it names now is not this reference.
+      if (written.success) applied += 1;
     }
 
     // Changes: each change's own choice, as the change page would set it.

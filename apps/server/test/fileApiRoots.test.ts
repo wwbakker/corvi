@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import { createChange } from "../src/change/server/index.ts";
 import { checkoutFor } from "../src/change/checkouts.ts";
 import { provisionRepositories } from "../src/change/provisioning.ts";
+import { configFilesRoutes } from "../src/config-files/routes.ts";
 import { filesRoutes } from "../src/files/routes.ts";
 import { copyPath } from "../src/files/server/place.ts";
 import { Changes } from "../src/integrations/api/capabilities.ts";
@@ -434,4 +435,38 @@ test("a finished change's roots copy nothing", async () => {
     expect([root._tag, outcome]).toEqual([root._tag, expect.stringMatching(/finished/)]);
   }
   expect(await exists(join(worktree, "README-copy.md"))).toBe(false);
+});
+
+test("what names a Global file includes a checkout's own files, and .corvi leaving asks for them all", async () => {
+  const fetchConfig = routeFetchOf(configFilesRoutes);
+  const global = dirname(configPath());
+  await mkdir(join(global, "workflow-steps"), { recursive: true });
+  await writeFile(
+    join(global, "workflow-steps", "roots-check.step.md"),
+    "---\nlabel: Check\n---\nCheck it.\n",
+  );
+  await mkdir(join(worktree, ".corvi", "workflow-templates"), { recursive: true });
+  await writeFile(
+    join(worktree, ".corvi", "workflow-templates", "uses-global.workflow.yaml"),
+    "label: Uses global\nsteps:\n  - { id: a, step: global:workflow-steps/roots-check, position: { x: 0, y: 0 } }\nedges: []\n",
+  );
+  const references = async (query: string): Promise<readonly { where: string; value: string }[]> => {
+    const response = await fetchConfig(`/api/config/references?${query}`);
+    expect(response.status).toBe(200);
+    return ((await response.json()) as { references: { where: string; value: string }[] }).references;
+  };
+  const moving = await references(
+    `${rootQuery({ _tag: "global" })}&from=workflow-steps/roots-check.step.md&to=workflow-steps/roots-checked.step.md`,
+  );
+  expect(moving).toContainEqual(
+    expect.objectContaining({
+      where: "workflow-templates/uses-global.workflow.yaml",
+      value: "global:workflow-steps/roots-check",
+    }),
+  );
+  // The checkout's .corvi leaving: every reference to a file in it (here, none outside it names
+  // one), and the lookup is made rather than refused.
+  expect(await references(`${rootQuery(checkoutRoot())}&from=.corvi`)).toEqual([]);
+  await rm(join(global, "workflow-steps", "roots-check.step.md"));
+  await rm(join(worktree, ".corvi"), { recursive: true, force: true });
 });

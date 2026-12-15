@@ -459,6 +459,53 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
+  "a step saved to the catalogue under a bare name that finds a nested file is saved over that file",
+  async () => {
+    const { page, workflow } = await openWorkflow("/configuration", (files) => {
+      files.templates.write({ scope: "global", id: "nests", text: TRIAGE });
+      files.steps.write({ scope: "global", id: "team/look-step", text: "---\nlabel: Older\n---\nOlder.\n" });
+    });
+    const asked: string[] = [];
+    page.on("dialog", (dialog) => {
+      asked.push(dialog.message());
+      void dialog.accept();
+    });
+    await editTemplate(page, "nests");
+    const look = page.locator('.workflow-node[data-step="look"]');
+    await look.click({ button: "right" });
+    await page.locator(".workflow-menu button", { hasText: "Save to catalogue…" }).click();
+    const saveAs = page.locator("dialog[open]");
+    await saveAs.locator("input").fill("look-step");
+    await saveAs.locator("button", { hasText: "Overwrite…" }).click();
+    await look.locator(".tag", { hasText: "look-step" }).waitFor();
+    expect(asked[0]).toContain("(team/look-step)");
+    // Over the nested file, not beside it: the bare name still finds it alone.
+    expect(workflow.steps.file("global", "team/look-step")?.text).not.toContain("Older");
+    expect(workflow.steps.file("global", "look-step")).toBeUndefined();
+    // Named by its path, it is the same file, and the template names it by the name that finds it.
+    await saveAsOf(page, "look", "team/look-step");
+    await page.locator("header button", { hasText: "Save" }).click();
+    await waitFor(
+      "the template to be written",
+      async () => workflow.templates.file("global", "nests")?.text.includes("step: look-step") === true,
+    );
+    expect(workflow.templates.file("global", "nests")?.text).not.toContain("step: team/look-step");
+  },
+  60_000,
+);
+
+/** Save a step of the open template to the catalogue under `id`, saying yes to an overwrite. */
+const saveAsOf = async (page: Page, step: string, id: string): Promise<void> => {
+  const node = page.locator(`.workflow-node[data-step="${step}"]`);
+  await node.click({ button: "right" });
+  await page.locator(".workflow-menu button", { hasText: "Save to catalogue…" }).click();
+  const dialog = page.locator("dialog[open]");
+  await dialog.locator("input").fill(id);
+  await dialog.locator("button", { hasText: /^(Save|Overwrite…)$/ }).click();
+  await dialog.waitFor({ state: "detached" });
+};
+
+test.skipIf(!usable)(
   "a template's only step can be deleted: the editor says what is missing, the file is marked, and it reads again once it is there",
   async () => {
     const { page, workflow } = await openWorkflow("/configuration", (files) =>

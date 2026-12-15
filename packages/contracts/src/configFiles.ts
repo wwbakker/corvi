@@ -120,8 +120,8 @@ export type ConfigIndex = typeof ConfigIndexSchema.Type;
 
 /** One place that names a configuration file. */
 export const ConfigReferenceSchema = Schema.Struct({
-  /** What holds it: a configuration file, a setting, or a change's own choice. */
-  holder: Schema.Literals(["file", "setting", "change"]),
+  /** What holds it: a configuration file, a setting, a change's own choice, or a subagent's record. */
+  holder: Schema.Literals(["file", "setting", "change", "instance"]),
   /** How the question shows where it is (`review.workflow.yaml`, `harness profile default`,
    * `change fix-login`). */
   where: Schema.String,

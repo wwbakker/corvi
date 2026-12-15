@@ -8,6 +8,7 @@ import { withTypedFiles } from "../src/settings/server/typedFiles.ts";
 import { Effect } from "effect";
 import { globalConfigRoot } from "../src/capabilities/configFiles.ts";
 import { planMove, referencesLeaving } from "../src/config-files/server/references.ts";
+import { writeConfigFile } from "../src/config-files/server/write.ts";
 import { isolatedEnv } from "@corvi/test-support/isolation";
 import {
   captureErrors,
@@ -502,4 +503,78 @@ test("the configuration root leaving (a checkout's .corvi moved away): every ref
   ]);
   await rm(at("workflow-templates/names-rooted.workflow.yaml"));
   await rm(at("workflow-steps/rooted.step.md"));
+});
+
+test("save-as does not follow a link out of the folder it writes in", async () => {
+  const base = await testTempDir("save-as-link");
+  const global = join(base, "global");
+  const outside = join(base, "outside");
+  await mkdir(join(global, "workflow-templates"), { recursive: true });
+  await mkdir(outside, { recursive: true });
+  await symlink(outside, join(global, "workflow-templates", "linked"));
+  const root = { source: "global" as const, directory: global, only: ["workflow-templates"] };
+  const text = "label: Saved\nsteps: []\nedges: []\n";
+  await expect(runEffect(writeConfigFile(root, "workflow", "linked/saved", text))).rejects.toThrow(
+    /leads out of this folder/,
+  );
+  expect(await readdir(outside)).toEqual([]);
+  // Inside, it writes as before.
+  const placed = await runEffect(writeConfigFile(root, "workflow", "team/saved", text));
+  expect(placed.relative).toBe("workflow-templates/team/saved.workflow.yaml");
+  await rm(base, { recursive: true, force: true });
+});
+
+test("a move rewrites a subagent record's harness pin and profile, under the record's lock", async () => {
+  await put("harnesses/pinned.harness.md", "---\nlabel: Pinned\nbasedOnHarnessProfile: pi\n---\n");
+  await put("subagents/pinned-worker.subagent.md", "---\nlabel: Pinned worker\nharness: pi\n---\nWork.\n");
+  const session = join(tmp, "changes", CHANGE, "subagents", "pinned-1", "session.json");
+  await mkdir(dirname(session), { recursive: true });
+  await writeFile(
+    session,
+    JSON.stringify({
+      id: "pinned-1",
+      changeId: CHANGE,
+      profile: "global:subagents/pinned-worker",
+      label: "Pinned worker",
+      harnessProfileKey: "global:harnesses/pinned",
+      harnessProfileFrom: "profile",
+      harness: "pi",
+      createdBy: "orchestrator",
+      createdAt: "2026-12-15T00:00:00.000Z",
+      log: [],
+    }),
+  );
+  const asked = await referencesOf("harnesses/pinned.harness.md", "harnesses/pinned-moved.harness.md");
+  expect(asked.references).toContainEqual(
+    expect.objectContaining({ holder: "instance", value: "global:harnesses/pinned" }),
+  );
+  await move("harnesses/pinned.harness.md", "harnesses/pinned-moved.harness.md", true);
+  await move("subagents/pinned-worker.subagent.md", "subagents/pinned-worker-moved.subagent.md", true);
+  const record = JSON.parse(await readFile(session, "utf8")) as {
+    profile: string;
+    harnessProfileKey: string;
+  };
+  expect(record.harnessProfileKey).toBe("global:harnesses/pinned-moved");
+  expect(record.profile).toBe("global:subagents/pinned-worker-moved");
+  await rm(dirname(session), { recursive: true, force: true });
+  await rm(at("harnesses/pinned-moved.harness.md"));
+  await rm(at("subagents/pinned-worker-moved.subagent.md"));
+});
+
+test("save-as does not write through a link to nowhere either", async () => {
+  const base = await testTempDir("save-as-dangling");
+  const global = join(base, "global");
+  await mkdir(join(global, "workflow-templates"), { recursive: true });
+  await symlink(
+    join(base, "outside", "made.workflow.yaml"),
+    join(global, "workflow-templates", "dangling.workflow.yaml"),
+  );
+  await mkdir(join(base, "outside"), { recursive: true });
+  await rm(join(base, "outside"), { recursive: true });
+  const root = { source: "global" as const, directory: global, only: ["workflow-templates"] };
+  await expect(
+    runEffect(writeConfigFile(root, "workflow", "dangling", "label: X\nsteps: []\nedges: []\n")),
+  ).rejects.toThrow(/leads out of this folder/);
+  expect(await readdir(base)).toEqual(["global"]);
+  await rm(base, { recursive: true, force: true });
 });

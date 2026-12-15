@@ -130,6 +130,18 @@ const existingIn = (files: readonly ConfigEditorFile[]): readonly ExistingWorkfl
         ],
   );
 
+/** The file a save under `id` replaces, as the server resolves it: the one at that path, or else
+ * the one file a bare name finds (`deploy` for `team/deploy`). */
+export const replacedBy = (
+  files: readonly ExistingWorkflowFile[],
+  id: string,
+): ExistingWorkflowFile | undefined => {
+  const exact = files.find((file) => file.id === id);
+  if (exact !== undefined || id.includes("/")) return exact;
+  const byName = files.filter((file) => file.id.slice(file.id.lastIndexOf("/") + 1) === id);
+  return byName.length === 1 ? byName[0] : undefined;
+};
+
 /** The files a save would replace, read afresh each time `load` is given (the dialog opening).
  * `null` while the dialog is closed. */
 export const useExistingWorkflowFiles = (
@@ -185,7 +197,7 @@ export function SaveAsDialog({
   const [busy, setBusy] = useState(false);
   const here = existing.status === "read" ? existing.files.filter((file) => file.scope === scope) : [];
   const chosen = id.trim();
-  const replaces = here.find((file) => file.id === chosen);
+  const replaces = replacedBy(here, chosen);
   const place = scope === "global" ? "Global" : "this workspace";
   const noun = what === "template" ? "workflow template" : "workflow step";
   return (
@@ -219,6 +231,8 @@ export function SaveAsDialog({
                 : null;
           if (question !== null && !window.confirm(question)) return;
           setBusy(true);
+          // The id as typed: a bare name names the file it found (the one the question named), and
+          // the save writes over that one, not beside it.
           void onConfirm(chosen, scope, question !== null).then((failure) => {
             setBusy(false);
             setProblem(failure);

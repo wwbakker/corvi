@@ -7,8 +7,8 @@
  * folder (`workflow-steps/plan.step.md`), since Global is those folders. Files are written
  * owner-only, like the config file: one can run anything or brief an agent.
  */
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { lstat, mkdir, realpath, writeFile } from "node:fs/promises";
+import { dirname, join, relative as relativeTo, sep } from "node:path";
 import { Effect } from "effect";
 
 import {
@@ -92,6 +92,35 @@ export const placeIn = (
     };
   });
 
+/** Whether `path` (or, for one not made yet, its nearest folder that is) stays inside `root` once
+ * symlinks are followed: a link in Global must not carry a write out of it. */
+const confined = async (root: string, path: string): Promise<boolean> => {
+  // A root not made yet holds no link: what the write makes in it is real folders.
+  const top = await realpath(root).catch(() => undefined);
+  if (top === undefined) return true;
+  let at = path;
+  for (;;) {
+    const real = await realpath(at).catch(() => undefined);
+    // Something there that does not resolve is a link to nowhere: writing through it would make
+    // its target, wherever that is.
+    if (
+      real === undefined &&
+      (await lstat(at).then(
+        () => true,
+        () => false,
+      ))
+    )
+      return false;
+    if (real !== undefined) {
+      const inside = relativeTo(top, real);
+      return inside === "" || (!inside.startsWith(`..${sep}`) && inside !== ".." && !inside.startsWith(sep));
+    }
+    const up = dirname(at);
+    if (up === at) return false;
+    at = up;
+  }
+};
+
 /** Write a file of `type` where `reference` places it in `root`. */
 export const writeConfigFile = (
   root: ConfigSourceRoot,
@@ -104,6 +133,11 @@ export const writeConfigFile = (
       return yield* bad("the shipped files are read-only: copy one to change it");
     const place = yield* placeIn(root, type, reference);
     const path = join(root.directory, place.relative);
+    const inside = yield* Effect.tryPromise({
+      try: () => confined(root.directory, path),
+      catch: (error) => bad(String(error)),
+    });
+    if (!inside) return yield* bad(`${place.relative} leads out of this folder through a link: not written`);
     yield* Effect.tryPromise({
       try: async () => {
         await mkdir(dirname(path), { recursive: true });

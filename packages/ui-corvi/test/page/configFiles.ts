@@ -269,9 +269,14 @@ export const fakeConfigFiles = (
           revision: revision(going.map((path) => `${path}\n${files.get(path)}`).join("\n")),
         };
       }
-      case "DELETE /api/files":
-        for (const path of under(files, file)) files.delete(path);
+      case "DELETE /api/files": {
+        // As the server refuses it: what would be lost is no longer what the revision assessed.
+        const going = under(files, file);
+        const now = revision(going.map((path) => `${path}\n${files.get(path)}`).join("\n"));
+        if (request.search.get("revision") !== now) return json(409, `${file} changed since it was assessed`);
+        for (const path of going) files.delete(path);
         return {};
+      }
       case "GET /api/config/index":
         return index(place);
       case "GET /api/config/references": {

@@ -208,11 +208,14 @@ export const fileNamed = (
   return match.kind === "one" ? match.entry : undefined;
 };
 
-/** Where a new file of `type` named `name` goes in a place: Global keeps each kind in its folder,
- * a workspace takes it at its top. A name with `/` is a path, kept as it is. */
+/** Where a new file of `type` named `name` goes in a place: Global keeps each kind in its folder
+ * (a name with `/` goes in it too, unless it starts with it), a workspace takes it where it is
+ * named. */
 export const newFilePath = (place: ConfigPlace, type: ConfigFileType, name: string): string => {
-  const identity =
-    name.includes("/") || place.source !== "global" ? name : `${GLOBAL_FOLDER_OF[type]}/${name}`;
+  // In Global a file is in its type's folder, named with or without it (`team/review` is
+  // `workflow-steps/team/review`), as the server places it.
+  const folder = GLOBAL_FOLDER_OF[type];
+  const identity = place.source !== "global" || name.startsWith(`${folder}/`) ? name : `${folder}/${name}`;
   return `${place.prefix ?? ""}${pathForIdentity(identity, type)}`;
 };
 

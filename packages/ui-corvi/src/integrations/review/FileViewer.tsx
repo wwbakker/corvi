@@ -122,6 +122,7 @@ export function FileViewer({
   readOnly,
   onRenamed,
   onDeleted,
+  onOpen,
 }: {
   changeId: string;
   workspace?: string;
@@ -135,6 +136,8 @@ export function FileViewer({
   onRenamed: (placed: FilePlaced) => void;
   /** The file was deleted: the pane has nothing of it to show any more. */
   onDeleted: () => void;
+  /** Show another file of the same root (a template a block points to). */
+  onOpen: (file: string) => void;
 }): JSX.Element {
   const client = useChangeClient();
   const api = useMemo(() => client.files.within(workspace), [client, workspace]);
@@ -236,6 +239,7 @@ export function FileViewer({
           repo={repo}
           file={file}
           readOnly={readOnly}
+          onOpen={onOpen}
           heading={(blocked) => (
             <>
               {headingOf(blocked)}
@@ -281,6 +285,7 @@ function TextFile({
   readOnly,
   heading,
   place,
+  onOpen,
 }: {
   api: FileApi;
   /** The checkout's `.corvi/` as a place, for a typed file there: it opens in its type's editor. */
@@ -295,6 +300,8 @@ function TextFile({
   readOnly: boolean;
   /** The heading, given why it may not rename or delete just now, if it may not. */
   heading: (blocked?: string) => JSX.Element;
+  /** Show another file of the same root. */
+  onOpen: (file: string) => void;
 }): JSX.Element {
   const language = useMemo(() => languageForFile(file), [file]);
   // Keyed like the plan: by the change's source — two servers can mint the same change id — and
@@ -348,7 +355,15 @@ function TextFile({
         </div>
       )}
       {place !== undefined && !locked ? (
-        <TypedEditor place={place} file={file} text={text} change={change} flush={flush} reload={reload} />
+        <TypedEditor
+          place={place}
+          file={file}
+          text={text}
+          change={change}
+          flush={flush}
+          reload={reload}
+          open={onOpen}
+        />
       ) : (
         <CodeEditor
           fill
@@ -373,6 +388,7 @@ function TypedEditor({
   change,
   flush,
   reload,
+  open,
 }: {
   place: ConfigPlace;
   file: string;
@@ -380,19 +396,30 @@ function TypedEditor({
   change: (text: string) => void;
   flush: () => void;
   reload: () => void;
+  open: (file: string) => void;
 }): JSX.Element {
   const Editor = editorFor(editorFileOf(place, file, "").type);
   const target = useMemo(() => editorFileOf(place, file, text), [place, file, text]);
+  const [notice, setNotice] = useState<string | null>(null);
   return (
     <div className="viewer-config-editor">
       <Editor
         file={target}
         draft={text}
-        notice={null}
+        notice={notice}
         onDraft={change}
         onSave={flush}
         onCancel={reload}
-        onOpen={() => undefined}
+        // A file of this checkout opens here, after what is typed is saved; one of Global or a
+        // workspace is the Configuration view's to open.
+        onOpen={(next) => {
+          if (next.place.id !== place.id) {
+            setNotice(`${next.key} is not in this checkout: open it in Configuration`);
+            return;
+          }
+          flush();
+          open(next.path);
+        }}
         back={undefined}
       />
     </div>

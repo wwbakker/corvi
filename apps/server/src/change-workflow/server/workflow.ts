@@ -63,7 +63,8 @@ import { textRevision } from "../../capabilities/files.ts";
 import { factsFor, readSidecar, writeSidecar } from "../../change/server/index.ts";
 import { settingsOf, workspaceOf } from "../../workspace/server/index.ts";
 import { placeIn, writableRoot, writeConfigFile } from "../../config-files/server/write.ts";
-import { nameOf } from "@corvi/markdown/scoped";
+import { GLOBAL_FOLDER_OF } from "@corvi/contracts/config-files";
+import { nameOf, parseReference } from "@corvi/markdown/scoped";
 
 /** An operation or a whole-file write the workflow's own rules refuse: the reason a surface can
  * act on, and the words. The route answers it as a 400 that carries both. */
@@ -436,6 +437,16 @@ export const saveAsTemplate = (
     const target = { request, changeWorkspace: workspaceOf(change).id };
     const root = yield* writableRoot(request, change);
     if (request.step === undefined) {
+      // Saving again under the id it was saved with replaces it, as ever; a bare name that finds a
+      // template at another path (`deploy` for `team/deploy`) replaces that one only when asked to.
+      const found = yield* placeIn(root, "workflow", request.id);
+      const written = parseReference(request.id).rest.replace(/^\/+|\/+$/g, "");
+      const named = found.id === written || found.id === `${GLOBAL_FOLDER_OF.workflow}/${written}`;
+      if (found.exists && !named && request.overwrite !== true) {
+        return yield* new ConflictError({
+          message: `"${request.id}" names the workflow template ${found.id}: save with overwrite to replace it, or name another`,
+        });
+      }
       const definition = templateOfWorkflow(workflow, yield* discoverFor(change), target);
       const place = yield* writeConfigFile(
         root,

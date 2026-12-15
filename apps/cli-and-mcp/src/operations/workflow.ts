@@ -514,7 +514,7 @@ export const workflowSaveAs = operation({
     }),
     overwrite: Schema.optionalKey(Schema.Boolean).annotate({
       description:
-        "with step: replace an existing workflow step file of that id — every template that points to it changes",
+        "replace an existing file the id names: with step, a workflow step (every template that points to it changes); without, a template at another path that a bare name finds",
     }),
   }),
   cli: { positionals: ["id"] },

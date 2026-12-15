@@ -646,3 +646,18 @@ test("a template with another one inside gives a change its steps, and is saved 
   for (const id of ["build", "build-and-ship", "again", "older", "wrapped", "outermost", "unrelated"])
     await removeConfig("workflow", { scope: "global", id });
 });
+
+test("save as a template under a bare name that finds a nested one replaces it only when told to", async () => {
+  expect((await cli("workflow", "save-as", "team/deploy-nested", "--scope", "global")).out).toBe(
+    "saved global:workflow-templates/team/deploy-nested",
+  );
+  // The same id again replaces it, as ever.
+  expect((await cli("workflow", "save-as", "team/deploy-nested", "--scope", "global")).out).toBe(
+    "saved global:workflow-templates/team/deploy-nested",
+  );
+  const refused = await cli("workflow", "save-as", "deploy-nested", "--scope", "global");
+  expect(refused.err).toContain("names the workflow template workflow-templates/team/deploy-nested");
+  expect((await cli("workflow", "save-as", "deploy-nested", "--scope", "global", "--overwrite")).out).toBe(
+    "saved global:workflow-templates/team/deploy-nested",
+  );
+});

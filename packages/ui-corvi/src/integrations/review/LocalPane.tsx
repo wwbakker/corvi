@@ -423,6 +423,7 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
         onError={setError}
         onRenamed={(repo, placed) => placedIn(repo, placed, "file")}
         onDeleted={deletedIn}
+        onOpen={(repo, file) => setFocus({ kind: "file", repo, file })}
       />
     </div>
   );
