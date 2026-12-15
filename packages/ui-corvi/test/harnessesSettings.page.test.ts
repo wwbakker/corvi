@@ -232,11 +232,11 @@ test.skipIf(!usable)(
     await scopeTab(page, "Beta").click();
     // Beta's own answer, not Global's left over: the section asks again when the scope changes.
     await until(async () => asked() > before, true);
+    // The request is counted when it arrives, before it is answered: wait for the answer, which
+    // turns both selects on (a workspace the server refused would leave them off).
     const shell = page.getByLabel("Shell panes");
-    await shell
-      .locator("option", { hasText: "Bare Pi" })
-      .waitFor({ state: "attached", timeout: budget(10_000) });
-    expect(await shell.isDisabled()).toBe(false);
+    await until(async () => !(await shell.isDisabled()), true);
+    expect(await shell.locator("option", { hasText: "Bare Pi" }).count()).toBeGreaterThan(0);
     expect(await page.getByLabel("New subagents").isDisabled()).toBe(false);
     expect(
       fake().requests.some(
