@@ -4,7 +4,7 @@
  * A file's id is its identity: its path within its source's root without the type extension
  * (`agents/review/reviewer`). Its name is the identity's last segment (`reviewer`).
  *
- * Sources: repository > workspace > global > built-in. A file of the same identity in a more
+ * Sources: repository > workspace > built-in. A file of the same identity in a more
  * specific source shadows the rest outright; the same identity in two repositories is not a
  * collision at all — both are listed, each qualified by its repository's name, because a
  * checkout's files travel with the checkout.
@@ -12,16 +12,16 @@
  * A reference, most specific first:
  *
  * 1. source prefix: `workspace:agents/review/reviewer`, `repository:<repo>:reviewer`,
- *    `global:reviewer`, `builtin:reviewer` — the source is pinned;
+ *    `builtin:reviewer` — the source is pinned;
  * 2. path: `agents/review/reviewer` — the first source with that identity;
  * 3. bare name: `reviewer` — the first source with a file of that name. It works only while exactly
  *    one file in that source has the name; otherwise it is ambiguous, and the paths are offered.
  *
- * A prefixed reference's rest is read as a path, or as a name when it has no `/`. A `builtin:` key
- * that names no shipped file reads as its rest: the kinds copied into Global keep their old keys.
- * The parsing is the caller's; this owns only places and names.
+ * A prefixed reference's rest is read as a path, or as a name when it has no `/`. A built-in's
+ * identity is its file name: the shipped files are read where they ship. The parsing is the
+ * caller's; this owns only places and names.
  */
-export type ScopedSource = "repository" | "workspace" | "global" | "builtin";
+export type ScopedSource = "repository" | "workspace" | "builtin";
 
 export type ScopedFileInput = {
   /** The file's identity: its path within its root, without the type extension. */
@@ -56,7 +56,7 @@ export type ScopedDiscovery<T, F extends ScopedFileInput = ScopedFileInput> = {
   readonly skipped: readonly ScopedSkipped[];
 };
 
-/** `repository:orders-api:test`, `workspace:review/test`, `global:test`, `builtin:brief`. A change
+/** `repository:orders-api:test`, `workspace:review/test`, `builtin:brief`. A change
  * sees one workspace, so a workspace key does not name it. */
 export const keyOf = (source: ScopedSource, origin: string | undefined, id: string): string =>
   source === "repository" ? `repository:${origin ?? ""}:${id}` : `${source}:${id}`;
@@ -71,15 +71,14 @@ export type ScopedParse<T> =
 /** How specific each source is: the higher wins a collision. */
 export const SCOPE_RANK: Readonly<Record<ScopedSource, number>> = {
   repository: 3,
-  workspace: 2,
-  global: 1,
+  workspace: 1,
   builtin: 0,
 };
 
-const SOURCES_IN_ORDER: readonly ScopedSource[] = ["repository", "workspace", "global", "builtin"];
+const SOURCES_IN_ORDER: readonly ScopedSource[] = ["repository", "workspace", "builtin"];
 
 /** Parse every file and apply the precedence rules. Order survives: files come in source order
- * (built-in, global, workspace, repositories) and the caller lists them that way. */
+ * (built-in, workspace, repositories) and the caller lists them that way. */
 export const mergeScopedFiles = <F extends ScopedFileInput, T>(
   files: readonly F[],
   parse: (file: F) => ScopedParse<T>,
@@ -140,7 +139,8 @@ export type ParsedReference = {
 };
 
 /** Take a reference apart. An older workspace key (`workspace:personal:reviewer`) names its
- * workspace too: that part is read past, since a change sees one workspace. */
+ * workspace too: that part is read past, since a change sees one workspace. A prefix that is no
+ * source (`global:`, retired with Global) is read as part of a bare name, which names nothing. */
 export const parseReference = (reference: string): ParsedReference => {
   const colon = reference.indexOf(":");
   const prefix = colon === -1 ? "" : reference.slice(0, colon);
@@ -161,7 +161,6 @@ export const parseReference = (reference: string): ParsedReference => {
       const second = after.indexOf(":");
       return { source: "workspace", rest: second === -1 ? after : after.slice(second + 1), form: "prefixed" };
     }
-    case "global":
     case "builtin":
       return { source: prefix, rest: after, form: "prefixed" };
     default:
@@ -211,7 +210,7 @@ export const resolveReference = <E extends { readonly file: ScopedFileInput }>(
         (parsed.repository === undefined || entry.file.origin === parsed.repository),
     );
     // A key names its file by its path: `workspace:reviewer` is the file at the top, even beside a
-    // `team/reviewer`. Without a path that matches, it reads as a name, as `global:plan` does.
+    // `team/reviewer`. Without a path that matches, it reads as a name, as `builtin:plan` does.
     const exact = parsed.form === "prefixed" ? inSource.filter((entry) => entry.file.id === parsed.rest) : [];
     const found =
       exact.length > 0 ? exact : inSource.filter((entry) => matchesRest(entry.file.id, parsed.rest));
@@ -222,9 +221,6 @@ export const resolveReference = <E extends { readonly file: ScopedFileInput }>(
     if (found.length === 1 && only !== undefined) return { kind: "one", entry: only };
     return { kind: "ambiguous", entries: found };
   }
-  // A shipped file's older key (`builtin:feature`, stored before the server copied the shipped
-  // files into Global) names the global copy.
-  if (parsed.source === "builtin") return resolveReference(entries, `global:${parsed.rest}`, viewer);
   return { kind: "none" };
 };
 

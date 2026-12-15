@@ -1,6 +1,6 @@
 /** Which workflow templates and workflow steps a change can use, and which file wins a collision —
  * pure, over files already read. The scopes and their precedence are the actions' and subagent
- * profiles' (`@corvi/markdown/scoped`): repository > workspace > global > built-in. */
+ * profiles' (`@corvi/markdown/scoped`): repository > workspace > built-in. */
 import { Result } from "effect";
 
 import type { WorkflowFileSource } from "@corvi/contracts/change-workflow";
@@ -324,7 +324,7 @@ export const mergeWorkflowFiles = (input: {
   };
 };
 
-/** The template or step a reference names — a key (`global:feature`), a path or a bare name —
+/** The template or step a reference names — a key (`workspace:feature`), a path or a bare name —
  * among every one that read. */
 export const findWorkflowFile = <
   T extends {

@@ -26,7 +26,6 @@ import {
   statusFrom,
   type ChangeObservation,
 } from "../../../apps/server/src/orchestrator/server/model.ts";
-import { copyBuiltins } from "../../../apps/server/src/settings/server/builtinCopies.ts";
 import { problems } from "../../../apps/server/src/settings/server/settings.ts";
 import { submitOrchestratorPrompt } from "../../../apps/server/src/orchestrator/server/pane.ts";
 import { startEntry } from "../../../apps/server/src/orchestrator/server/start.ts";
@@ -605,7 +604,7 @@ test("the open cap, the cooldown and the orchestrator's harness profile are chec
     problems({
       orchestratorMaxOpen: 2,
       orchestratorCooldownSeconds: 0,
-      orchestratorHarnessProfile: "global:x",
+      orchestratorHarnessProfile: "workspace:x",
     }),
   ).toEqual([]);
   for (const bad of [0, 1.5]) {
@@ -635,9 +634,6 @@ beforeAll(async () => {
   tmp = await useOwnChangeRoot("orchestrator");
   process.env.CORVI_WORKSPACES_DATA = join(tmp, "workspaces-data");
   repo = await gitRepo(tmp, "sample-repo");
-  // The shipped workflow templates and the "workflow" action run from their global copies, as the
-  // server makes them on start.
-  await runEffect(copyBuiltins);
 });
 
 afterAll(async () => {
@@ -755,7 +751,7 @@ test("an entry its user converts starts on its pickup workflow, else the default
         convertFeedback("convert", (await newEntry("convert", "Default workflow", { bare: true })).id),
       );
       expect(defaulted.workflowProblem).toBeUndefined();
-      expect(await workflowOfChange(defaulted.changeId)).toBe("workflow-templates/feature");
+      expect(await workflowOfChange(defaulted.changeId)).toBe("feature");
     },
   );
   // Marked and with a default: the entry's own workflow wins. The default named here is no
@@ -768,7 +764,7 @@ test("an entry its user converts starts on its pickup workflow, else the default
       );
       const picked = await runEffect(convertFeedback("convert", marked.id));
       expect(picked.workflowProblem).toBeUndefined();
-      expect(await workflowOfChange(picked.changeId)).toBe("workflow-templates/feature");
+      expect(await workflowOfChange(picked.changeId)).toBe("feature");
     },
   );
 });
@@ -827,7 +823,7 @@ test("an entry converted by hand gives its mark up, and one that is a change can
     expect(converted.workflowProblem).toBeUndefined();
     const byHand = (await runEffect(readChange(converted.changeId)))!;
     const attached = (await runEffect(workflowOf(byHand))).workflow;
-    expect(attached?.template).toBe("workflow-templates/feature");
+    expect(attached?.template).toBe("feature");
     expect(attached?.history.map((entry) => [entry.event, entry.by])).toEqual([["start", "user"]]);
     expect((await runEffect(orchestratorStatus(workspace))).changes).toEqual([]);
     await expect(

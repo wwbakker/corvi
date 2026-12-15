@@ -36,11 +36,11 @@ const readHarnessFiles = async (
   );
 };
 
-/** The built-ins and the files of a Global folder, merged as discovery merges them. */
-const discoverHarnessProfiles = async (global: string): Promise<HarnessProfileDiscovery> =>
+/** The built-ins and the files of a workspace folder, merged as discovery merges them. */
+const discoverHarnessProfiles = async (workspace: string): Promise<HarnessProfileDiscovery> =>
   mergeHarnessProfileFiles([
     ...(await readHarnessFiles(builtinHarnessProfilesDir(), "builtin")),
-    ...(await readHarnessFiles(global, "global")),
+    ...(await readHarnessFiles(workspace, "workspace")),
   ]);
 
 const fileOf = (
@@ -127,7 +127,7 @@ test("the real built-ins resolve to a chain that ends at pi", async () => {
 
 test("a user harness inherits the chain, and its overlay merges on top", () => {
   const discovery = discoveryOf([
-    fileOf("review-env", "global", {
+    fileOf("review-env", "workspace", {
       label: "Review environment",
       basedOnHarnessProfile: "pi-bare",
       skills: { exclude: ["spiega"] },
@@ -136,7 +136,7 @@ test("a user harness inherits the chain, and its overlay merges on top", () => {
   ]);
   const found = resolved(discovery, "review-env", overlayOf({ model: "deepseek/flash", effort: "low" }));
   expect(found.harness).toBe("pi");
-  expect(found.key).toBe("global:review-env");
+  expect(found.key).toBe("workspace:review-env");
   expect(found.chain.map((link) => link.id)).toEqual(["review-env", "pi-bare", "pi"]);
   // The mode is inherited from pi-bare; the user's lists append to it.
   expect(found.fields.skills).toEqual({ mode: "none", include: [], exclude: ["spiega"] });
@@ -148,7 +148,7 @@ test("a user harness inherits the chain, and its overlay merges on top", () => {
 
 test("an opencode harness warns about the fields only pi acts on", () => {
   const discovery = discoveryOf([
-    fileOf("oc-env", "global", {
+    fileOf("oc-env", "workspace", {
       label: "Open environment",
       basedOnHarnessProfile: "opencode",
       effort: "high",
@@ -164,7 +164,7 @@ test("an opencode harness warns about the fields only pi acts on", () => {
 
 test("a claude harness applies model and effort, and warns about the rest", () => {
   const discovery = discoveryOf([
-    fileOf("claude-env", "global", {
+    fileOf("claude-env", "workspace", {
       label: "Claude environment",
       basedOnHarnessProfile: "claude",
       effort: "high",
@@ -184,7 +184,11 @@ test("a claude harness applies model and effort, and warns about the rest", () =
 
 test("a claude harness reports an effort level claude does not accept", () => {
   const discovery = discoveryOf([
-    fileOf("claude-off", "global", { label: "Claude off", basedOnHarnessProfile: "claude", effort: "off" }),
+    fileOf("claude-off", "workspace", {
+      label: "Claude off",
+      basedOnHarnessProfile: "claude",
+      effort: "off",
+    }),
   ]);
   const found = resolved(discovery, "claude-off");
   expect(found.warnings.map((warning) => warning.message)).toEqual([
@@ -194,13 +198,13 @@ test("a claude harness reports an effort level claude does not accept", () => {
 
 test("an antigravity harness applies model and effort, and reports a level agy does not accept", () => {
   const discovery = discoveryOf([
-    fileOf("agy-env", "global", {
+    fileOf("agy-env", "workspace", {
       label: "agy environment",
       basedOnHarnessProfile: "antigravity",
       effort: "xhigh",
       skills: { mode: "none" },
     }),
-    fileOf("agy-minimal", "global", {
+    fileOf("agy-minimal", "workspace", {
       label: "agy minimal",
       basedOnHarnessProfile: "antigravity",
       effort: "minimal",
@@ -219,11 +223,11 @@ test("an antigravity harness applies model and effort, and reports a level agy d
 
 test("a chain that cannot run is an error naming it", () => {
   const discovery = discoveryOf([
-    fileOf("cycle-a", "global", { label: "A", basedOnHarnessProfile: "cycle-b" }),
-    fileOf("cycle-b", "global", { label: "B", basedOnHarnessProfile: "cycle-a" }),
-    fileOf("switches", "global", { label: "Switch", basedOnHarnessProfile: "pi", harness: "opencode" }),
-    fileOf("rootless", "global", { label: "Rootless" }),
-    fileOf("missing-base", "global", { label: "Missing", basedOnHarnessProfile: "nope" }),
+    fileOf("cycle-a", "workspace", { label: "A", basedOnHarnessProfile: "cycle-b" }),
+    fileOf("cycle-b", "workspace", { label: "B", basedOnHarnessProfile: "cycle-a" }),
+    fileOf("switches", "workspace", { label: "Switch", basedOnHarnessProfile: "pi", harness: "opencode" }),
+    fileOf("rootless", "workspace", { label: "Rootless" }),
+    fileOf("missing-base", "workspace", { label: "Missing", basedOnHarnessProfile: "nope" }),
   ]);
 
   const unknown = failureOf(resolveHarnessProfile(discovery, "nope"));
@@ -248,7 +252,7 @@ test("a chain that cannot run is an error naming it", () => {
 
   const noAgent = discoveryOf([
     fileOf("bare-root", "builtin", { label: "No agent" }),
-    fileOf("child", "global", { label: "Child", basedOnHarnessProfile: "bare-root" }),
+    fileOf("child", "workspace", { label: "Child", basedOnHarnessProfile: "bare-root" }),
   ]);
   expect(failureOf(resolveHarnessProfile(noAgent, "child")).kind).toBe("missing-harness");
 });
@@ -257,7 +261,7 @@ test("an id several repositories define is ambiguous unless the referrer owns on
   const files = [
     fileOf("env", "repository", { label: "A env", basedOnHarnessProfile: "pi-bare" }, "a"),
     fileOf("env", "repository", { label: "B env", basedOnHarnessProfile: "pi-bare" }, "b"),
-    fileOf("reviewer", "global", { label: "Global", basedOnHarnessProfile: "env" }),
+    fileOf("reviewer", "workspace", { label: "Workspace", basedOnHarnessProfile: "env" }),
     fileOf("local", "repository", { label: "Local", basedOnHarnessProfile: "env" }, "a"),
   ];
   const discovery = discoveryOf(files);
@@ -282,7 +286,7 @@ test("an id several repositories define is ambiguous unless the referrer owns on
 
 test("a repository file shadows a general one; two repositories keep their own", () => {
   const discovery = discoveryOf([
-    fileOf("reviewer", "global", { label: "Global", basedOnHarnessProfile: "pi" }),
+    fileOf("reviewer", "workspace", { label: "Workspace", basedOnHarnessProfile: "pi" }),
     fileOf("reviewer", "repository", { label: "Orders", basedOnHarnessProfile: "pi" }, "orders-api"),
     fileOf("reviewer", "repository", { label: "Billing", basedOnHarnessProfile: "pi" }, "billing"),
   ]);
@@ -300,22 +304,22 @@ test("a repository file shadows a general one; two repositories keep their own",
 test("a pinned key that disappeared is an unknown harness, and an unreadable file is skipped", () => {
   const discovery = mergeHarnessProfileFiles([
     ...BUILTINS,
-    { id: "broken", source: "global", text: "", readable: false },
+    { id: "broken", source: "workspace", text: "", readable: false },
   ]);
-  const gone = failureOf(resolveHarnessProfileByKey(discovery, "global:gone"));
+  const gone = failureOf(resolveHarnessProfileByKey(discovery, "workspace:gone"));
   expect(gone.kind).toBe("unknown-harness-profile");
-  expect(describeHarnessProfileError(gone)).toContain("global:gone");
-  expect(discovery.skipped.map((file) => file.key)).toEqual(["global:broken"]);
+  expect(describeHarnessProfileError(gone)).toContain("workspace:gone");
+  expect(discovery.skipped.map((file) => file.key)).toEqual(["workspace:broken"]);
   expect(discovery.skipped[0]?.reasons.join("; ")).toContain("cannot read");
 });
 
 test("a user file cannot replace a built-in harness id", () => {
   const discovery = mergeHarnessProfileFiles([
     ...BUILTINS,
-    fileOf("pi", "global", { label: "Mine", harness: "pi" }),
+    fileOf("pi", "workspace", { label: "Mine", harness: "pi" }),
   ]);
   expect(discovery.profiles.some((found) => found.key === "builtin:pi")).toBe(true);
-  expect(discovery.profiles.some((found) => found.key === "global:pi")).toBe(false);
+  expect(discovery.profiles.some((found) => found.key === "workspace:pi")).toBe(false);
   expect(discovery.skipped[0]?.reasons.join("; ")).toContain("built-in");
   expect(resolved(discovery, "pi").chain.map((link) => link.key)).toEqual(["builtin:pi"]);
 });

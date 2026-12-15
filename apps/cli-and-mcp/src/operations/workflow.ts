@@ -503,8 +503,8 @@ export const workflowSaveAs = operation({
     step: Schema.optionalKey(Schema.String).annotate({
       description: "save this step as a workflow step, instead of the whole workflow as a template",
     }),
-    scope: Schema.Literals(["global", "workspace", "repository"]).annotate({
-      description: "where to save it: global, workspace (the change's own unless named) or repository",
+    scope: Schema.Literals(["workspace", "repository"]).annotate({
+      description: "where to save it: workspace (the change's own unless named) or repository",
     }),
     workspace: Schema.optionalKey(Schema.String).annotate({
       description: "the workspace's id, with scope workspace",

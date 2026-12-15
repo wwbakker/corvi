@@ -1,8 +1,8 @@
 /** Which harness profiles a change can use, and what one resolves to — pure, over files already
  * read.
  *
- * Discovery is the same four-scope rule as actions and subagent profiles (repository > workspace
- * > global > built-in, with the same id in two repositories kept apart). Resolution walks the
+ * Discovery is the same rule as actions and subagent profiles (repository > workspace >
+ * built-in, with the same id in two repositories kept apart). Resolution walks the
  * `basedOnHarnessProfile:` chain from the selected file to a built-in end and merges the fields
  * along the way: scalars — nearest wins, absent inherits; sections — a mode replaces the section,
  * include and exclude append to the parent's lists.
@@ -80,12 +80,12 @@ export type HarnessProfileDiscovery = {
 
 export { keyOf };
 
-/** Whether a reference names a file by its stored key (`global:normaal`) rather than by path or
+/** Whether a reference names a file by its stored key (`workspace:normaal`) rather than by path or
  * name (`normaal`). A key always starts with one of the four sources and a colon. */
 export const isHarnessProfileKey = (reference: string): boolean => isPrefixedReference(reference);
 
 /** Parse every file and apply the precedence rules. Order survives: files come in scope order
- * (built-in, global, workspace, repositories) and the list keeps it. */
+ * (built-in, workspace, repositories) and the list keeps it. */
 export const mergeHarnessProfileFiles = (
   files: readonly HarnessProfileFileInput[],
 ): HarnessProfileDiscovery => {
@@ -347,7 +347,7 @@ const resolveChain = (
   });
 };
 
-/** Resolve the profile a reference names — a key (`global:normaal`), a path or a bare name
+/** Resolve the profile a reference names — a key (`workspace:normaal`), a path or a bare name
  * (`normaal`) — as `basedOnHarnessProfile:` spells it. `overlay` is the referencing file's own
  * fields (a subagent profile's model, sections and instructions), merged on top of the named
  * profile. */
@@ -364,7 +364,7 @@ export const resolveHarnessProfile = (
     : resolveChain(discovery, found.success, overlay);
 };
 
-/** Resolve the file a stored selection names (`global:reviewer`,
+/** Resolve the file a stored selection names (`workspace:reviewer`,
  * `repository:orders-api:reviewer`, or an older `workspace:<id>:reviewer`). A key that names no
  * file any more is an unknown profile, which is how a pinned profile that disappeared fails with a
  * clear error. */

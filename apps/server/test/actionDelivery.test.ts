@@ -15,7 +15,7 @@ import * as registry from "../src/terminals/server/registry.ts";
 import { setStatus } from "../src/terminals/server/status.ts";
 import { endedRunsAsync, listWindowsAsync } from "../src/terminals/server/window-reads.ts";
 import { newWindowAsync } from "../src/terminals/server/windows.ts";
-import { configPath, DEFAULT_WORKSPACE } from "../src/workspace/server/index.ts";
+import { configPath, DEFAULT_WORKSPACE, reloadConfigSync } from "../src/workspace/server/index.ts";
 import { callGuarded, commitIn, gitRepo, rememberEnv, runSh, testTempDir, waitFor } from "./helpers.ts";
 import { changeOwner, ownerKey } from "../src/terminals/server/owner.ts";
 
@@ -35,22 +35,26 @@ const restoreEnv = rememberEnv("CORVI_HOST_RUNTIME", "CORVI_CONFIG");
 process.env.CORVI_CONFIG = join(own, "config.json");
 
 process.env.CORVI_HOST_RUNTIME = "node";
-await mkdir(join(own, "actions"), { recursive: true });
+/** The change's workspace's actions folder (the default workspace's). */
+const actions = join(own, "workspaces", "default", "actions");
+await mkdir(actions, { recursive: true });
 await writeFile(configPath(), "{}");
+// Read now: a file run before this one in the process may have left its own config loaded, and
+// the change's workspace is looked up in the loaded one.
+reloadConfigSync();
 
 /** The extension a file of this text takes: a command is a script, a prompt a prompt. */
 const extensionOf = (text: string): string => (/^kind: prompt$/m.test(text) ? ".prompt.md" : ".script.md");
 
-/** An action file of Global's, as the Configuration view writes one: in its actions folder. */
+/** An action file of the workspace's, as the Configuration view writes one: in an actions folder. */
 const writeActionFile = ({
   id,
   text,
 }: {
-  readonly scope: "global";
+  readonly scope: "workspace";
   readonly id: string;
   readonly text: string;
-}): Effect.Effect<void> =>
-  Effect.promise(() => writeFile(join(own, "actions", `${id}${extensionOf(text)}`), text));
+}): Effect.Effect<void> => Effect.promise(() => writeFile(join(actions, `${id}${extensionOf(text)}`), text));
 
 const change: Change = {
   id: "PROJ-action-host",
@@ -71,12 +75,12 @@ test("an action runs in a host window and its command takes effect", async () =>
   const stamp = join(own, "action-ran.txt");
   await Effect.runPromise(
     writeActionFile({
-      scope: "global",
+      scope: "workspace",
       id: "mark",
       text: `---\nlabel: Mark\nkind: command\ntarget: new\n---\necho ran > ${stamp}\n`,
     }),
   );
-  const result = await Effect.runPromise(runActionFor(change, "global:actions/mark"));
+  const result = await Effect.runPromise(runActionFor(change, "workspace:actions/mark"));
   expect(result.started).toBe(true);
   expect(result.window?.id).toBeDefined();
   await waitFor(
@@ -97,13 +101,13 @@ test("a prompt for the window you are on is refused in a windowless change, and 
   await mkdir(join(process.env.CORVI_ROOT ?? "", bare.id), { recursive: true });
   await Effect.runPromise(
     writeActionFile({
-      scope: "global",
+      scope: "workspace",
       id: "note",
       text: "---\nlabel: Note\nkind: prompt\ntarget: active\n---\nhello\n",
     }),
   );
   // A fresh shell is not an agent: pasting the prompt there would hand it to the shell.
-  await expect(Effect.runPromise(runActionFor(bare, "global:actions/note"))).rejects.toThrow(
+  await expect(Effect.runPromise(runActionFor(bare, "workspace:actions/note"))).rejects.toThrow(
     "no window to run this in",
   );
   expect(await listWindowsAsync(changeOwner(bare.id))).toHaveLength(0);
@@ -115,12 +119,12 @@ test("a prompt for the window you are on is refused when that window is a shell"
   await newWindowAsync(changeOwner(shelled.id), join(process.env.CORVI_ROOT ?? own, shelled.id));
   await Effect.runPromise(
     writeActionFile({
-      scope: "global",
+      scope: "workspace",
       id: "shell-note",
       text: "---\nlabel: Shell note\nkind: prompt\ntarget: active\n---\nhello\n",
     }),
   );
-  await expect(Effect.runPromise(runActionFor(shelled, "global:actions/shell-note"))).rejects.toThrow(
+  await expect(Effect.runPromise(runActionFor(shelled, "workspace:actions/shell-note"))).rejects.toThrow(
     /"Shell note" pastes into an agent window; ".*" is a shell/,
   );
 }, 30_000);
@@ -141,12 +145,12 @@ test("a prompt for the window you are on pastes into the agent there, unsubmitte
   });
   await Effect.runPromise(
     writeActionFile({
-      scope: "global",
+      scope: "workspace",
       id: "agent-active-note",
       text: "---\nlabel: Agent active note\nkind: prompt\ntarget: active\n---\nhello\n",
     }),
   );
-  const result = await Effect.runPromise(runActionFor(agented, "global:actions/agent-active-note"));
+  const result = await Effect.runPromise(runActionFor(agented, "workspace:actions/agent-active-note"));
   expect(result.started).toBe(false);
   expect(result.submitted).toBe(false);
   expect(result.window?.id).toBe(session.id);
@@ -155,13 +159,13 @@ test("a prompt for the window you are on pastes into the agent there, unsubmitte
   // A command for the window you are on is refused there: an agent is not a shell.
   await Effect.runPromise(
     writeActionFile({
-      scope: "global",
+      scope: "workspace",
       id: "agent-active-command",
       text: "---\nlabel: Agent active command\nkind: command\ntarget: active\n---\necho no\n",
     }),
   );
   await expect(
-    Effect.runPromise(runActionFor(agented, "global:actions/agent-active-command")),
+    Effect.runPromise(runActionFor(agented, "workspace:actions/agent-active-command")),
   ).rejects.toThrow(/"Agent active command" runs in a shell; ".*" is an agent window/);
   expect(await listWindowsAsync(changeOwner(agented.id))).toHaveLength(1);
 }, 40_000);
@@ -170,12 +174,12 @@ test("notify without keepOpen keeps the window, frozen with its label, and fires
   const stamp = join(own, "frozen-output.txt");
   await Effect.runPromise(
     writeActionFile({
-      scope: "global",
+      scope: "workspace",
       id: "freeze",
       text: `---\nlabel: Freeze me\nkind: command\ntarget: new\nnotify: true\n---\necho FROZEN-OUTPUT > ${stamp}\n`,
     }),
   );
-  const result = await Effect.runPromise(runActionFor(change, "global:actions/freeze"));
+  const result = await Effect.runPromise(runActionFor(change, "workspace:actions/freeze"));
   expect(result.started).toBe(true);
   const id = result.window?.id;
   expect(id).toBeDefined();
@@ -210,12 +214,12 @@ test("a notified run with keepOpen: false closes its window on success and keeps
   const run = async (id: string, body: string): Promise<string> => {
     await Effect.runPromise(
       writeActionFile({
-        scope: "global",
+        scope: "workspace",
         id,
         text: `---\nlabel: ${id}\nkind: command\ntarget: new\nnotify: true\nkeepOpen: false\n---\n${body}\n`,
       }),
     );
-    const window = (await Effect.runPromise(runActionFor(change, `global:actions/${id}`))).window?.id;
+    const window = (await Effect.runPromise(runActionFor(change, `workspace:actions/${id}`))).window?.id;
     if (window === undefined) throw new Error(`${id} started no window`);
     return window;
   };
@@ -245,12 +249,12 @@ test("a run notified on failure closes silently on success, and keeps and announ
   const run = async (id: string, body: string): Promise<string> => {
     await Effect.runPromise(
       writeActionFile({
-        scope: "global",
+        scope: "workspace",
         id,
         text: `---\nlabel: ${id}\nkind: command\ntarget: new\nnotify: on-failure\n---\n${body}\n`,
       }),
     );
-    const window = (await Effect.runPromise(runActionFor(change, `global:actions/${id}`))).window?.id;
+    const window = (await Effect.runPromise(runActionFor(change, `workspace:actions/${id}`))).window?.id;
     if (window === undefined) throw new Error(`${id} started no window`);
     return window;
   };
@@ -285,7 +289,7 @@ test("two runs arriving together on a windowless change open one window", async 
   ] as const) {
     await Effect.runPromise(
       writeActionFile({
-        scope: "global",
+        scope: "workspace",
         id,
         text: `---\nlabel: ${label}\nkind: command\ntarget: active\n---\necho ${label}\n`,
       }),
@@ -294,8 +298,8 @@ test("two runs arriving together on a windowless change open one window", async 
   // Both runs find the change windowless before either has opened a window: the find and the
   // create have to be one registry step, or each opens a shell of its own.
   const [first, second] = await Promise.all([
-    Effect.runPromise(runActionFor(racing, "global:actions/race-a")),
-    Effect.runPromise(runActionFor(racing, "global:actions/race-b")),
+    Effect.runPromise(runActionFor(racing, "workspace:actions/race-a")),
+    Effect.runPromise(runActionFor(racing, "workspace:actions/race-b")),
   ]);
   const windows = await listWindowsAsync(changeOwner(racing.id));
   expect(windows).toHaveLength(1);
@@ -323,12 +327,12 @@ test("an agent-target action uses a running host agent window", async () => {
   const stamp = join(own, "agent-note.txt");
   await Effect.runPromise(
     writeActionFile({
-      scope: "global",
+      scope: "workspace",
       id: "agent-note",
       text: `---\nlabel: Agent note\nkind: prompt\ntarget: agent\n---\necho agent-note > ${stamp}\n`,
     }),
   );
-  const result = await Effect.runPromise(runActionFor(change, "global:actions/agent-note"));
+  const result = await Effect.runPromise(runActionFor(change, "workspace:actions/agent-note"));
   // Delivered into the running agent window, not a window of its own.
   expect(result.started).toBe(false);
   expect(result.window?.id).toBe(session.id);
@@ -339,19 +343,19 @@ test("an agent prompt with no agent running and no start is refused, and opens n
   await mkdir(join(process.env.CORVI_ROOT ?? "", empty.id), { recursive: true });
   await Effect.runPromise(
     writeActionFile({
-      scope: "global",
+      scope: "workspace",
       id: "unstarted",
       text: "---\nlabel: Unstarted\nkind: prompt\ntarget: agent\n---\nhello\n",
     }),
   );
-  await expect(Effect.runPromise(runActionFor(empty, "global:actions/unstarted"))).rejects.toThrow(
+  await expect(Effect.runPromise(runActionFor(empty, "workspace:actions/unstarted"))).rejects.toThrow(
     "no window to run this in",
   );
   expect(await listWindowsAsync(changeOwner(empty.id))).toHaveLength(0);
 }, 40_000);
 
 /** A change with one new worktree, as far as `runCreateActionsFor` reads it: the repository does
- * not exist, so the change has no repository scope and only global files are discovered. */
+ * not exist, so the change has no repository scope and only the workspace's files and the built-ins are discovered. */
 const newChange = async (id: string): Promise<Change> => {
   const created: Change = {
     ...change,
@@ -365,14 +369,14 @@ const newChange = async (id: string): Promise<Change> => {
 /** The checkout `newChange` has, reported as made. */
 const checkedOut = [join(own, "absent-repo")];
 const writeGlobal = (id: string, text: string): Promise<void> =>
-  Effect.runPromise(Effect.asVoid(writeActionFile({ scope: "global", id, text })));
-/** Take this file's global action files away again, so one test's onCreate files do not run in
+  Effect.runPromise(Effect.asVoid(writeActionFile({ scope: "workspace", id, text })));
+/** Take this file's workspace action files away again, so one test's onCreate files do not run in
  * the next. */
 const removeGlobal = (...ids: readonly string[]): Promise<void[]> =>
   Promise.all(
     ids.flatMap((id) =>
       [".script.md", ".prompt.md"].map((extension) =>
-        rm(join(own, "actions", `${id}${extension}`), { force: true }),
+        rm(join(actions, `${id}${extension}`), { force: true }),
       ),
     ),
   );

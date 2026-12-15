@@ -95,11 +95,11 @@ const readHarnessFiles = async (
   );
 };
 
-/** The built-ins and the files of a Global folder, merged as discovery merges them. */
-const discoverHarnessProfiles = async (global: string): Promise<HarnessProfileDiscovery> =>
+/** The built-ins and the files of a workspace folder, merged as discovery merges them. */
+const discoverHarnessProfiles = async (workspace: string): Promise<HarnessProfileDiscovery> =>
   mergeHarnessProfileFiles([
     ...(await readHarnessFiles(builtinHarnessProfilesDir(), "builtin")),
-    ...(await readHarnessFiles(global, "global")),
+    ...(await readHarnessFiles(workspace, "workspace")),
   ]);
 
 const discover = (f: Fixture): Promise<HarnessProfileDiscovery> => discoverHarnessProfiles(f.harnessDir);
@@ -157,9 +157,9 @@ test("a generated agent directory carries merged settings, MCP, AGENTS.md and sh
         "notes",
       ].join("\n"),
     );
-    const harness = await resolve(f, "global:review");
+    const harness = await resolve(f, "workspace:review");
     const generated = await Effect.runPromise(generateEnvironment(optionsFor(f, harness)));
-    expect(generated.dir).toBe(join(f.stateDir, "harnesses", "change-1", "global", "review"));
+    expect(generated.dir).toBe(join(f.stateDir, "harnesses", "change-1", "workspace", "review"));
     const settings = await readJson(join(generated.dir, "settings.json"));
     expect(settings).toEqual({
       theme: "dark",
@@ -222,7 +222,7 @@ test("previewing a harness returns the same view without writing the directory",
   const f = await fixture("agents-preview");
   try {
     await writeHarness(f, "---\nlabel: Review\nbasedOnHarnessProfile: pi-bare\n---\n");
-    const harness = await resolve(f, "global:review");
+    const harness = await resolve(f, "workspace:review");
     const options = optionsFor(f, harness);
     const preview = await Effect.runPromise(previewEnvironment(options));
     const generated = await Effect.runPromise(generateEnvironment(options));
@@ -241,7 +241,7 @@ test("editing the harness profile file regenerates the same directory", async ()
       f,
       "---\nlabel: Review\nbasedOnHarnessProfile: pi-bare\nskills: { mode: none, include: [spiega] }\n---\n",
     );
-    const first = await resolve(f, "global:review");
+    const first = await resolve(f, "workspace:review");
     const firstGenerated = await Effect.runPromise(generateEnvironment(optionsFor(f, first)));
     expect((await readJson(join(firstGenerated.dir, "settings.json")))["skills"]).toEqual([
       `!${join(f.homeDir, ".agents", "skills")}/*`,
@@ -252,7 +252,7 @@ test("editing the harness profile file regenerates the same directory", async ()
       f,
       "---\nlabel: Review\nbasedOnHarnessProfile: pi-bare\nskills: { mode: none, include: [mine] }\n---\n",
     );
-    const second = await resolve(f, "global:review");
+    const second = await resolve(f, "workspace:review");
     const secondGenerated = await Effect.runPromise(generateEnvironment(optionsFor(f, second)));
     expect(secondGenerated.dir).toBe(firstGenerated.dir);
     expect((await readJson(join(secondGenerated.dir, "settings.json")))["skills"]).toEqual([
@@ -268,12 +268,12 @@ test("a harness that sets instructions does not inherit the base AGENTS.override
   const f = await fixture("agents-override");
   try {
     await writeHarness(f, "---\nlabel: Review\nbasedOnHarnessProfile: pi-bare\n---\n");
-    const withoutInstructions = await resolve(f, "global:review");
+    const withoutInstructions = await resolve(f, "workspace:review");
     const first = await Effect.runPromise(generateEnvironment(optionsFor(f, withoutInstructions)));
     expect((await lstat(join(first.dir, "AGENTS.override.md"))).isSymbolicLink()).toBe(true);
 
     await writeHarness(f, "---\nlabel: Review\nbasedOnHarnessProfile: pi-bare\ninstructions: mine\n---\n");
-    const withInstructions = await resolve(f, "global:review");
+    const withInstructions = await resolve(f, "workspace:review");
     const second = await Effect.runPromise(generateEnvironment(optionsFor(f, withInstructions)));
     expect(second.dir).toBe(first.dir);
     expect(await lstat(join(second.dir, "AGENTS.override.md")).catch(() => undefined)).toBeUndefined();
@@ -288,12 +288,12 @@ test("a stale AGENTS.md is removed when the harness and the base have none", asy
   try {
     await rm(join(f.agentDir, "AGENTS.md"), { force: true });
     await writeHarness(f, "---\nlabel: Review\nbasedOnHarnessProfile: pi-bare\ninstructions: notes\n---\n");
-    const first = await resolve(f, "global:review");
+    const first = await resolve(f, "workspace:review");
     const firstGenerated = await Effect.runPromise(generateEnvironment(optionsFor(f, first)));
     expect(await readFile(join(firstGenerated.dir, "AGENTS.md"), "utf8")).toBe("notes");
 
     await writeHarness(f, "---\nlabel: Review\nbasedOnHarnessProfile: pi-bare\n---\n");
-    const second = await resolve(f, "global:review");
+    const second = await resolve(f, "workspace:review");
     const secondGenerated = await Effect.runPromise(generateEnvironment(optionsFor(f, second)));
     expect(secondGenerated.view.instructions.origin).toBe("none");
     expect(await lstat(join(secondGenerated.dir, "AGENTS.md")).catch(() => undefined)).toBeUndefined();
@@ -306,7 +306,7 @@ test("regeneration replaces a real sessions directory with the shared link", asy
   const f = await fixture("agents-sessions");
   try {
     await writeHarness(f, "---\nlabel: Review\nbasedOnHarnessProfile: pi-bare\n---\n");
-    const harness = await resolve(f, "global:review");
+    const harness = await resolve(f, "workspace:review");
     const generated = await Effect.runPromise(generateEnvironment(optionsFor(f, harness)));
     const link = join(generated.dir, "sessions");
     await rm(link, { recursive: true, force: true });
@@ -327,7 +327,7 @@ test("concurrent regenerations never leave a settings file a reader cannot parse
   const f = await fixture("agents-concurrent");
   try {
     await writeHarness(f, "---\nlabel: Review\nbasedOnHarnessProfile: pi-bare\n---\n");
-    const harness = await resolve(f, "global:review");
+    const harness = await resolve(f, "workspace:review");
     const options = optionsFor(f, harness);
     const first = await Effect.runPromise(generateEnvironment(options));
     const settingsPath = join(first.dir, "settings.json");
@@ -369,7 +369,7 @@ test("optional base files are linked only when the base has them", async () => {
     await rm(join(f.agentDir, "auth.json"), { force: true });
 
     await writeHarness(f, "---\nlabel: Review\nbasedOnHarnessProfile: pi-bare\n---\n");
-    const harness = await resolve(f, "global:review");
+    const harness = await resolve(f, "workspace:review");
     const generated = await Effect.runPromise(generateEnvironment(optionsFor(f, harness)));
     for (const name of ["keybindings.json", "SYSTEM.md", "APPEND_SYSTEM.md", "AGENTS.override.md"]) {
       expect(await lstat(join(generated.dir, name)).catch(() => undefined)).toBeUndefined();
@@ -389,10 +389,10 @@ test("state files Pi writes are linked before the base has them, so a first logi
     await writeHarness(f, "---\nlabel: Review\nbasedOnHarnessProfile: pi-bare\n---\n");
     await writeHarness(f, "---\nlabel: Other\nbasedOnHarnessProfile: pi-bare\n---\n", "other");
     const review = await Effect.runPromise(
-      generateEnvironment(optionsFor(f, await resolve(f, "global:review"))),
+      generateEnvironment(optionsFor(f, await resolve(f, "workspace:review"))),
     );
     const other = await Effect.runPromise(
-      generateEnvironment({ ...optionsFor(f, await resolve(f, "global:other")), changeId: "change-2" }),
+      generateEnvironment({ ...optionsFor(f, await resolve(f, "workspace:other")), changeId: "change-2" }),
     );
     for (const name of ["auth.json", "mcp-auth.json", "models-store.json", "trust.json"]) {
       expect((await lstat(join(review.dir, name))).isSymbolicLink()).toBe(true);
@@ -417,7 +417,7 @@ test("a login left in a generated directory is adopted into a base that has none
   try {
     await rm(join(f.agentDir, "auth.json"), { force: true });
     await writeHarness(f, "---\nlabel: Review\nbasedOnHarnessProfile: pi-bare\n---\n");
-    const options = optionsFor(f, await resolve(f, "global:review"));
+    const options = optionsFor(f, await resolve(f, "workspace:review"));
     const first = await Effect.runPromise(generateEnvironment(options));
     // A pane whose auth.json is a real file Pi wrote there, not a link.
     await rm(join(first.dir, "auth.json"));
@@ -437,7 +437,7 @@ test("a login left in a generated directory gives way to the base's own", async 
   const f = await fixture("agents-base-login-wins");
   try {
     await writeHarness(f, "---\nlabel: Review\nbasedOnHarnessProfile: pi-bare\n---\n");
-    const options = optionsFor(f, await resolve(f, "global:review"));
+    const options = optionsFor(f, await resolve(f, "workspace:review"));
     const first = await Effect.runPromise(generateEnvironment(options));
     await rm(join(first.dir, "auth.json"));
     await writeFile(join(first.dir, "auth.json"), '{"pane":{}}', "utf8");
@@ -456,7 +456,7 @@ test("a malformed base settings file is a read failure, not an empty environment
   try {
     await writeFile(join(f.agentDir, "settings.json"), "{", "utf8");
     await writeHarness(f, "---\nlabel: Review\nbasedOnHarnessProfile: pi-bare\n---\n");
-    const harness = await resolve(f, "global:review");
+    const harness = await resolve(f, "workspace:review");
     const result = await Effect.runPromise(generateEnvironment(optionsFor(f, harness)).pipe(Effect.result));
     expect(result._tag).toBe("Failure");
     if (result._tag === "Failure") {
@@ -495,7 +495,7 @@ test("a symlinked skill in the base directory is still discovered", async () => 
       f,
       "---\nlabel: Review\nbasedOnHarnessProfile: pi-bare\nskills: { include: [linked] }\n---\n",
     );
-    const harness = await resolve(f, "global:review");
+    const harness = await resolve(f, "workspace:review");
     const generated = await Effect.runPromise(generateEnvironment(optionsFor(f, harness)));
     expect((await readJson(join(generated.dir, "settings.json")))["skills"]).toContain(
       join(f.agentDir, "skills", "linked"),

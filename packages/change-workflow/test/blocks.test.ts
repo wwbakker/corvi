@@ -50,13 +50,13 @@ edges:
   - { from: feature, to: complete }
 `;
 
-const PLAN: WorkflowFileInput = { id: "plan", source: "global", text: "---\nlabel: Plan\n---\nPlan it.\n" };
+const PLAN: WorkflowFileInput = { id: "plan", source: "builtin", text: "---\nlabel: Plan\n---\nPlan it.\n" };
 
 const template = (
   id: string,
   text: string,
   where: Partial<Omit<WorkflowFileInput, "id" | "text">> = {},
-): WorkflowFileInput => ({ id, source: "global", text, ...where });
+): WorkflowFileInput => ({ id, source: "builtin", text, ...where });
 
 const discover = (...templates: readonly WorkflowFileInput[]): WorkflowDiscovery =>
   mergeWorkflowFiles({ templates, steps: [PLAN] });
@@ -68,7 +68,7 @@ const expanded = (discovery: WorkflowDiscovery, id: string): WorkflowDefinition 
 };
 
 const reasonsFor = (discovery: WorkflowDiscovery, id: string): readonly string[] =>
-  discovery.skippedTemplates.find((one) => one.key === `global:${id}`)?.reasons ?? [];
+  discovery.skippedTemplates.find((one) => one.key === `builtin:${id}`)?.reasons ?? [];
 
 const composed = (): WorkflowDefinition =>
   expanded(discover(template("feature", FEATURE), template("both", FEATURE_AND_COMPLETE)), "both");
@@ -307,10 +307,10 @@ test("a block reads the most specific template, but never another checkout's", (
   const blockLabel = (discovery: WorkflowDiscovery): string | undefined =>
     expanded(discovery, "outer").blocks?.[0]?.label;
   const one = template("inner", labelled("One"), { source: "repository", origin: "one" });
-  const global = template("inner", labelled("Global"));
-  expect(blockLabel(discover(template("outer", outer), global, one))).toBe("One");
+  const builtin = template("inner", labelled("Built-in"));
+  expect(blockLabel(discover(template("outer", outer), builtin, one))).toBe("One");
   const two = template("outer", outer, { source: "repository", origin: "two" });
-  expect(blockLabel(discover(two, global, one))).toBe("Global");
+  expect(blockLabel(discover(two, builtin, one))).toBe("Built-in");
 });
 
 test("a block takes nothing but its id and position from the template, and never stands in a change", () => {

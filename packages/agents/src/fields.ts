@@ -100,7 +100,7 @@ const documented = {
   basedOnHarnessProfile: {
     required: false,
     about:
-      "The harness profile this subagent is layered on, by id (`subagents-base`) or key (`global:subagents-base`). Its environment comes from that profile; this file's fields overlay it.",
+      "The harness profile this subagent is layered on, by id (`subagents-base`) or key (`workspace:subagents-base`). Its environment comes from that profile; this file's fields overlay it.",
     input: { kind: "text", note: "a harness profile id or key, e.g. subagents-base" },
     defaultValue: "the change's subagent selector, then the settings default, then builtin:pi",
   },

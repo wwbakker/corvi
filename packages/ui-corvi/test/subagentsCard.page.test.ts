@@ -141,15 +141,15 @@ test.skipIf(!usable)(
     });
     const page = await openDashboard(() => [
       unpinned("by-default", "By default", {
-        currentHarnessProfileKey: "global:subagents-base",
+        currentHarnessProfileKey: "workspace:subagents-base",
         currentHarnessProfileFrom: "default",
       }),
       unpinned("by-change", "By the change", {
-        currentHarnessProfileKey: "global:review-env",
+        currentHarnessProfileKey: "workspace:review-env",
         currentHarnessProfileFrom: "change",
       }),
       unpinned("refused", "Refused", {
-        currentHarnessProfileProblem: 'unknown harness profile "global:gone"',
+        currentHarnessProfileProblem: 'unknown harness profile "workspace:gone"',
       }),
     ]);
     await row(page, "Refused").waitFor();
@@ -158,14 +158,14 @@ test.skipIf(!usable)(
       return { text: (await cell.innerText()).trim(), title: await cell.getAttribute("title") };
     };
     expect(await detail("By default")).toEqual({
-      text: "detached · idle · global:subagents-base · default",
+      text: "detached · idle · workspace:subagents-base · default",
       title:
-        "global:subagents-base: not pinned, so the settings-chain default decides the harness profile at each start",
+        "workspace:subagents-base: not pinned, so the settings-chain default decides the harness profile at each start",
     });
-    expect((await detail("By the change")).text).toBe("detached · idle · global:review-env · change");
+    expect((await detail("By the change")).text).toBe("detached · idle · workspace:review-env · change");
     expect(await detail("Refused")).toEqual({
       text: "detached · idle · pi · cannot start",
-      title: 'Its next start will be refused: unknown harness profile "global:gone"',
+      title: 'Its next start will be refused: unknown harness profile "workspace:gone"',
     });
   },
   60_000,

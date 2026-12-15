@@ -91,7 +91,7 @@ export const ChangeWireSchema = Schema.Struct({
    * which count as 0. Used for the lifecycle's optimistic concurrency check. */
   revision: Schema.optional(Schema.Number),
   /** The harness profile this change's user panes start, as a discovery key
-   * (`global:review-env`). Absent means the workspace default, then the global default, then the
+   * (`workspace:review-env`). Absent means the workspace default, then the global default, then the
    * built-in `pi`. */
   userHarnessProfile: Schema.optional(Schema.String),
   /** The harness profile a new subagent starts when its own profile does not name one, as a

@@ -1,14 +1,15 @@
-/** Configuration files as the interface reaches them: the places they live in (Global and each
- * workspace, each through its own server, and a change's checkout's `.corvi/` in its Files tab), the typed files of a place with their text, and what a
- * file's reference names as the file itself sees it (`@corvi/markdown/scoped`'s forms and order).
+/** Configuration files as the interface reaches them: the places they live in (the shipped files,
+ * each workspace through its own server, and a change's checkout's `.corvi/` in its Files tab), the
+ * typed files of a place with their text, and what a file's reference names as the file itself sees
+ * it (`@corvi/markdown/scoped`'s forms and order).
  *
- * A workspace file sees its workspace and Global; a Global file sees Global. A remote workspace's
- * files are read through its server, and so is the Global they see: that server's own. */
+ * A workspace file sees its workspace and the built-ins; a built-in sees the built-ins. A remote
+ * workspace's files are read through its server, and so are the built-ins they see: that server's
+ * own. */
 import { useEffect, useState } from "react";
 
 import type { CorviClient } from "@corvi/client";
 import {
-  GLOBAL_FOLDER_OF,
   identityOf,
   pathForIdentity,
   typeOf,
@@ -25,14 +26,14 @@ export type ConfigPlace = {
   readonly id: string;
   /** How the view names it. */
   readonly label: string;
-  readonly source: "global" | "workspace" | "repository";
+  readonly source: "builtin" | "workspace" | "repository";
   /** The workspace, on its own server: a workspace's place, or the context a checkout's runs as. */
   readonly workspace?: string;
   /** A checkout's repository name: part of its files' keys. */
   readonly origin?: string;
   /** Where the configuration is inside the root: `.corvi/` in a checkout. */
   readonly prefix?: string;
-  /** The places a checkout's files see besides their own (Global, the change's workspace). */
+  /** The places a checkout's files see besides their own (the built-ins, the change's workspace). */
   readonly sees?: readonly ConfigPlace[];
   /** The client of the server that holds it. */
   readonly client: CorviClient;
@@ -84,25 +85,28 @@ export const editorFileOf = (
   };
 };
 
-/** The Global place a workspace's files see: Global on the workspace's own server. */
-export const globalOf = (place: ConfigPlace): ConfigPlace =>
-  place.source === "global"
+/** How the interface names the shipped files' place. */
+export const BUILTIN_LABEL = "Built-in";
+
+/** The shipped files a place's files see: those of the place's own server. */
+export const builtinOf = (place: ConfigPlace): ConfigPlace =>
+  place.source === "builtin"
     ? place
     : {
-        id: `${place.id}:global`,
-        label: "Global",
-        source: "global",
+        id: `${place.id}:builtin`,
+        label: BUILTIN_LABEL,
+        source: "builtin",
         client: place.client,
-        root: { _tag: "global" },
+        root: { _tag: "builtin" },
       };
 
 /** The places a file of `place` sees, least specific first. */
 export const placesSeenFrom = (place: ConfigPlace): readonly ConfigPlace[] =>
   place.sees !== undefined
     ? [...place.sees, place]
-    : place.source === "global"
+    : place.source === "builtin"
       ? [place]
-      : [globalOf(place), place];
+      : [builtinOf(place), place];
 
 /** Every typed file of `types` in some places, with its text. */
 export const readConfigFiles = async (
@@ -208,28 +212,14 @@ export const fileNamed = (
   return match.kind === "one" ? match.entry : undefined;
 };
 
-/** Where a new file of `type` named `name` goes in a place: Global keeps each kind in its folder
- * (a name with `/` goes in it too, unless it starts with it), a workspace takes it where it is
- * named. */
-export const newFilePath = (place: ConfigPlace, type: ConfigFileType, name: string): string => {
-  // In Global a file is in its type's folder, named with or without it (`team/review` is
-  // `workflow-steps/team/review`), as the server places it.
-  const folder = GLOBAL_FOLDER_OF[type];
-  const identity = place.source !== "global" || name.startsWith(`${folder}/`) ? name : `${folder}/${name}`;
-  return `${place.prefix ?? ""}${pathForIdentity(identity, type)}`;
-};
+/** Where a new file of `type` named `name` goes in a place: where it is named. */
+export const newFilePath = (place: ConfigPlace, type: ConfigFileType, name: string): string =>
+  `${place.prefix ?? ""}${pathForIdentity(name, type)}`;
 
-/** Where a typed file at `rest` goes when it is copied to `to`, the folders it is in kept: into
- * Global, inside its type's folder; elsewhere, without it. Undefined for a file of no type. */
-export const copyPathIn = (to: ConfigPlace, rest: string): string | undefined => {
-  const type = typeOf(rest);
-  const identity = identityOf(rest);
-  if (type === undefined || identity === undefined) return undefined;
-  const folder = GLOBAL_FOLDER_OF[type];
-  // Global's files are in their type's folder; a workspace's may be in one of that name too.
-  const own = identity.startsWith(`${folder}/`) ? identity.slice(folder.length + 1) : identity;
-  return pathForIdentity(to.source === "global" ? `${folder}/${own}` : own, type);
-};
+/** Where a typed file at `rest` goes when it is copied to another place: the same path, so a copy
+ * of a built-in has its identity and shadows it. Undefined for a file of no type. */
+export const copyPathIn = (rest: string): string | undefined =>
+  typeOf(rest) === undefined || identityOf(rest) === undefined ? undefined : rest;
 
 /** Write a whole file in a place: replaced when it is there, made when it is not. */
 export const writeWholeFile = async (place: ConfigPlace, path: string, text: string): Promise<void> => {
@@ -243,25 +233,25 @@ export const writeWholeFile = async (place: ConfigPlace, path: string, text: str
 };
 
 /** A change's checkout's `.corvi/` as a place, through the change's server: its files see the
- * change's workspace and Global there. `workspace` is the context the change's requests run as. */
+ * change's workspace and the built-ins there. `workspace` is the context the change's requests run as. */
 export const checkoutPlace = (
   client: CorviClient,
   change: string,
   repo: string,
   workspace: string | undefined,
 ): ConfigPlace => {
-  const global: ConfigPlace = {
-    id: "global",
-    label: "Global",
-    source: "global",
+  const builtin: ConfigPlace = {
+    id: "builtin",
+    label: BUILTIN_LABEL,
+    source: "builtin",
     client,
-    root: { _tag: "global" },
+    root: { _tag: "builtin" },
   };
   const sees: ConfigPlace[] =
     workspace === undefined
-      ? [global]
+      ? [builtin]
       : [
-          global,
+          builtin,
           {
             id: workspace,
             label: workspace,

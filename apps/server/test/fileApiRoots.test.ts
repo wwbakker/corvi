@@ -9,7 +9,7 @@ import { configFilesRoutes } from "../src/config-files/routes.ts";
 import { filesRoutes } from "../src/files/routes.ts";
 import { copyPath } from "../src/files/server/place.ts";
 import { Changes } from "../src/integrations/api/capabilities.ts";
-import { configPath } from "../src/workspace/server/index.ts";
+import { configPath, workspaceOf } from "../src/workspace/server/index.ts";
 import type { Change } from "@corvi/changes/record";
 import {
   rootQuery,
@@ -177,46 +177,47 @@ test("only a workspace this server holds is a root: an unknown one is not there,
   expect((await fetchRoute("/api/files/list?root=workspace")).status).toBe(400);
 });
 
-test("the shipped files are one folder per kind, readable", async () => {
-  expect(await list(BUILTIN)).toEqual([
-    "directory:actions",
-    "directory:harness-profiles",
-    "directory:subagents",
-    "directory:workflow-steps",
-    "directory:workflow-templates",
-  ]);
-  expect(await list(BUILTIN, "actions")).toContain("file:brief.prompt.md");
-  const brief = (await (await read(BUILTIN, "actions/brief.prompt.md")).json()) as FileContent;
+test("the shipped files are one flat folder, by name, readable", async () => {
+  const listed = await list(BUILTIN);
+  expect(listed).toContain("file:brief.prompt.md");
+  expect(listed).toContain("file:plan.step.md");
+  expect(listed).toContain("file:feature.workflow.yaml");
+  expect(listed.every((entry) => entry.startsWith("file:"))).toBe(true);
+  const brief = (await (await read(BUILTIN, "brief.prompt.md")).json()) as FileContent;
   expect(brief._tag).toBe("Text");
   const all = (await (await get("all", BUILTIN)).json()) as { files: string[] };
-  expect(all.files).toContain("actions/brief.prompt.md");
-  expect((await read(BUILTIN, "nothing/brief.prompt.md")).status).toBe(404);
+  expect(all.files).toContain("brief.prompt.md");
+  expect(all.files).toHaveLength(listed.length);
+  // No folders: the old one-per-kind paths name nothing.
+  expect((await read(BUILTIN, "actions/brief.prompt.md")).status).toBe(404);
+  expect((await get("list", BUILTIN, "dir=actions")).status).toBe(404);
+  expect((await read(BUILTIN, "nothing.prompt.md")).status).toBe(404);
 });
 
-test("the shipped files change for nothing, and are held to their folders", async () => {
-  const brief = (await (await read(BUILTIN, "actions/brief.prompt.md")).json()) as FileContent;
+test("the shipped files change for nothing, and are held to their folder", async () => {
+  const brief = (await (await read(BUILTIN, "brief.prompt.md")).json()) as FileContent;
   if (brief._tag !== "Text") throw new Error("expected text");
   const refusals = await Promise.all([
     send("save", "PUT", {
       root: BUILTIN,
-      file: "actions/brief.prompt.md",
+      file: "brief.prompt.md",
       text: "x",
       baseRevision: brief.revision,
     }),
-    send("create", "POST", { root: BUILTIN, file: "actions/new.md" }),
-    send("move", "POST", { root: BUILTIN, from: "actions/brief.prompt.md", to: "actions/b.md" }),
-    copy(BUILTIN, "actions/brief.prompt.md", "actions/copy.md"),
-    get("deletion", BUILTIN, "file=actions/brief.prompt.md"),
-    get("", BUILTIN, "file=actions/brief.prompt.md&revision=x", "DELETE"),
+    send("create", "POST", { root: BUILTIN, file: "new.md" }),
+    send("move", "POST", { root: BUILTIN, from: "brief.prompt.md", to: "b.md" }),
+    copy(BUILTIN, "brief.prompt.md", "copy.md"),
+    get("deletion", BUILTIN, "file=brief.prompt.md"),
+    get("", BUILTIN, "file=brief.prompt.md&revision=x", "DELETE"),
   ]);
   for (const refused of refusals) {
     expect(refused.status).toBe(400);
     expect(await errorOf(refused)).toMatch(/read-only/);
   }
-  for (const path of ["/etc/passwd", "../secret.txt", "actions/../../secret.txt", "actions/.git/HEAD"]) {
+  for (const path of ["/etc/passwd", "../secret.txt", "../../secret.txt", ".git/HEAD"]) {
     expect([path, (await read(BUILTIN, path)).status]).toEqual([path, 400]);
   }
-  expect((await read(BUILTIN, "actions/../workflow-steps")).status).not.toBe(200);
+  expect((await read(BUILTIN, "../workflow-steps/plan.step.md")).status).not.toBe(200);
 });
 
 test("a copied file keeps its mode, and is never written over something", async () => {
@@ -437,18 +438,17 @@ test("a finished change's roots copy nothing", async () => {
   expect(await exists(join(worktree, "README-copy.md"))).toBe(false);
 });
 
-test("what names a Global file includes a checkout's own files, and .corvi leaving asks for them all", async () => {
+test("what names a workspace file includes a checkout's own files, and .corvi leaving asks for them all", async () => {
   const fetchConfig = routeFetchOf(configFilesRoutes);
-  const global = dirname(configPath());
-  await mkdir(join(global, "workflow-steps"), { recursive: true });
-  await writeFile(
-    join(global, "workflow-steps", "roots-check.step.md"),
-    "---\nlabel: Check\n---\nCheck it.\n",
-  );
+  // The change's own workspace: the one whose files its checkouts' files may name.
+  const workspace = workspaceOf(change).id;
+  const own = join(dirname(configPath()), "workspaces", workspace);
+  await mkdir(own, { recursive: true });
+  await writeFile(join(own, "roots-check.step.md"), "---\nlabel: Check\n---\nCheck it.\n");
   await mkdir(join(worktree, ".corvi", "workflow-templates"), { recursive: true });
   await writeFile(
-    join(worktree, ".corvi", "workflow-templates", "uses-global.workflow.yaml"),
-    "label: Uses global\nsteps:\n  - { id: a, step: global:workflow-steps/roots-check, position: { x: 0, y: 0 } }\nedges: []\n",
+    join(worktree, ".corvi", "workflow-templates", "uses-workspace.workflow.yaml"),
+    "label: Uses the workspace's\nsteps:\n  - { id: a, step: workspace:roots-check, position: { x: 0, y: 0 } }\nedges: []\n",
   );
   const references = async (query: string): Promise<readonly { where: string; value: string }[]> => {
     const response = await fetchConfig(`/api/config/references?${query}`);
@@ -456,17 +456,17 @@ test("what names a Global file includes a checkout's own files, and .corvi leavi
     return ((await response.json()) as { references: { where: string; value: string }[] }).references;
   };
   const moving = await references(
-    `${rootQuery({ _tag: "global" })}&from=workflow-steps/roots-check.step.md&to=workflow-steps/roots-checked.step.md`,
+    `${rootQuery({ _tag: "workspace", workspace })}&from=roots-check.step.md&to=roots-checked.step.md`,
   );
   expect(moving).toContainEqual(
     expect.objectContaining({
-      where: "workflow-templates/uses-global.workflow.yaml",
-      value: "global:workflow-steps/roots-check",
+      where: "workflow-templates/uses-workspace.workflow.yaml",
+      value: "workspace:roots-check",
     }),
   );
   // The checkout's .corvi leaving: every reference to a file in it (here, none outside it names
   // one), and the lookup is made rather than refused.
   expect(await references(`${rootQuery(checkoutRoot())}&from=.corvi`)).toEqual([]);
-  await rm(join(global, "workflow-steps", "roots-check.step.md"));
+  await rm(join(own, "roots-check.step.md"));
   await rm(join(worktree, ".corvi"), { recursive: true, force: true });
 });

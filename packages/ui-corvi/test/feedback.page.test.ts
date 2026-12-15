@@ -16,7 +16,7 @@ import type { FakeHandler } from "./page/server.ts";
 const { usable, open, fake } = await usePageHarness("feedback");
 
 const FEEDBACK = { id: "20261201-100000-demo", description: "Demo feedback" } as const;
-const WORKFLOW = { key: "global:feature", id: "feature", label: "Feature" } as const;
+const WORKFLOW = { key: "workspace:feature", id: "feature", label: "Feature" } as const;
 const ORCHESTRATOR = {
   session: "w-orchestrator",
   socket: "/api/orchestrator/default/terminal/socket",
@@ -137,11 +137,11 @@ const feedbackApi = (): {
       return {
         harnessProfiles: [
           { key: "builtin:pi", id: "pi", source: "builtin", label: "pi" },
-          { key: "global:opus", id: "opus", source: "global", label: "Opus" },
+          { key: "workspace:opus", id: "opus", source: "workspace", label: "Opus" },
           {
-            key: "global:broken",
+            key: "workspace:broken",
             id: "broken",
-            source: "global",
+            source: "workspace",
             label: "Broken",
             problem: "unknown harness",
           },
@@ -394,10 +394,10 @@ test.skipIf(!usable)(
     const profile = panel.getByLabel("Harness profile");
     expect(await profile.locator("option").first().textContent()).toBe("Default (builtin:pi)");
     // A profile that would fail at Start is shown with its problem, and cannot be chosen.
-    const broken = profile.locator('option[value="global:broken"]');
-    expect(await broken.textContent()).toBe("Broken (global) — unknown harness");
+    const broken = profile.locator('option[value="workspace:broken"]');
+    expect(await broken.textContent()).toBe("Broken (workspace) — unknown harness");
     expect(await broken.isDisabled()).toBe(true);
-    await profile.selectOption("global:opus");
+    await profile.selectOption("workspace:opus");
     await until(async () => api.settingsWrites.length, 4, budget(5_000), 50);
     // Zero is a cooldown, not an empty field: it is written as 0.
     const cooldown = panel.getByLabel("Cooldown (s)");
@@ -409,7 +409,7 @@ test.skipIf(!usable)(
       { maxActive: 2 },
       { maxOpen: 4 },
       { maxOpen: null },
-      { harnessProfile: "global:opus" },
+      { harnessProfile: "workspace:opus" },
       { cooldownSeconds: 0 },
     ]);
     await panel.getByRole("button", { name: "Start" }).click();

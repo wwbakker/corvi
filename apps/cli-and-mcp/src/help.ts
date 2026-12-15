@@ -93,7 +93,7 @@ runs a shell in the background and wakes you when it exits, run the await there 
 To delegate work:
 
   corvi subagent profile list
-  corvi subagent create global:reviewer --prompt "Review the plan and the diff"  # prints (message n)
+  corvi subagent create reviewer --prompt "Review the plan and the diff"  # prints (message n)
   corvi subagent send <id> "…"          # or --prompt "…"; prints (message n): the turn to await
   corvi subagent await <id> --turn <n>  # until turn n is settled (or its window is lost)
   corvi subagent result <id> --turn <n> # the reply that answers turn n

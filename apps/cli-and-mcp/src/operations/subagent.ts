@@ -303,7 +303,7 @@ export const subagentCreate = operation({
   parameters: Schema.Struct({
     profile: Schema.NonEmptyString.annotate({
       description:
-        "the subagent profile's key, as setup subagent.profile.list prints it (e.g. global:reviewer)",
+        "the subagent profile's key, as setup subagent.profile.list prints it (e.g. workspace:reviewer)",
     }),
     prompt: Schema.optionalKey(Schema.String).annotate({
       description: "the first message, after the profile's own initial prompt",

@@ -74,11 +74,11 @@ beforeAll(async () => {
   await writeFile(fakePi, "#!/bin/sh\nexec /bin/sh\n");
   await chmod(fakePi, 0o755);
   fakePath = `${fakeBin}:${process.env.PATH ?? ""}`;
-  // A reviewer profile that is turned on: the shipped one is copied to Global turned off, and the
-  // server leaves a global file of that id alone.
-  await mkdir(join(tmp, "subagents"), { recursive: true });
+  // A reviewer profile that is turned on, in the default workspace: the shipped one is turned off,
+  // and a workspace's file of that name is read before it.
+  await mkdir(join(tmp, "workspaces", "default"), { recursive: true });
   await writeFile(
-    join(tmp, "subagents", "reviewer.md"),
+    join(tmp, "workspaces", "default", "reviewer.subagent.md"),
     "---\nlabel: Reviewer\nharness: pi\n---\nReview it.\n",
   );
   ({ server, url } = await startTestServer(tmp, { env: { PATH: fakePath } }));
@@ -423,7 +423,7 @@ test.skipIf(!usable)(
     await createChange(id);
     const created = await fetch(`${url}/api/changes/${id}/subagents`, {
       method: "POST",
-      body: JSON.stringify({ profile: "global:reviewer", prompt: "geometry" }),
+      body: JSON.stringify({ profile: "workspace:reviewer", prompt: "geometry" }),
     });
     expect(created.status).toBe(201);
 
@@ -454,7 +454,7 @@ test.skipIf(!usable)(
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        root: { _tag: "global" },
+        root: { _tag: "workspace", workspace: "default" },
         file: "actions/freeze-me.script.md",
         content:
           "---\nlabel: Freeze Me\nkind: command\ntarget: new\nkeepOpen: true\nnotify: true\n---\necho ACTION-FROZEN\n",
@@ -531,7 +531,7 @@ test.skipIf(!usable)(
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        root: { _tag: "global" },
+        root: { _tag: "workspace", workspace: "default" },
         file: "actions/close-me.script.md",
         content:
           "---\nlabel: Close Me\nkind: command\ntarget: new\nkeepOpen: false\nnotify: true\n---\nsleep 3\n",

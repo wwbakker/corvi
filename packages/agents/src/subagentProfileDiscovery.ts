@@ -48,7 +48,7 @@ export type SubagentProfileDiscovery = {
 export { keyOf };
 
 /** Parse every file and apply the precedence rules. Order survives: files come in scope order
- * (global, workspace, repositories) and the list keeps it. */
+ * (built-in, workspace, repositories) and the list keeps it. */
 export const mergeSubagentProfileFiles = (
   files: readonly SubagentProfileFileInput[],
 ): SubagentProfileDiscovery => {

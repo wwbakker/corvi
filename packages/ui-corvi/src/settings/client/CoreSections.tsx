@@ -131,7 +131,7 @@ export function IdeationSection({ scope }: { scope: SettingsScope }): JSX.Elemen
       />
       <Field
         label="Default workflow"
-        hint="The workflow template a new change starts on, by id (feature) or key (global:feature); the wizard can pick another. Empty: new changes start without a workflow."
+        hint="The workflow template a new change starts on, by id (feature) or key (builtin:feature); the wizard can pick another. Empty: new changes start without a workflow."
         value={scope.value("defaultWorkflow")}
         placeholder={scope.inherited("defaultWorkflow") || "none"}
         locked={scope.lock("defaultWorkflow")}
@@ -163,7 +163,7 @@ export function IdeationSection({ scope }: { scope: SettingsScope }): JSX.Elemen
       />
       <Field
         label="Orchestrator: harness profile"
-        hint="The harness profile the feedback orchestrator's own pane runs, by key (global:claude-opus). Empty: the default user harness profile. The Orchestrator tab offers the profiles to pick from."
+        hint="The harness profile the feedback orchestrator's own pane runs, by key (workspace:claude-opus). Empty: the default user harness profile. The Orchestrator tab offers the profiles to pick from."
         value={scope.value("orchestratorHarnessProfile")}
         placeholder={scope.inherited("orchestratorHarnessProfile") || "default user harness profile"}
         locked={scope.lock("orchestratorHarnessProfile")}

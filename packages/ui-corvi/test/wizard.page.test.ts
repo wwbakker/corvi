@@ -11,7 +11,7 @@ import type { FakeHandler } from "./page/server.ts";
  */
 const { usable, open } = await usePageHarness("wizard");
 
-const WORKFLOW = { key: "global:feature", id: "feature", label: "Feature" } as const;
+const WORKFLOW = { key: "workspace:feature", id: "feature", label: "Feature" } as const;
 
 /** The fake's wizard spec and create, with the bodies the page posted. */
 const wizardApi = (): { readonly handle: FakeHandler; readonly creates: Record<string, unknown>[] } => {

@@ -10,25 +10,21 @@
  *   A rename may be `git mv`; a deletion's question is what git cannot bring back.
  * - **workspace**: a workspace's configuration directory beside the config file. A workspace that
  *   is remote is not here: its own server holds its files, and the gateway reaches that server.
- * - **global**: the configuration folders beside the config file (`actions/`, `harnesses/`, …),
- *   until Global goes (epic part 4). Nothing else beside the config file is its: not the file
- *   itself, not the workspaces' folders.
- * - **builtin**: the files Corvi ships, read-only, one folder per kind they belong to.
+ * - **builtin**: the files Corvi ships, read-only and flat: every shipped file at its top, by its
+ *   file name, which is its identity (`plan.step.md` is `builtin:plan`).
  *
  * A change's two roots are read-only once the change is finished. Every root is the server's own
  * file system: a remote workspace's roots are served by that workspace's server.
  */
-import { mkdir, realpath } from "node:fs/promises";
+import { readdir, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative as relativeTo, sep } from "node:path";
 import { Effect } from "effect";
 import { BadRequestError, NotFoundError, type DecodeError } from "@corvi/contracts/errors";
 import type { FileRootRef } from "@corvi/contracts/files";
-import { builtinActionsDir } from "@corvi/actions/node";
-import { builtinHarnessProfilesDir, builtinSubagentProfilesDir } from "@corvi/agents/node";
-import { builtinWorkflowStepsDir, builtinWorkflowTemplatesDir } from "@corvi/change-workflow/node";
 import { isFinished, type Change } from "@corvi/changes/record";
+import { typeOf } from "@corvi/contracts/config-files";
+import { builtinFolders } from "../../capabilities/configFiles.ts";
 import { Changes } from "../../integrations/api/capabilities.ts";
-import { GLOBAL_FOLDERS } from "@corvi/contracts/config-files";
 import { configPath, workspaces } from "../../workspace/server/index.ts";
 
 /** A root as it really is. */
@@ -38,9 +34,6 @@ export type ResolvedRoot = {
   readonly directory: string;
   /** Places inside it that are not its to show: the change folder's checkouts, `/`-separated. */
   readonly fenced: ReadonlySet<string>;
-  /** The only top-level folders that are its (Global's five, beside the config file's own
-   * records); all of it when absent. */
-  readonly topLevel?: ReadonlySet<string>;
   /** Why nothing in it may be changed, when nothing may. */
   readonly readOnly: string | undefined;
   /** How a directory's entries are found: git's view of a checkout, or the disk. */
@@ -55,14 +48,21 @@ const badRequest = (message: string): BadRequestError => new BadRequestError({ m
 export const real = (directory: string): Effect.Effect<string> =>
   Effect.promise(() => realpath(directory).catch(() => directory));
 
-/** The shipped files' folders, as the builtin root shows them: one per kind. */
-export const builtinFolders = (): readonly { readonly name: string; readonly directory: string }[] => [
-  { name: "actions", directory: builtinActionsDir() },
-  { name: "harness-profiles", directory: builtinHarnessProfilesDir() },
-  { name: "subagents", directory: builtinSubagentProfilesDir() },
-  { name: "workflow-steps", directory: builtinWorkflowStepsDir() },
-  { name: "workflow-templates", directory: builtinWorkflowTemplatesDir() },
-];
+/** Every shipped file, by name, with the folder it ships in: what the builtin root lists. Only a
+ * folder's own typed files: the shipped folders hold nothing else Corvi reads. */
+export const builtinFiles = (): Effect.Effect<
+  readonly { readonly name: string; readonly directory: string }[]
+> =>
+  Effect.promise(async () => {
+    const found: { name: string; directory: string }[] = [];
+    for (const directory of builtinFolders()) {
+      const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
+      for (const entry of entries) {
+        if (entry.isFile() && typeOf(entry.name) !== undefined) found.push({ name: entry.name, directory });
+      }
+    }
+    return found.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  });
 
 /** A workspace's configuration directory on this server. */
 export const workspaceDirectory = (id: string): string => join(dirname(configPath()), "workspaces", id);
@@ -150,23 +150,6 @@ export const resolveRoot = (
           change: undefined,
         };
       }
-      case "global": {
-        const directory = yield* real(dirname(configPath()));
-        yield* Effect.promise(() =>
-          Promise.all(
-            GLOBAL_FOLDERS.map((folder) => mkdir(join(directory, folder), { recursive: true })),
-          ).catch(() => undefined),
-        );
-        return {
-          ref,
-          directory,
-          fenced: new Set<string>(),
-          topLevel: new Set<string>(GLOBAL_FOLDERS),
-          readOnly: undefined,
-          listing: "disk",
-          change: undefined,
-        };
-      }
       case "builtin":
         return {
           ref,
@@ -179,22 +162,14 @@ export const resolveRoot = (
     }
   });
 
-/** Where a builtin path really lives: the folder of its first segment, as a root of its own, and
- * the rest of the path inside it. "" (the root of folders) is none. */
+/** Where a builtin path really lives: the folder that ships the file of that name, as a root of
+ * its own, and the name inside it. The root has no folders: any other path is not there. */
 export const builtinPart = (
   root: ResolvedRoot,
   relative: string,
-): Effect.Effect<
-  { readonly root: ResolvedRoot; readonly relative: string; readonly prefix: string },
-  NotFoundError
-> =>
+): Effect.Effect<{ readonly root: ResolvedRoot; readonly relative: string }, NotFoundError> =>
   Effect.gen(function* () {
-    const [first, ...rest] = relative.split("/");
-    const folder = builtinFolders().find((f) => f.name === first);
-    if (!folder) return yield* new NotFoundError({ message: `${relative} is not there` });
-    return {
-      root: { ...root, directory: yield* real(folder.directory) },
-      relative: rest.join("/"),
-      prefix: folder.name,
-    };
+    const file = (yield* builtinFiles()).find((one) => one.name === relative);
+    if (!file) return yield* new NotFoundError({ message: `${relative} is not there` });
+    return { root: { ...root, directory: yield* real(file.directory) }, relative };
   });

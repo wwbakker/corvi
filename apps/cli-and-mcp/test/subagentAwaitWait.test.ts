@@ -370,7 +370,7 @@ test("send and create answer with the await for their message, in the tool's spe
           : {
               id: "rev-1",
               changeId: "c-1",
-              profile: "global:reviewer",
+              profile: "workspace:reviewer",
               label: "Reviewer",
               harness: "pi",
               createdBy: "orchestrator",
@@ -394,7 +394,7 @@ test("send and create answer with the await for their message, in the tool's spe
   expect((await subagentSend.run(context, { id: "rev-1", text: "Look again" })).human).toBe(
     'sent to rev-1 (message 3); await its reply with subagent {"operation":"await","ids":["rev-1"],"turn":3}',
   );
-  expect((await subagentCreate.run(context, { profile: "global:reviewer", prompt: "Review" })).human).toBe(
+  expect((await subagentCreate.run(context, { profile: "workspace:reviewer", prompt: "Review" })).human).toBe(
     'created rev-1 (message 1); await its reply with subagent {"operation":"await","ids":["rev-1"],"turn":1}',
   );
 });

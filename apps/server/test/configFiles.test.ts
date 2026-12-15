@@ -6,7 +6,8 @@ import type { ConfigIndex, ConfigMoved, ConfigReferences } from "@corvi/contract
 import type { ConfigFile } from "@corvi/configuration/config";
 import { withTypedFiles } from "../src/settings/server/typedFiles.ts";
 import { Effect } from "effect";
-import { globalConfigRoot } from "../src/capabilities/configFiles.ts";
+import { workspaceConfigRoot } from "../src/capabilities/configFiles.ts";
+import { DEFAULT_WORKSPACE } from "../src/workspace/server/index.ts";
 import { planMove, referencesLeaving } from "../src/config-files/server/references.ts";
 import { writeConfigFile } from "../src/config-files/server/write.ts";
 import { isolatedEnv } from "@corvi/test-support/isolation";
@@ -20,11 +21,11 @@ import {
 } from "./helpers.ts";
 
 /**
- * The configuration API over a running server: the index of Global's typed files, what names a
- * file a move would take along, and a move that rewrites those names — in other files, in the
- * settings and in a change's own choice — or leaves them, which the index then reports. Also the
- * file API's confinement of Global to its five folders, and a workflow template turned off. The
- * one-time conversion to typed names is tested in process, before.
+ * The configuration API over a running server: the index of a workspace's typed files, what names
+ * a file a move would take along, and a move that rewrites those names — in other files, in the
+ * settings and in a change's own choice — or leaves them, which the index then reports. Also a
+ * path with a colon refused, and a workflow template turned off. The one-time conversion to typed
+ * names is tested in process, before.
  */
 
 test("the old folders' files are given their type extensions once; an action by its kind", async () => {
@@ -81,7 +82,9 @@ let url: string;
 let server: ReturnType<typeof Bun.spawn>;
 const CHANGE = "PAGE-config-moves";
 
-const at = (path: string): string => join(tmp, path);
+/** The default workspace's folder: the one the test change is in. */
+const WORKSPACE = DEFAULT_WORKSPACE.id;
+const at = (path: string): string => join(tmp, "workspaces", WORKSPACE, path);
 const put = async (path: string, text: string): Promise<void> => {
   await mkdir(dirname(at(path)), { recursive: true });
   await writeFile(at(path), text);
@@ -99,17 +102,30 @@ const send = (method: string, path: string, body: unknown): Promise<Response> =>
     body: JSON.stringify(body),
   });
 
-const index = (): Promise<ConfigIndex> => getJson<ConfigIndex>("/api/config/index?root=global");
+const ROOT = { _tag: "workspace", workspace: WORKSPACE } as const;
+const ROOT_QUERY = `root=workspace&workspace=${WORKSPACE}`;
+const index = (): Promise<ConfigIndex> => getJson<ConfigIndex>(`/api/config/index?${ROOT_QUERY}`);
 const referencesOf = (from: string, to: string): Promise<ConfigReferences> =>
   getJson<ConfigReferences>(
-    `/api/config/references?root=global&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+    `/api/config/references?${ROOT_QUERY}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
   );
 const move = async (from: string, to: string, rewrite: boolean): Promise<ConfigMoved> => {
-  const response = await send("POST", "/api/config/move", { root: { _tag: "global" }, from, to, rewrite });
+  const response = await send("POST", "/api/config/move", { root: ROOT, from, to, rewrite });
   expect(response.status).toBe(200);
   return (await response.json()) as ConfigMoved;
 };
-const settings = async (): Promise<ConfigFile> => JSON.parse(await read("config.json")) as ConfigFile;
+/** The default workspace's own settings, as the config file holds them. */
+const settings = async (): Promise<ConfigFile> => {
+  const file = JSON.parse(await readFile(join(tmp, "config.json"), "utf8")) as {
+    workspaces: { id: string; settings: ConfigFile }[];
+  };
+  return file.workspaces.find((one) => one.id === WORKSPACE)?.settings ?? {};
+};
+/** …and as the running server reads them. */
+const runningSettings = async (): Promise<ConfigFile> => {
+  const body = await getJson<{ workspaces: { id: string; settings?: ConfigFile }[] }>("/api/workspaces");
+  return body.workspaces.find((one) => one.id === WORKSPACE)?.settings ?? {};
+};
 const changeRecord = async (): Promise<Record<string, unknown>> => getJson(`/api/changes/${CHANGE}`);
 
 beforeAll(async () => {
@@ -140,12 +156,23 @@ beforeAll(async () => {
     "label: Daily\nsteps:\n  - { id: a, label: A, instructions: Do it., position: { x: 0, y: 0 } }\nedges: []\n",
   );
   await writeFile(
-    at("config.json"),
+    join(tmp, "config.json"),
     JSON.stringify({
       typedFilesConverted: true,
-      harnessProfileDefaults: { user: "global:harnesses/env", subagents: "global:harnesses/group/inner" },
-      orchestratorHarnessProfile: "global:harnesses/orch",
-      defaultWorkflow: "global:workflow-templates/daily",
+      globalFilesRetired: true,
+      workspaces: [
+        {
+          ...DEFAULT_WORKSPACE,
+          settings: {
+            harnessProfileDefaults: {
+              user: "workspace:harnesses/env",
+              subagents: "workspace:harnesses/group/inner",
+            },
+            orchestratorHarnessProfile: "workspace:harnesses/orch",
+            defaultWorkflow: "workspace:workflow-templates/daily",
+          },
+        },
+      ],
     }),
   );
   ({ server, url } = await startTestServer(tmp));
@@ -158,7 +185,7 @@ beforeAll(async () => {
   });
   expect(created.status).toBe(201);
   expect(
-    (await send("PATCH", `/api/changes/${CHANGE}`, { userHarnessProfile: "global:harnesses/env" })).status,
+    (await send("PATCH", `/api/changes/${CHANGE}`, { userHarnessProfile: "workspace:harnesses/env" })).status,
   ).toBe(200);
 }, 60_000);
 
@@ -167,12 +194,12 @@ afterAll(async () => {
   await rm(tmp, { recursive: true, force: true });
 });
 
-test("the index lists Global's typed files by path and key, with what is wrong and what is off", async () => {
+test("the index lists a workspace's typed files by path and key, with what is wrong and what is off", async () => {
   const files = (await index()).files;
   expect(files.find((file) => file.path === "workflow-templates/flow.workflow.yaml")).toMatchObject({
     type: "workflow",
     id: "workflow-templates/flow",
-    key: "global:workflow-templates/flow",
+    key: "workspace:workflow-templates/flow",
     label: "Flow",
   });
   expect(files.find((file) => file.path === "workflow-templates/resting.workflow.yaml")).toMatchObject({
@@ -180,28 +207,9 @@ test("the index lists Global's typed files by path and key, with what is wrong a
     label: "Resting",
   });
   expect(files.find((file) => file.path === "harnesses/group/inner.harness.md")?.key).toBe(
-    "global:harnesses/group/inner",
+    "workspace:harnesses/group/inner",
   );
   expect(files.find((file) => file.path === "subagents/worker.subagent.md")?.problems).toBeUndefined();
-});
-
-test("Global's files live in its five folders: anything else is refused", async () => {
-  const outside = await send("POST", "/api/files/create", {
-    root: { _tag: "global" },
-    file: "elsewhere/x.prompt.md",
-  });
-  expect(outside.status).toBe(400);
-  const loose = await send("POST", "/api/files/create", {
-    root: { _tag: "global" },
-    file: "loose.prompt.md",
-  });
-  expect(loose.status).toBe(400);
-  const inside = await send("POST", "/api/files/create", {
-    root: { _tag: "global" },
-    file: "actions/any/where.prompt.md",
-    content: "---\nlabel: Where\n---\nHi.\n",
-  });
-  expect(inside.status).toBe(200);
 });
 
 test("a move rewrites what names the file: another file's reference, a setting, a change's choice", async () => {
@@ -222,17 +230,16 @@ test("a move rewrites what names the file: another file's reference, a setting, 
   const env = await referencesOf("harnesses/env.harness.md", "harnesses/renamed.harness.md");
   expect(env.references.map((one) => one.holder).sort()).toEqual(["change", "setting"]);
   expect((await move("harnesses/env.harness.md", "harnesses/renamed.harness.md", true)).rewritten).toBe(2);
-  expect((await settings()).harnessProfileDefaults?.user).toBe("global:harnesses/renamed");
+  expect((await settings()).harnessProfileDefaults?.user).toBe("workspace:harnesses/renamed");
   // The running server reads the rewritten setting now, not after a restart.
-  const running = await getJson<{ effective: ConfigFile }>("/api/settings");
-  expect(running.effective.harnessProfileDefaults?.user).toBe("global:harnesses/renamed");
-  expect((await changeRecord())["userHarnessProfile"]).toBe("global:harnesses/renamed");
+  expect((await runningSettings()).harnessProfileDefaults?.user).toBe("workspace:harnesses/renamed");
+  expect((await changeRecord())["userHarnessProfile"]).toBe("workspace:harnesses/renamed");
 });
 
 test("a folder move takes every file in it along, and rewrites what names them", async () => {
   expect((await move("harnesses/group", "harnesses/team", true)).rewritten).toBe(1);
   expect(await read("harnesses/team/inner.harness.md")).toContain("label: Inner");
-  expect((await settings()).harnessProfileDefaults?.subagents).toBe("global:harnesses/team/inner");
+  expect((await settings()).harnessProfileDefaults?.subagents).toBe("workspace:harnesses/team/inner");
 });
 
 test("a move told to leave the references leaves them, and the index says they name nothing", async () => {
@@ -244,42 +251,35 @@ test("a move told to leave the references leaves them, and the index says they n
 
 test("a workflow template turned off is not offered, and attaching it by name is refused", async () => {
   const library = await getJson<{ templates: { key: string }[] }>(`/api/changes/${CHANGE}/workflow/library`);
-  expect(library.templates.map((one) => one.key)).toContain("global:workflow-templates/flow");
-  expect(library.templates.map((one) => one.key)).not.toContain("global:workflow-templates/resting");
+  expect(library.templates.map((one) => one.key)).toContain("workspace:workflow-templates/flow");
+  expect(library.templates.map((one) => one.key)).not.toContain("workspace:workflow-templates/resting");
   const refused = await send("POST", `/api/changes/${CHANGE}/workflow/attach`, { template: "resting" });
   expect(refused.status).toBe(400);
   expect(await refused.text()).toContain("turned off");
 });
 
-test("Global's five folders stay where they are, and a path with a colon is refused", async () => {
-  const deletion = await fetch(`${url}/api/files/deletion?root=global&file=subagents`);
-  expect(deletion.status).toBe(400);
-  const moved = await send("POST", "/api/files/move", {
-    root: { _tag: "global" },
-    from: "workflow-steps",
-    to: "workflow-steps-old",
-  });
-  expect(moved.status).toBe(400);
+test("a workspace's folders are the user's, and a path with a colon is refused", async () => {
   const colon = await send("POST", "/api/files/create", {
-    root: { _tag: "global" },
+    root: ROOT,
     file: "actions/team:brief.prompt.md",
     content: "---\nlabel: Brief\n---\nHi.\n",
   });
   expect(colon.status).toBe(400);
   expect(await colon.text()).toContain("cannot contain");
-  // Inside them, a folder is the user's to move.
+  // A folder is the user's to move.
   await put("subagents/old/helper.subagent.md", "---\nlabel: Helper\nharness: pi\n---\nHelp.\n");
   const inner = await send("POST", "/api/files/move", {
-    root: { _tag: "global" },
+    root: ROOT,
     from: "subagents/old",
     to: "subagents/new",
   });
   expect(inner.status).toBe(200);
 });
 
-test("a link that leads out of Global is not one of its files", async () => {
+test("a link that leads out of a workspace's folder is not one of its files", async () => {
   const elsewhere = await testTempDir("config-files-elsewhere");
   await writeFile(join(elsewhere, "outside.prompt.md"), "---\nlabel: Outside\n---\nHi.\n");
+  await mkdir(at("actions"), { recursive: true });
   await symlink(join(elsewhere, "outside.prompt.md"), at("actions/outside.prompt.md"));
   await put("actions/real.prompt.md", "---\nlabel: Real\n---\nHi.\n");
   await symlink(at("actions/real.prompt.md"), at("actions/alias.prompt.md"));
@@ -304,24 +304,19 @@ test("the index says each file's own: twins and files of other types sharing a n
 test("a harness profile is found by the reference that names it, as a file's reference reads", async () => {
   const shown = async (reference: string): Promise<Response> =>
     fetch(`${url}/api/changes/${CHANGE}/harness-profiles?views=0&reference=${encodeURIComponent(reference)}`);
-  for (const reference of ["inner", "harnesses/team/inner", "global:harnesses/team/inner", "global:inner"]) {
+  for (const reference of [
+    "inner",
+    "harnesses/team/inner",
+    "workspace:harnesses/team/inner",
+    "workspace:inner",
+  ]) {
     const response = await shown(reference);
     expect(response.status).toBe(200);
     const body = (await response.json()) as { harnessProfiles: { key: string }[] };
-    expect(body.harnessProfiles.map((one) => one.key)).toEqual(["global:harnesses/team/inner"]);
+    expect(body.harnessProfiles.map((one) => one.key)).toEqual(["workspace:harnesses/team/inner"]);
   }
-  // A workspace's file at the same path shadows Global's: a name reads it, Global's key the other.
-  await put(
-    "workspaces/default/harnesses/team/inner.harness.md",
-    "---\nlabel: Own inner\nbasedOnHarnessProfile: pi\n---\n",
-  );
-  const keysOf = async (reference: string): Promise<string[]> =>
-    ((await (await shown(reference)).json()) as { harnessProfiles: { key: string }[] }).harnessProfiles.map(
-      (one) => one.key,
-    );
-  expect(await keysOf("inner")).toEqual(["workspace:harnesses/team/inner"]);
-  expect(await keysOf("global:harnesses/team/inner")).toEqual(["global:harnesses/team/inner"]);
-  await rm(at("workspaces/default/harnesses/team/inner.harness.md"));
+  // A retired Global key names nothing.
+  expect((await shown("global:harnesses/team/inner")).status).toBe(400);
   const none = await shown("nope");
   expect(none.status).toBe(400);
   expect(((await none.json()) as { error: string }).error).toBe('no harness profile "nope"');
@@ -352,7 +347,7 @@ test("a rename that changes a file's type offers no rewrite: what named it has n
 test("a move rewrites a profile's base, the orchestrator's profile and the default workflow", async () => {
   expect((await move("harnesses/orch.harness.md", "harnesses/conductor.harness.md", true)).rewritten).toBe(2);
   expect(await read("subagents/uses.subagent.md")).toContain("basedOnHarnessProfile: conductor");
-  expect((await settings()).orchestratorHarnessProfile).toBe("global:harnesses/conductor");
+  expect((await settings()).orchestratorHarnessProfile).toBe("workspace:harnesses/conductor");
   expect(
     (
       await move(
@@ -362,9 +357,8 @@ test("a move rewrites a profile's base, the orchestrator's profile and the defau
       )
     ).rewritten,
   ).toBe(1);
-  expect((await settings()).defaultWorkflow).toBe("global:workflow-templates/team/daily");
-  const running = await getJson<{ effective: ConfigFile }>("/api/settings");
-  expect(running.effective.defaultWorkflow).toBe("global:workflow-templates/team/daily");
+  expect((await settings()).defaultWorkflow).toBe("workspace:workflow-templates/team/daily");
+  expect((await runningSettings()).defaultWorkflow).toBe("workspace:workflow-templates/team/daily");
 });
 
 test("an API path no route has is a 404 a client can read; the app's own paths are the page", async () => {
@@ -453,7 +447,7 @@ test("files leaving a root: every reference that names them, as it reads now", a
     "label: Stays\nsteps:\n  - { id: a, step: leaving, position: { x: 0, y: 0 } }\nedges: []\n",
   );
   const leaving = await getJson<ConfigReferences>(
-    `/api/config/references?root=global&from=${encodeURIComponent("workflow-steps/leaving.step.md")}`,
+    `/api/config/references?${ROOT_QUERY}&from=${encodeURIComponent("workflow-steps/leaving.step.md")}`,
   );
   expect(leaving.references.map((one) => [one.where, one.value, one.rewritten])).toEqual([
     ["workflow-templates/stays.workflow.yaml", "leaving", "leaving"],
@@ -492,8 +486,8 @@ test("the configuration root leaving (a checkout's .corvi moved away): every ref
   // In this process, as the test server reads it: its configuration is `tmp`.
   const references = await withEnv(isolatedEnv(tmp), () =>
     runEffect(
-      Effect.flatMap(planMove(globalConfigRoot(), "", ""), (plan) =>
-        referencesLeaving({ kind: "global" }, plan),
+      Effect.flatMap(planMove(workspaceConfigRoot(DEFAULT_WORKSPACE), "", ""), (plan) =>
+        referencesLeaving({ kind: "workspace", workspace: WORKSPACE }, plan),
       ),
     ),
   );
@@ -507,12 +501,12 @@ test("the configuration root leaving (a checkout's .corvi moved away): every ref
 
 test("save-as does not follow a link out of the folder it writes in", async () => {
   const base = await testTempDir("save-as-link");
-  const global = join(base, "global");
+  const folder = join(base, "workspace");
   const outside = join(base, "outside");
-  await mkdir(join(global, "workflow-templates"), { recursive: true });
+  await mkdir(folder, { recursive: true });
   await mkdir(outside, { recursive: true });
-  await symlink(outside, join(global, "workflow-templates", "linked"));
-  const root = { source: "global" as const, directory: global, only: ["workflow-templates"] };
+  await symlink(outside, join(folder, "linked"));
+  const root = { source: "workspace" as const, directory: folder };
   const text = "label: Saved\nsteps: []\nedges: []\n";
   await expect(runEffect(writeConfigFile(root, "workflow", "linked/saved", text))).rejects.toThrow(
     /leads out of this folder/,
@@ -520,7 +514,7 @@ test("save-as does not follow a link out of the folder it writes in", async () =
   expect(await readdir(outside)).toEqual([]);
   // Inside, it writes as before.
   const placed = await runEffect(writeConfigFile(root, "workflow", "team/saved", text));
-  expect(placed.relative).toBe("workflow-templates/team/saved.workflow.yaml");
+  expect(placed.relative).toBe("team/saved.workflow.yaml");
   await rm(base, { recursive: true, force: true });
 });
 
@@ -534,9 +528,9 @@ test("a move rewrites a subagent record's harness pin and profile, under the rec
     JSON.stringify({
       id: "pinned-1",
       changeId: CHANGE,
-      profile: "global:subagents/pinned-worker",
+      profile: "workspace:subagents/pinned-worker",
       label: "Pinned worker",
-      harnessProfileKey: "global:harnesses/pinned",
+      harnessProfileKey: "workspace:harnesses/pinned",
       harnessProfileFrom: "profile",
       harness: "pi",
       createdBy: "orchestrator",
@@ -546,7 +540,7 @@ test("a move rewrites a subagent record's harness pin and profile, under the rec
   );
   const asked = await referencesOf("harnesses/pinned.harness.md", "harnesses/pinned-moved.harness.md");
   expect(asked.references).toContainEqual(
-    expect.objectContaining({ holder: "instance", value: "global:harnesses/pinned" }),
+    expect.objectContaining({ holder: "instance", value: "workspace:harnesses/pinned" }),
   );
   await move("harnesses/pinned.harness.md", "harnesses/pinned-moved.harness.md", true);
   await move("subagents/pinned-worker.subagent.md", "subagents/pinned-worker-moved.subagent.md", true);
@@ -554,8 +548,8 @@ test("a move rewrites a subagent record's harness pin and profile, under the rec
     profile: string;
     harnessProfileKey: string;
   };
-  expect(record.harnessProfileKey).toBe("global:harnesses/pinned-moved");
-  expect(record.profile).toBe("global:subagents/pinned-worker-moved");
+  expect(record.harnessProfileKey).toBe("workspace:harnesses/pinned-moved");
+  expect(record.profile).toBe("workspace:subagents/pinned-worker-moved");
   await rm(dirname(session), { recursive: true, force: true });
   await rm(at("harnesses/pinned-moved.harness.md"));
   await rm(at("subagents/pinned-worker-moved.subagent.md"));
@@ -563,18 +557,15 @@ test("a move rewrites a subagent record's harness pin and profile, under the rec
 
 test("save-as does not write through a link to nowhere either", async () => {
   const base = await testTempDir("save-as-dangling");
-  const global = join(base, "global");
-  await mkdir(join(global, "workflow-templates"), { recursive: true });
-  await symlink(
-    join(base, "outside", "made.workflow.yaml"),
-    join(global, "workflow-templates", "dangling.workflow.yaml"),
-  );
+  const folder = join(base, "workspace");
+  await mkdir(folder, { recursive: true });
+  await symlink(join(base, "outside", "made.workflow.yaml"), join(folder, "dangling.workflow.yaml"));
   await mkdir(join(base, "outside"), { recursive: true });
   await rm(join(base, "outside"), { recursive: true });
-  const root = { source: "global" as const, directory: global, only: ["workflow-templates"] };
+  const root = { source: "workspace" as const, directory: folder };
   await expect(
     runEffect(writeConfigFile(root, "workflow", "dangling", "label: X\nsteps: []\nedges: []\n")),
   ).rejects.toThrow(/leads out of this folder/);
-  expect(await readdir(base)).toEqual(["global"]);
+  expect(await readdir(base)).toEqual(["workspace"]);
   await rm(base, { recursive: true, force: true });
 });

@@ -28,7 +28,7 @@ const harnessProfileOf = (overrides: {
   readonly fields?: Partial<ResolvedHarnessProfile["fields"]>;
 }): ResolvedHarnessProfile => {
   const id = overrides.id ?? "review";
-  const source = overrides.source ?? "global";
+  const source = overrides.source ?? "workspace";
   const key = overrides.key ?? `${source}:${id}`;
   return {
     key,
@@ -94,7 +94,7 @@ const plan = (
 ): EnvironmentGenerationPlan =>
   planEnvironment({
     harnessProfile: harness,
-    dir: "/state/harnesses/change/global/review",
+    dir: "/state/harnesses/change/workspace/review",
     base: overrides.base ?? BASE,
     ...(overrides.scopeBase === undefined ? {} : { scopeBase: overrides.scopeBase }),
   });
@@ -469,18 +469,16 @@ test("the generated directory has no colons and cannot escape the state tree", (
     "/state/harnesses/c/builtin/pi",
   );
   // Two ids that differ only by punctuation cannot clobber one another.
-  expect(generatedEnvironmentDir("/state", "c", { source: "global", id: "review env" })).not.toBe(
-    generatedEnvironmentDir("/state", "c", { source: "global", id: "review-env" }),
+  expect(generatedEnvironmentDir("/state", "c", { source: "workspace", id: "review env" })).not.toBe(
+    generatedEnvironmentDir("/state", "c", { source: "workspace", id: "review-env" }),
   );
 });
 
 test("the scope root follows the harness's own scope", () => {
   const roots = {
-    global: "/config",
     workspaces: [{ id: "personal", dir: "/config/workspaces/personal" }],
     repositories: [{ name: "orders", dir: "/work/orders" }],
   };
-  expect(harnessProfileScopeRoot({ source: "global", origin: undefined }, roots)).toBe("/config");
   expect(harnessProfileScopeRoot({ source: "workspace", origin: "personal" }, roots)).toBe(
     "/config/workspaces/personal",
   );

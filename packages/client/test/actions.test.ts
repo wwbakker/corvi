@@ -42,10 +42,10 @@ test("run names the action and the window — and never any text", async () => {
       });
     },
   });
-  const result = await client.actions.run(ChangeId.make("demo"), "global:review", "@2");
+  const result = await client.actions.run(ChangeId.make("demo"), "workspace:review", "@2");
   expect(sent.url).toBe("http://127.0.0.1:4000/api/changes/demo/actions");
   // The wire carries the key and the window: the text stays on the machine.
-  expect(sent.body).toEqual({ key: "global:review", window: "@2" });
+  expect(sent.body).toEqual({ key: "workspace:review", window: "@2" });
   expect(result.window?.label).toBe("pi working");
 });
 

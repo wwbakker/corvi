@@ -1,9 +1,10 @@
 /**
- * The configuration files as the fake keeps them for a test: Global and each workspace a root of
- * the file API (`/api/files/…`), and the configuration API over them (`/api/config/…`). A file's
- * type is its double extension, as on the server, and what the index says of it is read by the
- * type's own parser: a file the server would mark is marked here with the same reasons. Global's
- * files live in its five folders, and anything else there is refused as the server refuses it.
+ * The configuration files as the fake keeps them for a test: the shipped files and each workspace a
+ * root of the file API (`/api/files/…`), and the configuration API over them (`/api/config/…`). A
+ * file's type is its double extension, as on the server, and what the index says of it is read by
+ * the type's own parser: a file the server would mark is marked here with the same reasons. The
+ * shipped files are one flat folder by name, read-only, and a write there is refused as the server
+ * refuses it.
  *
  * Only what the Configuration view and the editors read is modelled: text files, no git, no
  * checkouts, and a move asks about the references a test gives (`references`).
@@ -15,14 +16,13 @@ import { Result } from "effect";
 import { parseActionFile } from "@corvi/actions/model";
 import { builtinActionsDir } from "@corvi/actions/node";
 import { parseHarnessProfileFile } from "@corvi/agents/harness-profile";
-import { builtinSubagentProfilesDir } from "@corvi/agents/node";
+import { builtinHarnessProfilesDir, builtinSubagentProfilesDir } from "@corvi/agents/node";
 import { parseSubagentProfileFile } from "@corvi/agents/subagent-profile";
 import { checkTemplateText } from "@corvi/change-workflow/discovery";
 import { parseWorkflowStepFile, templateTurnedOff } from "@corvi/change-workflow/model";
 import { builtinWorkflowStepsDir, builtinWorkflowTemplatesDir } from "@corvi/change-workflow/node";
 import {
   ACTION_FILE_KINDS,
-  GLOBAL_FOLDERS,
   identityOf,
   isActionFileType,
   typeOf,
@@ -34,8 +34,8 @@ import type { FileRootRef, TreeListing } from "@corvi/contracts/files";
 import { keyOf } from "@corvi/markdown/scoped";
 import type { FakeHandler, FakeRequest } from "./server.ts";
 
-/** Where a file is: Global, or a workspace by id. */
-export type FakePlace = "global" | { readonly workspace: string };
+/** Where a file is: the shipped files, or a workspace by id. */
+export type FakePlace = "builtin" | { readonly workspace: string };
 
 export type FakeConfigFiles = {
   /** Answers the file API and the configuration API; anything else is left to the fake. */
@@ -54,30 +54,35 @@ export type FakeConfigFiles = {
   readonly moves: () => readonly { readonly from: string; readonly to: string; readonly rewrite: boolean }[];
 };
 
-/** The shipped files of one folder, as the server copies them into Global once. */
-const shipped = (dir: string, folder: string): [string, string][] =>
-  readdirSync(dir)
-    .filter((name) => typeOf(name) !== undefined)
-    .sort()
-    .map((name) => [`${folder}/${name}`, readFileSync(join(dir, name), "utf8")]);
-
-/** A fresh install's Global: the shipped files, each copied there once. */
-export const freshGlobal = (): [string, string][] => [
-  ...shipped(builtinActionsDir(), "actions"),
-  ...shipped(builtinSubagentProfilesDir(), "subagents"),
-  ...shipped(builtinWorkflowStepsDir(), "workflow-steps"),
-  ...shipped(builtinWorkflowTemplatesDir(), "workflow-templates"),
-];
+/** The shipped files, flat by name, as the server reads them where they ship. */
+const shippedFiles = (): [string, string][] =>
+  [
+    builtinActionsDir(),
+    builtinHarnessProfilesDir(),
+    builtinSubagentProfilesDir(),
+    builtinWorkflowStepsDir(),
+    builtinWorkflowTemplatesDir(),
+  ]
+    .flatMap((dir) =>
+      readdirSync(dir)
+        .filter((name) => typeOf(name) !== undefined)
+        .map((name): [string, string] => [name, readFileSync(join(dir, name), "utf8")]),
+    )
+    .sort(([a], [b]) => a.localeCompare(b));
 
 const placeKey = (place: FakePlace): string =>
-  place === "global" ? "global" : `workspace:${place.workspace}`;
+  place === "builtin" ? "builtin" : `workspace:${place.workspace}`;
 
 const placeOfRoot = (root: FileRootRef | undefined): FakePlace | undefined =>
-  root?._tag === "global" ? "global" : root?._tag === "workspace" ? { workspace: root.workspace } : undefined;
+  root?._tag === "builtin"
+    ? "builtin"
+    : root?._tag === "workspace"
+      ? { workspace: root.workspace }
+      : undefined;
 
 const placeOfQuery = (search: URLSearchParams): FakePlace | undefined => {
   const root = search.get("root");
-  if (root === "global") return "global";
+  if (root === "builtin") return "builtin";
   const workspace = search.get("workspace");
   return root === "workspace" && workspace !== null ? { workspace } : undefined;
 };
@@ -108,16 +113,14 @@ const said = (path: string, text: string): Pick<ConfigIndexEntry, "label" | "ena
     : { problems: checked.reasons };
 };
 
-/** Configuration files: Global seeded with `global` (a fresh install's when left out), and each
- * workspace with its own. */
+/** Configuration files: the shipped ones, and each workspace seeded with its own. */
 export const fakeConfigFiles = (
   seed: {
-    readonly global?: readonly (readonly [string, string])[];
     readonly workspaces?: Readonly<Record<string, readonly (readonly [string, string])[]>>;
   } = {},
 ): FakeConfigFiles => {
   const roots = new Map<string, Map<string, string>>();
-  roots.set("global", new Map(seed.global ?? freshGlobal()));
+  roots.set("builtin", new Map(shippedFiles()));
   for (const [workspace, files] of Object.entries(seed.workspaces ?? {}))
     roots.set(`workspace:${workspace}`, new Map(files));
   const rootOf = (place: FakePlace): Map<string, string> => {
@@ -130,11 +133,10 @@ export const fakeConfigFiles = (
   const moves: { from: string; to: string; rewrite: boolean }[] = [];
   const revision = (text: string): string => Bun.hash(text).toString(16);
 
-  /** Why a path cannot be made in a place, as the server's confinement says it. */
-  const refused = (place: FakePlace, path: string): string | undefined =>
-    place === "global" && !GLOBAL_FOLDERS.includes(path.split("/")[0] ?? "")
-      ? `only ${GLOBAL_FOLDERS.join(", ")} are this folder's`
-      : undefined;
+  /** Why a place cannot change, as the server's confinement says it: the shipped files are
+   * read-only. */
+  const refused = (place: FakePlace): string | undefined =>
+    place === "builtin" ? "the shipped files are read-only" : undefined;
 
   const listing = (files: Map<string, string>, dir: string): TreeListing => {
     const prefix = dir === "" ? "" : `${dir}/`;
@@ -146,8 +148,6 @@ export const fakeConfigFiles = (
       const slash = rest.indexOf("/");
       seen.set(slash < 0 ? rest : rest.slice(0, slash), slash < 0 ? "file" : "directory");
     }
-    if (dir === "" && files === roots.get("global"))
-      for (const folder of GLOBAL_FOLDERS) if (!seen.has(folder)) seen.set(folder, "directory");
     return {
       entries: [...seen]
         .sort(([a, ak], [b, bk]) => (ak === bk ? a.localeCompare(b) : ak === "directory" ? -1 : 1))
@@ -172,8 +172,8 @@ export const fakeConfigFiles = (
 
   const index = (place: FakePlace): ConfigIndex => {
     const files = rootOf(place);
-    const source = place === "global" ? "global" : "workspace";
-    const origin = place === "global" ? undefined : place.workspace;
+    const source = place === "builtin" ? "builtin" : "workspace";
+    const origin = place === "builtin" ? undefined : place.workspace;
     return {
       files: [...files]
         .filter(([path]) => typeOf(path) !== undefined)
@@ -219,6 +219,8 @@ export const fakeConfigFiles = (
           : { _tag: "Text", text, revision: revision(text), bytes: text.length };
       }
       case "PUT /api/files/save": {
+        const readOnly = refused(place);
+        if (readOnly !== undefined) return json(400, readOnly);
         const now = files.get(file);
         if (body?.baseRevision !== undefined && now !== undefined && revision(now) !== body.baseRevision)
           return json(409, `${file} changed since it was read`);
@@ -226,7 +228,7 @@ export const fakeConfigFiles = (
         return { revision: revision(body?.text ?? "") };
       }
       case "POST /api/files/create": {
-        const problem = refused(place, file);
+        const problem = refused(place);
         if (problem !== undefined) return json(400, problem);
         if (under(files, file).length > 0) return json(409, `${file} is there already`);
         // A folder is what is under it: an empty one is a placeholder the listing reads past.
@@ -238,7 +240,7 @@ export const fakeConfigFiles = (
       case "POST /api/config/move": {
         const from = body?.from ?? "";
         const to = body?.to ?? "";
-        const problem = refused(place, to);
+        const problem = refused(place);
         if (problem !== undefined) return json(400, problem);
         const failed = move(files, from, to);
         if (failed !== undefined) return failed;
@@ -251,7 +253,7 @@ export const fakeConfigFiles = (
       case "POST /api/files/copy": {
         const from = body?.from ?? "";
         const to = body?.to ?? "";
-        const problem = refused(place, to);
+        const problem = refused(place);
         if (problem !== undefined) return json(400, problem);
         if (under(files, to).length > 0) return json(409, `${to} is there already`);
         for (const path of under(files, from))
@@ -259,6 +261,8 @@ export const fakeConfigFiles = (
         return { file: to };
       }
       case "GET /api/files/deletion": {
+        const readOnly = refused(place);
+        if (readOnly !== undefined) return json(400, readOnly);
         const going = under(files, file);
         return {
           file,
@@ -270,6 +274,8 @@ export const fakeConfigFiles = (
         };
       }
       case "DELETE /api/files": {
+        const readOnly = refused(place);
+        if (readOnly !== undefined) return json(400, readOnly);
         // As the server refuses it: what would be lost is no longer what the revision assessed.
         const going = under(files, file);
         const now = revision(going.map((path) => `${path}\n${files.get(path)}`).join("\n"));

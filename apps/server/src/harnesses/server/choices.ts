@@ -1,5 +1,5 @@
 /** The harness profiles a selector may offer without resolving a generated environment per entry:
- * built-ins, global files, one workspace's files, and the harness profile files of the repositories a
+ * built-ins, one workspace's files, and the harness profile files of the repositories a
  * wizard has chosen. Keys come from the same discovery the launch uses, so an offered key always
  * resolves. */
 import { basename, isAbsolute } from "node:path";

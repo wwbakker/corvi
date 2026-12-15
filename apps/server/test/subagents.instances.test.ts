@@ -60,6 +60,9 @@ import { changeOwner } from "../src/terminals/server/owner.ts";
 
 /** A launcher that returns a fake window id, so create/open work without a host or a harness. The
  * caller persists the id and the `opened` entry under the lock. */
+/** The change's workspace's folder (the default workspace's): where these tests' profiles live. */
+const workspaceDir = (): string => join(dirname(configPath()), "workspaces", "default");
+
 const fakeLauncher: SubagentLauncher = () => Effect.succeed("@fake");
 
 /** A launcher that opens a real host session running `sleep` in the subagent's directory, with
@@ -96,11 +99,11 @@ beforeAll(async () => {
     createdAt: "2026-01-01T00:00:00.000Z",
   } as Change;
   await mkdir(changeDir(change), { recursive: true });
-  // The shipped reviewer is copied to Global turned off; these tests run it switched on, as a user
-  // does before an agent may use it.
-  await mkdir(join(dirname(configPath()), "subagents"), { recursive: true });
+  // The shipped reviewer is turned off; these tests run a workspace copy of it switched on, as a
+  // user does before an agent may use it.
+  await mkdir(join(workspaceDir(), "subagents"), { recursive: true });
   await writeFile(
-    join(dirname(configPath()), "subagents", "reviewer.subagent.md"),
+    join(workspaceDir(), "subagents", "reviewer.subagent.md"),
     (await readFile(join(builtinSubagentProfilesDir(), "reviewer.subagent.md"), "utf8")).replace(
       "enabled: false\n",
       "",
@@ -122,7 +125,7 @@ const run = <A>(effect: Effect.Effect<A, unknown>): Promise<A> =>
 /** A fresh instance with the (switched on) shipped reviewer profile and one orchestrator message. */
 const fresh = async (): Promise<string> => {
   const created = await run(
-    createSubagent(change, { profile: "global:subagents/reviewer", prompt: "Review it" }, fakeLauncher),
+    createSubagent(change, { profile: "workspace:subagents/reviewer", prompt: "Review it" }, fakeLauncher),
   );
   return created.id;
 };
@@ -131,7 +134,7 @@ const fresh = async (): Promise<string> => {
  * picks up: busy, with nothing to settle it. A window the host does not have (`fakeLauncher`) is
  * gone, as after a reboot, and its pending message answers lost. Close it with `closeAndWait`. */
 const liveBusy = async (own: Change, prompt = "Review it"): Promise<string> =>
-  (await run(createSubagent(own, { profile: "global:subagents/reviewer", prompt }, hostLauncher))).id;
+  (await run(createSubagent(own, { profile: "workspace:subagents/reviewer", prompt }, hostLauncher))).id;
 
 /** Mark an instance's inbound messages through `through` as delivered without claiming a turn:
  * the durable state a settled run leaves behind, so a reply can be attributed to a turn the relay
@@ -162,9 +165,9 @@ const onceParked = <A, E>(count: number, event: Effect.Effect<A, E>): Effect.Eff
 
 test("create writes the record and the initial message, closed by a fake launcher", async () => {
   const created = await run(
-    createSubagent(change, { profile: "global:subagents/reviewer", prompt: "Review it" }, fakeLauncher),
+    createSubagent(change, { profile: "workspace:subagents/reviewer", prompt: "Review it" }, fakeLauncher),
   );
-  expect(created.profile).toBe("global:subagents/reviewer");
+  expect(created.profile).toBe("workspace:subagents/reviewer");
   // The shipped reviewer names no base and nothing else is configured, so the default answers and
   // is not pinned: a later settings change reaches this subagent on its next start.
   expect(created.harnessProfileKey).toBeUndefined();
@@ -181,7 +184,7 @@ test("create writes the record and the initial message, closed by a fake launche
 });
 
 test("create pins the harness key and the model its harness resolves to", async () => {
-  const base = dirname(configPath());
+  const base = workspaceDir();
   await mkdir(join(base, "harnesses"), { recursive: true });
   await mkdir(join(base, "subagents"), { recursive: true });
   await writeFile(
@@ -192,8 +195,8 @@ test("create pins the harness key and the model its harness resolves to", async 
     join(base, "subagents", "oc-profile.subagent.md"),
     "---\nlabel: Open profile\nbasedOnHarnessProfile: oc-env\n---\nDo it.\n",
   );
-  const created = await run(createSubagent(change, { profile: "global:oc-profile" }, fakeLauncher));
-  expect(created.harnessProfileKey).toBe("global:harnesses/oc-env");
+  const created = await run(createSubagent(change, { profile: "workspace:oc-profile" }, fakeLauncher));
+  expect(created.harnessProfileKey).toBe("workspace:harnesses/oc-env");
   expect(created.harnessProfileFrom).toBe("profile");
   expect(created.harness).toBe("opencode");
   expect(created.model).toBe("zai/glm-5.3");
@@ -201,7 +204,9 @@ test("create pins the harness key and the model its harness resolves to", async 
 
 test("create pins the harness profile the change selects, and records where it came from", async () => {
   const selected = { ...change, subagentHarnessProfile: "builtin:pi-bare" } as Change;
-  const created = await run(createSubagent(selected, { profile: "global:subagents/reviewer" }, fakeLauncher));
+  const created = await run(
+    createSubagent(selected, { profile: "workspace:subagents/reviewer" }, fakeLauncher),
+  );
   expect(created.harnessProfileKey).toBe("builtin:pi-bare");
   expect(created.harnessProfileFrom).toBe("change");
   expect(created.harness).toBe("pi");
@@ -209,64 +214,57 @@ test("create pins the harness profile the change selects, and records where it c
 
 test("create runs Claude Code when the change selects it", async () => {
   // A profile that names no program takes the change's selection, here Claude Code.
-  await mkdir(join(dirname(configPath()), "subagents"), { recursive: true });
+  await mkdir(join(workspaceDir(), "subagents"), { recursive: true });
   await writeFile(
-    join(dirname(configPath()), "subagents", "any-harness.subagent.md"),
+    join(workspaceDir(), "subagents", "any-harness.subagent.md"),
     "---\nlabel: Any harness\neffort: high\n---\nDo it.\n",
   );
   const selected = { ...change, subagentHarnessProfile: "builtin:claude" } as Change;
-  const created = await run(createSubagent(selected, { profile: "global:any-harness" }, fakeLauncher));
+  const created = await run(createSubagent(selected, { profile: "workspace:any-harness" }, fakeLauncher));
   expect(created.harness).toBe("claude");
   expect(created.harnessProfileKey).toBe("builtin:claude");
   expect(created.effort).toBe("high");
 });
 
 test("create refuses a profile that is not offered in the change's phase", async () => {
-  await mkdir(join(dirname(configPath()), "subagents"), { recursive: true });
+  await mkdir(join(workspaceDir(), "subagents"), { recursive: true });
   await writeFile(
-    join(dirname(configPath()), "subagents", "phase-only.subagent.md"),
+    join(workspaceDir(), "subagents", "phase-only.subagent.md"),
     "---\nlabel: Phase only\nharness: pi\nphases: [Verification]\n---\nDo it.\n",
   );
-  await expect(run(createSubagent(change, { profile: "global:phase-only" }, fakeLauncher))).rejects.toThrow(
-    /not offered in Implementation/,
-  );
+  await expect(
+    run(createSubagent(change, { profile: "workspace:phase-only" }, fakeLauncher)),
+  ).rejects.toThrow(/not offered in Implementation/);
 });
 
 test("create refuses a profile that is turned off", async () => {
-  await mkdir(join(dirname(configPath()), "subagents"), { recursive: true });
+  await mkdir(join(workspaceDir(), "subagents"), { recursive: true });
   await writeFile(
-    join(dirname(configPath()), "subagents", "turned-off.subagent.md"),
+    join(workspaceDir(), "subagents", "turned-off.subagent.md"),
     "---\nlabel: Turned off\nharness: pi\nenabled: false\n---\nDo it.\n",
   );
-  await expect(run(createSubagent(change, { profile: "global:turned-off" }, fakeLauncher))).rejects.toThrow(
-    /"Turned off" is turned off/,
-  );
+  await expect(
+    run(createSubagent(change, { profile: "workspace:turned-off" }, fakeLauncher)),
+  ).rejects.toThrow(/"Turned off" is turned off/);
 });
 
-test("the old builtin:reviewer key names the global copy: refused while off, run once on", async () => {
-  const copy = join(dirname(configPath()), "subagents", "reviewer.subagent.md");
-  const on = await readFile(copy, "utf8");
-  const shipped = await readFile(join(builtinSubagentProfilesDir(), "reviewer.subagent.md"), "utf8");
-  await writeFile(copy, shipped);
-  try {
-    await expect(run(createSubagent(change, { profile: "builtin:reviewer" }, fakeLauncher))).rejects.toThrow(
-      /"Reviewer" is turned off/,
-    );
-  } finally {
-    await writeFile(copy, on);
-  }
-  const created = await run(
-    createSubagent(change, { profile: "builtin:reviewer", prompt: "Review it" }, fakeLauncher),
+test("builtin:reviewer names the shipped profile, which is off: refused; the workspace's copy runs", async () => {
+  await expect(run(createSubagent(change, { profile: "builtin:reviewer" }, fakeLauncher))).rejects.toThrow(
+    /"Reviewer" is turned off/,
   );
-  expect(created.profile).toBe("global:subagents/reviewer");
+  // A bare name reads the workspace's copy first, switched on.
+  const created = await run(
+    createSubagent(change, { profile: "reviewer", prompt: "Review it" }, fakeLauncher),
+  );
+  expect(created.profile).toBe("workspace:subagents/reviewer");
   expect(created.label).toBe("Reviewer");
 });
 
 test("create refuses an unknown profile, naming the ones there are", async () => {
   await expect(
-    run(createSubagent(change, { profile: "global:subagents/nope" }, fakeLauncher)),
+    run(createSubagent(change, { profile: "workspace:subagents/nope" }, fakeLauncher)),
   ).rejects.toThrow(
-    /^no such profile: global:subagents\/nope\. The profiles here: .*global:subagents\/reviewer/,
+    /^no such profile: workspace:subagents\/nope\. The profiles here: .*workspace:subagents\/reviewer/,
   );
   // A bare id is not a key of another scope: it fits a profile's id or nothing.
   await expect(run(createSubagent(change, { profile: "nope" }, fakeLauncher))).rejects.toThrow(
@@ -278,7 +276,7 @@ test("create takes a profile's bare id when one profile has it", async () => {
   const created = await run(
     createSubagent(change, { profile: "reviewer", prompt: "Review it" }, fakeLauncher),
   );
-  expect(created.profile).toBe("global:subagents/reviewer");
+  expect(created.profile).toBe("workspace:subagents/reviewer");
 });
 
 test("a profile in a workspace folder of the user's is named by its name, its path or its key", async () => {
@@ -302,7 +300,9 @@ test("a profile in a workspace folder of the user's is named by its name, its pa
 });
 
 test("create with no task still sends exactly one first message with the await instruction", async () => {
-  const created = await run(createSubagent(change, { profile: "global:subagents/reviewer" }, fakeLauncher));
+  const created = await run(
+    createSubagent(change, { profile: "workspace:subagents/reviewer" }, fakeLauncher),
+  );
   expect(created.messages).toHaveLength(1);
   expect(created.messages[0]?.role).toBe("orchestrator");
   expect(created.messages[0]?.body).toContain(AWAIT_INSTRUCTIONS);
@@ -352,7 +352,7 @@ test("a settled turn is appended, clears the open turn, and becomes the result",
 test("await wakes on a relayed reply and reports it parked", async () => {
   const own = await isolatedChange();
   const created = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "Review it" }, hostLauncher),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "Review it" }, hostLauncher),
   );
   try {
     // The live turn is working, so the await is not ready until its reply lands; the relayed
@@ -396,7 +396,7 @@ test("an interrupted turn says how its window ended, in await and the view", asy
       command: ["sh", "-c", "sleep 1; exit 3"],
     }).pipe(Effect.mapError((failure) => new BadRequestError({ message: failure.message })));
   const created = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "Review it" }, crashing),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "Review it" }, crashing),
   );
   await run(nextForSubagent(own, created.id)); // claim #1
   // While its window lives there is no end to speak of.
@@ -438,7 +438,7 @@ test("a check-in answers timeout with how a busy target stands, and all waits fo
   // Its first message is not picked up while its window lives: nothing settles it.
   const busy = await liveBusy(own);
   const settled = (
-    await run(createSubagent(own, { profile: "global:subagents/reviewer", prompt: "b" }, fakeLauncher))
+    await run(createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "b" }, fakeLauncher))
   ).id;
   await run(nextForSubagent(own, settled)); // claimed with no live window: interrupted
   try {
@@ -515,7 +515,7 @@ test("await answers lost from the state when the window closed before the call",
 test("await answers idle, naming the turn, for a delivered turn with no window and no reply", async () => {
   const own = await isolatedChange();
   const { id } = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "Review it" }, fakeLauncher),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "Review it" }, fakeLauncher),
   );
   await deliveredThrough(own, id, 1);
   const awaited = await run(awaitReady(own, { ids: [id], mode: "any", waitMs: 0 }));
@@ -525,7 +525,7 @@ test("await answers idle, naming the turn, for a delivered turn with no window a
 test("await --all reports a lost subagent even though another becomes ready", async () => {
   const own = await isolatedChange();
   const a = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "a" }, fakeLauncher),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "a" }, fakeLauncher),
   );
   const b = { id: await liveBusy(own, "b") };
   try {
@@ -691,7 +691,7 @@ test("a retried send changes nothing, and opens nothing", async () => {
 test("a message to a subagent of a finished change opens nothing", async () => {
   const own = await isolatedChange();
   const id = (
-    await run(createSubagent(own, { profile: "global:subagents/reviewer", prompt: "x" }, fakeLauncher))
+    await run(createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "x" }, fakeLauncher))
   ).id;
   const finished = { ...own, completedAt: "2026-01-02T00:00:00.000Z" } as Change;
   const counting = countingLauncher();
@@ -743,7 +743,7 @@ test("a create with the same idempotency key returns the same instance", async (
   const a = await run(
     createSubagent(
       change,
-      { profile: "global:subagents/reviewer", prompt: "x" },
+      { profile: "workspace:subagents/reviewer", prompt: "x" },
       fakeLauncher,
       "create-key-1",
     ),
@@ -751,7 +751,7 @@ test("a create with the same idempotency key returns the same instance", async (
   const b = await run(
     createSubagent(
       change,
-      { profile: "global:subagents/reviewer", prompt: "x" },
+      { profile: "workspace:subagents/reviewer", prompt: "x" },
       fakeLauncher,
       "create-key-1",
     ),
@@ -787,7 +787,7 @@ test("await returns immediately when a subagent is already idle", async () => {
   const record: SubagentRecord = {
     id,
     changeId: own.id,
-    profile: "global:subagents/reviewer",
+    profile: "workspace:subagents/reviewer",
     label: "Reviewer",
     harness: "pi",
     createdBy: "orchestrator",
@@ -803,10 +803,10 @@ test("await returns immediately when a subagent is already idle", async () => {
 test("await --any resolves on whichever subagent becomes ready first", async () => {
   const own = await isolatedChange();
   const a = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "a" }, hostLauncher),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "a" }, hostLauncher),
   );
   const b = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "b" }, hostLauncher),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "b" }, hostLauncher),
   );
   try {
     await run(nextForSubagent(own, a.id));
@@ -839,10 +839,10 @@ test("await --any resolves on whichever subagent becomes ready first", async () 
 test("await --all waits for every subagent to be ready", async () => {
   const own = await isolatedChange();
   const a = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "a" }, hostLauncher),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "a" }, hostLauncher),
   );
   const b = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "b" }, hostLauncher),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "b" }, hostLauncher),
   );
   try {
     await run(nextForSubagent(own, a.id));
@@ -871,7 +871,7 @@ test("await --all waits for every subagent to be ready", async () => {
 test("await --turn returns an earlier reply while a newer turn is in flight", async () => {
   const own = await isolatedChange();
   const created = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "Review it" }, hostLauncher),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "Review it" }, hostLauncher),
   );
   try {
     await run(nextForSubagent(own, created.id)); // claim #1
@@ -891,7 +891,7 @@ test("await --turn returns an earlier reply while a newer turn is in flight", as
 test("await --turn waits for an unsettled turn and wakes on its reply", async () => {
   const own = await isolatedChange();
   const created = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "Review it" }, hostLauncher),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "Review it" }, hostLauncher),
   );
   try {
     await run(nextForSubagent(own, created.id)); // claim #1
@@ -1026,13 +1026,13 @@ test("a reply cannot credit a turn the relay never delivered", async () => {
 test("await --all returns one outcome per target with lost over interrupted over ready", async () => {
   const own = await isolatedChange();
   const a = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "a" }, fakeLauncher),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "a" }, fakeLauncher),
   );
   const b = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "b" }, fakeLauncher),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "b" }, fakeLauncher),
   );
   const c = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "c" }, fakeLauncher),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "c" }, fakeLauncher),
   );
   await run(closeSubagent(own, a.id));
   await run(nextForSubagent(own, b.id)); // claimed with no live window: interrupted
@@ -1053,7 +1053,7 @@ test("await --all returns one outcome per target with lost over interrupted over
 test("await --all discards a settled sibling when the horizon expires", async () => {
   const own = await isolatedChange();
   const settled = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "a" }, fakeLauncher),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "a" }, fakeLauncher),
   );
   const waiting = { id: await liveBusy(own, "b") };
   try {
@@ -1133,7 +1133,7 @@ test("await and result are read-only: repeated calls leave the record unchanged"
 test("closing and reopening a subagent resumes the same pinned harness session", async () => {
   const own = await isolatedChange();
   const created = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "Review it" }, hostLauncher),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "Review it" }, hostLauncher),
   );
 
   // The launch contract: the harness pinned to the subagent id, in the subagent's own directory.
@@ -1181,7 +1181,7 @@ test("explicit open selects the subagent's window; create leaves the current one
   // An interactive shell the user is looking at before any subagent exists.
   const shell = await newWindowAsync(changeOwner(own.id), changeDir(own));
   const created = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "Review it" }, hostLauncher),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "Review it" }, hostLauncher),
   );
   expect(created.presence).toBe("attached");
   // Creation is background work: it must not steal the active terminal from the shell.
@@ -1202,7 +1202,7 @@ test("explicit open selects the subagent's window; create leaves the current one
 test("a subagent on a host session is discovered, presented, relays, and closes", async () => {
   const own = await isolatedChange();
   const created = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "Review it" }, hostLauncher),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "Review it" }, hostLauncher),
   );
   expect(created.presence).toBe("attached");
 
@@ -1258,7 +1258,7 @@ test("a subagent on a host session is discovered, presented, relays, and closes"
 test("an attributed reply for turn 1 does not settle the claimed turn 3", async () => {
   const own = await isolatedChange();
   const created = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "Review it" }, hostLauncher),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "Review it" }, hostLauncher),
   );
   try {
     await run(nextForSubagent(own, created.id)); // claim #1
@@ -1293,7 +1293,7 @@ test("an attributed reply for turn 1 does not settle the claimed turn 3", async 
 test("await times out, never ready, while a claimed turn's reporter is still waiting", async () => {
   const own = await isolatedChange();
   const created = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "Review it" }, hostLauncher),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "Review it" }, hostLauncher),
   );
   try {
     expect(created.presence).toBe("attached");
@@ -1329,7 +1329,7 @@ test("await times out, never ready, while a claimed turn's reporter is still wai
 test("a turn whose pane has long been waiting without a reply is named overdue by await and the view", async () => {
   const own = await isolatedChange();
   const created = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "Review it" }, hostLauncher),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "Review it" }, hostLauncher),
   );
   try {
     await withEnv({ CORVI_SUBAGENT_POLL_MS: "60", CORVI_REPLY_OVERDUE_MS: "0" }, async () => {
@@ -1372,7 +1372,7 @@ const brokenAgyExtension = async (): Promise<{
   readonly dirs: { readonly opencode: string; readonly antigravity: string };
   readonly gone: string;
 }> => {
-  const base = dirname(configPath());
+  const base = workspaceDir();
   await mkdir(join(base, "subagents"), { recursive: true });
   await writeFile(
     join(base, "subagents", "agy-reviewer.subagent.md"),
@@ -1393,7 +1393,7 @@ test("an agy subagent is refused while its plugin link dangles, and leaves nothi
   const { dirs, gone } = await brokenAgyExtension();
   await withRuntime({ agentExtensions: { dirs, appRoot: tmp, repoint: false } }, async () => {
     // The server's own launcher: the refusal comes before a message is claimed or a window opens.
-    const refused = run(createSubagent(own, { profile: "global:agy-reviewer", prompt: "Review it" }));
+    const refused = run(createSubagent(own, { profile: "workspace:agy-reviewer", prompt: "Review it" }));
     await expect(refused).rejects.toThrow("Antigravity plugin is not installed");
     await expect(refused).rejects.toThrow(gone);
     await expect(refused).rejects.toThrow("bun run extension:install:antigravity");
@@ -1409,7 +1409,7 @@ test("a silent agy turn names its plugin's problem as the cause, in await and th
   const own = await isolatedChange();
   const { dirs } = await brokenAgyExtension();
   const created = await run(
-    createSubagent(own, { profile: "global:agy-reviewer", prompt: "Review it" }, hostLauncher),
+    createSubagent(own, { profile: "workspace:agy-reviewer", prompt: "Review it" }, hostLauncher),
   );
   try {
     // No grace: a turn nothing reports on is silent from its start.
@@ -1477,7 +1477,7 @@ const typedSoFar = async (window: string, file: string): Promise<string> => {
 test("an antigravity subagent starts on its first message and has the rest typed in, one settled turn at a time", async () => {
   const own = await isolatedChange();
   const created = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "Review it" }, fakeLauncher),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "Review it" }, fakeLauncher),
   );
   const record = (await run(readInstance(changeDir(own), created.id)))!;
   await run(writeRecord(changeDir(own), { ...record, harness: "antigravity" }));
@@ -1544,7 +1544,7 @@ const typedSubagent = async (): Promise<{
   // On disk, as a real change is: a reporter's `waiting` finds the change by its id.
   await Effect.runPromise(writeChange(own));
   const created = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "Review it" }, fakeLauncher),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "Review it" }, fakeLauncher),
   );
   const record = (await run(readInstance(changeDir(own), created.id)))!;
   await run(writeRecord(changeDir(own), { ...record, harness: "antigravity" }));
@@ -1676,7 +1676,7 @@ test("Continue on an interrupted subagent whose window is gone reopens it on the
 }, 40_000);
 
 test("an agy subagent pins its harness profile's effort: agy takes it only on its command line", async () => {
-  const base = dirname(configPath());
+  const base = workspaceDir();
   await mkdir(join(base, "harnesses"), { recursive: true });
   await mkdir(join(base, "subagents"), { recursive: true });
   await writeFile(
@@ -1687,13 +1687,13 @@ test("an agy subagent pins its harness profile's effort: agy takes it only on it
     join(base, "subagents", "agy-profile.subagent.md"),
     "---\nlabel: agy profile\nbasedOnHarnessProfile: agy-env\n---\nDo it.\n",
   );
-  const created = await run(createSubagent(change, { profile: "global:agy-profile" }, fakeLauncher));
+  const created = await run(createSubagent(change, { profile: "workspace:agy-profile" }, fakeLauncher));
   expect(created.harness).toBe("antigravity");
   expect(created.effort).toBe("xhigh");
 });
 
 test("a claude subagent pins its harness profile's effort: claude takes it only on its command line", async () => {
-  const base = dirname(configPath());
+  const base = workspaceDir();
   await mkdir(join(base, "harnesses"), { recursive: true });
   await mkdir(join(base, "subagents"), { recursive: true });
   await writeFile(
@@ -1704,7 +1704,7 @@ test("a claude subagent pins its harness profile's effort: claude takes it only 
     join(base, "subagents", "claude-profile.subagent.md"),
     "---\nlabel: claude profile\nbasedOnHarnessProfile: claude-env\n---\nDo it.\n",
   );
-  const created = await run(createSubagent(change, { profile: "global:claude-profile" }, fakeLauncher));
+  const created = await run(createSubagent(change, { profile: "workspace:claude-profile" }, fakeLauncher));
   expect(created.harness).toBe("claude");
   expect(created.effort).toBe("max");
   // And the launch passes it.
@@ -1716,7 +1716,7 @@ test("a claude subagent pins its harness profile's effort: claude takes it only 
 test("a claim that never reached the harness is released: its message is pending again", async () => {
   const own = await isolatedChange();
   const created = await run(
-    createSubagent(own, { profile: "global:subagents/reviewer", prompt: "Go" }, fakeLauncher),
+    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "Go" }, fakeLauncher),
   );
   const dir = changeDir(own);
   const claimed = await run(claimInbound(dir, created.id, new Date().toISOString(), undefined, "w-1"));
@@ -1772,7 +1772,7 @@ test("a parked next or await whose client hangs up is interrupted, freeing its w
   // live subagent that is busy with nothing to settle it.
   const settled = (
     await run(
-      createSubagent(own, { profile: "global:subagents/reviewer", prompt: "Review it" }, fakeLauncher),
+      createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "Review it" }, fakeLauncher),
     )
   ).id;
   await run(nextForSubagent(own, settled));
@@ -1838,7 +1838,7 @@ test("a turn that ended on a usage limit answers failed, and the answer the harn
 test("await --all ranks failed under interrupted and over ready", async () => {
   const own = await isolatedChange();
   const create = async (prompt: string): Promise<string> =>
-    (await run(createSubagent(own, { profile: "global:subagents/reviewer", prompt }, fakeLauncher))).id;
+    (await run(createSubagent(own, { profile: "workspace:subagents/reviewer", prompt }, fakeLauncher))).id;
   const [interrupted, failed, ready] = [await create("a"), await create("b"), await create("c")];
   for (const id of [interrupted, failed, ready]) await run(nextForSubagent(own, id));
   await run(recordTurn(own, failed, { text: "x", inReplyTo: 1, failed: "quota exceeded" }));

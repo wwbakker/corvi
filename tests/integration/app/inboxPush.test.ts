@@ -238,13 +238,13 @@ test("a subagent's window carries neither setting", async () => {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      root: { _tag: "global" },
+      root: { _tag: "workspace", workspace: "default" },
       file: "subagents/helper.subagent.md",
       content: "---\nlabel: Helper\nharness: claude\n---\nHelp.\n",
     }),
   });
   expect(written.status).toBe(200);
-  const created = await post(`/api/changes/${id}/subagents`, { profile: "global:helper", prompt: "Go" });
+  const created = await post(`/api/changes/${id}/subagents`, { profile: "workspace:helper", prompt: "Go" });
   expect(created.status).toBe(201);
   expect((await fileUntil(`${claudeEnv()}-subagent`, (text) => text !== "")).trim()).toBe("unset unset");
 }, 60_000);

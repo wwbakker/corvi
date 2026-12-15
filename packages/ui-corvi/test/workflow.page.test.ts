@@ -39,6 +39,10 @@ const openWorkflow = async (
   return { page, workflow };
 };
 
+/** Copy a shipped template or step into the workspace, as Copy to does: the built-in is read-only. */
+const copyBuiltin = (workflow: FakeWorkflow, kind: "templates" | "steps", id: string): void =>
+  workflow[kind].write({ scope: "workspace", id, text: workflow[kind].file("builtin", id)?.text ?? "" });
+
 const stepIds = (workflow: FakeWorkflow): readonly string[] =>
   (workflow.workflow()?.steps ?? []).map((step) => step.id);
 
@@ -111,7 +115,7 @@ test.skipIf(!usable)(
     await dialog.locator("button", { hasText: "Save" }).click();
     await page.locator(".workflow-tool", { hasText: "Implement" }).nth(1).waitFor();
     expect(await page.locator(".workflow-page .notice").textContent()).toBe(
-      "saved as global:workflow-steps/my-implement",
+      "saved as workspace:my-implement",
     );
     // The step remembers the file it was saved as, so a template saved later points to it.
     await waitFor(
@@ -122,15 +126,20 @@ test.skipIf(!usable)(
     // Saved again, the dialog lists what is already there; picking one reuses its id, and saving
     // over it asks first — declined, the dialog stays and the file is as it was; accepted, it is
     // replaced. The file is changed behind the page first, so each outcome can be told apart.
-    const myImplement = (): string | undefined => workflow.steps.file("global", "my-implement")?.text;
-    workflow.steps.write({ scope: "global", id: "my-implement", text: "---\nlabel: Older\n---\nOlder.\n" });
+    const myImplement = (): string | undefined => workflow.steps.file("workspace", "my-implement")?.text;
+    workflow.steps.write({
+      scope: "workspace",
+      id: "my-implement",
+      text: "---\nlabel: Older\n---\nOlder.\n",
+    });
     await page.locator('.workflow-node[data-step="implement"]').click({ button: "right" });
     await page.locator(".workflow-menu button", { hasText: "Save to catalogue…" }).click();
     const existing = dialog.locator(".workflow-save-existing button", { hasText: "my-implement" });
     await existing.waitFor();
     expect(await existing.textContent()).toBe("Older my-implement");
-    // The id it offers is the step's own, and the shipped "implement" is already a global file.
-    expect(await dialog.locator("button[type=submit]").textContent()).toBe("Overwrite…");
+    // The id it offers is the step's own: the shipped "implement" is a built-in, not this
+    // workspace's, so that saves plainly.
+    expect(await dialog.locator("button[type=submit]").textContent()).toBe("Save");
     await existing.click();
     expect(await dialog.locator("input").inputValue()).toBe("my-implement");
     expect(await existing.getAttribute("aria-pressed")).toBe("true");
@@ -139,16 +148,14 @@ test.skipIf(!usable)(
     if (process.env.CORVI_WORKFLOW_SHOTS)
       await page.screenshot({ path: join(process.env.CORVI_WORKFLOW_SHOTS, "save-existing.png") });
 
-    // This workspace has none of its own: nothing to pick, and the same id saves there plainly.
-    await dialog.locator("select").selectOption("workspace");
-    expect(await dialog.locator(".workflow-save-existing .hint").textContent()).toBe("None yet.");
-    expect(await dialog.locator("button[type=submit]").textContent()).toBe("Save");
-    await dialog.locator("select").selectOption("global");
+    // It saves in the change's workspace, and says so: there is no other place to pick.
+    expect(await dialog.locator("select").count()).toBe(0);
+    expect(await dialog.textContent()).toContain("Saved in this workspace.");
 
     await dialog.locator("button", { hasText: "Overwrite…" }).click();
     await waitFor("the overwrite question", async () => overwrites.length === 1);
     expect(overwrites[0]).toBe(
-      'Overwrite the workflow step "Older" (my-implement) in Global? What it holds now is replaced, and every workflow template that points to it changes with it.',
+      'Overwrite the workflow step "Older" (my-implement) in this workspace? What it holds now is replaced, and every workflow template that points to it changes with it.',
     );
     expect(await dialog.isVisible()).toBe(true);
     expect(myImplement()).toContain("label: Older");
@@ -156,7 +163,7 @@ test.skipIf(!usable)(
     await page.locator("dialog[open]").waitFor({ state: "detached" });
     expect(overwrites.length).toBe(2);
     expect(await page.locator(".workflow-page .notice").textContent()).toBe(
-      "saved as global:workflow-steps/my-implement",
+      "saved as workspace:my-implement",
     );
     expect(myImplement()).toContain("label: Implement");
 
@@ -211,7 +218,10 @@ test.skipIf(!usable)(
 test.skipIf(!usable)(
   "a template's step that points to a step file is read-only on the canvas until it is copied",
   async () => {
-    const { page } = await openWorkflow("/configuration");
+    const { page } = await openWorkflow("/configuration", (workflow) => {
+      copyBuiltin(workflow, "templates", "feature");
+      copyBuiltin(workflow, "steps", "agent-review");
+    });
     await editTemplate(page, "feature");
     await page.locator('.workflow-node[data-step="review"]').click();
     const inspector = page.locator(".workflow-inspector");
@@ -228,6 +238,15 @@ test.skipIf(!usable)(
     const dialog = page.locator("dialog.workflow-step-file-dialog");
     expect(await dialog.getByLabel("workflow step file").inputValue()).toContain("label: Agent review");
     await dialog.locator("button", { hasText: "Cancel" }).click();
+
+    // A built-in step's file is shown read-only: it is changed by copying it to a workspace.
+    await page.locator('.workflow-node[data-step="plan"]').click();
+    await inspector.locator("button", { hasText: "Edit step file" }).click();
+    expect(await dialog.getByLabel("workflow step file").getAttribute("readonly")).not.toBeNull();
+    expect(await dialog.innerText()).toContain("builtin:plan");
+    expect(await dialog.locator("button", { hasText: "Save step file" }).count()).toBe(0);
+    await dialog.locator("button", { hasText: "Close" }).click();
+    await page.locator('.workflow-node[data-step="review"]').click();
 
     // A copy is the template's own: editable, and written out in full in the YAML.
     await inspector.locator("button", { hasText: "Make a copy" }).click();
@@ -291,7 +310,7 @@ test.skipIf(!usable)(
   async () => {
     const { page } = await openWorkflow("/configuration", (workflow) =>
       workflow.templates.write({
-        scope: "global",
+        scope: "workspace",
         id: "dangling",
         text: "label: Dangling\nsteps: [{ id: a, step: gone }]\n",
       }),
@@ -331,9 +350,9 @@ const shot = async (page: Page, name: string): Promise<void> => {
     await page.screenshot({ path: join(process.env.CORVI_WORKFLOW_SHOTS, `${name}.png`) });
 };
 
-/** Open Global's template `id` in the Configuration view. */
+/** Open the default workspace's template `id` in the Configuration view. */
 const editTemplate = (page: Page, id: string): Promise<void> =>
-  openConfigFile(page, `Global/workflow-templates/${id}.workflow.yaml`);
+  openConfigFile(page, `default/${id}.workflow.yaml`);
 
 test.skipIf(!usable)(
   "Start leads to the first step, and connecting it to another step moves the start",
@@ -433,9 +452,9 @@ test.skipIf(!usable)(
   "a template turned off stays off through an edit on the canvas",
   async () => {
     const { page, workflow } = await openWorkflow("/configuration", (files) =>
-      files.templates.write({ scope: "global", id: "resting", text: `enabled: false\n${TRIAGE}` }),
+      files.templates.write({ scope: "workspace", id: "resting", text: `enabled: false\n${TRIAGE}` }),
     );
-    const saved = (): string | undefined => workflow.templates.file("global", "resting")?.text;
+    const saved = (): string | undefined => workflow.templates.file("workspace", "resting")?.text;
     await editTemplate(page, "resting");
     // Its inline step saved to the catalogue becomes a reference: the template is still off.
     const look = page.locator('.workflow-node[data-step="look"]');
@@ -462,8 +481,12 @@ test.skipIf(!usable)(
   "a step saved to the catalogue under a bare name that finds a nested file is saved over that file",
   async () => {
     const { page, workflow } = await openWorkflow("/configuration", (files) => {
-      files.templates.write({ scope: "global", id: "nests", text: TRIAGE });
-      files.steps.write({ scope: "global", id: "team/look-step", text: "---\nlabel: Older\n---\nOlder.\n" });
+      files.templates.write({ scope: "workspace", id: "nests", text: TRIAGE });
+      files.steps.write({
+        scope: "workspace",
+        id: "team/look-step",
+        text: "---\nlabel: Older\n---\nOlder.\n",
+      });
     });
     const asked: string[] = [];
     page.on("dialog", (dialog) => {
@@ -480,16 +503,16 @@ test.skipIf(!usable)(
     await look.locator(".tag", { hasText: "look-step" }).waitFor();
     expect(asked[0]).toContain("(team/look-step)");
     // Over the nested file, not beside it: the bare name still finds it alone.
-    expect(workflow.steps.file("global", "team/look-step")?.text).not.toContain("Older");
-    expect(workflow.steps.file("global", "look-step")).toBeUndefined();
+    expect(workflow.steps.file("workspace", "team/look-step")?.text).not.toContain("Older");
+    expect(workflow.steps.file("workspace", "look-step")).toBeUndefined();
     // Named by its path, it is the same file, and the template names it by the name that finds it.
     await saveAsOf(page, "look", "team/look-step");
     await page.locator("header button", { hasText: "Save" }).click();
     await waitFor(
       "the template to be written",
-      async () => workflow.templates.file("global", "nests")?.text.includes("step: look-step") === true,
+      async () => workflow.templates.file("workspace", "nests")?.text.includes("step: look-step") === true,
     );
-    expect(workflow.templates.file("global", "nests")?.text).not.toContain("step: team/look-step");
+    expect(workflow.templates.file("workspace", "nests")?.text).not.toContain("step: team/look-step");
   },
   60_000,
 );
@@ -509,10 +532,10 @@ test.skipIf(!usable)(
   "a template's only step can be deleted: the editor says what is missing, the file is marked, and it reads again once it is there",
   async () => {
     const { page, workflow } = await openWorkflow("/configuration", (files) =>
-      files.templates.write({ scope: "global", id: "triage", text: TRIAGE }),
+      files.templates.write({ scope: "workspace", id: "triage", text: TRIAGE }),
     );
     page.on("dialog", (dialog) => void dialog.accept());
-    const saved = (): string | undefined => workflow.templates.file("global", "triage")?.text;
+    const saved = (): string | undefined => workflow.templates.file("workspace", "triage")?.text;
     const problem = page.locator(".error-banner");
     const save = page.locator("header button", { hasText: "Save" });
     await editTemplate(page, "triage");
@@ -524,7 +547,7 @@ test.skipIf(!usable)(
     // A file is a file: saved as it is, it is written, and its row says it does not read.
     await save.click();
     await waitFor("the empty template to be written", async () => saved() !== TRIAGE);
-    const mark = configRow(page, "Global/workflow-templates/triage.workflow.yaml").locator(".fb-mark");
+    const mark = configRow(page, "default/triage.workflow.yaml").locator(".fb-mark");
     await waitFor("the row to be marked", async () => (await mark.count()) > 0);
 
     // The first step dropped is the start; deleted with another one there, Start waits for a step.
@@ -665,8 +688,8 @@ test.skipIf(!usable)(
   "a template takes another workflow as one block, whose ways out are that workflow's outcomes",
   async () => {
     const { page } = await openWorkflow("/configuration", (workflow) => {
-      workflow.templates.write({ scope: "global", id: "composed", text: COMPOSED });
-      workflow.templates.write({ scope: "global", id: "triage", text: TRIAGE });
+      workflow.templates.write({ scope: "workspace", id: "composed", text: COMPOSED });
+      workflow.templates.write({ scope: "workspace", id: "triage", text: TRIAGE });
     });
     await editTemplate(page, "composed");
     const inspector = page.locator(".workflow-inspector");
@@ -748,9 +771,10 @@ test.skipIf(!usable)(
 test.skipIf(!usable)(
   "a block opens its template in the same editor, asking about unsaved edits first, and Back returns",
   async () => {
-    const { page, workflow } = await openWorkflow("/configuration", (files) =>
-      files.templates.write({ scope: "global", id: "composed", text: COMPOSED }),
-    );
+    const { page, workflow } = await openWorkflow("/configuration", (files) => {
+      files.templates.write({ scope: "workspace", id: "composed", text: COMPOSED });
+      copyBuiltin(files, "templates", "feature");
+    });
     const asked: string[] = [];
     page.on("dialog", (dialog) => {
       asked.push(dialog.message());
@@ -775,7 +799,7 @@ test.skipIf(!usable)(
     // Accepted, it is saved and the inner template opens, with the way back.
     await inspector.getByRole("button", { name: "Open template" }).click();
     await waitFor("the inner template", async () => (await title.textContent()) === "Feature");
-    expect(workflow.templates.file("global", "composed")?.text).toContain("label: Complete it");
+    expect(workflow.templates.file("workspace", "composed")?.text).toContain("label: Complete it");
     await page.locator('.workflow-node[data-step="review"]').waitFor();
     await shot(page, "template-block-opened");
     await page.getByRole("button", { name: "Back to Feature and complete" }).click();
@@ -787,11 +811,42 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "Back with an unsaved edit in the inner template asks first: declined it stays, accepted it saves",
+  "a block's built-in template opens read-only, with the way back, and Copy to makes the workspace's own",
   async () => {
     const { page, workflow } = await openWorkflow("/configuration", (files) =>
-      files.templates.write({ scope: "global", id: "composed", text: COMPOSED }),
+      files.templates.write({ scope: "workspace", id: "composed", text: COMPOSED }),
     );
+    await editTemplate(page, "composed");
+    const view = page.locator(".configuration-editor");
+    await page.locator('.workflow-node[data-step="feature"]').click();
+    await page.locator(".workflow-inspector").getByRole("button", { name: "Open template" }).click();
+    await view.getByText("builtin:feature").waitFor();
+    expect(await page.getByRole("button", { name: "Save", exact: true }).count()).toBe(0);
+
+    // Back returns to the template it was opened from.
+    await page.getByRole("button", { name: "Back to Feature and complete" }).click();
+    await page.locator('.workflow-node.block[data-step="feature"]').waitFor();
+
+    // Opened again, it copies to the workspace as the tree's Built-in would.
+    await page.locator('.workflow-node[data-step="feature"]').click();
+    await page.locator(".workflow-inspector").getByRole("button", { name: "Open template" }).click();
+    await view.getByRole("button", { name: "Copy to Default workspace" }).click();
+    await waitFor("the copy", async () => workflow.templates.file("workspace", "feature") !== undefined);
+    expect(workflow.templates.file("workspace", "feature")?.text).toBe(
+      workflow.templates.file("builtin", "feature")?.text,
+    );
+    await page.getByRole("button", { name: "Save", exact: true }).waitFor();
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "Back with an unsaved edit in the inner template asks first: declined it stays, accepted it saves",
+  async () => {
+    const { page, workflow } = await openWorkflow("/configuration", (files) => {
+      files.templates.write({ scope: "workspace", id: "composed", text: COMPOSED });
+      copyBuiltin(files, "templates", "feature");
+    });
     const asked: string[] = [];
     page.on("dialog", (dialog) => {
       asked.push(dialog.message());
@@ -816,7 +871,7 @@ test.skipIf(!usable)(
     expect(await title.textContent()).toBe("Feature");
     await back.click();
     await waitFor("the outer template", async () => (await title.textContent()) === "Feature and complete");
-    expect(workflow.templates.file("global", "feature")?.text).toContain("label: Feature it");
+    expect(workflow.templates.file("workspace", "feature")?.text).toContain("label: Feature it");
   },
   60_000,
 );
@@ -825,7 +880,7 @@ test.skipIf(!usable)(
   "chosen steps become a template with a block in their place, and a block is written out in place",
   async () => {
     const { page, workflow } = await openWorkflow("/configuration", (files) =>
-      files.templates.write({ scope: "global", id: "long", text: LONG }),
+      files.templates.write({ scope: "workspace", id: "long", text: LONG }),
     );
     await editTemplate(page, "long");
     const inspector = page.locator(".workflow-inspector");
@@ -861,7 +916,7 @@ test.skipIf(!usable)(
     await dialog.getByLabel("Template id").fill("work");
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await dialog.waitFor({ state: "detached" });
-    const saved = workflow.templates.file("global", "work")?.text ?? "";
+    const saved = workflow.templates.file("workspace", "work")?.text ?? "";
     expect(saved).toContain("start: build");
     expect(saved).toContain("outcome: approved");
     const block = page.locator('.workflow-node.block[data-step="work"]');
@@ -886,7 +941,7 @@ test.skipIf(!usable)(
     await shot(page, "template-written-out");
     await page.locator(".page button.create", { hasText: "Save" }).click();
     await waitFor("the template to be saved", async () =>
-      (workflow.templates.file("global", "long")?.text ?? "").includes("block: work"),
+      (workflow.templates.file("workspace", "long")?.text ?? "").includes("block: work"),
     );
   },
   60_000,
@@ -897,7 +952,7 @@ test.skipIf(!usable)(
   async () => {
     const { page } = await openWorkflow("/configuration", (workflow) =>
       workflow.templates.write({
-        scope: "global",
+        scope: "workspace",
         id: "odd",
         text: "label: Odd\nsteps: [{ id: a, workflow: gone }, { id: b, workflow: odd }]\nedges: [{ from: a, to: b }]\n",
       }),
@@ -907,9 +962,7 @@ test.skipIf(!usable)(
     await page.locator('.workflow-node[data-step="a"]').click();
     await error.filter({ hasText: 'No workflow template "gone" here' }).waitFor();
     await page.locator('.workflow-node[data-step="b"]').click();
-    await error
-      .filter({ hasText: "it contains itself (workflow-templates/odd → workflow-templates/odd)" })
-      .waitFor();
+    await error.filter({ hasText: "it contains itself (odd → odd)" }).waitFor();
   },
   60_000,
 );
@@ -918,7 +971,7 @@ test.skipIf(!usable)(
   "a change shows a block's steps in a frame, named wherever a step's name alone would not tell",
   async () => {
     const workflow = fakeWorkflow(fake, CHANGE, "composed", [
-      { scope: "global", id: "composed", text: COMPOSED },
+      { scope: "workspace", id: "composed", text: COMPOSED },
     ]);
     const changes = fakeChanges([{ id: CHANGE, title: "Workflow page", state: "Implementation" }]);
     const page = await open(`/changes/${CHANGE}/workflow`, {
@@ -974,9 +1027,9 @@ test.skipIf(!usable)(
   "a step or a workflow dropped inside a block's frame joins that block",
   async () => {
     const { page } = await openWorkflow("/configuration", (workflow) => {
-      workflow.templates.write({ scope: "global", id: "triage", text: TRIAGE });
+      workflow.templates.write({ scope: "workspace", id: "triage", text: TRIAGE });
       workflow.templates.write({
-        scope: "global",
+        scope: "workspace",
         id: "framed",
         text: `label: Framed
 steps:

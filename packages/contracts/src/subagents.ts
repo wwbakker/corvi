@@ -86,7 +86,7 @@ const MessageCursor = Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo
 export const SubagentRecordSchema = Schema.Struct({
   id: Schema.String,
   changeId: Schema.String,
-  /** The resolved profile key (`global:reviewer`), not its text. */
+  /** The resolved profile key (`workspace:reviewer`), not its text. */
   profile: Schema.String,
   label: Schema.String,
   /** The harness profile the subagent was created with — pinned only when the profile's own

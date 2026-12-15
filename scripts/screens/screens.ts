@@ -390,9 +390,9 @@ const makeFixture = async (url: string): Promise<void> => {
   await git(["add", "."], repo);
   await git(["commit", "-m", "init"], repo);
 
-  // Global's files the Configuration view lists, by their types' names. Each is the smallest file
-  // that parses, so an editor has something to open.
-  const configDir = dirname(FIXTURE_CONFIG);
+  // The default workspace's files the Configuration view lists, by their types' names. Each is the
+  // smallest file that parses, so an editor has something to open.
+  const configDir = join(dirname(FIXTURE_CONFIG), "workspaces", "default");
   await writeFixtureFile(
     join(configDir, "actions", "sharpen-plan.prompt.md"),
     "---\nlabel: Sharpen the plan\nkind: prompt\ntarget: agent\nstart: pi\n---\n" +
@@ -415,6 +415,10 @@ const makeFixture = async (url: string): Promise<void> => {
   await writeFixtureFile(
     join(configDir, "subagents", "reviewer.subagent.md"),
     "---\nlabel: Reviewer\nharness: pi\neffort: high\n---\nReview {plan} for {id}: correctness first, then tests.\n",
+  );
+  await writeFixtureFile(
+    join(configDir, "workflow-templates", "daily.workflow.yaml"),
+    "label: Daily\nsteps:\n  - { id: plan, step: plan }\n  - { id: implement, step: implement }\nedges:\n  - { from: plan, to: implement }\n",
   );
   await writeFixtureFile(
     join(configDir, "subagents", "explorer.subagent.md"),

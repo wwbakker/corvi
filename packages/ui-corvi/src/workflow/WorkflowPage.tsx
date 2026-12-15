@@ -83,7 +83,6 @@ export function WorkflowPage({
     if (savingWhat === null) return null;
     const workspace = library?.workspace;
     const places: ConfigPlace[] = [
-      { id: "global", label: "Global", source: "global", client, root: { _tag: "global" } },
       ...(workspace === undefined
         ? []
         : [
@@ -299,15 +298,14 @@ export function WorkflowPage({
           what={savingAs.step === undefined ? "template" : "step"}
           initialId={savingAs.step ?? workflow.template ?? "my-workflow"}
           existing={existing}
-          // Which files "this workspace" holds is known once the library has said which it is.
-          workspace={library?.workspace !== undefined}
+          place="this workspace"
           onCancel={() => setSavingAs(null)}
-          onConfirm={async (id, scope, overwrite) => {
+          onConfirm={async (id, overwrite) => {
             try {
               // The dialog asked before replacing a file there: only then may the save replace one.
               const saved = await client.workflow.saveAs(ChangeId.make(changeId), {
                 id,
-                scope,
+                scope: "workspace",
                 ...(savingAs.step === undefined ? {} : { step: savingAs.step }),
                 ...(overwrite ? { overwrite: true } : {}),
               });

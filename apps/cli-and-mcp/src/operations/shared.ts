@@ -106,7 +106,7 @@ export const forceRefusal = (error: unknown, surface: Surface): CliFailure | und
 
 /** A list of the configuration files of some types a change sees, as written, with their problems:
  * one line per file, its key, label, whether it is off, and what is wrong with it. The shipped files
- * are left out: they are copied to Global, where they are listed as the user's own. */
+ * are listed too, by their `builtin:` keys. */
 export const configFileList = (options: {
   readonly name: string;
   readonly cliPath: readonly string[];

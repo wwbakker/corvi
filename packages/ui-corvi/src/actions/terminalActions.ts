@@ -45,9 +45,8 @@ export const applicableActions = (
 /** A more specific scope's file wins over a more general one's of the same id. */
 const SCOPE_RANK: Record<ActionSummaryDto["source"], number> = {
   builtin: 0,
-  global: 1,
-  workspace: 2,
-  repository: 3,
+  workspace: 1,
+  repository: 2,
 };
 
 /** The notice after a run, naming the window it went to ("Pasted into orders-api — read it and
@@ -133,12 +132,11 @@ export function useTerminalActions({
       // the menu's subject: what follows runs in a window.
       separated: index === 0,
       disabled: disabled === true,
-      // Workspace and repository actions carry their source ("review — orders-api"), so the
-      // same id from two checkouts is two entries, each saying whose it is.
+      // Repository actions carry their source ("review — orders-api"), so the same id from two
+      // checkouts is two entries, each saying whose it is. A change sees one workspace: its
+      // actions, and the shipped ones, need no such word.
       label:
-        found.source === "builtin" || found.source === "global"
-          ? found.label
-          : `${found.label} — ${found.sourceLabel ?? found.source}`,
+        found.source === "repository" ? `${found.label} — ${found.sourceLabel ?? found.source}` : found.label,
       title:
         disabled === true
           ? "Unavailable: this workspace cannot be reached"

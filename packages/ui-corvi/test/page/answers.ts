@@ -79,18 +79,11 @@ const window: TerminalWindowDto = {
 /** The windows the change's terminal answers with after a window action (choosing one). */
 export const WINDOWS: readonly TerminalWindowDto[] = [window];
 
-/** Settings as a fresh install reads them: nothing set but the builtins copied, every extension
- * there is to enable with the settings it declares. */
+/** Settings as a fresh install reads them: nothing set but what Corvi records of its own, every
+ * extension there is to enable with the settings it declares. */
 export const settings: SettingsView = {
   path: "/home/me/.config/corvi/config.json",
-  file: {
-    builtinsCopied: {
-      actions: ["brief", "workflow"],
-      "workflow-templates": ["feature"],
-      "workflow-steps": ["agent-review", "commit-pr-checks", "human-review", "implement", "new", "plan"],
-      subagents: ["reviewer"],
-    },
-  },
+  file: { typedFilesConverted: true, globalFilesRetired: true },
   effective: {
     changesRoot: "/home/me/corvi/changes",
     archiveRoot: "/home/me/corvi/changes-archive",
@@ -334,9 +327,7 @@ export const answers: Readonly<Record<string, unknown>> = {
   "/api/wizard": {
     steps: [],
     planTemplate: "# ",
-    workflows: [
-      { key: "global:workflow-templates/feature", id: "workflow-templates/feature", label: "Feature" },
-    ],
+    workflows: [{ key: "builtin:feature", id: "feature", label: "Feature" }],
     defaultWorkflow: "",
   } satisfies WizardResponseDto,
   "/api/harness-profiles": {

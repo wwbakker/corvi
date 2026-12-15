@@ -78,7 +78,7 @@ const DRAG_TYPE = "application/x-corvi-workflow-step";
 /** The same for a whole workflow, dropped as a block: its template's key. */
 const WORKFLOW_DRAG_TYPE = "application/x-corvi-workflow-template";
 
-/** The empty step Corvi ships (copied into Global as `workflow-steps/new`): first in the toolbox,
+/** The empty step Corvi ships (`builtin:new`): first in the toolbox,
  * as the one to start from. A step is that one by its name, wherever its folder. */
 const NEW_STEP = "new";
 const isNewStep = (id: string): boolean => nameOf(id) === NEW_STEP;

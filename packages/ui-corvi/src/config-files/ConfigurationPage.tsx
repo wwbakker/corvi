@@ -1,8 +1,9 @@
-/** The Configuration view: the configuration files as files. One tree, with Global and each
- * workspace a folder at the top (a remote workspace's through its own server); no folder name has
- * meaning, and a file's type is its double extension. A typed file is marked with what is wrong
- * with it, drawn faint when it is turned off, and opens in its type's editor (`editors.tsx`); any
- * other file opens as text.
+/** The Configuration view: the configuration files as files. One tree, with the shipped files
+ * (Built-in, read-only) and each workspace a folder at the top (a remote workspace's through its own
+ * server); no folder name has meaning, and a file's type is its double extension. A typed file is
+ * marked with what is wrong with it, drawn faint when it is turned off, and opens in its type's
+ * editor (`editors.tsx`); any other file opens as text. A built-in opens read-only, with "Copy to"
+ * a workspace, where the copy shadows it.
  *
  * A move within a place that other files, settings or changes name asks first whether to rewrite
  * those names. A checkout's own `.corvi/` is edited in its change's Files tab. */
@@ -12,8 +13,9 @@ import { Effect } from "effect";
 import { ClientError } from "@corvi/client";
 import {
   CONFIG_FILE_LABELS,
-  GLOBAL_FOLDERS,
   configPathProblem,
+  identityOf,
+  nameOfIdentity,
   typeOf,
   type ConfigFileType,
   type ConfigIndex,
@@ -22,7 +24,7 @@ import {
 import { writeField, writeYamlKey } from "@corvi/markdown/fields";
 import { nameOf } from "@corvi/markdown/scoped";
 import type { Decoration, FileEntry, FileTemplate, HostMenuItem } from "@corvi/ui-file-browser/browser";
-import { errorMessage } from "@corvi/ui-file-browser/provider";
+import { errorMessage, type FileBrowserError } from "@corvi/ui-file-browser/provider";
 import type { LeaveGuard } from "../app-root/navigation.ts";
 import { PageChrome } from "../app-root/ui/PageChrome.tsx";
 import {
@@ -37,12 +39,31 @@ import { useAvailability, useSourceOwner } from "../app-root/sources/sources.ts"
 import { FileBrowserPane } from "../file-browser/FileBrowserPane.tsx";
 import { useWorkspaces } from "../workspace/client/workspaces.ts";
 import { compositeProvider } from "./compositeProvider.ts";
-import { copyPathIn, editorFileOf, type ConfigEditorFile, type ConfigPlace } from "./configFiles.ts";
+import {
+  BUILTIN_LABEL,
+  copyPathIn,
+  editorFileOf,
+  type ConfigEditorFile,
+  type ConfigPlace,
+} from "./configFiles.ts";
+import { BuiltinView } from "./BuiltinView.tsx";
 import { editorFor } from "./editors.tsx";
 import { useRewriteQuestion } from "./MoveReferencesDialog.tsx";
 import { starters } from "./starters.ts";
 
-const GLOBAL = "Global";
+const BUILTIN = BUILTIN_LABEL;
+
+/** The built-in harness profiles' names are theirs alone (a workspace file of one is refused): a
+ * copy of one gets a name of its own. */
+const copyNameOf = (rest: string): string =>
+  typeOf(rest) === "harness" ? rest.replace(/\.harness\.md$/, "-custom.harness.md") : rest;
+
+/** A built-in harness profile's copy is a profile of its own, based on the built-in: without
+ * `basedOnHarnessProfile:` a profile is based on `pi`, which another harness's cannot be. */
+const copyTextOf = (rest: string, text: string): string =>
+  typeOf(rest) === "harness"
+    ? (writeField(text, "basedOnHarnessProfile", nameOfIdentity(identityOf(rest) ?? rest)) ?? text)
+    : text;
 
 /** Each type's icon in the tree, as the rest of the app draws its kind. */
 const TYPE_ICONS: Readonly<Record<ConfigFileType, (props: { title: string }) => JSX.Element>> = {
@@ -94,7 +115,7 @@ export function ConfigurationPage({
   const local = owner.clientFor("");
   const places: readonly ConfigPlace[] = useMemo(
     () => [
-      { id: GLOBAL, label: GLOBAL, source: "global", client: local, root: { _tag: "global" } },
+      { id: BUILTIN, label: BUILTIN, source: "builtin", client: local, root: { _tag: "builtin" } },
       ...workspaces.map((workspace): ConfigPlace => {
         // A remote workspace is its own server's: asked through the gateway, as its workspace there.
         const remote = workspace.remote?.workspace;
@@ -140,7 +161,7 @@ export function ConfigurationPage({
 
   // What each place's index says of its files, read when its folder is open: a remote workspace's
   // is not asked for until then.
-  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set([GLOBAL]));
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set([BUILTIN]));
   const [indexes, setIndexes] = useState<ReadonlyMap<string, ConfigIndex>>(new Map());
   const openedKey = [...opened].sort().join("\n");
   useEffect(() => {
@@ -167,6 +188,19 @@ export function ConfigurationPage({
   const [trail, setTrail] = useState<readonly ConfigEditorFile[]>([]);
   const dirty = open !== null && open.draft !== open.file.text;
   const say = (text: string): void => setNotice(text);
+
+  /** Copy a file to `to`; a built-in is read as it ships (the place a block's template was opened
+   * from names the same files) and copied as `copyTextOf` says. */
+  const copyOut = (from: ConfigEditorFile | string, to: string): Effect.Effect<void, FileBrowserError> => {
+    const path = typeof from === "string" ? from : `${from.place.id}/${from.path}`;
+    const { place, rest } = splitPath(path);
+    const builtin = typeof from === "string" ? place === BUILTIN : from.place.source === "builtin";
+    if (!builtin) return provider.copy(path, to);
+    const source = typeof from === "string" ? rest : from.path;
+    return Effect.flatMap(provider.read(`${BUILTIN}/${source}`), (text) =>
+      provider.create(to, "file", copyTextOf(source, text)),
+    );
+  };
 
   const load = async (place: ConfigPlace, rest: string): Promise<Open | null> => {
     const content = await place.client.files.within(place.workspace).read(place.root, rest);
@@ -307,15 +341,15 @@ export function ConfigurationPage({
     const { place, rest } = splitPath(entry.path);
     if (rest === "") {
       const at = places.find((one) => one.id === place);
-      // The place itself stays: its files are made and changed as anywhere.
-      return {
-        fixed: true,
-        title: at?.source === "global" ? "Global: every workspace's" : `workspace ${at?.label ?? place}`,
-      };
-    }
-    // Global's own folders stay where they are; what is inside them is the user's.
-    if (place === GLOBAL && !rest.includes("/") && entry.kind !== "file") {
-      return { fixed: true, title: `Global's ${rest}` };
+      // The place itself stays. A workspace's files are made and changed as anywhere; the shipped
+      // files are read-only, so nothing is made, renamed or deleted in Built-in.
+      return at?.source === "builtin"
+        ? {
+            fixed: true,
+            readOnly: true,
+            title: "Built-in: the files Corvi ships, read-only — copy one to a workspace to change it",
+          }
+        : { fixed: true, title: `workspace ${at?.label ?? place}` };
     }
     if (entry.kind !== "file") return undefined;
     const found = entryOf(entry.path);
@@ -357,9 +391,9 @@ export function ConfigurationPage({
     const on = found.enabled === false;
     const { place, rest } = splitPath(entry.path);
     const copies = places
-      .filter((other) => other.id !== place)
+      .filter((other) => other.id !== place && other.source !== "builtin")
       .flatMap((other) => {
-        const to = copyPathIn(other, rest);
+        const to = copyPathIn(place === BUILTIN ? copyNameOf(rest) : rest);
         return to === undefined ? [] : [{ other, to }];
       })
       .map(({ other, to }, index): HostMenuItem => ({
@@ -367,24 +401,50 @@ export function ConfigurationPage({
         separatorBefore: index === 0,
         run: () =>
           void Effect.runPromise(
-            Effect.match(provider.copy(entry.path, `${other.id}/${to}`), {
+            Effect.match(copyOut(entry.path, `${other.id}/${to}`), {
               onFailure: (error) => say(errorMessage(error)),
               onSuccess: () => {
-                say(`Copied to ${other.label}`);
+                say(`Copied to ${other.label} as ${to}`);
                 refresh();
               },
             }),
           ),
       }));
+    // A built-in is read-only: copying it is how it is changed, or turned on.
+    if (place === BUILTIN) return copies;
     return [
       { label: on ? "Turn on" : "Turn off", run: () => toggle(entry, on), separatorBefore: true },
       ...copies,
     ];
   };
 
-  // Global is its five folders: a new file goes inside one of them.
+  /** Copy the open built-in to a workspace, and open the copy. */
+  const copyOpen = (to: ConfigPlace): void => {
+    if (open === null) return;
+    const target = copyPathIn(copyNameOf(open.file.path));
+    if (target === undefined) return;
+    Effect.runPromise(
+      Effect.match(copyOut(open.file, `${to.id}/${target}`), {
+        onFailure: (error) => say(errorMessage(error)),
+        onSuccess: () => {
+          refresh();
+          // The copy opens, and then says where it came from: opening clears the notice.
+          void load(to, target)
+            .then((next) => {
+              if (next === null) return;
+              setOpen(next);
+              setTrail([]);
+              say(`Copied to ${to.label} as ${target}`);
+            })
+            .catch((error: unknown) => say(error instanceof Error ? error.message : String(error)));
+        },
+      }),
+    ).catch(() => undefined);
+  };
+
+  // The places' tops hold files of the user's own; the shipped files take none.
   const templates = (dir: string): readonly FileTemplate[] =>
-    dir === "" || dir === GLOBAL
+    dir === "" || splitPath(dir).place === BUILTIN
       ? []
       : starters.map((one) => ({ label: one.label, name: one.name, content: Effect.succeed(one.text) }));
 
@@ -406,9 +466,10 @@ export function ConfigurationPage({
         {notice && <span className="summary">{notice}</span>}
       </PageChrome>
       <p className="hint">
-        Your scripts, prompts, subagent and harness profiles, workflow steps and templates, as files: Global
-        for every workspace, and each workspace's own. A file's type is its extension (<code>.script.md</code>
-        , <code>.prompt.md</code>, <code>.subagent.md</code>, <code>.harness.md</code>, <code>.step.md</code>,{" "}
+        Your scripts, prompts, subagent and harness profiles, workflow steps and templates, as files: each
+        workspace's own, and the ones Corvi ships (Built-in, read-only: copy one to a workspace to change it).
+        A file's type is its extension (<code>.script.md</code>, <code>.prompt.md</code>,{" "}
+        <code>.subagent.md</code>, <code>.harness.md</code>, <code>.step.md</code>,{" "}
         <code>.workflow.yaml</code>); folders are yours to arrange. A repository's own <code>.corvi/</code> is
         edited in a change's Files tab
         {activeChanges.length === 0 ? "." : ":"}
@@ -437,7 +498,7 @@ export function ConfigurationPage({
             selected={open === null ? null : `${open.file.place.id}/${open.file.path}`}
             onExpandedChange={(expanded) => {
               const tops = new Set([...expanded].map((path) => splitPath(path).place));
-              tops.add(GLOBAL);
+              tops.add(BUILTIN);
               if ([...tops].some((top) => !opened.has(top))) setOpened(new Set([...opened, ...tops]));
             }}
             onOpen={(entry) => {
@@ -452,9 +513,8 @@ export function ConfigurationPage({
             templates={templates}
             checkPath={(path) => {
               const { place, rest } = splitPath(path);
-              if (rest === "") return "Global and the workspaces are not files: make it inside one";
-              if (place === GLOBAL && !rest.includes("/"))
-                return `Global keeps its files in its folders: ${GLOBAL_FOLDERS.join(", ")}`;
+              if (rest === "") return "Built-in and the workspaces are not files: make it inside a workspace";
+              if (place === BUILTIN) return "the shipped files are read-only: copy one to a workspace";
               return configPathProblem(rest);
             }}
             onChanged={(change) => {
@@ -483,6 +543,21 @@ export function ConfigurationPage({
         <div className="configuration-editor">
           {open === null ? (
             <p className="hint">Open a file to edit it.</p>
+          ) : open.file.place.source === "builtin" ? (
+            <BuiltinView
+              key={`${open.file.place.id}/${open.file.path}`}
+              file={shown ?? open.file}
+              workspaces={places.filter((one) => one.source === "workspace")}
+              onCopy={copyOpen}
+              back={
+                back === undefined
+                  ? undefined
+                  : {
+                      label: back.label ?? back.id,
+                      onBack: () => void follow(back, "go back to", trail.slice(0, -1)),
+                    }
+              }
+            />
           ) : (
             <Editor
               key={`${open.file.place.id}/${open.file.path}`}

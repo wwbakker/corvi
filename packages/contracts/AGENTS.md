@@ -53,7 +53,7 @@ transport boundary.
   (`typeOf`, `identityOf`, `pathForIdentity`), and the configuration API's wire schemas: a root's
   index, the references to a path, and a move that rewrites them
 - `@corvi/contracts/files`: the file API's roots (`FileRootRef` — a change folder, a checkout, a
-  workspace's folder, Global's five configuration folders, the shipped files — with `rootQuery`/`rootFromQuery`, its query form) and
+  workspace's folder, the shipped files (one flat, read-only folder) — with `rootQuery`/`rootFromQuery`, its query form) and
   its wire schemas: listings, quick open, file content, save, create, move, copy, placement and
   the deletion assessment; and the change folder's own paths, `isChangeRecord`/`isChangeShelf`,
   one rule for the server that refuses them and the Files tab that offers nothing it would refuse

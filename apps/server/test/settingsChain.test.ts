@@ -28,7 +28,7 @@ const globalConfig: Config = {
   pageLinkClick: "external",
   planTemplate: "global template",
   defaultWorkflow: "",
-  harnessProfileDefaults: { user: "global:review", subagents: "global:worker" },
+  harnessProfileDefaults: { user: "workspace:review", subagents: "workspace:worker" },
   orchestratorMaxActive: 3,
   orchestratorCooldownSeconds: 60,
   orchestratorHarnessProfile: "",
@@ -66,7 +66,7 @@ const leafCases: {
   { key: "orchestratorMaxActive", global: 3, own: 1 },
   // Zero is a value, not silence: a workspace that turns the cooldown off beats the global 60.
   { key: "orchestratorCooldownSeconds", global: 60, own: 0 },
-  { key: "orchestratorHarnessProfile", global: "", own: "global:opus" },
+  { key: "orchestratorHarnessProfile", global: "", own: "workspace:opus" },
 ];
 
 for (const { key, global, own } of leafCases) {
@@ -127,7 +127,7 @@ test("harness defaults merge per kind: a workspace naming one keeps the other's 
   );
   expect(applied.harnessProfileDefaults).toEqual({
     user: "workspace:review",
-    subagents: "global:worker",
+    subagents: "workspace:worker",
   });
   expect(settingsFor(globalConfig, workspaceOf({}), ENV_OVERRIDES).harnessProfileDefaults).toEqual(
     globalConfig.harnessProfileDefaults,
@@ -184,17 +184,17 @@ test("orchestratorMaxOpen is no limit unless a level sets one, and the workspace
 });
 
 test("an empty or blank orchestrator harness profile is silence, and the global one applies", () => {
-  const named = { ...globalConfig, orchestratorHarnessProfile: "global:everyday" };
+  const named = { ...globalConfig, orchestratorHarnessProfile: "workspace:everyday" };
   for (const blank of ["", "   "]) {
     expect(
       settingsFor(named, workspaceOf({ orchestratorHarnessProfile: blank }), ENV_OVERRIDES)
         .orchestratorHarnessProfile,
-    ).toBe("global:everyday");
+    ).toBe("workspace:everyday");
   }
   expect(
-    settingsFor(named, workspaceOf({ orchestratorHarnessProfile: " global:opus " }), ENV_OVERRIDES)
+    settingsFor(named, workspaceOf({ orchestratorHarnessProfile: " workspace:opus " }), ENV_OVERRIDES)
       .orchestratorHarnessProfile,
-  ).toBe("global:opus");
+  ).toBe("workspace:opus");
 });
 
 test("a link click Corvi does not know reads as not set in a workspace, and as the default globally", () => {

@@ -18,16 +18,14 @@ their delivery.
 - `./render`: the one placeholder engine (`{id}`, `{title}`, `{branch}`, `{plan}`, `{state}`,
   `{dir}`, `{repos}`, `{checkout}`, `{prompt}`), plain for prompts and shell-escaped for commands. This absorbed
   `@corvi/agents/prompt`'s `fillBriefing`.
-- `./discovery`: scope precedence by path (repository > workspace > global > built-in) and keys
+- `./discovery`: scope precedence by path (repository > workspace > built-in) and keys
   (`repository:orders-api:checks/test`). An action is `<name>.script.md` (a command) or
   `<name>.prompt.md` (a prompt): the extension is its kind.
 - `./deliver`: window selection (the window you are on when it is of the right kind, else the
   leftmost of the right kind) and delivery over `@corvi/terminals`' `Sessions`.
 - `./node`: where the shipped
-  `builtins/*.script.md` and `*.prompt.md` live (real files in the same format as user files). Discovery does not read
-  them: the server copies them into the global folder once (`apps/server/src/settings/server/builtinCopies.ts`).
-  Changing a shipped file means appending its new hash to `SHIPPED_TEXTS`
-  (`apps/server/src/settings/server/shippedTexts.ts`), so untouched copies are updated.
+  `builtins/*.script.md` and `*.prompt.md` live (real files in the same format as user files), which
+  the server reads there as the built-in source, by file name (`builtin:brief`).
 
 ## Does not own
 

@@ -238,20 +238,22 @@ const listLoaded = async (
   await afterRender(page);
 };
 
-/** Open the first file of one of Global's folders in the Configuration view. An instance with none
- * there has nothing to show: the live walk turns this setup's failure into a named skip. */
-const openFirstConfigFile = async (page: Page, folder: string): Promise<void> => {
+/** Open the first file of a folder of the default workspace in the Configuration view, or of
+ * Built-in (`folder` empty). An instance with none there has nothing to show: the live walk turns
+ * this setup's failure into a named skip. */
+const openFirstConfigFile = async (page: Page, top: string, folder = ""): Promise<void> => {
   const tree = page.locator(".configuration-tree .fb-tree");
-  for (const path of ["Global", `Global/${folder}`]) {
+  const at = folder === "" ? top : `${top}/${folder}`;
+  for (const path of folder === "" ? [top] : [top, at]) {
     const row = tree.locator(`[data-path="${path}"]`);
     await row.waitFor({ timeout: budget(10_000) });
     if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
   }
-  const files = tree.locator(`[data-path^="Global/${folder}/"]:not([aria-expanded])`);
+  const files = tree.locator(`[data-path^="${at}/"]:not([aria-expanded])`);
   try {
     await files.first().waitFor({ timeout: budget(5_000) });
   } catch {
-    throw new Error(`Global/${folder} holds no file to open`);
+    throw new Error(`${at} holds no file to open`);
   }
   await files.first().click();
   await afterRender(page);
@@ -284,18 +286,18 @@ export const SURFACES: readonly Surface[] = [
     ready: ".wizard-body",
   },
   {
-    // The Configuration view: Global's five folders and each workspace, in one tree.
+    // The Configuration view: the shipped files (Built-in) and each workspace, in one tree.
     name: "configuration",
     route: "/configuration",
-    ready: '.configuration-tree [data-path="Global"]',
+    ready: '.configuration-tree [data-path="Built-in"]',
   },
   {
     // An action open beside the tree: the Markdown source with the fields' documentation.
     name: "configuration-action-editor",
     route: "/configuration",
-    ready: '.configuration-tree [data-path="Global"]',
+    ready: '.configuration-tree [data-path="Built-in"]',
     setup: async (page: Page): Promise<void> => {
-      await openFirstConfigFile(page, "actions");
+      await openFirstConfigFile(page, "default", "actions");
       await page.waitForSelector(".configuration-editor .md-editor .cm-content");
     },
   },
@@ -303,10 +305,20 @@ export const SURFACES: readonly Surface[] = [
     // A workflow template open beside the tree: its graph, with the steps it can add.
     name: "configuration-template-editor",
     route: "/configuration",
-    ready: '.configuration-tree [data-path="Global"]',
+    ready: '.configuration-tree [data-path="Built-in"]',
     setup: async (page: Page): Promise<void> => {
-      await openFirstConfigFile(page, "workflow-templates");
+      await openFirstConfigFile(page, "default", "workflow-templates");
       await page.waitForSelector(".configuration-editor .workflow-node");
+    },
+  },
+  {
+    // A shipped file open beside the tree: read-only, with a copy to each workspace.
+    name: "configuration-builtin",
+    route: "/configuration",
+    ready: '.configuration-tree [data-path="Built-in"]',
+    setup: async (page: Page): Promise<void> => {
+      await openFirstConfigFile(page, "Built-in");
+      await page.waitForSelector(".configuration-editor .cm-content");
     },
   },
   {

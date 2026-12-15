@@ -62,7 +62,7 @@ import { loadSnapshots } from "@corvi/terminals/node/snapshots";
 import { putCliOnPath } from "./capabilities/env.ts";
 import { commandAvailable } from "./capabilities/os.ts";
 import { ID, env } from "@corvi/configuration/node";
-import { copyBuiltins } from "./settings/server/builtinCopies.ts";
+import { retireGlobalFiles } from "./config-files/server/retireGlobal.ts";
 import { watchConfigFile } from "./settings/server/configWatch.ts";
 import { configFileSignature, reloadConfig } from "./workspace/server/index.ts";
 
@@ -229,9 +229,9 @@ await inAppScope(
         } satisfies GatewayTimeouts,
       }),
     );
-    // The shipped actions, workflow templates and workflow steps become the user's own files
-    // the first time this version runs; the config reloads with the record of what was copied.
-    yield* copyBuiltins;
+    // Global's configuration files become each workspace's, once; the config reloads with the
+    // record of it and the references it rewrote.
+    yield* retireGlobalFiles;
     yield* reloadConfig;
     // Closed before the runtime is uninstalled: the last save still reads it.
     yield* Effect.addFinalizer(() => cache.save().pipe(Effect.ignore));

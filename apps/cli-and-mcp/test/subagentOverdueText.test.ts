@@ -20,7 +20,7 @@ const view = (
 ): SubagentInstanceDto => ({
   id: "rev-1",
   changeId: "c-1",
-  profile: "global:reviewer",
+  profile: "workspace:reviewer",
   label: "Reviewer",
   harness: "claude",
   createdBy: "orchestrator",

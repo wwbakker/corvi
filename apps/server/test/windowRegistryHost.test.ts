@@ -227,12 +227,12 @@ test("a harness window opened for the user is the active tab, not a background o
   const changeId = "REG-HARNESS-ACTIVE";
   const id = await newWindowRunningAsync(changeOwner(changeId), dir, "sleep 30", {
     intent: "activate",
-    harness: "global:review",
+    harness: "workspace:review",
     announce: { label: "Review environment", notify: false },
   });
   const windows = await listWindowsAsync(changeOwner(changeId));
   expect(windows.find((window) => window.id === id)?.active).toBe(true);
-  expect(windows.find((window) => window.id === id)?.harness).toBe("global:review");
+  expect(windows.find((window) => window.id === id)?.harness).toBe("workspace:review");
   await stopHostTerminals(changeOwner(changeId));
 }, 60_000);
 
@@ -306,22 +306,22 @@ test("a session is not open in a pane that ended, nor in another incarnation of 
 
 test("the first, split and action panes all carry their harness key", async () => {
   const change = "REG-HARNESS";
-  const pane = async (): Promise<{ harness: string }> => ({ harness: "global:review" });
+  const pane = async (): Promise<{ harness: string }> => ({ harness: "workspace:review" });
   // The first window is opened explicitly, the way the "+" dialog does it, with the harness the
   // provider resolves.
   await newWindowAsync(changeOwner(change), dir, { cols: 80, rows: 24 }, pane);
   let windows = await listWindowsAsync(changeOwner(change));
-  expect(windows[0]?.harness).toBe("global:review");
+  expect(windows[0]?.harness).toBe("workspace:review");
 
   await splitPaneAsync(changeOwner(change), windows[0]!.id, "down", pane);
   windows = await listWindowsAsync(changeOwner(change));
-  expect(windows[0]?.harness).toBe("global:review");
+  expect(windows[0]?.harness).toBe("workspace:review");
 
   const action = await newWindowRunningAsync(changeOwner(change), dir, "sleep 30", {
-    harness: "global:action",
+    harness: "workspace:action",
   });
   windows = await listWindowsAsync(changeOwner(change));
-  expect(windows.find((entry) => entry.id === action)?.harness).toBe("global:action");
+  expect(windows.find((entry) => entry.id === action)?.harness).toBe("workspace:action");
   await stopHostTerminals(changeOwner(change));
 }, 60_000);
 

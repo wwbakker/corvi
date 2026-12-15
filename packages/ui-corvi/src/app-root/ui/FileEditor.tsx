@@ -24,7 +24,7 @@ export type EditorFile = {
   readonly path: string;
   readonly problems?: readonly string[];
   /** Where the file came from; a harness editor uses it to find the matching resolved view. */
-  readonly scope?: "builtin" | "global" | "workspace" | "repository";
+  readonly scope?: "builtin" | "workspace" | "repository";
   readonly workspace?: string;
   readonly repository?: string;
 };

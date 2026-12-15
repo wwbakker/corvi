@@ -1,4 +1,4 @@
-/** The Configuration view's one tree: each place (Global, each workspace) a folder at the top, its
+/** The Configuration view's one tree: each place (Built-in, each workspace) a folder at the top, its
  * files the file API's root of that place on that place's own server (`serverProvider`). A remote
  * workspace's folder is listed only when it is opened.
  *

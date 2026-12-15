@@ -6,7 +6,7 @@
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { Effect } from "effect";
-import { ConflictError, type BadRequestError } from "@corvi/contracts/errors";
+import { ConflictError, NotFoundError, type BadRequestError } from "@corvi/contracts/errors";
 import { AbsolutePath } from "@corvi/contracts/paths";
 import type { FileContent, FileList, FileRootRef, TreeEntry, TreeListing } from "@corvi/contracts/files";
 import { Repositories } from "@corvi/repositories";
@@ -23,10 +23,8 @@ import {
   storeOwned,
   type FileError,
 } from "./confine.ts";
-import { builtinFolders, builtinPart, checkoutOf, resolveRoot, type ResolvedRoot } from "./roots.ts";
+import { builtinFiles, builtinPart, checkoutOf, resolveRoot, type ResolvedRoot } from "./roots.ts";
 import { type Needs, writable, gitError } from "./common.ts";
-
-const prefixed = (prefix: string, path: string): string => (path === "" ? prefix : `${prefix}/${path}`);
 
 /** The largest text file a viewer is given: past it, a file is a log or generated output. */
 export const TEXT_LIMIT = 1024 * 1024;
@@ -128,14 +126,10 @@ export const listDirectory = (ref: FileRootRef, dir: string): Effect.Effect<Tree
     const root = yield* resolveRoot(ref);
     const relative = yield* relativeInside(dir);
     if (ref._tag !== "builtin") return { entries: yield* listIn(root, relative) };
-    if (relative === "") {
-      return {
-        entries: builtinFolders().map(({ name }) => ({ name, path: name, kind: "directory" as const })),
-      };
-    }
-    const part = yield* builtinPart(root, relative);
-    const entries = yield* listIn(part.root, part.relative);
-    return { entries: entries.map((entry) => ({ ...entry, path: prefixed(part.prefix, entry.path) })) };
+    if (relative !== "") return yield* new NotFoundError({ message: `${relative} is not there` });
+    return {
+      entries: (yield* builtinFiles()).map(({ name }) => ({ name, path: name, kind: "file" as const })),
+    };
   });
 
 /** Every file of a disk root, by the listing's rules, folder by folder. A folder reached twice
@@ -172,12 +166,8 @@ export const listAllFiles = (
   Effect.gen(function* () {
     const root = yield* resolveRoot(ref);
     const all: string[] = [];
-    if (ref._tag === "builtin") {
-      for (const { name } of builtinFolders()) {
-        const part = yield* builtinPart(root, name);
-        all.push(...(yield* diskFiles(part.root, limit)).map((path) => prefixed(name, path)));
-      }
-    } else if (root.listing === "git") all.push(...(yield* gitFiles(root, "")));
+    if (ref._tag === "builtin") all.push(...(yield* builtinFiles()).map(({ name }) => name));
+    else if (root.listing === "git") all.push(...(yield* gitFiles(root, "")));
     else all.push(...(yield* diskFiles(root, limit)));
     const files = all.sort((a, b) => a.localeCompare(b));
     return files.length > limit

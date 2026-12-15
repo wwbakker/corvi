@@ -33,7 +33,7 @@ export type SubagentProfile = HarnessProfileFields & {
   /** How the page and the menu name it. */
   readonly label: string;
   /** The harness profile this subagent is layered on, by id (`subagents-base`) or key
-   * (`global:subagents-base`). Absent means the change's subagent selector, then the settings
+   * (`workspace:subagents-base`). Absent means the change's subagent selector, then the settings
    * default. */
   readonly basedOnHarnessProfile?: string;
   /** When the profile is offered; absent means every phase. */
