@@ -53,10 +53,11 @@ const GROUPS: readonly Group[] = [
   {
     name: "action",
     title: "the actions this change may run, and the files behind them",
-    notes: `A repository action is a file in the change's checkout — <checkout>/.corvi/actions/<id>.md —
-written with --scope repository --repository <name> (or directly with your own tools); it shows
-up in 'action list' unless its frontmatter says enabled: false, which turns it off. A profile file's
-text comes from --from <file>, or stdin.`,
+    notes: `An action is a file: <name>.script.md runs a command, <name>.prompt.md sends a prompt. A
+repository's are in the change's checkout, under <checkout>/.corvi/ in any folder; they show up in
+'action list' unless their frontmatter says enabled: false, which turns them off. Files are made,
+edited and moved in the Configuration view (a checkout's in the change's Files tab), or with your
+own tools.`,
   },
   {
     name: "terminal",
@@ -106,8 +107,9 @@ To delegate work:
 
 A profile is one Markdown file (frontmatter: label, harness; body: the initial prompt).
 enabled: false turns a profile off: it is not listed here and create refuses it.
-A repository profile is a file in the change's checkout — <checkout>/.corvi/subagents/<id>.md —
-written with --scope repository --repository <name> (or directly with your own tools).`,
+A profile file is <name>.subagent.md; a repository's are in the change's checkout, under
+<checkout>/.corvi/ in any folder. Files are made and edited in the Configuration view (a
+checkout's in the change's Files tab), or with your own tools.`,
   },
   {
     name: "harness",
@@ -116,8 +118,8 @@ written with --scope repository --repository <name> (or directly with your own t
 Antigravity CLI, agy). A harness profile is one Markdown file describing an environment: frontmatter
 for it (harness, basedOnHarnessProfile, model, effort, enabledModels, instructions,
 extensions/skills/packages/mcp, enabled), the body for notes. enabled: false keeps a profile out of
-the selectors; it still works as another profile's base. A repository profile is
-<checkout>/.corvi/harnesses/<id>.md. Every Corvi pane starts Pi with a generated agent directory for
+the selectors; it still works as another profile's base. A profile file is <name>.harness.md,
+a repository's anywhere under <checkout>/.corvi/. Every Corvi pane starts Pi with a generated agent directory for
 its profile; 'profile show' prints what that directory will contain. opencode takes only the model,
 and claude and antigravity the model and effort.`,
   },

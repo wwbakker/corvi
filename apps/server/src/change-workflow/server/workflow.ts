@@ -25,7 +25,11 @@ import {
 } from "@corvi/contracts/change-workflow";
 import { BadRequestError, ConflictError, InternalError } from "@corvi/contracts/errors";
 import { isFinished, type Change } from "@corvi/changes/record";
-import { findByKeyOrId, type WorkflowDiscovery } from "@corvi/change-workflow/discovery";
+import {
+  findWorkflowFile,
+  mergeWorkflowFiles,
+  type WorkflowDiscovery,
+} from "@corvi/change-workflow/discovery";
 import { renderWorkflowOverview, renderWorkflowStep } from "@corvi/change-workflow/guide";
 import {
   parseChangeWorkflow,
@@ -44,24 +48,23 @@ import {
 } from "@corvi/change-workflow/transitions";
 import { validateChangeWorkflow } from "@corvi/change-workflow/validate";
 import {
-  savedKey,
   stepFileExistsMessage,
   stepFileOfStep,
-  stepFileTaken,
   templateOfWorkflow,
   withStepFile,
-  type SaveTarget,
 } from "@corvi/change-workflow/save-as";
 import {
-  discoverWorkflowFiles,
-  WORKFLOW_STEPS_DIR,
-  WORKFLOW_TEMPLATES_DIR,
-} from "@corvi/change-workflow/node";
-import { fileRootsFor, workspaceFileRoots } from "../../capabilities/fileRoots.ts";
+  configSourcesFor,
+  discoveryInputs,
+  workspaceConfigSources,
+  type ConfigSources,
+} from "../../capabilities/configFiles.ts";
 import { textRevision } from "../../capabilities/files.ts";
 import { factsFor, readSidecar, writeSidecar } from "../../change/server/index.ts";
 import { settingsOf, workspaceOf } from "../../workspace/server/index.ts";
-import { workflowStepFiles, workflowTemplateFiles, writeWorkflowFile } from "./files.ts";
+import { placeIn, writableRoot, writeConfigFile } from "../../config-files/server/write.ts";
+import { GLOBAL_FOLDER_OF } from "@corvi/contracts/config-files";
+import { nameOf, parseReference } from "@corvi/markdown/scoped";
 
 /** An operation or a whole-file write the workflow's own rules refuse: the reason a surface can
  * act on, and the words. The route answers it as a 400 that carries both. */
@@ -77,10 +80,17 @@ const now = (): string => new Date().toISOString();
 
 /** The workflow templates and workflow steps this change can use, its checkouts included. */
 export const discoverFor = (change: Change): Effect.Effect<WorkflowDiscovery> =>
+  Effect.flatMap(configSourcesFor(change), discoverWorkflowsIn);
+
+/** The templates and steps some sources hold: every one that reads and is not empty. */
+export const discoverWorkflowsIn = (sources: ConfigSources): Effect.Effect<WorkflowDiscovery> =>
   Effect.gen(function* () {
-    const templates = yield* fileRootsFor(change, WORKFLOW_TEMPLATES_DIR);
-    const steps = yield* fileRootsFor(change, WORKFLOW_STEPS_DIR);
-    return yield* discoverWorkflowFiles({ templates, steps });
+    const usable = <F extends { readonly readable: boolean; readonly text: string }>(
+      files: readonly F[],
+    ): F[] => files.filter((file) => file.readable && file.text !== "");
+    const templates = usable(yield* discoveryInputs(sources, "workflow"));
+    const steps = usable(yield* discoveryInputs(sources, "step"));
+    return mergeWorkflowFiles({ templates, steps });
   });
 
 /** The workflow templates a new change in this workspace can start from, for the wizard: the
@@ -89,26 +99,25 @@ export const templatesForWorkspace = (workspace: {
   readonly id: string;
   readonly name: string;
 }): Effect.Effect<readonly { readonly key: string; readonly id: string; readonly label: string }[]> =>
-  Effect.map(
-    discoverWorkflowFiles({
-      templates: workspaceFileRoots(workspace, WORKFLOW_TEMPLATES_DIR),
-      steps: workspaceFileRoots(workspace, WORKFLOW_STEPS_DIR),
-    }),
-    (discovery) =>
-      discovery.templates.map((found) => ({ key: found.key, id: found.id, label: found.definition.label })),
+  Effect.map(discoverWorkflowsIn(workspaceConfigSources(workspace)), (discovery) =>
+    discovery.templates
+      .filter((found) => found.enabled !== false)
+      .map((found) => ({ key: found.key, id: found.id, label: found.definition.label })),
   );
 
 /** What the toolbox and the attach menu offer. A step turned off (`enabled: false`) is left out;
  * it still shadows the less specific files of its id. */
 export const libraryFor = (change: Change): Effect.Effect<WorkflowLibraryDto> =>
   Effect.map(discoverFor(change), (discovery) => ({
-    templates: discovery.templates.map((found) => ({
-      key: found.key,
-      id: found.id,
-      label: found.definition.label,
-      source: found.source,
-      ...(found.sourceLabel === undefined ? {} : { sourceLabel: found.sourceLabel }),
-    })),
+    templates: discovery.templates
+      .filter((found) => found.enabled !== false)
+      .map((found) => ({
+        key: found.key,
+        id: found.id,
+        label: found.definition.label,
+        source: found.source,
+        ...(found.sourceLabel === undefined ? {} : { sourceLabel: found.sourceLabel }),
+      })),
     steps: discovery.steps
       .filter((found) => found.step.enabled !== false)
       .map((found) => ({
@@ -256,8 +265,13 @@ export const operateOn = (
       let stepTemplate: { id: string; step: WorkflowStepTemplate } | undefined;
       if (operation.op === "add") {
         const discovery = yield* discoverFor(change);
-        const found = findByKeyOrId(discovery.steps, operation.template);
-        if (found === undefined) {
+        const match = findWorkflowFile(discovery.allSteps, operation.template);
+        if (match.kind === "ambiguous") {
+          return yield* new BadRequestError({
+            message: `"${operation.template}" names several workflow steps: ${match.entries.map((one) => one.key).join(", ")}`,
+          });
+        }
+        if (match.kind === "none") {
           return yield* new BadRequestError({
             message: `no workflow step "${operation.template}": ${discovery.steps
               .filter((one) => one.step.enabled !== false)
@@ -265,6 +279,7 @@ export const operateOn = (
               .join(", ")}`,
           });
         }
+        const found = match.entry;
         if (found.step.enabled === false) {
           return yield* new BadRequestError({ message: `workflow step "${found.step.label}" is turned off` });
         }
@@ -323,11 +338,31 @@ export const attachTemplate = (
         return yield* new ConflictError({ message: "this change already has a workflow: detach it first" });
       }
       const discovery = yield* discoverFor(change);
-      const found = findByKeyOrId(discovery.templates, template);
+      const match = findWorkflowFile(discovery.allTemplates, template);
+      if (match.kind === "ambiguous") {
+        return yield* new BadRequestError({
+          message: `"${template}" names several workflow templates: ${match.entries.map((one) => one.key).join(", ")}`,
+        });
+      }
+      const found = match.kind === "one" ? match.entry : undefined;
+      // Turned off: not offered by bare name. A key or a path still attaches it — whoever wrote
+      // one meant that file.
+      if (
+        found?.enabled === false &&
+        match.kind === "one" &&
+        !template.includes(":") &&
+        !template.includes("/")
+      ) {
+        return yield* new BadRequestError({
+          message: `workflow template "${found.definition.label}" is turned off`,
+        });
+      }
       if (found === undefined) {
         // A template that is there but was skipped (a step file it points to is missing) says why.
+        // Named as a key, a path or a bare name: the file's name is the last part of its path.
         const skipped = discovery.skippedTemplates.find(
-          (one) => one.key === template || one.key.endsWith(`:${template}`),
+          (one) =>
+            one.key === template || one.key.endsWith(`:${template}`) || one.key.endsWith(`/${template}`),
         );
         if (skipped !== undefined) {
           return yield* new BadRequestError({
@@ -372,19 +407,6 @@ export const attachOnCreate = (
     return attached._tag === "Failure" ? attached.failure.message : undefined;
   });
 
-/** Whether the scope a step is being saved to already has a step file of that id. */
-const stepFileExists = (change: Change, target: SaveTarget): Effect.Effect<boolean> =>
-  target.request.scope === "repository"
-    ? Effect.map(workflowStepFiles.listRepositories(change), (page) =>
-        stepFileTaken(
-          page.repositories.flatMap((block) =>
-            block.files.map((one) => ({ ...one, scope: "repository", repository: block.repository })),
-          ),
-          target,
-        ),
-      )
-    : Effect.map(workflowStepFiles.list(), (page) => stepFileTaken(page.files, target));
-
 /** A step just saved to the catalogue is that step file now: the workflow's step remembers it, so
  * saving the workflow as a template points to the file while the step still matches it. A
  * finished change's workflow is a record and keeps what it says. */
@@ -413,29 +435,52 @@ export const saveAsTemplate = (
   Effect.gen(function* () {
     const workflow = yield* existing(change);
     const target = { request, changeWorkspace: workspaceOf(change).id };
+    const root = yield* writableRoot(request, change);
     if (request.step === undefined) {
+      // Saving again under the id it was saved with replaces it, as ever; a bare name that finds a
+      // template at another path (`deploy` for `team/deploy`) replaces that one only when asked to.
+      const found = yield* placeIn(root, "workflow", request.id);
+      const written = parseReference(request.id).rest.replace(/^\/+|\/+$/g, "");
+      const named = found.id === written || found.id === `${GLOBAL_FOLDER_OF.workflow}/${written}`;
+      if (found.exists && !named && request.overwrite !== true) {
+        return yield* new ConflictError({
+          message: `"${request.id}" names the workflow template ${found.id}: save with overwrite to replace it, or name another`,
+        });
+      }
       const definition = templateOfWorkflow(workflow, yield* discoverFor(change), target);
-      yield* writeWorkflowFile(
-        workflowTemplateFiles,
-        change,
-        request,
+      const place = yield* writeConfigFile(
+        root,
+        "workflow",
+        request.id,
         serializeWorkflowDefinition(definition),
       );
-    } else {
-      const step = stepOf(workflow, request.step);
-      if (step === undefined) {
-        return yield* Effect.fail(new BadRequestError({ message: `no step "${request.step}"` }));
-      }
-      // A step file is what every template pointing to it reads: saving over one changes them
-      // all, so it is done only when asked for.
-      if (request.overwrite !== true && (yield* stepFileExists(change, target))) {
-        return yield* new ConflictError({ message: stepFileExistsMessage(request.id) });
-      }
-      const text = serializeWorkflowStepFile(stepFileOfStep(step));
-      yield* writeWorkflowFile(workflowStepFiles, change, request, text);
-      yield* rememberStepFile(change, request.step, request.id);
+      return { key: place.key, library: yield* libraryFor(change) };
     }
-    return { key: savedKey(target), library: yield* libraryFor(change) };
+    const step = stepOf(workflow, request.step);
+    if (step === undefined) {
+      return yield* Effect.fail(new BadRequestError({ message: `no step "${request.step}"` }));
+    }
+    // A step file is what every template pointing to it reads: saving over one changes them
+    // all, so it is done only when asked for.
+    if (request.overwrite !== true && (yield* placeIn(root, "step", request.id)).exists) {
+      return yield* new ConflictError({ message: stepFileExistsMessage(request.id) });
+    }
+    const place = yield* writeConfigFile(
+      root,
+      "step",
+      request.id,
+      serializeWorkflowStepFile(stepFileOfStep(step)),
+    );
+    // Remembered by the shortest reference that names it for this change: its name while that
+    // names it alone, else its path.
+    const name = nameOf(place.id);
+    const named = findWorkflowFile((yield* discoverFor(change)).allSteps, name);
+    yield* rememberStepFile(
+      change,
+      request.step,
+      named.kind === "one" && named.entry.key === place.key ? name : place.id,
+    );
+    return { key: place.key, library: yield* libraryFor(change) };
   });
 
 /** What an agent reads when the change has none. An agent can be told to follow the workflow

@@ -7,7 +7,7 @@
 import { Schema } from "effect";
 
 import { Harness } from "./harnessProfiles.ts";
-import { ProfileFileSource } from "./profileFiles.ts";
+import { ConfigFileSourceSchema } from "./configFiles.ts";
 
 /** A subagent runs one harness (the program: `pi`, `opencode`, `claude` or `antigravity`); the
  * harness profile it is based on decides the environment, and the record pins both. Every harness
@@ -17,7 +17,7 @@ export { Harness };
 
 /** Where the profile's file was discovered. Built-in files are shipped with Corvi; repository
  * files live in one of the change's checkouts. */
-export const SubagentSource = ProfileFileSource;
+export const SubagentSource = ConfigFileSourceSchema;
 export type SubagentSource = typeof SubagentSource.Type;
 
 /** What a change can run, on the wire: discovery's answer (`@corvi/agents/subagent-profile-discovery`) as the

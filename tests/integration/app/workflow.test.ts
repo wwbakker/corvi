@@ -8,9 +8,14 @@
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { ChangeId } from "@corvi/contracts/changes";
+import {
+  CONFIG_FILE_EXTENSIONS,
+  type ConfigIndex,
+  type ConfigIndexEntry,
+} from "@corvi/contracts/config-files";
 import { ClientError, makeCorviClient, type CorviClient } from "@corvi/client";
 
 import { run, type Io } from "../../../apps/cli-and-mcp/src/main.ts";
@@ -33,6 +38,55 @@ const cli = async (...argv: string[]): Promise<{ code: number; out: string; err:
 };
 
 const changeId = ChangeId.make(CHANGE_ID);
+
+/** Where a file of the Configuration view lives: Global keeps each kind in its folder, a
+ * workspace anywhere (here at its top). */
+type Place = { readonly scope: "global" | "workspace"; readonly workspace?: string };
+const FOLDERS = { workflow: "workflow-templates", step: "workflow-steps" } as const;
+const pathOf = (type: "workflow" | "step", place: Place, id: string): string =>
+  place.scope === "global"
+    ? join(tmp, FOLDERS[type], `${id}${CONFIG_FILE_EXTENSIONS[type]}`)
+    : join(tmp, "workspaces", place.workspace ?? "default", `${id}${CONFIG_FILE_EXTENSIONS[type]}`);
+
+/** One listed file: where it is, its name, its text, and what the index says of it. */
+type Listed = Place & ConfigIndexEntry & { readonly text: string };
+
+/** A place's files of one type, as the Configuration view lists them: name, text and what the
+ * index says is wrong. */
+const configFiles = async (type: "workflow" | "step"): Promise<{ readonly files: readonly Listed[] }> => {
+  const of = async (query: string, place: Place): Promise<Listed[]> => {
+    const index = (await (await fetch(`${baseUrl}/api/config/index?${query}`)).json()) as ConfigIndex;
+    const dir = place.scope === "global" ? tmp : join(tmp, "workspaces", place.workspace ?? "default");
+    return Promise.all(
+      index.files
+        .filter((file) => file.type === type)
+        .map(async (file) => ({
+          ...place,
+          ...file,
+          id: file.id.split("/").at(-1) ?? file.id,
+          text: await readFile(join(dir, file.path), "utf8"),
+        })),
+    );
+  };
+  return {
+    files: [
+      ...(await of("root=global", { scope: "global" })),
+      ...(await of("root=workspace&workspace=default", { scope: "workspace", workspace: "default" })),
+    ],
+  };
+};
+/** Write a file as the Configuration view saves one, and answer the listing after it. */
+const writeConfig = async (
+  type: "workflow" | "step",
+  file: Place & { readonly id: string; readonly text: string },
+): Promise<{ readonly files: readonly Listed[] }> => {
+  const path = pathOf(type, file, file.id);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, file.text, "utf8");
+  return configFiles(type);
+};
+const removeConfig = (type: "workflow" | "step", file: Place & { readonly id: string }): Promise<void> =>
+  rm(pathOf(type, file, file.id), { force: true });
 
 /** The change's phase, as its record on disk says. */
 const phase = async (id: string = CHANGE_ID): Promise<string> =>
@@ -79,8 +133,8 @@ test("a change without a workflow says so, and the library offers the shipped fi
   expect(follow.code).not.toBe(0);
   expect(follow.err).toContain("needs a workflow: attach one on the change's Workflow tab first");
   const library = await cli("workflow", "library");
-  expect(library.out).toContain("global:feature\tFeature");
-  expect(library.out).toContain("global:human-review\tHuman review (user)");
+  expect(library.out).toContain("global:workflow-templates/feature\tFeature");
+  expect(library.out).toContain("global:workflow-steps/human-review\tHuman review (user)");
   expect(library.out).not.toContain("builtin:");
   expect((await cli("workflow", "done")).code).not.toBe(0);
 });
@@ -88,7 +142,7 @@ test("a change without a workflow says so, and the library offers the shipped fi
 test("an agent follows the attached workflow through the CLI; the user finishes the user step", async () => {
   const attached = await cli("workflow", "attach", "feature");
   expect(attached.code).toBe(0);
-  expect(attached.out).toContain('Workflow "Feature" (from template feature)');
+  expect(attached.out).toContain('Workflow "Feature" (from template workflow-templates/feature)');
   expect(attached.out).toContain("> plan:");
   // Arriving at a step that names a phase moves the change there: the plan is Ideation.
   expect(await phase()).toBe("Ideation");
@@ -227,41 +281,34 @@ test("a whole-file write is refused once the file moved, and accepted against it
 });
 
 test("save as a template, list it under setup, then detach only with force", async () => {
-  expect((await cli("workflow", "save-as", "mine", "--scope", "global")).out).toBe("saved global:mine");
+  expect((await cli("workflow", "save-as", "mine", "--scope", "global")).out).toBe(
+    "saved global:workflow-templates/mine",
+  );
   const listed = await cli("setup", "workflow-templates", "list");
-  expect(listed.out).toContain("global:mine\tMy feature");
-  expect(listed.out).toContain("global:feature\tFeature");
+  expect(listed.out).toContain("global:workflow-templates/mine\tMy feature");
+  expect(listed.out).toContain("global:workflow-templates/feature\tFeature");
   expect(listed.out).not.toContain("builtin:");
   const steps = await cli("setup", "workflow-steps", "list");
-  expect(steps.out).toContain("global:commit-pr-checks\tCommit, PR, checks");
-  const badStep = await cli(
-    "setup",
-    "workflow-steps",
-    "write",
-    "broken",
-    "--scope",
-    "global",
-    "--from",
-    "/dev/null",
-  );
-  expect(badStep.code).not.toBe(0);
+  expect(steps.out).toContain("global:workflow-steps/commit-pr-checks\tCommit, PR, checks");
 
   const refused = await cli("workflow", "detach");
   expect(refused.err).toContain("rerun with --force");
   expect((await cli("workflow", "detach", "--force")).out).toBe("workflow detached");
   expect((await client.workflow.read(changeId)).workflow).toBeNull();
   const reattached = await cli("workflow", "attach", "mine");
-  expect(reattached.out).toContain('Workflow "My feature" (from template mine)');
+  expect(reattached.out).toContain('Workflow "My feature" (from template workflow-templates/mine)');
 
   // One step saves to the workflow steps catalogue, and the toolbox offers it at once.
   const savedStep = await cli("workflow", "save-as", "my-plan", "--scope", "global", "--step", "plan");
-  expect(savedStep.out).toBe("saved global:my-plan");
+  expect(savedStep.out).toBe("saved global:workflow-steps/my-plan");
   // The saved step now remembers that file as where it came from.
   expect((await client.workflow.read(changeId)).workflow?.steps.find((one) => one.id === "plan")?.step).toBe(
     "my-plan",
   );
   expect(
-    (await client.workflow.library(changeId)).steps.find((one) => one.key === "global:my-plan"),
+    (await client.workflow.library(changeId)).steps.find(
+      (one) => one.key === "global:workflow-steps/my-plan",
+    ),
   ).toMatchObject({
     label: "Plan",
     kind: "agent",
@@ -273,30 +320,30 @@ test("save as a template, list it under setup, then detach only with force", asy
   // …unless asked for: then the file is replaced.
   expect(
     (await cli("workflow", "save-as", "my-plan", "--scope", "global", "--step", "plan", "--overwrite")).out,
-  ).toBe("saved global:my-plan");
+  ).toBe("saved global:workflow-steps/my-plan");
   expect((await cli("workflow", "save-as", "x", "--scope", "global", "--step", "nope")).err).toContain(
     'no step "nope"',
   );
 
   // The key answered is the file written, whatever wins for this change.
   const saved = await client.workflow.saveAs(changeId, { id: "mine", scope: "global" });
-  expect(saved.key).toBe("global:mine");
-  expect(saved.library.templates.some((one) => one.key === "global:mine")).toBe(true);
+  expect(saved.key).toBe("global:workflow-templates/mine");
+  expect(saved.library.templates.some((one) => one.key === "global:workflow-templates/mine")).toBe(true);
 
   // The library names the workspace a `workspace` save writes to — the default, for a record that
   // names none — so the page can tell which files such a save would replace.
   const { workspace } = await client.workflow.library(changeId);
   expect(workspace).not.toBe("");
   const inWorkspace = await client.workflow.saveAs(changeId, { id: "ours", scope: "workspace" });
-  expect(inWorkspace.key).toBe(`workspace:${workspace}:ours`);
-  const files = await client.workflow.templates.files();
+  expect(inWorkspace.key).toBe("workspace:ours");
+  const files = await configFiles("workflow");
   expect(
     files.files.some(
       (file) => file.scope === "workspace" && file.workspace === workspace && file.id === "ours",
     ),
   ).toBe(true);
   // The tests after this one list the templates: this one goes again.
-  await client.workflow.templates.deleteFile({ scope: "workspace", workspace, id: "ours" });
+  await removeConfig("workflow", { scope: "workspace", workspace, id: "ours" });
 });
 
 test("save as a template points to the step files a step still matches, and copies an edited one", async () => {
@@ -307,7 +354,7 @@ test("save as a template points to the step files a step still matches, and copi
   expect(edited).not.toBe(read.text);
   await client.workflow.write(changeId, edited, read.revision);
   await client.workflow.saveAs(changeId, { id: "mixed", scope: "global" });
-  const template = (await client.workflow.templates.files()).files.find(
+  const template = (await configFiles("workflow")).files.find(
     (one) => one.scope === "global" && one.id === "mixed",
   );
   expect(template?.problems).toBeUndefined();
@@ -317,54 +364,58 @@ test("save as a template points to the step files a step still matches, and copi
   expect(template?.text).toContain("Make the edited change the plan");
   // The plan's instructions are its step file's, not written into the template.
   expect(template?.text).not.toContain("Work out how to make the change");
-  await client.workflow.templates.deleteFile({ scope: "global", id: "mixed" });
+  await removeConfig("workflow", { scope: "global", id: "mixed" });
 
   // A step saved to the workspace's catalogue is visible to a template of that workspace, not to
   // a global one: there it is a copy, so the global template does not need a file it cannot see.
   expect(
     (await cli("workflow", "save-as", "ws-review", "--scope", "workspace", "--step", "review")).out,
-  ).toBe("saved workspace:default:ws-review");
+  ).toBe("saved workspace:ws-review");
   await client.workflow.saveAs(changeId, { id: "in-workspace", scope: "workspace" });
   await client.workflow.saveAs(changeId, { id: "everywhere", scope: "global" });
-  const files = (await client.workflow.templates.files()).files;
+  const files = (await configFiles("workflow")).files;
   const inWorkspace = files.find((one) => one.scope === "workspace" && one.id === "in-workspace");
   const everywhere = files.find((one) => one.scope === "global" && one.id === "everywhere");
   expect(inWorkspace?.text).toContain("    step: ws-review\n");
   expect(everywhere?.text).not.toContain("ws-review");
   expect(everywhere?.text).toContain("fresh eyes");
-  await client.workflow.templates.deleteFile({
+  await removeConfig("workflow", {
     scope: "workspace",
     workspace: "default",
     id: "in-workspace",
   });
-  await client.workflow.templates.deleteFile({ scope: "global", id: "everywhere" });
-  await client.workflow.steps.deleteFile({ scope: "workspace", workspace: "default", id: "ws-review" });
+  await removeConfig("workflow", { scope: "global", id: "everywhere" });
+  await removeConfig("step", { scope: "workspace", workspace: "default", id: "ws-review" });
 });
 
 test("a workflow step turned off leaves the library and cannot be added, until it is turned on", async () => {
   const off = "---\nlabel: Old review\nkind: agent\nenabled: false\n---\nLook.\n";
-  const written = await client.workflow.steps.writeFile({ scope: "global", id: "old-review", text: off });
+  const written = await writeConfig("step", { scope: "global", id: "old-review", text: off });
   // The page still lists it, marked off, so it can be turned on again.
   expect(written.files.find((one) => one.id === "old-review")).toMatchObject({
     label: "Old review",
     enabled: false,
   });
-  expect((await client.workflow.library(changeId)).steps.some((one) => one.id === "old-review")).toBe(false);
+  expect(
+    (await client.workflow.library(changeId)).steps.some((one) => one.id === "workflow-steps/old-review"),
+  ).toBe(false);
   expect((await cli("workflow", "library")).out).not.toContain("old-review");
   const refused = await cli("workflow", "add", "old-review");
   expect(refused.code).not.toBe(0);
   expect(refused.err).toContain("is turned off");
 
-  await client.workflow.steps.writeFile({
+  await writeConfig("step", {
     scope: "global",
     id: "old-review",
     text: off.replace("enabled: false\n", ""),
   });
-  expect((await client.workflow.library(changeId)).steps.some((one) => one.id === "old-review")).toBe(true);
-  await client.workflow.steps.deleteFile({ scope: "global", id: "old-review" });
+  expect(
+    (await client.workflow.library(changeId)).steps.some((one) => one.id === "workflow-steps/old-review"),
+  ).toBe(true);
+  await removeConfig("step", { scope: "global", id: "old-review" });
 });
 
-test("a workflow template is listed and written with its warnings, before a change copies it", async () => {
+test("a workflow template is listed with its warnings, before a change copies it", async () => {
   // An agent step written out in full with no instructions, beside a reference that has them.
   const text = [
     "label: Hollow",
@@ -375,33 +426,20 @@ test("a workflow template is listed and written with its warnings, before a chan
     "  - { from: plan, to: ship }",
     "",
   ].join("\n");
-  const file = join(tmp, "hollow.yaml");
-  await writeFile(file, text, "utf8");
-  const written = await cli(
-    "setup",
-    "workflow-templates",
-    "write",
-    "hollow",
-    "--scope",
-    "global",
-    "--from",
-    file,
-  );
-  expect(written.code).toBe(0);
-  expect(written.out).toBe('wrote global:hollow\nwarnings:\n  "ship" is an agent step with no instructions');
+  await writeConfig("workflow", { scope: "global", id: "hollow", text });
   const listed = await cli("setup", "workflow-templates", "list");
   expect(listed.out).toContain(
-    'global:hollow\tHollow\twarnings: "ship" is an agent step with no instructions',
+    'global:workflow-templates/hollow\tHollow\twarnings: "ship" is an agent step with no instructions',
   );
   // The shipped template points to step files that say what to do: nothing to warn about.
-  expect(listed.out.split("\n")).toContain("global:feature\tFeature");
+  expect(listed.out.split("\n")).toContain("global:workflow-templates/feature\tFeature");
   // The page reads the same listing.
-  const files = (await client.workflow.templates.files()).files;
+  const files = (await configFiles("workflow")).files;
   expect(files.find((one) => one.scope === "global" && one.id === "hollow")?.warnings).toEqual([
     '"ship" is an agent step with no instructions',
   ]);
   expect(files.find((one) => one.scope === "global" && one.id === "feature")?.warnings).toBeUndefined();
-  expect((await cli("setup", "workflow-templates", "delete", "hollow", "--scope", "global")).code).toBe(0);
+  await removeConfig("workflow", { scope: "global", id: "hollow" });
 });
 
 test("a change created with a workflow starts on it; an unknown template is reported, not fatal", async () => {
@@ -424,13 +462,13 @@ test("a change created with a workflow starts on it; an unknown template is repo
   expect(body.provision).toContainEqual({
     integration: "workflow",
     ok: false,
-    error: 'no workflow template "nope": feature, mine',
+    error: 'no workflow template "nope": workflow-templates/feature, workflow-templates/mine',
   });
   expect((await client.workflow.read(ChangeId.make("WF-NONE"))).workflow).toBeNull();
 
   // A template that points to a step file nobody has is written (its structure is fine), not
   // offered, and attaching it by name says why.
-  await client.workflow.templates.writeFile({
+  await writeConfig("workflow", {
     scope: "global",
     id: "dangling",
     text: "label: Dangling\nsteps: [{ id: a, step: gone }]\n",
@@ -445,7 +483,7 @@ test("a change created with a workflow starts on it; an unknown template is repo
     ok: false,
     error: 'workflow template "dangling" cannot be used: steps[0].step: no workflow step "gone"',
   });
-  await client.workflow.templates.deleteFile({ scope: "global", id: "dangling" });
+  await removeConfig("workflow", { scope: "global", id: "dangling" });
 });
 
 test("turned off, the workflow keeps its place, drops its badge, and tells the agent not to follow it", async () => {
@@ -479,7 +517,9 @@ test("change create takes the workflow to start on, or none", async () => {
     "feature",
   );
   expect(withOne.code).toBe(0);
-  expect((await client.workflow.read(ChangeId.make("WF-CLI"))).workflow?.template).toBe("feature");
+  expect((await client.workflow.read(ChangeId.make("WF-CLI"))).workflow?.template).toBe(
+    "workflow-templates/feature",
+  );
   const none = await cli("change", "create", "WF-BARE", "--title", "By hand", "--workflow", "");
   expect(none.code).toBe(0);
   expect((await client.workflow.read(ChangeId.make("WF-BARE"))).workflow).toBeNull();
@@ -506,12 +546,7 @@ test("a step's phase follows the work: not before a halt is continued, and not w
     "  - { from: review, to: implement, outcome: changes-requested }",
     "",
   ].join("\n");
-  const wrote = await fetch(`${baseUrl}/api/workflow-templates/files`, {
-    method: "PUT",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ scope: "global", id: "review-first", text: template }),
-  });
-  expect(wrote.ok).toBe(true);
+  await writeConfig("workflow", { scope: "global", id: "review-first", text: template });
   const created = await fetch(`${baseUrl}/api/changes`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -549,7 +584,7 @@ test("a step's phase follows the work: not before a halt is continued, and not w
 
 test("a template with another one inside gives a change its steps, and is saved with the block again", async () => {
   const write = (id: string, text: string): Promise<unknown> =>
-    client.workflow.templates.writeFile({ scope: "global", id, text });
+    writeConfig("workflow", { scope: "global", id, text });
   const inner = (said: string): string =>
     `label: Build\ninstructions: Commit between steps.\nsteps: [{ id: make, instructions: "${said}" }, { id: check, instructions: Check it. }]\nedges: [{ from: make, to: check }, { from: check, to: make, outcome: again }, { from: check, outcome: good }]\n`;
   await write("build", inner("Make it."));
@@ -581,7 +616,7 @@ test("a template with another one inside gives a change its steps, and is saved 
 
   const saved = async (change: string, id: string): Promise<string> => {
     await client.workflow.saveAs(ChangeId.make(change), { id, scope: "global" });
-    const files = (await client.workflow.templates.files()).files;
+    const files = (await configFiles("workflow")).files;
     const file = files.find((one) => one.scope === "global" && one.id === id);
     expect(file?.problems).toBeUndefined();
     return file?.text ?? "";
@@ -602,8 +637,27 @@ test("a template with another one inside gives a change its steps, and is saved 
   expect(within).toContain("  - id: w.all.ship\n    block: w.all\n    label: ship\n");
   // Still usable, and so is the template around it.
   expect((await client.workflow.library(changeId)).templates.map((one) => one.id)).toEqual(
-    expect.arrayContaining(["build-and-ship", "wrapped", "outermost"]),
+    expect.arrayContaining([
+      "workflow-templates/build-and-ship",
+      "workflow-templates/wrapped",
+      "workflow-templates/outermost",
+    ]),
   );
   for (const id of ["build", "build-and-ship", "again", "older", "wrapped", "outermost", "unrelated"])
-    await client.workflow.templates.deleteFile({ scope: "global", id });
+    await removeConfig("workflow", { scope: "global", id });
+});
+
+test("save as a template under a bare name that finds a nested one replaces it only when told to", async () => {
+  expect((await cli("workflow", "save-as", "team/deploy-nested", "--scope", "global")).out).toBe(
+    "saved global:workflow-templates/team/deploy-nested",
+  );
+  // The same id again replaces it, as ever.
+  expect((await cli("workflow", "save-as", "team/deploy-nested", "--scope", "global")).out).toBe(
+    "saved global:workflow-templates/team/deploy-nested",
+  );
+  const refused = await cli("workflow", "save-as", "deploy-nested", "--scope", "global");
+  expect(refused.err).toContain("names the workflow template workflow-templates/team/deploy-nested");
+  expect((await cli("workflow", "save-as", "deploy-nested", "--scope", "global", "--overwrite")).out).toBe(
+    "saved global:workflow-templates/team/deploy-nested",
+  );
 });

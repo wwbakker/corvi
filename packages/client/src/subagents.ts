@@ -20,20 +20,10 @@ import {
 } from "@corvi/contracts/subagents";
 import { TerminalScreenSchema, type TerminalScreenDto } from "@corvi/contracts/api";
 import type { ChangeId } from "@corvi/contracts/changes";
-import {
-  type ProfileFilesResponseDto,
-  ProfileFilesResponseSchema,
-  type ProfileRepositoryFilesResponseDto,
-  ProfileRepositoryFilesResponseSchema,
-} from "@corvi/contracts/profile-files";
 
-import { makeFileOperations, type FileOperations } from "./files.ts";
 import { changePath, type RequestOptions, type Send, request } from "./transport.ts";
 
-export interface SubagentsApi extends FileOperations<
-  ProfileFilesResponseDto,
-  ProfileRepositoryFilesResponseDto
-> {
+export interface SubagentsApi {
   /** The profiles this change can run — discovery's resolved keys, the ones `create` takes. */
   readonly profiles: (changeId: ChangeId, options?: RequestOptions) => Promise<SubagentProfilesResponseDto>;
   /** The persistent subagent instances of a change. */
@@ -110,12 +100,6 @@ export const makeSubagentsApi = (send: Send): SubagentsApi => {
   const turnSuffix = (turn?: number): string => (turn === undefined ? "" : `?turn=${turn}`);
 
   return {
-    ...makeFileOperations(send, {
-      filesPath: "/subagents/files",
-      repositoryPath: (changeId) => `${change(changeId)}/subagent-files`,
-      filesSchema: ProfileFilesResponseSchema,
-      repositoriesSchema: ProfileRepositoryFilesResponseSchema,
-    }),
     list: async (changeId, options) =>
       (await request(send, "GET", `${change(changeId)}/subagents`, SubagentListResponseSchema, options))
         .instances,

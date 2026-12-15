@@ -1,5 +1,5 @@
-/** The workflow file vocabulary: a workflow template (`workflow-templates/<id>.yaml`), a change's
- * own workflow (`<change>/workflow.yaml`), and a workflow step (`workflow-steps/<id>.md`).
+/** The workflow file vocabulary: a workflow template (`<name>.workflow.yaml`), a change's own
+ * workflow (`<change>/workflow.yaml`), and a workflow step (`<name>.step.md`).
  *
  * Parsing is pure and total: a text is one well-formed value or a list of reasons it is not, each
  * naming the field it is about, so a log line or the page can say what to fix. Defaults are
@@ -25,6 +25,7 @@ import type {
   WorkflowSubagents,
 } from "@corvi/contracts/change-workflow";
 import { splitFrontmatter } from "@corvi/markdown/frontmatter";
+import { parseReference } from "@corvi/markdown/scoped";
 
 export type {
   ChangeWorkflow,
@@ -202,6 +203,31 @@ const nameField = (
   return name;
 };
 
+/** Whether a reference to a file is one Corvi can read: a bare name, a path of names, or either
+ * after a source prefix (`global:workflow-steps/plan`). A name is any the file API lets a file have
+ * (`Code review`), not only a step id: a rename must be able to write the reference to the file it
+ * renamed. What it cannot be is empty, padded, `.` or `..`, or hold a `:` past the prefix. */
+export const isFileReference = (reference: string): boolean => {
+  const parsed = parseReference(reference);
+  if (parsed.rest.includes(":") || (parsed.form !== "prefixed" && reference.includes(":"))) return false;
+  return parsed.rest
+    .split("/")
+    .every((segment) => segment !== "" && segment === segment.trim() && segment !== "." && segment !== "..");
+};
+
+/** A reference to a step file or a workflow template: a name, a path or a key. */
+const referenceField = (
+  fields: Record<string, unknown>,
+  key: string,
+  where: string,
+  reasons: string[],
+): string => {
+  const reference = textField(fields, key, where, reasons).trim();
+  if (reference !== "" && !isFileReference(reference))
+    reasons.push(`${where}${key}: "${reference}" does not name a file (a name, a path of names, or a key)`);
+  return reference;
+};
+
 const parseStep = (
   raw: unknown,
   index: number,
@@ -215,8 +241,8 @@ const parseStep = (
   }
   const id = nameField(raw, "id", where, reasons);
   if (id === "") reasons.push(`${where}id: required`);
-  const reference = nameField(raw, "step", where, reasons);
-  const workflow = nameField(raw, "workflow", where, reasons);
+  const reference = referenceField(raw, "step", where, reasons);
+  const workflow = referenceField(raw, "workflow", where, reasons);
   const blockName = nameField(raw, "block", where, reasons);
   const block = blockName === "" ? {} : { block: blockName };
   if (workflow !== "" && role === "workflow")
@@ -298,7 +324,7 @@ const parseBlock = (raw: unknown, index: number, reasons: string[]): WorkflowBlo
     return undefined;
   }
   const id = nameField(raw, "id", where, reasons);
-  const workflow = nameField(raw, "workflow", where, reasons);
+  const workflow = referenceField(raw, "workflow", where, reasons);
   const block = nameField(raw, "block", where, reasons);
   if (id === "") reasons.push(`${where}id: required`);
   if (workflow === "") reasons.push(`${where}workflow: required`);
@@ -377,6 +403,14 @@ export const parseWorkflowDefinition = (
   const reasons: string[] = [];
   const definition = definitionOf(mapping.success, reasons, id, "template");
   return reasons.length > 0 ? Result.fail({ reasons }) : Result.succeed(definition);
+};
+
+/** Whether a workflow template is turned off: `enabled: false` at its top. An off template is not
+ * offered (the wizard, the attach menu, a bare-name attach); it still shadows the less specific
+ * files of its identity, and a change copied from it keeps its copy. Anything else is on. */
+export const templateTurnedOff = (text: string): boolean => {
+  const mapping = yamlMapping(text);
+  return Result.isSuccess(mapping) && mapping.success["enabled"] === false;
 };
 
 const parseHistoryEntry = (

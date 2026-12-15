@@ -334,7 +334,7 @@ A fresh checkout or worktree is set up with `bun run setup` (`scripts/setup.ts`)
 `bun install --frozen-lockfile`, `bunx playwright install chromium` (browser tests) and
 `bun run electron:install` (the Electron binary, which `bun install` leaves for first use), and is
 quick and safe to run again. Corvi runs it by itself in the new worktrees it makes for a change
-(the repository's `onCreate` action, `.corvi/actions/setup.md`); a checkout used in place
+(the repository's `onCreate` action, `.corvi/actions/setup.script.md`); a checkout used in place
 needs it run by hand.
 The tests that need the Electron binary do not skip when it is missing or does not match the
 installed `electron` package, because a skip would hide the only proof of the app's runtime:
@@ -359,7 +359,9 @@ from a Linux run.
 One environment trap around the page tests. The bundle one no longer fails silently: page tests
 serve the built bundle, so a bare `bun test` after an edit runs `apps/web/dist` as it was — the
 page tests refuse a stale bundle (`requireFreshWebBundle`) and name the build that fixes it
-(`bun run build:web`; `bun run test` builds).
+(`bun run build:web`; `bun run test` builds when the run has a browser test, or when there is
+no bundle yet — a run of server or package unit tests reuses the bundle there is, since they only
+need a page to serve).
 
 The node-pty dependency is pinned for working native prebuilds, including executable permission
 on the macOS spawn helper. A successful install alone is not a native-runtime test:

@@ -34,7 +34,6 @@ import type { ChangeWorkflowResponseDto, WorkflowPointersDto } from "@corvi/cont
 import type { FeedbackListDto } from "@corvi/contracts/feedback";
 import type {
   HarnessProfileChoicesResponseDto,
-  HarnessProfileFilesResponseDto,
   HarnessProfileListResponseDto,
 } from "@corvi/contracts/harness-profiles";
 import type { SubagentListResponseDto } from "@corvi/contracts/subagents";
@@ -45,7 +44,8 @@ import type { DeviceSessionResponseDto } from "@corvi/contracts/devices";
 import type { PowerStateDto } from "@corvi/contracts/power";
 import type { TailscaleStatusDto } from "@corvi/contracts/tailscale";
 import type { SettingsView } from "@corvi/contracts/settings-view";
-import type { ProfileFilesResponseDto } from "@corvi/contracts/profile-files";
+import type { ConfigIndex } from "@corvi/contracts/config-files";
+import type { TreeListing } from "@corvi/contracts/files";
 
 /** The one change the fake knows, and the window its terminal shows. */
 export const CHANGE = { id: "demo", title: "Demo change" } as const;
@@ -319,9 +319,6 @@ export const changePage = (id: string, title: string): Record<string, unknown> =
   [`/api/changes/${id}/plan`]: { text: `# ${title}\n`, revision: "r1" } satisfies PlanDocDto,
 });
 
-/** A file kind's listing with nothing in it, as every kind's files route answers one. */
-const noFiles = { workspaces: workspaces.workspaces, files: [] } as const;
-
 /** The GET answers by path. */
 export const answers: Readonly<Record<string, unknown>> = {
   "/api/devices/session": { authenticated: true, local: true } satisfies DeviceSessionResponseDto,
@@ -337,7 +334,9 @@ export const answers: Readonly<Record<string, unknown>> = {
   "/api/wizard": {
     steps: [],
     planTemplate: "# ",
-    workflows: [{ key: "global:feature", id: "feature", label: "Feature" }],
+    workflows: [
+      { key: "global:workflow-templates/feature", id: "workflow-templates/feature", label: "Feature" },
+    ],
     defaultWorkflow: "",
   } satisfies WizardResponseDto,
   "/api/harness-profiles": {
@@ -363,13 +362,10 @@ export const answers: Readonly<Record<string, unknown>> = {
   } satisfies RemoteAvailabilitySnapshotDto,
   "/api/app/update": appUpdate,
   "/api/settings": settings,
-  // The file pages' listings, with no files: a test that reads or edits files brings its own
-  // store (`fakeFileStore`).
-  "/api/actions/files": noFiles satisfies ProfileFilesResponseDto,
-  "/api/subagents/files": noFiles satisfies ProfileFilesResponseDto,
-  "/api/harness-profile-files": noFiles satisfies HarnessProfileFilesResponseDto,
-  "/api/workflow-templates/files": noFiles satisfies ProfileFilesResponseDto,
-  "/api/workflow-steps/files": noFiles satisfies ProfileFilesResponseDto,
+  // The configuration files, with none: a test that reads or edits them brings its own
+  // (`fakeConfigFiles`).
+  "/api/files/list": { entries: [] } satisfies TreeListing,
+  "/api/config/index": { files: [] } satisfies ConfigIndex,
   "/api/feedback": { entries: [] } satisfies FeedbackListDto,
   "/api/tailscale": {
     available: false,

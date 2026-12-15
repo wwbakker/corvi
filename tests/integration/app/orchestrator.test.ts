@@ -755,7 +755,7 @@ test("an entry its user converts starts on its pickup workflow, else the default
         convertFeedback("convert", (await newEntry("convert", "Default workflow", { bare: true })).id),
       );
       expect(defaulted.workflowProblem).toBeUndefined();
-      expect(await workflowOfChange(defaulted.changeId)).toBe("feature");
+      expect(await workflowOfChange(defaulted.changeId)).toBe("workflow-templates/feature");
     },
   );
   // Marked and with a default: the entry's own workflow wins. The default named here is no
@@ -768,7 +768,7 @@ test("an entry its user converts starts on its pickup workflow, else the default
       );
       const picked = await runEffect(convertFeedback("convert", marked.id));
       expect(picked.workflowProblem).toBeUndefined();
-      expect(await workflowOfChange(picked.changeId)).toBe("feature");
+      expect(await workflowOfChange(picked.changeId)).toBe("workflow-templates/feature");
     },
   );
 });
@@ -827,7 +827,7 @@ test("an entry converted by hand gives its mark up, and one that is a change can
     expect(converted.workflowProblem).toBeUndefined();
     const byHand = (await runEffect(readChange(converted.changeId)))!;
     const attached = (await runEffect(workflowOf(byHand))).workflow;
-    expect(attached?.template).toBe("feature");
+    expect(attached?.template).toBe("workflow-templates/feature");
     expect(attached?.history.map((entry) => [entry.event, entry.by])).toEqual([["start", "user"]]);
     expect((await runEffect(orchestratorStatus(workspace))).changes).toEqual([]);
     await expect(

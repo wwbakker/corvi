@@ -3,19 +3,15 @@ import { ChangeId } from "@corvi/contracts/changes";
 import type { Change } from "./api.ts";
 import { stateClass } from "./stateClass.ts";
 import {
-  BoltIcon,
   ChangesIcon,
   FeedbackIcon,
   QuestionsIcon,
   GearIcon,
-  HarnessIcon,
   LeftoversIcon,
   PageIcon,
   PlusIcon,
   PowerIcon,
   RefreshIcon,
-  SubagentsIcon,
-  WorkflowIcon,
   UpdateIcon,
 } from "./ui/icons.tsx";
 import { byWorkOrder, IDEATION, isFinished, isIdeation, type ChangeSummary } from "../domain/change.ts";
@@ -82,14 +78,8 @@ export function Sidebar({
   pages,
   onPage,
   extPage,
-  onActions,
-  actions,
-  onHarnesses,
-  harnesses,
-  onSubagents,
-  subagents,
-  onWorkflows,
-  workflows,
+  onConfiguration,
+  configuration,
   onFeedback,
   feedback,
   onQuestions,
@@ -135,22 +125,11 @@ export function Sidebar({
   onPage: (id: string) => void;
   /** The id of the extension page that is open, when one is: it belongs to no change. */
   extPage?: string;
-  /** The core's own Actions page, offered above the extensions' pages. */
-  onActions: () => void;
-  /** Whether the Actions page is the one open. */
-  actions: boolean;
-  /** The core's own Harnesses page: the named Pi environments. */
-  onHarnesses: () => void;
-  /** Whether the Harness profiles page is the one open. */
-  harnesses: boolean;
-  /** The core's own Subagents page: the profile files behind the subagent menu. */
-  onSubagents: () => void;
-  /** Whether the Subagents page is the one open. */
-  subagents: boolean;
-  /** The core's Workflows page: the templates and steps workflows are built from, a tab each. */
-  onWorkflows: () => void;
-  /** Whether the Workflows page is the one open, on either tab. */
-  workflows: boolean;
+  /** The core's own Configuration view: the configuration files, offered above the extensions'
+   * pages. */
+  onConfiguration: () => void;
+  /** Whether the Configuration view is the one open. */
+  configuration: boolean;
   /** The core's own Feedback page: issues, improvements and ideas for this workspace. */
   onFeedback: () => void;
   /** Whether the Feedback page is the one open. */
@@ -219,9 +198,7 @@ export function Sidebar({
   const changesListRef = useRef<HTMLDivElement>(null);
   const railRef = useRef<HTMLSpanElement>(null);
   const workspaceRef = useRef<HTMLButtonElement>(null);
-  const actionsRef = useRef<HTMLButtonElement>(null);
-  const harnessProfilesRef = useRef<HTMLButtonElement>(null);
-  const subagentsRef = useRef<HTMLButtonElement>(null);
+  const configurationRef = useRef<HTMLButtonElement>(null);
   const feedbackRef = useRef<HTMLButtonElement>(null);
   const questionsRef = useRef<HTMLButtonElement>(null);
   const pageRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -372,9 +349,7 @@ export function Sidebar({
         outline: () => changesListRef.current,
       },
       { kind: "target", element: workspaceRef.current, keep: true, align: "rail" },
-      { kind: "target", element: actionsRef.current, align: "rail" },
-      { kind: "target", element: harnessProfilesRef.current, align: "rail" },
-      { kind: "target", element: subagentsRef.current, align: "rail" },
+      { kind: "target", element: configurationRef.current, align: "rail" },
       ...pages.map((p) => ({
         kind: "target" as const,
         element: pageRefs.current.get(p.id) ?? null,
@@ -416,16 +391,7 @@ export function Sidebar({
       <button
         ref={changesRef}
         className={
-          current ||
-          extPage ||
-          actions ||
-          harnesses ||
-          subagents ||
-          workflows ||
-          feedback ||
-          questions ||
-          settings ||
-          wizard
+          current || extPage || configuration || feedback || questions || settings || wizard
             ? "entry"
             : "entry current"
         }
@@ -517,33 +483,15 @@ export function Sidebar({
           ]}
         />
       </div>
-      <button ref={actionsRef} className={`entry${actions ? " current" : ""}`} onClick={onActions}>
-        <span className="ic" aria-hidden="true">
-          <BoltIcon title="actions" />
-        </span>
-        <span className="label">Actions</span>
-      </button>
       <button
-        ref={harnessProfilesRef}
-        className={`entry${harnesses ? " current" : ""}`}
-        onClick={onHarnesses}
+        ref={configurationRef}
+        className={`entry${configuration ? " current" : ""}`}
+        onClick={onConfiguration}
       >
         <span className="ic" aria-hidden="true">
-          <HarnessIcon title="harness profiles" />
+          <GearIcon title="configuration" />
         </span>
-        <span className="label">Harness profiles</span>
-      </button>
-      <button ref={subagentsRef} className={`entry${subagents ? " current" : ""}`} onClick={onSubagents}>
-        <span className="ic" aria-hidden="true">
-          <SubagentsIcon title="subagents" />
-        </span>
-        <span className="label">Subagents</span>
-      </button>
-      <button className={`entry${workflows ? " current" : ""}`} onClick={onWorkflows}>
-        <span className="ic" aria-hidden="true">
-          <WorkflowIcon title="workflows" />
-        </span>
-        <span className="label">Workflows</span>
+        <span className="label">Configuration</span>
       </button>
       {pages.map((p) => (
         <button

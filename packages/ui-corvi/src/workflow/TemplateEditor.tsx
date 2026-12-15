@@ -1,29 +1,29 @@
-/** A workflow template's editor on the Workflows page: its graph on the shared canvas, or its YAML,
- * and what it does with the files it points to — opening, writing out and saving steps and
- * templates. */
+/** A workflow template's editor (the registry's for `.workflow.yaml`): its graph on the shared
+ * canvas, or its YAML, and what it does with the files it points to — opening, writing out and
+ * saving steps and templates, in the template's own place or Global. */
 import { type JSX, useMemo, useState } from "react";
 import { Result } from "effect";
 
-import type { ProfileFileDto } from "@corvi/contracts/profile-files";
 import {
   parseWorkflowDefinition,
   parseWorkflowStepFile,
   serializeWorkflowDefinition,
+  templateTurnedOff,
   serializeWorkflowStepFile,
 } from "@corvi/change-workflow/model";
 import { expandBlocks, extractBlock, writeOutBlock } from "@corvi/change-workflow/blocks";
-import { hidesSavedStep, keyOf, resolveTemplate } from "@corvi/change-workflow/discovery";
+import { hidesSavedStep, resolveTemplate } from "@corvi/change-workflow/discovery";
+import { writeYamlKey } from "@corvi/markdown/fields";
+import { keyOf } from "@corvi/markdown/scoped";
 import { validateDefinition } from "@corvi/change-workflow/validate";
-import { apiClient } from "../app-root/api.ts";
 import { MarkdownEditor } from "../editor/client/CodeEditor.tsx";
 import { documentKey } from "../app-root/remember.ts";
 import { WorkflowCanvas } from "./WorkflowCanvas.tsx";
-import { SaveAsDialog, StepFileDialog, useExistingWorkflowFiles } from "./WorkflowDialogs.tsx";
+import { replacedBy, SaveAsDialog, StepFileDialog, useExistingWorkflowFiles } from "./WorkflowDialogs.tsx";
 import { EditorChrome } from "../app-root/ui/EditorChrome.tsx";
 import {
   besides,
   fileFor,
-  keyOfFile,
   stepFileFor,
   unresolvedOf,
   useBlockTemplates,
@@ -32,18 +32,16 @@ import {
   type FilesStatus,
   type StepFile,
 } from "./templateFiles.ts";
-
-export type EditorProps = {
-  file: ProfileFileDto;
-  draft: string;
-  notice: string | null;
-  onDraft: (text: string) => void;
-  onSave: () => void;
-  onCancel: () => void;
-  onDelete: () => void;
-  onOpen: (file: ProfileFileDto) => void;
-  back: { readonly label: string; readonly onBack: () => void } | undefined;
-};
+import {
+  globalOf,
+  newFilePath,
+  placesSeenFrom,
+  readConfigFiles,
+  writeWholeFile,
+  type ConfigPlace,
+} from "../config-files/configFiles.ts";
+import { identityOf } from "@corvi/contracts/config-files";
+import type { ConfigEditorProps as EditorProps } from "../config-files/editors.tsx";
 
 export function TemplateEditor({
   file,
@@ -56,8 +54,12 @@ export function TemplateEditor({
   onOpen,
   back,
 }: EditorProps): JSX.Element {
-  const { library: allSteps, stepFiles, status: stepStatus, reload: reloadLibrary } = useStepLibrary();
-  const { files: templateFiles, status: templateStatus, reload: reloadTemplates } = useTemplateFiles();
+  const { library: allSteps, stepFiles, status: stepStatus, reload: reloadLibrary } = useStepLibrary(file);
+  const {
+    files: templateFiles,
+    status: templateStatus,
+    reload: reloadTemplates,
+  } = useTemplateFiles(file.place);
   const status: FilesStatus =
     stepStatus === "ready" ? templateStatus : stepStatus === "failed" ? "failed" : "loading";
   const { lookup: templates, workflows } = useBlockTemplates(file, draft, templateFiles, stepFiles);
@@ -66,17 +68,19 @@ export function TemplateEditor({
   // What this editor last said (a save, a refusal), beside what the page says of the file itself.
   const [note, say] = useState<string | null>(null);
   // The steps a save would replace, read afresh each time the dialog opens.
-  const existingSteps = useExistingWorkflowFiles(
-    savingStep === null ? null : apiClient.workflow.steps.files,
-    file.scope === "workspace" ? file.workspace : undefined,
+  const loadSteps = useMemo(
+    () => (savingStep === null ? null : () => readConfigFiles(placesSeenFrom(file.place), ["step"])),
+    [savingStep === null, file.place],
   );
+  const existingSteps = useExistingWorkflowFiles(loadSteps);
   const [editingStepFile, setEditingStepFile] = useState<StepFile | null>(null);
   // The steps "Make a template of these steps…" is saving, while its dialog is open.
   const [extracting, setExtracting] = useState<readonly string[] | null>(null);
-  const existingTemplates = useExistingWorkflowFiles(
-    extracting === null ? null : apiClient.workflow.templates.files,
-    file.scope === "workspace" ? file.workspace : undefined,
+  const loadTemplates = useMemo(
+    () => (extracting === null ? null : () => readConfigFiles(placesSeenFrom(file.place), ["workflow"])),
+    [extracting === null, file.place],
   );
+  const existingTemplates = useExistingWorkflowFiles(loadTemplates);
   const lookup = useMemo(() => (id: string) => stepFileFor(stepFiles, file, id), [stepFiles, file]);
   // The toolbox offers what this template can point to: a step another workspace has (or one a
   // more specific file shadows) would be a reference to a file the template does not read.
@@ -84,7 +88,7 @@ export function TemplateEditor({
     () =>
       allSteps.filter((tool) => {
         const found = lookup(tool.id);
-        return found !== undefined && keyOfFile(found.file) === tool.key;
+        return found !== undefined && found.file.key === tool.key;
       }),
     [allSteps, lookup],
   );
@@ -100,8 +104,8 @@ export function TemplateEditor({
   );
   const definition = resolved?.value;
   const unresolved = useMemo(
-    () => unresolvedOf(definition, file, status, lookup, templates),
-    [definition, file, status, lookup, templates],
+    () => unresolvedOf(definition, status, lookup, templates),
+    [definition, status, lookup, templates],
   );
   // What a change would copy: the blocks' steps written out.
   const expanded = useMemo(
@@ -131,14 +135,18 @@ export function TemplateEditor({
     expanded === undefined || problems.length > 0 || unresolved.size > 0
       ? []
       : validateDefinition(expanded.value).warnings;
-  // A checkout's template would need its step file in the checkout too, which this tab does not
-  // write: its steps are saved to the catalogue from the Steps tab instead. The same goes for a
-  // template made of its steps.
-  const savesSteps = file.scope === "global" || file.scope === "workspace";
+  // A step or a template made of steps is saved in the template's place or Global.
+  const savesSteps = true;
+  /** The template's text after an edit on the canvas: a template turned off stays off (the
+   * definition does not carry `enabled`, the file does). */
+  const serialize = (next: Parameters<typeof serializeWorkflowDefinition>[0]): string => {
+    const text = serializeWorkflowDefinition(next);
+    return templateTurnedOff(draft) ? (writeYamlKey(text, "enabled", false) ?? text) : text;
+  };
   /** The template a block points to, as this template reads it, opened in this editor. */
   const openTemplate = (id: string): void => {
     const inner = fileFor(
-      templateFiles.filter((one) => one.id !== file.id || !besides(one, file)),
+      templateFiles.filter((one) => one.path !== file.path || !besides(one, file)),
       file,
       id,
     );
@@ -149,7 +157,7 @@ export function TemplateEditor({
     if (definition === undefined) return;
     const written = writeOutBlock(definition, step, templates);
     if (written.reasons.length > 0) say(written.reasons.join("; "));
-    else onDraft(serializeWorkflowDefinition(written.value));
+    else onDraft(serialize(written.value));
   };
   /** Whether these steps can be one block, said before asking where to save them. */
   const startExtracting = (steps: readonly string[]): string | undefined => {
@@ -161,6 +169,38 @@ export function TemplateEditor({
     setExtracting(steps);
     return undefined;
   };
+  /** Where a step or a template made here under `id` goes, and how this template then names it:
+   * a bare name that finds a file there (the one the dialog asked to overwrite) is that file; the
+   * reference is the file's name while that name finds it alone there, else its whole identity. */
+  const targetOf = (
+    scope: "global" | "workspace",
+    type: "step" | "workflow",
+    id: string,
+  ): {
+    readonly place: ConfigPlace;
+    readonly path: string;
+    readonly reference: string;
+    readonly name: string;
+    readonly identity: string;
+  } => {
+    const place: ConfigPlace = scope === "global" ? globalOf(file.place) : file.place;
+    const existing = type === "step" ? existingSteps : existingTemplates;
+    const here = existing.status === "read" ? existing.files.filter((one) => one.scope === scope) : [];
+    const found = replacedBy(here, id);
+    const named = found?.id ?? id;
+    const path = newFilePath(place, type, named);
+    const inside =
+      place.prefix !== undefined && path.startsWith(place.prefix) ? path.slice(place.prefix.length) : path;
+    const identity = identityOf(inside) ?? named;
+    const name = named.slice(named.lastIndexOf("/") + 1);
+    const others = here.filter((one) => one !== found && one.id.slice(one.id.lastIndexOf("/") + 1) === name);
+    return { place, path, reference: others.length === 0 ? name : identity, name, identity };
+  };
+  /** Write a step or a template made here where `targetOf` puts it: its key back. */
+  const saveFile = async (target: ReturnType<typeof targetOf>, text: string): Promise<string> => {
+    await writeWholeFile(target.place, target.path, text);
+    return keyOf(target.place.source, undefined, identityOf(target.path) ?? target.reference);
+  };
   // YAML that does not read has no graph to show: the source stays until it reads again.
   const showingSource = source || definition === undefined;
   return (
@@ -170,7 +210,7 @@ export function TemplateEditor({
         notice={notice ?? note}
         onCancel={onCancel}
         onSave={onSave}
-        onDelete={onDelete}
+        {...(onDelete === undefined ? {} : { onDelete })}
       >
         {back && (
           <button
@@ -219,7 +259,7 @@ export function TemplateEditor({
         <WorkflowCanvas
           definition={definition}
           library={library}
-          onChange={(next) => onDraft(serializeWorkflowDefinition(next))}
+          onChange={(next) => onDraft(serialize(next))}
           {...(savesSteps ? { onSaveStep: setSavingStep } : {})}
           references
           workflows={workflows}
@@ -242,34 +282,33 @@ export function TemplateEditor({
           workspace={file.scope === "workspace" && file.workspace !== undefined}
           onCancel={() => setExtracting(null)}
           onConfirm={async (id, scope) => {
-            if (id === file.id) return "a template cannot contain itself: pick another id";
-            // A more specific template this one reads instead would hide the one saved.
-            const reads = fileFor(templateFiles, file, id);
-            if (reads !== undefined && hidesSavedStep(reads.scope, scope))
-              return `this template reads the workflow template "${id}" from ${reads.path}: pick another id`;
+            const target = targetOf(scope, "workflow", id);
+            if (target.place.id === file.place.id && target.identity === file.id)
+              return "a template cannot contain itself: pick another id";
+            // A more specific template this one reads instead, by the name it will write, would hide
+            // the one saved.
+            const reads = fileFor(templateFiles, file, target.reference);
+            if (reads !== undefined && hidesSavedStep(reads.place.source, scope))
+              return `this template reads the workflow template "${target.reference}" from ${reads.path}: pick another id`;
             const taken = (candidate: string): boolean =>
               definition.steps.some((step) => step.id === candidate && !extracting.includes(step.id)) ||
               (definition.blocks ?? []).some((one) => one.id === candidate);
-            let block = id;
-            for (let n = 2; taken(block); n++) block = `${id}-${n}`;
-            const made = extractBlock(definition, extracting, { block, workflow: id, label: id });
+            // The block is a step of this graph: its id is the template's name, never a path.
+            let block = target.name;
+            for (let n = 2; taken(block); n++) block = `${target.name}-${n}`;
+            const made = extractBlock(definition, extracting, {
+              block,
+              workflow: target.reference,
+              label: target.name,
+            });
             if ("reasons" in made) return made.reasons.join("; ");
             try {
-              await apiClient.workflow.templates.writeFile({
-                scope,
-                ...(scope === "workspace" && file.workspace !== undefined
-                  ? { workspace: file.workspace }
-                  : {}),
-                id,
-                text: serializeWorkflowDefinition(made.template),
-              });
+              const key = await saveFile(target, serializeWorkflowDefinition(made.template));
               // The steps become a block of the template just saved; saving this template keeps them
               // so, and Cancel leaves it as it was (the new template stays).
-              onDraft(serializeWorkflowDefinition(made.definition));
+              onDraft(serialize(made.definition));
               setExtracting(null);
-              say(
-                `saved workflow template ${keyOf(scope, scope === "workspace" ? file.workspace : undefined, id)}`,
-              );
+              say(`saved workflow template ${key}`);
               reloadTemplates();
               return null;
             } catch (error) {
@@ -287,14 +326,7 @@ export function TemplateEditor({
             const parsed = parseWorkflowStepFile(text);
             if (Result.isFailure(parsed)) return parsed.failure.reasons.join("; ");
             try {
-              await apiClient.workflow.steps.writeFile({
-                scope: stepFile.scope === "workspace" ? "workspace" : "global",
-                ...(stepFile.scope === "workspace" && stepFile.workspace !== undefined
-                  ? { workspace: stepFile.workspace }
-                  : {}),
-                id: stepFile.id,
-                text,
-              });
+              await writeWholeFile(stepFile.place, stepFile.path, text);
               setEditingStepFile(null);
               say(`saved workflow step ${stepFile.id}`);
               reloadLibrary();
@@ -318,30 +350,24 @@ export function TemplateEditor({
             if (step === undefined) return `no step "${savingStep}"`;
             // The dialog asked before saving over a file in that place. A more specific file this
             // template reads instead would hide the one saved: the step would not say what was saved.
-            const reads = lookup(id);
-            if (reads !== undefined && hidesSavedStep(reads.file.scope, scope))
-              return `this template reads the workflow step "${id}" from ${reads.file.path}: pick another id, or change that file with Edit step file`;
+            const target = targetOf(scope, "step", id);
+            const reads = lookup(target.reference);
+            if (reads !== undefined && hidesSavedStep(reads.file.place.source, scope))
+              return `this template reads the workflow step "${target.reference}" from ${reads.file.path}: pick another id, or change that file with Edit step file`;
             try {
-              await apiClient.workflow.steps.writeFile({
-                scope,
-                ...(scope === "workspace" && file.workspace !== undefined
-                  ? { workspace: file.workspace }
-                  : {}),
-                id,
-                text: serializeWorkflowStepFile(step),
-              });
+              const key = await saveFile(target, serializeWorkflowStepFile(step));
               // The copy becomes a reference to the file it was saved as; saving the template
               // keeps it so, and Cancel leaves the template as it was.
               onDraft(
-                serializeWorkflowDefinition({
+                serialize({
                   ...definition,
-                  steps: definition.steps.map((one) => (one.id === step.id ? { ...one, step: id } : one)),
+                  steps: definition.steps.map((one) =>
+                    one.id === step.id ? { ...one, step: target.reference } : one,
+                  ),
                 }),
               );
               setSavingStep(null);
-              say(
-                `saved workflow step ${keyOf(scope, scope === "workspace" ? file.workspace : undefined, id)}`,
-              );
+              say(`saved workflow step ${key}`);
               reloadLibrary();
               return null;
             } catch (error) {

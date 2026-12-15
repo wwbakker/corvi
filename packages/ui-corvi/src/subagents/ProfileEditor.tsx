@@ -2,9 +2,8 @@
  * field documentation beside it, and the page's save. */
 import { type JSX } from "react";
 import { subagentProfileFields } from "@corvi/agents/fields";
-import type { ProfileFileDto } from "@corvi/contracts/profile-files";
 
-import { FileEditor } from "../app-root/ui/FileEditor.tsx";
+import { FileEditor, type EditorFile } from "../app-root/ui/FileEditor.tsx";
 import { ProfileDocs } from "./ProfileDocs.tsx";
 
 export function ProfileEditor({
@@ -16,13 +15,13 @@ export function ProfileEditor({
   onCancel,
   onDelete,
 }: {
-  file: ProfileFileDto;
+  file: EditorFile;
   draft: string;
   notice: string | null;
   onDraft: (text: string) => void;
   onSave: () => void;
   onCancel: () => void;
-  onDelete: () => void;
+  onDelete?: () => void;
 }): JSX.Element {
   return (
     <FileEditor
@@ -32,7 +31,7 @@ export function ProfileEditor({
       onDraft={onDraft}
       onSave={onSave}
       onCancel={onCancel}
-      onDelete={onDelete}
+      {...(onDelete === undefined ? {} : { onDelete })}
       documentName="profile"
       placeholder="YAML frontmatter for the settings (label, harness, model, …), the body for the initial prompt."
       docsKey="corvi:subagents-docs"

@@ -1,35 +1,19 @@
-/** The occasional configuration: profile files for actions, subagents and harnesses, the harness
- * programs, and the configured workspaces. On the CLI each stays under its own group; as tools
+/** The occasional configuration: the script and prompt files, the subagent profiles, the harness
+ * programs, and the configured workspaces. The files themselves are edited as files. On the CLI each stays under its own group; as tools
  * they are gathered under `setup`. */
 import { Schema } from "effect";
 
 import { CliFailure, EXIT } from "../errors.ts";
-import { done, fileKey, inChange, profileFileOperations } from "./shared.ts";
+import { configFileList, done, inChange } from "./shared.ts";
 import { operation } from "./types.ts";
 
 const NoParameters = Schema.Struct({});
 
-export const actionProfileList = operation({
+export const actionProfileList = configFileList({
   name: "action.profile.list",
   cliPath: ["action", "profile", "list"],
-  audience: { agent: "setup" },
-  summary: "the action files, as written (with their problems)",
-  scope: "change",
-  parameters: NoParameters,
-  run: async ({ client }) => {
-    const listed = await client.actions.files();
-    // The shipped files are copied to global, where they are listed as the user's own.
-    const files = listed.files.filter((file) => file.scope !== "builtin");
-    return done(
-      { ...listed, files },
-      files
-        .map(
-          (file) =>
-            `${fileKey(file)}\t${file.label ?? ""}${file.enabled === false ? "\t(off)" : ""}${file.problems === undefined ? "" : `\t${file.problems.join("; ")}`}`,
-        )
-        .join("\n"),
-    );
-  },
+  noun: "script and prompt",
+  types: ["script", "prompt"],
 });
 
 export const subagentProfileList = operation({
@@ -133,14 +117,13 @@ export const harnessProfileShow = operation({
   summary: "one harness profile's resolved view: chain, sections, warnings",
   scope: "change",
   parameters: Schema.Struct({
-    key: Schema.NonEmptyString.annotate({ description: "the harness profile's key (or id)" }),
+    key: Schema.NonEmptyString.annotate({ description: "the harness profile's key, path or name" }),
   }),
   cli: { positionals: ["key"] },
   run: async (context, params) => {
-    const listed = await context.client.harnessProfiles.list(inChange(context));
-    const found =
-      listed.harnessProfiles.find((harness) => harness.key === params.key) ??
-      listed.harnessProfiles.find((harness) => harness.id === params.key);
+    // A key, a path or a name, read as a reference in a file is: the server resolves it.
+    const listed = await context.client.harnessProfiles.show(inChange(context), params.key);
+    const [found] = listed.harnessProfiles;
     if (found === undefined) throw new CliFailure(`no such harness profile: ${params.key}`, EXIT.refused);
     return done(
       found,
@@ -171,36 +154,11 @@ export const workspaceList = operation({
   },
 });
 
-export const [actionProfileWrite, actionProfileDelete] = profileFileOperations({
-  family: "action",
-  noun: "profile",
-  tool: "setup",
-  api: ({ client }) => client.actions,
-});
-export const [subagentProfileWrite, subagentProfileDelete] = profileFileOperations({
-  family: "subagent",
-  noun: "profile",
-  tool: "setup",
-  api: ({ client }) => client.subagents,
-});
-export const [harnessProfileWrite, harnessProfileDelete] = profileFileOperations({
-  family: "harness",
-  noun: "harness profile",
-  tool: "setup",
-  api: ({ client }) => client.harnessProfiles,
-});
-
 export const SETUP_OPERATIONS = [
   actionProfileList,
-  actionProfileWrite,
-  actionProfileDelete,
   subagentProfileList,
-  subagentProfileWrite,
-  subagentProfileDelete,
   harnessList,
   harnessProfileList,
   harnessProfileShow,
-  harnessProfileWrite,
-  harnessProfileDelete,
   workspaceList,
 ] as const;

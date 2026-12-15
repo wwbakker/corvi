@@ -390,34 +390,34 @@ const makeFixture = async (url: string): Promise<void> => {
   await git(["add", "."], repo);
   await git(["commit", "-m", "init"], repo);
 
-  // The global files the Actions, Harnesses and Subagents pages list. Each is the smallest file
-  // that parses, so the page shows rows rather than an empty hint.
+  // Global's files the Configuration view lists, by their types' names. Each is the smallest file
+  // that parses, so an editor has something to open.
   const configDir = dirname(FIXTURE_CONFIG);
   await writeFixtureFile(
-    join(configDir, "actions", "sharpen-plan.md"),
+    join(configDir, "actions", "sharpen-plan.prompt.md"),
     "---\nlabel: Sharpen the plan\nkind: prompt\ntarget: agent\nstart: pi\n---\n" +
       "Read {plan} for {id} and ask the three questions that would change it most.\n",
   );
   await writeFixtureFile(
-    join(configDir, "actions", "summarise-changes.md"),
+    join(configDir, "actions", "summarise-changes.prompt.md"),
     "---\nlabel: Summarise the local changes\nkind: prompt\ntarget: active\n---\n" +
       "Say in a paragraph what changed in {id}, and what it is for.\n",
   );
   await writeFixtureFile(
-    join(configDir, "harnesses", "review.md"),
+    join(configDir, "harnesses", "review.harness.md"),
     "---\nlabel: Review pane\nharness: pi\neffort: high\n---\n" +
       "Read the change's plan before you answer, and name the file you are talking about.\n",
   );
   await writeFixtureFile(
-    join(configDir, "harnesses", "quick.md"),
+    join(configDir, "harnesses", "quick.harness.md"),
     "---\nlabel: Quick answers\nharness: pi\n---\nShort answers, no preamble.\n",
   );
   await writeFixtureFile(
-    join(configDir, "subagents", "reviewer.md"),
+    join(configDir, "subagents", "reviewer.subagent.md"),
     "---\nlabel: Reviewer\nharness: pi\neffort: high\n---\nReview {plan} for {id}: correctness first, then tests.\n",
   );
   await writeFixtureFile(
-    join(configDir, "subagents", "explorer.md"),
+    join(configDir, "subagents", "explorer.subagent.md"),
     "---\nlabel: Explorer\nharness: pi\n---\nFind where {title} is implemented, and say which files matter.\n",
   );
 

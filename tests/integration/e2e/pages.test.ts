@@ -131,7 +131,7 @@ test.skipIf(!usable)(
       ["/new", ".wizard"],
       ["/azure-devops", ".page"],
       ["/settings", ".settings-tree"],
-      ["/actions", ".actions-page"],
+      ["/configuration", ".configuration-page"],
       [`/changes/${id}`, ".plan-page"],
       [`/changes/${id}/dashboard`, ".widget"],
       [`/changes/${id}/plan`, ".plan-page"],
@@ -1821,7 +1821,7 @@ test.skipIf(!usable)(
             };
           });
         };
-        for (const route of ["/actions", "/subagents"]) {
+        for (const route of ["/configuration", "/settings"]) {
           const row = await pageRow(route);
           if (row === null) throw new Error(`the ${route} page did not lay out`);
           expect(row.headerTop).toBe(0);
@@ -1831,8 +1831,8 @@ test.skipIf(!usable)(
         // The same header on a page that scrolls under it: still at the window's top edge, with
         // nothing above it. The content is the scroller on a plain page, and it does not overflow at
         // the shared height, so the window shrinks until it must.
-        await page.goto(`${url}/actions`, { waitUntil: "domcontentloaded" });
-        await page.waitForSelector(".actions-page > .widget");
+        await page.goto(`${url}/feedback`, { waitUntil: "domcontentloaded" });
+        await page.waitForSelector(".feedback-page > .page-chrome");
         const overflows = (): Promise<boolean> =>
           page.evaluate(() => {
             const content = document.querySelector<HTMLElement>(".content");
@@ -1845,12 +1845,12 @@ test.skipIf(!usable)(
         }
         if (!(await overflows())) {
           throw new Error(
-            "the actions page does not scroll even at 240px: the fixture's cards are too short to exercise a scrolled header",
+            "the feedback page does not scroll even at 240px: it is too short to exercise a scrolled header",
           );
         }
         const scrolled = await page.evaluate(() => {
           const content = document.querySelector<HTMLElement>(".content");
-          const header = document.querySelector<HTMLElement>(".actions-page > .page-chrome");
+          const header = document.querySelector<HTMLElement>(".feedback-page > .page-chrome");
           if (content === null || header === null) return null;
           content.scrollBy(0, 300);
           return {
@@ -1858,7 +1858,7 @@ test.skipIf(!usable)(
             headerTop: Math.round(header.getBoundingClientRect().top),
           };
         });
-        if (scrolled === null) throw new Error("the actions page did not scroll");
+        if (scrolled === null) throw new Error("the feedback page did not scroll");
         expect(scrolled.scrollTop).toBeGreaterThan(0);
         expect(scrolled.headerTop).toBe(0);
 

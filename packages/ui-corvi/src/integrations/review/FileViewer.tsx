@@ -1,7 +1,9 @@
 /**
  * One file of a change's checkout, in the local-changes pane's right half: an image is shown, a
  * text file opens in the source editor and saves like the plan does, and anything else says what
- * it is. Its heading renames and deletes it.
+ * it is. A typed configuration file in a checkout's `.corvi/` opens in its type's editor instead
+ * (`config-files/editors.tsx`), and renaming it asks first about what names it. Its heading renames
+ * and deletes it.
  */
 import { type JSX, useEffect, useMemo, useState } from "react";
 import { ClientError } from "@corvi/client";
@@ -20,6 +22,17 @@ import { DeleteDialog } from "./DeleteDialog.tsx";
 import { NameField } from "./NameField.tsx";
 import type { FileApi } from "@corvi/client";
 import { rootOf } from "./treePaths.ts";
+import { Effect } from "effect";
+import { errorMessage } from "@corvi/ui-file-browser/provider";
+import {
+  checkoutPlace,
+  editorFileOf,
+  isCheckoutConfigFile,
+  type ConfigPlace,
+} from "../../config-files/configFiles.ts";
+import { moveWithReferences } from "../../config-files/compositeProvider.ts";
+import { editorFor } from "../../config-files/editors.tsx";
+import { useRewriteQuestion } from "../../config-files/MoveReferencesDialog.tsx";
 
 /** A size the way people say it. */
 export const bytesOf = (bytes: number): string =>
@@ -109,6 +122,7 @@ export function FileViewer({
   readOnly,
   onRenamed,
   onDeleted,
+  onOpen,
 }: {
   changeId: string;
   workspace?: string;
@@ -122,6 +136,8 @@ export function FileViewer({
   onRenamed: (placed: FilePlaced) => void;
   /** The file was deleted: the pane has nothing of it to show any more. */
   onDeleted: () => void;
+  /** Show another file of the same root (a template a block points to). */
+  onOpen: (file: string) => void;
 }): JSX.Element {
   const client = useChangeClient();
   const api = useMemo(() => client.files.within(workspace), [client, workspace]);
@@ -144,7 +160,21 @@ export function FileViewer({
     };
   }, [identity, api]);
 
-  const rename = (to: string, git: boolean): Promise<void> => api.move(root, file, to, git).then(onRenamed);
+  const place = useMemo(
+    () => (repo === undefined ? undefined : checkoutPlace(client, changeId, repo, workspace)),
+    [client, changeId, repo, workspace],
+  );
+  const { askRewrite, dialog } = useRewriteQuestion();
+  // A `.corvi/` file is moved through the configuration API, which asks about what names it.
+  const rename = (to: string, git: boolean): Promise<void> =>
+    place !== undefined && file.startsWith(".corvi/")
+      ? Effect.runPromise(
+          Effect.mapError(
+            moveWithReferences(place, file, to, { askRewrite, git }),
+            (error) => new Error(errorMessage(error)),
+          ),
+        ).then(onRenamed)
+      : api.move(root, file, to, git).then(onRenamed);
   const deletion = (close: () => void): JSX.Element => (
     <DeleteDialog
       api={api}
@@ -166,7 +196,12 @@ export function FileViewer({
       {...(readOnly ? {} : { edit: { blocked, git: repo !== undefined, rename, deletion } })}
     />
   );
-  const heading = headingOf();
+  const heading = (
+    <>
+      {headingOf()}
+      {dialog}
+    </>
+  );
   if (error) return <div className="error-banner">{error}</div>;
   if (!content) return <p className="hint">loading…</p>;
   switch (content._tag) {
@@ -204,7 +239,14 @@ export function FileViewer({
           repo={repo}
           file={file}
           readOnly={readOnly}
-          heading={headingOf}
+          onOpen={onOpen}
+          heading={(blocked) => (
+            <>
+              {headingOf(blocked)}
+              {dialog}
+            </>
+          )}
+          {...(place !== undefined && isCheckoutConfigFile(file) ? { place } : {})}
         />
       );
   }
@@ -242,8 +284,12 @@ function TextFile({
   file,
   readOnly,
   heading,
+  place,
+  onOpen,
 }: {
   api: FileApi;
+  /** The checkout's `.corvi/` as a place, for a typed file there: it opens in its type's editor. */
+  place?: ConfigPlace;
   root: FileRootRef;
   /** What the viewer already read: the editor starts from it, and its revision, rather than
    * reading the file a second time before anything can be typed. */
@@ -254,6 +300,8 @@ function TextFile({
   readOnly: boolean;
   /** The heading, given why it may not rename or delete just now, if it may not. */
   heading: (blocked?: string) => JSX.Element;
+  /** Show another file of the same root. */
+  onOpen: (file: string) => void;
 }): JSX.Element {
   const language = useMemo(() => languageForFile(file), [file]);
   // Keyed like the plan: by the change's source — two servers can mint the same change id — and
@@ -306,14 +354,73 @@ function TextFile({
           </button>
         </div>
       )}
-      <CodeEditor
-        fill
-        language={language}
-        value={text}
-        readOnly={locked}
-        remember={documentKey(`file@${availability.generation}:${repo ?? ""}:${file}`, key)}
-        onChange={change}
-        onBlur={flush}
+      {place !== undefined && !locked ? (
+        <TypedEditor
+          place={place}
+          file={file}
+          text={text}
+          change={change}
+          flush={flush}
+          reload={reload}
+          open={onOpen}
+        />
+      ) : (
+        <CodeEditor
+          fill
+          language={language}
+          value={text}
+          readOnly={locked}
+          remember={documentKey(`file@${availability.generation}:${repo ?? ""}:${file}`, key)}
+          onChange={change}
+          onBlur={flush}
+        />
+      )}
+    </div>
+  );
+}
+
+/** A typed `.corvi/` file in its type's editor, over the same saves as any text file: Save writes
+ * now, Cancel reads the file again. Its delete is the heading's. */
+function TypedEditor({
+  place,
+  file,
+  text,
+  change,
+  flush,
+  reload,
+  open,
+}: {
+  place: ConfigPlace;
+  file: string;
+  text: string;
+  change: (text: string) => void;
+  flush: () => void;
+  reload: () => void;
+  open: (file: string) => void;
+}): JSX.Element {
+  const Editor = editorFor(editorFileOf(place, file, "").type);
+  const target = useMemo(() => editorFileOf(place, file, text), [place, file, text]);
+  const [notice, setNotice] = useState<string | null>(null);
+  return (
+    <div className="viewer-config-editor">
+      <Editor
+        file={target}
+        draft={text}
+        notice={notice}
+        onDraft={change}
+        onSave={flush}
+        onCancel={reload}
+        // A file of this checkout opens here, after what is typed is saved; one of Global or a
+        // workspace is the Configuration view's to open.
+        onOpen={(next) => {
+          if (next.place.id !== place.id) {
+            setNotice(`${next.key} is not in this checkout: open it in Configuration`);
+            return;
+          }
+          flush();
+          open(next.path);
+        }}
+        back={undefined}
       />
     </div>
   );

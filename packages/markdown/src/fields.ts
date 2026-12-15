@@ -154,6 +154,45 @@ export const writeField = (text: string, name: string, value: unknown): string |
   return `${parts.opener}${yaml}${parts.closer}${parts.rest}`;
 };
 
+/** A whole YAML document (a workflow template) with the scalars at `edits`' paths set to their
+ * values, and everything else as written: comments, flow or block style, key order. `undefined`
+ * when the text is not YAML or a path does not lead to a scalar: nothing is changed by guessing. */
+export const writeYamlScalars = (
+  text: string,
+  edits: readonly { readonly path: readonly (string | number)[]; readonly value: string }[],
+): string | undefined => {
+  const document = parseDocument(text);
+  if (document.errors.length > 0) return undefined;
+  for (const edit of edits) {
+    const node = document.getIn(edit.path, true);
+    if (!isScalar(node)) return undefined;
+    node.value = edit.value;
+  }
+  return document.toString();
+};
+
+/** A whole YAML document with one top-level key set to `value`, or removed when `value` is
+ * `undefined` — a new key goes first, where a reader sees it. `undefined` when the text is not a
+ * YAML mapping. What turns a workflow template on and off (`enabled: false`). */
+export const writeYamlKey = (text: string, name: string, value: unknown): string | undefined => {
+  const document = parseDocument(text);
+  if (document.errors.length > 0 || !isMap(document.contents)) return undefined;
+  if (value === undefined) document.delete(name);
+  else if (document.has(name)) document.set(name, value);
+  else {
+    const pair = document.createPair(name, value);
+    // The file's opening comment stays at the top, above the new key.
+    const first = document.contents.items[0]?.key;
+    if (isScalar(first) && first.commentBefore !== undefined && first.commentBefore !== null) {
+      if (isScalar(pair.key)) pair.key.commentBefore = first.commentBefore;
+      first.commentBefore = undefined;
+    }
+    // A pair made for the document is one of its pairs once added; the parsed type does not know.
+    document.contents.items.unshift(pair as (typeof document.contents.items)[number]);
+  }
+  return document.toString();
+};
+
 /** The text with its body replaced; the frontmatter is kept as written. A file without
  * frontmatter gets an empty block. The body keeps the separator the file had (a line break, or a
  * blank line) and ends with a line break; the body's own leading line breaks are not kept, as the

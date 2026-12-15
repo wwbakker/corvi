@@ -325,7 +325,9 @@ test("a gap window that keeps painting still gets a quick snapshot and converges
     expect(firstScreen(ws.frames)).toContain("REPRINT-BASE");
     await waitFor("the reprint bytes", async () => maxReprint(pageText(ws.frames)) >= 1, 15_000);
     await waitFor("the reprint counter", async () => hubStats().reprints === 1, 15_000);
-    expect(liveText(ws.frames)).toContain("PAINT-");
+    // The painter writes every 40 ms, and the reprint can land within a few of the snapshot: the
+    // next paint is waited for, not assumed to be there already.
+    await waitFor("live paint after the snapshot", async () => liveText(ws.frames).includes("PAINT-"), 5_000);
   } finally {
     delete process.env.REPRINT_PAINT_MS;
   }

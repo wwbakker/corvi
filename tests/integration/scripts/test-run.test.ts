@@ -9,6 +9,7 @@ import {
   ELECTRON_RUNTIME_TEST,
   ELECTRON_TESTS,
   classify,
+  webBuildNeeded,
   discoverGroups,
   discoverTestFiles,
   fileFiltersOf,
@@ -1015,4 +1016,16 @@ test("two unit files may mock the same module with different exports, in one pro
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("only a browser test, or a missing bundle, builds the web bundle first", () => {
+  const groups = {
+    unit: ["a.test.ts"],
+    e2eTerminal: [],
+    e2eRest: ["b.page.test.ts"],
+    e2e: ["b.page.test.ts"],
+  };
+  expect(webBuildNeeded(["a.test.ts"], groups, true)).toBe(false);
+  expect(webBuildNeeded(["a.test.ts"], groups, false)).toBe(true);
+  expect(webBuildNeeded(["a.test.ts", "b.page.test.ts"], groups, true)).toBe(true);
 });

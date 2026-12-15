@@ -1,0 +1,195 @@
+import { link } from "node:fs/promises";
+import { Effect } from "effect";
+
+import { ConfigMoveBodySchema, identityOf, typeOf, type ConfigMoved } from "@corvi/contracts/config-files";
+import { BadRequestError } from "@corvi/contracts/errors";
+import { rootFromQuery, type FileRootRef } from "@corvi/contracts/files";
+import { keyOf } from "@corvi/markdown/scoped";
+import { runRoute } from "../capabilities/effect/run.ts";
+import { bodyAs, guard, json, withChange } from "../capabilities/web.ts";
+import { movePath } from "../files/server/place.ts";
+import { regenerateAffected, type MovedHarnessProfile } from "../harnesses/server/regenerate.ts";
+import type { Capabilities } from "../integrations/api/capabilities.ts";
+import { capabilitiesLayer } from "../integrations/services.ts";
+import { workspaceById } from "../workspace/server/index.ts";
+import { changeConfigIndex, configIndexOf, configRootOf, type ConfigRoot } from "./server/configIndex.ts";
+import {
+  applyRewrites,
+  planMove,
+  prepareRewrites,
+  referencesLeaving,
+  referencesToMove,
+} from "./server/references.ts";
+
+/**
+ * The configuration API, over the file API's roots (`@corvi/contracts/config-files`): what each
+ * typed file of a root says and what is wrong with it, what names a file a move would take along,
+ * and a move that rewrites those names in the same operation. A remote workspace's configuration is
+ * this same API on its own server, reached through the gateway (`/remote/<source>/api/config/…`).
+ */
+
+const run = (req: Request, effect: Effect.Effect<Response, unknown, Capabilities>): Promise<Response> =>
+  runRoute(
+    effect.pipe(
+      Effect.provide(
+        capabilitiesLayer(workspaceById(new URL(req.url).searchParams.get("workspace") ?? undefined)),
+      ),
+    ),
+  );
+
+const queryRoot = (req: Request): Effect.Effect<FileRootRef, BadRequestError> => {
+  const root = rootFromQuery(new URL(req.url).searchParams);
+  return typeof root === "string"
+    ? Effect.fail(new BadRequestError({ message: root }))
+    : Effect.succeed(root);
+};
+
+const required = (req: Request, name: string): Effect.Effect<string, BadRequestError> => {
+  const value = new URL(req.url).searchParams.get(name);
+  return value ? Effect.succeed(value) : Effect.fail(new BadRequestError({ message: `${name} required` }));
+};
+
+/** A file API path as its configuration root's: `.corvi/x` in a checkout is `x`; anything outside
+ * the configuration root is none. */
+const insideConfig = (config: ConfigRoot, path: string): string | undefined => {
+  const clean = path.replace(/^\/+|\/+$/g, "");
+  if (config.prefix === "") return clean;
+  const prefix = config.prefix.replace(/\/$/, "");
+  if (clean === prefix) return "";
+  return clean.startsWith(config.prefix) ? clean.slice(config.prefix.length) : undefined;
+};
+
+/** The harness keys a change to these configuration paths reaches: what to regenerate. A
+ * subagent profile's change reaches the environments of the subagents made from it, which
+ * regenerate with any change of theirs. */
+const harnessKeys = (config: ConfigRoot | undefined, paths: readonly string[]): readonly string[] =>
+  config === undefined
+    ? []
+    : paths.flatMap((path) => {
+        const inside = insideConfig(config, path);
+        if (inside === undefined) return [];
+        const type = typeOf(inside);
+        const id = identityOf(inside);
+        if (id === undefined || (type !== "harness" && type !== "subagent")) return [];
+        return [keyOf(config.root.source, config.root.origin, id)];
+      });
+
+/** After the file API changed these paths of a root: regenerate the harness environments they
+ * reach. Best-effort, as a save is: the next launch regenerates again. `folders` is for a move,
+ * copy or delete, whose path can be a folder of profiles; a save or a new file names one file. */
+export const afterConfigChange = (
+  ref: FileRootRef,
+  paths: readonly string[],
+  folders = false,
+  moved: readonly MovedHarnessProfile[] = [],
+): Effect.Effect<void, never, Capabilities> =>
+  Effect.gen(function* () {
+    const config = yield* configRootOf(ref).pipe(Effect.orElseSucceed(() => undefined));
+    const keys = harnessKeys(config, paths);
+    // A folder of the configuration moved or deleted may hold profiles: regenerate as if any had
+    // changed. A path outside it (a checkout's `src/`) holds none.
+    const folder =
+      folders &&
+      config !== undefined &&
+      paths.some((path) => {
+        const inside = insideConfig(config, path);
+        return inside !== undefined && typeOf(inside) === undefined;
+      });
+    if (folder) yield* regenerateAffected("all", moved);
+    else if (keys.length > 0) yield* regenerateAffected(keys, moved);
+  });
+
+export const configFilesRoutes = guard({
+  // Every typed file a change sees outside the shipped ones, by key: the CLI's file lists.
+  "/api/changes/:id/config/index": {
+    GET: (req) => withChange(req.params.id, (change) => Effect.map(changeConfigIndex(change), json)),
+  },
+
+  // Every typed file of a root, with its label, whether it is on, and what is wrong with it.
+  "/api/config/index": {
+    GET: (req) =>
+      run(
+        req,
+        Effect.gen(function* () {
+          const config = yield* configRootOf(yield* queryRoot(req));
+          return json(config === undefined ? { files: [] } : yield* configIndexOf(config));
+        }),
+      ),
+  },
+
+  // What names the files a move of `from` to `to` takes along, and what each would read after it;
+  // with no `to`, what names them when they leave the root, as it reads now.
+  "/api/config/references": {
+    GET: (req) =>
+      run(
+        req,
+        Effect.gen(function* () {
+          const config = yield* configRootOf(yield* queryRoot(req));
+          const from = config === undefined ? undefined : insideConfig(config, yield* required(req, "from"));
+          const leaving = new URL(req.url).searchParams.get("to") === null;
+          const to =
+            config === undefined
+              ? undefined
+              : leaving
+                ? from
+                : insideConfig(config, yield* required(req, "to"));
+          // The configuration root itself (`.corvi` in a checkout) can only leave: it has no place
+          // in itself to go to.
+          if (config === undefined || from === undefined || to === undefined || (from === "" && !leaving)) {
+            return json({ references: [] });
+          }
+          const plan = yield* planMove(config.root, from, to);
+          return json({
+            references: yield* leaving
+              ? referencesLeaving(config.reach, plan)
+              : referencesToMove(config.reach, plan),
+          });
+        }),
+      ),
+  },
+
+  // A rename or move that rewrites what names the moved files, when asked to.
+  "/api/config/move": {
+    POST: (req) =>
+      run(
+        req,
+        Effect.gen(function* () {
+          const body = yield* bodyAs(req, ConfigMoveBodySchema);
+          const config = yield* configRootOf(body.root);
+          const from = config === undefined ? undefined : insideConfig(config, body.from);
+          const to = config === undefined ? undefined : insideConfig(config, body.to);
+          const plan =
+            config === undefined || from === undefined || to === undefined || from === ""
+              ? undefined
+              : yield* planMove(config.root, from, to);
+          // What names the files now: worked out before the move, since afterwards they name nothing.
+          const rewrites =
+            plan !== undefined && config !== undefined && body.rewrite
+              ? yield* prepareRewrites(config.reach, plan)
+              : [];
+          const placed = yield* movePath(body.root, body, link);
+          const rewritten = plan === undefined ? 0 : yield* applyRewrites(rewrites, plan);
+          // The harness profiles the move renamed, by their old identity and new key.
+          const movedProfiles: MovedHarnessProfile[] =
+            plan === undefined
+              ? []
+              : [...plan.moves].flatMap(([relative, next]) => {
+                  const id = identityOf(relative);
+                  // A harness profile before and after: a file renamed into one names another profile.
+                  if (typeOf(relative) !== "harness" || next.type !== "harness" || id === undefined)
+                    return [];
+                  const { source, origin } = plan.root;
+                  return [
+                    {
+                      from: { source, ...(origin === undefined ? {} : { origin }), id },
+                      to: keyOf(source, origin, next.id),
+                    },
+                  ];
+                });
+          yield* afterConfigChange(body.root, [body.from, body.to], true, movedProfiles);
+          const moved: ConfigMoved = { ...placed, rewritten };
+          return json(moved);
+        }),
+      ),
+  },
+});

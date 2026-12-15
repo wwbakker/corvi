@@ -20,21 +20,13 @@ import {
   type WorkflowPointersDto,
   type WorkflowRefusalDto,
 } from "@corvi/contracts/change-workflow";
-import {
-  ProfileFileRefSchema,
-  ProfileFileWriteSchema,
-  ProfileRepositoryFileRefSchema,
-  ProfileRepositoryFileWriteSchema,
-} from "@corvi/contracts/profile-files";
 import { isFinished, type Change } from "@corvi/changes/record";
 import { stepOf } from "@corvi/change-workflow/transitions";
 import { announce } from "../capabilities/bus.ts";
 import { runRoute } from "../capabilities/effect/run.ts";
-import type { MarkdownFileStore } from "../capabilities/markdownFiles.ts";
 import { bodyAs, guard, json, queryAs, withChange } from "../capabilities/web.ts";
 import { patchChange } from "../change/routes.ts";
 import { listChanges, readChange } from "../change/server/index.ts";
-import { workflowStepFiles, workflowTemplateFiles } from "./server/files.ts";
 import {
   attachTemplate,
   detachWorkflow,
@@ -82,50 +74,6 @@ const followPhase = (
       console.error(`could not move ${change.id} to ${phase} with its workflow: ${moved.failure.message}`);
     return response;
   });
-
-/** The four routes of one file kind: the page's scopes, and one change's checkouts. */
-const fileRoutes = <P extends string, C extends string>(
-  pagePath: P,
-  changePath: C,
-  files: MarkdownFileStore,
-) =>
-  ({
-    [pagePath]: {
-      GET: () => runRoute(Effect.map(files.list(), json)),
-      PUT: (req: Request) =>
-        runRoute(
-          Effect.gen(function* () {
-            const body = yield* bodyAs(req, ProfileFileWriteSchema);
-            return json(yield* files.write(body.scope, body.workspace, body.id, body.text));
-          }),
-        ),
-      DELETE: (req: Request) =>
-        runRoute(
-          Effect.gen(function* () {
-            const ref = yield* queryAs(req, ProfileFileRefSchema, "scope and id are required");
-            return json(yield* files.remove(ref.scope, ref.workspace, ref.id));
-          }),
-        ),
-    },
-    [changePath]: {
-      GET: (req: Request & { params: { id: string } }) =>
-        withChange(req.params.id, (change) => Effect.map(files.listRepositories(change), json)),
-      PUT: (req: Request & { params: { id: string } }) =>
-        withChange(req.params.id, (change) =>
-          Effect.gen(function* () {
-            const body = yield* bodyAs(req, ProfileRepositoryFileWriteSchema);
-            return json(yield* files.writeRepository(change, body.repository, body.id, body.text));
-          }),
-        ),
-      DELETE: (req: Request & { params: { id: string } }) =>
-        withChange(req.params.id, (change) =>
-          Effect.gen(function* () {
-            const ref = yield* queryAs(req, ProfileRepositoryFileRefSchema, "repository and id are required");
-            return json(yield* files.removeRepository(change, ref.repository, ref.id));
-          }),
-        ),
-    },
-  }) as const;
 
 export const changeWorkflowRoutes = guard({
   "/api/changes/:id/workflow": {
@@ -213,11 +161,4 @@ export const changeWorkflowRoutes = guard({
         }),
       ),
   },
-
-  ...fileRoutes(
-    "/api/workflow-templates/files",
-    "/api/changes/:id/workflow-template-files",
-    workflowTemplateFiles,
-  ),
-  ...fileRoutes("/api/workflow-steps/files", "/api/changes/:id/workflow-step-files", workflowStepFiles),
 });

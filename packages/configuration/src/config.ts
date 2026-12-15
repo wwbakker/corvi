@@ -149,6 +149,8 @@ export type ConfigFile = SettingsOverrides & {
   remoteAccess?: RemoteAccessDto;
   /** The shipped files already copied into the global folder, per kind, by id. */
   builtinsCopied?: BuiltinsCopiedDto;
+  /** Whether the configuration files were given their type extensions, once. */
+  typedFilesConverted?: boolean;
   /** The contexts you switch between, as the file holds them. Decoded with the per-item
    * tolerance in `workspacesFrom`, so the schema sees them more loosely than this. */
   workspaces?: Workspace[];

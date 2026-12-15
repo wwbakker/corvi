@@ -17,6 +17,7 @@ import { workspaceById } from "../workspace/server/index.ts";
 import { copyPath, createPath, movePath } from "./server/place.ts";
 import { listAllFiles, listDirectory, readFileOf, saveFile } from "./server/read.ts";
 import { assessDeletion, deletePath } from "./server/remove.ts";
+import { afterConfigChange } from "../config-files/routes.ts";
 
 /**
  * The file API: one set of operations over named roots (`@corvi/contracts/files`). A GET or a
@@ -87,7 +88,9 @@ export const filesRoutes = guard({
         req,
         Effect.gen(function* () {
           const body = yield* bodyAs(req, FileSaveBodySchema);
-          return json(yield* saveFile(body.root, body));
+          const saved = yield* saveFile(body.root, body);
+          yield* afterConfigChange(body.root, [body.file]);
+          return json(saved);
         }),
       ),
   },
@@ -99,7 +102,9 @@ export const filesRoutes = guard({
         req,
         Effect.gen(function* () {
           const body = yield* bodyAs(req, FileCreateBodySchema);
-          return json(yield* createPath(body.root, body));
+          const placed = yield* createPath(body.root, body);
+          yield* afterConfigChange(body.root, [placed.file]);
+          return json(placed);
         }),
       ),
   },
@@ -111,7 +116,9 @@ export const filesRoutes = guard({
         req,
         Effect.gen(function* () {
           const body = yield* bodyAs(req, FileMoveBodySchema);
-          return json(yield* movePath(body.root, body, link));
+          const placed = yield* movePath(body.root, body, link);
+          yield* afterConfigChange(body.root, [body.from, placed.file], true);
+          return json(placed);
         }),
       ),
   },
@@ -123,7 +130,9 @@ export const filesRoutes = guard({
         req,
         Effect.gen(function* () {
           const body = yield* bodyAs(req, FileCopyBodySchema);
-          return json(yield* copyPath(body.root, body));
+          const placed = yield* copyPath(body.root, body);
+          yield* afterConfigChange(body.root, [placed.file], true);
+          return json(placed);
         }),
       ),
   },
@@ -146,10 +155,9 @@ export const filesRoutes = guard({
         req,
         Effect.gen(function* () {
           const root = yield* queryRoot(req);
-          yield* deletePath(root, {
-            file: yield* required(req, "file"),
-            revision: yield* required(req, "revision"),
-          });
+          const file = yield* required(req, "file");
+          yield* deletePath(root, { file, revision: yield* required(req, "revision") });
+          yield* afterConfigChange(root, [file], true);
           return json({});
         }),
       ),

@@ -71,8 +71,9 @@ workspace's `settings`, where it overrides the global one key by key. The settin
 - `worktreeCopy`: directory names to copy into new worktrees; see
   [what a new worktree inherits](changes.md#what-a-new-worktree-inherits).
 - `ideationPrompt` is retired: the **Send PLAN.md instructions** text is the `brief` action's
-  own file (`actions/brief.md`). A value left in the config file is moved into `brief.md` at the
-  same scope — global, or the workspace's — the next time Corvi starts, and the key is removed.
+  own file (`actions/brief.prompt.md`). A value left in the config file is moved into
+  `brief.prompt.md` at the same scope — global, or the workspace's — the next time Corvi starts,
+  and the key is removed.
 - `planTemplate`: the starting text of a new idea's `PLAN.md`, seeded into the wizard's plan
   editor. Literal Markdown, nothing substituted — the scaffold you edit away. The shipped default
   is a lone `# `: a heading with no title, which the keyboard opens on. An empty value leaves new
@@ -110,28 +111,91 @@ replaces the inherited one whole (a list is replaced, not merged). The record-sh
 for its key and leaves the others inherited. The exception is a secret setting (a Jira token,
 say): its environment variable is a fallback rather than an override, so a stored token wins.
 
+## The Configuration view
+
+Actions, workflow steps and templates, harness profiles and subagent profiles are files, and the
+sidebar's **Configuration** view (`/configuration`) is a file browser over them, with the open
+file's editor beside the tree. A file's extension says what it is:
+
+| Extension | What it is |
+| --- | --- |
+| `.script.md` | an action that runs a command (`kind: command`) |
+| `.prompt.md` | an action that sends a prompt (`kind: prompt`) |
+| `.step.md` | a workflow step |
+| `.workflow.yaml` | a workflow template |
+| `.harness.md` | a harness profile |
+| `.subagent.md` | a subagent profile |
+
+Any other file is yours and Corvi does not read it. The tree's top folders are the places files
+live:
+
+| Place | Where | Folders |
+| --- | --- | --- |
+| Global | `~/.config/corvi/` | its five: `actions`, `harnesses`, `subagents`, `workflow-steps`, `workflow-templates` |
+| A workspace | `~/.config/corvi/workspaces/<id>/` | any you make |
+| A repository | `<checkout>/.corvi/` | any you make |
+
+Global holds files in its five folders only; nothing is made beside them. A workspace's files can
+be arranged in folders of your own: `review/strict.step.md` is as much a workflow step as one at
+the top. A repository's files are the checkout's own, edited in the change's **Files** tab (the
+line under the tree links the active changes' tabs); they do not appear here. A remote
+workspace's folder is read through its own server, the first time it is opened.
+
+A file is named three ways wherever another file or a setting points to it: by its **name**
+(`strict`) when that names one file, by its **path** in its place without the extension
+(`review/strict`), or by its **key**, the path with its place in front: `global:workflow-steps/plan`,
+`workspace:review/strict`, `repository:<repo>:review/strict`. A name that two files share is not
+guessed: the file pointing to it is marked, with the candidates, until it says which.
+
+**New** (the toolbar's template button, or a folder's right-click menu) makes a file of each type
+from a starting text. Rename and move are the tree's own — the menu, `F2`, a drag, Cut and Paste —
+and when files point to what moves (a template's `step:` or `workflow:`, a subagent's
+`basedOnHarnessProfile:`, a workspace setting such as `defaultWorkflow`, or a change's harness
+profile selections) Corvi lists them first: **Rewrite** updates them in the same move, keeping the
+form each used; **Move only** leaves them pointing to the old name, marked until they are fixed.
+**Copy to** another place, in a file's menu, copies it there under the same path. A file that
+does not read is marked with why, as is one whose references do not resolve.
+
+Editing one opens the file in the Markdown editor the plan uses, with the fields' documentation
+beside it — each field, what it is for, and the values it takes. The panel opens and closes from
+its button and stays where it was left; the field you are editing is lit. In the text, typing a
+field name or a value offers completions, and a key the kind does not read, a value outside its
+set or a missing required field is underlined. A workflow template opens on the graph editor
+instead, with its YAML a click away.
+
+**Form** and **Text** switch between two views of the same file: the form has one control per
+field (a menu for a closed set, a box per list entry, a checkbox for `true`/`false`) and the body
+below; the text is the file itself. Both edit the same draft, so switching loses nothing. The form
+rewrites only the field you change — your comments, the order of the keys and any key Corvi does
+not read stay as written — and choosing a field's default removes it from the file. When the
+frontmatter is not valid YAML the form steps aside until it is fixed in Text. The editor opens on
+the view you used last. The same editor, form and documentation serve actions, workflow steps,
+harness profiles and subagent profiles; each kind declares its fields once (its package's
+`fields.ts`) and every one of these surfaces reads that declaration.
+
+**Save** writes the file as it is, against the version it was opened at: a file changed on disk
+since is not overwritten. Leaving a file with unsaved edits — another file, another page —
+asks first, as the settings page does. **Cancel** drops the draft.
+
+Files Corvi read before typed names (`actions/review.md`, `harnesses/pi-env.md`, …) are renamed
+once when Corvi starts: an action by its `kind`, the others by their folder. A file whose new name
+is taken, or whose kind does not read, keeps its name and is reported; a plain `.md` made in those
+folders later stays a plain file.
+
+The files Corvi ships — its actions, workflow steps and templates and the `reviewer` subagent —
+are copied into Global the first time Corvi runs with them, so they are yours to edit or delete.
+Corvi records which it copied (`builtinsCopied` in the config file) and copies each only once: a
+copy you deleted stays deleted, and a file a later version ships is copied when that version first
+runs. When a later version changes a shipped text, a copy you never edited is replaced by the new
+text when Corvi starts; a copy you edited stays as it is. The shipped harness profiles are read in
+place and never copied.
+
 ## Actions
 
 Actions are files, one per action: YAML frontmatter for the delivery (`label`, `kind`,
 `target`, `start`, `submit`, `phases`, `notify`, `keepOpen`, `onCreate`, `enabled`) and the body
-for the prompt text or command. The terminal page's **Actions** menu runs them; the **Actions**
-page (in the sidebar) lists them by scope and edits the ones Corvi may write:
-
-| Scope | Where | On the Actions page |
-| --- | --- | --- |
-| Built-in | shipped with Corvi | copied to Global once; shown with **Show built-ins** |
-| Global | `~/.config/corvi/actions/` | created, edited, deleted |
-| Workspace | `~/.config/corvi/workspaces/<id>/actions/` | created, edited, deleted |
-| Repository | `<checkout>/.corvi/actions/` | in the Repositories block — created, edited, deleted |
-
-The actions Corvi ships are copied into the global folder the first time Corvi runs with them, so
-they are yours to edit or delete. Corvi records which it copied (`builtinsCopied` in the config
-file) and copies each only once: a copy you deleted stays deleted, and an action a later version
-ships is copied when that version first runs. From then on only your files are used. When a later
-version changes a shipped text, a global or workspace copy you never edited is replaced by the new
-text when Corvi starts; a copy you edited stays as it is. **Show
-built-ins** lists the shipped ones, with **Copy to global** to bring one back or reset your copy.
-The workflow templates and workflow steps Corvi ships are copied and updated the same way. Besides `brief`,
+for the prompt text or command. The terminal page's **Actions** menu runs them; they are edited in
+the [Configuration view](#the-configuration-view). Besides `brief`,
 Corvi ships `workflow` (**Follow the workflow**), the prompt the workflow step button's first entry
 pastes: it tells the agent to read the workflow and its current step through Corvi's tools and go
 on. Run from the **Actions** menu (or `corvi action run`) on a change with no workflow, it is
@@ -168,56 +232,34 @@ fails, as Corvi's own setup action does (`notify: true` tells you either way). O
 cannot start is reported with the change's other provisioning problems without undoing the
 change. A checkout used in place never runs it: run it from the **Actions** menu there.
 
-Creating is one template picker: **Blank**, or a copy of a built-in — its text previewed, the
-id defaulting to the template's own.
-
-More specific wins on a collision (repository > workspace > global), and a `brief.md` in a
-workspace or a checkout replaces the global briefing. A file that does not parse is listed with
-its reasons rather than hidden: the page is where it gets fixed.
-
-What the page does, the CLI does too: `corvi action profile write <id>
---scope global|workspace|repository` and `… profile delete` write the same files (the scope is
-explicit; a repository file names its checkout with `--repository <name>` and the change with
-`--change`), and `corvi action profile list` shows each one as written.
-
-Editing one opens the file in the Markdown editor the plan uses, with the fields' documentation
-beside it — each field, what it is for, and the values it takes. The panel opens and closes from
-its button and stays where it was left; the field you are editing is lit. In the text, typing a
-field name or a value offers completions, and a key the kind does not read, a value outside its
-set or a missing required field is underlined.
-
-**Form** and **Text** switch between two views of the same file: the form has one control per
-field (a menu for a closed set, a box per list entry, a checkbox for `true`/`false`) and the body
-below; the text is the file itself. Both edit the same draft, so switching loses nothing. The form
-rewrites only the field you change — your comments, the order of the keys and any key Corvi does
-not read stay as written — and choosing a field's default removes it from the file. When the
-frontmatter is not valid YAML the form steps aside until it is fixed in Text. The editor opens on
-the view you used last. The same editor, form and documentation serve actions, workflow steps,
-harness profiles and subagent profiles; each kind declares its fields once (its package's
-`fields.ts`) and every one of these surfaces reads that declaration.
+An action's key is its file's ([names, paths and keys](#the-configuration-view)). The same path
+in a more specific place hides the less specific one (repository, then workspace, then Global):
+a workspace's `actions/test.script.md` replaces Global's, and a workspace's
+`actions/brief.prompt.md` the global briefing. Files at different paths are different actions,
+whatever their names. A file that does not parse is marked with its reasons
+rather than hidden: the Configuration view is where it gets fixed. `corvi action profile list`
+shows each file as written.
 
 ### Turning a file off
 
-Every action, workflow step, harness profile and subagent profile has an `enabled` field, `true`
-when absent. The switch at the start of each row on its page turns the file off or on: it writes
-`enabled: false` into the file, or takes it out, and changes nothing else. A file that is off stays
-listed, dimmed and marked **off**, so it can be turned on again; elsewhere it is not offered:
+Every action, workflow step, workflow template, harness profile and subagent profile has an
+`enabled` field, `true` when absent. **Turn off** and **Turn on**, in a file's right-click menu in
+the Configuration view, write `enabled: false` into the file or take it out, and change nothing
+else. A file that is off stays in the tree, dimmed, so it can be turned on again; elsewhere it is
+not offered:
 
 | Kind | Turned off |
 | --- | --- |
 | Action | not in the Actions menu or `corvi action list`; running it is refused |
 | Workflow step | not in the toolbox or `corvi workflow library`; `workflow add` is refused, and workflows that already copied it are unaffected |
+| Workflow template | not offered to attach, or as a block in the toolbox; attaching it by name is refused |
 | Harness profile | not in the selectors, unless it is the one already selected; it still works as another profile's base |
 | Subagent profile | not offered to create or in `corvi subagent profile list`; `subagent create` is refused |
 
-A file that is off still wins its id over the less specific scopes: turning off a repository's
-`test` action means the change has no `test` action, not that the global one comes back. The
-files Corvi reads in place — the built-in harness profiles — have no switch; copy one to a scope
-of yours to turn it off there.
-
-Leaving the editor with unsaved edits asks first — **Save and leave**, **Discard and leave**, or
-**Stay** — as the settings page does. **Cancel** is the deliberate discard: back to the list,
-dropping the draft.
+A file that is off still hides the same path in the less specific places: turning off a
+workspace's `actions/test` means the change has no such action, not that Global's comes back. The
+files Corvi reads in place — the built-in harness profiles — cannot be turned off; make a profile
+of yours based on one instead.
 
 ## Workflow templates and workflow steps
 
@@ -271,7 +313,7 @@ missing or cannot be used is not offered either.
 On the graph editor a step that points to a file is tagged with that file and read-only, with
 **Edit step file** and **Make a copy** (which writes it out in full in this template). A step
 written out in full is tagged **copy**; **Save to catalogue…** on it writes the step file and makes
-the template point to it (a checkout's template saves its steps from the Workflows page's Steps tab).
+the template point to it.
 The toolbox's **Workflows** are the other templates: drag one onto the canvas to add it as a block,
 drawn as one step with its number of steps. The inspector lists the steps in it and the outcomes it
 ends with, and offers **Open template**, which opens the inner template in the same editor (asking
@@ -299,24 +341,16 @@ remembers the block (`block` on the steps, and an entry under `blocks` with its 
 instructions). Saving the workflow as a template writes the block again while its steps and
 connections are still that template's; otherwise its steps are written out.
 
-Both live in the same scopes as actions, and the more specific wins on a collision:
-
-| Scope | Templates | Steps |
-| --- | --- | --- |
-| Built-in | copied to Global once (as actions are) | copied to Global once |
-| Global | `~/.config/corvi/workflow-templates/` | `~/.config/corvi/workflow-steps/` |
-| Workspace | `~/.config/corvi/workspaces/<id>/workflow-templates/` | `…/<id>/workflow-steps/` |
-| Repository | `<checkout>/.corvi/workflow-templates/` | `<checkout>/.corvi/workflow-steps/` |
-
-The sidebar's **Workflows** page lists and edits them by scope, as the Actions page does: its
-**Templates** tab (`/workflows/templates`) holds the templates and its **Steps** tab
-(`/workflows/steps`) the steps. A template opens on the same graph editor as a change's Workflow
-tab, with its YAML a click away. The CLI writes the same files: `corvi setup workflow-templates
-list|write|delete` and `corvi setup workflow-steps list|write|delete`.
+Both are files in the [Configuration view](#the-configuration-view) (`.workflow.yaml` and
+`.step.md`), Global's in its `workflow-templates` and `workflow-steps` folders. A template's
+`step:` and `workflow:` name a file by its name, its path or its key, and a name is looked for in
+the template's own place first: the checkout's, then the workspace's, then Global. A template
+opens on the same graph editor as a change's Workflow tab. `corvi setup workflow-templates list`
+and `corvi setup workflow-steps list` show the files as written, with their problems.
 
 `defaultWorkflow` (Settings › Ideation, global or per workspace) names the template a new change
-starts on, by id (`feature`) or key (`global:feature`; a `builtin:` key written before the copy
-names the global copy). It is empty by default: a change starts
+starts on, by name (`feature`) or key (`global:workflow-templates/feature`; a `builtin:` key
+written before the copy names the global copy). It is empty by default: a change starts
 without a workflow until you choose one.
 
 The [feedback orchestrator](interface.md#automated-pickup-and-the-orchestrator) has four settings
@@ -331,7 +365,8 @@ The [feedback orchestrator](interface.md#automated-pickup-and-the-orchestrator) 
 - `orchestratorCooldownSeconds`: how long a change keeps its slot after its agent stops working, so
   an answer you type straight away does not let another change start in between. A whole number, 0
   or more (0 frees the slot at once), 60 by default.
-- `orchestratorHarnessProfile`: the harness profile its own pane runs, by key (`global:claude-opus`).
+- `orchestratorHarnessProfile`: the harness profile its own pane runs, by key
+  (`global:harnesses/claude-opus`).
   Empty: the default user harness profile.
 
 ## Harnesses and harness profiles
@@ -339,20 +374,15 @@ The [feedback orchestrator](interface.md#automated-pickup-and-the-orchestrator) 
 A **harness** is the program a pane runs: `pi`, `opencode`, `claude` (Claude Code) or `antigravity` (the Antigravity
 CLI, `agy`). A **harness profile** is a named
 environment for one of them: the model and thinking effort, the extra models, the instructions,
-and which extensions, skills, packages and MCP servers a pane starts with. One Markdown file per
-harness profile, with the same scopes and precedence as actions:
-
-| Scope | Where | On the Harness profiles page |
-| --- | --- | --- |
-| Built-in | shipped with Corvi (`pi`, `pi-bare`, `opencode`, `claude`, `antigravity`) | templates in the create flow |
-| Global | `~/.config/corvi/harnesses/` | created, edited, deleted |
-| Workspace | `~/.config/corvi/workspaces/<id>/harnesses/` | created, edited, deleted |
-| Repository | `<checkout>/.corvi/harnesses/` | in the Repositories block |
+and which extensions, skills, packages and MCP servers a pane starts with. One `.harness.md` file
+per harness profile, in the [Configuration view](#the-configuration-view) (Global's in its
+`harnesses` folder). Corvi ships `pi`, `pi-bare`, `opencode`, `claude` and `antigravity`, read in
+place under the `builtin:` key.
 
 `enabled: false` takes a profile out of the selectors without deleting it
 ([turning a file off](#turning-a-file-off)); it is not inherited.
 `harness:` names the program; `basedOnHarnessProfile:` names the profile a file is layered on, by
-id (`pi-bare`) or key (`builtin:pi`). One key, one meaning: `harness:` never names a profile.
+name (`pi-bare`), path or key (`builtin:pi`). One key, one meaning: `harness:` never names a profile.
 Only a built-in chain end declares the program (a file that switches it is an error); every other
 file inherits it. A user file without a base inherits the built-in `pi`.
 
@@ -408,38 +438,23 @@ repository profile reaches a change through its checkout: a fresh worktree carri
 committed (tracked) in the source repository, while an in-place checkout also offers an untracked
 file there, because launch discovery reads that same directory.
 
-The `corvi harness` command mirrors the page: `list` names the programs, and `profile list`,
-`profile show <key>`, `profile write` and `profile delete` the profiles behind them.
+The `corvi harness` command reads the same: `list` names the programs, and `profile list` and
+`profile show <key>` the profiles behind them.
 
 ## Subagent profiles
 
 A subagent profile is a template for a visible, persistent agent session inside a change: the
 harness profile it is based on, the model and thinking effort, and the initial prompt. Profiles
-are files too, with the same scopes and precedence as actions, and the **Subagents** page edits
-them the same way:
+are `.subagent.md` files in the [Configuration view](#the-configuration-view) (Global's in its
+`subagents` folder).
 
-| Scope | Where | On the Subagents page |
-| --- | --- | --- |
-| Built-in | shipped with Corvi | copied to Global once, turned off; shown with **Show built-ins** |
-| Global | `~/.config/corvi/subagents/` | created, edited, deleted |
-| Workspace | `~/.config/corvi/workspaces/<id>/subagents/` | created, edited, deleted |
-| Repository | `<checkout>/.corvi/subagents/` | in the Repositories block — created, edited, deleted |
-
-The profiles Corvi ships (`reviewer`) are copied into the global folder once, as actions are, but
-turned off: no agent runs one until you switch it on, and only the profiles you have turned on are
-offered — `subagent create` never reaches the shipped files. **Show built-ins** lists them, with
-**Copy to global** to bring one back or reset your copy (still off), and they are the templates
-of the create flow, where a new file made from one starts on. An old `builtin:<id>` key names the
-profile of that id, so `builtin:reviewer` is the global copy — refused while it is off.
-
-What the page does, the CLI does too: `corvi subagent profile write <id>
---scope global|workspace|repository` and `… profile delete` write the same files (the scope is
-explicit; a repository file names its checkout with `--repository <name>` and the change with
-`--change`), and `corvi subagent profile list` answers with the keys `corvi subagent create`
-accepts.
+The profile Corvi ships (`reviewer`) is copied into Global once, as the shipped actions are, but
+turned off: no agent runs it until you turn it on. An old `builtin:<id>` key names the profile of
+that name, so `builtin:reviewer` is the global copy — refused while it is off.
+`corvi subagent profile list` answers with the keys `corvi subagent create` accepts.
 
 The frontmatter names `label` and, optionally, `basedOnHarnessProfile` (the profile the subagent
-runs in, by id or key) and `harness` (the program, which must agree with that profile). Absent
+runs in, by name, path or key) and `harness` (the program, which must agree with that profile). Absent
 means the change's subagent selector, then the settings default, then `builtin:pi`; a profile that
 asks for `harness: opencode` while the default runs `pi` gets `builtin:opencode` instead of an
 error. `model` and `effort` are passed to the resolved profile and are checked loosely, because a
@@ -449,7 +464,7 @@ only offered in them, and `enabled: false` turns it off ([turning a file off](#t
 facts as an action (`{id}`, `{title}`, `{branch}`, `{plan}`, `{state}`, `{dir}`, `{repos}`) plus
 `{prompt}`, which the delegating task text fills in — or, without it, the task is appended as a
 final `## Task` section. An absent or empty task fills `{prompt}` with "Please await your initial
-instructions." (a body-less profile sends that text alone). A file that does not parse is listed
+instructions." (a body-less profile sends that text alone). A file that does not parse is marked
 with its reasons.
 
 A created subagent pins the harness profile only when someone chose one — the profile's own base

@@ -510,6 +510,7 @@ export const createSubagent = (
       change,
       discovery,
       profile: profile.profile,
+      profileFile: profile,
       overlay: harnessProfileFieldsOf(profile.profile),
     });
     if (Result.isFailure(decision)) {

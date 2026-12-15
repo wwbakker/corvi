@@ -8,13 +8,13 @@
  */
 import { Effect } from "effect";
 
-import { discoverActions } from "@corvi/actions/node";
+import { findAction } from "@corvi/actions/discovery";
 import { renderActionBody } from "@corvi/actions/render";
 import type { ExtensionDirs } from "@corvi/agents/node";
 import type { Change } from "@corvi/changes/record";
 import { BadRequestError } from "@corvi/contracts/errors";
 
-import { actionRootsFor } from "../../actions/server/run.ts";
+import { actionDiscoveryFor } from "../../actions/server/run.ts";
 import { factsFor } from "../../change/server/index.ts";
 import { openHarnessWindow, type OpenHarnessWindow } from "../../harnesses/server/env.ts";
 import { selectedHarnessProfileKey } from "../../harnesses/server/selection.ts";
@@ -24,14 +24,16 @@ import { hasWorkflow, WORKFLOW_ACTION_ID } from "./workflow.ts";
  * run it (a workspace's or a repository's own file wins, as it does in the Actions menu). */
 const workflowPrompt = (change: Change): Effect.Effect<string, BadRequestError> =>
   Effect.gen(function* () {
-    const discovery = yield* actionRootsFor(change).pipe(Effect.flatMap(discoverActions));
-    const found = discovery.actions.find((action) => action.id === WORKFLOW_ACTION_ID);
-    if (found === undefined) {
+    const match = findAction(yield* actionDiscoveryFor(change), WORKFLOW_ACTION_ID);
+    if (match.kind !== "one") {
       return yield* new BadRequestError({
-        message: `there is no "${WORKFLOW_ACTION_ID}" action to start the agent on: restore it on the Actions page`,
+        message:
+          match.kind === "none"
+            ? `there is no "${WORKFLOW_ACTION_ID}" action to start the agent on: restore it in Configuration`
+            : `"${WORKFLOW_ACTION_ID}" names several actions (${match.entries.map((one) => one.key).join(", ")}): keep one`,
       });
     }
-    return renderActionBody(found.action.body, factsFor(change), "text");
+    return renderActionBody(match.entry.action.body, factsFor(change), "text");
   });
 
 /** How the agent's window starts. */

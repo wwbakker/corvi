@@ -4,7 +4,7 @@
  * and a command is run where the file said, and the words stay on the machine. */
 import { Schema } from "effect";
 
-import { ProfileFileSource } from "./profileFiles.ts";
+import { ConfigFileSourceSchema } from "./configFiles.ts";
 
 /** What an action delivers: text for an agent, or a shell command. */
 export const ActionKind = Schema.Literals(["prompt", "command"]);
@@ -15,7 +15,7 @@ export const ActionTarget = Schema.Literals(["active", "agent", "new"]);
 export type ActionTarget = typeof ActionTarget.Type;
 
 /** Where the action's file was discovered. */
-export const ActionSource = ProfileFileSource;
+export const ActionSource = ConfigFileSourceSchema;
 export type ActionSource = typeof ActionSource.Type;
 
 /** One action as the menu lists it. The key names the file's place, not its text: running one

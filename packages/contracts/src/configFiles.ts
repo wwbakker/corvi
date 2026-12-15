@@ -1,0 +1,158 @@
+/**
+ * The configuration file types: what a file is, said by its double extension and nothing else. No
+ * folder name has meaning — `review/reviewer.subagent.md` is a subagent profile wherever it is.
+ *
+ * A file's identity is its path within its root without the type extension
+ * (`agents/review/reviewer`); its name is the identity's last segment (`reviewer`). Any other file is
+ * just a file. Browser-safe: the server, the CLI and the UI read the same table.
+ *
+ * The configuration API's wire shapes are here too: a root's index (each typed file with what it
+ * says and what is wrong with it), the references to a file, and a move that rewrites them. They are
+ * served by each workspace's own server, through the gateway for a remote one, like the file API.
+ */
+import { Schema } from "effect";
+
+import { FileRootRefSchema } from "./files.ts";
+
+/** The file types Corvi reads. A script (a shell command Corvi runs) and a prompt (text it sends to
+ * an agent) are the two kinds of action: the action menu offers both, and the extension says which
+ * one a file is. */
+export const CONFIG_FILE_TYPES = ["script", "prompt", "harness", "subagent", "step", "workflow"] as const;
+export type ConfigFileType = (typeof CONFIG_FILE_TYPES)[number];
+
+/** The types the action menu runs, and the kind of action each one is. */
+export const ACTION_FILE_KINDS = { script: "command", prompt: "prompt" } as const;
+export type ActionFileType = keyof typeof ACTION_FILE_KINDS;
+export const isActionFileType = (type: ConfigFileType): type is ActionFileType => type in ACTION_FILE_KINDS;
+
+/** Each type's extension, the dot included. */
+export const CONFIG_FILE_EXTENSIONS: Readonly<Record<ConfigFileType, string>> = {
+  script: ".script.md",
+  prompt: ".prompt.md",
+  harness: ".harness.md",
+  subagent: ".subagent.md",
+  step: ".step.md",
+  workflow: ".workflow.yaml",
+};
+
+/** Global's folder for each type: Global is these folders, and nothing beside them. */
+export const GLOBAL_FOLDER_OF: Readonly<Record<ConfigFileType, string>> = {
+  script: "actions",
+  prompt: "actions",
+  harness: "harnesses",
+  subagent: "subagents",
+  step: "workflow-steps",
+  workflow: "workflow-templates",
+};
+
+/** The folders that make up Global, once each. */
+export const GLOBAL_FOLDERS: readonly string[] = [...new Set(Object.values(GLOBAL_FOLDER_OF))];
+
+/** How the interface names each type. */
+export const CONFIG_FILE_LABELS: Readonly<Record<ConfigFileType, string>> = {
+  script: "script",
+  prompt: "prompt",
+  harness: "harness profile",
+  subagent: "subagent profile",
+  step: "workflow step",
+  workflow: "workflow template",
+};
+
+const lastSegment = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+
+/** The type a path's file name says, or none: it is just a file. A bare extension (`.step.md`, no
+ * name before it) is no typed file. */
+export const typeOf = (path: string): ConfigFileType | undefined => {
+  const name = lastSegment(path);
+  for (const type of CONFIG_FILE_TYPES) {
+    const extension = CONFIG_FILE_EXTENSIONS[type];
+    if (name.length > extension.length && name.endsWith(extension)) return type;
+  }
+  return undefined;
+};
+
+/** A typed file's identity: its path without the type extension. Undefined for any other file. */
+export const identityOf = (path: string): string | undefined => {
+  const type = typeOf(path);
+  return type === undefined ? undefined : path.slice(0, -CONFIG_FILE_EXTENSIONS[type].length);
+};
+
+/** The last segment of an identity: what a bare-name reference names. */
+export const nameOfIdentity = (identity: string): string => lastSegment(identity);
+
+/** The path a file of `type` with `identity` has within its root. */
+export const pathForIdentity = (identity: string, type: ConfigFileType): string =>
+  `${identity}${CONFIG_FILE_EXTENSIONS[type]}`;
+
+/** Why a name cannot be part of a configuration file's path, or undefined when it can: a reference
+ * spells its source with `:`, so a path with one in it could not be named. */
+export const configPathProblem = (path: string): string | undefined =>
+  path.includes(":") ? "a configuration file's path cannot contain “:”: references use it" : undefined;
+
+/** Where a configuration file was found: the sources, most specific first. */
+export const ConfigFileSourceSchema = Schema.Literals(["builtin", "global", "workspace", "repository"]);
+export type ConfigFileSource = typeof ConfigFileSourceSchema.Type;
+
+export const ConfigFileTypeSchema = Schema.Literals(CONFIG_FILE_TYPES);
+
+/** One typed file of a root, as the configuration view decorates and opens it. */
+export const ConfigIndexEntrySchema = Schema.Struct({
+  /** Its path within the root. */
+  path: Schema.String,
+  type: ConfigFileTypeSchema,
+  /** Its identity: the path without the type extension. */
+  id: Schema.String,
+  /** The key a choice stores (`workspace:agents/reviewer`). */
+  key: Schema.String,
+  label: Schema.optionalKey(Schema.String),
+  /** Present, and false, when the file is turned off. */
+  enabled: Schema.optionalKey(Schema.Literal(false)),
+  /** Why it is not usable: it does not parse, or a reference in it names nothing usable. */
+  problems: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Worth a look, never a reason it is skipped (a reference in it that several files answer, a
+   * workflow template's validator warnings). */
+  warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+export type ConfigIndexEntry = typeof ConfigIndexEntrySchema.Type;
+
+export const ConfigIndexSchema = Schema.Struct({ files: Schema.Array(ConfigIndexEntrySchema) });
+export type ConfigIndex = typeof ConfigIndexSchema.Type;
+
+/** One place that names a configuration file. */
+export const ConfigReferenceSchema = Schema.Struct({
+  /** What holds it: a configuration file, a setting, a change's own choice, or a subagent's record. */
+  holder: Schema.Literals(["file", "setting", "change", "instance"]),
+  /** How the question shows where it is (`review.workflow.yaml`, `harness profile default`,
+   * `change fix-login`). */
+  where: Schema.String,
+  /** The reference as written there. */
+  value: Schema.String,
+  /** What it would read once the move is made, when it is rewritten. */
+  rewritten: Schema.String,
+});
+export type ConfigReference = typeof ConfigReferenceSchema.Type;
+
+export const ConfigReferencesSchema = Schema.Struct({ references: Schema.Array(ConfigReferenceSchema) });
+export type ConfigReferences = typeof ConfigReferencesSchema.Type;
+
+/** A rename or move of a file or folder within its root that may rewrite what names the files it
+ * moves, in the same operation. */
+export const ConfigMoveBodySchema = Schema.Struct({
+  root: FileRootRefSchema,
+  from: Schema.String,
+  to: Schema.String,
+  /** Rewrite every reference to the moved files; left as they are, they read as unresolved. */
+  rewrite: Schema.Boolean,
+  /** In a checkout, as `git mv`. */
+  git: Schema.optional(Schema.Boolean),
+});
+export type ConfigMoveBody = typeof ConfigMoveBodySchema.Type;
+
+/** What a move did: where the entry is now, and how many references it rewrote. */
+export const ConfigMovedSchema = Schema.Struct({
+  file: Schema.String,
+  /** Git ignores it where it landed (a checkout). */
+  ignored: Schema.optional(Schema.Boolean),
+  rewritten: Schema.Number,
+});
+export type ConfigMoved = typeof ConfigMovedSchema.Type;

@@ -322,8 +322,8 @@ test("a call can name another change, and messages use the tools' own names", as
     expect(global.isError).toBe(true);
     expect(global.content[0]!.text).toContain("setup workspace.list does not take change");
 
-    const missing = await client.call("setup", { operation: "action.profile.write", scope: "global" });
-    expect(missing.content[0]!.text).toContain("setup action.profile.write needs id:");
+    const missing = await client.call("setup", { operation: "harness.profile.show", change: CHANGE_ID });
+    expect(missing.content[0]!.text).toContain("setup harness.profile.show needs key:");
   } finally {
     await disconnect(client);
   }

@@ -41,7 +41,7 @@ beforeAll(async () => {
   // Opened in the background before the agent, in every new worktree of the repository.
   await mkdir(join(repo, ".corvi", "actions"), { recursive: true });
   await writeFile(
-    join(repo, ".corvi", "actions", "hold.md"),
+    join(repo, ".corvi", "actions", "hold.script.md"),
     "---\nlabel: Hold a window\nkind: command\ntarget: new\nkeepOpen: true\nonCreate: true\n---\nsleep 600\n",
   );
   await runSh(["git", "add", "."], repo);

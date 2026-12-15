@@ -21,16 +21,24 @@ const fieldsOf = (source: Record<string, unknown>): HarnessProfileFields => {
 
 test("every shipped harness is a valid harness profile file, and every chain ends at one", () => {
   const names = readdirSync(builtinHarnessProfilesDir())
-    .filter((name) => name.endsWith(".md"))
+    .filter((name) => name.endsWith(".harness.md"))
     .sort();
-  expect(names).toEqual(["antigravity.md", "claude.md", "opencode.md", "pi-bare.md", "pi.md"]);
-  const ids = names.map((name) => name.slice(0, -3));
+  expect(names).toEqual([
+    "antigravity.harness.md",
+    "claude.harness.md",
+    "opencode.harness.md",
+    "pi-bare.harness.md",
+    "pi.harness.md",
+  ]);
+  const ids = names.map((name) => name.slice(0, -".harness.md".length));
   expect([...ids].sort()).toEqual([...BUILTIN_HARNESS_PROFILE_IDS].sort());
   for (const name of names) {
     const parsed = parseHarnessProfileFile(readFileSync(join(builtinHarnessProfilesDir(), name), "utf8"));
     expect(Result.isSuccess(parsed)).toBe(true);
   }
-  const bare = parseHarnessProfileFile(readFileSync(join(builtinHarnessProfilesDir(), "pi-bare.md"), "utf8"));
+  const bare = parseHarnessProfileFile(
+    readFileSync(join(builtinHarnessProfilesDir(), "pi-bare.harness.md"), "utf8"),
+  );
   expect(Result.isSuccess(bare)).toBe(true);
   if (Result.isSuccess(bare)) {
     // The program is inherited through the base; the file itself only narrows the sections.
@@ -40,17 +48,17 @@ test("every shipped harness is a valid harness profile file, and every chain end
     expect(bare.success.skills).toEqual({ mode: "none", include: [], exclude: [] });
   }
   const opencode = parseHarnessProfileFile(
-    readFileSync(join(builtinHarnessProfilesDir(), "opencode.md"), "utf8"),
+    readFileSync(join(builtinHarnessProfilesDir(), "opencode.harness.md"), "utf8"),
   );
   expect(Result.isSuccess(opencode)).toBe(true);
   if (Result.isSuccess(opencode)) expect(opencode.success.harness).toBe("opencode");
   const claude = parseHarnessProfileFile(
-    readFileSync(join(builtinHarnessProfilesDir(), "claude.md"), "utf8"),
+    readFileSync(join(builtinHarnessProfilesDir(), "claude.harness.md"), "utf8"),
   );
   expect(Result.isSuccess(claude)).toBe(true);
   if (Result.isSuccess(claude)) expect(claude.success.harness).toBe("claude");
   const antigravity = parseHarnessProfileFile(
-    readFileSync(join(builtinHarnessProfilesDir(), "antigravity.md"), "utf8"),
+    readFileSync(join(builtinHarnessProfilesDir(), "antigravity.harness.md"), "utf8"),
   );
   expect(Result.isSuccess(antigravity)).toBe(true);
   if (Result.isSuccess(antigravity)) expect(antigravity.success.harness).toBe("antigravity");

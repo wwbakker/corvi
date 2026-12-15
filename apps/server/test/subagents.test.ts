@@ -1,20 +1,15 @@
-/** The Subagents page's file operations, against the same isolated config the actions tests
- * use: the shipped profile, a written one, a refused one, and deletion — and the copy of the shipped
- * profile the server makes, turned off. */
+/** Subagent profiles as files, against the same isolated config the actions tests use: a profile is
+ * any `.subagent.md`, in any folder; what the index says of it; what a change is offered; and the
+ * copy of the shipped profile the server makes, turned off. */
 import { expect, test } from "bun:test";
 import { builtinWorkflowStepsDir, builtinWorkflowTemplatesDir } from "@corvi/change-workflow/node";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 
-import {
-  deleteRepositorySubagentFile,
-  deleteSubagentFile,
-  repositorySubagentFiles,
-  subagentFiles,
-  writeRepositorySubagentFile,
-  writeSubagentFile,
-} from "../src/subagents/server/files.ts";
 import type { Change } from "@corvi/changes/record";
+import type { ConfigIndex } from "@corvi/contracts/config-files";
+import { globalConfigRoot, workspaceConfigSources } from "../src/capabilities/configFiles.ts";
+import { configIndexOf } from "../src/config-files/server/configIndex.ts";
 import { configPath } from "../src/workspace/server/index.ts";
 import { profileNamed, profilesFor } from "../src/subagents/server/run.ts";
 import { copyBuiltins } from "../src/settings/server/builtinCopies.ts";
@@ -28,130 +23,106 @@ await writeFile(configPath(), "{}");
 
 const mine = "---\nlabel: My reviewer\nharness: pi\neffort: high\n---\nReview {prompt}\n";
 
-test("the page lists the shipped profiles and the workspaces that can hold files", async () => {
-  const listing = await runEffect(subagentFiles());
-  const reviewer = listing.files.find((file) => file.id === "reviewer");
-  expect(reviewer?.scope).toBe("builtin");
-  expect(reviewer?.label).toBe("Reviewer");
-  expect(reviewer?.problems).toBeUndefined();
-  // Shipped turned off: its copy in Global is offered only once the user switches it on.
-  expect(reviewer?.enabled).toBe(false);
-  expect(listing.workspaces.length).toBeGreaterThan(0);
-});
+const put = async (path: string, text: string): Promise<void> => {
+  await mkdir(dirname(join(own, path)), { recursive: true });
+  await writeFile(join(own, path), text);
+};
+const drop = (path: string): Promise<void> => rm(join(own, path), { recursive: true, force: true });
 
-test("a written profile is listed with its label; one that is not a profile is refused with reasons", async () => {
-  const after = await runEffect(writeSubagentFile({ scope: "global", id: "mine", text: mine }));
-  const found = after.files.find((file) => file.id === "mine");
-  expect(found?.label).toBe("My reviewer");
-  expect(found?.scope).toBe("global");
+const changeIn = (state: Change["state"], over: Partial<Change> = {}): Change =>
+  ({
+    id: "PROJ-subagents",
+    branch: "PROJ-subagents",
+    checkouts: [],
+    state,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    ...over,
+  }) as Change;
 
-  await expect(
-    runEffect(
-      writeSubagentFile({ scope: "global", id: "broken", text: "---\nlabel: X\nharness: cursor\n---\nbody" }),
-    ),
-  ).rejects.toThrow(/harness/);
+const globalIndex = (): Promise<ConfigIndex> =>
+  runEffect(
+    configIndexOf({
+      root: globalConfigRoot(),
+      sources: workspaceConfigSources({ id: "", name: "" }, [], { workspace: false }),
+      reach: { kind: "global" },
+      prefix: "",
+    }),
+  );
+
+const keys = async (change: Change): Promise<readonly string[]> =>
+  (await runEffect(profilesFor(change))).profiles.map((profile) => profile.key);
+
+test("a profile is any .subagent.md, in any folder; one that is not a profile is listed with its reasons", async () => {
+  await put("subagents/review/mine.subagent.md", mine);
+  await put("subagents/broken.subagent.md", "---\nlabel: X\nharness: cursor\n---\nbody");
+  const index = await globalIndex();
+  expect(index.files.find((file) => file.id === "subagents/review/mine")).toMatchObject({
+    type: "subagent",
+    label: "My reviewer",
+    key: "global:subagents/review/mine",
+  });
+  expect(index.files.find((file) => file.id === "subagents/broken")?.problems?.join("; ")).toMatch(/harness/);
+  expect(await keys(changeIn("Implementation"))).toContain("global:subagents/review/mine");
+  // By its bare name, its path or its key alike.
+  for (const name of ["mine", "subagents/review/mine", "global:subagents/review/mine"]) {
+    const named = await runEffect(profileNamed(changeIn("Implementation"), name));
+    expect("profile" in named ? named.profile.key : named, name).toBe("global:subagents/review/mine");
+  }
+  await drop("subagents/review");
+  await drop("subagents/broken.subagent.md");
 });
 
 test("a profile that names its phases is offered only in them", async () => {
-  const change = {
-    id: "PROJ-phases",
-    branch: "PROJ-phases",
-    checkouts: [],
-    state: "Implementation",
-    createdAt: "2026-01-01T00:00:00.000Z",
-  } as Change;
-  await runEffect(
-    writeSubagentFile({
-      scope: "global",
-      id: "phase-worker",
-      text: "---\nlabel: Phase worker\nharness: pi\nphases: [Verification]\n---\nCheck it.\n",
-    }),
+  await put(
+    "subagents/phase-worker.subagent.md",
+    "---\nlabel: Phase worker\nharness: pi\nphases: [Verification]\n---\nCheck it.\n",
   );
-  expect((await runEffect(profilesFor(change))).profiles.map((profile) => profile.key)).not.toContain(
-    "global:phase-worker",
-  );
-  const verifying = { ...change, state: "Verification" } as Change;
-  expect((await runEffect(profilesFor(verifying))).profiles.map((profile) => profile.key)).toContain(
-    "global:phase-worker",
-  );
+  expect(await keys(changeIn("Implementation"))).not.toContain("global:subagents/phase-worker");
+  expect(await keys(changeIn("Verification"))).toContain("global:subagents/phase-worker");
+  await drop("subagents/phase-worker.subagent.md");
 });
 
 test("a profile turned off is listed as off and not offered", async () => {
-  const change = {
-    id: "PROJ-off",
-    branch: "PROJ-off",
-    checkouts: [],
-    state: "Implementation",
-    createdAt: "2026-01-01T00:00:00.000Z",
-  } as Change;
-  const listing = await runEffect(
-    writeSubagentFile({
-      scope: "global",
-      id: "resting",
-      text: "---\nlabel: Resting\nharness: pi\nenabled: false\n---\nCheck it.\n",
-    }),
+  await put(
+    "subagents/resting.subagent.md",
+    "---\nlabel: Resting\nharness: pi\nenabled: false\n---\nCheck it.\n",
   );
-  expect(listing.files.find((file) => file.id === "resting")).toMatchObject({
+  expect((await globalIndex()).files.find((file) => file.id === "subagents/resting")).toMatchObject({
     label: "Resting",
     enabled: false,
   });
-  expect((await runEffect(profilesFor(change))).profiles.map((profile) => profile.key)).not.toContain(
-    "global:resting",
-  );
-  await runEffect(deleteSubagentFile({ scope: "global", id: "resting" }));
-});
-
-test("an unknown workspace is refused rather than invented", async () => {
-  await expect(
-    runEffect(writeSubagentFile({ scope: "workspace", workspace: "nope", id: "mine", text: mine })),
-  ).rejects.toThrow(/no such workspace/);
-});
-
-test("deleting a written profile leaves the shipped ones listed", async () => {
-  const after = await runEffect(deleteSubagentFile({ scope: "global", id: "mine" }));
-  expect(after.files.find((file) => file.id === "mine")).toBeUndefined();
-  expect(after.files.find((file) => file.id === "reviewer" && file.scope === "builtin")).toBeDefined();
+  expect(await keys(changeIn("Implementation"))).not.toContain("global:subagents/resting");
+  await drop("subagents/resting.subagent.md");
 });
 
 test("a shipped profile is never offered from where it ships", async () => {
-  const change = {
-    id: "PROJ-builtin",
-    branch: "PROJ-builtin",
-    checkouts: [],
-    state: "Implementation",
-    createdAt: "2026-01-01T00:00:00.000Z",
-  } as Change;
-  const keys = async (): Promise<readonly string[]> =>
-    (await runEffect(profilesFor(change))).profiles.map((profile) => profile.key);
-  /** The key of the profile a name stands for, or undefined when it stands for none. */
+  const change = changeIn("Implementation");
   const keyNamed = async (name: string): Promise<string | undefined> => {
     const named = await runEffect(profileNamed(change, name));
     return "profile" in named ? named.profile.key : undefined;
   };
-  expect(await keys()).not.toContain("builtin:reviewer");
+  expect(await keys(change)).not.toContain("builtin:reviewer");
   expect(await keyNamed("builtin:reviewer")).toBeUndefined();
 
-  // The copy the server makes is turned off: listed on the page, not offered.
+  // The copy the server makes is turned off: listed, not offered.
   await runEffect(copyBuiltins);
-  const copy = join(own, "subagents", "reviewer.md");
+  const copy = join(own, "subagents", "reviewer.subagent.md");
   expect(await readFile(copy, "utf8")).toBe(
-    await readFile(join(builtinSubagentProfilesDir(), "reviewer.md"), "utf8"),
+    await readFile(join(builtinSubagentProfilesDir(), "reviewer.subagent.md"), "utf8"),
   );
   const config = JSON.parse(await readFile(configPath(), "utf8")) as Record<string, Record<string, unknown>>;
   expect(config["builtinsCopied"]?.["subagents"]).toEqual(["reviewer"]);
-  expect(await keys()).not.toContain("global:reviewer");
+  expect(await keys(change)).not.toContain("global:subagents/reviewer");
   // The old key names the copy, so a create that still says `builtin:reviewer` is told it is off.
-  expect(await keyNamed("builtin:reviewer")).toBe("global:reviewer");
-  // So does its bare id: one profile has it.
-  expect(await keyNamed("reviewer")).toBe("global:reviewer");
+  expect(await keyNamed("builtin:reviewer")).toBe("global:subagents/reviewer");
+  expect(await keyNamed("reviewer")).toBe("global:subagents/reviewer");
 
   // Switched on, the copy is offered; deleted, it stays deleted and nothing takes its place.
-  const on = (await readFile(copy, "utf8")).replace("enabled: false\n", "");
-  await runEffect(writeSubagentFile({ scope: "global", id: "reviewer", text: on }));
-  expect(await keys()).toContain("global:reviewer");
-  await runEffect(deleteSubagentFile({ scope: "global", id: "reviewer" }));
+  await writeFile(copy, (await readFile(copy, "utf8")).replace("enabled: false\n", ""));
+  expect(await keys(change)).toContain("global:subagents/reviewer");
+  await rm(copy);
   await runEffect(copyBuiltins);
-  expect(await keys()).not.toContain("global:reviewer");
+  expect(await keys(change)).not.toContain("global:subagents/reviewer");
   expect(await keyNamed("builtin:reviewer")).toBeUndefined();
 });
 
@@ -163,55 +134,23 @@ test("no shipped step or template names the reviewer profile, which is off until
   }
 });
 
-test("an id that is a path is refused rather than written outside the scope", async () => {
-  await expect(
-    runEffect(writeSubagentFile({ scope: "global", id: "../escape", text: mine })),
-  ).rejects.toThrow(/file name/);
-});
-
-/** A real checkout, as the repository scope needs one: `checkoutFor` resolves the worktree on
- * the change's own branch, and a committed `git init -b <branch>` repo is its own worktree. */
-const repoFixture = (name: string, branch: string): Promise<string> => gitRepo(own, name, { branch });
-
-test("a repository profile is listed, written and deleted through its checkout", async () => {
-  const repo = await repoFixture("repo-sub", "PROJ-repo-sub");
-  const change = {
+test("a repository profile is offered from its checkout's .corvi/, and shadows a less specific one", async () => {
+  const repo = await gitRepo(own, "repo-sub", { branch: "PROJ-repo-sub" });
+  const change = changeIn("Implementation", {
     id: "PROJ-repo-sub",
     branch: "PROJ-repo-sub",
     checkouts: checkoutsOf([repo]),
-    state: "Implementation",
-    createdAt: new Date().toISOString(),
-  } as Change;
-  // The checkout's own files are listed under the repository's name — problems and all.
-  await mkdir(join(repo, ".corvi", "subagents"), { recursive: true });
+  });
+  await put("subagents/mine.subagent.md", mine);
+  await mkdir(join(repo, ".corvi", "agents"), { recursive: true });
   await writeFile(
-    join(repo, ".corvi", "subagents", "broken.md"),
-    "---\nlabel: X\nharness: cursor\n---\nbody\n",
+    join(repo, ".corvi", "agents", "mine.subagent.md"),
+    mine.replace("My reviewer", "Repo reviewer"),
   );
-  const before = await runEffect(repositorySubagentFiles(change));
-  expect(before.repositories.map((one) => one.repository)).toEqual([basename(repo)]);
-  expect(before.repositories[0]?.files.find((f) => f.id === "broken")?.problems).toBeDefined();
-
-  const written = await runEffect(
-    writeRepositorySubagentFile(change, { repository: basename(repo), id: "mine", text: mine }),
-  );
-  expect(written.repositories[0]?.files.find((f) => f.id === "mine")?.label).toBe("My reviewer");
-
-  const gone = await runEffect(
-    deleteRepositorySubagentFile(change, { repository: basename(repo), id: "mine" }),
-  );
-  expect(gone.repositories[0]?.files.find((f) => f.id === "mine")).toBeUndefined();
-});
-
-test("a repository the change does not carry is refused rather than invented", async () => {
-  const change = {
-    id: "PROJ-no-repo",
-    branch: "PROJ-no-repo",
-    checkouts: checkoutsOf([]),
-    state: "Implementation",
-    createdAt: new Date().toISOString(),
-  } as Change;
-  await expect(
-    runEffect(writeRepositorySubagentFile(change, { repository: "nope", id: "x", text: mine })),
-  ).rejects.toThrow(/no such repository/);
+  const named = await runEffect(profileNamed(change, "mine"));
+  expect("profile" in named ? named.profile.key : named).toBe(`repository:${basename(repo)}:agents/mine`);
+  // A prefix still reaches the shadowed one.
+  const global = await runEffect(profileNamed(change, "global:subagents/mine"));
+  expect("profile" in global ? global.profile.key : global).toBe("global:subagents/mine");
+  await drop("subagents/mine.subagent.md");
 });

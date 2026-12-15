@@ -398,3 +398,39 @@ test("send and create answer with the await for their message, in the tool's spe
     'created rev-1 (message 1); await its reply with subagent {"operation":"await","ids":["rev-1"],"turn":1}',
   );
 });
+
+test("awaiting a named turn that replied prints the reply after its line", async () => {
+  const asked: string[] = [];
+  const client = makeCorviClient({
+    baseUrl: "http://127.0.0.1:4000",
+    fetch: async (input) => {
+      const url = new URL(input);
+      const path = `${url.pathname}${url.search}`;
+      asked.push(path);
+      const body = path.endsWith("/result?turn=3")
+        ? {
+            number: 4,
+            role: "subagent",
+            at: "2026-12-05T21:05:00.000Z",
+            body: "Nothing needs fixing.",
+            inReplyTo: 3,
+          }
+        : ready;
+      return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+    },
+  });
+  const context: OperationContext = {
+    client,
+    role: { role: "change", changeId: "c-1" },
+    env: {},
+    cwd: "/",
+    surface: CLI_SURFACE,
+  };
+  const outcome = await subagentAwait.run(context, { ids: ["rev-1"], turn: 3 });
+  expect(outcome.human).toBe("ready rev-1 (replied turn 3, reply 4)\nNothing needs fixing.");
+  expect(asked.some((path) => path.endsWith("/result?turn=3"))).toBe(true);
+  // With no named turn, await only says who is ready.
+  expect((await subagentAwait.run(context, { ids: ["rev-1"] })).human).toBe(
+    "ready rev-1 (replied turn 3, reply 4)",
+  );
+});

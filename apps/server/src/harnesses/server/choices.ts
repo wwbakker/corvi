@@ -2,26 +2,27 @@
  * built-ins, global files, one workspace's files, and the harness profile files of the repositories a
  * wizard has chosen. Keys come from the same discovery the launch uses, so an offered key always
  * resolves. */
-import { join } from "node:path";
-import { basename, dirname, isAbsolute } from "node:path";
+import { basename, isAbsolute } from "node:path";
 import { Effect, Result } from "effect";
 
 import {
   describeHarnessProfileError,
   resolveHarnessProfileByKey,
 } from "@corvi/agents/harness-profile-discovery";
-import { discoverHarnessProfiles } from "@corvi/agents/node";
+import { identityOf, typeOf } from "@corvi/contracts/config-files";
 import { makeNodeShell } from "@corvi/shell/node";
 import { childEnv } from "../../capabilities/env.ts";
 import type {
   HarnessProfileChoicesResponseDto,
   HarnessProfileSummaryDto,
 } from "@corvi/contracts/harness-profiles";
-import { configPath } from "../../workspace/server/index.ts";
+import { workspaceConfigSources } from "../../capabilities/configFiles.ts";
+import { workspaces } from "../../workspace/server/index.ts";
+import { discoverHarnessProfilesIn } from "./selection.ts";
 
 export type HarnessProfileChoicesQuery = {
   readonly workspace?: string;
-  /** Source repository paths a wizard has chosen; their `.corvi/harnesses` is included. */
+  /** Source repository paths a wizard has chosen; their `.corvi/` harness profiles are included. */
   readonly repositories: readonly string[];
   /** The subset whose checkout will be a fresh worktree. Those are filtered to files tracked in
    * the source repository; an in-place checkout resolves untracked files at launch, so it is not
@@ -40,14 +41,14 @@ const trackedShell = makeNodeShell({
 const trackedIds = (path: string): Effect.Effect<readonly string[]> =>
   Effect.gen(function* () {
     const result = yield* trackedShell
-      .run(["git", "ls-files", "--", ".corvi/harnesses"], { cwd: path })
+      .run(["git", "ls-files", "--", ".corvi"], { cwd: path })
       .pipe(Effect.catch(() => Effect.succeed({ code: 1, stdout: "", stderr: "" })));
     return result.code === 0
       ? result.stdout
           .split("\n")
-          .map((line) => basename(line.trim()))
-          .filter((name) => name.endsWith(".md"))
-          .map((name) => name.slice(0, -3))
+          .map((line) => line.trim().replace(/^\.corvi\//, ""))
+          .filter((relative) => typeOf(relative) === "harness")
+          .flatMap((relative) => identityOf(relative) ?? [])
       : [];
   });
 
@@ -60,32 +61,21 @@ export const harnessProfileChoices = (
     const repositories = query.repositories
       .filter((path) => isAbsolute(path) && path.trim() !== "")
       .map((path) => ({ name: basename(path), path }));
-    const configDir = dirname(configPath());
-    const discovery = yield* discoverHarnessProfiles({
-      global: join(configDir, "harnesses"),
-      workspaces:
-        query.workspace === undefined
-          ? []
-          : [
-              {
-                id: query.workspace,
-                label: query.workspace,
-                dir: join(configDir, "workspaces", query.workspace, "harnesses"),
-              },
-            ],
-      repositories: yield* Effect.forEach(repositories, (repository) =>
-        Effect.map(
-          (query.trackedRepositories ?? []).includes(repository.path)
-            ? trackedIds(repository.path)
-            : Effect.void,
-          (include) => ({
-            name: repository.name,
-            dir: join(repository.path, ".corvi", "harnesses"),
-            ...(include === undefined ? {} : { include }),
-          }),
+    const workspace = workspaces().find((one) => one.id === query.workspace);
+    const discovery = yield* discoverHarnessProfilesIn(
+      workspaceConfigSources(
+        { id: query.workspace ?? "", name: workspace?.name ?? query.workspace ?? "" },
+        yield* Effect.forEach(repositories, (repository) =>
+          Effect.map(
+            (query.trackedRepositories ?? []).includes(repository.path)
+              ? trackedIds(repository.path)
+              : Effect.void,
+            (include) => ({ ...repository, ...(include === undefined ? {} : { include }) }),
+          ),
         ),
+        { workspace: query.workspace !== undefined },
       ),
-    });
+    );
     const profiles: HarnessProfileSummaryDto[] = discovery.profiles.map((found) => {
       const resolved = resolveHarnessProfileByKey(discovery, found.key);
       const base: HarnessProfileSummaryDto = {

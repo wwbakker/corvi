@@ -1,7 +1,7 @@
 /**
  * Browser-safe wire shapes of the file API: one set of operations over named roots — a change's
- * folder, a change's checkout of a repository, a workspace's configuration directory, and the
- * read-only shipped files. The schemas are the one statement of the shapes; both halves use them.
+ * folder, a change's checkout of a repository, a workspace's configuration directory, the Global
+ * configuration folders, and the read-only shipped files. The schemas are the one statement of the shapes; both halves use them.
  *
  * Every path is relative to its root and `/`-separated; `""` is the root itself. The server
  * refuses a path that leaves the root (absolute, `..`, `.git`, a symlink pointing out). Failures
@@ -19,6 +19,8 @@ export const FileRootRefSchema = Schema.Union([
   Schema.TaggedStruct("checkout", { change: Schema.String, repo: Schema.String }),
   /** A workspace's configuration directory on the server asked. */
   Schema.TaggedStruct("workspace", { workspace: Schema.String }),
+  /** The configuration folders beside the server's config file (Global, until epic part 4). */
+  Schema.TaggedStruct("global", {}),
   /** The files Corvi ships, read-only. */
   Schema.TaggedStruct("builtin", {}),
 ]);
@@ -160,6 +162,7 @@ export const rootQuery = (root: FileRootRef): URLSearchParams => {
     case "workspace":
       query.set("workspace", root.workspace);
       break;
+    case "global":
     case "builtin":
       break;
   }
@@ -181,6 +184,8 @@ export const rootFromQuery = (query: URLSearchParams): FileRootRef | string => {
       const workspace = query.get("workspace");
       return workspace ? { _tag: "workspace", workspace } : "the workspace root needs workspace";
     }
+    case "global":
+      return { _tag: "global" };
     case "builtin":
       return { _tag: "builtin" };
     default:

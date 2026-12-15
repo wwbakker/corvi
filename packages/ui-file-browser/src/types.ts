@@ -22,6 +22,9 @@ export type Decoration = {
    * made, pasted, dropped or moved into it. A host's record it shows but the provider refuses to
    * change, rather than an offer that ends in a refusal. */
   readonly readOnly?: boolean;
+  /** Stays where it is: not renamed, moved, cut or deleted. Unlike `readOnly`, what is in a folder
+   * that is fixed is made, changed and moved as anywhere else. */
+  readonly fixed?: boolean;
   /** The row's tooltip, in place of its path. */
   readonly title?: string;
 };

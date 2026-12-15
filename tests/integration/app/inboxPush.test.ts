@@ -234,13 +234,13 @@ test("a plain shell of the change carries the settings too", async () => {
 }, 60_000);
 
 test("a subagent's window carries neither setting", async () => {
-  const written = await fetch(`${url}/api/subagents/files`, {
-    method: "PUT",
+  const written = await fetch(`${url}/api/files/create`, {
+    method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      scope: "global",
-      id: "helper",
-      text: "---\nlabel: Helper\nharness: claude\n---\nHelp.\n",
+      root: { _tag: "global" },
+      file: "subagents/helper.subagent.md",
+      content: "---\nlabel: Helper\nharness: claude\n---\nHelp.\n",
     }),
   });
   expect(written.status).toBe(200);

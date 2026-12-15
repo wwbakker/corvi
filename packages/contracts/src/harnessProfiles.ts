@@ -6,7 +6,7 @@
 import { Schema } from "effect";
 
 import { TerminalWindowSchema } from "./api.ts";
-import { ProfileFileSchema, ProfileFileSource, ProfileFilesResponseSchema } from "./profileFiles.ts";
+import { ConfigFileSourceSchema } from "./configFiles.ts";
 import { TranscriptHarness } from "./transcripts.ts";
 
 /** A harness: the program a pane runs. Pi is first: it is the one Corvi generates an environment for. */
@@ -15,7 +15,7 @@ export type Harness = typeof Harness.Type;
 
 /** Where a harness profile file was discovered. Built-in files ship with Corvi; a repository file lives
  * in one of the change's checkouts. */
-export const HarnessProfileSource = ProfileFileSource;
+export const HarnessProfileSource = ConfigFileSourceSchema;
 export type HarnessProfileSource = typeof HarnessProfileSource.Type;
 
 /** Whether a section starts from everything the base agent directory offers (`all`) or from
@@ -27,41 +27,6 @@ export type HarnessProfileSectionMode = typeof HarnessProfileSectionMode.Type;
 /** The four sections a harness profile file narrows or widens. */
 export const HarnessProfileSectionName = Schema.Literals(["extensions", "skills", "packages", "mcp"]);
 export type HarnessProfileSectionName = typeof HarnessProfileSectionName.Type;
-
-/** The persisted discovery key of one harness: `global:review`, `workspace:personal:review`,
- * `repository:orders-api:review`. One builder, because the key is stored in settings and
- * change.json. */
-export const harnessProfileKeyOf = (
-  source: HarnessProfileSource,
-  origin: string | undefined,
-  id: string,
-): string =>
-  source === "global" || source === "builtin" ? `${source}:${id}` : `${source}:${origin ?? ""}:${id}`;
-
-/** One harness profile file as the Harnesses page lists it: a profile file, with its key. */
-export const HarnessProfileFileSchema = Schema.Struct({
-  ...ProfileFileSchema.fields,
-  /** The discovery key a selector stores; built by `harnessProfileKeyOf`. */
-  key: Schema.String,
-});
-export type HarnessProfileFileDto = typeof HarnessProfileFileSchema.Type;
-
-export const HarnessProfileFilesResponseSchema = Schema.Struct({
-  ...ProfileFilesResponseSchema.fields,
-  files: Schema.Array(HarnessProfileFileSchema),
-});
-export type HarnessProfileFilesResponseDto = typeof HarnessProfileFilesResponseSchema.Type;
-
-export const HarnessProfileRepositoryFilesResponseSchema = Schema.Struct({
-  repositories: Schema.Array(
-    Schema.Struct({
-      repository: Schema.String,
-      files: Schema.Array(HarnessProfileFileSchema),
-    }),
-  ),
-});
-export type HarnessProfileRepositoryFilesResponseDto =
-  typeof HarnessProfileRepositoryFilesResponseSchema.Type;
 
 /** One link of a resolved chain, nearest first, the built-in end last. */
 export const HarnessProfileChainLinkSchema = Schema.Struct({

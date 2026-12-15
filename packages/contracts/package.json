@@ -20,6 +20,7 @@
     "./subagents": "./src/subagents.ts",
     "./feedback": "./src/feedback.ts",
     "./files": "./src/files.ts",
+    "./config-files": "./src/configFiles.ts",
     "./orchestrator": "./src/orchestrator.ts",
     "./questions": "./src/questions.ts",
     "./shelves": "./src/shelves.ts",
@@ -33,7 +34,6 @@
     "./integrations/*": "./src/integrations/*.ts",
     "./settings-view": "./src/settings-view.ts",
     "./body": "./src/body.ts",
-    "./profile-files": "./src/profileFiles.ts",
     "./harness-profiles": "./src/harnessProfiles.ts",
     "./pane-role": "./src/paneRole.ts",
     "./mcp-environment": "./src/mcpEnvironment.ts"

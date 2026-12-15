@@ -39,6 +39,7 @@ import type {
   WorkflowStepTemplateDto,
 } from "@corvi/contracts/change-workflow";
 import { STEP_ID } from "@corvi/change-workflow/model";
+import { nameOf } from "@corvi/markdown/scoped";
 import { edgesFrom } from "@corvi/change-workflow/validate";
 import { AgentIcon, UserIcon, WorkflowIcon } from "../app-root/ui/icons.tsx";
 import { StepInspector, type UnresolvedReference } from "./StepInspector.tsx";
@@ -77,9 +78,10 @@ const DRAG_TYPE = "application/x-corvi-workflow-step";
 /** The same for a whole workflow, dropped as a block: its template's key. */
 const WORKFLOW_DRAG_TYPE = "application/x-corvi-workflow-template";
 
-/** The empty step Corvi ships (copied into the global folder as `new`): first in the toolbox, as
- * the one to start from. */
+/** The empty step Corvi ships (copied into Global as `workflow-steps/new`): first in the toolbox,
+ * as the one to start from. A step is that one by its name, wherever its folder. */
 const NEW_STEP = "new";
+const isNewStep = (id: string): boolean => nameOf(id) === NEW_STEP;
 
 const CURRENT_STAYS = "the workflow is at this step: jump elsewhere first";
 
@@ -517,7 +519,7 @@ function CanvasInner({
     selection?.kind === "workflow" ? workflows.find((one) => one.key === selection.key) : undefined;
   const selectedBlock =
     selection?.kind === "block" ? definition.blocks?.find((one) => one.id === selection.id) : undefined;
-  const tools = [...library].sort((a, b) => Number(b.id === NEW_STEP) - Number(a.id === NEW_STEP));
+  const tools = [...library].sort((a, b) => Number(isNewStep(b.id)) - Number(isNewStep(a.id)));
   const selectedEdge =
     selection?.kind === "edge" ? definition.edges.find((edge) => edgeKey(edge) === selection.key) : undefined;
   const selectedEdgeStep = selectedEdge === undefined ? undefined : stepById(selectedEdge.from);

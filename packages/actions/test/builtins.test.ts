@@ -11,7 +11,7 @@ test("every shipped action is a valid action file", () => {
   const names = readdirSync(builtinActionsDir())
     .filter((n) => n.endsWith(".md"))
     .sort();
-  expect(names).toEqual(["brief.md", "workflow.md"]);
+  expect(names).toEqual(["brief.prompt.md", "workflow.prompt.md"]);
   for (const name of names) {
     const parsed = parseActionFile(readFileSync(join(builtinActionsDir(), name), "utf8"));
     expect(Result.isSuccess(parsed)).toBe(true);
@@ -19,7 +19,7 @@ test("every shipped action is a valid action file", () => {
 });
 
 test("the brief is the built-in its file says it is", () => {
-  const parsed = parseActionFile(readFileSync(join(builtinActionsDir(), "brief.md"), "utf8"));
+  const parsed = parseActionFile(readFileSync(join(builtinActionsDir(), "brief.prompt.md"), "utf8"));
   expect(Result.isSuccess(parsed)).toBe(true);
   if (Result.isFailure(parsed)) return;
   expect(parsed.success.kind).toBe("prompt");
@@ -32,7 +32,7 @@ test("the brief is the built-in its file says it is", () => {
 });
 
 test("the workflow built-in goes into the window you are on, starting nothing", () => {
-  const parsed = parseActionFile(readFileSync(join(builtinActionsDir(), "workflow.md"), "utf8"));
+  const parsed = parseActionFile(readFileSync(join(builtinActionsDir(), "workflow.prompt.md"), "utf8"));
   expect(Result.isSuccess(parsed)).toBe(true);
   if (Result.isFailure(parsed)) return;
   expect(parsed.success.kind).toBe("prompt");
@@ -42,7 +42,8 @@ test("the workflow built-in goes into the window you are on, starting nothing", 
 });
 
 test("the shipped brief names the change, its state and its plan", () => {
-  const brief = splitFrontmatter(readFileSync(join(builtinActionsDir(), "brief.md"), "utf8"))?.body ?? "";
+  const brief =
+    splitFrontmatter(readFileSync(join(builtinActionsDir(), "brief.prompt.md"), "utf8"))?.body ?? "";
   const text = renderActionBody(
     brief,
     {

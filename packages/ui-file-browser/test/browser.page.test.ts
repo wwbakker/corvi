@@ -525,6 +525,23 @@ describe.skipIf(!harness.usable)("the file browser", () => {
     await page.keyboard.press("Escape");
   });
 
+  test("a folder decorated fixed stays where it is, and what is in it is changed as anywhere", async () => {
+    const page = await harness.open("?fixedDocs");
+    await page.click('[data-path="docs"]', { button: "right" });
+    const items = await menuItems(page);
+    expect(items).toContain("Rename (disabled)");
+    expect(items).toContain("Delete (disabled)");
+    expect(items).toContain("New file");
+    await page.keyboard.press("Escape");
+    await page.click('[data-path="docs"]');
+    await page.click('[data-path="docs/guide.md"]', { button: "right" });
+    const inside = await menuItems(page);
+    expect(inside).toContain("Rename");
+    expect(inside).toContain("Delete");
+    expect(inside).toContain("New file");
+    await page.keyboard.press("Escape");
+  });
+
   test("Move to… offers no read-only folder, and moves nothing into one", async () => {
     const page = await harness.open("?readOnlyDocs");
     await page.click('[data-path="notes.txt"]', { button: "right" });

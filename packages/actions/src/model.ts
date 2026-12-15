@@ -65,8 +65,15 @@ const isPhase = Schema.is(ChangePhase);
 
 /** Parse one action file. Unknown frontmatter keys are tolerated — a file may carry a
  * `description` for pi and still be an action here — but every key this vocabulary knows is
- * checked, and contradictions (a command that submits) are refused rather than ignored. */
-export const parseActionFile = (text: string): Result.Result<Action, InvalidActionFile> => {
+ * checked, and contradictions (a command that submits) are refused rather than ignored.
+ *
+ * `kind` is what the file's extension says (`.script.md` a command, `.prompt.md` a prompt): then
+ * a `kind:` field may be left out, and one that says otherwise is refused. Without it the field
+ * decides. */
+export const parseActionFile = (
+  text: string,
+  kindOfFile?: ActionKind,
+): Result.Result<Action, InvalidActionFile> => {
   const split = splitFrontmatter(text);
   if (!split || typeof split.fields !== "object" || split.fields === null) {
     return invalid("missing or unparseable YAML frontmatter");
@@ -79,8 +86,13 @@ export const parseActionFile = (text: string): Result.Result<Action, InvalidActi
   if (!label) reasons.push("label: required, a string");
 
   const rawKind = fields["kind"];
-  const kind = isKind(rawKind) ? rawKind : undefined;
-  if (!kind) reasons.push("kind: must be prompt or command");
+  const kind = kindOfFile ?? (isKind(rawKind) ? rawKind : undefined);
+  if (kindOfFile === undefined && !kind) reasons.push("kind: must be prompt or command");
+  if (kindOfFile !== undefined && rawKind !== undefined && rawKind !== kindOfFile) {
+    reasons.push(
+      `kind: this file is a ${kindOfFile === "command" ? "script (.script.md), a command" : "prompt (.prompt.md)"}; leave kind out or rename the file`,
+    );
+  }
 
   const rawTarget = fields["target"];
   const target = rawTarget === undefined ? "active" : isTarget(rawTarget) ? rawTarget : undefined;

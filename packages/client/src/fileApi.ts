@@ -1,10 +1,7 @@
 /** The file API over named roots (`@corvi/contracts/files`): list, read and save, create, move and
  * copy, and assess-then-delete, in a change's folder, one of its checkouts, a workspace's own folder
  * or the shipped files. A root is named in each call; the context a request runs as (its git
- * environment) is chosen once, with `within`.
- *
- * Not `files.ts`: that is the profile files' scope-and-id operations, which the configuration
- * pages replace. */
+ * environment) is chosen once, with `within`. */
 import { Schema } from "effect";
 
 import {

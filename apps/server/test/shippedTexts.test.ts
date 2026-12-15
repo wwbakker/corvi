@@ -9,6 +9,7 @@ import { builtinActionsDir } from "@corvi/actions/node";
 import { builtinSubagentProfilesDir } from "@corvi/agents/node";
 import { builtinWorkflowStepsDir, builtinWorkflowTemplatesDir } from "@corvi/change-workflow/node";
 import type { BuiltinCopyKind } from "@corvi/contracts/config";
+import { identityOf } from "@corvi/contracts/config-files";
 import { copyBuiltins } from "../src/settings/server/builtinCopies.ts";
 import { SHIPPED_TEXTS } from "../src/settings/server/shippedTexts.ts";
 import { configPath } from "../src/workspace/server/index.ts";
@@ -18,22 +19,30 @@ const own = await testTempDir("shipped-texts");
 process.env.CORVI_CONFIG = join(own, "config.json");
 await writeFile(configPath(), "{}");
 
-const SHIPPED: Readonly<Record<BuiltinCopyKind, { readonly dir: string; readonly extension: string }>> = {
-  actions: { dir: builtinActionsDir(), extension: ".md" },
-  "workflow-templates": { dir: builtinWorkflowTemplatesDir(), extension: ".yaml" },
-  "workflow-steps": { dir: builtinWorkflowStepsDir(), extension: ".md" },
-  subagents: { dir: builtinSubagentProfilesDir(), extension: ".md" },
+const SHIPPED: Readonly<Record<BuiltinCopyKind, string>> = {
+  actions: builtinActionsDir(),
+  "workflow-templates": builtinWorkflowTemplatesDir(),
+  "workflow-steps": builtinWorkflowStepsDir(),
+  subagents: builtinSubagentProfilesDir(),
 };
 const KINDS = Object.keys(SHIPPED) as readonly BuiltinCopyKind[];
+
+/** A kind's shipped files by their id: the name without its type's extension. */
+const shippedFiles = async (kind: BuiltinCopyKind): Promise<ReadonlyMap<string, string>> =>
+  new Map(
+    (await readdir(SHIPPED[kind])).flatMap((file) => {
+      const id = identityOf(file);
+      return id === undefined ? [] : [[id, file] as const];
+    }),
+  );
 
 test("every shipped text is listed, so a later change of it reaches the copies nobody edited", async () => {
   const missing: string[] = [];
   for (const kind of KINDS) {
-    const { dir, extension } = SHIPPED[kind];
-    const files = (await readdir(dir)).filter((name) => name.endsWith(extension));
-    expect(files, `no shipped ${kind} in ${dir}`).not.toBeEmpty();
-    for (const file of files) {
-      const id = file.slice(0, -extension.length);
+    const dir = SHIPPED[kind];
+    const files = await shippedFiles(kind);
+    expect(files.size, `no shipped ${kind} in ${dir}`).toBeGreaterThan(0);
+    for (const [id, file] of files) {
       const hash = createHash("sha256")
         .update(await readFile(join(dir, file), "utf8"))
         .digest("hex");
@@ -52,13 +61,16 @@ test("an untouched copy of every earlier shipped text is updated; an edited one 
   // Texts exactly as they shipped before, kept as fixtures: `shipped-before/<kind>/<id>/<name>`.
   const before = join(import.meta.dir, "fixtures", "shipped-before");
   for (const kind of KINDS) {
-    const { dir, extension } = SHIPPED[kind];
+    const dir = SHIPPED[kind];
+    const files = await shippedFiles(kind);
     const copyDirs = [join(own, kind), join(own, "workspaces", "ws", kind)];
     for (const copyDir of copyDirs) await mkdir(copyDir, { recursive: true });
     // A kind whose shipped files never changed has no fixtures.
     for (const id of await readdir(join(before, kind)).catch(() => [])) {
-      const shipped = await readFile(join(dir, `${id}${extension}`), "utf8");
-      const copies = copyDirs.map((copyDir) => join(copyDir, `${id}${extension}`));
+      const file = files.get(id);
+      if (file === undefined) throw new Error(`no shipped ${kind} file ${id}`);
+      const shipped = await readFile(join(dir, file), "utf8");
+      const copies = copyDirs.map((copyDir) => join(copyDir, file));
       for (const name of await readdir(join(before, kind, id))) {
         const earlier = await readFile(join(before, kind, id, name), "utf8");
         expect(earlier).not.toBe(shipped);

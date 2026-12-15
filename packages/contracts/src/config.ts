@@ -218,6 +218,10 @@ export const ConfigFile = Schema.Struct({
    * once, so a built-in you deleted stays deleted and one a later version ships is copied then.
    * Bookkeeping, not a setting: Corvi writes it, a settings-page save leaves it alone. */
   builtinsCopied: Schema.optional(BuiltinsCopied),
+  /** Whether the configuration files beside the config file were given their type extensions
+   * (`brief.md` → `brief.prompt.md`). Done once: a plain file made in those folders later is just
+   * a file. Bookkeeping, like `builtinsCopied`. */
+  typedFilesConverted: Schema.optional(Schema.Boolean),
   workspaces: Schema.optional(Schema.mutable(Schema.Array(Schema.Any))),
 });
 export type ConfigFileDto = typeof ConfigFile.Type;

@@ -49,11 +49,11 @@ transport boundary.
   `paneRoleOf` (read from a pane's environment), `paneRoleVariables` (its inverse, which the
   server writes) and `PANE_ROLE_VARIABLES` (every role variable, for a scrub). It has no imports: pi carries a byte-for-byte copy
   (`integrations/pi/src/pane-role.ts`), pinned by `tests/integration/app/relayParity.test.ts`.
-- `@corvi/contracts/profile-files`: the action, subagent profile, harness profile and workflow files
-  as they are listed, written and deleted (`ProfileFileSchema`, the two listings, and the write and
-  ref requests of both kinds of scope); `harness-profiles` adds a harness profile's key
+- `@corvi/contracts/config-files`: the typed configuration files — the types and their extensions
+  (`typeOf`, `identityOf`, `pathForIdentity`), and the configuration API's wire schemas: a root's
+  index, the references to a path, and a move that rewrites them
 - `@corvi/contracts/files`: the file API's roots (`FileRootRef` — a change folder, a checkout, a
-  workspace's folder, the shipped files — with `rootQuery`/`rootFromQuery`, its query form) and
+  workspace's folder, Global's five configuration folders, the shipped files — with `rootQuery`/`rootFromQuery`, its query form) and
   its wire schemas: listings, quick open, file content, save, create, move, copy, placement and
   the deletion assessment; and the change folder's own paths, `isChangeRecord`/`isChangeShelf`,
   one rule for the server that refuses them and the Files tab that offers nothing it would refuse
