@@ -47,7 +47,8 @@ export type FakeConfigFiles = {
   /** Write a file as something other than the page would: another window, the server's own side. */
   readonly write: (place: FakePlace, path: string, text: string) => void;
   /** What names the files a move would take along: asked about before a move, and what a move with
-   * `rewrite` counts as rewritten. */
+   * `rewrite` counts as rewritten. Answered as the server would: nothing for a move that keeps the
+   * path, each as it reads now for files leaving the place. */
   readonly references: (refs: readonly ConfigReference[]) => void;
   /** The moves the page asked for, with whether it asked to rewrite. */
   readonly moves: () => readonly { readonly from: string; readonly to: string; readonly rewrite: boolean }[];
@@ -273,8 +274,14 @@ export const fakeConfigFiles = (
         return {};
       case "GET /api/config/index":
         return index(place);
-      case "GET /api/config/references":
-        return { references };
+      case "GET /api/config/references": {
+        // As the server answers: a move that keeps the path rewrites nothing, and files leaving the
+        // place (no `to`) are named by every reference, as it reads now.
+        const query = request.search;
+        const to = query.get("to");
+        if (to === null) return { references: references.map((one) => ({ ...one, rewritten: one.value })) };
+        return { references: to === query.get("from") ? [] : references };
+      }
       default:
         return undefined;
     }

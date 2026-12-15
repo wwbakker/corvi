@@ -385,7 +385,7 @@ export const subagentAwait = operation({
   cliPath: ["subagent", "await"],
   audience: { agent: "subagent" },
   summary:
-    "wait until one (or all) of the subagents can be processed, or one named turn is settled; a timeout lists how each stands",
+    "wait until one (or all) of the subagents can be processed, or one named turn is settled (its reply follows); a timeout lists how each stands",
   scope: "change",
   parameters: Schema.Struct({
     ids: Schema.optionalKey(Schema.Array(SubagentId)).annotate({
@@ -467,6 +467,17 @@ export const subagentAwait = operation({
       if (floor > 0) await pause(floor, context.signal);
       if (cancelled()) break;
     }
+    // A named turn that replied: the reply itself follows, so reading it is not a second call.
+    const replied =
+      params.turn === undefined
+        ? undefined
+        : result.outcomes.find((outcome) => outcome.status === "ready" && outcome.reason === "replied");
+    const reply =
+      replied === undefined
+        ? null
+        : await context.client.subagents
+            .result(inChange(context), replied.id, { turn: params.turn! })
+            .catch(() => null);
     return done(
       result,
       result.outcomes.length === 0
@@ -483,7 +494,10 @@ export const subagentAwait = operation({
             ...(result.subagents ?? []).map((status) => statusLine(context.surface, status)),
             ...(result.overdue ?? []).map((late) => overdueLine(context.surface, late.id, late)),
           ].join("\n")
-        : result.outcomes.map(awaitOutcomeLine(context.surface, result.subagents ?? [])).join("\n"),
+        : [
+            ...result.outcomes.map(awaitOutcomeLine(context.surface, result.subagents ?? [])),
+            ...(reply === null ? [] : [reply.body]),
+          ].join("\n"),
       result.status === "lost" || result.status === "interrupted" || result.status === "failed"
         ? EXIT.lost
         : result.status === "timeout"

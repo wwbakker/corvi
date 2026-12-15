@@ -1074,7 +1074,8 @@ test("subagent commands drive an instance over the HTTP API", async () => {
       explicit.io,
     ),
   ).toBe(0);
-  expect(explicit.out.join("\n")).toBe("ready seed-1 (replied turn 1, reply 3)");
+  // A named turn's reply follows its line.
+  expect(explicit.out.join("\n")).toBe("ready seed-1 (replied turn 1, reply 3)\nLooks good");
 
   const forTurn = capture();
   expect(

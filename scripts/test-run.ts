@@ -69,6 +69,7 @@
  */
 import { existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
+import { env } from "@corvi/configuration/node";
 import { PANE_VARIABLES, isolateGit, isolatedEnv } from "@corvi/test-support/isolation";
 import { claimRunPidFile, testTempBase } from "@corvi/test-support/temp";
 import { budget } from "@corvi/test-support/wait";
@@ -632,6 +633,16 @@ export const fileFiltersOf = (args: readonly string[]): readonly string[] => {
   return filters;
 };
 
+/** Where the server reads the web bundle from, as `apps/server/src/app-root/pages.ts` does. */
+const pageDir = (): string => process.env[env("WEB_DIST")] ?? join(process.cwd(), "apps/web/dist");
+
+/** Whether a run builds the web bundle first. A browser test drives the page, so it needs the
+ * bundle of the sources as they are; a unit test that starts the server only needs a page to serve
+ * (the app's HTML for a route), so an existing bundle does — and a run of one server or package file
+ * no longer pays for a build. */
+export const webBuildNeeded = (files: readonly string[], groups: Groups, built: boolean): boolean =>
+  !built || files.some((file) => groups.e2e.includes(file));
+
 /** One `bun test` invocation of a run: the files it runs, whether `bun test` is handed them as a
  * list or finds them itself, and whether it runs them across workers. */
 export interface Pass {
@@ -1007,9 +1018,16 @@ const main = async (): Promise<number> => {
     return 5;
   }
 
-  const buildCode = await spawnRun(["bun", "run", "build:web"]);
-  await stopIfTerminating();
-  if (buildCode !== 0) return buildCode;
+  const runFiles = passes.flatMap((pass) => pass.files);
+  if (webBuildNeeded(runFiles, groups, existsSync(join(pageDir(), "index.html")))) {
+    const buildCode = await spawnRun(["bun", "run", "build:web"]);
+    await stopIfTerminating();
+    if (buildCode !== 0) return buildCode;
+  } else {
+    console.error(
+      `scripts/test-run.ts: no browser test selected; using the web bundle already in ${relative(process.cwd(), pageDir()) || "."} (bun run build:web to refresh it)`,
+    );
+  }
 
   let code = 0;
   for (let run = 1; run <= repeat; run++) {
