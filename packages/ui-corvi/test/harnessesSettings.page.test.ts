@@ -234,10 +234,11 @@ test.skipIf(!usable)(
     await until(async () => asked() > before, true);
     // The request is counted when it arrives, before it is answered: wait for the answer, which
     // turns both selects on (a workspace the server refused would leave them off).
+    // The section may ask more than once while the scope settles; both selects end up on.
     const shell = page.getByLabel("Shell panes");
-    await until(async () => !(await shell.isDisabled()), true);
+    const subagents = page.getByLabel("New subagents");
+    await until(async () => !(await shell.isDisabled()) && !(await subagents.isDisabled()), true);
     expect(await shell.locator("option", { hasText: "Bare Pi" }).count()).toBeGreaterThan(0);
-    expect(await page.getByLabel("New subagents").isDisabled()).toBe(false);
     expect(
       fake().requests.some(
         (request) => request.path === "/api/harness-profiles" && request.search.get("workspace") === BETA.id,
