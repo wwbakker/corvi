@@ -8,7 +8,6 @@
     "./fields": "./src/fields.ts",
     "./instance": "./src/instance.ts",
     "./harness": "./src/harness.ts",
-    "./claude-trust": "./src/claudeTrust.ts",
     "./transcripts": "./src/transcripts.ts",
     "./node": "./src/node/index.ts",
     "./subagent-profile": "./src/subagentProfile.ts",
@@ -16,7 +15,9 @@
     "./harness-profile": "./src/harnessProfileFile.ts",
     "./environment-generation": "./src/environmentGeneration.ts",
     "./harness-profile-discovery": "./src/harnessProfileDiscovery.ts",
-    "./subagent-profile-discovery": "./src/subagentProfileDiscovery.ts"
+    "./subagent-profile-discovery": "./src/subagentProfileDiscovery.ts",
+    "./harnesses": "./src/harnesses/index.ts",
+    "./paths": "./src/paths.ts"
   },
   "dependencies": {
     "@corvi/contracts": "workspace:*",

@@ -162,6 +162,7 @@ export function HarnessProfileDocs({
       {error !== null && <div className="error-banner">{error}</div>}
       {target?.view !== undefined && <View view={target.view} />}
       {target?.problem !== undefined && <div className="error-banner">{target.problem}</div>}
+      {target?.unavailable !== undefined && <div className="error-banner">{target.unavailable}</div>}
       {listed !== null && target === undefined && (
         <p className="hint">
           this file is not a harness profile the change currently discovers; save it and it appears here
@@ -178,7 +179,7 @@ export function HarnessProfileDocs({
         <pre>
           <code>{`---
 label: Review environment
-basedOnHarnessProfile: pi-bare
+basedOnHarnessProfile: workspace:bare
 model: mistral/deepseek-v4-1-flash-1017
 effort: low
 enabledModels: [deepseek/deepseek-flash, zai/glm-5.3-flash]
@@ -194,8 +195,8 @@ skills:
   exclude: [spiega]
 packages:
   mode: all
-  include: [npm:pi-footer-wessel]
-  exclude: [pi-footer-old]
+  include: [npm:some-footer]
+  exclude: [old-footer]
 mcp:
   mode: none
   include: [docs]

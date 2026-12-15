@@ -7,6 +7,7 @@
       "dependencies": {
         "@corvi/actions": "workspace:*",
         "@corvi/agents": "workspace:*",
+        "@corvi/antigravity-harness": "workspace:*",
         "@corvi/azure-devops": "workspace:*",
         "@corvi/changes": "workspace:*",
         "@corvi/client": "workspace:*",
@@ -16,6 +17,7 @@
         "@corvi/github": "workspace:*",
         "@corvi/jira": "workspace:*",
         "@corvi/markdown": "workspace:*",
+        "@corvi/opencode-harness": "workspace:*",
         "@corvi/repositories": "workspace:*",
         "@corvi/shell": "workspace:*",
         "@corvi/terminals": "workspace:*",
@@ -75,15 +77,19 @@
       "dependencies": {
         "@corvi/actions": "workspace:*",
         "@corvi/agents": "workspace:*",
+        "@corvi/antigravity-harness": "workspace:*",
         "@corvi/azure-devops": "workspace:*",
         "@corvi/change-workflow": "workspace:*",
         "@corvi/changes": "workspace:*",
+        "@corvi/claude-harness": "workspace:*",
         "@corvi/client": "workspace:*",
         "@corvi/configuration": "workspace:*",
         "@corvi/contracts": "workspace:*",
         "@corvi/github": "workspace:*",
         "@corvi/jira": "workspace:*",
         "@corvi/markdown": "workspace:*",
+        "@corvi/opencode-harness": "workspace:*",
+        "@corvi/pi-harness": "workspace:*",
         "@corvi/repositories": "workspace:*",
         "@corvi/shell": "workspace:*",
         "@corvi/terminals": "workspace:*",
@@ -117,6 +123,13 @@
         "@corvi/test-support": "workspace:*",
       },
     },
+    "integrations/antigravity/harness": {
+      "name": "@corvi/antigravity-harness",
+      "version": "0.0.0",
+      "dependencies": {
+        "@corvi/agents": "workspace:*",
+      },
+    },
     "integrations/azure-devops": {
       "name": "@corvi/azure-devops",
       "version": "0.0.0",
@@ -133,6 +146,19 @@
       "version": "0.0.0",
       "devDependencies": {
         "@corvi/agents": "workspace:*",
+        "@corvi/claude-harness": "workspace:*",
+        "@corvi/test-support": "workspace:*",
+      },
+    },
+    "integrations/claude/harness": {
+      "name": "@corvi/claude-harness",
+      "version": "0.0.0",
+      "dependencies": {
+        "@corvi/agents": "workspace:*",
+        "@corvi/contracts": "workspace:*",
+        "effect": "catalog:",
+      },
+      "devDependencies": {
         "@corvi/test-support": "workspace:*",
       },
     },
@@ -162,12 +188,36 @@
         "@corvi/test-support": "workspace:*",
       },
     },
+    "integrations/opencode/harness": {
+      "name": "@corvi/opencode-harness",
+      "version": "0.0.0",
+      "dependencies": {
+        "@corvi/agents": "workspace:*",
+        "@corvi/contracts": "workspace:*",
+        "effect": "catalog:",
+      },
+      "devDependencies": {
+        "@corvi/test-support": "workspace:*",
+      },
+    },
     "integrations/pi": {
       "name": "@corvi/pi",
       "version": "0.0.0",
       "devDependencies": {
         "@corvi/test-support": "workspace:*",
         "@earendil-works/pi-coding-agent": "^1.8.0",
+      },
+    },
+    "integrations/pi/harness": {
+      "name": "@corvi/pi-harness",
+      "version": "0.0.0",
+      "dependencies": {
+        "@corvi/agents": "workspace:*",
+        "@corvi/contracts": "workspace:*",
+        "effect": "catalog:",
+      },
+      "devDependencies": {
+        "@corvi/test-support": "workspace:*",
       },
     },
     "packages/actions": {
@@ -381,9 +431,11 @@
       "devDependencies": {
         "@corvi/agents": "workspace:*",
         "@corvi/antigravity": "workspace:*",
+        "@corvi/antigravity-harness": "workspace:*",
         "@corvi/azure-devops": "workspace:*",
         "@corvi/changes": "workspace:*",
         "@corvi/claude": "workspace:*",
+        "@corvi/claude-harness": "workspace:*",
         "@corvi/cli-and-mcp": "workspace:*",
         "@corvi/client": "workspace:*",
         "@corvi/configuration": "workspace:*",
@@ -392,7 +444,9 @@
         "@corvi/github": "workspace:*",
         "@corvi/jira": "workspace:*",
         "@corvi/opencode": "workspace:*",
+        "@corvi/opencode-harness": "workspace:*",
         "@corvi/pi": "workspace:*",
+        "@corvi/pi-harness": "workspace:*",
         "@corvi/server": "workspace:*",
         "@corvi/terminals": "workspace:*",
         "@corvi/test-support": "workspace:*",
@@ -501,6 +555,8 @@
 
     "@corvi/antigravity": ["@corvi/antigravity@workspace:integrations/antigravity"],
 
+    "@corvi/antigravity-harness": ["@corvi/antigravity-harness@workspace:integrations/antigravity/harness"],
+
     "@corvi/azure-devops": ["@corvi/azure-devops@workspace:integrations/azure-devops"],
 
     "@corvi/change-workflow": ["@corvi/change-workflow@workspace:packages/change-workflow"],
@@ -508,6 +564,8 @@
     "@corvi/changes": ["@corvi/changes@workspace:packages/changes"],
 
     "@corvi/claude": ["@corvi/claude@workspace:integrations/claude"],
+
+    "@corvi/claude-harness": ["@corvi/claude-harness@workspace:integrations/claude/harness"],
 
     "@corvi/cli-and-mcp": ["@corvi/cli-and-mcp@workspace:apps/cli-and-mcp"],
 
@@ -529,7 +587,11 @@
 
     "@corvi/opencode": ["@corvi/opencode@workspace:integrations/opencode"],
 
+    "@corvi/opencode-harness": ["@corvi/opencode-harness@workspace:integrations/opencode/harness"],
+
     "@corvi/pi": ["@corvi/pi@workspace:integrations/pi"],
+
+    "@corvi/pi-harness": ["@corvi/pi-harness@workspace:integrations/pi/harness"],
 
     "@corvi/repositories": ["@corvi/repositories@workspace:packages/repositories"],
 

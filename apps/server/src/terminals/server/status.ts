@@ -11,7 +11,7 @@
  * The trust model is the reporter's: any process inside the pty can name its own session id. A
  * later slice's per-window token is the extension point, not this one.
  */
-import { isTranscriptHarness } from "@corvi/contracts/transcripts";
+import { resumesById } from "../../harnesses/server/implementation.ts";
 import type { SessionStatus, WaitingReason } from "@corvi/terminals/protocol";
 import { envNumber } from "../../capabilities/effect/support.ts";
 import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
@@ -228,7 +228,7 @@ const noteAgentSession = async (
   if (owner === undefined) return;
   const { name: harness, agentSession: sessionId, incarnation } = input;
   const open =
-    input.status !== "clear" && sessionId && isTranscriptHarness(harness)
+    input.status !== "clear" && sessionId && resumesById(harness)
       ? { incarnation, harness, sessionId }
       : undefined;
   if (open === undefined && input.status !== "clear") return;

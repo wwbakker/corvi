@@ -28,6 +28,22 @@ import { lstat, mkdir, readdir, readlink, rmdir, symlink, unlink } from "node:fs
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
+import type { HarnessImplementation } from "@corvi/agents/harnesses";
+import { defaultExtensionDirs, type GlobalExtension } from "@corvi/agents/node";
+import { antigravity } from "@corvi/antigravity-harness/node";
+import { opencode } from "@corvi/opencode-harness/node";
+
+/** The global extension a harness declares: where it is installed and what it is called there come
+ * from the declaration Corvi checks the install against, never from a second copy here. */
+const declared = (harness: HarnessImplementation): GlobalExtension => {
+  if (harness.globalExtension === undefined) throw new Error(`${harness.id} declares no global extension`);
+  return harness.globalExtension;
+};
+
+/** The plugin directory a declaration names: its variable, else its default under the home. */
+const directoryOf = (extension: GlobalExtension) => (): string =>
+  defaultExtensionDirs([extension])[extension.name] ?? extension.defaultDir(homedir());
+
 /** What a command produced: the process's exit code and the text it would have printed. Returned
  * rather than printed so the commands are callable in a test without a spawned runtime. */
 export type ExtensionCommandResult = { code: number; stdout: string; stderr: string };
@@ -69,21 +85,19 @@ export const targets: Readonly<Record<"pi" | "opencode" | "antigravity", AgentTa
   opencode: {
     name: "opencode",
     source: resolve("integrations/opencode/src"),
-    installed: "corvi.ts",
+    installed: declared(opencode).installedName,
     layout: "file",
     legacyFiles: ["agent-state.ts"],
-    directory: (): string =>
-      process.env.OPENCODE_PLUGIN_DIR ?? join(homedir(), ".config", "opencode", "plugin"),
+    directory: directoryOf(declared(opencode)),
     reloadHint: "restart opencode to load it",
   },
   antigravity: {
     name: "antigravity",
     source: resolve("integrations/antigravity/plugin"),
-    installed: "corvi",
+    installed: declared(antigravity).installedName,
     layout: "plugin",
     legacyFiles: [],
-    directory: (): string =>
-      process.env.ANTIGRAVITY_PLUGIN_DIR ?? join(homedir(), ".gemini", "config", "plugins"),
+    directory: directoryOf(declared(antigravity)),
     reloadHint: "start a new agy session to load it",
   },
 };

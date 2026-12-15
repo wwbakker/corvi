@@ -340,7 +340,8 @@ test.skipIf(!usable)(
       true,
       budget(10_000),
     );
-    expect(files.text(HOME, "subagents/checker.subagent.md")).toContain("harness: pi");
+    // The starter names no harness: the subagent runs the default one.
+    expect(files.text(HOME, "subagents/checker.subagent.md")).toBe("---\nlabel: new\n---\n");
   },
   60_000,
 );

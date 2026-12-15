@@ -769,3 +769,57 @@ test("workspace patterns may name a directory itself; a manifest without a name 
   await Bun.write(join(root, "packages", "changes", "package.json"), JSON.stringify({ version: "0.0.0" }));
   expect(() => checkArchitecture(root)).toThrow("packages/changes/package.json has no name");
 });
+
+test("only a harness's integration names it: code elsewhere that does fails, prose and tests do not", async () => {
+  const root = await writeFixture(
+    "harness-names",
+    { packages: { "@corvi/contracts": { dependsOn: [] } } },
+    [
+      {
+        ...contractsPackage({
+          "changes.ts": [
+            "// A comment may say echo: it is prose.",
+            'export const which = "echo";',
+            "export const echoctlPath = `/usr/bin/${which}`;",
+            'export const unrelated = "an echoing hall";',
+            'export { launch } from "@corvi/echo-harness/node";',
+            'export const relay = { mode: "relayd" };',
+            'export const geminiCliPath = "/usr/bin/gemini";',
+            "",
+          ].join("\n"),
+        }),
+        tests: { "echo.test.ts": 'export const harness = "echo";\n' },
+      },
+    ],
+    {
+      // The implementation names its harness, and declares the names the rule looks for.
+      "integrations/echo/harness/src/node/index.ts": [
+        'import type { HarnessImplementation } from "@corvi/agents/harnesses";',
+        'export const echo: HarnessImplementation = { id: "echo", program: "echoctl" };',
+        "",
+      ].join("\n"),
+      // One that says what it is with `satisfies` declares its names too.
+      "integrations/relay/harness/src/node/index.ts": [
+        'import type { HarnessImplementation } from "@corvi/agents/harnesses";',
+        'export const relay = { id: "relay", program: "relayd" } satisfies HarnessImplementation;',
+        "",
+      ].join("\n"),
+      // A name of several words is found as those words in a row, however the code spells them.
+      "integrations/gemini-cli/harness/src/node/index.ts": [
+        'import type { HarnessImplementation } from "@corvi/agents/harnesses";',
+        'export const gemini: HarnessImplementation = { id: "gemini-cli", program: "gemini-cli" };',
+        "",
+      ].join("\n"),
+    },
+  );
+  const problems = checkArchitecture(root).filter((problem) => problem.includes("names a harness"));
+  expect(problems.map((problem) => problem.replace(/ names a harness.*/, ""))).toEqual([
+    "packages/contracts/src/changes.ts:2: echo",
+    "packages/contracts/src/changes.ts:3: echoctl",
+    // A harness's package is its integration: only the registry imports it.
+    "packages/contracts/src/changes.ts:5: echo",
+    "packages/contracts/src/changes.ts:6: relay",
+    "packages/contracts/src/changes.ts:6: relayd",
+    "packages/contracts/src/changes.ts:7: gemini-cli",
+  ]);
+});

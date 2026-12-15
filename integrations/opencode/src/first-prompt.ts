@@ -1,6 +1,6 @@
 /**
  * A window's first prompt: Corvi opens an opencode window that starts on a prompt in a session it
- * made (`@corvi/agents/harness`'s `opencodeWindowLaunch`), names that session in
+ * made (`@corvi/opencode-harness`'s `opencodeWindowLaunch`, `src/launch.ts`), names that session in
  * `CORVI_OPENCODE_SESSION_ID` and the prompt in `CORVI_OPENCODE_FIRST_PROMPT`, and the plugin submits
  * it through opencode's server. opencode's own `--prompt` is submitted by its interface, which tries
  * once and can leave the prompt unsent.

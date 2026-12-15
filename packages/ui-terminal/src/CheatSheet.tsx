@@ -23,7 +23,7 @@ const APP_CHORDS: [string, string][] = [
 const CHORDS_MAC: [string, string][] = [
   ["⌘F", "find in the terminal (Enter next, ⇧Enter previous, Esc closes)"],
   ["⌘+ / ⌘- / ⌘0", "terminal text size up / down / reset"],
-  ["⌥-drag", "select text while a mouse-aware program (pi) is running"],
+  ["⌥-drag", "select text while a mouse-aware program (an agent) is running"],
   ["⌘-click", "open a link"],
   ["⌘C", "copy the selection"],
   ["⌘V", "paste; an image on the clipboard is uploaded and its path pasted"],
@@ -33,11 +33,11 @@ const CHORDS_MAC: [string, string][] = [
 const CHORDS_LINUX: [string, string][] = [
   ["ctrl+f", "find in the terminal (Enter next, shift+Enter previous, Esc closes)"],
   ["ctrl+ / ctrl- / ctrl0", "terminal text size up / down / reset"],
-  ["shift-drag", "select text while a mouse-aware program (pi) is running"],
+  ["shift-drag", "select text while a mouse-aware program (an agent) is running"],
   ["ctrl-click", "open a link"],
   ["ctrl+shift+c", "copy the selection"],
   ["ctrl+shift+v", "paste; an image on the clipboard is uploaded and its path pasted"],
-  ["ctrl+v", "sent to the program as ^V (pi then reads the clipboard where it runs)"],
+  ["ctrl+v", "sent to the program as ^V (an agent then reads the clipboard where it runs)"],
   ["ctrl+insert / shift+insert", "copy / paste (the terminal convention)"],
   ["super+c / super+v", "copy / paste"],
 ];

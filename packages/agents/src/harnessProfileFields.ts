@@ -7,7 +7,7 @@
  * reader. Model and effort are checked loosely on purpose — a model catalog changes with the
  * harness, so an unknown id is a launch concern, never a parse failure.
  *
- * `harness:` always names the program (`pi` | `opencode` | `claude` | `antigravity`); the profile a file is based on goes in
+ * `harness:` always names the program, by its id in Corvi's harness registry; the profile a file is based on goes in
  * `basedOnHarnessProfile:`. One key, one meaning, in both file kinds.
  *
  * A section is `{ mode, include, exclude }`. An absent `mode` means "keep the parent's mode and
@@ -125,9 +125,10 @@ export const parseHarnessProfileFields = (
 ): Result.Result<HarnessProfileFileFields, InvalidHarnessProfileFields> => {
   const reasons: string[] = [];
 
-  const rawHarness = fields["harness"];
+  // Trimmed like every other word: a blank one is no harness.
+  const rawHarness = typeof fields["harness"] === "string" ? fields["harness"].trim() : fields["harness"];
   const harness = rawHarness === undefined ? undefined : isHarness(rawHarness) ? rawHarness : null;
-  if (harness === null) reasons.push("harness: pi, opencode, claude or antigravity");
+  if (harness === null) reasons.push("harness: a harness id");
 
   const basedOnHarnessProfile = optionalString(fields["basedOnHarnessProfile"]);
   if (basedOnHarnessProfile === null) {

@@ -289,6 +289,8 @@ export function readConfig(): Config {
     // The external listener's settings, always present: an absent or malformed file value means
     // off on the default port, not a decode failure.
     remoteAccess: remoteAccessFrom(file.remoteAccess),
+    // The harnesses turned off globally: always a list, empty when none is.
+    disabledHarnesses: (file.disabledHarnesses ?? []).map((id) => id.trim()).filter((id) => id !== ""),
     // The global entries of the environment every CLI runs with, `~` expanded at use; a
     // workspace's own entries override them key by key (settingsFor).
     env: { ...(file.env ?? {}) },

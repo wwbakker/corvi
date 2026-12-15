@@ -1,9 +1,6 @@
 import { expect, test } from "bun:test";
-import { readFile, readdir, rm } from "node:fs/promises";
-import { join } from "node:path";
 import { Result } from "effect";
 
-import { testTempDir } from "@corvi/test-support/temp";
 import { parseHarnessProfileFields, type HarnessProfileFields } from "../src/harnessProfileFields.ts";
 import {
   describeHarnessProfileError,
@@ -15,33 +12,7 @@ import {
   type HarnessProfileResolutionError,
   type ResolvedHarnessProfile,
 } from "../src/harnessProfileDiscovery.ts";
-import { builtinHarnessProfilesDir } from "../src/node/index.ts";
-
-/** The harness profiles a folder holds, as the server reads a root: each `.harness.md`, its
- * identity the name without it. */
-const readHarnessFiles = async (
-  dir: string,
-  source: HarnessProfileFileInput["source"],
-): Promise<HarnessProfileFileInput[]> => {
-  const names = await readdir(dir).catch((): string[] => []);
-  return Promise.all(
-    names
-      .filter((name) => name.endsWith(".harness.md"))
-      .sort()
-      .map(async (name) => ({
-        id: name.slice(0, -".harness.md".length),
-        source,
-        text: await readFile(join(dir, name), "utf8"),
-      })),
-  );
-};
-
-/** The built-ins and the files of a workspace folder, merged as discovery merges them. */
-const discoverHarnessProfiles = async (workspace: string): Promise<HarnessProfileDiscovery> =>
-  mergeHarnessProfileFiles([
-    ...(await readHarnessFiles(builtinHarnessProfilesDir(), "builtin")),
-    ...(await readHarnessFiles(workspace, "workspace")),
-  ]);
+import { TEST_CATALOG } from "./support/catalog.ts";
 
 const fileOf = (
   id: string,
@@ -79,7 +50,7 @@ const BUILTINS: readonly HarnessProfileFileInput[] = [
 ];
 
 const discoveryOf = (files: readonly HarnessProfileFileInput[]): HarnessProfileDiscovery =>
-  mergeHarnessProfileFiles([...BUILTINS, ...files]);
+  mergeHarnessProfileFiles([...BUILTINS, ...files], TEST_CATALOG);
 
 const resolved = (
   discovery: HarnessProfileDiscovery,
@@ -97,33 +68,6 @@ const failureOf = (
   if (Result.isSuccess(result)) throw new Error("expected a failure");
   return result.failure;
 };
-
-test("the real built-ins resolve to a chain that ends at pi", async () => {
-  const dir = await testTempDir("agents-harness-builtins");
-  try {
-    const discovery = await discoverHarnessProfiles(join(dir, "none"));
-    expect(discovery.profiles.map((found) => found.key).sort()).toEqual([
-      "builtin:antigravity",
-      "builtin:claude",
-      "builtin:opencode",
-      "builtin:pi",
-      "builtin:pi-bare",
-    ]);
-    const bare = resolved(discovery, "pi-bare");
-    expect(bare.harness).toBe("pi");
-    expect(bare.chain.map((link) => link.id)).toEqual(["pi-bare", "pi"]);
-    expect(bare.fields.extensions.mode).toBe("none");
-    expect(bare.fields.skills.mode).toBe("none");
-    expect(bare.fields.packages).toEqual({ include: [], exclude: [] });
-    // Claude Code is its own chain end, and its built-in sets nothing it would warn about.
-    const claude = resolved(discovery, "claude");
-    expect(claude.harness).toBe("claude");
-    expect(claude.chain.map((link) => link.id)).toEqual(["claude"]);
-    expect(claude.warnings).toEqual([]);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
 
 test("a user harness inherits the chain, and its overlay merges on top", () => {
   const discovery = discoveryOf([
@@ -228,7 +172,18 @@ test("a chain that cannot run is an error naming it", () => {
     fileOf("switches", "workspace", { label: "Switch", basedOnHarnessProfile: "pi", harness: "opencode" }),
     fileOf("rootless", "workspace", { label: "Rootless" }),
     fileOf("missing-base", "workspace", { label: "Missing", basedOnHarnessProfile: "nope" }),
+    fileOf("named-profile", "workspace", {
+      label: "Named",
+      basedOnHarnessProfile: "pi",
+      harness: "review-env",
+    }),
   ]);
+
+  // A name no harness has, usually a profile's id written in `harness:`: said before any switch.
+  const noHarness = failureOf(resolveHarnessProfile(discovery, "named-profile"));
+  expect(noHarness.kind).toBe("unknown-harness");
+  expect(describeHarnessProfileError(noHarness)).toContain('"review-env", which Corvi does not know');
+  expect(describeHarnessProfileError(noHarness)).toContain("basedOnHarnessProfile");
 
   const unknown = failureOf(resolveHarnessProfile(discovery, "nope"));
   expect(unknown.kind).toBe("unknown-harness-profile");
@@ -302,10 +257,10 @@ test("a repository file shadows a general one; two repositories keep their own",
 });
 
 test("a pinned key that disappeared is an unknown harness, and an unreadable file is skipped", () => {
-  const discovery = mergeHarnessProfileFiles([
-    ...BUILTINS,
-    { id: "broken", source: "workspace", text: "", readable: false },
-  ]);
+  const discovery = mergeHarnessProfileFiles(
+    [...BUILTINS, { id: "broken", source: "workspace", text: "", readable: false }],
+    TEST_CATALOG,
+  );
   const gone = failureOf(resolveHarnessProfileByKey(discovery, "workspace:gone"));
   expect(gone.kind).toBe("unknown-harness-profile");
   expect(describeHarnessProfileError(gone)).toContain("workspace:gone");
@@ -314,10 +269,10 @@ test("a pinned key that disappeared is an unknown harness, and an unreadable fil
 });
 
 test("a user file cannot replace a built-in harness id", () => {
-  const discovery = mergeHarnessProfileFiles([
-    ...BUILTINS,
-    fileOf("pi", "workspace", { label: "Mine", harness: "pi" }),
-  ]);
+  const discovery = mergeHarnessProfileFiles(
+    [...BUILTINS, fileOf("pi", "workspace", { label: "Mine", harness: "pi" })],
+    TEST_CATALOG,
+  );
   expect(discovery.profiles.some((found) => found.key === "builtin:pi")).toBe(true);
   expect(discovery.profiles.some((found) => found.key === "workspace:pi")).toBe(false);
   expect(discovery.skipped[0]?.reasons.join("; ")).toContain("built-in");
@@ -331,4 +286,20 @@ test("a chain link carries where it came from", () => {
   const found = resolved(discovery, "mine");
   expect(found.chain.map((link) => link.source)).toEqual(["workspace", "builtin"]);
   expect(found.chain[0]?.sourceLabel).toBe("personal");
+});
+
+test("harness: is trimmed like every other word, and a blank one is no harness", () => {
+  const padded = parseHarnessProfileFields({ harness: " pi " });
+  expect(Result.isSuccess(padded) && padded.success.harness).toBe("pi");
+  const blank = parseHarnessProfileFields({ harness: "   " });
+  expect(Result.isFailure(blank) && blank.failure.reasons).toContain("harness: a harness id");
+});
+
+test("a program no implementation has reads as one sentence, with or without a chain", () => {
+  expect(
+    describeHarnessProfileError({ kind: "unknown-harness", harness: "review-env", chain: [] }),
+  ).toStartWith('the profile runs harness "review-env", which Corvi does not know');
+  expect(
+    describeHarnessProfileError({ kind: "unknown-harness", harness: "x", chain: ["mine", "pi"] }),
+  ).toStartWith('harness profile chain mine → pi runs harness "x"');
 });

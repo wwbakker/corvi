@@ -180,7 +180,8 @@ function MonoFontField(): JSX.Element {
       />
       <small>
         Used by terminals, the editor and code. A font that is not installed falls back to the default. Icons
-        that programs print, such as pi&apos;s footer, come from the bundled Nerd Fonts symbols either way.
+        that programs print, such as an agent&apos;s footer, come from the bundled Nerd Fonts symbols either
+        way.
       </small>
       {symbolsLoaded === false && (
         <small className="warn">

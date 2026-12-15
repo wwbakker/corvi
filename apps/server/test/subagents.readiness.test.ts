@@ -5,13 +5,29 @@ import { chmod, mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises
 import { join } from "node:path";
 import { Effect } from "effect";
 
-import type { ExtensionDirs } from "@corvi/agents/node";
+import type { HarnessImplementation } from "@corvi/agents/harnesses";
+import { HARNESSES } from "../src/harnesses/registry.ts";
 import { testTempDir } from "@corvi/test-support/temp";
-import { harnessProgramProblem, harnessStartProblem } from "../src/subagents/server/readiness.ts";
+import {
+  harnessProgramProblem as programProblem,
+  harnessStartProblem as startProblem,
+} from "../src/subagents/server/readiness.ts";
 
-const withDirs = async (body: (root: string, dirs: ExtensionDirs) => Promise<void>): Promise<void> => {
+type Dirs = { readonly opencode: string; readonly antigravity: string };
+
+const harness = (id: string): HarnessImplementation => {
+  const found = HARNESSES.get(id);
+  if (found === undefined) throw new Error(`no harness ${id}`);
+  return found;
+};
+const harnessStartProblem = (id: string, dirs: Dirs | undefined): ReturnType<typeof startProblem> =>
+  startProblem(harness(id), dirs);
+const harnessProgramProblem = (id: string, path: string | undefined): string | undefined =>
+  programProblem(harness(id), path);
+
+const withDirs = async (body: (root: string, dirs: Dirs) => Promise<void>): Promise<void> => {
   const root = await realpath(await testTempDir("subagent-readiness"));
-  const dirs: ExtensionDirs = { opencode: join(root, "opencode"), antigravity: join(root, "agy") };
+  const dirs: Dirs = { opencode: join(root, "opencode"), antigravity: join(root, "agy") };
   await mkdir(dirs.opencode, { recursive: true });
   await mkdir(dirs.antigravity, { recursive: true });
   try {

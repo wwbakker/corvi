@@ -34,6 +34,13 @@ const readOnlyCompartment = new Compartment();
  * file in it. */
 const languageCompartment = new Compartment();
 
+/** A caller's own extensions change too: a file kind's completion learns the server's harnesses
+ * after the editor opens. */
+const extensionsCompartment = new Compartment();
+
+/** No extensions, one value for every render, so the reconfiguring effect runs only on a change. */
+const NO_EXTENSIONS: readonly Extension[] = [];
+
 /** Tab inserts a tab and Shift-Tab takes one out, consuming the keystroke instead of moving to
  * the next control. Read-only text has nothing to insert, so the keystroke falls through to the
  * browser — the record is still left by keyboard. The way out of an editable editor is the
@@ -102,7 +109,7 @@ export function CodeEditor({
   remember,
   keyboardRef,
   initialFocus,
-  extensions = [],
+  extensions = NO_EXTENSIONS,
 }: {
   /** The grammar to color the document with; Markdown when absent, and none at all for a
    * language the bundle does not carry (an empty array). */
@@ -138,8 +145,8 @@ export function CodeEditor({
    * Taken once per view — React's development remount builds a new view and takes it again — and
    * never after that, so a writer's caret stays theirs. */
   initialFocus?: { readonly from: number; readonly to?: number };
-  /** More for this editor, taken when the view is built: a file kind's frontmatter completion
-   * and lint (`frontmatterFields.ts`). Read once, like the rest of the view's setup. */
+  /** More for this editor: a file kind's frontmatter completion and lint (`frontmatterFields.ts`).
+   * Reconfigured when it changes (keep it the same value across renders when it does not). */
   extensions?: readonly Extension[];
 }): JSX.Element {
   const host = useRef<HTMLDivElement | null>(null);
@@ -228,7 +235,7 @@ export function CodeEditor({
           languageCompartment.of(language ?? markdownSource),
           syntaxHighlighting(markdownHighlighting),
           editorChrome,
-          ...extensions,
+          extensionsCompartment.of([...extensions]),
           placeholder === undefined ? [] : placeholderExtension(placeholder),
           readOnlyCompartment.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
           EditorView.updateListener.of((update) => {
@@ -320,6 +327,10 @@ export function CodeEditor({
   useEffect(() => {
     editor.current?.dispatch({ effects: languageCompartment.reconfigure(language ?? markdownSource) });
   }, [language]);
+
+  useEffect(() => {
+    editor.current?.dispatch({ effects: extensionsCompartment.reconfigure([...extensions]) });
+  }, [extensions]);
 
   useEffect(() => {
     editor.current?.dispatch({

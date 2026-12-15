@@ -1,9 +1,11 @@
 /** Harnesses: the resolved views a change gets, the choices a selector offers, and the
  * new-terminal dialog's harness window. */
 import {
+  HarnessCatalogResponseSchema,
   HarnessProfileChoicesResponseSchema,
   HarnessProfileListResponseSchema,
   HarnessWindowResponseSchema,
+  type HarnessCatalogResponseDto,
   type HarnessProfileChoicesResponseDto,
   type HarnessProfileListResponseDto,
   type HarnessWindowResponseDto,
@@ -15,6 +17,12 @@ import { HarnessSessionListSchema, type HarnessSessionDto } from "@corvi/contrac
 import { changePath, request, type RequestOptions, type Send } from "./transport.ts";
 
 export interface HarnessProfilesApi {
+  /** Every harness the server has, whether each can be offered on its machine, and which is the
+   * default: in one workspace's settings, else in the global ones. */
+  readonly harnesses: (
+    query?: { readonly workspace?: string },
+    options?: RequestOptions,
+  ) => Promise<HarnessCatalogResponseDto>;
   /** Every harness this change can use, its resolved view, and the change's selection. */
   readonly list: (changeId: ChangeId, options?: RequestOptions) => Promise<HarnessProfileListResponseDto>;
   /** The one harness profile a reference names (a key, a path or a name), with its view; refused
@@ -42,6 +50,16 @@ export interface HarnessProfilesApi {
 }
 
 export const makeHarnessProfilesApi = (send: Send): HarnessProfilesApi => ({
+  harnesses: async (query = {}, options) =>
+    request(
+      send,
+      "GET",
+      query.workspace === undefined
+        ? "/harnesses"
+        : `/harnesses?workspace=${encodeURIComponent(query.workspace)}`,
+      HarnessCatalogResponseSchema,
+      options,
+    ),
   list: async (changeId, options) =>
     request(
       send,

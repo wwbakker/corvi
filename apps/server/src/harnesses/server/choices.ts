@@ -2,6 +2,7 @@
  * built-ins, one workspace's files, and the harness profile files of the repositories a
  * wizard has chosen. Keys come from the same discovery the launch uses, so an offered key always
  * resolves. */
+import { currentAvailabilityInputs, withAvailability } from "./availability.ts";
 import { basename, isAbsolute } from "node:path";
 import { Effect, Result } from "effect";
 
@@ -99,8 +100,9 @@ export const harnessProfileChoices = (
           }
         : { ...base, problem: describeHarnessProfileError(resolved.failure) };
     });
+    const availability = currentAvailabilityInputs(workspace);
     return {
-      harnessProfiles: profiles,
+      harnessProfiles: profiles.map((profile) => withAvailability(profile, availability)),
       skipped: discovery.skipped.map((file) => ({ key: file.key, reasons: [...file.reasons] })),
     };
   });

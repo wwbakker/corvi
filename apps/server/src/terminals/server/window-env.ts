@@ -2,13 +2,8 @@
  * Pure and lightweight helpers for host windows: shell/id/path formatting, host-session
  * environment construction, presenter option maps, and closed-pane tombstones.
  */
-import {
-  CLAUDE_PLUGIN_DIRS_ENV,
-  OPENCODE_CONFIG_CONTENT_ENV,
-  claudePluginDirs,
-  corviMcpEnvironment,
-  opencodeConfigContent,
-} from "@corvi/agents/node";
+import { HARNESSES } from "../../harnesses/registry.ts";
+import { corviMcpEnvironment } from "@corvi/agents/node";
 import { keepsOwnSubagents, subagentsOfPane } from "@corvi/contracts/change-workflow";
 import { paneRoleVariables } from "@corvi/contracts/pane-role";
 import { randomBytes } from "node:crypto";
@@ -55,7 +50,7 @@ export const paneEnv = (
   owner: TerminalOwner,
   dir: string,
   /** The window's own variables, over everything else. Given here rather than merged afterwards,
-   * so the ones Corvi's MCP server reads reach opencode's copy of its environment too. */
+   * so the ones Corvi's MCP server reads reach a harness's own copy of its environment too. */
   own: Readonly<Record<string, string>> = {},
 ): Record<string, string> => {
   const child = {
@@ -67,19 +62,20 @@ export const paneEnv = (
   };
   delete child.TMUX;
   delete child.TMUX_PANE;
-  // What opencode gives its shell tool: a Corvi started from one would pass it on, and Corvi's
-  // opencode plugin takes a pane that has it for a nested opencode and stays silent.
-  delete child.OPENCODE_SESSION_ID;
-  // Corvi's Claude Code plugin, for any `claude` started in this pane (its reporter and Corvi's MCP server).
-  child[CLAUDE_PLUGIN_DIRS_ENV] = claudePluginDirs(child[CLAUDE_PLUGIN_DIRS_ENV]);
   const cli = cliBinDir();
   child.PATH = child.PATH === undefined ? cli : `${cli}:${child.PATH}`;
-  // Corvi's MCP server (`corvi mcp`), for any `opencode` started in this pane, and opencode kept from
-  // its own subagents where the change's workflow delegates elsewhere.
-  const opencode = opencodeConfigContent(child[OPENCODE_CONFIG_CONTENT_ENV], corviMcpEnvironment(child), {
+  // Every harness's pane variables, for any of its programs started in this pane (Corvi's
+  // extension, its MCP server, what the pane draws), whether Corvi starts it or the user does.
+  const pane = {
     ownSubagents: keepsOwnSubagents(subagentsOfPane(child)),
-  });
-  if (opencode !== undefined) child[OPENCODE_CONFIG_CONTENT_ENV] = opencode;
+    mcpEnvironment: corviMcpEnvironment(child),
+  };
+  for (const harness of HARNESSES.all) {
+    for (const [name, value] of Object.entries(harness.paneEnvironment(child, pane))) {
+      if (value === undefined) delete child[name];
+      else child[name] = value;
+    }
+  }
   return child;
 };
 

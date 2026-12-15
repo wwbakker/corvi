@@ -6,8 +6,8 @@
  */
 import { Effect } from "effect";
 
+import { HARNESSES } from "../harnesses/registry.ts";
 import {
-  GLOBAL_EXTENSIONS,
   extensionDirsEnv,
   extensionLinked,
   inspectGlobalExtension,
@@ -24,8 +24,11 @@ export const detectInstalledExtensions = (
   dirs === undefined
     ? Effect.succeed([])
     : Effect.map(
-        Effect.forEach(GLOBAL_EXTENSIONS, (name) =>
-          Effect.map(inspectGlobalExtension(name, dirs), (inspection) => ({ name, inspection })),
+        Effect.forEach(HARNESSES.globalExtensions, (extension) =>
+          Effect.map(inspectGlobalExtension(extension, dirs), (inspection) => ({
+            name: extension.name,
+            inspection,
+          })),
         ),
         (found) => found.filter(({ inspection }) => extensionLinked(inspection)).map(({ name }) => name),
       );
@@ -38,7 +41,9 @@ export const installExtensionCommand = (
   dirs: ExtensionDirs,
 ): readonly string[] => [
   "env",
-  ...Object.entries(extensionDirsEnv(dirs)).map(([key, value]) => `${key}=${value}`),
+  ...Object.entries(extensionDirsEnv(HARNESSES.globalExtensions, dirs)).map(
+    ([key, value]) => `${key}=${value}`,
+  ),
   "bun",
   "scripts/extension.ts",
   `install:${name}`,

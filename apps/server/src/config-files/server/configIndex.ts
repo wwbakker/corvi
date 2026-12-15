@@ -7,8 +7,10 @@ import { Effect, Result } from "effect";
 
 import {
   describeHarnessProfileError,
+  resolveHarnessProfile,
   resolveHarnessProfileByKey,
 } from "@corvi/agents/harness-profile-discovery";
+import { harnessProfileFieldsOf } from "@corvi/agents/subagent-profile";
 import { validateDefinition } from "@corvi/change-workflow/validate";
 import type { ConfigIndex, ConfigIndexEntry } from "@corvi/contracts/config-files";
 import { BadRequestError, NotFoundError, type DecodeError } from "@corvi/contracts/errors";
@@ -28,6 +30,11 @@ import { Changes } from "../../integrations/api/capabilities.ts";
 import { workspaceOf, workspaces } from "../../workspace/server/index.ts";
 import { referenceProblems, type Reach } from "./references.ts";
 import { readSources, type ReadSources } from "./sources.ts";
+import {
+  currentAvailabilityInputs,
+  unavailableReason,
+  type AvailabilityInputs,
+} from "../../harnesses/server/availability.ts";
 
 /** A file API root seen as configuration. */
 export type ConfigRoot = {
@@ -104,7 +111,36 @@ type Known = {
   readonly warnings?: readonly string[];
 };
 
-const knownOf = (read: ReadSources, files: readonly TypedFile[]): ReadonlyMap<string, Known> => {
+/** Where a root's profiles would run: the workspace it belongs to (a checkout's change's), and
+ * Global's settings for the built-ins. */
+const availabilityFor = (reach: Reach): AvailabilityInputs =>
+  currentAvailabilityInputs(
+    reach.kind === "workspace"
+      ? workspaces().find((one) => one.id === reach.workspace)
+      : reach.kind === "checkout"
+        ? workspaceOf(reach.change)
+        : undefined,
+  );
+
+/** What is wrong with a profile's program here: a harness Corvi does not have, or one that cannot
+ * run (turned off, not installed). */
+const harnessProblems = (
+  harness: string | undefined,
+  key: string,
+  availability: AvailabilityInputs,
+): readonly string[] => {
+  if (harness === undefined) return [];
+  if (!availability.harnesses.catalog.support.has(harness))
+    return [describeHarnessProfileError({ kind: "unknown-harness", harness, chain: [key] })];
+  const reason = unavailableReason(harness, availability);
+  return reason === undefined ? [] : [reason];
+};
+
+const knownOf = (
+  read: ReadSources,
+  files: readonly TypedFile[],
+  availability: AvailabilityInputs,
+): ReadonlyMap<string, Known> => {
   const known = new Map<string, Known>();
   // A file of another type can share an identity (`review.step.md` beside `review.subagent.md`),
   // and two action files can share one (a script and a prompt both named `setup`): what is known
@@ -156,12 +192,29 @@ const knownOf = (read: ReadSources, files: readonly TypedFile[]): ReadonlyMap<st
       put(knownKey(one.kind === "command" ? "script" : "prompt", one.key), { problems: one.reasons });
   }
 
+  // As a start resolves it: its base with the profile's fields over it, else its own `harness:`. A
+  // base that names no single file is the reference check's to say, with the candidates.
+  const subagentHarnessProblems = (one: (typeof read.subagents.all)[number]): readonly string[] => {
+    const base = one.profile.basedOnHarnessProfile;
+    if (base === undefined) return harnessProblems(one.profile.harness, one.key, availability);
+    const resolved = resolveHarnessProfile(read.harnesses, base, harnessProfileFieldsOf(one.profile), one);
+    if (Result.isSuccess(resolved)) return harnessProblems(resolved.success.harness, one.key, availability);
+    // The file's own base naming nothing is a chain of one; one further down is said here.
+    const { kind, chain } = resolved.failure;
+    return (kind === "unknown-harness-profile" || kind === "ambiguous-harness-profile") && chain.length === 1
+      ? []
+      : [describeHarnessProfileError(resolved.failure)];
+  };
+
   const subagents = read.subagents;
   for (const one of subagents.all) {
     put(knownKey("subagent", one.key), {
       label: one.profile.label,
       ...(one.profile.enabled ? {} : { enabled: false }),
-      problems: [],
+      // `harness:` is any word when parsed, and a base runs its own: one Corvi does not have, one
+      // that cannot run here, or a `harness:` the base does not run, is said here rather than
+      // first at a start.
+      problems: subagentHarnessProblems(one),
     });
   }
   skippedFrom("subagent", subagents.skipped);
@@ -180,7 +233,12 @@ const knownOf = (read: ReadSources, files: readonly TypedFile[]): ReadonlyMap<st
     put(knownKey("harness", one.key), {
       label: one.harnessProfile.label,
       ...(one.harnessProfile.enabled ? {} : { enabled: false }),
-      problems: problem === undefined ? [] : [problem],
+      problems:
+        problem !== undefined
+          ? [problem]
+          : Result.isSuccess(resolved)
+            ? harnessProblems(resolved.success.harness, one.key, availability)
+            : [],
       ...(problem !== undefined && ownBase ? { unresolved: [problem] } : {}),
     });
   }
@@ -227,7 +285,7 @@ export const configIndexOf = (config: ConfigRoot): Effect.Effect<ConfigIndex> =>
     const files = read.files.filter(
       (file) => file.source === config.root.source && file.origin === config.root.origin,
     );
-    const known = knownOf(read, files);
+    const known = knownOf(read, files, availabilityFor(config.reach));
     const references = referenceProblems(config.root, read);
     // A workspace's file hides the built-in of its type and identity (a harness profile cannot: the
     // built-ins' names are reserved, and such a file is not read).

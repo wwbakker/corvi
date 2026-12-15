@@ -18,15 +18,16 @@ form opencode 2 loads; opencode 1 is not supported.
   docs/manual/terminals.md, via `corvi status`) from those sessions.
 - `src/first-prompt.ts`: a window's first prompt. Corvi opens an opencode window that starts on a
   prompt in a session it made with the profile's model, and names the session and the prompt in
-  `CORVI_OPENCODE_SESSION_ID` and `CORVI_OPENCODE_FIRST_PROMPT` (`@corvi/agents/harness`'s
-  `opencodeWindowLaunch`). The plugin submits the prompt once, through opencode's server: opencode's
+  `CORVI_OPENCODE_SESSION_ID` and `CORVI_OPENCODE_FIRST_PROMPT` (the `opencode` implementation's
+  `windowCommand`: `@corvi/opencode-harness`'s own `src/launch.ts`). The plugin submits the prompt once, through opencode's server: opencode's
   own `--prompt` can run on another model, or stay unsent.
 - `src/turns.ts`, `src/inbox.ts`: the wiring of the two loops below. The relay prompts the session
-  `CORVI_OPENCODE_SESSION_ID` names, which the launch sets (`@corvi/agents/harness`).
+  `CORVI_OPENCODE_SESSION_ID` names, which the launch sets (`@corvi/opencode-harness`).
 - `src/node/corvi.ts`: runs the Corvi CLI.
 
 Corvi's tools are not this plugin's: opencode gets them from the `corvi mcp` server that every
-pane's `OPENCODE_CONFIG_CONTENT` names (`@corvi/agents/node`'s `opencodeConfigContent`). The
+pane's `OPENCODE_CONFIG_CONTENT` names (the `opencode` implementation's `paneEnvironment`: `@corvi/opencode-harness`'s own
+`src/node/config.ts`). The
 reporter's `firstSentence` is pinned equal to pi's and Claude's by
 `tests/integration/app/reporterProtocol.test.ts`.
 
@@ -42,6 +43,12 @@ reporter's `firstSentence` is pinned equal to pi's and Claude's by
   are appended to the app log (`CORVI_LOG`) rather than written to the pane's screen, which Corvi
   parses and persists. Duplicated in `integrations/pi/src/node/log.ts` and pinned equal by
   `tests/integration/app/integrationLog.test.ts`.
+
+## The Corvi side
+
+`harness/` is opencode's Corvi side, `@corvi/opencode-harness`: its `HarnessImplementation`, the
+config layer and the session CLI, its transcripts and the built-in `opencode` profile. It runs in
+Corvi's server, not in opencode.
 
 ## Does not own
 

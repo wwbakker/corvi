@@ -520,9 +520,12 @@ test("every workspace is discovered; a workspace's test files are where boundari
     }
   ).packages;
   for (const file of discoverTestFiles()) {
-    const owners = workspaces.filter((workspace) => file.startsWith(`${workspace.dir}/`));
-    // Every test belongs to exactly one workspace: none is left to run on every change by accident.
-    expect({ file, owners: owners.length }).toEqual({ file, owners: 1 });
+    // A workspace may sit inside another (a harness's Corvi side, `integrations/<harness>/harness`):
+    // a file is the deepest one's, as the runner selects it.
+    const owner = workspaceOf(file, workspaces);
+    // Every test belongs to a workspace: none is left to run on every change by accident.
+    expect({ file, owned: owner !== undefined }).toEqual({ file, owned: true });
+    const owners = owner === undefined ? [] : [owner];
     // `bun run boundaries` checks the imports under these two folders; a test elsewhere in a
     // workspace would be selected without its imports being checked as graph edges.
     for (const owner of owners)

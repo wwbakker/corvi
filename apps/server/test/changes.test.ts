@@ -3,7 +3,8 @@ import { runtimeConfig } from "../src/workspace/server/index.ts";
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { lstat, mkdir, readlink, rm, realpath, symlink, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { inspectGlobalExtension } from "@corvi/agents/node";
+import { inspectGlobalExtension, type GlobalExtension } from "@corvi/agents/node";
+import { HARNESSES } from "../src/harnesses/registry.ts";
 import { join, basename } from "node:path";
 import {
   changePairs,
@@ -32,6 +33,13 @@ import { ProvisionedChangeSchema, type ProvisionedChangeDto } from "@corvi/contr
 import type { Change } from "@corvi/changes/record";
 import type { RawWindow } from "../src/integrations/types.ts";
 import type { PresentedWindow } from "../src/terminals/server/index.ts";
+
+/** The global extension of the harness `id`, which has one. */
+const globalExtensionOf = (id: string): GlobalExtension => {
+  const extension = HARNESSES.get(id)?.globalExtension;
+  if (extension === undefined) throw new Error(`harness ${id} has no global extension`);
+  return extension;
+};
 import {
   archiveViaStore,
   checkoutsOf,
@@ -1525,9 +1533,11 @@ test("removing a worktree that Corvi's agy plugin is linked into repoints the li
   // The link survived the worktree: it points into the app's checkout, and agy would load it.
   const target = await readlink(join(dirs.antigravity, "corvi"));
   expect(target.startsWith(appRoot)).toBe(true);
-  expect((await Effect.runPromise(inspectGlobalExtension("antigravity", dirs)))._tag).toBe("Installed");
+  expect((await Effect.runPromise(inspectGlobalExtension(globalExtensionOf("antigravity"), dirs)))._tag).toBe(
+    "Installed",
+  );
   // opencode was never installed, so it is not installed now.
-  expect(await Effect.runPromise(inspectGlobalExtension("opencode", dirs))).toMatchObject({
+  expect(await Effect.runPromise(inspectGlobalExtension(globalExtensionOf("opencode"), dirs))).toMatchObject({
     _tag: "Missing",
   });
 }, 60_000);

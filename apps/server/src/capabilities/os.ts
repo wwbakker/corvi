@@ -23,15 +23,24 @@ export { isLinux, isMac, platformName } from "@corvi/configuration/node";
  * starting one program and can wait a microsecond; a stale answer would offer an item that cannot
  * work, so it is always asked fresh. */
 export const commandAvailable = (command: string, path: string | undefined = process.env.PATH): boolean =>
-  (path ?? "").split(":").some((dir) => {
-    if (!dir) return false;
+  commandPath(command, path) !== undefined;
+
+/** Where a command would run from: the first executable of that name on `path`, or undefined. */
+export const commandPath = (
+  command: string,
+  path: string | undefined = process.env.PATH,
+): string | undefined => {
+  for (const dir of (path ?? "").split(":")) {
+    if (!dir) continue;
     try {
       accessSync(join(dir, command), constants.X_OK);
-      return true;
+      return join(dir, command);
     } catch {
-      return false;
+      // Not here; the next directory may have it.
     }
-  });
+  }
+  return undefined;
+};
 
 // --- IDE tooling carried into a new worktree ------------------------------------
 

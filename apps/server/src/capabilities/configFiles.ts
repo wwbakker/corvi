@@ -19,7 +19,8 @@ import { basename, dirname, join, sep } from "node:path";
 import { Effect } from "effect";
 
 import { builtinActionsDir } from "@corvi/actions/node";
-import { builtinHarnessProfilesDir, builtinSubagentProfilesDir } from "@corvi/agents/node";
+import { builtinSubagentProfilesDir } from "@corvi/agents/node";
+import { HARNESSES } from "../harnesses/registry.ts";
 import { builtinWorkflowStepsDir, builtinWorkflowTemplatesDir } from "@corvi/change-workflow/node";
 import { identityOf, typeOf, type ConfigFileType } from "@corvi/contracts/config-files";
 import type { ScopedSource } from "@corvi/markdown/scoped";
@@ -159,10 +160,11 @@ export const configDirectory = (): string => dirname(configPath());
 /** A workspace's configuration folder on this server. */
 export const workspaceConfigDirectory = (id: string): string => join(configDirectory(), "workspaces", id);
 
-/** The folders Corvi ships its files in, each read flat. */
+/** The folders Corvi ships its files in, each read flat: each harness's built-in profiles come
+ * from its own integration. */
 export const builtinFolders = (): readonly string[] => [
   builtinActionsDir(),
-  builtinHarnessProfilesDir(),
+  ...HARNESSES.all.map((harness) => harness.builtinProfiles),
   builtinSubagentProfilesDir(),
   builtinWorkflowStepsDir(),
   builtinWorkflowTemplatesDir(),

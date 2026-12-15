@@ -116,11 +116,11 @@ export type NewWindowOptions = {
   readonly envDir?: string;
   /** The harness profile key this window's environment was generated for. */
   readonly harness?: string;
-  /** The agent program this window launches directly (e.g. `"antigravity"`, `"pi"`), as distinct
+  /** The agent program this window launches directly (a harness id), as distinct
    * from a plain shell that merely inherits a harness environment. */
   readonly agent?: string;
   /** The agent session this window is opened to resume: the harness, and the id it resumes it by. */
-  readonly agentSession?: { readonly harness: "pi" | "opencode" | "claude"; readonly sessionId: string };
+  readonly agentSession?: { readonly harness: string; readonly sessionId: string };
   /** Extra environment for the window's panes, merged over the change's own. */
   readonly env?: Record<string, string>;
 };

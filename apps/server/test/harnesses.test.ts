@@ -5,7 +5,8 @@ import { lstat, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:f
 import { dirname, join } from "node:path";
 
 import type { Change } from "@corvi/changes/record";
-import { builtinHarnessProfilesDir, corviExtensionDir } from "@corvi/agents/node";
+import { HARNESSES } from "../src/harnesses/registry.ts";
+import { corviExtensionDir, pi as piHarness } from "@corvi/pi-harness/node";
 import {
   describeHarnessProfileError,
   mergeHarnessProfileFiles,
@@ -201,6 +202,20 @@ test("saving a harness profile file regenerates the environment the change selec
   expect(regenerated["extensions"]).toEqual([join(agentDir, "extensions", "footer"), corviExtensionDir()]);
 });
 
+test("a shell pane still starts when its user harness is turned off: only a harness start is refused", async () => {
+  const before = await readFile(configPath(), "utf8");
+  await writeFile(configPath(), JSON.stringify({ ...JSON.parse(before), disabledHarnesses: ["pi"] }));
+  reloadConfigSync();
+  try {
+    expect(selectedHarnessProfileKey(change, "user")).toBe("workspace:harnesses/review-env");
+    const launched = await runEffect(userHarnessProfileLaunch(change));
+    expect(launched.key).toBe("workspace:harnesses/review-env");
+  } finally {
+    await writeFile(configPath(), before);
+    reloadConfigSync();
+  }
+});
+
 test("a harness key that disappeared is a clear refusal", async () => {
   const missing = { ...change, userHarnessProfile: "workspace:gone" } as Change;
   await expect(runEffect(userHarnessProfileLaunch(missing))).rejects.toThrow(/workspace:gone/);
@@ -262,12 +277,15 @@ test("a subagent profile with no base follows the settings default; its own base
 
 test("a checkout's subagent profile reads its base from its own checkout, not another's", async () => {
   const env = (label: string): string => `---\nlabel: ${label}\nharness: pi\n---\n`;
-  const pi = await readFile(join(builtinHarnessProfilesDir(), "pi.harness.md"), "utf8");
-  const discovery = mergeHarnessProfileFiles([
-    { id: "pi", source: "builtin", text: pi },
-    { id: "env", source: "repository", origin: "api", text: env("API env") },
-    { id: "env", source: "repository", origin: "web", text: env("Web env") },
-  ]);
+  const pi = await readFile(join(piHarness.builtinProfiles, "pi.harness.md"), "utf8");
+  const discovery = mergeHarnessProfileFiles(
+    [
+      { id: "pi", source: "builtin", text: pi },
+      { id: "env", source: "repository", origin: "api", text: env("API env") },
+      { id: "env", source: "repository", origin: "web", text: env("Web env") },
+    ],
+    HARNESSES.catalog,
+  );
   const based = profileOf("---\nlabel: Based\nbasedOnHarnessProfile: env\n---\nDo it.");
   const decide = (profileFile?: {
     source: "repository";
@@ -452,6 +470,21 @@ test("a subagent's pinned harness wins, and a pin that disappeared names itself"
 
   const gone = resolveSubagentHarnessProfile({ change, discovery, record: record("workspace:gone") });
   expect("failure" in gone && gone.failure.kind).toBe("unknown-harness-profile");
+});
+
+test("a subagent profile naming a program Corvi does not have says so, configured default or not", async () => {
+  const discovery = await runEffect(harnessProfileDiscoveryFor(change));
+  // `harness:` names a program; a profile's name there is the mistake this reports.
+  const mistaken = profileOf("---\nlabel: Mistaken\nharness: review-env\n---\nDo it.");
+  for (const subject of [change, { ...change, workspace: "no-defaults-here" }]) {
+    const resolved = resolveSubagentHarnessProfile({
+      change: subject,
+      discovery,
+      profile: mistaken,
+      overlay: harnessProfileFieldsOf(mistaken),
+    });
+    expect("failure" in resolved && resolved.failure.kind).toBe("unknown-harness");
+  }
 });
 
 test("the change's selectors are patched and cleared", () => {
@@ -1002,7 +1035,7 @@ test("a prompted opencode window opens a session made with its model first", () 
   const viaPlugin = harnessWindowCommand(oc, {
     directory: "/w",
     prompt: "Fix it",
-    newSession: { id: "ses_new", submittedBy: "plugin" },
+    newSession: { id: "ses_new", extensionInstalled: true },
     warningsLine: "careful",
   });
   expect(viaPlugin.startsWith(`printf '%s\\n' 'careful'; exec 'sh' '-c' `)).toBe(true);
@@ -1015,14 +1048,14 @@ test("a prompted opencode window opens a session made with its model first", () 
     harnessWindowCommand(oc, {
       directory: "/w",
       prompt: "Fix it",
-      newSession: { id: "ses_new", submittedBy: "opencode" },
+      newSession: { id: "ses_new", extensionInstalled: false },
     }),
   ).toEndWith(` '--prompt' 'Fix it'`);
   // Without a prompt, or when resuming, it opens as before.
   const plain = (options: object): string =>
     harnessWindowCommand(oc, {
       directory: "/w",
-      newSession: { id: "ses_new", submittedBy: "plugin" },
+      newSession: { id: "ses_new", extensionInstalled: true },
       ...options,
     });
   expect(plain({})).toBe("exec opencode --standalone");

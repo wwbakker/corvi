@@ -225,6 +225,11 @@ export function settingsFor(
           .filter(Boolean),
     }),
     extensions: own?.extensions ?? config.extensions,
+    // A workspace's list replaces the global one, as `extensions` does: it can turn a harness
+    // back on that is off everywhere else.
+    disabledHarnesses: (own?.disabledHarnesses ?? config.disabledHarnesses)
+      .map((id) => id.trim())
+      .filter((id) => id !== ""),
     extensionSettings: mergedBags(config.extensionSettings, own?.extensionSettings),
     env: merged(config.env, own?.env),
   };

@@ -86,7 +86,7 @@ machine's loopback (localhost, 127.0.0.1, [::1]) or a private network address (1
     notes: `A subagent can be named by --subagent <id> wherever it is a positional. await waits up to
 --wait-seconds (300 by default, 1800 at most, 0 to check how they stand now), then answers timeout
 (exit 6) with how each subagent stands: one still working is normal, so await again. A harness
-cuts a foreground shell command off long before 1800 seconds (Claude Code after 600). Where yours
+cuts a foreground shell command off long before 1800 seconds (some after 600). Where yours
 runs a shell in the background and wakes you when it exits, run the await there with
 --wait-seconds 1800; otherwise keep each wait under your shell's limit and await again.
 
@@ -114,14 +114,15 @@ checkout's in the change's Files tab), or with your own tools.`,
   {
     name: "harness",
     title: "the programs a pane can run, and the profiles that configure them",
-    notes: `A harness is the program a pane runs: pi, opencode, claude (Claude Code) or antigravity (the
-Antigravity CLI, agy). A harness profile is one Markdown file describing an environment: frontmatter
-for it (harness, basedOnHarnessProfile, model, effort, enabledModels, instructions,
+    notes: `A harness is the program a pane runs; 'harness list' names the ones this server has, their
+built-in profiles, and which can run on its machine (installed, and not turned off in Settings ›
+Harnesses). A harness profile is one Markdown file describing an environment: frontmatter for it
+(harness, basedOnHarnessProfile, model, effort, enabledModels, instructions,
 extensions/skills/packages/mcp, enabled), the body for notes. enabled: false keeps a profile out of
-the selectors; it still works as another profile's base. A profile file is <name>.harness.md,
-a repository's anywhere under <checkout>/.corvi/. Every Corvi pane starts Pi with a generated agent directory for
-its profile; 'profile show' prints what that directory will contain. opencode takes only the model,
-and claude and antigravity the model and effort.`,
+the selectors; it still works as another profile's base. A profile file is <name>.harness.md, a
+repository's anywhere under <checkout>/.corvi/. A harness that reads a generated directory gets one
+for its profile, and 'profile show' prints what it will contain; the others take what their
+command line takes, and 'profile show' warns about a field one ignores.`,
   },
   {
     name: "workflow",

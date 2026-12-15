@@ -1,4 +1,4 @@
-import type { TranscriptHarness } from "./transcripts.ts";
+import type { HarnessId } from "./transcripts.ts";
 
 /** The longest name a window can be given. The wire schema, the registry's writer and reader, and
  * the page's field all cap at it. */
@@ -12,7 +12,7 @@ export const SCREEN_MAX_LINES = 1000;
  * harness resumes it by. */
 export type OpenAgentSession = {
   readonly pane: string;
-  readonly harness: TranscriptHarness;
+  readonly harness: HarnessId;
   readonly sessionId: string;
 };
 

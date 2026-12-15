@@ -1,0 +1,17 @@
+{
+  "name": "@corvi/claude-harness",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./node": "./src/node/index.ts"
+  },
+  "dependencies": {
+    "@corvi/agents": "workspace:*",
+    "@corvi/contracts": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@corvi/test-support": "workspace:*"
+  }
+}

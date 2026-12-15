@@ -6,14 +6,13 @@ import { mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
 
-import type { ExtensionDirs } from "@corvi/agents/node";
 import { CliError } from "@corvi/contracts/errors";
 import { testTempDir } from "@corvi/test-support/temp";
 import { preserveExtensionLinks } from "../src/change/server/extensions.ts";
 
 type Fixture = {
   readonly root: string;
-  readonly dirs: ExtensionDirs;
+  readonly dirs: { readonly opencode: string; readonly antigravity: string };
   readonly change: string;
   readonly app: string;
 };

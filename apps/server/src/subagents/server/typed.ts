@@ -24,7 +24,8 @@
  */
 import { Effect, FiberSet, type Scope } from "effect";
 
-import { turnsTypedIntoPane, typedTurn } from "@corvi/agents/harness";
+import { typedTurn } from "@corvi/agents/harness";
+import { turnsTypedIntoPane } from "../../harnesses/server/implementation.ts";
 import { claimInbound, readInstance, releaseClaim } from "@corvi/agents/node";
 import type { Change } from "@corvi/changes/record";
 import { changeDir, readChange } from "../../change/server/index.ts";

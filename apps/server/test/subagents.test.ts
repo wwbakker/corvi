@@ -10,7 +10,7 @@ import type { Change } from "@corvi/changes/record";
 import type { ConfigIndex } from "@corvi/contracts/config-files";
 import { workspaceConfigRoot, workspaceConfigSources } from "../src/capabilities/configFiles.ts";
 import { configIndexOf } from "../src/config-files/server/configIndex.ts";
-import { configPath, DEFAULT_WORKSPACE } from "../src/workspace/server/index.ts";
+import { configPath, DEFAULT_WORKSPACE, reloadConfigSync } from "../src/workspace/server/index.ts";
 import { profileNamed, profilesFor } from "../src/subagents/server/run.ts";
 import { builtinSubagentProfilesDir } from "@corvi/agents/node";
 import { checkoutsOf, runEffect, testTempDir, gitRepo } from "./helpers.ts";
@@ -55,7 +55,8 @@ const keys = async (change: Change): Promise<readonly string[]> =>
 
 test("a profile is any .subagent.md, in any folder; one that is not a profile is listed with its reasons", async () => {
   await put("subagents/review/mine.subagent.md", mine);
-  await put("subagents/broken.subagent.md", "---\nlabel: X\nharness: cursor\n---\nbody");
+  // A harness is any program's name, so only a blank one is not one.
+  await put("subagents/broken.subagent.md", '---\nlabel: X\nharness: ""\n---\nbody');
   const index = await workspaceIndex();
   expect(index.files.find((file) => file.id === "subagents/review/mine")).toMatchObject({
     type: "subagent",
@@ -71,6 +72,49 @@ test("a profile is any .subagent.md, in any folder; one that is not a profile is
   }
   await drop("subagents/review");
   await drop("subagents/broken.subagent.md");
+});
+
+test("the index says when a profile's harness is one Corvi does not have, or is turned off", async () => {
+  await put("subagents/mistaken.subagent.md", "---\nlabel: Mistaken\nharness: review-env\n---\nbody");
+  await put("subagents/claude.subagent.md", "---\nlabel: On Claude\nharness: claude\n---\nbody");
+  // Based on Claude Code's built-in: its harness is the base's.
+  await put(
+    "subagents/based.subagent.md",
+    "---\nlabel: Based\nbasedOnHarnessProfile: builtin:claude\n---\nbody",
+  );
+  // Its base is a file whose own base names nothing: the reference check sees only the first step.
+  await put("harnesses/derived.harness.md", "---\nlabel: Derived\nbasedOnHarnessProfile: missing\n---\n");
+  await put("subagents/deep.subagent.md", "---\nlabel: Deep\nbasedOnHarnessProfile: derived\n---\nbody");
+  // A program the base does not run.
+  await put(
+    "subagents/switched.subagent.md",
+    "---\nlabel: Switched\nbasedOnHarnessProfile: builtin:claude\nharness: pi\n---\nbody",
+  );
+  await writeFile(configPath(), JSON.stringify({ disabledHarnesses: ["claude"] }));
+  reloadConfigSync();
+  try {
+    const index = await workspaceIndex();
+    const problems = (id: string): string =>
+      index.files.find((file) => file.id === id)?.problems?.join("; ") ?? "";
+    // `harness:` names a program: the problem says so, before anything starts.
+    expect(problems("subagents/mistaken")).toContain('"review-env"');
+    expect(problems("subagents/mistaken")).toContain("basedOnHarnessProfile");
+    expect(problems("subagents/claude")).toBe("Claude Code is turned off in Settings › Harnesses");
+    expect(problems("subagents/based")).toBe("Claude Code is turned off in Settings › Harnesses");
+    expect(problems("subagents/switched")).toContain("mixes harnesses");
+    expect(problems("subagents/deep")).toContain(
+      'unknown harness profile "missing" (chain: harnesses/derived → missing)',
+    );
+  } finally {
+    await writeFile(configPath(), "{}");
+    reloadConfigSync();
+    await drop("subagents/mistaken.subagent.md");
+    await drop("subagents/claude.subagent.md");
+    await drop("subagents/based.subagent.md");
+    await drop("subagents/switched.subagent.md");
+    await drop("subagents/deep.subagent.md");
+    await drop("harnesses/derived.harness.md");
+  }
 });
 
 test("a profile that names its phases is offered only in them", async () => {

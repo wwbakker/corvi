@@ -2,14 +2,17 @@
  * `transcripts/` when the change is archived, and their rendering vocabulary. */
 import { Schema } from "effect";
 
-export const TranscriptHarness = Schema.Literals(["pi", "opencode", "claude"]);
-export type TranscriptHarness = typeof TranscriptHarness.Type;
-export const isTranscriptHarness = Schema.is(TranscriptHarness);
+/** A harness by its id, as the server's registry names it (`apps/server/src/harnesses/registry.ts`). The wire
+ * carries any non-empty id: which harnesses exist, and which of them keep transcripts, is the
+ * server's to say, and an id it does not know is refused where it is used. */
+export const HarnessId = Schema.String.pipe(Schema.check(Schema.isMinLength(1)));
+export type HarnessId = typeof HarnessId.Type;
+export const isHarnessId = Schema.is(HarnessId);
 
 export const TranscriptSummarySchema = Schema.Struct({
   /** Where the copy is, relative to the change's `transcripts/` directory. */
   id: Schema.String,
-  harness: TranscriptHarness,
+  harness: HarnessId,
   sessionId: Schema.String,
   /** The directory the agent ran in, as it was then. */
   cwd: Schema.String,
@@ -58,7 +61,7 @@ export const TranscriptListSchema = Schema.Array(TranscriptSummarySchema);
 /** A session an agent ran in a change that its harness can still resume, read from the harness's
  * own store (not a copy): what the new-terminal dialog offers to resume. */
 export const HarnessSessionSchema = Schema.Struct({
-  harness: TranscriptHarness,
+  harness: HarnessId,
   /** The id the harness resumes it by. */
   sessionId: Schema.String,
   /** The directory the agent ran in, which is where it is resumed. */

@@ -1,10 +1,12 @@
-/** Generating a pane's Pi environment and opening a harness window.
+/** Generating a pane's harness environment and opening a harness window.
  *
- * Every launch regenerates the agent directory from the current files, logs its warnings once,
- * and hands the pane `PI_CODING_AGENT_DIR`. A pane that starts Pi automatically also gets the
- * warnings as its first line, printed before Pi draws anything.
+ * Every launch regenerates a generated environment from the current files (for a harness that has
+ * one), logs its warnings once, and hands the pane the variables its harness names. A pane that
+ * starts its program automatically also gets the warnings as its first line, printed before the
+ * program draws anything. What differs per harness is its implementation's
+ * (`integrations/<harness>/harness`, listed in `../registry.ts`); nothing here names one.
  */
-import { randomBytes } from "node:crypto";
+import { currentAvailabilityInputs, refuseDisabled } from "./availability.ts";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
@@ -24,21 +26,8 @@ import {
   resolveOverlayPaths,
 } from "@corvi/agents/environment-generation";
 import { isWithin } from "@corvi/agents/transcripts";
-import {
-  antigravityArgs,
-  isClaudeEffort,
-  OPENCODE_PANE_FLAGS,
-  opencodeWindowLaunch,
-} from "@corvi/agents/harness";
-import {
-  describeExtensionProblem,
-  generateEnvironment,
-  globalExtensionOf,
-  inspectGlobalExtension,
-  OPENCODE_CONFIG_CONTENT_ENV,
-  opencodeModelEnvironment,
-  type ExtensionDirs,
-} from "@corvi/agents/node";
+import { shellWord, type HarnessImplementation } from "@corvi/agents/harnesses";
+import { describeExtensionProblem, inspectGlobalExtension, type ExtensionDirs } from "@corvi/agents/node";
 import { harnessProfileFieldsOf } from "@corvi/agents/subagent-profile";
 import { findSubagentProfile } from "@corvi/agents/subagent-profile-discovery";
 import type { SubagentRecord } from "@corvi/agents/instance";
@@ -49,13 +38,14 @@ import type { Change } from "@corvi/changes/record";
 import { stateDir } from "@corvi/configuration/node";
 import { changeDir } from "../../change/server/index.ts";
 import { paneSettingsOf, UNSET_PANE, type PaneSettings } from "../../change-workflow/server/paneSettings.ts";
-import { trustClaudeLaunch } from "./claudeTrust.ts";
+import { trustLaunch } from "./trust.ts";
+import { implementationOf } from "./implementation.ts";
 import { configSourcesFor, workspaceConfigSources } from "../../capabilities/configFiles.ts";
-import { settingsOf, type Workspace } from "../../workspace/server/index.ts";
+import { settingsOf, workspaceOf, type Workspace } from "../../workspace/server/index.ts";
 import { currentPaneDirectory, newWindowRunningAsync } from "../../terminals/server/windows.ts";
 import { discoverSubagentProfilesIn } from "../../subagents/server/run.ts";
 import {
-  DEFAULT_HARNESS_PROFILE_KEY,
+  defaultHarnessProfile,
   discoverHarnessProfilesIn,
   harnessProfileDiscoveryFor,
   harnessProfileScopeBaseFor,
@@ -67,8 +57,8 @@ import {
 import { changeOwner, type TerminalOwner } from "../../terminals/server/owner.ts";
 import { runtimeAgentExtensions } from "../../capabilities/runtime.ts";
 
-/** One pane's generated environment. A non-Pi harness has no generated directory and an empty
- * environment, except for opencode's model: they run as they are, with only their flags applied. */
+/** One pane's environment: a generated directory and the variables that name it, for a harness
+ * that has one; otherwise only the variables its implementation adds for the profile. */
 export type EnvironmentLaunch = {
   readonly dir?: string;
   readonly env: Record<string, string>;
@@ -123,16 +113,15 @@ const generatedFor = (
   options: { readonly dir?: string },
 ): Effect.Effect<EnvironmentLaunch, BadRequestError> =>
   Effect.gen(function* () {
-    // opencode, claude and antigravity have no generated environment: only their flags apply
-    // (claude's and agy's model and effort), or for opencode's model a config layer. Warnings still
-    // reach the log and the pane.
-    if (resolved.harness !== "pi") {
+    // A harness without a generated environment runs as it is, with only its flags and the
+    // variables its implementation adds for the profile. Warnings still reach the log and the pane.
+    const implementation = implementationOf(resolved.harness);
+    const generator = implementation.generatedEnvironment;
+    if (generator === undefined) {
       yield* logWarnings(resolved.label, resolved.warnings);
-      const { model } = resolved.fields;
-      const env: Record<string, string> =
-        resolved.harness === "opencode" && model !== undefined
-          ? opencodeModelEnvironment(process.env[OPENCODE_CONFIG_CONTENT_ENV], model)
-          : {};
+      const env: Record<string, string> = {
+        ...implementation.profileVariables(resolved.fields, process.env),
+      };
       return {
         env,
         key: resolved.key,
@@ -143,18 +132,20 @@ const generatedFor = (
       };
     }
     const scopeBase = yield* subject.scopeBase(resolved);
-    const generatedEnvironment = yield* generateEnvironment({
-      stateDir: stateDir(),
-      changeId: subject.stateId,
-      harnessProfile: resolved,
-      ...(scopeBase === undefined ? {} : { scopeBase }),
-      ...(options.dir === undefined ? {} : { dir: options.dir }),
-    }).pipe(Effect.mapError((error) => badHarness(error.message)));
+    const generatedEnvironment = yield* generator
+      .generate({
+        stateDir: stateDir(),
+        changeId: subject.stateId,
+        harnessProfile: resolved,
+        ...(scopeBase === undefined ? {} : { scopeBase }),
+        ...(options.dir === undefined ? {} : { dir: options.dir }),
+      })
+      .pipe(Effect.mapError((error) => badHarness(error.message)));
     const warningsLine = warningsLineOf(generatedEnvironment.view.label, generatedEnvironment.view.warnings);
     yield* logWarnings(generatedEnvironment.view.label, generatedEnvironment.view.warnings);
     return {
       dir: generatedEnvironment.dir,
-      env: { PI_CODING_AGENT_DIR: generatedEnvironment.dir },
+      env: { ...generator.variables(generatedEnvironment.dir) },
       key: generatedEnvironment.view.key,
       label: generatedEnvironment.view.label,
       ...(warningsLine === undefined ? {} : { warningsLine }),
@@ -187,7 +178,7 @@ export const orchestratorHarnessProfileKey = (workspace: Workspace): string => {
   return (
     (settings.orchestratorHarnessProfile || undefined) ??
     settings.harnessProfileDefaults?.user ??
-    DEFAULT_HARNESS_PROFILE_KEY
+    defaultHarnessProfile(workspace).key
   );
 };
 
@@ -206,6 +197,8 @@ export const orchestratorHarnessProfileLaunch = (
     if (Result.isFailure(resolved)) {
       return yield* badHarness(`harness profile "${key}": ${describeHarnessProfileError(resolved.failure)}`);
     }
+    // Refused before anything is generated for it.
+    yield* refuseDisabled(resolved.success.harness, currentAvailabilityInputs(workspace));
     const launch = yield* generatedFor(
       {
         stateId,
@@ -317,14 +310,6 @@ const resolvedOne = (
 
 const shell = (): string => process.env.SHELL ?? "/bin/sh";
 
-/** A shell word, quoted for `/bin/sh -c`. */
-const shellWord = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
-
-/** A first message as a harness takes it on its command line, where a newline and a tab are text
- * and no other control character belongs. */
-const firstMessageWord = (prompt: string): string =>
-  shellWord(prompt.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ""));
-
 /** Run a command through a shell, printing the warning line first when there is one. */
 export const withWarningsLine = (command: readonly string[], warningsLine?: string): readonly string[] =>
   warningsLine === undefined
@@ -342,33 +327,30 @@ export type HarnessWindowCommandOptions = {
   readonly prompt?: string;
   /** Where the pane's questions and subagents go; the harness's own when absent. */
   readonly settings?: PaneSettings;
-  /** A session of this harness to resume instead of starting a new one: pi's and opencode's
-   * `--session`, claude's `--resume`. agy has no way to resume a session by id. */
+  /** A session of this harness to resume instead of starting one, for a harness that resumes by
+   * id. */
   readonly resumeSessionId?: string;
-  /** opencode only: the session a new window that starts on a prompt is opened in, made first with
-   * the profile's model, and who submits the prompt: Corvi's plugin, when it is installed, or
-   * opencode's own `--prompt` (`opencodeWindowLaunch`). */
-  readonly newSession?: { readonly id: string; readonly submittedBy: "plugin" | "opencode" };
+  /** For a harness whose prompted window opens a session made first: that session, and whether
+   * Corvi's global extension is installed to submit the prompt. */
+  readonly newSession?: { readonly id: string; readonly extensionInstalled: boolean };
 };
 
-/** A new opencode session id, in the form opencode takes: `ses_` and 32 hex digits. */
-const newOpencodeSessionId = (): string => `ses_${randomBytes(16).toString("hex")}`;
-
-/** Who submits a new opencode window's first prompt: Corvi's plugin when it is installed in `dirs`,
- * else opencode's own `--prompt`. */
-const firstPromptSubmitter = (dirs: ExtensionDirs | undefined): Effect.Effect<"plugin" | "opencode"> =>
-  dirs === undefined
-    ? Effect.succeed("opencode")
-    : Effect.map(inspectGlobalExtension("opencode", dirs), (inspection) =>
-        inspection._tag === "Installed" ? "plugin" : "opencode",
+/** Whether a harness's global extension is installed in `dirs`: it then submits a prompted
+ * window's first prompt. */
+const extensionInstalled = (
+  harness: HarnessImplementation,
+  dirs: ExtensionDirs | undefined,
+): Effect.Effect<boolean> =>
+  dirs === undefined || harness.globalExtension === undefined
+    ? Effect.succeed(false)
+    : Effect.map(
+        inspectGlobalExtension(harness.globalExtension, dirs),
+        (inspection) => inspection._tag === "Installed",
       );
 
-/** The command a harness window runs: the profile's program, with the flags it applies — opencode
- * its own private server (its model is in the pane's environment, and a prompted window's session is
- * made with it first, see `newSession`), claude its model and effort, agy
- * its model, effort and the pane's directory trusted for the session, pi none — and the warning line
- * before it. Claude's Corvi plugin comes from the pane's environment (`CLAUDE_CODE_PLUGIN_DIRS`),
- * agy's from the plugin `bun run extension:install:antigravity` links; neither is a flag here. */
+/** The command a harness window runs: the profile's program, with the flags its implementation
+ * applies for the profile, the pane's tools, the first message and a resume, and the warning line
+ * before it. */
 export const harnessWindowCommand = (
   harnessProfile: Pick<ResolvedHarnessProfile, "harness" | "fields">,
   {
@@ -380,74 +362,21 @@ export const harnessWindowCommand = (
     newSession,
   }: HarnessWindowCommandOptions,
 ): string => {
+  const implementation = implementationOf(harnessProfile.harness);
   const warnings = warningsLine === undefined ? [] : [`printf '%s\\n' ${shellWord(warningsLine)};`];
-  const pinned =
-    harnessProfile.harness !== "opencode" ||
-    prompt === undefined ||
-    resumeSessionId !== undefined ||
-    newSession === undefined
-      ? undefined
-      : opencodeWindowLaunch({
-          sessionId: newSession.id,
-          cwd: directory,
-          ...(harnessProfile.fields.model === undefined ? {} : { model: harnessProfile.fields.model }),
-          prompt,
-          submittedBy: newSession.submittedBy,
-        });
-  if (pinned !== undefined)
-    return [...warnings, `exec ${[pinned.command, ...pinned.args].map(shellWord).join(" ")}`].join(" ");
-  // agy cannot resume by id: a resume is never asked of it (the session list has none of its).
-  const resume =
-    resumeSessionId === undefined || harnessProfile.harness === "antigravity"
-      ? []
-      : [`${harnessProfile.harness === "claude" ? "--resume" : "--session"} ${shellWord(resumeSessionId)}`];
   const { model, effort } = harnessProfile.fields;
-  const disallowed = claudeDisallowedTools(settings);
-  const program = harnessProfile.harness === "antigravity" ? "agy" : harnessProfile.harness;
-  const flags =
-    harnessProfile.harness === "claude"
-      ? [
-          ...(model === undefined ? [] : [`--model ${shellWord(model)}`]),
-          // A level claude does not accept is a warning on the profile, and is not passed.
-          ...(effort === undefined || !isClaudeEffort(effort) ? [] : [`--effort ${shellWord(effort)}`]),
-          ...(disallowed.length === 0 ? [] : [`--disallowedTools ${disallowed.join(",")}`]),
-        ]
-      : harnessProfile.harness === "antigravity"
-        ? antigravityArgs({
-            cwd: directory,
-            ...(model === undefined ? {} : { model }),
-            ...(effort === undefined ? {} : { effort }),
-          }).map(shellWord)
-        : harnessProfile.harness === "opencode"
-          ? [...OPENCODE_PANE_FLAGS]
-          : [];
-  const firstMessage =
-    prompt === undefined
-      ? []
-      : harnessProfile.harness === "claude" || harnessProfile.harness === "pi"
-        ? // `--` so a message that begins with `-` is not read as a flag.
-          ["--", firstMessageWord(prompt)]
-        : harnessProfile.harness === "antigravity"
-          ? ["-i", firstMessageWord(prompt)]
-          : ["--prompt", firstMessageWord(prompt)];
-  return [...warnings, `exec ${program}`, ...flags, ...resume, ...firstMessage].join(" ");
+  const command = implementation.windowCommand({
+    directory,
+    ...(model === undefined ? {} : { model }),
+    ...(effort === undefined ? {} : { effort }),
+    ...(prompt === undefined ? {} : { prompt }),
+    tools: { questions: settings.questions, ownSubagents: keepsOwnSubagents(settings.subagents) },
+    // A harness that cannot resume by id is never asked to (the session list has none of its).
+    ...(resumeSessionId === undefined || implementation.resume !== "by-id" ? {} : { resumeSessionId }),
+    ...(newSession === undefined ? {} : { newSession }),
+  });
+  return [...warnings, command].join(" ");
 };
-
-/** Claude Code's own tool for asking the user, which blocks the turn until they answer. */
-const CLAUDE_QUESTION_TOOL = "AskUserQuestion";
-
-/** Claude Code's own tools that start subagents. `Agent` covers its older name, `Task`, which is an
- * alias of it; `Workflow` runs several, and is offered only to some sessions (denying a tool that
- * is not there is no error). Checked against `claude` 2.1.337. */
-const CLAUDE_SUBAGENT_TOOLS = ["Agent", "Workflow"];
-
-/** The tools Claude starts without. Questions through Corvi: without its own question tool the agent
- * cannot stop to ask in the terminal, which is the point. Delegation to Corvi's subagents or to
- * none: without its own. */
-const claudeDisallowedTools = ({ questions, subagents }: PaneSettings): readonly string[] => [
-  ...(questions === "corvi" ? [CLAUDE_QUESTION_TOOL] : []),
-  ...(keepsOwnSubagents(subagents) ? [] : CLAUDE_SUBAGENT_TOOLS),
-];
 
 /** What opens a window: the real host, or a test's capture. */
 export type OpenHarnessWindow = (
@@ -481,19 +410,19 @@ export type HarnessWindowStart = {
 const USER_OPENED: HarnessWindowStart = { intent: "activate" };
 
 /** Why an agent on `harness` would never report its state to Corvi, or undefined when nothing
- * stands in the way. Only agy and opencode depend on a global link; claude and pi load Corvi's
- * extension from the running checkout in every pane. */
+ * stands in the way. Only a harness whose Corvi extension is linked globally depends on a link; the
+ * others load Corvi's extension from the running checkout in every pane. */
 const reporterProblem = (
-  harness: ResolvedHarnessProfile["harness"],
+  harness: HarnessImplementation,
   dirs: ExtensionDirs,
 ): Effect.Effect<string | undefined> => {
-  const extension = globalExtensionOf(harness);
+  const extension = harness.globalExtension;
   if (extension === undefined) return Effect.succeed(undefined);
   return Effect.map(inspectGlobalExtension(extension, dirs), (inspection) => {
     const problem = describeExtensionProblem(extension, inspection);
     return problem === undefined
       ? undefined
-      : `an agent on ${harness} here would never tell Corvi whether it is working: ${problem}`;
+      : `an agent on ${harness.id} here would never tell Corvi whether it is working: ${problem}`;
   });
 };
 
@@ -516,6 +445,8 @@ export const openHarnessWindow = (
       );
     }
     const harnessProfile = resolved.success;
+    yield* refuseDisabled(harnessProfile.harness, currentAvailabilityInputs(workspaceOf(change)));
+    const implementation = implementationOf(harnessProfile.harness);
     const root = changeDir(change);
     if (input.resume !== undefined) {
       // A session is resumed by its own harness, in the directory it ran in: the change's.
@@ -523,6 +454,10 @@ export const openHarnessWindow = (
         return yield* badHarness(
           `a ${input.resume.harness} session cannot be resumed by harness profile "${harnessProfile.label}" (${harnessProfile.harness})`,
         );
+      }
+      // A harness that cannot resume a session by its id would open a fresh one under that id.
+      if (implementation.resume !== "by-id") {
+        return yield* badHarness(`${implementation.label} cannot resume a session by its id`);
       }
       // The change's directory as configured, and as the OS reports it: a harness records the path
       // its process saw.
@@ -535,7 +470,7 @@ export const openHarnessWindow = (
       }
     }
     if (start.reporterDirs !== undefined) {
-      const problem = yield* reporterProblem(harnessProfile.harness, start.reporterDirs);
+      const problem = yield* reporterProblem(implementation, start.reporterDirs);
       if (problem !== undefined) return yield* badHarness(problem);
     }
     const launch = yield* generated(change, harnessProfile, {});
@@ -552,10 +487,13 @@ export const openHarnessWindow = (
     // Read when the pane is launched: the pane's tools and flags are fixed from here on.
     const settings = yield* paneSettingsOf(change);
     const newSession =
-      harnessProfile.harness === "opencode" && start.prompt !== undefined && input.resume === undefined
+      implementation.newSessionId !== undefined && start.prompt !== undefined && input.resume === undefined
         ? {
-            id: newOpencodeSessionId(),
-            submittedBy: yield* firstPromptSubmitter(start.reporterDirs ?? runtimeAgentExtensions()?.dirs),
+            id: implementation.newSessionId(),
+            extensionInstalled: yield* extensionInstalled(
+              implementation,
+              start.reporterDirs ?? runtimeAgentExtensions()?.dirs,
+            ),
           }
         : undefined;
     const command = harnessWindowCommand(harnessProfile, {
@@ -566,7 +504,7 @@ export const openHarnessWindow = (
       resumeSessionId: input.resume?.sessionId,
       ...(newSession === undefined ? {} : { newSession }),
     });
-    if (harnessProfile.harness === "claude") yield* trustClaudeLaunch(change, directory, launch.env);
+    yield* trustLaunch(implementation, change, directory, launch.env);
     const window = yield* Effect.tryPromise({
       try: () =>
         open(changeOwner(change.id), directory, command, {

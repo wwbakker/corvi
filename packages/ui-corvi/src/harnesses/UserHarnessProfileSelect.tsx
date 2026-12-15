@@ -30,7 +30,7 @@ export function UserHarnessProfileSelect({
       .then(setListed)
       .catch(() => setListed(null));
   }, [changeId, client]);
-  const fallback = listed?.selection.userDefault ?? "builtin:pi";
+  const fallback = listed?.selection.userDefault ?? "the change default";
   const choose = async (key: string): Promise<void> => {
     setSaving(true);
     try {
@@ -58,6 +58,9 @@ export function UserHarnessProfileSelect({
           </option>
         ))}
       </select>
+      {listed?.selection.userDefaultNote !== undefined && (
+        <small className="hint">{listed.selection.userDefaultNote}.</small>
+      )}
     </label>
   );
 }

@@ -13,10 +13,10 @@
  * An item is told about once (`notifiedAt`), marked before the line is typed: a line typed twice
  * would start two turns, while one that failed to type is still read on the next tool call.
  * Best-effort throughout: a failure is logged, never the failure of the request behind it. */
-import { Effect, FiberSet, Schema, type Scope } from "effect";
+import { Effect, FiberSet, type Scope } from "effect";
 
-import { turnsTypedIntoPane, typedTurn } from "@corvi/agents/harness";
-import { Harness } from "@corvi/contracts/harness-profiles";
+import { typedTurn } from "@corvi/agents/harness";
+import { turnsTypedIntoPane } from "../../harnesses/server/implementation.ts";
 import type { Change } from "@corvi/changes/record";
 import {
   INBOX_LONG_POLL_SECONDS,
@@ -73,8 +73,6 @@ const park = (sessionId: string): { readonly woken: Effect.Effect<void>; readonl
   };
 };
 
-const isHarness = Schema.is(Harness);
-
 /** A question to the terminal host, whose failure (a host that is restarting) is a failure to
  * log like any other here, not a defect. */
 const asked = <A>(ask: () => Promise<A>): Effect.Effect<A, { readonly message: string }> =>
@@ -83,7 +81,7 @@ const asked = <A>(ask: () => Promise<A>): Effect.Effect<A, { readonly message: s
 const typedInto = (sessionId: string): Effect.Effect<boolean, { readonly message: string }> =>
   Effect.map(
     asked(() => agentOfSession(sessionId)),
-    (agent) => agent !== undefined && isHarness(agent) && turnsTypedIntoPane(agent),
+    (agent) => agent !== undefined && turnsTypedIntoPane(agent),
   );
 
 /** Tell every asker of this change that sits at its prompt about its unread items. `only` limits

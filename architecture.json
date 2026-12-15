@@ -17,11 +17,7 @@
       "dependsOn": ["@corvi/contracts", "@corvi/configuration"]
     },
     "@corvi/agents": {
-      "dependsOn": ["@corvi/contracts", "@corvi/markdown"],
-      "runtime": {
-        "@corvi/claude": "points Claude Code at the plugin directory",
-        "@corvi/pi": "adds pi's Corvi extension (src) to every generated harness"
-      }
+      "dependsOn": ["@corvi/contracts", "@corvi/markdown"]
     },
     "@corvi/actions": {
       "dependsOn": ["@corvi/contracts", "@corvi/markdown", "@corvi/terminals"],
@@ -93,7 +89,11 @@
         "@corvi/github",
         "@corvi/jira",
         "@corvi/azure-devops",
-        "@corvi/shell"
+        "@corvi/shell",
+        "@corvi/pi-harness",
+        "@corvi/claude-harness",
+        "@corvi/opencode-harness",
+        "@corvi/antigravity-harness"
       ],
       "node": true,
       "runtime": {
@@ -156,6 +156,24 @@
     "@corvi/integration-tests": {
       "dependsOn": [],
       "integration": true
+    },
+    "@corvi/pi-harness": {
+      "dependsOn": ["@corvi/agents", "@corvi/contracts"],
+      "runtime": {
+        "@corvi/pi": "adds pi's Corvi extension (src) to every generated agent directory"
+      }
+    },
+    "@corvi/claude-harness": {
+      "dependsOn": ["@corvi/agents", "@corvi/contracts"],
+      "runtime": {
+        "@corvi/claude": "points Claude Code at the plugin directory"
+      }
+    },
+    "@corvi/opencode-harness": {
+      "dependsOn": ["@corvi/agents", "@corvi/contracts"]
+    },
+    "@corvi/antigravity-harness": {
+      "dependsOn": ["@corvi/agents"]
     }
   }
 }

@@ -1,15 +1,12 @@
 import { expect, test } from "bun:test";
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
 import { Result } from "effect";
 
-import { builtinHarnessProfilesDir } from "../src/node/index.ts";
 import {
   mergeHarnessProfileFields,
   parseHarnessProfileFields,
   type HarnessProfileFields,
 } from "../src/harnessProfileFields.ts";
-import { BUILTIN_HARNESS_PROFILE_IDS, parseHarnessProfileFile } from "../src/harnessProfileFile.ts";
+import { parseHarnessProfileFile } from "../src/harnessProfileFile.ts";
 
 /** The fields of a frontmatter object, without the profile it is based on (which is not a setting). */
 const fieldsOf = (source: Record<string, unknown>): HarnessProfileFields => {
@@ -18,51 +15,6 @@ const fieldsOf = (source: Record<string, unknown>): HarnessProfileFields => {
   const { basedOnHarnessProfile: _base, ...fields } = parsed.success;
   return fields;
 };
-
-test("every shipped harness is a valid harness profile file, and every chain ends at one", () => {
-  const names = readdirSync(builtinHarnessProfilesDir())
-    .filter((name) => name.endsWith(".harness.md"))
-    .sort();
-  expect(names).toEqual([
-    "antigravity.harness.md",
-    "claude.harness.md",
-    "opencode.harness.md",
-    "pi-bare.harness.md",
-    "pi.harness.md",
-  ]);
-  const ids = names.map((name) => name.slice(0, -".harness.md".length));
-  expect([...ids].sort()).toEqual([...BUILTIN_HARNESS_PROFILE_IDS].sort());
-  for (const name of names) {
-    const parsed = parseHarnessProfileFile(readFileSync(join(builtinHarnessProfilesDir(), name), "utf8"));
-    expect(Result.isSuccess(parsed)).toBe(true);
-  }
-  const bare = parseHarnessProfileFile(
-    readFileSync(join(builtinHarnessProfilesDir(), "pi-bare.harness.md"), "utf8"),
-  );
-  expect(Result.isSuccess(bare)).toBe(true);
-  if (Result.isSuccess(bare)) {
-    // The program is inherited through the base; the file itself only narrows the sections.
-    expect(bare.success.basedOnHarnessProfile).toBe("pi");
-    expect(bare.success.harness).toBeUndefined();
-    expect(bare.success.extensions).toEqual({ mode: "none", include: [], exclude: [] });
-    expect(bare.success.skills).toEqual({ mode: "none", include: [], exclude: [] });
-  }
-  const opencode = parseHarnessProfileFile(
-    readFileSync(join(builtinHarnessProfilesDir(), "opencode.harness.md"), "utf8"),
-  );
-  expect(Result.isSuccess(opencode)).toBe(true);
-  if (Result.isSuccess(opencode)) expect(opencode.success.harness).toBe("opencode");
-  const claude = parseHarnessProfileFile(
-    readFileSync(join(builtinHarnessProfilesDir(), "claude.harness.md"), "utf8"),
-  );
-  expect(Result.isSuccess(claude)).toBe(true);
-  if (Result.isSuccess(claude)) expect(claude.success.harness).toBe("claude");
-  const antigravity = parseHarnessProfileFile(
-    readFileSync(join(builtinHarnessProfilesDir(), "antigravity.harness.md"), "utf8"),
-  );
-  expect(Result.isSuccess(antigravity)).toBe(true);
-  if (Result.isSuccess(antigravity)) expect(antigravity.success.harness).toBe("antigravity");
-});
 
 test("a harness profile file parses the whole vocabulary, and the body is notes", () => {
   const parsed = parseHarnessProfileFile(
@@ -107,7 +59,10 @@ test("a file that is not a harness is refused with the reasons", () => {
   expect(Result.isFailure(noLabel)).toBe(true);
   if (Result.isFailure(noLabel)) expect(noLabel.failure.reasons.join("; ")).toContain("label");
 
-  const badAgent = parseHarnessProfileFile("---\nlabel: X\nharness: cursor\n---\nnotes");
+  // Any harness id parses: which harnesses there are is the registry's, and discovery reports an
+  // unknown one. A value that is not an id is still refused.
+  expect(Result.isSuccess(parseHarnessProfileFile("---\nlabel: X\nharness: cursor\n---\nnotes"))).toBe(true);
+  const badAgent = parseHarnessProfileFile("---\nlabel: X\nharness: 7\n---\nnotes");
   expect(Result.isFailure(badAgent)).toBe(true);
   if (Result.isFailure(badAgent)) expect(badAgent.failure.reasons.join("; ")).toContain("harness");
 

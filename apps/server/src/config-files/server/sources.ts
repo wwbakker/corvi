@@ -2,6 +2,7 @@
  * what the index says of a file and what a reference can name both come from here, so the rules for
  * which files count (a file that does not parse, a user's file named like a built-in harness, the
  * second of a script and a prompt with one name) are the discoveries' and nobody else's. */
+import { HARNESSES } from "../../harnesses/registry.ts";
 import { Effect } from "effect";
 
 import {
@@ -66,7 +67,7 @@ export const readSources = (sources: ConfigSources): Effect.Effect<ReadSources> 
         }));
     const actions = mergeActionFiles(actionInputs());
     const subagents = mergeSubagentProfileFiles(inputs("subagent"));
-    const harnesses = mergeHarnessProfileFiles(inputs("harness"));
+    const harnesses = mergeHarnessProfileFiles(inputs("harness"), HARNESSES.catalog);
     const workflows = mergeWorkflowFiles({
       templates: inputs("workflow").filter((file) => file.readable),
       steps: inputs("step").filter((file) => file.readable),

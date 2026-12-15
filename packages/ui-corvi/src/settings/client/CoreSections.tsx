@@ -163,7 +163,7 @@ export function IdeationSection({ scope }: { scope: SettingsScope }): JSX.Elemen
       />
       <Field
         label="Orchestrator: harness profile"
-        hint="The harness profile the feedback orchestrator's own pane runs, by key (workspace:claude-opus). Empty: the default user harness profile. The Orchestrator tab offers the profiles to pick from."
+        hint="The harness profile the feedback orchestrator's own pane runs, by key (workspace:deep-review). Empty: the default user harness profile. The Orchestrator tab offers the profiles to pick from."
         value={scope.value("orchestratorHarnessProfile")}
         placeholder={scope.inherited("orchestratorHarnessProfile") || "default user harness profile"}
         locked={scope.lock("orchestratorHarnessProfile")}
@@ -309,7 +309,14 @@ export function HarnessProfileDefaultsSection({
   workspaceId?: string;
 }): JSX.Element {
   const [files, setFiles] = useState<
-    readonly { key: string; label: string; problem?: string; harness?: Harness; enabled?: false }[]
+    readonly {
+      key: string;
+      label: string;
+      problem?: string;
+      harness?: Harness;
+      enabled?: false;
+      unavailable?: string;
+    }[]
   >([]);
   const [available, setAvailable] = useState(false);
   useEffect(() => {
@@ -327,6 +334,7 @@ export function HarnessProfileDefaultsSection({
               label: `${harness.label} (${harness.source === "workspace" ? "workspace" : harness.source})`,
               ...(harness.problem === undefined ? {} : { problem: harness.problem }),
               ...(harness.harness === undefined ? {} : { harness: harness.harness }),
+              ...(harness.unavailable === undefined ? {} : { unavailable: harness.unavailable }),
             }))
             .sort((left, right) => left.label.localeCompare(right.label)),
         );
@@ -356,7 +364,7 @@ export function HarnessProfileDefaultsSection({
           disabled={!available}
           onChange={(event) => pick(kind, event.target.value)}
         >
-          <option value="">Default ({inherited[kind] ?? "builtin:pi"})</option>
+          <option value="">Default ({inherited[kind] ?? "the default harness"})</option>
           {value !== undefined && !offered.some((file) => file.key === value) && (
             <option value={value}>{value} (not available in this scope)</option>
           )}

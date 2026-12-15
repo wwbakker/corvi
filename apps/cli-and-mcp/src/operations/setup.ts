@@ -37,26 +37,30 @@ export const subagentProfileList = operation({
   },
 });
 
-const HARNESS_PROGRAMS: readonly { readonly harness: string; readonly profile: string }[] = [
-  { harness: "pi", profile: "builtin:pi" },
-  { harness: "opencode", profile: "builtin:opencode" },
-  { harness: "claude", profile: "builtin:claude" },
-  { harness: "antigravity", profile: "builtin:antigravity" },
-];
-
 export const harnessList = operation({
   name: "harness.list",
   cliPath: ["harness", "list"],
   audience: { agent: "setup" },
-  summary: "the programs (pi, opencode, claude, antigravity) and their built-in profiles",
-  // The same for every change: it reads neither the change nor the server's configuration.
+  summary: "the harnesses (the programs a pane runs), their built-in profiles, and which can run here",
+  // The same for every change: the server's own harnesses, on its machine, as the global settings
+  // turn them on or off.
   scope: "global",
   parameters: NoParameters,
-  run: async () =>
-    done(
-      { harnesses: HARNESS_PROGRAMS },
-      HARNESS_PROGRAMS.map((one) => `${one.harness}\t${one.profile}`).join("\n"),
-    ),
+  run: async (context) => {
+    const catalog = await context.client.harnessProfiles.harnesses();
+    return done(
+      catalog,
+      catalog.harnesses
+        .map(
+          (one) =>
+            `${one.id}\t${one.builtinProfile}\t${one.label}${one.default ? "\t(default)" : ""}${
+              one.unavailable === undefined ? "" : `\t(${one.unavailable})`
+            }`,
+        )
+        .concat(catalog.defaultNote === undefined ? [] : [catalog.defaultNote])
+        .join("\n"),
+    );
+  },
 });
 
 export const harnessProfileList = operation({
@@ -75,7 +79,9 @@ export const harnessProfileList = operation({
           (harness) =>
             `${harness.key}\t${harness.harness ?? "?"}\t${harness.label}${
               harness.enabled === false ? "\t(off)" : ""
-            }${harness.problem === undefined ? "" : `\t(${harness.problem})`}`,
+            }${harness.unavailable === undefined ? "" : `\t(${harness.unavailable})`}${
+              harness.problem === undefined ? "" : `\t(${harness.problem})`
+            }`,
         )
         .join("\n"),
     );
@@ -125,13 +131,14 @@ export const harnessProfileShow = operation({
     const listed = await context.client.harnessProfiles.show(inChange(context), params.key);
     const [found] = listed.harnessProfiles;
     if (found === undefined) throw new CliFailure(`no such harness profile: ${params.key}`, EXIT.refused);
+    const lines =
+      found.view === undefined
+        ? [`${found.key}\t${found.label}\t${found.harness ?? "?"}`, found.problem ?? "no resolved view"]
+        : harnessProfileViewLines(found.view);
+    // Resolved or not, a profile whose harness cannot run here says why.
     return done(
       found,
-      found.view === undefined
-        ? [`${found.key}\t${found.label}\t${found.harness ?? "?"}`, found.problem ?? "no resolved view"].join(
-            "\n",
-          )
-        : harnessProfileViewLines(found.view).join("\n"),
+      [...lines, ...(found.unavailable === undefined ? [] : [`cannot run: ${found.unavailable}`])].join("\n"),
     );
   },
 });

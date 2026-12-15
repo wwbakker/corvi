@@ -12,13 +12,9 @@ import { Effect, Layer } from "effect";
 import { layer as changesNodeLayer, progressLayer, shelvesLayer, storeLayer } from "@corvi/changes/node";
 import type { AgentTranscripts } from "@corvi/agents/transcripts";
 import { childEnv } from "../capabilities/env.ts";
-import {
-  claudeProjectsRoot,
-  claudeProjectsRoots,
-  opencodeIfUsed,
-  piSessionRoots,
-  transcriptsLayer,
-} from "@corvi/agents/node";
+import { homedir } from "node:os";
+import { HARNESSES } from "../harnesses/registry.ts";
+import { transcriptsLayer, type IdentifiedTranscriptStore } from "@corvi/agents/node";
 import type { RootPair } from "@corvi/changes/node";
 import type { OperationProgress } from "@corvi/changes/progress";
 import { ChangeRepositories } from "@corvi/changes/repositories";
@@ -278,31 +274,25 @@ export const changeShelvesLayer = (roots: readonly RootPair[]): Layer.Layer<Chan
     Layer.provide(shelvesLayer({ roots })),
   );
 
-/** The agents' own session stores, where their own environment puts them: pi's session roots
- * (`PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, its `sessionDir` setting), Claude Code's
- * `projects/` (`CLAUDE_CONFIG_DIR`, default `~/.claude`, and the selected Omarchy account's), and
- * opencode only when it has a database (`OPENCODE_DB`) to ask. Resolved when the layer is built, so a
- * settings change of the agent's applies to the next archive. */
+/** The agents' own session stores, where their own environment puts them: every harness that keeps
+ * transcripts, asked for its store (`transcripts` on its implementation) with the environment a
+ * pane's program gets. A harness with nothing to ask (not used on this machine) has no store.
+ * Resolved when the layer is built, so a settings change of the agent's applies to the next
+ * archive. */
 export const agentTranscriptsLayer: Layer.Layer<AgentTranscripts> = Layer.unwrap(
   Effect.gen(function* () {
-    const roots = yield* piSessionRoots();
-    const opencode = yield* opencodeIfUsed();
-    // Asked with the environment a pane's claude gets, as the trust for its directory is
-    // (`harnesses/server/claudeTrust.ts`).
     const launchEnv = childEnv(process.env);
-    const claudeRoots = yield* claudeProjectsRoots(launchEnv).pipe(
-      Effect.catchTag("ClaudeAccountError", (error) =>
-        Effect.sync(() => {
-          console.error(`could not look up claude's account for its transcripts: ${error.message}`);
-          return [claudeProjectsRoot(launchEnv)];
-        }),
-      ),
-    );
-    return transcriptsLayer({
-      piSessionRoots: roots,
-      ...(opencode ? { opencode } : {}),
-      claudeProjectsRoots: claudeRoots,
-    });
+    const stores: IdentifiedTranscriptStore[] = [];
+    for (const harness of HARNESSES.all) {
+      if (harness.transcripts === "none") continue;
+      const store = yield* harness.transcripts.store(launchEnv, homedir());
+      stores.push({
+        harness: harness.id,
+        copies: harness.transcripts.copies,
+        ...(store === undefined ? {} : { store }),
+      });
+    }
+    return transcriptsLayer(stores);
   }),
 );
 

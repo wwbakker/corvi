@@ -27,6 +27,7 @@ test("the settings view decodes, and writing it names the settings route", async
       env: {},
       devices: [],
       remoteAccess: { enabled: false, port: 4110 },
+      disabledHarnesses: [],
     },
     remoteAccessStatus: { enabled: false, listening: false },
     overridden: {},

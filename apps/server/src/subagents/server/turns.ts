@@ -11,7 +11,7 @@ import {
   type SubagentMessage,
   type SubagentWithMessages,
 } from "@corvi/agents/instance";
-import { turnsTypedIntoPane } from "@corvi/agents/harness";
+import { turnsTypedIntoPane } from "../../harnesses/server/implementation.ts";
 import { appendMessageAndPatch, claimInbound, listInstances } from "@corvi/agents/node";
 import {
   SUBAGENT_LONG_POLL_SECONDS,

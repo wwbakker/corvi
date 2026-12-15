@@ -89,6 +89,10 @@ workspace's `settings`, where it overrides the global one key by key. The settin
   them; an empty list means none. See [integrations](integrations.md).
 - `extensionSettings`: the settings the extensions declare, under their own name.
 - `env`: environment variables added to every `gh`, `az` and Jira call made in this scope.
+- `disabledHarnesses`: the harnesses turned off in this scope, by id (`["antigravity"]`). A
+  workspace's list replaces the global one, as `extensions` does: it can turn a harness off for
+  itself, or back on. Absent means none is off. Edited under Settings → Workspace → Harnesses; see
+  [harnesses and harness profiles](#harnesses-and-harness-profiles).
 
 Top-level and machine-level — not settings, and with no workspace override — are also:
 
@@ -403,7 +407,9 @@ place under the `builtin:` key.
 `harness:` names the program; `basedOnHarnessProfile:` names the profile a file is layered on, by
 name (`pi-bare`), path or key (`builtin:pi`). One key, one meaning: `harness:` never names a profile.
 Only a built-in chain end declares the program (a file that switches it is an error); every other
-file inherits it. A user file without a base inherits the built-in `pi`.
+file inherits it. A user file without a base inherits the default harness's built-in profile
+(`pi`'s). A `harness:` that names no harness Corvi has is an error naming it, usually a profile's
+id written where `basedOnHarnessProfile:` belongs.
 
 Scalars are the child's when set and inherited otherwise; a section `mode: all|none` replaces the
 section while `include`/`exclude` add to its parent's lists. `instructions` replaces the base
@@ -457,8 +463,21 @@ repository profile reaches a change through its checkout: a fresh worktree carri
 committed (tracked) in the source repository, while an in-place checkout also offers an untracked
 file there, because launch discovery reads that same directory.
 
-The `corvi harness` command reads the same: `list` names the programs, and `profile list` and
-`profile show <key>` the profiles behind them.
+**Settings → Workspace → Harnesses** lists every harness with whether its program is installed —
+on the `PATH` Corvi's panes get, looked up each time the page is opened — and turns each one on or
+off, globally and per workspace (`disabledHarnesses`). A harness that is off or not installed is
+not offered: its profiles leave the selectors (one already selected stays, marked with why its
+harness cannot run, so it can be changed), and starting a window, a subagent or the orchestrator on a
+harness that is off is refused, naming this setting. A shell pane always opens.
+
+When nothing names a profile, a pane runs the default harness's built-in profile. If that harness
+is off or not installed, the first harness in Corvi's order that can run takes its place, and the
+Harnesses section and `corvi harness list` say so. A default profile you chose yourself is never
+replaced: if its harness cannot run, it is marked where it is chosen.
+
+The `corvi harness` command reads the same: `list` names the harnesses this server has, with
+their built-in profiles and why one cannot run here, and `profile list` and `profile show <key>`
+the profiles behind them (a profile whose harness cannot run says why).
 
 ## Subagent profiles
 

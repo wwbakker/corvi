@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import { access, readFile, stat } from "node:fs/promises";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 
-import { CORVI_MCP_SERVER, claudePluginDirs, corviClaudePluginDir } from "@corvi/agents/node";
+import { CORVI_MCP_SERVER } from "@corvi/agents/node";
+import { corviClaudePluginDir } from "@corvi/claude-harness/node";
 import { HOOK_EVENTS } from "../src/agent-state.ts";
 import { relayBudgetMs } from "../src/node/turn-outbox.ts";
 
@@ -109,13 +110,6 @@ test("Claude's own subagents are denied only where the workflow delegates to Cor
   expect(await ownSubagents({ CORVI_SESSION_ID: "pane-1" })).toBeUndefined();
   expect(await ownSubagents({ CORVI_SUBAGENTS: "corvi" })).toBeUndefined();
   expect(await ownSubagents({ ...pane, CORVI_SUBAGENT_ID: "sub-1" })).toBeUndefined();
-});
-
-test("a pane names Corvi's plugin first, keeps the user's own folders, and never names it twice", () => {
-  const plugin = "/corvi/integrations/claude";
-  expect(claudePluginDirs(undefined, plugin)).toBe(plugin);
-  expect(claudePluginDirs("", plugin)).toBe(plugin);
-  expect(claudePluginDirs(`/mine${delimiter}${plugin}`, plugin)).toBe(`${plugin}${delimiter}/mine`);
 });
 
 test("the plugin carries Corvi's MCP server: corvi mcp, from the pane's own PATH", async () => {

@@ -17,11 +17,25 @@ import { describeReferenceProblem, resolveReference } from "@corvi/markdown/scop
 import { openHarnessWindow } from "./server/env.ts";
 import { listWindows } from "../terminals/server/index.ts";
 import { harnessProfileChoices } from "./server/choices.ts";
+import { currentAvailabilityInputs, harnessCatalog } from "./server/availability.ts";
 import { changeOwner } from "../terminals/server/owner.ts";
 import { changeDir } from "../change/server/index.ts";
 import { agentTranscriptsLayer } from "../change/lifecycle-layer.ts";
 
 export const harnessProfileRoutes = guard({
+  // Every harness this server has, whether each can be offered on this machine, and which one is
+  // the default: in one workspace's settings with `?workspace=`, else in the global ones.
+  "/api/harnesses": {
+    GET: (req) => {
+      const id = new URL(req.url).searchParams.get("workspace") ?? undefined;
+      const workspace =
+        id === undefined ? undefined : runtimeConfig().workspaces.find((one) => one.id === id);
+      if (id !== undefined && workspace === undefined) {
+        return runRoute(Effect.fail(new BadRequestError({ message: `no such workspace: ${id}` })));
+      }
+      return runRoute(Effect.sync(() => json(harnessCatalog(currentAvailabilityInputs(workspace)))));
+    },
+  },
   "/api/harness-profiles": {
     GET: (req) => {
       const params = new URL(req.url).searchParams;

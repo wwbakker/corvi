@@ -18,7 +18,7 @@ export const status = operation({
     reason: Schema.optionalKey(Schema.Literals(["done", "input"])).annotate({
       description: "why it is waiting: done (the turn settled) or input (it needs you); only with waiting",
     }),
-    name: Schema.optionalKey(Schema.String).annotate({ description: "the agent's name (pi, claude, …)" }),
+    name: Schema.optionalKey(Schema.String).annotate({ description: "the agent's name: its harness id" }),
     sessionName: Schema.optionalKey(Schema.String).annotate({ description: "the agent session's title" }),
     agentSession: Schema.optionalKey(Schema.String).annotate({
       description: "the agent's own id of the session it has open, which it resumes that session by",

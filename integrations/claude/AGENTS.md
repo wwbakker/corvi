@@ -8,8 +8,8 @@ as a Claude Code plugin:
 pane's `PATH`), the hook shim `bin/hook`, and the TypeScript behind it. It runs
 inside Claude Code, not inside Corvi. Nothing is installed: every Corvi pane names this folder in
 `CLAUDE_CODE_PLUGIN_DIRS` (the server's pane environment, `apps/server/src/terminals/server/
-windows.ts`, through `@corvi/agents/node`'s `claudePluginDirs`), which Claude Code loads like a
-`--plugin-dir`.
+window-env.ts`, through the `claude` implementation's `paneEnvironment`: `@corvi/claude-harness`'s own
+`src/node/plugin.ts`), which Claude Code loads like a `--plugin-dir`.
 
 Two `PreToolUse` hooks are plain `sh` and not the reporter's: `bin/ask-user-question` denies Claude's
 own question tool where `CORVI_QUESTIONS=corvi`, and `bin/own-subagents` its own `Agent` (`Task`) and
@@ -85,6 +85,12 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
 - `./node/log`: the extension log sink, duplicated likewise and pinned by
   `tests/integration/app/integrationLog.test.ts`.
 
+## The Corvi side
+
+`harness/` is Claude Code's Corvi side, `@corvi/claude-harness`: its `HarnessImplementation`, the
+plugin directory a pane names, the per-session trust, its transcripts and the built-in `claude`
+profile. It runs in Corvi's server, not in Claude Code.
+
 ## Invariants
 
 - The Claude process is the hook's nearest non-shell ancestor. Verified against `claude` 2.1.333
@@ -117,7 +123,7 @@ Claude Code has hooks, not an in-process API, so the reporter is two halves:
 Corvi's reader for the protocol (`@corvi/agents/presenter`), the vocabulary (docs/manual/
 terminals.md), the pane environment that loads the plugin (apps/server), or a subagent's message
 delivery: the server types each message into the pane (`apps/server/src/subagents/server/typed.ts`),
-and the first one is the launch's prompt argument (`@corvi/agents/harness`'s `launchOf`).
+and the first one is the launch's prompt argument (the `claude` implementation's `subagent.launch`, `@corvi/claude-harness/node`).
 
 ## Public entrypoints
 
@@ -130,7 +136,8 @@ and the first one is the launch's prompt argument (`@corvi/agents/harness`'s `la
 
 ## Dependencies
 
-None: no `@corvi/*` package and no Claude Code SDK. Node built-ins only (`node:child_process`,
+None at run time: no `@corvi/*` package and no Claude Code SDK (the tests use `@corvi/agents`,
+`@corvi/claude-harness` and `@corvi/test-support`). Node built-ins only (`node:child_process`,
 `node:fs`, `node:os`, `node:path`, `node:url`). The code must run under Node's type stripping: no
 enums, namespaces or parameter properties, and `.ts` import extensions.
 

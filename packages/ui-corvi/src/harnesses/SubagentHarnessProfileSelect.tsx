@@ -31,7 +31,7 @@ export function SubagentHarnessProfileSelect({
       .then(setListed)
       .catch(() => setListed(null));
   }, [changeId, client]);
-  const fallback = listed?.selection.subagentDefault ?? "builtin:pi";
+  const fallback = listed?.selection.subagentDefault ?? "the change default";
   return (
     <label className="harness-select">
       <span>{label}</span>
@@ -48,6 +48,9 @@ export function SubagentHarnessProfileSelect({
           </option>
         ))}
       </select>
+      {listed?.selection.subagentDefaultNote !== undefined && (
+        <small className="hint">{listed.selection.subagentDefaultNote}.</small>
+      )}
     </label>
   );
 }

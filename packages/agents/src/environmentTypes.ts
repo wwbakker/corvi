@@ -1,25 +1,7 @@
-/** What a resolved profile becomes as a Pi agent directory — pure, over a base agent directory
- * already read.
- *
- * The plan is the single answer the launch writes and the Harnesses page shows: the same
- * `EnvironmentGenerationPlan` carries the generated `settings.json`, `mcp.json` and `AGENTS.md`, the
- * shared-state links, and the resolved view (chain, every extension/skill/package/MCP server with
- * its effective state and why, and the warnings). Page and launch cannot disagree because they
- * are one call.
- *
- * Pi 1.6.0 notes the generator encodes:
- *
- * - a generated agent directory discovers neither `<agent-dir>/extensions` nor
- *   `<agent-dir>/skills`; listing a directory or an item adds it;
- * - `~/.agents/skills` is always discovered from HOME, so an agent-directory-only selection
- *   turns it off with `!<home>/.agents/skills/*` and re-adds an included skill with `+<path>`;
- * - `-<absolute path>` removes an exact discovered item, `!<glob>` a set;
- * - `!**` followed by `+path` does not work, so the section is disabled with `!<dir>/*`.
- *
- * The base agent directory contributes what a default Pi start would: the entries under its
- * `extensions/` and `skills/`, the `packages` in its `settings.json`, the servers in its
- * `mcp.json`, and its `AGENTS.md`. Corvi's own extension is added by every profile unless the
- * file excludes it by the name `corvi`.
+/** A generated environment, as every harness that has one shares it: the resolved view the page
+ * shows (chain, each section's items with their effective state and origin, warnings), the error a
+ * generation fails with, and where a change's generated directories live. What a harness plans
+ * into it is its own (`generatedEnvironment` on its implementation).
  *
  * Paths use `/` on purpose: Corvi's server runs on macOS and Linux, and this module stays free of
  * `node:path` so the browser can import the view types.
@@ -28,86 +10,6 @@ import { Schema } from "effect";
 
 import type { Harness, HarnessProfileSectionMode } from "@corvi/contracts/harness-profiles";
 import type { HarnessProfileWarning, ResolvedHarnessProfile } from "./harnessProfileDiscovery.ts";
-
-/** Corvi's extension, by the name a profile file excludes it with. */
-export const CORVI_EXTENSION_NAME = "corvi";
-
-/** How a shared name is linked. A `file` is the user's own (configuration Pi only reads), linked
- * only while the base has it. A `state-file` is one Pi writes itself (credentials, the model
- * store, trust), linked even before the base has it: Pi writes through the link, so the file it
- * creates lands in the base and is shared from the first write. A `directory` is created in the
- * base and always linked. */
-export type SharedStateKind = "file" | "state-file" | "directory";
-
-/** The files and directories a generated agent directory links to the base agent directory, so
- * credentials, model configuration, trust, sessions and packages stay shared with every other
- * profile. */
-export const SHARED_STATE_NAMES: readonly { readonly name: string; readonly kind: SharedStateKind }[] = [
-  { name: "auth.json", kind: "state-file" },
-  { name: "mcp-auth.json", kind: "state-file" },
-  { name: "models.json", kind: "file" },
-  { name: "models-store.json", kind: "state-file" },
-  { name: "trust.json", kind: "state-file" },
-  { name: "keybindings.json", kind: "file" },
-  { name: "SYSTEM.md", kind: "file" },
-  { name: "APPEND_SYSTEM.md", kind: "file" },
-  { name: "sessions", kind: "directory" },
-  { name: "npm", kind: "directory" },
-  { name: "themes", kind: "directory" },
-  { name: "prompts", kind: "directory" },
-  { name: "bin", kind: "directory" },
-];
-
-/** One entry under the base agent directory's `extensions/` or `skills/`. */
-export type EnvironmentDirectoryItem = {
-  readonly name: string;
-  readonly path: string;
-  readonly location: "extensions" | "skills" | "agents-skills";
-};
-
-/** One package declared by the base `settings.json`, with the entry as written so a selected
- * package keeps its object form. */
-export type EnvironmentPackageItem = {
-  readonly name: string;
-  readonly source: string;
-  readonly entry: string | Readonly<Record<string, unknown>>;
-};
-
-/** What the base agent directory offers, read before planning. */
-export type EnvironmentCatalogs = {
-  readonly extensions: readonly EnvironmentDirectoryItem[];
-  readonly skills: readonly EnvironmentDirectoryItem[];
-  readonly packages: readonly EnvironmentPackageItem[];
-  readonly mcp: readonly string[];
-};
-
-/** The absolute paths the plan resolves names and relative entries against. `agentDir` is the
- * base `~/.pi/agent` (or `PI_CODING_AGENT_DIR`); `corviExtension` is this checkout's
- * `integrations/pi/src`. */
-export type EnvironmentBasePaths = {
-  readonly agentDir: string;
-  readonly extensionsDir: string;
-  readonly skillsDir: string;
-  readonly homeDir: string;
-  readonly homeSkillsDir: string;
-  readonly corviExtension: string;
-};
-
-/** The base state the plan starts from. `present` says whether a directory could be listed, so
- * an agent directory that has none is not named in the generated settings. */
-export type EnvironmentBase = {
-  readonly paths: EnvironmentBasePaths;
-  readonly present: {
-    readonly extensionsDir: boolean;
-    readonly skillsDir: boolean;
-  };
-  readonly settings: Readonly<Record<string, unknown>>;
-  readonly mcp: Readonly<Record<string, unknown>>;
-  readonly agentsMd?: string;
-  /** Whether the base has an `AGENTS.override.md`; the link is only made when it does. */
-  readonly agentsOverride?: boolean;
-  readonly catalogs: EnvironmentCatalogs;
-};
 
 /** The scope roots a relative `include`/`exclude` path resolves against: a workspace's config
  * directory, or a checkout root. */
@@ -182,23 +84,6 @@ export type EnvironmentView = {
   readonly warnings: readonly HarnessProfileWarning[];
 };
 
-export type EnvironmentSharedState = {
-  readonly name: string;
-  readonly target: string;
-  readonly kind: SharedStateKind;
-};
-
-/** Everything the writer needs, and the view the page shows. */
-export type EnvironmentGenerationPlan = {
-  readonly dir: string;
-  readonly settingsJson: string;
-  readonly mcpJson: string;
-  /** The generated `AGENTS.md`; absent means the profile and the base both have none. */
-  readonly agentsMd?: string;
-  readonly sharedState: readonly EnvironmentSharedState[];
-  readonly view: EnvironmentView;
-};
-
 export type EnvironmentGenerationOperation = "read" | "write" | "unsupported-harness";
 
 /** A generation failure. `path` names the file for read/write failures; `agent` names the
@@ -214,8 +99,46 @@ export class EnvironmentGenerationError extends Schema.TaggedError<EnvironmentGe
   },
 ) {}
 
-// --- Path helpers ----------------------------------------------------------------------------
+// --- Where a generated environment lives -----------------------------------------------------
 
 /** One directory name, with anything that could leave the tree or confuse a separator replaced.
  * A change id, workspace id, repository name and profile id are already file-shaped; this keeps a
  * foreign one from writing outside the state directory. */
+export const safeSegment = (value: string): string => {
+  // A reversible escape: unsafe characters become `-x<codepoint>`, so two ids that differ only by
+  // punctuation cannot land in the same directory. Leading dots are escaped too, so no segment is
+  // `.` or `..` and nothing leaves the state tree.
+  const cleaned = value
+    .replace(/[^A-Za-z0-9._-]/gu, (character) => `-x${character.codePointAt(0)?.toString(16) ?? "0"}`)
+    .replace(/^\./u, "-x2e");
+  return cleaned.length === 0 ? "unnamed" : cleaned;
+};
+
+/** A trailing slash never names anything. Stripped by hand rather than with `/\/+$/`: the regex
+ * over a path a repository supplies is quadratic on a long run of slashes. */
+export const withoutTrailingSlashes = (path: string): string => {
+  let end = path.length;
+  while (end > 0 && path.charCodeAt(end - 1) === 0x2f) end -= 1;
+  return path.slice(0, end);
+};
+
+/** `<stateDir>/harnesses/<changeId>/<source>/<origin>/<id>` (no origin segment for built-in and
+ * global harnesses). The path is stable across regenerations, which is what lets an existing
+ * shell find the same profile on the program's next start. */
+export const generatedEnvironmentDir = (
+  stateDir: string,
+  changeId: string,
+  profile: Pick<ResolvedHarnessProfile, "source" | "origin" | "id">,
+): string => {
+  const segments = [
+    environmentStateDir(stateDir, changeId),
+    safeSegment(profile.source),
+    ...(profile.origin === undefined ? [] : [safeSegment(profile.origin)]),
+    safeSegment(profile.id),
+  ];
+  return segments.join("/");
+};
+
+/** The generated state of one change: everything under it goes when the change is archived. */
+export const environmentStateDir = (stateDir: string, changeId: string): string =>
+  [withoutTrailingSlashes(stateDir), "harnesses", safeSegment(changeId)].join("/");

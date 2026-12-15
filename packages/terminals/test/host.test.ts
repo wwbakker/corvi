@@ -811,34 +811,6 @@ describe.skipIf(!usable)("terminal host under Node", () => {
     }
   }, 40_000);
 
-  test("tells pi the pane draws kitty graphics, unless the caller chose a protocol", async () => {
-    const fixture = await openHost();
-    try {
-      const print = 'printf "PROTOCOL=%s\\n" "$PI_IMAGE_PROTOCOL"; sleep 3';
-      const seeded: string[] = [];
-      fixture.client.onData("seeded", (data) => seeded.push(data.toString("utf8")));
-      await fixture.client.open("seeded", {
-        cwd: fixture.dir,
-        command: ["/bin/sh", "-c", print],
-        env: { PATH: process.env.PATH ?? "/usr/bin:/bin" },
-      });
-      await fixture.client.attach("seeded");
-      await waitFor("the seeded protocol", async () => seeded.join("").includes("PROTOCOL=kitty"));
-
-      const chosen: string[] = [];
-      fixture.client.onData("chosen", (data) => chosen.push(data.toString("utf8")));
-      await fixture.client.open("chosen", {
-        cwd: fixture.dir,
-        command: ["/bin/sh", "-c", print],
-        env: { PATH: process.env.PATH ?? "/usr/bin:/bin", PI_IMAGE_PROTOCOL: "none" },
-      });
-      await fixture.client.attach("chosen");
-      await waitFor("the chosen protocol", async () => chosen.join("").includes("PROTOCOL=none"));
-    } finally {
-      await closeHost(fixture);
-    }
-  }, 40_000);
-
   test("adopts a host after the client detaches", async () => {
     const fixture = await openHost();
     try {

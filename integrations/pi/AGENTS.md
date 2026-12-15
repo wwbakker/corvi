@@ -12,7 +12,7 @@ pi's extensions directory (`scripts/extension.ts` owns the mechanics).
 - `src/mcp.ts`: Corvi's tools — registers the `corvi mcp` server with `registerMcpServer` behind
   the pane gate (the pane's role, `src/pane-role.ts`), exposure `direct`, with a timeout past the 30 minutes a
   `subagent await` tool call may wait. Registered here rather than in the generated `mcp.json`, so a harness profile
-  cannot drop it; `@corvi/agents` keeps `builtin:mcp`, which runs it, on in every pane.
+  cannot drop it; `@corvi/pi-harness` (`harness/src/sections.ts`) keeps `builtin:mcp`, which runs it, on in every pane.
 - `./cli-guide`: the fallback for a pi without `registerMcpServer` — the compact `corvi` CLI
   pointer pi's system prompt gets behind the pane gate instead of the tools.
 - `src/pane-role.ts`: whose pane this is (a change's or a workspace's orchestrator's), the gate
@@ -36,6 +36,12 @@ pi's extensions directory (`scripts/extension.ts` owns the mechanics).
   are appended to the app log (`CORVI_LOG`) rather than written to the pane's screen, which Corvi
   parses and persists. Duplicated in `integrations/opencode/src/node/log.ts` and pinned equal by
   `tests/integration/app/integrationLog.test.ts`.
+
+## The Corvi side
+
+`harness/` is pi's Corvi side, `@corvi/pi-harness`: its `HarnessImplementation`, the generated
+environment (the planner in `src/plan.ts` and the writer in `src/node/environment.ts`), its
+transcripts and the built-in `pi` and `pi-bare` profiles. It runs in Corvi's server, not in pi.
 
 ## Does not own
 

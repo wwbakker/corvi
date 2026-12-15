@@ -1,11 +1,11 @@
 /** One harness-profile file: YAML frontmatter for the environment, the body as free-form notes
  * for the reader.
  *
- * A harness profile is a named, file-defined Pi environment: the harness (program) it runs, the
+ * A harness profile is a named, file-defined environment: the harness (program) it runs, the
  * model and effort, the extra models, the instructions, and the extension/skill/package/MCP
  * sections. A profile that names another in `basedOnHarnessProfile:` inherits from it; the chain
- * ends at one of the built-ins shipped in `builtins/harnesses/` (`pi`, `pi-bare`, `opencode`,
- * `claude`).
+ * ends at a built-in, which each harness ships with its implementation
+ * (`integrations/<harness>/harness/profiles/`).
  * Parsing here is pure and total; the chain is walked by `./harnessProfileDiscovery`.
  *
  * `label` is required because every surface names the profile by it. A missing
@@ -29,9 +29,6 @@ export {
   type HarnessProfileSectionName,
   type InvalidHarnessProfileFields,
 } from "./harnessProfileFields.ts";
-
-/** The harness-profile ids Corvi ships, and the only chain ends a profile may reach. */
-export const BUILTIN_HARNESS_PROFILE_IDS = ["pi", "pi-bare", "opencode", "claude", "antigravity"] as const;
 
 /** One parsed harness-profile file. */
 export type HarnessProfile = HarnessProfileFileFields & {

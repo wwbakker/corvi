@@ -11,6 +11,7 @@ import {
 import type { Settings, SettingsView } from "../model.ts";
 import { ExtensionToggles } from "./SettingsFields.tsx";
 import { RemoteAccessSection } from "./RemoteAccessSection.tsx";
+import { HarnessesSection } from "./HarnessesSection.tsx";
 import { DevicesSection } from "./DevicesSection.tsx";
 import { AppearanceSection } from "./AppearanceSection.tsx";
 import { ContextsSection } from "./ContextsSection.tsx";
@@ -180,6 +181,7 @@ export function SettingsPage({
         { id: "ideation", label: "Ideation" },
         { id: "environment", label: "Environment" },
         { id: "harness-defaults", label: "Harness profile defaults" },
+        { id: "harnesses", label: "Harnesses" },
       ],
     },
     {
@@ -407,6 +409,18 @@ export function SettingsPage({
               )}
 
               {selectedId === "devices" && <DevicesSection />}
+
+              {selectedId === "harnesses" && (
+                <HarnessesSection
+                  scope={sectionScope}
+                  savedWorkspaceId={
+                    view.effective.workspaces.some((saved) => saved.id === workspace?.id)
+                      ? workspace?.id
+                      : undefined
+                  }
+                  revision={view}
+                />
+              )}
 
               {selectedId === "remoteAccess" && (
                 <RemoteAccessSection

@@ -50,9 +50,12 @@ page's pairing helper
 code on the remote through `@corvi/client` (never following a redirect) and answers with the
 device, its raw token — which the editor stores in its draft — and the remote's workspace list.
 
-`src/harnesses` resolves harness profiles and the settings-chain defaults, generates each
-pane's `PI_CODING_AGENT_DIR` (the same plan the page previews), serves the harness-profile
-file/view API and the harness-window route, and removes a change's generated tree when it is
+`src/harnesses` holds the harness registry (`registry.ts`: the implementations from
+`integrations/<harness>/harness`, the default first), which harnesses can run here and the default
+that follows from it (`server/availability.ts`), resolves harness profiles and the settings-chain
+defaults, has each implementation generate its pane's environment (pi's agent directory, the same
+plan the page previews), serves the harness catalog, the harness-profile file/view API and the
+harness-window route, and removes a change's generated tree when it is
 archived. One resolver answers both a create and a reopen, so a subagent cannot be created under
 one profile and started under another. The Pi extension
 is no longer installed globally; `extension:install:pi` retires an old link.
