@@ -10,29 +10,29 @@ import {
 const profiles = [
   { key: "builtin:pi", harness: "pi" },
   { key: "builtin:claude", harness: "claude" },
-  { key: "global:opus", harness: "claude" },
-  { key: "global:broken", harness: "opencode", problem: "no base" },
-  { key: "global:oc", harness: "opencode" },
+  { key: "workspace:opus", harness: "claude" },
+  { key: "workspace:broken", harness: "opencode", problem: "no base" },
+  { key: "workspace:oc", harness: "opencode" },
 ] as const;
 
 test("a session is resumed with the user's choice when it runs the session's harness", () => {
   expect(
-    profileForSession({ harness: "claude", selected: "global:opus", userDefault: "builtin:pi", profiles }),
-  ).toBe("global:opus");
+    profileForSession({ harness: "claude", selected: "workspace:opus", userDefault: "builtin:pi", profiles }),
+  ).toBe("workspace:opus");
   // "" is the change default, kept when the default runs the harness.
   expect(profileForSession({ harness: "pi", selected: "", userDefault: "builtin:pi", profiles })).toBe("");
 });
 
 test("otherwise the change default, then the harness's built-in, then any usable profile of it", () => {
   expect(
-    profileForSession({ harness: "claude", selected: "builtin:pi", userDefault: "global:opus", profiles }),
+    profileForSession({ harness: "claude", selected: "builtin:pi", userDefault: "workspace:opus", profiles }),
   ).toBe("");
   expect(
     profileForSession({ harness: "claude", selected: "builtin:pi", userDefault: "builtin:pi", profiles }),
   ).toBe("builtin:claude");
   // No built-in offered, and a profile with a problem is passed over.
   expect(profileForSession({ harness: "opencode", selected: "", userDefault: "builtin:pi", profiles })).toBe(
-    "global:oc",
+    "workspace:oc",
   );
   expect(
     profileForSession({ harness: "antigravity", selected: "", userDefault: "builtin:pi", profiles }),

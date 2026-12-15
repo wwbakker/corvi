@@ -25,30 +25,29 @@ const merged = (files: ScopedFileInput[]): ScopedDiscovery<string> =>
 test("keys name the file's place", () => {
   expect(keyOf("repository", "orders-api", "test")).toBe("repository:orders-api:test");
   expect(keyOf("workspace", "personal", "review/test")).toBe("workspace:review/test");
-  expect(keyOf("global", undefined, "test")).toBe("global:test");
   expect(keyOf("builtin", undefined, "brief")).toBe("builtin:brief");
 });
 
 test("the most specific scope wins, except that repositories all stay", () => {
   const one = merged([
     file("brief", "builtin"),
-    file("brief", "global"),
-    file("review", "global"),
+    file("brief", "workspace", "personal"),
+    file("review", "builtin"),
     file("review", "workspace", "personal"),
     file("review", "repository", "api"),
     file("review", "repository", "web"),
   ]);
   expect(one.entries.map((entry) => entry.key)).toEqual([
-    "global:brief",
+    "workspace:brief",
     "repository:api:review",
     "repository:web:review",
   ]);
 });
 
 test("a file that does not parse is skipped with its reasons", () => {
-  const result = mergeScopedFiles([file("bad", "global")], () => ({ reasons: ["label: required"] }));
+  const result = mergeScopedFiles([file("bad", "workspace")], () => ({ reasons: ["label: required"] }));
   expect(result.entries).toEqual([]);
-  expect(result.skipped).toEqual([{ key: "global:bad", reasons: ["label: required"] }]);
+  expect(result.skipped).toEqual([{ key: "workspace:bad", reasons: ["label: required"] }]);
 });
 
 const entries = (files: ScopedFileInput[]): ScopedDiscovery<string>["parsed"] => merged(files).parsed;
@@ -84,7 +83,7 @@ test("a reference takes three forms: prefix, path and bare name", () => {
 });
 
 test("a file in a user-made folder resolves by bare name, path and prefixed path", () => {
-  const all = entries([file("agents/review/reviewer", "workspace", "personal"), file("brief", "global")]);
+  const all = entries([file("agents/review/reviewer", "workspace", "personal"), file("brief", "builtin")]);
   expect(keysOf(resolveReference(all, "reviewer"))).toBe("workspace:agents/review/reviewer");
   expect(keysOf(resolveReference(all, "agents/review/reviewer"))).toBe("workspace:agents/review/reviewer");
   expect(keysOf(resolveReference(all, "workspace:agents/review/reviewer"))).toBe(
@@ -98,20 +97,20 @@ test("two files of one name in one source are ambiguous by bare name, and each i
   const all = entries([
     file("a/reviewer", "workspace"),
     file("b/reviewer", "workspace"),
-    file("reviewer", "global"),
+    file("reviewer", "builtin"),
   ]);
   const match = resolveReference(all, "reviewer");
   expect(keysOf(match)).toEqual(["workspace:a/reviewer", "workspace:b/reviewer"]);
   expect(describeReferenceProblem("subagent profile", "reviewer", match)).toContain("workspace:a/reviewer");
   expect(keysOf(resolveReference(all, "a/reviewer"))).toBe("workspace:a/reviewer");
-  expect(keysOf(resolveReference(all, "global:reviewer"))).toBe("global:reviewer");
+  expect(keysOf(resolveReference(all, "builtin:reviewer"))).toBe("builtin:reviewer");
 });
 
 test("the first source with a match wins, and a prefix pins the source past it", () => {
-  const all = entries([file("x", "builtin"), file("x", "global"), file("x", "workspace")]);
+  const all = entries([file("x", "builtin"), file("x", "workspace")]);
   expect(keysOf(resolveReference(all, "x"))).toBe("workspace:x");
   expect(keysOf(resolveReference(all, "builtin:x"))).toBe("builtin:x");
-  expect(keysOf(resolveReference(all, "global:x"))).toBe("global:x");
+  expect(keysOf(resolveReference(all, "workspace:x"))).toBe("workspace:x");
 });
 
 test("a checkout's own file reads its own checkout, not another's", () => {
@@ -147,14 +146,20 @@ test("a key names the file at its path, beside a same-named one in a folder; a b
     "workspace:team/reviewer",
   ]);
   // A key with no file at its path reads as a name in its source.
-  const global = entries([file("workflow-steps/plan", "global")]);
-  expect(keysOf(resolveReference(global, "global:plan"))).toBe("global:workflow-steps/plan");
+  const steps = entries([file("team/plan", "workspace")]);
+  expect(keysOf(resolveReference(steps, "workspace:plan"))).toBe("workspace:team/plan");
 });
 
-test("an older builtin key names the global copy, and nothing in another source", () => {
-  const all = entries([file("workflow-templates/feature", "global"), file("custom", "workspace")]);
-  expect(keysOf(resolveReference(all, "builtin:feature"))).toBe("global:workflow-templates/feature");
+test("a builtin key names the shipped file, and nothing in another source", () => {
+  const all = entries([file("feature", "builtin"), file("custom", "workspace")]);
+  expect(keysOf(resolveReference(all, "builtin:feature"))).toBe("builtin:feature");
   expect(resolveReference(all, "builtin:custom").kind).toBe("none");
+});
+
+test("a Global key, retired with Global, names nothing", () => {
+  const all = entries([file("plan", "workspace"), file("plan", "builtin")]);
+  expect(resolveReference(all, "global:plan").kind).toBe("none");
+  expect(resolveReference(all, "global:workflow-steps/plan").kind).toBe("none");
 });
 
 test("an older workspace key with its workspace id still resolves", () => {

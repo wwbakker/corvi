@@ -33,28 +33,28 @@ const source = [
 /** `review-env` as the change's discovery resolves it: based on the built-in `pi-bare`, with
  * Corvi's own extension added to the environment it generates. */
 const reviewEnv: HarnessProfileSummaryDto = {
-  key: "global:harnesses/review-env",
+  key: "workspace:harnesses/review-env",
   id: "harnesses/review-env",
-  source: "global",
+  source: "workspace",
   label: "Review environment",
   harness: "pi",
   view: {
-    key: "global:harnesses/review-env",
+    key: "workspace:harnesses/review-env",
     id: "harnesses/review-env",
     label: "Review environment",
-    source: "global",
+    source: "workspace",
     harness: "pi",
     chain: [
       {
-        key: "global:harnesses/review-env",
+        key: "workspace:harnesses/review-env",
         id: "harnesses/review-env",
         label: "Review environment",
-        source: "global",
+        source: "workspace",
       },
       { key: "builtin:pi-bare", id: "pi-bare", label: "Bare Pi", source: "builtin" },
       { key: "builtin:pi", id: "pi", label: "Pi", source: "builtin" },
     ],
-    generatedDir: "/home/me/.cache/corvi/harnesses/demo/global-review-env",
+    generatedDir: "/home/me/.cache/corvi/harnesses/demo/workspace-default-review-env",
     instructions: { origin: "none" },
     sections: {
       extensions: {
@@ -101,12 +101,12 @@ const forChange: HarnessProfileListResponseDto = {
 test.skipIf(!usable)(
   "a harness profile file opens in Configuration beside its resolved view",
   async () => {
-    const files = fakeConfigFiles({ global: [["harnesses/review-env.harness.md", source]] });
+    const files = fakeConfigFiles({ workspaces: { default: [["harnesses/review-env.harness.md", source]] } });
     const page = await open("/configuration", {
       answers: { [`/api/changes/${CHANGE.id}/harness-profiles`]: forChange },
       handle: files.handle,
     });
-    await openConfigFile(page, "Global/harnesses/review-env.harness.md");
+    await openConfigFile(page, "default/harnesses/review-env.harness.md");
     await page.waitForSelector(".harness-docs");
     // The docs dock has its own scrollbar, independent of the Markdown editor.
     const dock = await page.locator(".harness-docs").evaluate((element) => ({
@@ -168,9 +168,9 @@ test.skipIf(!usable)(
       harnessProfiles: [
         { key: "builtin:pi", id: "pi", source: "builtin", label: "Pi", harness: "pi" },
         {
-          key: "global:bad-env",
+          key: "workspace:bad-env",
           id: "bad-env",
-          source: "global",
+          source: "workspace",
           label: "Bad environment",
           problem: 'unknown harness profile "missing" (chain: bad-env → missing)',
         },

@@ -1,8 +1,10 @@
-/** The Configuration view's one tree: each place (Global, each workspace) a folder at the top, its
+/** The Configuration view's one tree: each place (Built-in, each workspace) a folder at the top, its
  * files the file API's root of that place on that place's own server (`serverProvider`). A remote
  * workspace's folder is listed only when it is opened.
  *
  * Paths are `<place id>/<path in the place>`. The top folders cannot be made, renamed or deleted.
+ * Places `reachable` too are read, written and copied from by path, but not listed at the top: a
+ * workspace's own server's built-ins, where a block's built-in template is opened from.
  * A copy or move between places reads and writes the files (a folder file by file) — the two may
  * be different servers — and a move deletes the source after the copy. A move within a place that
  * other files name asks the host first (`askRewrite`), then moves through the configuration API,
@@ -96,10 +98,16 @@ export const compositeProvider = (
     readonly askRewrite: AskRewrite;
     /** After a move that rewrote references: how many. */
     readonly onRewritten?: (count: number) => void;
+    /** Places named by path but not listed at the top. */
+    readonly reachable?: readonly ConfigPlace[];
   },
 ): FileProvider => {
+  const known = [
+    ...places,
+    ...(options.reachable ?? []).filter((one) => !places.some((top) => top.id === one.id)),
+  ];
   const providers = new Map(
-    places.map((place) => [place.id, serverProvider(place.client.files.within(place.workspace), place.root)]),
+    known.map((place) => [place.id, serverProvider(place.client.files.within(place.workspace), place.root)]),
   );
   const placeOf = (
     path: string,
@@ -108,7 +116,7 @@ export const compositeProvider = (
     FileBrowserError
   > => {
     const { place: id, rest } = split(path);
-    const place = places.find((one) => one.id === id);
+    const place = known.find((one) => one.id === id);
     const provider = providers.get(id);
     return place === undefined || provider === undefined
       ? Effect.fail(new FileNotFoundError({ path }))

@@ -22,13 +22,15 @@ const { usable, open } = await usePageHarness("page-chrome");
 const TEMPLATE = "label: Feature\nstart: plan\nsteps: [{ id: plan, step: plan }]\nedges: []\n";
 const STEP = "---\nlabel: Plan\nkind: agent\n---\nWork out the approach.\n";
 
-/** A template and a step in Global, so the Configuration view's editors have something to show. */
+/** A template and a step in the default workspace, so the Configuration view's editors have something to show. */
 const workflowFiles = (): FakeHandler =>
   fakeConfigFiles({
-    global: [
-      ["workflow-templates/feature.workflow.yaml", TEMPLATE],
-      ["workflow-steps/plan.step.md", STEP],
-    ],
+    workspaces: {
+      default: [
+        ["workflow-templates/feature.workflow.yaml", TEMPLATE],
+        ["workflow-steps/plan.step.md", STEP],
+      ],
+    },
   }).handle;
 
 /** What the desktop app gives the page: with it the shell is `.hosted`, and the drag region is on. */
@@ -60,9 +62,9 @@ const ROUTES: readonly Route[] = [
   { path: "/configuration" },
   {
     path: "/configuration",
-    then: editing("Global/workflow-templates/feature.workflow.yaml", ".workflow-node"),
+    then: editing("default/workflow-templates/feature.workflow.yaml", ".workflow-node"),
   },
-  { path: "/configuration", then: editing("Global/workflow-steps/plan.step.md", ".md-editor") },
+  { path: "/configuration", then: editing("default/workflow-steps/plan.step.md", ".md-editor") },
   { path: "/feedback" },
   { path: "/questions" },
   { path: "/settings" },

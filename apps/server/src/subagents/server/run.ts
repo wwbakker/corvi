@@ -1,8 +1,8 @@
 /** Resolving the profiles a change can run: the roots its files live in, and the one a create
  * names by key.
  *
- * The same scope wiring as actions (`apps/server/src/actions/server/run.ts`): the global and
- * workspace directories beside the config file (so `CORVI_CONFIG` moves both), the repository
+ * The same scope wiring as actions (`apps/server/src/actions/server/run.ts`): the shipped files,
+ * the workspace's directory beside the config file (so `CORVI_CONFIG` moves it), the repository
  * scope inside each checkout. Discovery is per request — a small directory read — so an edit or a
  * new file needs no restart. */
 import { Effect } from "effect";
@@ -65,9 +65,8 @@ export const profilesFor = (change: Change): Effect.Effect<SubagentProfilesRespo
 export type NamedProfile = { readonly profile: DiscoveredSubagentProfile } | { readonly problem: string };
 
 /** The profile a create names: by its key, its path, or its bare name while one profile has it. Searched across every phase, so a profile that is not offered right now is
- * named as such rather than reported missing. A shipped profile's old key (`builtin:reviewer`)
- * names its id: the global copy the server made, or a more specific file of that id that shadows
- * it — turned off until the user switches it on. The same id in two repositories is two profiles,
+ * named as such rather than reported missing. A shipped profile (`builtin:reviewer`) is turned
+ * off: a workspace copy of it, which shadows it, is what turns it on. The same id in two repositories is two profiles,
  * so a bare id that fits several is refused with their keys rather than guessed at. A name that
  * fits nothing is refused with the keys this change is offered, which is what `subagent profile
  * list` prints. */

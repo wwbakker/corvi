@@ -92,9 +92,6 @@ export const placeIn = (root: ResolvedRoot, target: string): string | BadRequest
       return badRequest("it is a checkout: browse it under its repository");
     }
   }
-  if (root.topLevel !== undefined && inside !== "" && !root.topLevel.has(inside.split("/")[0] ?? "")) {
-    return badRequest(`only ${[...root.topLevel].join(", ")} are this folder's`);
-  }
   return inside;
 };
 
@@ -186,20 +183,15 @@ export const reservedTarget = (
 ): BadRequestError | undefined => {
   if (storeOwned(root, inside)) return badRequest(`${relative} is a name the change's own records take`);
   if (isShelf(root, inside)) return badRequest(`${relative} is where the change keeps its shelves`);
-  if (fixedFolder(root, inside)) return badRequest(`${relative}: ${inside} is one of this folder's own`);
   const problem = holdsConfiguration(root, inside) ? configPathProblem(inside) : undefined;
   if (problem !== undefined) return badRequest(`${relative}: ${problem}`);
   return undefined;
 };
 
-/** One of the folders a root keeps at its top (Global's five): not moved, renamed or deleted. */
-const fixedFolder = (root: ResolvedRoot, inside: string): boolean => root.topLevel?.has(inside) === true;
-
-/** Whether a path is where configuration files live — Global, a workspace's folder, a checkout's
+/** Whether a path is where configuration files live — a workspace's folder, a checkout's
  * `.corvi/` — where a reference must be able to name it, so a `:` cannot be in it. */
 const holdsConfiguration = (root: ResolvedRoot, inside: string): boolean => {
   switch (root.ref._tag) {
-    case "global":
     case "workspace":
       return true;
     case "checkout":
@@ -273,9 +265,6 @@ export const resolveEntry = (
     const inside = placeIn(root, target);
     if (typeof inside !== "string") return yield* badRequest(`${relative}: ${inside.message}`);
     const info = yield* io(relative, () => lstat(target));
-    if (only !== "read" && fixedFolder(root, inside)) {
-      return yield* badRequest(`${relative} is one of this folder's own: it stays where it is`);
-    }
     const record = badRequest(`${relative} is the change's own record: it is read-only here`);
     if (only !== "read" && storeOwned(root, inside)) return yield* record;
     if (only !== "read" && isShelf(root, inside)) {

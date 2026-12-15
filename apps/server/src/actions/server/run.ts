@@ -37,24 +37,19 @@ import { changeOwner } from "../../terminals/server/owner.ts";
 /** The actions in some sources: every `.script.md` and `.prompt.md` that reads and is not empty,
  * in source order, each of the kind its extension says. */
 export const discoverActionsIn = (sources: ConfigSources): Effect.Effect<Discovery> =>
-  Effect.map(
-    Effect.forEach(
-      sources.roots.filter((root) => root.source !== "builtin"),
-      readRoot,
+  Effect.map(Effect.forEach(sources.roots, readRoot), (all) =>
+    mergeActionFiles(
+      all
+        .flat()
+        .flatMap((file) =>
+          isActionFileType(file.type) && file.readable && file.text !== ""
+            ? [{ ...discoveryInputOf(file), kind: ACTION_FILE_KINDS[file.type] }]
+            : [],
+        ),
     ),
-    (all) =>
-      mergeActionFiles(
-        all
-          .flat()
-          .flatMap((file) =>
-            isActionFileType(file.type) && file.readable && file.text !== ""
-              ? [{ ...discoveryInputOf(file), kind: ACTION_FILE_KINDS[file.type] }]
-              : [],
-          ),
-      ),
   );
 
-/** Every action one change can see: Global, its workspace and its checkouts. */
+/** Every action one change can see: the built-ins, its workspace's and its checkouts'. */
 export const actionDiscoveryFor = (change: Change): Effect.Effect<Discovery> =>
   Effect.flatMap(configSourcesFor(change), discoverActionsIn);
 

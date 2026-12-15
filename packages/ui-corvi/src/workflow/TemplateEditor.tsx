@@ -1,6 +1,6 @@
 /** A workflow template's editor (the registry's for `.workflow.yaml`): its graph on the shared
  * canvas, or its YAML, and what it does with the files it points to — opening, writing out and
- * saving steps and templates, in the template's own place or Global. */
+ * saving steps and templates, in the template's own place. */
 import { type JSX, useMemo, useState } from "react";
 import { Result } from "effect";
 
@@ -33,9 +33,7 @@ import {
   type StepFile,
 } from "./templateFiles.ts";
 import {
-  globalOf,
   newFilePath,
-  placesSeenFrom,
   readConfigFiles,
   writeWholeFile,
   type ConfigPlace,
@@ -69,7 +67,7 @@ export function TemplateEditor({
   const [note, say] = useState<string | null>(null);
   // The steps a save would replace, read afresh each time the dialog opens.
   const loadSteps = useMemo(
-    () => (savingStep === null ? null : () => readConfigFiles(placesSeenFrom(file.place), ["step"])),
+    () => (savingStep === null ? null : () => readConfigFiles([file.place], ["step"])),
     [savingStep === null, file.place],
   );
   const existingSteps = useExistingWorkflowFiles(loadSteps);
@@ -77,7 +75,7 @@ export function TemplateEditor({
   // The steps "Make a template of these steps…" is saving, while its dialog is open.
   const [extracting, setExtracting] = useState<readonly string[] | null>(null);
   const loadTemplates = useMemo(
-    () => (extracting === null ? null : () => readConfigFiles(placesSeenFrom(file.place), ["workflow"])),
+    () => (extracting === null ? null : () => readConfigFiles([file.place], ["workflow"])),
     [extracting === null, file.place],
   );
   const existingTemplates = useExistingWorkflowFiles(loadTemplates);
@@ -135,8 +133,9 @@ export function TemplateEditor({
     expanded === undefined || problems.length > 0 || unresolved.size > 0
       ? []
       : validateDefinition(expanded.value).warnings;
-  // A step or a template made of steps is saved in the template's place or Global.
-  const savesSteps = true;
+  // A step or a template made of steps is saved in the template's own place: never beside a
+  // shipped one, which is read-only.
+  const savesSteps = file.place.source !== "builtin";
   /** The template's text after an edit on the canvas: a template turned off stays off (the
    * definition does not carry `enabled`, the file does). */
   const serialize = (next: Parameters<typeof serializeWorkflowDefinition>[0]): string => {
@@ -173,7 +172,6 @@ export function TemplateEditor({
    * a bare name that finds a file there (the one the dialog asked to overwrite) is that file; the
    * reference is the file's name while that name finds it alone there, else its whole identity. */
   const targetOf = (
-    scope: "global" | "workspace",
     type: "step" | "workflow",
     id: string,
   ): {
@@ -183,9 +181,9 @@ export function TemplateEditor({
     readonly name: string;
     readonly identity: string;
   } => {
-    const place: ConfigPlace = scope === "global" ? globalOf(file.place) : file.place;
+    const place: ConfigPlace = file.place;
     const existing = type === "step" ? existingSteps : existingTemplates;
-    const here = existing.status === "read" ? existing.files.filter((one) => one.scope === scope) : [];
+    const here = existing.status === "read" ? existing.files : [];
     const found = replacedBy(here, id);
     const named = found?.id ?? id;
     const path = newFilePath(place, type, named);
@@ -201,13 +199,16 @@ export function TemplateEditor({
     await writeWholeFile(target.place, target.path, text);
     return keyOf(target.place.source, undefined, identityOf(target.path) ?? target.reference);
   };
+  const placeLabel = file.place.source === "repository" ? `${file.place.label}'s .corvi/` : "this workspace";
   // YAML that does not read has no graph to show: the source stays until it reads again.
   const showingSource = source || definition === undefined;
   return (
     <>
       <EditorChrome
         title={file.label ?? file.id}
-        notice={notice ?? note}
+        // What this editor just did comes first; the page's standing notice (the built-in this
+        // template hides) otherwise.
+        notice={note ?? notice}
         onCancel={onCancel}
         onSave={onSave}
         {...(onDelete === undefined ? {} : { onDelete })}
@@ -279,16 +280,16 @@ export function TemplateEditor({
           hint="The chosen steps and the connections between them are saved as a template of their own; here a block pointing to it takes their place."
           initialId={extracting[0] ?? "steps"}
           existing={existingTemplates}
-          workspace={file.scope === "workspace" && file.workspace !== undefined}
+          place={placeLabel}
           onCancel={() => setExtracting(null)}
-          onConfirm={async (id, scope) => {
-            const target = targetOf(scope, "workflow", id);
+          onConfirm={async (id) => {
+            const target = targetOf("workflow", id);
             if (target.place.id === file.place.id && target.identity === file.id)
               return "a template cannot contain itself: pick another id";
             // A more specific template this one reads instead, by the name it will write, would hide
             // the one saved.
             const reads = fileFor(templateFiles, file, target.reference);
-            if (reads !== undefined && hidesSavedStep(reads.place.source, scope))
+            if (reads !== undefined && hidesSavedStep(reads.place.source, file.place.source))
               return `this template reads the workflow template "${target.reference}" from ${reads.path}: pick another id`;
             const taken = (candidate: string): boolean =>
               definition.steps.some((step) => step.id === candidate && !extracting.includes(step.id)) ||
@@ -342,17 +343,16 @@ export function TemplateEditor({
           what="step"
           initialId={savingStep}
           existing={existingSteps}
-          // A template of a workspace offers that workspace; any other offers only global.
-          workspace={file.scope === "workspace" && file.workspace !== undefined}
+          place={placeLabel}
           onCancel={() => setSavingStep(null)}
-          onConfirm={async (id, scope) => {
+          onConfirm={async (id) => {
             const step = definition.steps.find((one) => one.id === savingStep);
             if (step === undefined) return `no step "${savingStep}"`;
             // The dialog asked before saving over a file in that place. A more specific file this
             // template reads instead would hide the one saved: the step would not say what was saved.
-            const target = targetOf(scope, "step", id);
+            const target = targetOf("step", id);
             const reads = lookup(target.reference);
-            if (reads !== undefined && hidesSavedStep(reads.file.place.source, scope))
+            if (reads !== undefined && hidesSavedStep(reads.file.place.source, file.place.source))
               return `this template reads the workflow step "${target.reference}" from ${reads.file.path}: pick another id, or change that file with Edit step file`;
             try {
               const key = await saveFile(target, serializeWorkflowStepFile(step));

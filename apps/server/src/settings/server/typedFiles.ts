@@ -11,8 +11,8 @@
  * file that already has a type extension is not touched. A new workspace starts empty: nothing is
  * made for it. A checkout's `.corvi/` is not converted: repository files never used the old layout.
  *
- * Runs at server start inside the config file's serialized mutation, before the shipped files are
- * copied (`builtinCopies.ts`).
+ * Runs at server start inside the config file's serialized mutation, before Global's files are
+ * retired (`config-files/server/retireGlobal.ts`).
  */
 import { existsSync, readFileSync, readdirSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";

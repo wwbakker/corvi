@@ -109,10 +109,9 @@ export type EnvironmentBase = {
   readonly catalogs: EnvironmentCatalogs;
 };
 
-/** The scope roots a relative `include`/`exclude` path resolves against: the global config
- * directory, a workspace's config directory, or a checkout root. */
+/** The scope roots a relative `include`/`exclude` path resolves against: a workspace's config
+ * directory, or a checkout root. */
 export type HarnessProfileScopeRoots = {
-  readonly global: string;
   readonly workspaces: readonly { readonly id: string; readonly dir: string }[];
   readonly repositories: readonly { readonly name: string; readonly dir: string }[];
 };
@@ -123,8 +122,6 @@ export const harnessProfileScopeRoot = (
   roots: HarnessProfileScopeRoots,
 ): string | undefined => {
   switch (profile.source) {
-    case "global":
-      return roots.global;
     case "workspace":
       return roots.workspaces.find((workspace) => workspace.id === profile.origin)?.dir;
     case "repository":

@@ -5,11 +5,11 @@ import type { ActionSummaryDto } from "@corvi/contracts/actions";
 import type { TerminalWindow } from "../src/domain/terminal.ts";
 
 const action = (over: Partial<ActionSummaryDto>): ActionSummaryDto => ({
-  key: "global:x",
+  key: "workspace:x",
   label: "X",
   kind: "prompt",
   target: "active",
-  source: "global",
+  source: "workspace",
   ...over,
 });
 
@@ -26,9 +26,9 @@ const tab = (over: Partial<TerminalWindow>): TerminalWindow => ({
   ...over,
 });
 
-const promptActive = action({ key: "global:ask", label: "Ask", kind: "prompt", target: "active" });
-const commandActive = action({ key: "global:run", label: "Run", kind: "command", target: "active" });
-const anywhere = action({ key: "global:new", label: "New", kind: "command", target: "new" });
+const promptActive = action({ key: "workspace:ask", label: "Ask", kind: "prompt", target: "active" });
+const commandActive = action({ key: "workspace:run", label: "Run", kind: "command", target: "active" });
+const anywhere = action({ key: "workspace:new", label: "New", kind: "command", target: "new" });
 
 test("an active target is offered where its delivery makes sense", () => {
   const agent = tab({ icon: "agent" });

@@ -204,7 +204,7 @@ const nameField = (
 };
 
 /** Whether a reference to a file is one Corvi can read: a bare name, a path of names, or either
- * after a source prefix (`global:workflow-steps/plan`). A name is any the file API lets a file have
+ * after a source prefix (`workspace:team/plan`). A name is any the file API lets a file have
  * (`Code review`), not only a step id: a rename must be able to write the reference to the file it
  * renamed. What it cannot be is empty, padded, `.` or `..`, or hold a `:` past the prefix. */
 export const isFileReference = (reference: string): boolean => {

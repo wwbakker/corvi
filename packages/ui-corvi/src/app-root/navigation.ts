@@ -16,7 +16,7 @@ import type { Page } from "./Sidebar.tsx";
 export type View =
   | { name: "home" }
   | { name: "new" }
-  /** The configuration files: Global's and each workspace's, in one tree. */
+  /** The configuration files: the built-ins and each workspace's, in one tree. */
   | { name: "configuration" }
   | { name: "feedback" }
   | { name: "questions" }

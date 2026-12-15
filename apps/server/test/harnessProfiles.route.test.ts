@@ -19,12 +19,12 @@ let server: ReturnType<typeof Bun.spawn>;
 
 const CHANGE = "PAGE-harnesses";
 
-/** A new file in Global, made through the file API as the Configuration view makes one. */
+/** A new file in the default workspace, made through the file API as the Configuration view makes one. */
 const create = async (file: string, content: string): Promise<void> => {
   const written = await fetch(`${url}/api/files/create`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ root: { _tag: "global" }, file, content }),
+    body: JSON.stringify({ root: { _tag: "workspace", workspace: "default" }, file, content }),
   });
   expect(written.status).toBe(200);
 };
@@ -74,7 +74,7 @@ test("a relative repository or a workspace outside the config is refused at the 
 
 test("the wizard's choices list a profile whose chain does not resolve, with the reason", async () => {
   const choices = (await (
-    await fetch(`${url}/api/harness-profiles`)
+    await fetch(`${url}/api/harness-profiles?workspace=default`)
   ).json()) as HarnessProfileChoicesResponseDto;
   const bad = choices.harnessProfiles.find((harness) => harness.id === "harnesses/bad-env");
   expect(bad?.label).toBe("Bad environment");

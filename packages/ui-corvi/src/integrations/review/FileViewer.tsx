@@ -410,8 +410,8 @@ function TypedEditor({
         onDraft={change}
         onSave={flush}
         onCancel={reload}
-        // A file of this checkout opens here, after what is typed is saved; one of Global or a
-        // workspace is the Configuration view's to open.
+        // A file of this checkout opens here, after what is typed is saved; a built-in or a
+        // workspace's is the Configuration view's to open.
         onOpen={(next) => {
           if (next.place.id !== place.id) {
             setNotice(`${next.key} is not in this checkout: open it in Configuration`);

@@ -28,19 +28,19 @@ const source = [
   "",
 ].join("\n");
 
-const CHECK = "Global/actions/check.prompt.md";
+const CHECK = "default/actions/check.prompt.md";
 
-/** The Configuration view over Global holding `check.prompt.md` as `source`. */
+/** The Configuration view over the default workspace holding `check.prompt.md` as `source`. */
 const openList = async (): Promise<{ page: Page; actions: FakeConfigFiles }> => {
-  const actions = fakeConfigFiles({ global: [["actions/check.prompt.md", source]] });
+  const actions = fakeConfigFiles({ workspaces: { default: [["actions/check.prompt.md", source]] } });
   const page = await open("/configuration", { handle: actions.handle });
-  await configRow(page, "Global").waitFor();
+  await configRow(page, "default").waitFor();
   return { page, actions };
 };
 
 /** The file as the page left it. */
 const stored = (actions: FakeConfigFiles): string | undefined =>
-  actions.text("global", "actions/check.prompt.md");
+  actions.text({ workspace: "default" }, "actions/check.prompt.md");
 
 const editCheck = (page: Page): Promise<void> => openConfigFile(page, CHECK);
 
@@ -127,12 +127,14 @@ test.skipIf(!usable)(
   "a harness profile's lists, sections and body are edited in the form",
   async () => {
     const profiles = fakeConfigFiles({
-      global: [
-        ["harnesses/lean.harness.md", "---\nlabel: Lean\nbasedOnHarnessProfile: pi-bare\n---\nNotes.\n"],
-      ],
+      workspaces: {
+        default: [
+          ["harnesses/lean.harness.md", "---\nlabel: Lean\nbasedOnHarnessProfile: pi-bare\n---\nNotes.\n"],
+        ],
+      },
     });
     const page = await open("/configuration", { handle: profiles.handle });
-    await openConfigFile(page, "Global/harnesses/lean.harness.md");
+    await openConfigFile(page, "default/harnesses/lean.harness.md");
     await page.getByRole("button", { name: "Form", exact: true }).click();
     const form = page.locator(".field-form");
 
@@ -174,8 +176,8 @@ test.skipIf(!usable)(
   "a row's menu turns a file off and on again, rewriting only that field",
   async () => {
     const { page, actions } = await openList();
-    await configRow(page, "Global").click();
-    await configRow(page, "Global/actions").click();
+    await configRow(page, "default").click();
+    await configRow(page, "default/actions").click();
     const turn = async (item: string): Promise<void> => {
       await configRow(page, CHECK).click({ button: "right" });
       await page.locator('[role="menu"] [role="menuitem"]', { hasText: item }).click();

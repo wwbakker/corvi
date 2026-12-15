@@ -22,14 +22,14 @@ import { runEffect, withEnv, writeTestConfig } from "./helpers.ts";
 test("the tab's settings are the workspace's own, over the global ones, and null inherits again", async () => {
   writeTestConfig({
     orchestratorMaxActive: 5,
-    harnessProfileDefaults: { user: "global:everyday" },
+    harnessProfileDefaults: { user: "workspace:everyday" },
     workspaces: [{ id: "work", name: "Work", settings: { env: { KEEP: "me" } } }],
   });
   const before = orchestratorSettings(workspaceById("work"));
   expect(before).toEqual({
     workspace: "work",
     own: {},
-    effective: { maxActive: 5, cooldownSeconds: 60, harnessProfile: "global:everyday" },
+    effective: { maxActive: 5, cooldownSeconds: 60, harnessProfile: "workspace:everyday" },
   });
 
   const written = await runEffect(
@@ -37,29 +37,29 @@ test("the tab's settings are the workspace's own, over the global ones, and null
       maxActive: 2,
       maxOpen: 4,
       cooldownSeconds: 0,
-      harnessProfile: "global:opus",
+      harnessProfile: "workspace:opus",
     }),
   );
   expect(written.own).toEqual({
     maxActive: 2,
     maxOpen: 4,
     cooldownSeconds: 0,
-    harnessProfile: "global:opus",
+    harnessProfile: "workspace:opus",
   });
   expect(written.effective).toEqual({
     maxActive: 2,
     maxOpen: 4,
     cooldownSeconds: 0,
-    harnessProfile: "global:opus",
+    harnessProfile: "workspace:opus",
   });
-  expect(orchestratorHarnessProfileKey(workspaceById("work"))).toBe("global:opus");
+  expect(orchestratorHarnessProfileKey(workspaceById("work"))).toBe("workspace:opus");
   // Only the orchestrator's keys moved: the workspace's other settings are as they were.
   expect(readFileSync().workspaces?.[0]?.settings).toEqual({
     env: { KEEP: "me" },
     orchestratorMaxActive: 2,
     orchestratorMaxOpen: 4,
     orchestratorCooldownSeconds: 0,
-    orchestratorHarnessProfile: "global:opus",
+    orchestratorHarnessProfile: "workspace:opus",
   });
 
   const cleared = await runEffect(
@@ -70,7 +70,11 @@ test("the tab's settings are the workspace's own, over the global ones, and null
     }),
   );
   expect(cleared.own).toEqual({ cooldownSeconds: 0 });
-  expect(cleared.effective).toEqual({ maxActive: 5, cooldownSeconds: 0, harnessProfile: "global:everyday" });
+  expect(cleared.effective).toEqual({
+    maxActive: 5,
+    cooldownSeconds: 0,
+    harnessProfile: "workspace:everyday",
+  });
 });
 
 test("a value the settings refuse writes nothing, and a workspace the file does not list is added to it", async () => {

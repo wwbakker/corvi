@@ -119,7 +119,7 @@ test("writing takes effect without a restart, and refuses what is wrong", async 
 test("a save clears every setting the page did not send, and keeps what Corvi does not own", async () => {
   // Every setting Corvi knows, set at the global level. Typed as all of them, so a new setting
   // fails to compile here until it is added — and then this test checks it can be cleared.
-  const everySetting: Required<Omit<Settings, "devices" | "builtinsCopied" | "typedFilesConverted">> = {
+  const everySetting: Required<Omit<Settings, "devices" | "globalFilesRetired" | "typedFilesConverted">> = {
     changesRoot: join(tmp, "changes"),
     archiveRoot: join(tmp, "archive"),
     repositoriesDirectory: join(tmp, "repositories"),
@@ -130,11 +130,11 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
     ideationPrompt: "legacy",
     planTemplate: "# Plan",
     defaultWorkflow: "feature",
-    harnessProfileDefaults: { user: "global:claude", subagents: "global:claude" },
+    harnessProfileDefaults: { user: "builtin:claude", subagents: "builtin:claude" },
     orchestratorMaxActive: 5,
     orchestratorMaxOpen: 7,
     orchestratorCooldownSeconds: 10,
-    orchestratorHarnessProfile: "global:claude",
+    orchestratorHarnessProfile: "builtin:claude",
     worktreeCopy: [".idea"],
     extensions: ["git"],
     extensionSettings: { jira: { project: "PROJ" } },
@@ -143,9 +143,8 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
     workspaces: [{ id: "client", name: "Client" }],
   };
   const device = { id: "d1", name: "Laptop", tokenHash: "abc", createdAt: "2026-01-01T00:00:00.000Z" };
-  const builtinsCopied = { actions: ["brief"] };
   // The fixture covers the schema: no setting is left out of what is cleared.
-  const bookkeeping = ["devices", "builtinsCopied", "typedFilesConverted"];
+  const bookkeeping = ["devices", "globalFilesRetired", "typedFilesConverted"];
   expect(Object.keys(everySetting).sort()).toEqual(
     Object.keys(ConfigFile.fields)
       .filter((key) => !bookkeeping.includes(key))
@@ -156,7 +155,7 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
     JSON.stringify({
       ...everySetting,
       devices: [device],
-      builtinsCopied,
+      globalFilesRetired: true,
       typedFilesConverted: true,
       somethingNewer: 1,
     }),
@@ -175,15 +174,15 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
   const written = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>;
   // Corvi's own bookkeeping and a key it does not know about survive; no setting does.
   expect(Object.keys(written).sort()).toEqual([
-    "builtinsCopied",
     "devices",
+    "globalFilesRetired",
     "somethingNewer",
     "typedFilesConverted",
     "workspaces",
   ]);
   expect(written.workspaces).toEqual([]);
   expect(written.devices).toEqual([device]);
-  expect(written.builtinsCopied).toEqual(builtinsCopied);
+  expect(written.globalFilesRetired).toBe(true);
   // And the settings in effect are the defaults again, without a restart.
   expect(runtimeConfig().orchestratorMaxActive).toBe(DEFAULT_ORCHESTRATOR_MAX_ACTIVE);
   expect(runtimeConfig().notificationSound).toBe(true);
@@ -220,11 +219,11 @@ test("saving the page's draft unchanged loses nothing: no setting, no secret, no
     ideationPrompt: "legacy",
     planTemplate: "# Plan",
     defaultWorkflow: "feature",
-    harnessProfileDefaults: { user: "global:claude", subagents: "global:claude" },
+    harnessProfileDefaults: { user: "builtin:claude", subagents: "builtin:claude" },
     orchestratorMaxActive: 5,
     orchestratorMaxOpen: 7,
     orchestratorCooldownSeconds: 10,
-    orchestratorHarnessProfile: "global:claude",
+    orchestratorHarnessProfile: "builtin:claude",
     worktreeCopy: [".idea"],
     extensions: ["git", "jira"],
     extensionSettings: { jira: { server: "https://x.example", token: "root-secret" } },
@@ -243,7 +242,7 @@ test("saving the page's draft unchanged loses nothing: no setting, no secret, no
       },
     ],
     devices: [{ id: "d1", name: "Laptop", tokenHash: "abc", createdAt: "2026-01-01T00:00:00.000Z" }],
-    builtinsCopied: { actions: ["brief"] },
+    globalFilesRetired: true,
     typedFilesConverted: true,
     somethingNewer: 1,
   } satisfies Settings & { somethingNewer: number };

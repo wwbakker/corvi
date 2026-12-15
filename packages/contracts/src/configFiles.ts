@@ -35,19 +35,6 @@ export const CONFIG_FILE_EXTENSIONS: Readonly<Record<ConfigFileType, string>> = 
   workflow: ".workflow.yaml",
 };
 
-/** Global's folder for each type: Global is these folders, and nothing beside them. */
-export const GLOBAL_FOLDER_OF: Readonly<Record<ConfigFileType, string>> = {
-  script: "actions",
-  prompt: "actions",
-  harness: "harnesses",
-  subagent: "subagents",
-  step: "workflow-steps",
-  workflow: "workflow-templates",
-};
-
-/** The folders that make up Global, once each. */
-export const GLOBAL_FOLDERS: readonly string[] = [...new Set(Object.values(GLOBAL_FOLDER_OF))];
-
 /** How the interface names each type. */
 export const CONFIG_FILE_LABELS: Readonly<Record<ConfigFileType, string>> = {
   script: "script",
@@ -90,7 +77,7 @@ export const configPathProblem = (path: string): string | undefined =>
   path.includes(":") ? "a configuration file's path cannot contain “:”: references use it" : undefined;
 
 /** Where a configuration file was found: the sources, most specific first. */
-export const ConfigFileSourceSchema = Schema.Literals(["builtin", "global", "workspace", "repository"]);
+export const ConfigFileSourceSchema = Schema.Literals(["builtin", "workspace", "repository"]);
 export type ConfigFileSource = typeof ConfigFileSourceSchema.Type;
 
 export const ConfigFileTypeSchema = Schema.Literals(CONFIG_FILE_TYPES);
@@ -112,6 +99,9 @@ export const ConfigIndexEntrySchema = Schema.Struct({
   /** Worth a look, never a reason it is skipped (a reference in it that several files answer, a
    * workflow template's validator warnings). */
   warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** A workspace's file of a shipped file's type and identity: the built-in it hides (its key),
+   * and whether its text is still the shipped text. */
+  shadows: Schema.optionalKey(Schema.Struct({ key: Schema.String, same: Schema.Boolean })),
 });
 export type ConfigIndexEntry = typeof ConfigIndexEntrySchema.Type;
 

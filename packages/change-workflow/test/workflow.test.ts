@@ -47,14 +47,14 @@ const findByKeyOrId = <T extends Parameters<typeof findWorkflowFile>[0][number]>
   return match.kind === "one" ? match.entry : undefined;
 };
 
-/** A folder's files of one extension, as the server reads a Global root. */
+/** A folder's files of one extension, as the server reads a shipped folder. */
 const readFolder = (dir: string, extension: string): WorkflowFileInput[] =>
   readdirSync(dir)
     .filter((name) => name.endsWith(extension))
     .sort()
     .map((name) => ({
       id: name.slice(0, -extension.length),
-      source: "global" as const,
+      source: "builtin" as const,
       text: readFileSync(join(dir, name), "utf8"),
     }));
 
@@ -392,7 +392,7 @@ test("a workflow step turned off still shadows its id, and says it is off", () =
   const discovery = mergeWorkflowFiles({
     templates: [],
     steps: [
-      { id: "review", source: "global", text: "---\nlabel: Review\n---\nLook." },
+      { id: "review", source: "builtin", text: "---\nlabel: Review\n---\nLook." },
       {
         id: "review",
         source: "workspace",
@@ -408,41 +408,35 @@ test("discovery lets a more specific scope shadow a template and skips broken fi
   const discovery = mergeWorkflowFiles({
     templates: [
       { id: "feature", source: "builtin", text: FEATURE },
-      { id: "feature", source: "global", text: "label: Mine\nsteps: [{ id: only }]\n" },
-      { id: "broken", source: "global", text: "steps: [{ id: a }]\nstart: b\n" },
+      { id: "feature", source: "workspace", text: "label: Mine\nsteps: [{ id: only }]\n" },
+      { id: "broken", source: "workspace", text: "steps: [{ id: a }]\nstart: b\n" },
     ],
     steps: [{ id: "review", source: "builtin", text: "---\nlabel: Review\n---\nLook." }],
   });
   expect(discovery.templates.map((one) => [one.key, one.definition.label])).toEqual([
-    ["global:feature", "Mine"],
+    ["workspace:feature", "Mine"],
   ]);
   expect(discovery.skipped).toEqual([
     {
-      key: "global:broken",
+      key: "workspace:broken",
       reasons: ['start: "b" is not a step: name one, or connect Start to it'],
     },
   ]);
   expect(findByKeyOrId(discovery.steps, "review")?.key).toBe("builtin:review");
   expect(findByKeyOrId(discovery.steps, "builtin:review")?.id).toBe("review");
-  // A `builtin:` key written before the copy names the global copy.
-  const copied = mergeWorkflowFiles({
-    templates: [{ id: "feature", source: "global", text: FEATURE }],
-    steps: [],
-  });
-  expect(findByKeyOrId(copied.templates, "builtin:feature")?.key).toBe("global:feature");
-  // …even when a more specific file of that id shadows the copy: the key pinned the shipped file.
+  // A `builtin:` key pins the shipped file, even when a workspace's file of that id shadows it.
   const shadowed = mergeWorkflowFiles({
     templates: [
-      { id: "feature", source: "global", text: FEATURE },
+      { id: "feature", source: "builtin", text: FEATURE },
       { id: "feature", source: "workspace", origin: "ws", text: FEATURE },
     ],
     steps: [],
   });
-  expect(findByKeyOrId(shadowed.allTemplates, "builtin:feature")?.key).toBe("global:feature");
+  expect(findByKeyOrId(shadowed.allTemplates, "builtin:feature")?.key).toBe("builtin:feature");
 });
 
 test("the shipped templates and steps all parse and validate", async () => {
-  // Read as a global folder, the shipped files are what the server copies there.
+  // Read where they ship, as the server reads them.
   const discovery = mergeWorkflowFiles({
     templates: readFolder(builtinWorkflowTemplatesDir(), ".workflow.yaml"),
     steps: readFolder(builtinWorkflowStepsDir(), ".step.md"),
@@ -522,18 +516,17 @@ test("a reference that names no step file is a reason, and the rest of the templ
 });
 
 test("only a more specific step file hides one saved for a template to point to", () => {
-  // A workspace template saving to its workspace over a global file: the new file wins.
-  expect(hidesSavedStep("global", "workspace")).toBe(false);
+  // A workspace template saving to its workspace over a built-in: the new file wins.
+  expect(hidesSavedStep("builtin", "workspace")).toBe(false);
   // The same place: what the overwrite question is for.
   expect(hidesSavedStep("workspace", "workspace")).toBe(false);
-  expect(hidesSavedStep("global", "global")).toBe(false);
-  // Saving globally under a workspace file the template reads: it would keep reading that one.
-  expect(hidesSavedStep("workspace", "global")).toBe(true);
+  // Saving into a workspace under a checkout's file the template reads: it would keep reading that one.
+  expect(hidesSavedStep("repository", "workspace")).toBe(true);
 });
 
 test("a reference takes nothing but its id and position from the template", () => {
   const parsed = parseWorkflowDefinition(
-    "steps:\n  - { id: a, step: plan, label: Mine, instructions: Other }\n  - { id: b, step: 'a//b' }\n  - { id: c, step: 'global:workflow-steps/plan' }\n  - { id: d, step: 'other:plan' }\n",
+    "steps:\n  - { id: a, step: plan, label: Mine, instructions: Other }\n  - { id: b, step: 'a//b' }\n  - { id: c, step: 'builtin:plan' }\n  - { id: d, step: 'other:plan' }\n",
   );
   expect(Result.isFailure(parsed) && parsed.failure.reasons).toEqual([
     'steps[0].label: not allowed with step (it comes from the workflow step "plan")',
@@ -547,11 +540,11 @@ test("a reference takes nothing but its id and position from the template", () =
 test("discovery resolves a template's references and skips one that names no step file", () => {
   const discovery = mergeWorkflowFiles({
     templates: [
-      { id: "referencing", source: "global", text: REFERENCING },
-      { id: "dangling", source: "global", text: "steps: [{ id: a, step: gone }]\n" },
+      { id: "referencing", source: "builtin", text: REFERENCING },
+      { id: "dangling", source: "builtin", text: "steps: [{ id: a, step: gone }]\n" },
     ],
     steps: [
-      { id: "plan", source: "global", text: PLAN_STEP },
+      { id: "plan", source: "builtin", text: PLAN_STEP },
       // The more specific scope's file is the one a reference reads, turned off or not.
       {
         id: "plan",
@@ -565,7 +558,7 @@ test("discovery resolves a template's references and skips one that names no ste
   expect(discovery.skipped).toEqual([
     // The reason is also marked as a reference naming nothing, for a caller that checks those itself.
     {
-      key: "global:dangling",
+      key: "builtin:dangling",
       reasons: ['steps[0].step: no workflow step "gone"'],
       unresolved: ['steps[0].step: no workflow step "gone"'],
     },
@@ -579,20 +572,20 @@ test("discovery resolves a template's references and skips one that names no ste
     ],
   });
   expect(repositories.templates[0]?.definition.steps[0]?.label).toBe("Two");
-  // …and never another checkout's: without its own it reads the workspace's, then global.
+  // …and never another checkout's: without its own it reads the workspace's, then the built-in.
   const elsewhere = mergeWorkflowFiles({
     templates: [{ id: "referencing", source: "repository", origin: "three", text: REFERENCING }],
     steps: [
-      { id: "plan", source: "global", text: "---\nlabel: Global\n---\n" },
+      { id: "plan", source: "builtin", text: "---\nlabel: Built-in\n---\n" },
       { id: "plan", source: "repository", origin: "one", text: "---\nlabel: One\n---\n" },
     ],
   });
-  expect(elsewhere.templates[0]?.definition.steps[0]?.label).toBe("Global");
-  // A global template reads the most specific file the change has.
+  expect(elsewhere.templates[0]?.definition.steps[0]?.label).toBe("Built-in");
+  // A built-in template reads the most specific file the change has.
   const specific = mergeWorkflowFiles({
-    templates: [{ id: "referencing", source: "global", text: REFERENCING }],
+    templates: [{ id: "referencing", source: "builtin", text: REFERENCING }],
     steps: [
-      { id: "plan", source: "global", text: "---\nlabel: Global\n---\n" },
+      { id: "plan", source: "builtin", text: "---\nlabel: Built-in\n---\n" },
       { id: "plan", source: "repository", origin: "one", text: "---\nlabel: One\n---\n" },
     ],
   });
@@ -632,8 +625,8 @@ test("a template's warnings are given once its references are resolved, and not 
 
 test("a workflow copied from a template remembers each step file, and save-as can tell an edited one", () => {
   const discovery = mergeWorkflowFiles({
-    templates: [{ id: "referencing", source: "global", text: REFERENCING }],
-    steps: [{ id: "plan", source: "global", text: PLAN_STEP }],
+    templates: [{ id: "referencing", source: "builtin", text: REFERENCING }],
+    steps: [{ id: "plan", source: "builtin", text: PLAN_STEP }],
   });
   const workflow = startWorkflow(discovery.templates[0]!.definition, { by: "user", at: AT });
   // The change's own file is the whole copy, with where it came from.
@@ -673,7 +666,7 @@ test("a workflow copied from a template remembers each step file, and save-as ca
   if (!Result.isSuccess(oddly)) throw new Error(oddly.failure.message);
   expect(oddly.success.steps.at(-1)?.step).toBe("Code review");
   expect(Result.isSuccess(parseChangeWorkflow(serializeChangeWorkflow(oddly.success)))).toBe(true);
-  // A step file in a folder (Global's are all in `workflow-steps/`) is remembered by its path.
+  // A step file in a folder of the user's is remembered by its path.
   const nested = applyWorkflowOperation(
     workflow,
     { op: "add", template: "workflow-steps/plan" },
@@ -944,7 +937,7 @@ test("a template is turned off by `enabled: false` at its top, and still shadows
   expect(templateTurnedOff("enabled: no\n")).toBe(false);
   const discovery = mergeWorkflowFiles({
     templates: [
-      { id: "feature", source: "global", text: FEATURE },
+      { id: "feature", source: "builtin", text: FEATURE },
       { id: "feature", source: "workspace", origin: "personal", text: off },
     ],
     steps: [],

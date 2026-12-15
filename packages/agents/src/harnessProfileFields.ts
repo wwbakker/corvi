@@ -48,7 +48,7 @@ export type HarnessProfileFields = {
 /** A file's fields before the chain is resolved: the shared settings plus the profile it is based
  * on. */
 export type HarnessProfileFileFields = HarnessProfileFields & {
-  /** The harness profile this file is layered on, by id (`normaal`) or key (`global:normaal`).
+  /** The harness profile this file is layered on, by id (`normaal`) or key (`workspace:normaal`).
    * Absent at a built-in chain end, and in a subagent profile that follows the default. */
   readonly basedOnHarnessProfile?: string;
 };

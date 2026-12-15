@@ -134,11 +134,11 @@ test("a template reads the outcomes from the step file, and says when one it nam
       templates: [
         {
           id: "t",
-          source: "global",
+          source: "builtin",
           text: "steps: [{ id: r, step: review }]\nedges: [{ from: r, outcome: approved }]\n",
         },
       ],
-      steps: [{ id: "review", source: "global", text: `---\nlabel: Review\n${outcomes}---\nx\n` }],
+      steps: [{ id: "review", source: "builtin", text: `---\nlabel: Review\n${outcomes}---\nx\n` }],
     });
   const listed = discover("outcomes: [approved, rejected]\n");
   expect(listed.templates[0]?.definition.steps[0]?.outcomes).toEqual(["approved", "rejected"]);

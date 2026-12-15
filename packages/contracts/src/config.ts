@@ -37,7 +37,7 @@ const ExtensionBag = Schema.Record(
 const EnvMap = Schema.Record(Schema.String, Schema.mutableKey(Schema.String));
 
 /** The harness each kind of pane starts when a change does not name one: a discovery key
- * (`global:review-env`). Absent means the next level down, and finally the built-in `pi`. */
+ * (`workspace:review-env`). Absent means the next level down, and finally the built-in `pi`. */
 export const HarnessProfileDefaults = Schema.Struct({
   user: Schema.optional(Schema.String),
   subagents: Schema.optional(Schema.String),
@@ -82,7 +82,8 @@ const settingsFields = {
   /** What a left click on a web link in Corvi's own pages does, the same way. */
   pageLinkClick: Schema.optional(Schema.String),
   /** Retired: the text that used to replace the `brief` action's body. The server moves it into
-   * `brief.md` at the same scope on its next start (`builtinCopies.ts`) and drops the key. */
+   * a `brief.prompt.md` of the user's on its next start (`config-files/server/retireGlobal.ts`) and
+   * drops the key. */
   ideationPrompt: Schema.optional(Schema.String),
   /** The starting text of a new idea's PLAN.md, seeded into the wizard's plan editor. Literal
    * Markdown with nothing filled in — the scaffold the user edits away. An empty or absent
@@ -186,18 +187,6 @@ export const DEFAULT_REMOTE_ACCESS: RemoteAccessDto = {
   port: DEFAULT_REMOTE_ACCESS_PORT,
 };
 
-/** The kinds of file Corvi ships defaults for and copies into the global folder once. */
-export const BUILTIN_COPY_KINDS = ["actions", "workflow-templates", "workflow-steps", "subagents"] as const;
-export type BuiltinCopyKind = (typeof BUILTIN_COPY_KINDS)[number];
-
-export const BuiltinsCopied = Schema.Struct({
-  actions: Schema.optional(Schema.Array(Schema.String)),
-  "workflow-templates": Schema.optional(Schema.Array(Schema.String)),
-  "workflow-steps": Schema.optional(Schema.Array(Schema.String)),
-  subagents: Schema.optional(Schema.Array(Schema.String)),
-});
-export type BuiltinsCopiedDto = typeof BuiltinsCopied.Type;
-
 /** The config file's own shape, as it is written: the settings at the top level (where they are
  * the defaults every workspace inherits) and the workspaces beside them. Everything is optional
  * — an absent value means "the default", which is what an empty file means. This is also the
@@ -214,14 +203,14 @@ export const ConfigFile = Schema.Struct({
   /** The external listener's settings. Decoded loosely and validated by `remoteAccessFrom`, so
    * a hand-mangled port falls back to the default instead of emptying the config. */
   remoteAccess: Schema.optional(Schema.Any),
-  /** Which shipped files were copied into the global folder, per kind, by id: each is copied
-   * once, so a built-in you deleted stays deleted and one a later version ships is copied then.
-   * Bookkeeping, not a setting: Corvi writes it, a settings-page save leaves it alone. */
-  builtinsCopied: Schema.optional(BuiltinsCopied),
   /** Whether the configuration files beside the config file were given their type extensions
    * (`brief.md` → `brief.prompt.md`). Done once: a plain file made in those folders later is just
-   * a file. Bookkeeping, like `builtinsCopied`. */
+   * a file. Bookkeeping, not a setting: Corvi writes it, a settings-page save leaves it alone. */
   typedFilesConverted: Schema.optional(Schema.Boolean),
+  /** Whether Global's configuration folders (`actions/`, `harnesses/`, … beside the config file)
+   * were retired: the user's files copied into each workspace, the stored references to them
+   * rewritten. Done once. Bookkeeping, like `typedFilesConverted`. */
+  globalFilesRetired: Schema.optional(Schema.Boolean),
   workspaces: Schema.optional(Schema.mutable(Schema.Array(Schema.Any))),
 });
 export type ConfigFileDto = typeof ConfigFile.Type;

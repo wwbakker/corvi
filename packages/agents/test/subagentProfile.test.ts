@@ -111,7 +111,7 @@ test("an empty phases list means every phase, not none", () => {
 });
 test("a profile turned off still shadows its id, and says it is off", () => {
   const merged = mergeSubagentProfileFiles([
-    { id: "reviewer", source: "global", text: "---\nlabel: Global\nharness: pi\n---\nbody" },
+    { id: "reviewer", source: "workspace", text: "---\nlabel: Global\nharness: pi\n---\nbody" },
     {
       id: "reviewer",
       source: "repository",
@@ -126,14 +126,14 @@ test("a profile turned off still shadows its id, and says it is off", () => {
 
 test("a file that cannot be read, or does not parse, is skipped with its reasons", () => {
   const merged = mergeSubagentProfileFiles([
-    { id: "good", source: "global", text: "---\nlabel: Good\nharness: pi\n---\nbody" },
-    { id: "unreadable", source: "global", text: "", readable: false },
-    { id: "empty", source: "global", text: "" },
+    { id: "good", source: "workspace", text: "---\nlabel: Good\nharness: pi\n---\nbody" },
+    { id: "unreadable", source: "workspace", text: "", readable: false },
+    { id: "empty", source: "workspace", text: "" },
   ]);
   expect(merged.profiles.map((profile) => profile.id)).toEqual(["good"]);
   const reasons = Object.fromEntries(merged.skipped.map((file) => [file.key, file.reasons.join("; ")]));
-  expect(reasons["global:unreadable"]).toContain("cannot read");
-  expect(reasons["global:empty"]).toContain("frontmatter");
+  expect(reasons["workspace:unreadable"]).toContain("cannot read");
+  expect(reasons["workspace:empty"]).toContain("frontmatter");
 });
 test("a more specific scope shadows a less specific one, and repositories are all kept", () => {
   const file = (
@@ -150,7 +150,6 @@ test("a more specific scope shadows a less specific one, and repositories are al
   });
   const merged = mergeSubagentProfileFiles([
     file("builtin", "reviewer", undefined, "Built-in"),
-    file("global", "reviewer", undefined, "Global"),
     file("workspace", "reviewer", "personal", "Workspace"),
     file("repository", "reviewer", "orders-api", "Orders"),
     file("repository", "reviewer", "billing", "Billing"),
@@ -171,9 +170,9 @@ test("without a repository file, the most specific scope wins", () => {
   });
   const merged = mergeSubagentProfileFiles([
     file("builtin", "reviewer", "Built-in"),
-    file("global", "reviewer", "Global"),
+    file("workspace", "reviewer", "Workspace"),
   ]);
-  expect(merged.profiles.map((profile) => profile.key)).toEqual(["global:reviewer"]);
+  expect(merged.profiles.map((profile) => profile.key)).toEqual(["workspace:reviewer"]);
 });
 
 test("a name stands for a profile by its key, or by a bare id that one profile has", () => {
@@ -189,7 +188,7 @@ test("a name stands for a profile by its key, or by a bare id that one profile h
     text: `---\nlabel: ${id}\nharness: pi\n---\nbody`,
   });
   const discovery = mergeSubagentProfileFiles([
-    file("global", "planner"),
+    file("workspace", "planner"),
     file("repository", "reviewer", "orders-api"),
     file("repository", "reviewer", "billing"),
   ]);
@@ -197,10 +196,10 @@ test("a name stands for a profile by its key, or by a bare id that one profile h
     const match = findSubagentProfile(discovery, name);
     return match.kind === "one" ? match.entry.key : undefined;
   };
-  expect(keyOfMatch("global:planner")).toBe("global:planner");
-  expect(keyOfMatch("planner")).toBe("global:planner");
-  // A shipped profile's old key names its id.
-  expect(keyOfMatch("builtin:planner")).toBe("global:planner");
+  expect(keyOfMatch("workspace:planner")).toBe("workspace:planner");
+  expect(keyOfMatch("planner")).toBe("workspace:planner");
+  // A builtin key names a shipped profile only.
+  expect(keyOfMatch("builtin:planner")).toBeUndefined();
   // The same name in two repositories is two profiles: a bare name does not pick one.
   const several = findSubagentProfile(discovery, "reviewer");
   expect(several.kind === "ambiguous" ? several.entries.map((one) => one.key) : several.kind).toEqual([
@@ -209,6 +208,6 @@ test("a name stands for a profile by its key, or by a bare id that one profile h
   ]);
   expect(keyOfMatch("repository:billing:reviewer")).toBe("repository:billing:reviewer");
   // A prefix pins the source: one nothing has there matches nothing.
-  expect(findSubagentProfile(discovery, "workspace:planner")).toEqual({ kind: "none" });
+  expect(findSubagentProfile(discovery, "builtin:planner")).toEqual({ kind: "none" });
   expect(findSubagentProfile(discovery, "nope")).toEqual({ kind: "none" });
 });

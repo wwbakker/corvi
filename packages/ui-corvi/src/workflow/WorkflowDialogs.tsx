@@ -101,11 +101,10 @@ export function DoneDialog({
   );
 }
 
-/** A file already where a save can go: picking it reuses its id, and saving over it asks first. */
+/** A file already where a save goes: picking it reuses its id, and saving over it asks first. */
 export type ExistingWorkflowFile = {
   readonly id: string;
   readonly label?: string;
-  readonly scope: "global" | "workspace";
 };
 
 /** What the save dialog knows of the files already where it can save: still being read, read, or
@@ -115,20 +114,12 @@ export type ExistingWorkflowFiles =
   | { readonly status: "read"; readonly files: readonly ExistingWorkflowFile[] }
   | { readonly status: "failed"; readonly problem: string };
 
-/** The files a save into Global or one workspace would replace, by the id a save names them with:
- * in Global, the path inside the type's own folder (`workflow-steps/plan` is saved as `plan`). */
+/** The files a save would replace, by the id a save names them with: their identity. */
 const existingIn = (files: readonly ConfigEditorFile[]): readonly ExistingWorkflowFile[] =>
-  files.flatMap((file): ExistingWorkflowFile[] =>
-    file.place.source === "repository"
-      ? []
-      : [
-          {
-            id: file.place.source === "global" ? file.id.slice(file.id.indexOf("/") + 1) : file.id,
-            scope: file.place.source,
-            ...(file.label === undefined ? {} : { label: file.label }),
-          },
-        ],
-  );
+  files.map((file): ExistingWorkflowFile => ({
+    id: file.id,
+    ...(file.label === undefined ? {} : { label: file.label }),
+  }));
 
 /** The file a save under `id` replaces, as the server resolves it: the one at that path, or else
  * the one file a bare name finds (`deploy` for `team/deploy`). */
@@ -167,13 +158,13 @@ export const useExistingWorkflowFiles = (
 };
 
 /** Save into the catalogue: a change's workflow (the graph, not where it is) as a workflow
- * template, or one step of a graph as a workflow step. The files already in the chosen place are
- * listed to pick from; saving over one asks first. */
+ * template, or one step of a graph as a workflow step, into one place (a workspace, or a checkout's
+ * `.corvi/`). The files already there are listed to pick from; saving over one asks first. */
 export function SaveAsDialog({
   what = "template",
   hint,
   initialId,
-  workspace = true,
+  place,
   existing,
   onCancel,
   onConfirm,
@@ -182,23 +173,21 @@ export function SaveAsDialog({
   /** What is saved, when it is not a change's whole workflow or one step. */
   hint?: string;
   initialId: string;
-  /** Whether "this workspace" is a place it can go. */
-  workspace?: boolean;
-  /** The files already in the places it can go. */
+  /** Where it goes, as the dialog says it ("this workspace"). */
+  place: string;
+  /** The files already there. */
   existing: ExistingWorkflowFiles;
   onCancel: () => void;
   /** `overwrite` is true once the user agreed to replace a file there (or saved without knowing). */
-  onConfirm: (id: string, scope: "global" | "workspace", overwrite: boolean) => Promise<string | null>;
+  onConfirm: (id: string, overwrite: boolean) => Promise<string | null>;
 }): JSX.Element {
   const ref = useModal();
   const [id, setId] = useState(initialId);
-  const [scope, setScope] = useState<"global" | "workspace">("global");
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const here = existing.status === "read" ? existing.files.filter((file) => file.scope === scope) : [];
+  const here = existing.status === "read" ? existing.files : [];
   const chosen = id.trim();
   const replaces = replacedBy(here, chosen);
-  const place = scope === "global" ? "Global" : "this workspace";
   const noun = what === "template" ? "workflow template" : "workflow step";
   return (
     <dialog
@@ -233,22 +222,13 @@ export function SaveAsDialog({
           setBusy(true);
           // The id as typed: a bare name names the file it found (the one the question named), and
           // the save writes over that one, not beside it.
-          void onConfirm(chosen, scope, question !== null).then((failure) => {
+          void onConfirm(chosen, question !== null).then((failure) => {
             setBusy(false);
             setProblem(failure);
           });
         }}
       >
-        <label>
-          Where
-          <select
-            value={scope}
-            onChange={(e) => setScope(e.target.value === "workspace" ? "workspace" : "global")}
-          >
-            <option value="global">everywhere (Global)</option>
-            {workspace && <option value="workspace">this workspace</option>}
-          </select>
-        </label>
+        <p className="hint">Saved in {place}.</p>
         <label>
           {what === "template" ? "Template id" : "Workflow step id"}
           <input autoFocus value={id} onChange={(e) => setId(e.target.value)} />
@@ -297,8 +277,8 @@ export function SaveAsDialog({
 }
 
 /** A referenced step file, edited where the template is: the change reaches every template that
- * points to it. `onSave` answers the
- * reason it was refused, or null. */
+ * points to it. `onSave` answers the reason it was refused, or null. A built-in step is shown
+ * read-only: it is changed by copying it to a workspace. */
 export function StepFileDialog({
   file,
   onCancel,
@@ -312,38 +292,44 @@ export function StepFileDialog({
   const [text, setText] = useState(file.text);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const shipped = file.place.source === "builtin";
   return (
     <dialog ref={ref} className="workflow-step-file-dialog" onCancel={onCancel} onClose={onCancel}>
       <h3>Workflow step {file.id}</h3>
       <p className="hint">
-        <code>{file.path}</code>
-        {" — every template that points to this step reads it."}
+        <code>{shipped ? file.key : file.path}</code>
+        {shipped
+          ? " — shipped with Corvi, read-only: copy it to a workspace in the Configuration view to change it."
+          : " — every template that points to this step reads it."}
       </p>
       <textarea
         aria-label="workflow step file"
         rows={20}
         value={text}
+        readOnly={shipped}
         onChange={(e) => setText(e.target.value)}
       />
       {problem && <p className="error">{problem}</p>}
       <div className="dialog-actions">
         <button type="button" onClick={onCancel} disabled={busy}>
-          Cancel
+          {shipped ? "Close" : "Cancel"}
         </button>
-        <button
-          type="button"
-          className="primary"
-          disabled={busy}
-          onClick={() => {
-            setBusy(true);
-            void onSave(text).then((failure) => {
-              setBusy(false);
-              setProblem(failure);
-            });
-          }}
-        >
-          Save step file
-        </button>
+        {!shipped && (
+          <button
+            type="button"
+            className="primary"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              void onSave(text).then((failure) => {
+                setBusy(false);
+                setProblem(failure);
+              });
+            }}
+          >
+            Save step file
+          </button>
+        )}
       </div>
     </dialog>
   );

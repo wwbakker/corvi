@@ -5,14 +5,15 @@
  * - in a file: a workflow template's `step:` and `workflow:` (a block), a subagent or harness
  *   profile's `basedOnHarnessProfile:`;
  * - in a setting: the harness profile defaults, the orchestrator's harness profile, the default
- *   workflow — Global's layer and each workspace's own;
+ *   workflow — the config file's top layer and each workspace's own;
  * - in a change: its user and subagent harness profiles.
  *
- * Which ones a move looks at is the moved file's reach: a workspace's files, settings and changes
- * for a workspace file; everything for a Global file; a checkout's files and its change's choices
- * for a checkout's file. Each reference is read where it is used — a workspace's file sees built-in,
- * Global and that workspace; a change's choice sees the change's sources — and counts when it names
- * a moved file now. Its rewrite keeps the form it was written in (`rewriteReference`).
+ * Which ones a move looks at is the moved file's reach: a workspace's files, its own settings and
+ * its changes for a workspace file; a checkout's files and its change's choices for a checkout's
+ * file. The config file's top layer of settings applies to every workspace, so no one workspace's
+ * move rewrites it. Each reference is read where it is used — a workspace's file sees built-in and
+ * that workspace; a change's choice sees the change's sources — and counts when it names a moved
+ * file now. Its rewrite keeps the form it was written in (`rewriteReference`).
  */
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -42,17 +43,22 @@ import type { ConfigFile } from "@corvi/configuration/config";
 import {
   configSourcesFor,
   readRoot,
+  workspaceConfigRoot,
   workspaceConfigSources,
   type ConfigSourceRoot,
   type ConfigSources,
   type TypedFile,
 } from "../../capabilities/configFiles.ts";
 import { patchChange } from "../../change/routes.ts";
-import { changeDir, listChanges } from "../../change/server/index.ts";
+import { changeDir, currentDirOf, listChanges } from "../../change/server/index.ts";
 import { listInstances, mutateRecord } from "@corvi/agents/node";
 import { readFile as readConfigFile, updateConfigFile } from "../../workspace/server/config.ts";
 import { reloadConfig, workspaceOf, workspaces } from "../../workspace/server/index.ts";
 import { readSources, type ReadSources } from "./sources.ts";
+
+/** Where a change's subagent records are: its directory now, archived or not. */
+const recordsDirOf = (change: Change): Effect.Effect<string> =>
+  Effect.map(currentDirOf(change.id), (dir) => dir ?? changeDir(change));
 
 /** One reference as written, before it is resolved. */
 type Written = {
@@ -123,7 +129,7 @@ type Holder =
   | { readonly kind: "file"; readonly file: TypedFile; readonly at: Written["at"] }
   | {
       readonly kind: "setting";
-      /** The workspace whose layer holds it; Global's when absent. */
+      /** The workspace whose layer holds it; the config file's top layer when absent. */
       readonly workspace?: string;
       readonly setting: "user" | "subagents" | "orchestrator" | "defaultWorkflow";
     }
@@ -193,7 +199,7 @@ const workspaceSources = (id: string): ConfigSources | undefined => {
 
 /** The reach of one root: the references a move of its files must look at. */
 export type Reach =
-  | { readonly kind: "global" }
+  | { readonly kind: "builtin" }
   | { readonly kind: "workspace"; readonly workspace: string }
   | { readonly kind: "checkout"; readonly change: Change; readonly repository: string };
 
@@ -233,7 +239,7 @@ const referencesOfReach = (reach: Reach): Effect.Effect<readonly Found[]> =>
           value,
           where:
             workspace === undefined
-              ? `${SETTING_LABELS[setting]} (Global)`
+              ? `${SETTING_LABELS[setting]} (every workspace)`
               : `${SETTING_LABELS[setting]} (${workspace})`,
           viewer: undefined,
           seen,
@@ -241,7 +247,7 @@ const referencesOfReach = (reach: Reach): Effect.Effect<readonly Found[]> =>
       }
     };
     // A change's choices, its subagents' records, and (`checkouts`) its checkouts' own files: what a
-    // move in Global or a workspace reaches in a change, read with the change's sources.
+    // move in a workspace reaches in a change, read with the change's sources.
     const changeReferences = (
       change: Change,
       sources: ConfigSources,
@@ -254,7 +260,7 @@ const referencesOfReach = (reach: Reach): Effect.Effect<readonly Found[]> =>
             yield* fileReferences(root, seen);
           }
         }
-        for (const record of yield* listInstances(changeDir(change))) {
+        for (const record of yield* listInstances(yield* recordsDirOf(change))) {
           const pins = [
             { field: "profile" as const, type: "subagent" as const, value: record.profile },
             {
@@ -294,6 +300,9 @@ const referencesOfReach = (reach: Reach): Effect.Effect<readonly Found[]> =>
     const active = (yield* listChanges()).filter((change) => !isFinished(change));
 
     switch (reach.kind) {
+      // The shipped files never move: nothing of theirs is rewritten.
+      case "builtin":
+        return found;
       case "workspace": {
         const sources = workspaceSources(reach.workspace);
         if (sources === undefined) return found;
@@ -302,30 +311,6 @@ const referencesOfReach = (reach: Reach): Effect.Effect<readonly Found[]> =>
         if (own !== undefined) yield* fileReferences(own, seen);
         settingReferences(reach.workspace, seen);
         for (const change of active.filter((one) => workspaceOf(one).id === reach.workspace)) {
-          const changeSources = yield* configSourcesFor(change);
-          yield* changeReferences(change, changeSources, yield* seenIn(changeSources), true);
-        }
-        return found;
-      }
-      case "global": {
-        const globalOnly = yield* seenIn({
-          roots: workspaceConfigSources({ id: "", name: "" }, [], { workspace: false }).roots,
-          bases: { global: "", workspaces: [], repositories: [] },
-        });
-        const global = workspaceConfigSources({ id: "", name: "" }, [], { workspace: false }).roots.find(
-          (root) => root.source === "global",
-        );
-        if (global !== undefined) yield* fileReferences(global, globalOnly);
-        settingReferences(undefined, globalOnly);
-        for (const workspace of workspaces().filter((one) => !one.remote)) {
-          const sources = workspaceSources(workspace.id);
-          if (sources === undefined) continue;
-          const seen = yield* seenIn(sources);
-          const own = sources.roots.find((root) => root.source === "workspace");
-          if (own !== undefined) yield* fileReferences(own, seen);
-          settingReferences(workspace.id, seen);
-        }
-        for (const change of active) {
           const changeSources = yield* configSourcesFor(change);
           yield* changeReferences(change, changeSources, yield* seenIn(changeSources), true);
         }
@@ -547,7 +532,7 @@ export const applyRewrites = (rewrites: readonly Rewrite[], plan: MovePlan): Eff
       if (found.holder.kind !== "instance") continue;
       const { change, id, field } = found.holder;
       const written = yield* Effect.result(
-        mutateRecord(changeDir(change), id, (record) =>
+        mutateRecord(yield* recordsDirOf(change), id, (record) =>
           record[field] === found.value
             ? { write: true, record: { ...record, [field]: rewritten }, result: true }
             : { write: false, result: false },
@@ -563,19 +548,25 @@ export const applyRewrites = (rewrites: readonly Rewrite[], plan: MovePlan): Eff
       if (written.success) applied += 1;
     }
 
-    // Changes: each change's own choice, as the change page would set it.
+    // Changes: each change's own choices, as the change page would set them, in one write a change:
+    // two writes against one record would have the second refused as a conflict.
+    const byChange = new Map<string, { change: Change; patch: Record<string, string> }>();
     for (const { found, rewritten } of rewrites) {
       if (found.holder.kind !== "change") continue;
-      const written = yield* Effect.result(
-        patchChange(found.holder.change, { [found.holder.field]: rewritten }),
-      );
+      const { change, field } = found.holder;
+      const entry = byChange.get(change.id) ?? { change, patch: {} };
+      entry.patch[field] = rewritten;
+      byChange.set(change.id, entry);
+    }
+    for (const { change, patch } of byChange.values()) {
+      const written = yield* Effect.result(patchChange(change, patch));
       if (written._tag === "Failure") {
         console.error(
-          `change ${found.holder.change.id}: its harness profile could not be rewritten: ${written.failure.message}`,
+          `change ${change.id}: its harness profile could not be rewritten: ${written.failure.message}`,
         );
         continue;
       }
-      applied += 1;
+      applied += Object.keys(patch).length;
     }
     return applied;
   });
@@ -619,3 +610,103 @@ export const referenceProblems = (
   }
   return { problems, warnings };
 };
+
+/** One reference Corvi stores, for a conversion that reads and rewrites them all: what it names,
+ * and the workspace it is read in (none for the config file's top layer of settings, which every
+ * workspace reads). */
+export type StoredReference = {
+  readonly type: ConfigFileType;
+  readonly value: string;
+  readonly workspace: string | undefined;
+  readonly where: string;
+  /** How it is rewritten: opaque to the caller. */
+  readonly found: Found;
+};
+
+/** Every reference this server stores: in each local workspace's files, in the settings (the top
+ * layer and each workspace's), and in every change's choices and subagent records, finished
+ * changes too. A checkout's `.corvi/` is not among them: its files travel with the repository. */
+export const storedReferences = (): Effect.Effect<readonly StoredReference[]> =>
+  Effect.gen(function* () {
+    const stored: StoredReference[] = [];
+    const empty: Seen = new Map();
+    const add = (
+      holder: Holder,
+      type: ConfigFileType,
+      value: string,
+      workspace: string | undefined,
+      where: string,
+      viewer?: ReferenceViewer,
+    ): void => {
+      stored.push({
+        type,
+        value,
+        workspace,
+        where,
+        found: { holder, type, value, where, viewer, seen: empty },
+      });
+    };
+    const config = yield* readConfigFile().pipe(Effect.orElseSucceed((): ConfigFile => ({})));
+    for (const { setting, value } of settingsOf(config)) {
+      add({ kind: "setting", setting }, SETTING_TYPES[setting], value, undefined, SETTING_LABELS[setting]);
+    }
+    for (const workspace of workspaces().filter((one) => !one.remote)) {
+      for (const file of yield* readRoot(workspaceConfigRoot(workspace))) {
+        for (const written of referencesIn(file)) {
+          add(
+            { kind: "file", file, at: written.at },
+            written.type,
+            written.value,
+            workspace.id,
+            `${workspace.id}/${file.relative}`,
+            file,
+          );
+        }
+      }
+      const layer = (config.workspaces ?? []).find((one) => (one as { id?: unknown }).id === workspace.id);
+      for (const { setting, value } of settingsOf(layer?.settings)) {
+        add(
+          { kind: "setting", workspace: workspace.id, setting },
+          SETTING_TYPES[setting],
+          value,
+          workspace.id,
+          `${SETTING_LABELS[setting]} (${workspace.id})`,
+        );
+      }
+    }
+    for (const change of yield* listChanges()) {
+      const workspace = workspaceOf(change).id;
+      for (const field of ["userHarnessProfile", "subagentHarnessProfile"] as const) {
+        const value = change[field];
+        if (value === undefined || value === null || value === "") continue;
+        add({ kind: "change", change, field }, "harness", value, workspace, `change ${change.id}: ${field}`);
+      }
+      for (const record of yield* listInstances(yield* recordsDirOf(change))) {
+        const pins = [
+          { field: "profile" as const, type: "subagent" as const, value: record.profile },
+          { field: "harnessProfileKey" as const, type: "harness" as const, value: record.harnessProfileKey },
+        ];
+        for (const { field, type, value } of pins) {
+          if (value === undefined || value === "") continue;
+          add(
+            { kind: "instance", change, id: record.id, field },
+            type,
+            value,
+            workspace,
+            `change ${change.id}: subagent ${record.id} (${field})`,
+          );
+        }
+      }
+    }
+    return stored;
+  });
+
+/** Rewrite stored references, each to the value given. A finished change's choice is written too:
+ * a change reopened later must still name what it named. */
+export const rewriteStoredReferences = (
+  rewrites: readonly { readonly reference: StoredReference; readonly rewritten: string }[],
+): Effect.Effect<number> =>
+  applyRewrites(
+    rewrites.map(({ reference, rewritten }) => ({ found: reference.found, rewritten })),
+    { root: { source: "workspace", directory: "" }, moves: new Map() },
+  );

@@ -54,14 +54,9 @@ const actionTypeOf = (kind: "command" | "prompt"): ActionFileType =>
 export const readSources = (sources: ConfigSources): Effect.Effect<ReadSources> =>
   Effect.map(Effect.forEach(sources.roots, readRoot), (roots) => {
     const files = roots.flat();
-    // Discovery reads only the harness profiles where they ship: the rest are copied into Global.
     const inputs = (type: ConfigFileType): DiscoveryInput[] =>
-      files
-        .filter((file) => file.type === type && (file.source !== "builtin" || type === "harness"))
-        .map(discoveryInputOf);
-    const actionFiles = files.filter(
-      (file) => isActionFileType(file.type) && file.source !== "builtin" && file.readable,
-    );
+      files.filter((file) => file.type === type).map(discoveryInputOf);
+    const actionFiles = files.filter((file) => isActionFileType(file.type) && file.readable);
     const actionInputs = (only?: ActionFileType): ActionFileInput[] =>
       actionFiles
         .filter((file) => only === undefined || file.type === only)

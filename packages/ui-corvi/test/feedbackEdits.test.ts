@@ -105,11 +105,11 @@ test("a field changed on both sides conflicts until the edit is discarded or say
 });
 
 test("the pickup mark is sent when it changes, and never once the entry is a change", () => {
-  const marked = editField(entry, {}, "pickup", { marked: true, workflow: "global:feature" });
-  expect(updateFrom(entry, marked)).toEqual({ pickup: { workflow: "global:feature" } });
-  const queued: FeedbackEntryDto = { ...entry, pickup: { workflow: "global:feature" } };
+  const marked = editField(entry, {}, "pickup", { marked: true, workflow: "workspace:feature" });
+  expect(updateFrom(entry, marked)).toEqual({ pickup: { workflow: "workspace:feature" } });
+  const queued: FeedbackEntryDto = { ...entry, pickup: { workflow: "workspace:feature" } };
   expect(updateFrom(queued, marked)).toEqual({});
-  const unmarked = editField(queued, {}, "pickup", { marked: false, workflow: "global:feature" });
+  const unmarked = editField(queued, {}, "pickup", { marked: false, workflow: "workspace:feature" });
   expect(updateFrom(queued, unmarked)).toEqual({ pickup: null });
 
   const converted: FeedbackEntryDto = { ...entry, status: "done", convertedTo: "demo-change" };

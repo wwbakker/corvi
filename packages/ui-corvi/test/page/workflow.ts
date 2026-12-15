@@ -10,7 +10,7 @@
  * Every write to the workflow, and every save-as, says `changes` on the event stream, as the routes
  * announce them.
  *
- * Only what the pages use is modelled: Global and the default workspace's files (no checkouts),
+ * Only what the pages use is modelled: the shipped files and the default workspace's (no checkouts),
  * and no finished-change record.
  */
 import { Result } from "effect";
@@ -50,13 +50,13 @@ import {
 } from "@corvi/change-workflow/transitions";
 import { validateChangeWorkflow } from "@corvi/change-workflow/validate";
 import { keyOf, nameOf } from "@corvi/markdown/scoped";
-import { fakeConfigFiles, freshGlobal, type FakeConfigFiles, type FakePlace } from "./configFiles.ts";
+import { fakeConfigFiles, type FakeConfigFiles, type FakePlace } from "./configFiles.ts";
 import type { FakeCorvi, FakeHandler } from "./server.ts";
 
-/** A workflow file by where it is and its name there: Global keeps each kind in its folder
- * (`feature` is `workflow-templates/feature.workflow.yaml`), the workspace at its top. */
+/** A workflow file by where it is and its name there: the shipped files by name, the workspace's
+ * by its path there. */
 export type FakeFile = {
-  readonly scope: "global" | "workspace";
+  readonly scope: "builtin" | "workspace";
   readonly id: string;
   readonly text: string;
 };
@@ -80,22 +80,19 @@ export type FakeWorkflow = {
 };
 
 const WORKSPACE = "default";
-const FOLDERS = { workflow: "workflow-templates", step: "workflow-steps" } as const;
 
 const placeOf = (scope: FakeFile["scope"]): FakePlace =>
-  scope === "global" ? "global" : { workspace: WORKSPACE };
+  scope === "builtin" ? "builtin" : { workspace: WORKSPACE };
 
 /** One kind's files among the configuration files. */
 const kindFiles = (config: FakeConfigFiles, type: "workflow" | "step"): FakeWorkflowFiles => {
-  const pathOf = (scope: FakeFile["scope"], id: string): string =>
-    `${scope === "global" ? `${FOLDERS[type]}/` : ""}${id}${CONFIG_FILE_EXTENSIONS[type]}`;
+  const pathOf = (_scope: FakeFile["scope"], id: string): string => `${id}${CONFIG_FILE_EXTENSIONS[type]}`;
   const listed = (scope: FakeFile["scope"]): FakeFile[] =>
     config
       .paths(placeOf(scope))
       .filter((path) => typeOf(path) === type)
       .map((path) => {
-        const identity = identityOf(path) ?? path;
-        const id = scope === "global" ? identity.slice(FOLDERS[type].length + 1) : identity;
+        const id = identityOf(path) ?? path;
         return { scope, id, text: config.text(placeOf(scope), path) ?? "" };
       });
   return {
@@ -103,7 +100,7 @@ const kindFiles = (config: FakeConfigFiles, type: "workflow" | "step"): FakeWork
       const text = config.text(placeOf(scope), pathOf(scope, id));
       return text === undefined ? undefined : { scope, id, text };
     },
-    files: () => [...listed("global"), ...listed("workspace")],
+    files: () => [...listed("builtin"), ...listed("workspace")],
     write: (file) => config.write(placeOf(file.scope), pathOf(file.scope, file.id), file.text),
   };
 };
@@ -121,13 +118,13 @@ export const fakeWorkflow = (
   template = "feature",
   written: readonly FakeFile[] = [],
 ): FakeWorkflow => {
-  const config = fakeConfigFiles({ global: freshGlobal(), workspaces: { [WORKSPACE]: [] } });
+  const config = fakeConfigFiles({ workspaces: { [WORKSPACE]: [] } });
   const templates = kindFiles(config, "workflow");
   const steps = kindFiles(config, "step");
   for (const file of written) templates.write(file);
 
   const inputsOf = (type: "workflow" | "step"): WorkflowFileInput[] =>
-    (["global", "workspace"] as const).flatMap((scope) =>
+    (["builtin", "workspace"] as const).flatMap((scope) =>
       config
         .paths(placeOf(scope))
         .filter((path) => typeOf(path) === type)
@@ -208,11 +205,8 @@ export const fakeWorkflow = (
     return read().response;
   };
 
-  /** The key a save-as file has, where the server writes it: in Global inside its kind's folder. */
-  const savedKeyOf = (type: "workflow" | "step", request: WorkflowSaveAsRequestDto): string =>
-    request.scope === "global"
-      ? keyOf("global", undefined, `${FOLDERS[type]}/${request.id}`)
-      : keyOf("workspace", WORKSPACE, request.id);
+  /** The key a save-as file has, where the server writes it: in the workspace, at its name. */
+  const savedKeyOf = (request: WorkflowSaveAsRequestDto): string => keyOf("workspace", WORKSPACE, request.id);
 
   const saveAs = (
     current: ChangeWorkflow,
@@ -226,7 +220,7 @@ export const fakeWorkflow = (
       const definition = templateOfWorkflow(current, discover(), target);
       templates.write({ scope, id: request.id, text: serializeWorkflowDefinition(definition) });
       fake().push("changes");
-      return { key: savedKeyOf("workflow", request), library: library() };
+      return { key: savedKeyOf(request), library: library() };
     }
     const step = stepOf(current, request.step);
     if (step === undefined) return badRequest(`no step "${request.step}"`);
@@ -234,7 +228,7 @@ export const fakeWorkflow = (
       return conflict(stepFileExistsMessage(request.id));
     steps.write({ scope, id: request.id, text: serializeWorkflowStepFile(stepFileOfStep(step)) });
     // The step remembers the file it was saved as, by the shortest reference that names it.
-    const key = savedKeyOf("step", request);
+    const key = savedKeyOf(request);
     const name = nameOf(request.id);
     const named = findWorkflowFile(discover().allSteps, name);
     const remembered =

@@ -3,9 +3,7 @@
  * the one source asked for: a bare name or path that names a file of the type there replaces that
  * file; one that names none makes a new file; one that names several is refused with them.
  *
- * A new file lands at its identity within the source's root — in Global, inside the kind's own
- * folder (`workflow-steps/plan.step.md`), since Global is those folders. Files are written
- * owner-only, like the config file: one can run anything or brief an agent.
+ * A new file lands at its identity within the source's root. Files are written owner-only, like the config file: one can run anything or brief an agent.
  */
 import { lstat, mkdir, realpath, writeFile } from "node:fs/promises";
 import { dirname, join, relative as relativeTo, sep } from "node:path";
@@ -14,7 +12,6 @@ import { Effect } from "effect";
 import {
   CONFIG_FILE_LABELS,
   configPathProblem,
-  GLOBAL_FOLDER_OF,
   pathForIdentity,
   type ConfigFileType,
 } from "@corvi/contracts/config-files";
@@ -23,14 +20,12 @@ import { keyOf, parseReference, resolveReference } from "@corvi/markdown/scoped"
 import type { Change } from "@corvi/changes/record";
 import {
   configSourcesFor,
-  globalConfigRoot,
   readRoot,
   workspaceConfigRoot,
   type ConfigSourceRoot,
 } from "../../capabilities/configFiles.ts";
 import { workspaceOf, workspaces } from "../../workspace/server/index.ts";
 
-/** The Global folder a new file of each type is made in. */
 /** Where a reference puts a file of `type` in one root: the file it names there, or a new one. */
 export type ConfigPlace = {
   /** The path within the root. */
@@ -81,19 +76,16 @@ export const placeIn = (
       const found = match.entry.file;
       return { relative: found.relative, id: found.id, key: match.entry.key, exists: true };
     }
-    // In Global a new file goes in its type's folder, named with or without it.
-    const folder = GLOBAL_FOLDER_OF[type];
-    const id = root.source === "global" && !rest.startsWith(`${folder}/`) ? `${folder}/${rest}` : rest;
     return {
-      relative: pathForIdentity(id, type),
-      id,
-      key: keyOf(root.source, root.origin, id),
+      relative: pathForIdentity(rest, type),
+      id: rest,
+      key: keyOf(root.source, root.origin, rest),
       exists: false,
     };
   });
 
 /** Whether `path` (or, for one not made yet, its nearest folder that is) stays inside `root` once
- * symlinks are followed: a link in Global must not carry a write out of it. */
+ * symlinks are followed: a link in a workspace's folder must not carry a write out of it. */
 const confined = async (root: string, path: string): Promise<boolean> => {
   // A root not made yet holds no link: what the write makes in it is real folders.
   const top = await realpath(root).catch(() => undefined);
@@ -148,11 +140,11 @@ export const writeConfigFile = (
     return place;
   });
 
-/** The one root a write names: Global, a workspace of this server (the change's own by default),
- * or one of the change's checkouts. */
+/** The one root a write names: a workspace of this server (the change's own by default), or one
+ * of the change's checkouts. */
 export const writableRoot = (
   target: {
-    readonly scope: "global" | "workspace" | "repository";
+    readonly scope: "workspace" | "repository";
     readonly workspace?: string;
     readonly repository?: string;
   },
@@ -160,8 +152,6 @@ export const writableRoot = (
 ): Effect.Effect<ConfigSourceRoot, BadRequestError> =>
   Effect.gen(function* () {
     switch (target.scope) {
-      case "global":
-        return globalConfigRoot();
       case "workspace": {
         const id = target.workspace ?? (change === undefined ? undefined : workspaceOf(change).id);
         const workspace = workspaces().find((one) => one.id === id);

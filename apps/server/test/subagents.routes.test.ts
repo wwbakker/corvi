@@ -75,11 +75,11 @@ test("a change's harness selectors are patched and cleared through the record ro
   };
 
   const selected = await patch({
-    userHarnessProfile: "global:review-env",
-    subagentHarnessProfile: "global:worker",
+    userHarnessProfile: "workspace:review-env",
+    subagentHarnessProfile: "workspace:worker",
   });
-  expect(selected.userHarnessProfile).toBe("global:review-env");
-  expect(selected.subagentHarnessProfile).toBe("global:worker");
+  expect(selected.userHarnessProfile).toBe("workspace:review-env");
+  expect(selected.subagentHarnessProfile).toBe("workspace:worker");
 
   // "Default" is null: the key is stored as nothing, so later default changes still apply.
   const cleared = await patch({ userHarnessProfile: null, subagentHarnessProfile: "" });
@@ -95,7 +95,7 @@ test("a change is created with its harness selectors in one write", async () => 
     body: JSON.stringify({
       id,
       state: "Ideation",
-      userHarnessProfile: "global:review-env",
+      userHarnessProfile: "workspace:review-env",
       subagentHarnessProfile: "builtin:pi-bare",
     }),
   });
@@ -103,6 +103,6 @@ test("a change is created with its harness selectors in one write", async () => 
   const read = await fetch(`${url}/api/changes/${id}`);
   expect(read.status).toBe(200);
   const record = (await read.json()) as { userHarnessProfile?: string; subagentHarnessProfile?: string };
-  expect(record.userHarnessProfile).toBe("global:review-env");
+  expect(record.userHarnessProfile).toBe("workspace:review-env");
   expect(record.subagentHarnessProfile).toBe("builtin:pi-bare");
 });

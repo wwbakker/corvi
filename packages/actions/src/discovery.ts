@@ -52,7 +52,7 @@ export type Discovery = {
 export { keyOf };
 
 /** Parse every file and apply the precedence rules. Order survives: files come in scope order
- * (built-in, global, workspace, repositories) and the menu lists them that way. */
+ * (built-in, workspace, repositories) and the menu lists them that way. */
 export const mergeActionFiles = (files: readonly ActionFileInput[]): Discovery => {
   // `setup.script.md` and `setup.prompt.md` side by side in one source are one key: the first
   // stands, the second is skipped so a reference to `setup` names one file.

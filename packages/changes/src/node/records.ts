@@ -347,6 +347,16 @@ const directoriesIn = (dir: string): Effect.Effect<string[]> =>
     Effect.catch(() => Effect.succeed([])),
   );
 
+/** A record the list leaves out because it does not read, said once a process (the list runs on
+ * every poll): unsaid, a broken record just disappears, and whatever it held goes unseen. */
+const saidSkipped = new Set<string>();
+const skippedOnce = (name: string, reason: string): void => {
+  const said = `${name}\n${reason}`;
+  if (saidSkipped.has(said)) return;
+  saidSkipped.add(said);
+  console.error(`change ${name}: left out of the list: ${reason}`);
+};
+
 /** Best-effort listing across active and archived roots, newest first. */
 export const listChangeRecords = (roots: readonly RootPair[]): Effect.Effect<Change[]> =>
   Effect.gen(function* () {
@@ -359,7 +369,10 @@ export const listChangeRecords = (roots: readonly RootPair[]): Effect.Effect<Cha
       (name) =>
         readChangeRecord(roots, name).pipe(
           Effect.map((c) => (c ? [c] : [])),
-          Effect.catch(() => Effect.succeed([] as Change[])),
+          Effect.catch((error) => {
+            skippedOnce(name, error.message);
+            return Effect.succeed([] as Change[]);
+          }),
         ),
       { concurrency: "unbounded" },
     );

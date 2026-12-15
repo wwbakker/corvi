@@ -4,17 +4,18 @@ import type { WorkspacesResponseDto } from "@corvi/contracts/api";
 import type { RemoteAvailabilitySnapshotDto } from "@corvi/contracts/availability";
 import { budget, until } from "@corvi/test-support/wait";
 import { editorLoaded, editorText, fillEditor } from "./page/editor.ts";
-import { fakeConfigFiles, freshGlobal, type FakeConfigFiles } from "./page/configFiles.ts";
+import { fakeConfigFiles, type FakeConfigFiles } from "./page/configFiles.ts";
 import { configRow, openConfigFile } from "./page/configuration.ts";
 import { usePageHarness } from "./page/harness.ts";
 import type { FakeRequest } from "./page/server.ts";
 
 /**
- * The Configuration view through the page: one tree with Global and each workspace a folder at its
- * top, a typed file opening in its type's editor with the fields documented beside it, a file that
- * does not read marked with why, turning a file off and on from its row, a new file from its type's
- * starter, a rename that other files name asking whether to rewrite them, a copy to another
- * workspace, a delete, and the question before leaving with unsaved edits. The routes behind it —
+ * The Configuration view through the page: one tree with the shipped files (Built-in) and each
+ * workspace a folder at its top, a typed file opening in its type's editor with the fields
+ * documented beside it, a built-in one read-only with a copy to a workspace, a file that does not
+ * read marked with why, turning a file off and on from its row, a new file from its type's starter,
+ * a rename that other files name asking whether to rewrite them, a copy to another workspace, a
+ * delete, and the question before leaving with unsaved edits. The routes behind it —
  * the index, the references, the move that rewrites them — are the server's
  * (`apps/server/test/configFiles.test.ts`); the fake keeps the files and reads them with each
  * type's own parser (`page/configFiles.ts`).
@@ -31,32 +32,45 @@ const source = [
   "Look it over, then send it.",
   "",
 ].join("\n");
-const REVIEW = "Global/actions/look-over.prompt.md";
+const REVIEW = "default/actions/look-over.prompt.md";
+/** The default workspace, where these tests' own files are. */
+const HOME = { workspace: "default" } as const;
+/** A second local workspace, for a copy or a move out of the first. */
+const TEAM = { workspace: "team" } as const;
 
 const subagent = "---\nlabel: Mine\nharness: pi\n---\nReview {prompt}\n";
 
-/** A fresh install's Global with `look-over.prompt.md` and a subagent profile, and a workspace with
- * a file of its own. */
+/** The default workspace with `look-over.prompt.md`, a subagent profile and a script, and a second
+ * workspace with nothing in it yet. */
 const configFiles = (): FakeConfigFiles =>
   fakeConfigFiles({
-    global: [
-      ...freshGlobal(),
-      ["actions/look-over.prompt.md", source],
-      ["subagents/mine.subagent.md", subagent],
-    ],
     workspaces: {
       default: [
+        ["actions/look-over.prompt.md", source],
+        ["subagents/mine.subagent.md", subagent],
         ["tools/setup.script.md", "---\nlabel: Set up\ntarget: new\n---\nbun install\n"],
-        ["actions/run.script.md", "---\nlabel: Run\ntarget: new\n---\nbun run\n"],
       ],
+      team: [],
     },
   });
+
+/** Both local workspaces, as `/api/workspaces` lists them. */
+const WORKSPACES = {
+  workspaces: [
+    { id: "default", name: "Default workspace" },
+    { id: "team", name: "Team" },
+  ],
+  platform: "linux",
+} as WorkspacesResponseDto;
 
 const openConfiguration = async (
   files: FakeConfigFiles = configFiles(),
 ): Promise<{ page: Page; files: FakeConfigFiles }> => {
-  const page = await open("/configuration", { handle: files.handle });
-  await configRow(page, "Global").waitFor();
+  const page = await open("/configuration", {
+    answers: { "/api/workspaces": WORKSPACES },
+    handle: files.handle,
+  });
+  await configRow(page, "default").waitFor();
   return { page, files };
 };
 
@@ -77,27 +91,22 @@ const requests = (method: string, path: string): readonly FakeRequest[] =>
   fake().requests.filter((request) => request.method === method && request.path === path);
 
 test.skipIf(!usable)(
-  "Global and each workspace are folders of one tree, and a file opens in its type's editor",
+  "the shipped files and each workspace are folders of one tree, and a file opens in its type's editor",
   async () => {
     const { page } = await openConfiguration();
-    // The workspace by its name and Global, in the tree's order, then Global's five folders: no
-    // other folder is Global's.
-    await configRow(page, "Global").click();
-    await configRow(page, "Global/actions").waitFor();
+    // Built-in and the workspaces by name; Built-in holds the shipped files flat, by name.
     expect((await configRow(page, "default").innerText()).trim()).toBe("Default workspace");
-    expect(
-      await page
+    const rows = (): Promise<(string | null)[]> =>
+      page
         .locator(".configuration-tree .fb-tree [role='treeitem']")
-        .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-path"))),
-    ).toEqual([
-      "default",
-      "Global",
-      "Global/actions",
-      "Global/harnesses",
-      "Global/subagents",
-      "Global/workflow-steps",
-      "Global/workflow-templates",
-    ]);
+        .evaluateAll((found) => found.map((row) => row.getAttribute("data-path")));
+    expect(await rows()).toEqual(["Built-in", "default", "team"]);
+    await configRow(page, "Built-in").click();
+    await configRow(page, "Built-in/plan.step.md").waitFor();
+    const shipped = await rows();
+    for (const name of ["brief.prompt.md", "reviewer.subagent.md", "pi.harness.md", "feature.workflow.yaml"])
+      expect(shipped).toContain(`Built-in/${name}`);
+    expect(shipped.filter((path) => path?.startsWith("Built-in/") && path.split("/").length > 2)).toEqual([]);
 
     // An action, by its extension: the Markdown source with the action's fields documented.
     await openReview(page);
@@ -109,20 +118,127 @@ test.skipIf(!usable)(
     }
 
     // A subagent profile: its own fields.
-    await openConfigFile(page, "Global/subagents/mine.subagent.md");
+    await openConfigFile(page, "default/subagents/mine.subagent.md");
     await page.locator(".action-docs .field h4 code", { hasText: "harness" }).first().waitFor();
-
-    // A workflow template: on the canvas, its steps as nodes.
-    await openConfigFile(page, "Global/workflow-templates/feature.workflow.yaml");
-    await page
-      .locator(".configuration-editor .workflow-node")
-      .first()
-      .waitFor({ timeout: budget(10_000) });
 
     // A workspace's file, wherever it is in its folder.
     await openConfigFile(page, "default/tools/setup.script.md");
     await editorLoaded(editor(page));
     expect(await editorText(editor(page))).toContain("bun install");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a built-in file opens read-only, and Copy to a workspace makes the copy there and opens it",
+  async () => {
+    const { page, files } = await openConfiguration();
+    await openConfigFile(page, "Built-in/reviewer.subagent.md");
+    const view = page.locator(".configuration-editor");
+    await view
+      .locator(".cm-content")
+      .first()
+      .waitFor({ timeout: budget(10_000) });
+    // Read-only: no Save, no Delete, and the editor takes no typing.
+    expect(await page.getByRole("button", { name: "Save", exact: true }).count()).toBe(0);
+    expect(await page.getByRole("button", { name: "Delete", exact: true }).count()).toBe(0);
+    expect(await view.locator(".cm-content").first().getAttribute("contenteditable")).toBe("false");
+    expect(await view.innerText()).toContain("builtin:reviewer");
+
+    // The row's menu changes nothing here: no Turn off, and Rename and Delete disabled. What it
+    // offers is the copies.
+    await configRow(page, "Built-in/reviewer.subagent.md").click({ button: "right" });
+    const items = page.locator('[role="menu"] [role="menuitem"]');
+    await items.first().waitFor();
+    const labels = await items.allInnerTexts();
+    expect(labels.some((one) => one.includes("Turn off"))).toBe(false);
+    for (const item of ["Rename", "Delete"])
+      expect(await items.filter({ hasText: item }).isDisabled()).toBe(true);
+    for (const item of ["Copy to Default workspace", "Copy to Team"])
+      expect(await items.filter({ hasText: item }).isDisabled()).toBe(false);
+    await page.keyboard.press("Escape");
+
+    // From the view: the copy has the same name, so it shadows the built-in, and opens.
+    await view.getByRole("button", { name: "Copy to Team" }).click();
+    const shipped = files.text("builtin", "reviewer.subagent.md");
+    await until(async () => files.text(TEAM, "reviewer.subagent.md"), shipped, budget(10_000));
+    await configRow(page, "team/reviewer.subagent.md").waitFor();
+    await page.getByRole("button", { name: "Save", exact: true }).waitFor();
+    // The copy is open, and the page says where it went.
+    await page
+      .locator(".configuration-page > .page-chrome .summary", {
+        hasText: "Copied to Team as reviewer.subagent.md",
+      })
+      .waitFor({ timeout: budget(10_000) });
+    // A harness profile is copied under a name of its own (one named like a built-in is not read),
+    // based on the built-in: a profile without a base is based on pi, which Claude's cannot be.
+    await menu(page, "Built-in/claude.harness.md", "Copy to Default workspace");
+    await until(async () => files.text(HOME, "claude-custom.harness.md") !== undefined, true, budget(10_000));
+    expect(files.text(HOME, "claude-custom.harness.md")).toContain("basedOnHarnessProfile: claude");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a workspace file that hides a built-in says so, the built-in says where, and Reset to built-in brings it back",
+  async () => {
+    const { page, files } = await openConfiguration();
+    page.on("dialog", (dialog) => void dialog.accept());
+    const BRIEF = "Built-in/brief.prompt.md";
+    const copy = configRow(page, "team/brief.prompt.md");
+    await openConfigFile(page, BRIEF);
+    expect(await configRow(page, BRIEF).getAttribute("class")).not.toContain("fb-dimmed");
+
+    // Copied to Team: the copy is marked as the same as shipped, and the built-in is drawn faint,
+    // saying where it is hidden, also in its view.
+    await menu(page, BRIEF, "Copy to Team");
+    await configRow(page, "team").click();
+    await copy.waitFor({ timeout: budget(10_000) });
+    await until(
+      async () => ((await copy.getAttribute("title")) ?? "").includes("same as shipped"),
+      true,
+      budget(10_000),
+    );
+    await until(
+      async () => ((await configRow(page, BRIEF).getAttribute("class")) ?? "").includes("fb-dimmed"),
+      true,
+      budget(10_000),
+    );
+    expect(await configRow(page, BRIEF).getAttribute("title")).toContain("hidden in Team by brief.prompt.md");
+    await configRow(page, BRIEF).click();
+    await page
+      .locator(".builtin-hidden", { hasText: "Team: brief.prompt.md" })
+      .waitFor({ timeout: budget(10_000) });
+
+    // Edited and saved: "edited", and the editor says what it hides.
+    await copy.click();
+    await editorLoaded(editor(page));
+    const edited = `${files.text(TEAM, "brief.prompt.md") ?? ""}One more line.\n`;
+    await fillEditor(editor(page), edited);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await until(async () => files.text(TEAM, "brief.prompt.md"), edited, budget(10_000));
+    await until(
+      async () => ((await copy.getAttribute("title")) ?? "").includes("hides builtin:brief — edited"),
+      true,
+      budget(10_000),
+    );
+    await page.locator(".configuration-editor", { hasText: "This file hides builtin:brief" }).waitFor();
+
+    // Open the built-in, from the copy's menu: the built-in, with the way back to the copy.
+    await menu(page, "team/brief.prompt.md", "Open the built-in");
+    const view = page.locator(".configuration-editor", { hasText: "builtin:brief" });
+    await view.getByRole("button", { name: "Copy to Team" }).waitFor();
+    await view.getByRole("button", { name: /^Back to/ }).click();
+    await page.locator(".configuration-editor", { hasText: "This file hides builtin:brief" }).waitFor();
+
+    // Reset: the copy goes, and the built-in is read again.
+    await menu(page, "team/brief.prompt.md", "Reset to built-in");
+    await until(async () => files.text(TEAM, "brief.prompt.md") === undefined, true, budget(10_000));
+    await until(
+      async () => ((await configRow(page, BRIEF).getAttribute("class")) ?? "").includes("fb-dimmed"),
+      false,
+      budget(10_000),
+    );
   },
   60_000,
 );
@@ -135,9 +251,9 @@ test.skipIf(!usable)(
     const typed = "---\nlabel: Review it\ntarget: active\n---\nLook it over.\n";
     await fillEditor(editor(page), typed);
     await page.getByRole("button", { name: "Save" }).click();
-    await until(async () => files.text("global", "actions/look-over.prompt.md"), typed, budget(10_000));
+    await until(async () => files.text(HOME, "actions/look-over.prompt.md"), typed, budget(10_000));
     expect(requests("PUT", "/api/files/save").at(-1)?.body).toMatchObject({
-      root: { _tag: "global" },
+      root: { _tag: "workspace", workspace: "default" },
       file: "actions/look-over.prompt.md",
       text: typed,
     });
@@ -149,7 +265,7 @@ test.skipIf(!usable)(
     await fillEditor(editor(page), "no frontmatter at all");
     await page.getByRole("button", { name: "Save" }).click();
     await until(
-      async () => files.text("global", "actions/look-over.prompt.md"),
+      async () => files.text(HOME, "actions/look-over.prompt.md"),
       "no frontmatter at all",
       budget(10_000),
     );
@@ -181,7 +297,7 @@ test.skipIf(!usable)(
     await prompt.waitFor();
     await page.getByRole("button", { name: "Save and leave", exact: true }).click();
     await page.waitForFunction(() => location.pathname === "/");
-    expect(files.text("global", "actions/look-over.prompt.md")).toBe(guarded);
+    expect(files.text(HOME, "actions/look-over.prompt.md")).toBe(guarded);
   },
   60_000,
 );
@@ -190,12 +306,12 @@ test.skipIf(!usable)(
   "a row's menu turns a file off and on again, rewriting only its enabled field",
   async () => {
     const { page, files } = await openConfiguration();
-    await configRow(page, "Global").click();
-    await configRow(page, "Global/actions").click();
+    await configRow(page, "default").click();
+    await configRow(page, "default/actions").click();
     await configRow(page, REVIEW).waitFor();
     await menu(page, REVIEW, "Turn off");
     await until(
-      async () => files.text("global", "actions/look-over.prompt.md")?.includes("enabled: false"),
+      async () => files.text(HOME, "actions/look-over.prompt.md")?.includes("enabled: false"),
       true,
       budget(10_000),
     );
@@ -205,7 +321,7 @@ test.skipIf(!usable)(
       budget(10_000),
     );
     await menu(page, REVIEW, "Turn on");
-    await until(async () => files.text("global", "actions/look-over.prompt.md"), source, budget(10_000));
+    await until(async () => files.text(HOME, "actions/look-over.prompt.md"), source, budget(10_000));
   },
   60_000,
 );
@@ -214,17 +330,17 @@ test.skipIf(!usable)(
   "New offers each type's starter in a folder, and the file lands there",
   async () => {
     const { page, files } = await openConfiguration();
-    await configRow(page, "Global").click();
-    await menu(page, "Global/subagents", "New subagent profile");
+    await configRow(page, "default").click();
+    await menu(page, "default/subagents", "New subagent profile");
     const field = page.locator(".configuration-tree .fb-name-field input");
     await field.fill("checker.subagent.md");
     await field.press("Enter");
     await until(
-      async () => files.text("global", "subagents/checker.subagent.md") !== undefined,
+      async () => files.text(HOME, "subagents/checker.subagent.md") !== undefined,
       true,
       budget(10_000),
     );
-    expect(files.text("global", "subagents/checker.subagent.md")).toContain("harness: pi");
+    expect(files.text(HOME, "subagents/checker.subagent.md")).toContain("harness: pi");
   },
   60_000,
 );
@@ -241,8 +357,8 @@ test.skipIf(!usable)(
         rewritten: "looked-over",
       },
     ]);
-    await configRow(page, "Global").click();
-    await configRow(page, "Global/actions").click();
+    await configRow(page, "default").click();
+    await configRow(page, "default/actions").click();
     await menu(page, REVIEW, "Rename");
     const field = page.locator(".configuration-tree .fb-name-field input");
     await field.fill("looked-over.prompt.md");
@@ -261,7 +377,7 @@ test.skipIf(!usable)(
     await page.locator(".configuration-page .summary", { hasText: "1 reference rewritten" }).waitFor();
 
     // Leaving them moves all the same, and says so to the server.
-    await menu(page, "Global/actions/looked-over.prompt.md", "Rename");
+    await menu(page, "default/actions/looked-over.prompt.md", "Rename");
     await field.fill("again.prompt.md");
     await field.press("Enter");
     await question.getByRole("button", { name: "Move, leave them" }).click();
@@ -279,53 +395,34 @@ test.skipIf(!usable)(
   "a file is copied to another workspace from its row, and deleted from its editor",
   async () => {
     const { page, files } = await openConfiguration();
-    await configRow(page, "Global").click();
-    await configRow(page, "Global/actions").click();
-    // Out of Global, a file leaves its type's folder behind; into Global, it goes in its type's.
-    await menu(page, REVIEW, "Copy to Default workspace");
-    await until(
-      async () => files.text({ workspace: "default" }, "look-over.prompt.md"),
-      source,
-      budget(10_000),
-    );
     await configRow(page, "default").click();
-    await configRow(page, "default/tools").click();
-    await menu(page, "default/tools/setup.script.md", "Copy to Global");
-    await until(
-      async () => files.text("global", "actions/tools/setup.script.md")?.includes("bun install"),
-      true,
-      budget(10_000),
-    );
-    // A workspace's folder named like the type's is that folder in Global, not one inside it.
     await configRow(page, "default/actions").click();
-    await menu(page, "default/actions/run.script.md", "Copy to Global");
-    await until(
-      async () => files.text("global", "actions/run.script.md")?.includes("bun run"),
-      true,
-      budget(10_000),
-    );
+    // At the same path: the copy has the same identity there.
+    await menu(page, REVIEW, "Copy to Team");
+    await until(async () => files.text(TEAM, "actions/look-over.prompt.md"), source, budget(10_000));
 
     page.on("dialog", (dialog) => void dialog.accept());
     await openReview(page);
     await page.getByRole("button", { name: "Delete" }).click();
-    await until(async () => files.text("global", "actions/look-over.prompt.md"), undefined, budget(10_000));
+    await until(async () => files.text(HOME, "actions/look-over.prompt.md"), undefined, budget(10_000));
     await page.locator(".configuration-editor .hint", { hasText: "Open a file" }).waitFor();
   },
   60_000,
 );
 
 test.skipIf(!usable)(
-  "a workspace's files are indexed only once its folder is opened",
+  "a local workspace's files are indexed before its folder is opened: what it hides is said on Built-in",
   async () => {
     const { page } = await openConfiguration();
-    await configRow(page, "default").waitFor();
-    const indexed = (): number =>
-      requests("GET", "/api/config/index").filter((request) => request.search.get("root") === "workspace")
-        .length;
-    await until(async () => requests("GET", "/api/config/index").length > 0, true, budget(10_000));
-    expect(indexed()).toBe(0);
-    await configRow(page, "default").click();
-    await until(async () => indexed() > 0, true, budget(10_000));
+    await configRow(page, "team").waitFor();
+    // Unopened, Team is indexed all the same (a remote workspace is not: see the remote test).
+    expect(await configRow(page, "team").getAttribute("aria-expanded")).not.toBe("true");
+    await until(
+      async () =>
+        requests("GET", "/api/config/index").some((request) => request.search.get("workspace") === "team"),
+      true,
+      budget(10_000),
+    );
   },
   60_000,
 );
@@ -336,7 +433,6 @@ test.skipIf(!usable)(
     const local = configFiles();
     // The remote server's own workspace, as its file API names it.
     const remote = fakeConfigFiles({
-      global: [],
       workspaces: {
         theirs: [["review.prompt.md", "---\nlabel: Theirs\ntarget: active\n---\nTheir review.\n"]],
       },
@@ -390,21 +486,19 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "Global's folders stay where they are, and a new file goes inside one",
+  "Built-in takes no new file, and a workspace's folder is the user's to rename",
   async () => {
     const { page } = await openConfiguration();
-    await configRow(page, "Global").click();
-    await configRow(page, "Global/actions").click({ button: "right" });
     const items = page.locator('[role="menu"] [role="menuitem"]');
+    await configRow(page, "Built-in").click({ button: "right" });
     await items.first().waitFor();
-    for (const item of ["Rename", "Delete"])
-      expect(await items.filter({ hasText: item }).isDisabled()).toBe(true);
-    expect(await items.filter({ hasText: "New prompt" }).isDisabled()).toBe(false);
+    expect((await items.allInnerTexts()).some((one) => one.startsWith("New"))).toBe(false);
     await page.keyboard.press("Escape");
-    // Global itself takes no file of its own.
-    await configRow(page, "Global").click({ button: "right" });
+    await configRow(page, "default").click();
+    await configRow(page, "default/actions").click({ button: "right" });
     await items.first().waitFor();
-    expect((await items.allInnerTexts()).some((one) => one.includes("New subagent profile"))).toBe(false);
+    for (const item of ["Rename", "Delete", "New prompt"])
+      expect(await items.filter({ hasText: item }).isDisabled()).toBe(false);
   },
   60_000,
 );
@@ -424,7 +518,7 @@ test.skipIf(!usable)(
     );
     expect(await editorText(editor(page))).toContain("Look it over twice.");
     // Nothing was written behind the editor's back.
-    expect(files.text("global", "actions/look-over.prompt.md")).toBe(source);
+    expect(files.text(HOME, "actions/look-over.prompt.md")).toBe(source);
   },
   60_000,
 );
@@ -441,13 +535,13 @@ test.skipIf(!usable)(
     await field.fill("renamed.prompt.md");
     await field.press("Enter");
     await until(
-      async () => files.text("global", "actions/renamed.prompt.md") !== undefined,
+      async () => files.text(HOME, "actions/renamed.prompt.md") !== undefined,
       true,
       budget(10_000),
     );
     expect(await editorText(editor(page))).toBe(edited);
     await page.getByRole("button", { name: "Save" }).click();
-    await until(async () => files.text("global", "actions/renamed.prompt.md"), edited, budget(10_000));
+    await until(async () => files.text(HOME, "actions/renamed.prompt.md"), edited, budget(10_000));
   },
   60_000,
 );
@@ -464,9 +558,9 @@ test.skipIf(!usable)(
     await page.keyboard.press("Enter");
     await dialog.locator(".fb-move-target", { hasText: "team" }).waitFor();
     await dialog.locator('button:has-text("Move here")').click();
-    await until(async () => files.text("global", "actions/team/look-over.prompt.md"), source, budget(10_000));
-    expect(files.text("global", "actions/look-over.prompt.md")).toBeUndefined();
-    await configRow(page, "Global/actions/team/look-over.prompt.md").waitFor();
+    await until(async () => files.text(HOME, "actions/team/look-over.prompt.md"), source, budget(10_000));
+    expect(files.text(HOME, "actions/look-over.prompt.md")).toBeUndefined();
+    await configRow(page, "default/actions/team/look-over.prompt.md").waitFor();
     expect(await editorText(editor(page))).toBe(source);
   },
   60_000,
@@ -484,12 +578,12 @@ test.skipIf(!usable)(
         rewritten: "look-over",
       },
     ]);
-    await configRow(page, "Global").click();
-    await configRow(page, "Global/actions").click();
+    await configRow(page, "default").click();
+    await configRow(page, "default/actions").click();
     const question = page.locator("dialog.move-references-dialog");
     const moveToWorkspace = async (): Promise<void> => {
       await menu(page, REVIEW, "Cut");
-      await menu(page, "default", "Paste");
+      await menu(page, "team", "Paste");
       await question.waitFor();
     };
 
@@ -500,17 +594,13 @@ test.skipIf(!usable)(
     expect(await question.getByRole("button", { name: "Move and rewrite" }).count()).toBe(0);
     await question.getByRole("button", { name: "Cancel" }).click();
     await question.waitFor({ state: "detached" });
-    expect(files.text("global", "actions/look-over.prompt.md")).toBe(source);
-    expect(files.text({ workspace: "default" }, "look-over.prompt.md")).toBeUndefined();
+    expect(files.text(HOME, "actions/look-over.prompt.md")).toBe(source);
+    expect(files.text(TEAM, "look-over.prompt.md")).toBeUndefined();
 
     await moveToWorkspace();
     await question.getByRole("button", { name: "Move anyway" }).click();
-    await until(
-      async () => files.text({ workspace: "default" }, "look-over.prompt.md"),
-      source,
-      budget(10_000),
-    );
-    expect(files.text("global", "actions/look-over.prompt.md")).toBeUndefined();
+    await until(async () => files.text(TEAM, "look-over.prompt.md"), source, budget(10_000));
+    expect(files.text(HOME, "actions/look-over.prompt.md")).toBeUndefined();
   },
   60_000,
 );

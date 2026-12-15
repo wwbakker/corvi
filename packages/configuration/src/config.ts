@@ -11,7 +11,6 @@
 import type { Device } from "./devices.ts";
 import type {
   HarnessProfileDefaultsDto,
-  BuiltinsCopiedDto,
   RemoteAccessDto,
   RemoteWorkspaceDto,
   ResolvedDto,
@@ -57,7 +56,7 @@ export type SettingsOverrides = {
    * Markdown, nothing filled in. An empty value means no template — a plan starts empty. */
   planTemplate?: string;
   /** The workflow template a new change starts with, by id or key (`feature`,
-   * `global:feature`). An empty value means a change starts without a workflow. */
+   * `workspace:feature`). An empty value means a change starts without a workflow. */
   defaultWorkflow?: string;
   /** The harness user panes and new subagents start when a change names none, at each scope. Keys
    * merge per field: a workspace naming only `user` keeps the global `subagents`. */
@@ -147,10 +146,10 @@ export type ConfigFile = SettingsOverrides & {
   devices?: Device[];
   /** The external listener, as the file holds it; absent means off on the default port. */
   remoteAccess?: RemoteAccessDto;
-  /** The shipped files already copied into the global folder, per kind, by id. */
-  builtinsCopied?: BuiltinsCopiedDto;
   /** Whether the configuration files were given their type extensions, once. */
   typedFilesConverted?: boolean;
+  /** Whether Global's configuration folders were retired into the workspaces, once. */
+  globalFilesRetired?: boolean;
   /** The contexts you switch between, as the file holds them. Decoded with the per-item
    * tolerance in `workspacesFrom`, so the schema sees them more loosely than this. */
   workspaces?: Workspace[];

@@ -1160,7 +1160,7 @@ test("subagent create prints the first message number it sent", async () => {
         CHANGE_ID,
         "subagent",
         "create",
-        "global:reviewer",
+        "builtin:reviewer",
         "--idempotency-key",
         "create-receipt",
       ],
@@ -1544,9 +1544,8 @@ test("subagent profile list names the keys create takes, and never a shipped pro
     profiles: { key: string; label: string; harness: string; body: string }[];
     skipped: { key: string; reasons: string[] }[];
   };
-  // The shipped reviewer is copied to Global turned off: agents choose from what the user turned on.
+  // The shipped reviewer is turned off: agents choose from what the user turned on.
   expect(discovery.profiles.map((profile) => profile.key)).not.toContain("builtin:reviewer");
-  expect(discovery.profiles.map((profile) => profile.key)).not.toContain("global:reviewer");
 });
 
 test("harness list names the programs, and profile list/show name the profiles", async () => {
@@ -1586,11 +1585,12 @@ test("harness list names the programs, and profile list/show name the profiles",
   expect(shown.view?.sections.extensions.items.length ?? 0).toBeGreaterThan(0);
 });
 
-test("an action file in Global is listed with its type's key and shows up as a runnable action", async () => {
+test("an action file in a workspace is listed with its type's key and shows up as a runnable action", async () => {
   // Written as the Configuration view writes one: the CLI only lists configuration files.
-  await mkdir(join(tmp, "actions", "mine"), { recursive: true });
+  const mine = join(tmp, "workspaces", "default", "actions", "mine");
+  await mkdir(mine, { recursive: true });
   await writeFile(
-    join(tmp, "actions", "mine", "test-action.prompt.md"),
+    join(mine, "test-action.prompt.md"),
     "---\nlabel: Test action\ntarget: agent\nsubmit: true\n---\nDo the thing.\n",
     "utf8",
   );
@@ -1599,16 +1599,16 @@ test("an action file in Global is listed with its type's key and shows up as a r
     expect(
       await run(["--server", baseUrl, "--change", CHANGE_ID, "action", "profile", "list"], files.io),
     ).toBe(0);
-    expect(files.out.join("\n")).toContain("global:actions/mine/test-action\tTest action");
+    expect(files.out.join("\n")).toContain("workspace:actions/mine/test-action\tTest action");
 
     const runnable = capture();
     expect(
       await run(["--server", baseUrl, "--change", CHANGE_ID, "action", "list", "--json"], runnable.io),
     ).toBe(0);
     const keys = (JSON.parse(runnable.out.join("")) as { key: string }[]).map((a) => a.key);
-    expect(keys).toContain("global:actions/mine/test-action");
+    expect(keys).toContain("workspace:actions/mine/test-action");
   } finally {
-    await rm(join(tmp, "actions", "mine"), { recursive: true, force: true });
+    await rm(mine, { recursive: true, force: true });
   }
 });
 

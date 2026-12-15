@@ -24,13 +24,19 @@ export type FakeChanges = {
 /** The actions a change's page offers: the two a fresh install has. */
 const actions: ActionSummaryDto[] = [
   {
-    key: "global:brief",
+    key: "builtin:brief",
     label: "Send PLAN.md instructions",
     kind: "prompt",
     target: "agent",
-    source: "global",
+    source: "builtin",
   },
-  { key: "global:workflow", label: "Follow the workflow", kind: "prompt", target: "agent", source: "global" },
+  {
+    key: "builtin:workflow",
+    label: "Follow the workflow",
+    kind: "prompt",
+    target: "agent",
+    source: "builtin",
+  },
 ];
 
 const record = (id: string, title: string, state: ChangeWireDto["state"]): ChangeWireDto => ({

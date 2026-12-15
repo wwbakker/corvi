@@ -44,7 +44,7 @@ beforeAll(async () => {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      root: { _tag: "global" },
+      root: { _tag: "workspace", workspace: "default" },
       file: "harnesses/review-env.harness.md",
       content: source,
     }),
@@ -65,7 +65,7 @@ beforeAll(async () => {
   const patched = await fetch(`${url}/api/changes/${BROKEN}`, {
     method: "PATCH",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ userHarnessProfile: "global:gone" }),
+    body: JSON.stringify({ userHarnessProfile: "workspace:gone" }),
   });
   expect(patched.status).toBe(200);
 }, 60_000);
@@ -119,7 +119,7 @@ test.skipIf(!usable)(
       await directory.selectOption("change");
       await page.getByRole("radio", { name: /Harness profile/ }).click();
       const harnessSelect = page.getByLabel("terminal harness profile");
-      await harnessSelect.selectOption("global:harnesses/review-env");
+      await harnessSelect.selectOption("workspace:harnesses/review-env");
       // Starting a shell still persists the harness choice; choices are remembered across opens.
       await page.keyboard.press("1");
       await page.waitForSelector(".new-terminal-dialog[open]", { state: "detached" });
@@ -129,7 +129,7 @@ test.skipIf(!usable)(
       expect(await page.getByLabel("terminal directory").inputValue()).toBe("change");
       await page.getByRole("radio", { name: /Harness profile/ }).click();
       expect(await page.getByLabel("terminal harness profile").inputValue()).toBe(
-        "global:harnesses/review-env",
+        "workspace:harnesses/review-env",
       );
       await page.getByLabel("terminal harness profile").selectOption("");
       await page.keyboard.press("1");

@@ -15,8 +15,8 @@ import { BadRequestError, NotFoundError, type DecodeError } from "@corvi/contrac
 import type { FileRootRef } from "@corvi/contracts/files";
 import { keyOf, type ScopedSkipped } from "@corvi/markdown/scoped";
 import {
+  builtinRoots,
   configSourcesFor,
-  globalConfigRoot,
   workspaceConfigRoot,
   workspaceConfigSources,
   type ConfigSourceRoot,
@@ -25,7 +25,7 @@ import {
 } from "../../capabilities/configFiles.ts";
 import type { Change } from "@corvi/changes/record";
 import { Changes } from "../../integrations/api/capabilities.ts";
-import { workspaces } from "../../workspace/server/index.ts";
+import { workspaceOf, workspaces } from "../../workspace/server/index.ts";
 import { referenceProblems, type Reach } from "./references.ts";
 import { readSources, type ReadSources } from "./sources.ts";
 
@@ -42,16 +42,13 @@ export type ConfigRoot = {
 
 const bad = (message: string): BadRequestError => new BadRequestError({ message });
 
-/** The configuration a file API root is, or holds; none for a change's folder or the shipped files. */
+/** The configuration a file API root is, or holds; none for a change's folder. The shipped files
+ * are one root of their own, read-only: they see only each other. */
 export const configRootOf = (
   ref: FileRootRef,
 ): Effect.Effect<ConfigRoot | undefined, BadRequestError | NotFoundError | DecodeError, Changes> =>
   Effect.gen(function* () {
     switch (ref._tag) {
-      case "global": {
-        const sources = workspaceConfigSources({ id: "", name: "" }, [], { workspace: false });
-        return { root: globalConfigRoot(), sources, reach: { kind: "global" }, prefix: "" };
-      }
       case "workspace": {
         const workspace = workspaces().find((one) => one.id === ref.workspace);
         if (workspace === undefined)
@@ -74,8 +71,18 @@ export const configRootOf = (
         if (root === undefined) return undefined;
         return { root, sources, reach: { kind: "checkout", change, repository: name }, prefix: ".corvi/" };
       }
+      case "builtin": {
+        const roots = builtinRoots();
+        const [first] = roots;
+        if (first === undefined) return undefined;
+        return {
+          root: first,
+          sources: { roots, bases: { workspaces: [], repositories: [] } },
+          reach: { kind: "builtin" },
+          prefix: "",
+        };
+      }
       case "change":
-      case "builtin":
         return undefined;
     }
   });
@@ -222,9 +229,25 @@ export const configIndexOf = (config: ConfigRoot): Effect.Effect<ConfigIndex> =>
     );
     const known = knownOf(read, files);
     const references = referenceProblems(config.root, read);
+    // A workspace's file hides the built-in of its type and identity (a harness profile cannot: the
+    // built-ins' names are reserved, and such a file is not read).
+    const shipped = new Map(
+      read.files
+        .filter((file) => file.source === "builtin" && file.type !== "harness")
+        .map((file) => [`${file.type}\n${file.id}`, file]),
+    );
+    const shadowsOf = (file: (typeof files)[number]): ConfigIndexEntry["shadows"] => {
+      // Only a file discovery reads hides anything: one that does not parse leaves the built-in read.
+      if (config.root.source !== "workspace" || !read.counts(file)) return undefined;
+      const twin = shipped.get(`${file.type}\n${file.id}`);
+      return twin === undefined
+        ? undefined
+        : { key: keyOf(twin.source, twin.origin, twin.id), same: twin.text === file.text };
+    };
     return {
       files: files.map((file): ConfigIndexEntry => {
         const key = keyOf(file.source, file.origin, file.id);
+        const shadows = shadowsOf(file);
         const said = known.get(knownKey(file.type, key));
         const referenceProblemsHere = references.problems.get(file.relative) ?? [];
         const unresolved = referenceProblemsHere.length === 0 ? [] : (said?.unresolved ?? []);
@@ -242,20 +265,30 @@ export const configIndexOf = (config: ConfigRoot): Effect.Effect<ConfigIndex> =>
           ...(said?.enabled === false ? { enabled: false as const } : {}),
           ...(problems.length === 0 ? {} : { problems }),
           ...(warnings.length === 0 ? {} : { warnings }),
+          ...(shadows === undefined ? {} : { shadows }),
         };
       }),
     };
   });
 
-/** Every typed file a change sees, outside the shipped ones: Global's, its workspace's and its
- * checkouts' `.corvi/`, each as its own root indexes it. What the CLI's file lists show; keys tell
- * the roots apart. */
+/** Every typed file a change sees: the shipped ones, its workspace's and its checkouts' `.corvi/`,
+ * each as its own root indexes it. What the CLI's file lists show; keys tell the roots apart. */
 export const changeConfigIndex = (change: Change): Effect.Effect<ConfigIndex> =>
   Effect.gen(function* () {
     const sources = yield* configSourcesFor(change);
-    const roots = sources.roots.filter((root) => root.source !== "builtin");
+    // The built-in roots are one source: indexed once, every shipped folder in it.
+    const builtin = sources.roots.find((root) => root.source === "builtin");
+    const roots = [
+      ...(builtin === undefined ? [] : [builtin]),
+      ...sources.roots.filter((root) => root.source !== "builtin"),
+    ];
     const indexes = yield* Effect.forEach(roots, (root) =>
-      configIndexOf({ root, sources, reach: { kind: "global" }, prefix: "" }),
+      configIndexOf({
+        root,
+        sources,
+        reach: { kind: "workspace", workspace: workspaceOf(change).id },
+        prefix: "",
+      }),
     );
     return { files: indexes.flatMap((index) => index.files) };
   });

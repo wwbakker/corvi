@@ -266,7 +266,7 @@ export const WorkflowWriteRequestSchema = Schema.Struct({
 export type WorkflowWriteRequestDto = typeof WorkflowWriteRequestSchema.Type;
 
 export const WorkflowAttachRequestSchema = Schema.Struct({
-  /** A workflow template's key (`global:feature`) or id (`feature`). */
+  /** A workflow template's key (`workspace:feature`) or id (`feature`). */
   template: Schema.String,
   /** Who attached it, for the history's `start`: the page is the user, the CLI and MCP the agent. */
   by: Schema.optionalKey(WorkflowActor),
@@ -279,7 +279,7 @@ export const WorkflowSaveAsRequestSchema = Schema.Struct({
   /** One step of the workflow to save as a workflow step, in place of the whole graph as a
    * workflow template. */
   step: Schema.optionalKey(Schema.String),
-  scope: Schema.Literals(["global", "workspace", "repository"]),
+  scope: Schema.Literals(["workspace", "repository"]),
   /** The workspace for `workspace`; defaults to the change's own. */
   workspace: Schema.optionalKey(Schema.String),
   /** The checkout's repository name for `repository`. */
@@ -298,7 +298,7 @@ export const WorkflowGuideSchema = Schema.Struct({
 });
 export type WorkflowGuideDto = typeof WorkflowGuideSchema.Type;
 
-/** Where a workflow template or step file was found: the same four scopes as actions. */
+/** Where a workflow template or step file was found: the same sources as every configuration file. */
 export const WorkflowFileSource = ConfigFileSourceSchema;
 export type WorkflowFileSource = typeof WorkflowFileSource.Type;
 
@@ -336,7 +336,7 @@ export const WorkflowLibrarySchema = Schema.Struct({
 });
 export type WorkflowLibraryDto = typeof WorkflowLibrarySchema.Type;
 
-/** What a save-as answers: the key of the file written (`global:mine`), and the library after it. */
+/** What a save-as answers: the key of the file written (`workspace:mine`), and the library after it. */
 export const WorkflowSavedSchema = Schema.Struct({ key: Schema.String, library: WorkflowLibrarySchema });
 export type WorkflowSavedDto = typeof WorkflowSavedSchema.Type;
 

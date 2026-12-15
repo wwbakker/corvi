@@ -12,13 +12,10 @@ serializing them, resolving a template's step references (`resolveTemplate`), wr
 templates inside a template (`expandBlocks`) and folding them back (`collapseBlocks`), the one structural
 validator, the moves and edits (`applyWorkflowOperation`),
 the text an agent reads (`renderWorkflowOverview`, `renderWorkflowStep`), discovering the files
-across scopes (repository › workspace › global), and what saving a change's workflow as a template,
+across scopes (repository › workspace › built-in), and what saving a change's workflow as a template,
 or one step as a step file, writes (which step files and templates the saved one points to).
-The shipped templates and steps live under `builtins/`; the server copies them into the global folder once (`builtinsCopied`, in
-`apps/server/src/settings/server/builtinCopies.ts`) and discovery never reads them from there.
-Changing a shipped file means appending its new hash to `SHIPPED_TEXTS`
-(`apps/server/src/settings/server/shippedTexts.ts`), so untouched copies are updated. A
-legacy `builtin:<id>` key resolves to the file of that id.
+The shipped templates and steps live under `builtins/`, and the server reads them there as the
+built-in source, by file name (`builtin:plan`).
 
 ## Does not own
 

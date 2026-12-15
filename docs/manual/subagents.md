@@ -63,18 +63,18 @@ settles once you answer and it finishes.
 A profile is a template for a subagent: the harness profile it runs in, the model and effort, and
 the initial prompt.
 Profiles are `.subagent.md` files, edited in the Configuration view (see
-[configuration](configuration.md#subagent-profiles)). Corvi ships a `reviewer`, copied to Global
-once and turned off: switch it on, or write your own, before an agent can run it. `corvi subagent profile list` (the `setup` tool's `subagent.profile.list`) shows what this change can run — the keys `create` accepts,
-`global:subagents/reviewer` and the rest, with the files that did not parse and why. A
+[configuration](configuration.md#subagent-profiles)). Corvi ships a `reviewer`, turned off: copy it
+to the workspace and switch the copy on, or write your own, before an agent can run it. `corvi subagent profile list` (the `setup` tool's `subagent.profile.list`) shows what this change can run — the keys `create` accepts,
+`workspace:reviewer` and the rest, with the files that did not parse and why. A
 repository's profiles are its checkout's own, anywhere under `<checkout>/.corvi/`.
 
 A profile with `enabled: false` in its frontmatter is turned off: it stays in the Configuration
 view (dimmed, with **Turn on** in its menu) but is not offered — `subagent profile list` leaves it
 out and `subagent create` refuses it. It still hides the same path in less specific places, so
-turning off a workspace's `subagents/reviewer` does not bring Global's back
+turning off a workspace's copy of `reviewer` does not bring the built-in back
 ([turning a file off](configuration.md#turning-a-file-off)).
 
-`subagent create` takes a profile's key (`global:subagents/reviewer`), its path, or its bare name
+`subagent create` takes a profile's key (`workspace:reviewer`), its path, or its bare name
 (`reviewer`) when one profile has that name in the first place that has any. The same name in two
 repositories is two profiles: a bare name that fits several is refused with their keys. A name that fits nothing is refused with the keys the change is
 offered.

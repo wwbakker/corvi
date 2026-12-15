@@ -139,7 +139,7 @@ export function problems(next: Settings): string[] {
       at("orchestratorHarnessProfile must be a harness profile key");
     }
 
-    // Hand-edited defaults: each kind is a discovery key (`global:review-env`), or absent.
+    // Hand-edited defaults: each kind is a discovery key (`workspace:review-env`), or absent.
     const defaults: unknown = scope.harnessProfileDefaults;
     if (defaults !== undefined) {
       if (typeof defaults !== "object" || defaults === null || Array.isArray(defaults)) {
@@ -262,9 +262,9 @@ export const writeSettings = (next: Settings): Effect.Effect<SettingsView, BadRe
         // Devices are managed by the device API, never by a settings-page save: a page that
         // sends the masked device list back leaves what is stored untouched.
         devices: stored.devices,
-        // The record of the built-ins copied is Corvi's own bookkeeping, never the page's.
-        builtinsCopied: stored.builtinsCopied,
+        // The conversions' records are Corvi's own bookkeeping, never the page's.
         typedFilesConverted: stored.typedFilesConverted,
+        globalFilesRetired: stored.globalFilesRetired,
       }) ?? {}) as ConfigFile;
     });
 

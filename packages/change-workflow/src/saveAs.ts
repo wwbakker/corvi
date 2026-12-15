@@ -22,9 +22,9 @@ export type SaveTarget = {
 };
 
 /** The file a reference of a template saved in the target's source would read (a step file, or
- * another template), among the files the change's discovery read: a global template sees global
- * files, a workspace's that workspace's and global, a checkout's its own, its change's workspace's and
- * global. None (or several of one name) is no reference. */
+ * another template), among the files the change's discovery read: a workspace's template sees that
+ * workspace's files and the built-ins, a checkout's its own, its change's workspace's and the
+ * built-ins. None (or several of one name) is no reference. */
 const visibleFile = <
   T extends {
     readonly key: string;
@@ -41,8 +41,8 @@ const visibleFile = <
   if (request.scope === "workspace" && (request.workspace ?? changeWorkspace) !== changeWorkspace)
     return undefined;
   const sees = (file: T): boolean =>
-    file.source === "global" ||
-    (request.scope !== "global" && file.source === "workspace") ||
+    file.source === "builtin" ||
+    file.source === "workspace" ||
     (request.scope === "repository" && file.source === "repository" && file.origin === request.repository);
   const match = resolveReference(
     files.filter(sees).map((file) => ({ file })),
@@ -68,7 +68,7 @@ const blockSources =
 /** The workflow template a change's workflow is saved as. A block that still says what its template
  * says is folded back into a step pointing to it, and a step still saying what its step file says
  * keeps pointing to that file; one edited since, made in the workflow, or whose file the target's
- * scope does not see (a checkout's step in a global template) is saved as its own copy. */
+ * scope does not see (a checkout's step in a workspace's template) is saved as its own copy. */
 export const templateOfWorkflow = (
   workflow: ChangeWorkflow,
   discovery: WorkflowDiscovery,

@@ -26,7 +26,7 @@ const window = (over: Partial<PresentedWindow>): PresentedWindow => ({
 const subagent = (over: Partial<SubagentInstanceDto>): SubagentInstanceDto => ({
   id: "s-1",
   changeId: "change",
-  profile: "global:reviewer",
+  profile: "workspace:reviewer",
   label: "reviewer",
   harness: "pi",
   createdBy: "orchestrator",

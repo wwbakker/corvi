@@ -26,7 +26,7 @@ const draftAfter = (draft: Settings, edit: (scope: ReturnType<typeof scopeDraft>
 };
 
 test("dropping a global decision leaves the draft without it", () => {
-  const draft: Settings = { harnessProfileDefaults: { user: "global:claude" }, orchestratorMaxActive: 5 };
+  const draft: Settings = { harnessProfileDefaults: { user: "workspace:claude" }, orchestratorMaxActive: 5 };
   const next = draftAfter(draft, ({ sectionScope }) => {
     sectionScope.drop("harnessProfileDefaults");
     sectionScope.drop("orchestratorMaxActive");
