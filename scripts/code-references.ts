@@ -71,16 +71,19 @@ const pathExists = (from: string, path: string): boolean => {
 };
 
 const markdownUnder = (dir: string): readonly string[] =>
-  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) return entry.name === "node_modules" ? [] : markdownUnder(path);
-    return entry.name.endsWith(".md") ? [path] : [];
-  });
+  readdirSync(dir, { withFileTypes: true })
+    .flatMap((entry) => {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) return entry.name === "node_modules" ? [] : markdownUnder(path);
+      return entry.name.endsWith(".md") ? [path] : [];
+    })
+    .sort();
 
 const topLevelMarkdown = (dir: string): readonly string[] =>
   readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
-    .map((entry) => join(dir, entry.name));
+    .map((entry) => join(dir, entry.name))
+    .sort();
 
 export const codeReferenceProblems = (
   root: string,
@@ -116,7 +119,8 @@ export const codeReferenceProblems = (
   };
 
   for (const workspace of workspaces) {
-    for (const file of workspace.sources) {
+    // In path order, so the report reads the same on every filesystem.
+    for (const file of [...workspace.sources].sort()) {
       const text = readFileSync(file, "utf8");
       for (const comment of commentsOf(file, text)) {
         for (const match of comment.text.matchAll(RELATIVE)) {

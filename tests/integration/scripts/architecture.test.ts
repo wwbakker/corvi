@@ -870,15 +870,15 @@ test("what a comment or a guide names in backticks is there: a moved file or an 
     },
   );
   expect(checkArchitecture(root)).toEqual([
+    "packages/contracts/src/changes.ts:1: `./gone.ts` names nothing next to it",
+    "packages/contracts/src/changes.ts:2: `./missing/` names nothing next to it",
+    "packages/contracts/src/changes.ts:4: `@corvi/contracts/gone` is not an entry @corvi/contracts exports",
+    "packages/contracts/src/changes.ts:4: `@corvi/nobody/x` names no workspace",
     "packages/contracts/src/view.tsx:4: `./endOfBlock.ts` names nothing next to it",
     "packages/contracts/src/view.tsx:10: `./emptyBlock.ts` names nothing next to it",
     "packages/contracts/src/view.tsx:13: `@corvi/contracts/jsxGone` is not an entry @corvi/contracts exports",
     "packages/contracts/src/view.tsx:14: `@corvi/contracts/camelCase` is not an entry @corvi/contracts exports",
     "packages/contracts/src/view.tsx:14: `@corvi/contracts/styles.css` is not an entry @corvi/contracts exports",
-    "packages/contracts/src/changes.ts:1: `./gone.ts` names nothing next to it",
-    "packages/contracts/src/changes.ts:2: `./missing/` names nothing next to it",
-    "packages/contracts/src/changes.ts:4: `@corvi/contracts/gone` is not an entry @corvi/contracts exports",
-    "packages/contracts/src/changes.ts:4: `@corvi/nobody/x` names no workspace",
     "packages/contracts/AGENTS.md:1: `@corvi/contracts/model` is not an entry @corvi/contracts exports",
     "docs/guides/x.md:1: `@corvi/contracts/old` is not an entry @corvi/contracts exports",
   ]);
