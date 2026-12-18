@@ -32,9 +32,9 @@ evidence of behavior; they do not override the target architecture.
    prints the current exports without implementations.
 2. For a new or changed capability, describe its signatures, errors, dependencies, lifetime,
    and a realistic caller before implementing it. Use the API design checklist.
-3. Redesign freely, but land behavior changes and structural changes as separate, named steps.
-   Internal APIs may be replaced; change user workflows only deliberately, never safety. Identify
-   data migrations explicitly.
+3. Internal APIs are replaced freely, without compatibility layers, and a user workflow may
+   change, or occasionally break, when that makes the design simpler. Identify data migrations
+   explicitly.
 4. Ask before changing package ownership, dependency direction, architectural rules, or
    unresolved product behavior. Do not approve your own exception by editing a guide.
 
