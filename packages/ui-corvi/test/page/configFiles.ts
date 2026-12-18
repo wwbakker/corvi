@@ -227,7 +227,7 @@ export const fakeConfigFiles = (
   const inSkill = (place: FakePlace, path: string): boolean =>
     skillsOf(place).some((skill) => path.startsWith(`${skill.path}/`));
 
-  const index = (place: FakePlace): ConfigIndex => {
+  const index = (place: FakePlace, textOf: readonly string[]): ConfigIndex => {
     const files = rootOf(place);
     const source = place === "builtin" ? "builtin" : "workspace";
     const origin = place === "builtin" ? undefined : place.workspace;
@@ -252,6 +252,7 @@ export const fakeConfigFiles = (
             ...(shipped === undefined
               ? {}
               : { shadows: { key: keyOf("builtin", undefined, id), same: shipped === text } }),
+            ...(textOf.includes(type) ? { text } : {}),
           };
         }),
     };
@@ -355,7 +356,7 @@ export const fakeConfigFiles = (
         return {};
       }
       case "GET /api/config/index":
-        return index(place);
+        return index(place, (request.search.get("textOf") ?? "").split(","));
       case "GET /api/config/skills/importable":
         return {
           skills: (seed.importable ?? []).map(

@@ -12,6 +12,7 @@ import {
   SkillImportedSchema,
   type ActionsFolder,
   type ActionsSplit,
+  type ConfigFileType,
   type ConfigIndex,
   type ConfigMoved,
   type ConfigReferences,
@@ -23,7 +24,11 @@ import { rootQuery, type FileRootRef } from "@corvi/contracts/files";
 import { request, type RequestOptions, type Send } from "./transport.ts";
 
 export interface ConfigApi {
-  readonly index: (root: FileRootRef, options?: RequestOptions) => Promise<ConfigIndex>;
+  /** Every typed file of the root; `textOf` names the types whose entries carry their text. */
+  readonly index: (
+    root: FileRootRef,
+    options?: RequestOptions & { readonly textOf?: readonly ConfigFileType[] },
+  ) => Promise<ConfigIndex>;
   /** What a move of `from` to `to` would rewrite; with no `to`, what names the files when they
    * leave the root (each as it reads now, since nothing can follow them). */
   readonly references: (
@@ -79,8 +84,14 @@ export const makeConfigFilesApi = (send: Send): ConfigFilesApi => ({
       return workspace === undefined ? "" : `?workspace=${encodeURIComponent(workspace)}`;
     };
     return {
-      index: (root, options) =>
-        request(send, "GET", `/config/index?${query(root)}`, ConfigIndexSchema, options),
+      index: (root, { textOf = [], ...options } = {}) =>
+        request(
+          send,
+          "GET",
+          `/config/index?${query(root, textOf.length === 0 ? {} : { textOf: textOf.join(",") })}`,
+          ConfigIndexSchema,
+          options,
+        ),
       references: (root, from, to, options) =>
         request(
           send,

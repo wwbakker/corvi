@@ -274,6 +274,30 @@ const refreshTargetFor = (
     });
   });
 
+/** The branch a change's checkout of `repo` was made on, when it is an existing one, as it resolves now. */
+const selectionFor = (
+  repo: string,
+  spec: CheckoutSpec | undefined,
+): Effect.Effect<ResolvedBranch | undefined> =>
+  spec?.branch.kind === "existing"
+    ? Effect.map(existingBranch(repo, spec.branch.name), (selected) => ({ selected }))
+    : Effect.succeed(undefined);
+
+/** Where git has this change's branch in `repo` checked out, with nothing read of what is in it. */
+const worktreeFor = (
+  change: Change,
+  repo: string,
+  spec: CheckoutSpec | undefined,
+  selection: ResolvedBranch | undefined,
+): Effect.Effect<ReturnType<typeof parseWorktrees>[number] | undefined> =>
+  Effect.gen(function* () {
+    const worktrees = parseWorktrees(
+      (yield* shSoft(["git", "worktree", "list", "--porcelain"], repo)).stdout,
+    );
+    const branch = yield* branchNameOf(change, repo, spec, selection);
+    return branch ? worktrees.find((w) => w.branch === branch) : undefined;
+  });
+
 /** The worktree holding this change's branch in `repo`, with working-tree, remote and freshness
  * facts. Undefined when the change has no worktree there. */
 export const entryFor = (
@@ -284,14 +308,8 @@ export const entryFor = (
   Effect.gen(function* () {
     const spec = specFor(change, repo);
     const selection: ResolvedBranch | undefined =
-      spec?.branch.kind === "existing"
-        ? (resolved ?? { selected: yield* existingBranch(repo, spec.branch.name) })
-        : undefined;
-    const worktrees = parseWorktrees(
-      (yield* shSoft(["git", "worktree", "list", "--porcelain"], repo)).stdout,
-    );
-    const branch = yield* branchNameOf(change, repo, spec, selection);
-    const found = branch ? worktrees.find((w) => w.branch === branch) : undefined;
+      spec?.branch.kind === "existing" && resolved ? resolved : yield* selectionFor(repo, spec);
+    const found = yield* worktreeFor(change, repo, spec, selection);
     if (!found) return undefined;
 
     const [status, target, freshnessTarget] = yield* Effect.all([
@@ -317,9 +335,13 @@ export const entryFor = (
     };
   });
 
-/** Absolute path of this change's checkout of `repo`, or undefined when absent. */
+/** Absolute path of this change's checkout of `repo`, or undefined when absent. Every read of a
+ * checkout's file asks, so it looks at no status, branch or divergence (`entryFor` does). */
 export const checkoutFor = (change: Change, repo: string): Effect.Effect<string | undefined> =>
-  Effect.map(entryFor(change, repo), (entry) => entry?.path);
+  Effect.gen(function* () {
+    const spec = specFor(change, repo);
+    return (yield* worktreeFor(change, repo, spec, yield* selectionFor(repo, spec)))?.path;
+  });
 
 /** Symlink an in-place repository into the change directory so the directory shows every repo. */
 export const browseRepo = (change: Change, repo: string): Effect.Effect<void> =>

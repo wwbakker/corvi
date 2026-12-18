@@ -156,8 +156,16 @@ export const createCache = (): CacheStore => {
         // Stale: hand over what we had and let the refresh run behind it, on a fiber of its own —
         // a daemon, so it outlives this request. `Effect.exit` makes the fiber infallible: the
         // refresh's failure is news about the CLI, not about the page, and never reaches the
-        // value served here.
-        yield* Effect.forkDetach(Effect.exit(refresh(key, work, false)));
+        // value served here. Only while the entry is still the one found stale: by the time the
+        // fiber runs, another reader's refresh may have replaced it, and asking again would pay
+        // for an answer that is already fresh.
+        yield* Effect.forkDetach(
+          Effect.exit(
+            Effect.suspend(() =>
+              store.get(key) === found ? Effect.asVoid(refresh(key, work, false)) : Effect.void,
+            ),
+          ),
+        );
       }
       return found.value as T;
     });
